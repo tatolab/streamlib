@@ -141,17 +141,6 @@ pub struct GraphTransactionInputOverriddenByALink {
     pub from_output: String,
 }
 
-/// A node a graph transaction built again, so it reads a setting it takes only when it is set
-/// up.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct GraphTransactionRebuiltNode {
-    /// The stream the node is in, by stream id.
-    pub stream: String,
-    /// The node's UUID.
-    pub node: String,
-}
-
 /// The saved value of a top-level `GraphInput` that a graph transaction carried into the pin
 /// type it chose for it: cast by the one conversion that fits the two types, or given up for the
 /// new type's default, which is no saved value.
@@ -206,9 +195,6 @@ pub struct GraphTransactionToolResult {
     /// Each canvas note it placed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added_notes: Vec<GraphTransactionAddedNote>,
-    /// Each node it built again to take a setting read at setup.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub nodes_rebuilt: Vec<GraphTransactionRebuiltNode>,
     /// Each input it set a value on that a link feeds, whose messages the node reads instead.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overridden_by_links: Vec<GraphTransactionInputOverriddenByALink>,

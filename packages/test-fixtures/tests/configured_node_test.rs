@@ -31,7 +31,7 @@ fn the_catalog_lists_its_value_input_as_an_input_read_each_run() {
     assert_eq!(threshold["default_value"], json!(0.0), "{rendered}");
     assert_eq!(
         threshold["input_mode"],
-        json!({"mode": "setting_only", "read": "each_run"}),
+        json!({"mode": "handed_to_its_node"}),
         "{rendered}"
     );
 }

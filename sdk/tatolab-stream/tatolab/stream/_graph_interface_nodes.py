@@ -13,7 +13,7 @@ from ._class_node_pins import InputPin
 from ._description import Description
 from ._formerly_named import FormerlyNamed
 from ._input_declaration_annotations import PublishedOnAnOutput, HandedToItsNode
-from ._pin_type_choice import PinTypeChoice, PinTypeFromSetting
+from ._pin_type_choice import PinTypeChoice, PinTypeFromInput
 
 __all__ = [
     "GraphInput",
@@ -36,7 +36,7 @@ class GraphOutput(BuiltInNode):
     value: InputPin[
         Annotated[
             object,
-            PinTypeFromSetting("pin_type"),
+            PinTypeFromInput("pin_type"),
             Description("The port the Output offers, of the type `pin_type` chooses"),
         ]
     ]
@@ -96,7 +96,7 @@ class GraphInput(BuiltInNode):
     ] = "kept"
     value: Annotated[
         object | None,
-        PinTypeFromSetting("pin_type"),
+        PinTypeFromInput("pin_type"),
         FormerlyNamed("default"),
         HandedToItsNode(),
         PublishedOnAnOutput(),

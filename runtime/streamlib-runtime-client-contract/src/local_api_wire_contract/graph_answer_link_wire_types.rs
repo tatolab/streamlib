@@ -36,10 +36,6 @@ pub struct GraphLinkOnTheWire {
     pub marks: PinLinkMarksOnTheWire,
     /// What the runtime keeps on the link, by what it is.
     pub components: GraphLinkComponentsOnTheWire,
-    /// `false` on a link the stream's graph document holds and its running graph does not hold
-    /// yet, carrying nothing until the stream's playback stops; absent on every other link.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub live: Option<bool>,
 }
 
 /// One end of a link of a stream's graph: a node by its name, one of its ports, and the member
@@ -190,7 +186,7 @@ pub struct GraphInterfacePortOnTheWire {
     pub direction: GraphInterfacePortDirectionOnTheWire,
     /// The port's name on the stream.
     pub port: String,
-    /// The pin type the port carries, the one its node's `pin_type` setting chooses; absent
+    /// The pin type the port carries, the one its node's `pin_type` input chooses; absent
     /// while the runtime waits for a link to settle it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_type: Option<streamlib_node_schema::pin_type::PinType>,

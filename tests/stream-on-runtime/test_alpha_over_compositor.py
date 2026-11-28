@@ -188,8 +188,7 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     """Mental-revert: a helper that does not say it takes its slots live leaves the engine to
-    rebuild the compositor for the third slot, which the transaction answers in `nodes_rebuilt`
-    and which starts a helper of its own; one that holds only its setup's slots never lays blue
+    rebuild the compositor for the third slot, which starts a helper of its own; one that holds only its setup's slots never lays blue
     over grey and red."""
     two_layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO[
         "red_on_layer_1_blue_on_layer_2"
@@ -261,7 +260,6 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
         },
     )
 
-    assert wired.get("nodes_rebuilt", []) == [], wired
     three_layers = [*two_layers, BLUE_LAYER_WIRED_WHILE_PLAYING]
     with_blue = await_a_composite_after(tatolabd, reports_before_the_edit, three_layers)
     assert with_blue is not None, f"blue never joined the composite:\n{tatolabd.recent_stderr()}"
@@ -289,7 +287,6 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
         },
     )
 
-    assert unwired.get("nodes_rebuilt", []) == [], unwired
     without_blue = await_a_composite_after(tatolabd, reports_before_the_unwire, two_layers)
     graph = local_api.graph(stream=stream_id)
     stderr_text = tatolabd.stderr_text

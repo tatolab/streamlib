@@ -283,7 +283,7 @@ pub struct PortDescriptorOutput {
     #[serde(flatten)]
     pub pin: Option<PortDeclaredPinOutput>,
     /// Whether the input takes a wire, a stored value, or both, tagged by
-    /// `mode`: `{"mode": "setting_only"}` on an input handed to its node, and
+    /// `mode`: `{"mode": "handed_to_its_node"}` on an input handed to its node, and
     /// the mode an input port declares. Absent on an input port that declares
     /// none, and on an output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -370,7 +370,6 @@ impl From<&crate::core::graph::GraphNode> for GraphNodeOutput {
             inputs_waiting_for_a_value: Vec::new(),
             components: the_components_of_a_node_with_its_health(node),
             fragment: None,
-            live: None,
         }
     }
 }

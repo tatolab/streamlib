@@ -101,7 +101,6 @@ fn rendered(resolution: &GraphSnapshotWithGraphOnlyNodesResolved) -> GraphRespon
                 },
                 components: Default::default(),
                 input_values: node.input_values.clone(),
-                live: None,
                 studio: serde_json::Map::new(),
                 inputs_waiting_for_a_value: Vec::new(),
                 fragment: None,

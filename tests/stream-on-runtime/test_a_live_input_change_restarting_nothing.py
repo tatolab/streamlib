@@ -168,8 +168,8 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
     start_tatolabd_running_stream: StartTatolabdRunningStream, tmp_path: Path
 ):
     """Mental-revert: a set that rebuilds the probe reports a second setup, a teardown and a
-    second open of its device, or reads the new level in another process; one held as not live
-    leaves the stream degraded with `edit_not_live`, the probe never reading 0.75."""
+    second open of its device, or reads the new level in another process; one held for a restart
+    leaves the probe never reading 0.75."""
     project = write_a_hand_written_graph_project(
         tmp_path / "project", GRAPH_HOLDING_THE_PROBE
     )

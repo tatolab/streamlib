@@ -69,7 +69,7 @@ from ._pin_spelling_words import name_of as _name_of
 from ._pin_spelling_words import spellings_read_today as _spellings_read_today
 from ._pin_spelling_words import written_forms_a_list_element_takes as _written_forms_a_list_element_takes
 from ._pin_spelling_words import written_name_of as _written_name_of
-from ._pin_type_choice import PinTypeChoice, PinTypeFromSetting
+from ._pin_type_choice import PinTypeChoice, PinTypeFromInput
 from ._pin_type_narrowing import FlowsAsValue, PinAnnotationNotTaken, PinTypeNarrowing
 from ._pin_type_narrowing import an_output_flowing_as_a_value_by, pin_type_narrowed_by
 from ._pin_typed_by_a_setting import declaration_of_a_pin_a_setting_types
@@ -175,7 +175,7 @@ def read_pin_declaration(
 
     A pin `of_the_runtimes_own_node`, a built-in's, may say three things an author's may not: a
     setting, `a_setting`, with no default, which a graph must set; a `PinTypeChoice` field; and
-    a pin written `Annotated[object, PinTypeFromSetting("...")]`, typed by that setting.
+    a pin written `Annotated[object, PinTypeFromInput("...")]`, typed by that setting.
     """
     reading = _PinReading(
         node,
@@ -244,7 +244,7 @@ class _PinReading:
             refuse_what_a_bundle_member_does_not_state(
                 self._pin_named, written_type, metadata, optional, self._refusal  # pyright: ignore[reportArgumentType]
             )
-        type_settings = [entry for entry in metadata if isinstance(entry, PinTypeFromSetting)]
+        type_settings = [entry for entry in metadata if isinstance(entry, PinTypeFromInput)]
         if type_settings:
             return self._read_a_pin_a_setting_types(
                 written_type, metadata, type_settings, optional, default
@@ -315,11 +315,11 @@ class _PinReading:
         self,
         written_type: object,
         metadata: "list[object]",
-        type_settings: "list[PinTypeFromSetting]",
+        type_settings: "list[PinTypeFromInput]",
         optional: bool,
         default: object,
     ) -> DeclaredPin:
-        """A pin carrying `PinTypeFromSetting("...")`, of the type that setting chooses."""
+        """A pin carrying `PinTypeFromInput("...")`, of the type that setting chooses."""
         declaration, chosen_among = declaration_of_a_pin_a_setting_types(
             pin_named=self._pin_named,
             written_type=written_type,
@@ -887,7 +887,7 @@ class _PinReading:
                 raise self._refusal(
                     f"{self._pin_named} carries {entry!r}, which no pin reads. To fix: drop "
                     f"it; a pin reads `NumberRange`, `NumberStep`, `NumberUnit`, `PinMeaning`, "
-                    f"`PinControl`, `FrameRate`, `FrameRateFromSetting`, `FormerlyNamed` and "
+                    f"`PinControl`, `FrameRate`, `FrameRateFromInput`, `FormerlyNamed` and "
                     f"`Description`.",
                     "pin_annotation_not_taken",
                 )

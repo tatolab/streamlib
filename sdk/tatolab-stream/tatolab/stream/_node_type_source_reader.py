@@ -683,14 +683,14 @@ class _ModuleDeclarationReading:
     def _graph_generator(
         self, function: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str
     ) -> dict[str, Any]:
-        promoted_config = [
+        promoted_inputs = [
             _promoted_setting(parameter, default)
             for parameter, default in _named_parameters_with_defaults(function)[1:]
         ]
         return {
             "generator": f"{self._module_name}:{qualname}",
             "description": inspect.cleandoc(ast.get_docstring(function, clean=False) or ""),
-            "promoted_config": promoted_config,
+            "promoted_inputs": promoted_inputs,
             "path": self._listed_path,
             "line": function.lineno,
         }

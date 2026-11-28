@@ -920,7 +920,7 @@ fn a_link_into_the_value_of_a_graph_input_is_refused() {
         .to_string();
 
     assert!(
-        refusal.contains("input `value` of `echo`, a setting, which takes no wire"),
+        refusal.contains("input `value` of `echo`, which takes no wire"),
         "{refusal}"
     );
     assert_eq!(stream.to_json().unwrap()["links"], json!([]));
@@ -958,7 +958,7 @@ fn a_document_linking_into_the_value_of_a_graph_input_is_refused_at_load() {
         .to_string();
 
     assert!(
-        refusal.contains("input `value` of `echo`, a setting, which takes no wire"),
+        refusal.contains("input `value` of `echo`, which takes no wire"),
         "{refusal}"
     );
     assert_eq!(stream.node_count(), 0, "the refused load added no node");

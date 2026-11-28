@@ -75,11 +75,11 @@ fn a_closed_set_and_a_tagged_union_read_their_values_in_order() {
     );
     let tagged_union = json!({ "oneOf": [
         { "properties": { "mode": { "const": "wire_only" } } },
-        { "properties": { "mode": { "const": "setting_only" }, "read": {} } }
+        { "properties": { "mode": { "const": "handed_to_its_node" }, "read": {} } }
     ] });
     assert_eq!(
         tags_of_a_tagged_union(&tagged_union, "mode").unwrap(),
-        ["wire_only", "setting_only"]
+        ["wire_only", "handed_to_its_node"]
     );
     assert!(string_values_of_a_closed_set(&tagged_union).is_err());
     assert!(tags_of_a_tagged_union(&closed_set, "mode").is_err());

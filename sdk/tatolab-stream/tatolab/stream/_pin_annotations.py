@@ -16,7 +16,7 @@ from typing import final
 
 __all__ = [
     "FrameRate",
-    "FrameRateFromSetting",
+    "FrameRateFromInput",
     "NumberStep",
     "NumberUnit",
     "PinControl",
@@ -154,16 +154,16 @@ class FrameRate:
 
 
 @final
-class FrameRateFromSetting(_WordAnnotation):
-    """That a Texture output's stream runs at the frame rate one of its node's settings holds,
-    by the setting's name: `FrameRateFromSetting("frames_per_second")`. The setting holds a whole
-    number of frames per second, or a `{"numerator", "denominator"}` map."""
+class FrameRateFromInput(_WordAnnotation):
+    """That a Texture output's stream runs at the frame rate one of its node's inputs holds, by
+    the input's name: `FrameRateFromInput("frames_per_second")`. The input holds a whole number
+    of frames per second, or a `{"numerator", "denominator"}` map."""
 
     __slots__ = ()
 
     @property
-    def setting(self) -> str:
-        """The setting's name."""
+    def input(self) -> str:
+        """The input's name."""
         return self.text
 
 

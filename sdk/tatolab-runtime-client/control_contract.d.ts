@@ -133,7 +133,7 @@ export interface ControlOperationRefusalOnTheWire {
  * What kind of refusal a refused call is. The set grows: a code a client does not know reads
  * as `refused`.
  */
-export type ControlOperationRefusalCode = "params_do_not_match_schema" | "operation_not_found" | "node_not_running" | "runtime_failed" | "port_not_found" | "input_takes_no_value" | "input_value_not_valid" | "stream_not_found" | "node_not_found" | "node_type_not_found" | "node_name_taken" | "link_already_exists" | "link_pin_types_do_not_connect" | "link_needs_a_module_conversion" | "input_takes_no_wire" | "link_streams_into_a_setting" | "file_not_found" | "file_changed_since_it_was_read" | "check_ran_out_of_time" | "extension_sdk_not_found" | "shader_node_fused_group_not_built" | "refused";
+export type ControlOperationRefusalCode = "params_do_not_match_schema" | "operation_not_found" | "node_not_running" | "runtime_failed" | "port_not_found" | "input_takes_no_value" | "input_value_not_valid" | "stream_not_found" | "node_not_found" | "node_type_not_found" | "node_name_taken" | "link_already_exists" | "link_pin_types_do_not_connect" | "link_needs_a_module_conversion" | "input_takes_no_wire" | "link_streams_into_a_value_only_input" | "file_not_found" | "file_changed_since_it_was_read" | "check_ran_out_of_time" | "extension_sdk_not_found" | "shader_node_fused_group_not_built" | "refused";
 
 /**
  * The link a refused operation names, each end as the caller named it.
@@ -626,7 +626,7 @@ export interface DiagnosticOnTheWire {
  * What a problem is. The set grows: a kind a client does not know reads as `other`, shown by
  * its `words` and recovered by its `recovery`.
  */
-export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "start_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_failed" | "node_raising" | "node_not_ready" | "edit_not_live" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "other";
+export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "start_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_failed" | "node_raising" | "node_not_ready" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "other";
 
 /**
  * Where a problem applies.
@@ -726,8 +726,8 @@ export interface StreamGraphOnTheWire {
    */
   links: Array<GraphLinkOnTheWire>;
   /**
-   * Every reference edge: a node's setting naming another node, read back live from the
-   * nodes' settings; absent when the graph holds none.
+   * Every reference edge: a node's input naming another node, read back live from the nodes'
+   * inputs; absent when the graph holds none.
    */
   references?: Array<ConfigNodeReferenceEdgeOnTheWire>;
   /**
@@ -846,12 +846,6 @@ export interface GraphNodeOnTheWire {
    * node is. A spec key, present on a fragment alone.
    */
   fragment?: GraphFragmentOnTheWire | null;
-  /**
-   * `false` on a node the stream's graph document holds and its running graph does not hold
-   * yet, drawn as the document writes it until the stream's playback stops; absent on every
-   * other node.
-   */
-  live?: boolean | null;
 }
 
 /**
@@ -936,15 +930,15 @@ export interface GraphNodePortOnTheWire {
   /**
    * What the port's pin states besides its type, such as its range, its unit and the control
    * that sets it, none of which decides a link: as its node type declares it, and on a
-   * `GraphInput`'s `value` input, as that node's settings state it. Absent on a port that
+   * `GraphInput`'s `value` input, as that node's other inputs state it. Absent on a port that
    * states none.
    */
   annotations?: PinAnnotations;
   /**
-   * On an input, whether a link may end at it: `false` on a setting read each run, a setting
-   * of a type no message carries, and every setting of a `GraphInput`, `GraphOutput`,
+   * On an input, whether a link may end at it: `false` on an input of a type no message
+   * carries, and every input its node is handed on a `GraphInput`, `GraphOutput`,
    * `SetVariable` or `GetVariable`. Absent on an output, on the `value` port of a graph
-   * interface or graph variable, and on a setting of a placed stream.
+   * interface or graph variable, and on an input value of a placed stream.
    */
   takes_a_wire?: boolean | null;
   /**
@@ -1290,7 +1284,7 @@ export interface GraphInterfacePortOnTheWire {
    */
   port: string;
   /**
-   * The pin type the port carries, the one its node's `pin_type` setting chooses; absent
+   * The pin type the port carries, the one its node's `pin_type` input chooses; absent
    * while the runtime waits for a link to settle it.
    */
   pin_type?: PinType | null;
@@ -1381,11 +1375,6 @@ export interface GraphLinkOnTheWire {
    * What the runtime keeps on the link, by what it is.
    */
   components: GraphLinkComponentsOnTheWire;
-  /**
-   * `false` on a link the stream's graph document holds and its running graph does not hold
-   * yet, carrying nothing until the stream's playback stops; absent on every other link.
-   */
-  live?: boolean | null;
 }
 
 /**
@@ -1556,12 +1545,12 @@ export interface LabelledNodeGroup {
 }
 
 /**
- * One reference edge: a setting of node `node` names node `referenced_node`. It carries no
+ * One reference edge: an input of node `node` names node `referenced_node`. It carries no
  * data and is never a link.
  */
 export interface ConfigNodeReferenceEdgeOnTheWire {
   /**
-   * The name of the node whose setting holds the reference.
+   * The name of the node whose input holds the reference.
    */
   node: string;
   /**
@@ -1927,7 +1916,7 @@ export type StreamGraphAction = ({
    */
   node: string;
   /**
-   * The input's name, as `graph` lists it under the node's `ports.inputs`, or a setting the node holds among its `input_values`.
+   * The input's name, as `graph` lists it under the node's `ports.inputs`, or an input the node is handed among its `input_values`.
    */
   input: string;
   /**
@@ -2022,10 +2011,6 @@ export interface GraphTransactionToolResult {
    * Each canvas note it placed.
    */
   added_notes?: Array<GraphTransactionAddedNote>;
-  /**
-   * Each node it built again to take a setting read at setup.
-   */
-  nodes_rebuilt?: Array<GraphTransactionRebuiltNode>;
   /**
    * Each input it set a value on that a link feeds, whose messages the node reads instead.
    */
@@ -2145,21 +2130,6 @@ export interface GraphTransactionAddedNote {
    * The UUID the runtime made for it.
    */
   note: string;
-}
-
-/**
- * A node a graph transaction built again, so it reads a setting it takes only when it is set
- * up.
- */
-export interface GraphTransactionRebuiltNode {
-  /**
-   * The stream the node is in, by stream id.
-   */
-  stream: string;
-  /**
-   * The node's UUID.
-   */
-  node: string;
 }
 
 /**
@@ -2373,12 +2343,12 @@ export interface ConvertNodeToInsertOnTheWire {
    */
   output_port: string;
   /**
-   * The type that output gives, under the settings `input_values` holds.
+   * The type that output gives, under the input values `input_values` holds.
    */
   output_pin_type: PinType;
   /**
-   * The settings the node holds, each by its input's name, picked for the link's input; absent
-   * when what its output gives follows no setting.
+   * The input values the node holds, each by its input's name, picked for the link's input;
+   * absent when what its output gives follows no input.
    */
   input_values?: { [key: string]: unknown };
 }
@@ -2584,7 +2554,7 @@ export interface SetNodeInputValueRequest {
    */
   node?: string | null;
   /**
-   * The input's name, as `graph` lists it under the node's `ports.inputs`, or a setting the node holds among its `input_values`.
+   * The input's name, as `graph` lists it under the node's `ports.inputs`, or an input the node is handed among its `input_values`.
    */
   input: string;
   /**
@@ -4997,9 +4967,9 @@ export interface GraphGeneratorListed {
    */
   description: string;
   /**
-   * Each parameter after the builder: a setting the fragment promotes.
+   * Each parameter after the builder: an input the fragment promotes.
    */
-  promoted_settings: Array<GraphGeneratorPromotedSettingReadFromSource>;
+  promoted_inputs: Array<GraphGeneratorPromotedInputReadFromSource>;
   /**
    * The file declaring it, relative to its source's root.
    */
@@ -5011,9 +4981,9 @@ export interface GraphGeneratorListed {
 }
 
 /**
- * One setting a graph generator promotes, as its parameter states it.
+ * One input a graph generator promotes, as its parameter states it.
  */
-export interface GraphGeneratorPromotedSettingReadFromSource {
+export interface GraphGeneratorPromotedInputReadFromSource {
   /**
    * The parameter's name.
    */
@@ -5122,7 +5092,8 @@ export type NodeTypeDescription = {
    */
   declared_at?: ProjectFilePlaceOnTheWire | null;
   /**
-   * Every input: each port that takes a wire, then each setting, which takes a value only.
+   * Every input: each port that takes a wire, then each field of a node type not yet typed,
+   * which takes a value only.
    */
   inputs: Array<NodeTypeInputDescribed>;
   /**
@@ -5206,11 +5177,6 @@ export interface NodeTypeInputDescribed {
    */
   takes_a_wire?: boolean;
   /**
-   * When its node reads an input the engine hands it: always each run, as every input is
-   * live. Absent on an input that takes a wire.
-   */
-  read?: SettingReadTime | null;
-  /**
    * The value it reads while nothing feeds it and no value is set, null for an input that
    * reads nothing by default; absent when it declares none.
    */
@@ -5230,13 +5196,7 @@ export interface NodeTypeInputDescribed {
 /**
  * Whether an input takes a wire, a stored value, or both.
  */
-export type NodeTypeInputMode = "wire_or_value" | "wire_only" | "setting_only";
-
-/**
- * When a node reads an input the engine hands it, under the name contract 4 publishes, which
- * contract 5 drops.
- */
-export type SettingReadTime = "at_setup" | "each_run";
+export type NodeTypeInputMode = "wire_or_value" | "wire_only";
 
 /**
  * How long a value set live on an input lives, as the input declares it, or as a `GraphInput`
@@ -6413,17 +6373,13 @@ export interface CallOperationRequest {
 
 /**
  * Whether an input takes a wire, a stored value, or both.
- * 
- * The variant the engine hands its value to serializes as contract 4's `setting_only`, and a
- * `read` beside it, which a `tatolab-stream` released before every input was live still
- * stamps, is ignored: every input is read each run.
  */
 export type NodeInputMode = {
   mode: "wire_or_value";
 } | {
   mode: "wire_only";
 } | {
-  mode: "setting_only";
+  mode: "handed_to_its_node";
 };
 
 /** Every component of the contract, by name: the type its schema states. */
@@ -6538,7 +6494,6 @@ export interface ControlContractComponents {
   GraphTransactionConnectedLink: GraphTransactionConnectedLink;
   GraphTransactionAddedGroup: GraphTransactionAddedGroup;
   GraphTransactionAddedNote: GraphTransactionAddedNote;
-  GraphTransactionRebuiltNode: GraphTransactionRebuiltNode;
   GraphTransactionInputOverriddenByALink: GraphTransactionInputOverriddenByALink;
   GraphTransactionSavedValueRetyped: GraphTransactionSavedValueRetyped;
   AddNodeRequest: AddNodeRequest;
@@ -6667,7 +6622,7 @@ export interface ControlContractComponents {
   NodeTypeKind: NodeTypeKind;
   NodeTypeDescribedFrom: NodeTypeDescribedFrom;
   GraphGeneratorListed: GraphGeneratorListed;
-  GraphGeneratorPromotedSettingReadFromSource: GraphGeneratorPromotedSettingReadFromSource;
+  GraphGeneratorPromotedInputReadFromSource: GraphGeneratorPromotedInputReadFromSource;
   NodeModuleNotReadable: NodeModuleNotReadable;
   DescribeNodeTypesRequest: DescribeNodeTypesRequest;
   DescribeNodeTypesToolResult: DescribeNodeTypesToolResult;
@@ -6676,7 +6631,6 @@ export interface ControlContractComponents {
   NodeTypeInputDescribed: NodeTypeInputDescribed;
   DeclaredPinType: DeclaredPinType;
   NodeTypeInputMode: NodeTypeInputMode;
-  SettingReadTime: SettingReadTime;
   NodeValueLifetime: NodeValueLifetime;
   NodeTypePortDescribed: NodeTypePortDescribed;
   NodeTypePinGroupDescribed: NodeTypePinGroupDescribed;
@@ -6860,7 +6814,7 @@ export interface ControlOperations {
   /**
    * Export a loaded stream's graph, or every loaded stream's, with each node's and link's state.
    *
-   * Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for a setting read each run, a setting of a type no message carries, and every setting of a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its settings state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgement gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_streams` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.
+   * Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgement gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_streams` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.
    *
    * Since contract version 1, experimental.
    */
@@ -6871,7 +6825,7 @@ export interface ControlOperations {
   /**
    * Apply operations on one project's stream graphs as one transaction, whole or not at all.
    *
-   * Apply operations on the graphs of one project's loaded streams as one transaction by its `author`: applied in order, whole or not at all, to each running stream, and with `mode` `commit`, the default, written to each stream's graph document and recorded as one commit on the project's history, which `undo` reverses as one. Answers `mode`, the `transaction` and `commit` recording a committed edit, each operation as applied, `added_nodes` with each new node's UUID and the name it took, and `connected_links` with each new link's `state` — `pending`, `wired`, or `error` with its `error_reason`. Refused whole, in the runtime's own words, with nothing changed. A `live` transaction sets each input of a node once, since each value set live is published as its own write: one setting the same input of the same node twice is refused with `refused` at its second set, before anything is applied. An input value `{"asset": "<uuid>"}` must name an asset the project holds. An `add_node` may give its node an `as`, which later operations of the same transaction name the node by. The transaction is announced on the project's change feed, the resource `list_assets` names as `transactions_resource_uri`.
+   * Apply operations on the graphs of one project's loaded streams as one transaction by its `author`: applied in order, whole or not at all, to each running stream, and with `mode` `commit`, the default, written to each stream's graph document and recorded as one commit on the project's history, which `undo` reverses as one. Answers `mode`, the `transaction` and `commit` recording a committed edit, each operation as applied, `added_nodes` with each new node's UUID and the name it took, and `connected_links` with each new link's `state` — `pending`, `wired`, or `error` with its `error_reason`. Refused whole, in the runtime's own words, with nothing changed. A `live` transaction sets each input of a node once, since each value set live is published as its own write: one that sets the same input of the same node twice is refused with `refused` at its second set, before anything is applied. An input value `{"asset": "<uuid>"}` must name an asset the project holds. An `add_node` may give its node an `as`, which later operations of the same transaction name the node by. The transaction is announced on the project's change feed, the resource `list_assets` names as `transactions_resource_uri`.
    *
    * Since contract version 1, stable.
    */
@@ -6893,7 +6847,7 @@ export interface ControlOperations {
   /**
    * Link an output port to an input port in one loaded stream, as one transaction.
    *
-   * Link an output port to an input port in one loaded stream, as one transaction, each end a node's UUID and a port name `graph` lists under that node's `ports`. A stream reads another stream's track at a relay through a `MoqTrackReceive` node. A link is spliced in by connecting a new node on both sides, then disconnecting the link it replaces — or all three in one `transact`. A link that would close a loop of function nodes with no `tatolab.stream:PreviousValue` node in it adds one and runs through it: the result names it under `added_nodes`, with its `node_type` and `inserted_because` `closes_a_loop`, and both of its links under `connected_links`. A link whose two pin types connect only through one built-in conversion, such as a Texture into a Tensor, adds that convert node in the same edit, collapsed, holding the settings it picks for the input, and runs through it: the result names it under `added_nodes` with `inserted_because` `converts_pin_types`; one `undo` removes the node and both links. Each `connected_links` entry carries the `free_conversion` and `warnings` its link gets. Two ends that both state a pin type connect when the input takes what the output sends: the same type; a Texture whose every pixel format is one the input lists, an input listing none taking any, and an output listing none connecting to an input that lists some; an encoded video or audio stream or an Asset whose every codec or media is one the input lists, an input listing none taking any, and an output listing none connecting only to an input that lists none; a Menu into a Menu, whatever options each lists; or a type the input reads from the output's for free: Boolean, Integer and Float among themselves, a Vector into a Vector or a Color, one number into a Vector or a Color, a Menu into a String. Any other pair is refused with `link_pin_types_do_not_connect`, naming both types and either the node or nodes to place between the two ends or that no node type converts between them. A pair that only a conversion an installed module or the project's own node declares bridges is refused with `link_needs_a_module_conversion`, naming each such node type; with exactly one, `suggested_call` is the `transact` that places it between the two ends, only when both ends are UUID-named nodes the edited level holds. A link a saved graph document already holds that these rules refuse is kept when the stream loads, as long as its two ports carry the same kind of message, and the runtime logs the refusal. A setting, read at setup or each run, takes a link from an output that flows as a `value`: once the stream has started, each value the link carries is handed to the running node, which reads it from its next run on, and a node started while the link has carried one, its source's value as that source set up among them, starts with it; a value its node refuses is logged, and the node keeps the value it held before. A value set on a setting while a link feeds it is kept but not handed to the node until the link is removed. A link into it from an output that flows as a `stream` or a `trigger` is refused with `link_streams_into_a_setting`, saved or not: place a node that samples it into a value between them, or set the setting's value with `set_node_input_value`. A link into a setting of a type no message carries, or into a setting of a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`, is refused with `input_takes_no_wire`. A function or shader node's output that flows as a `value` feeds a setting as any other node's does. Whatever evaluates a function node outside an island works its value out as it sets up, before the setting's node starts: the stream's function node pool, or the helper of its own every stateful function node runs in. The setting's node starts with that value, and each value worked out after that is handed to it as above. A shader node's output is a texture, which flows as a `stream`, so a link from it into a setting is refused with `link_streams_into_a_setting`. `graph` says under each input's `takes_a_wire` whether a link may end at it by these rules. These rules judge a link inside a placed stream, under a non-empty `level`, the same way, among the nodes of that level alone, by the settings each holds and the links the level holds, and judge each link a `PreviousValue` node closing a loop there is linked by; `connect` places no convert node there, so a link that needs one is refused naming it. A link there reaching a fragment node, a `GraphInput` or `GraphOutput` that does not yet say what it carries, or a node whose type is not described is saved unjudged, and its entry under `connected_links` says why under `not_judged_because`.
+   * Link an output port to an input port in one loaded stream, as one transaction, each end a node's UUID and a port name `graph` lists under that node's `ports`. A stream reads another stream's track at a relay through a `MoqTrackReceive` node. A link is spliced in by connecting a new node on both sides, then disconnecting the link it replaces — or all three in one `transact`. A link that would close a loop of function nodes with no `tatolab.stream:PreviousValue` node in it adds one and runs through it: the result names it under `added_nodes`, with its `node_type` and `inserted_because` `closes_a_loop`, and both of its links under `connected_links`. A link whose two pin types connect only through one built-in conversion, such as a Texture into a Tensor, adds that convert node in the same edit, collapsed, holding the input values it picks for the input it feeds, and runs through it: the result names it under `added_nodes` with `inserted_because` `converts_pin_types`; one `undo` removes the node and both links. Each `connected_links` entry carries the `free_conversion` and `warnings` its link gets. Two ends that both state a pin type connect when the input takes what the output sends: the same type; a Texture whose every pixel format is one the input lists, an input listing none taking any, and an output listing none connecting to an input that lists some; an encoded video or audio stream or an Asset whose every codec or media is one the input lists, an input listing none taking any, and an output listing none connecting only to an input that lists none; a Menu into a Menu, whatever options each lists; or a type the input reads from the output's for free: Boolean, Integer and Float among themselves, a Vector into a Vector or a Color, one number into a Vector or a Color, a Menu into a String. Any other pair is refused with `link_pin_types_do_not_connect`, naming both types and either the node or nodes to place between the two ends or that no node type converts between them. A pair that only a conversion an installed module or the project's own node declares bridges is refused with `link_needs_a_module_conversion`, naming each such node type; with exactly one, `suggested_call` is the `transact` that places it between the two ends, only when both ends are UUID-named nodes the edited level holds. A link a saved graph document already holds that these rules refuse is kept when the stream loads, as long as its two ports carry the same kind of message, and the runtime logs the refusal. An input its node is handed takes a link from an output that flows as a `value`: once the stream has started, each value the link carries is handed to the running node, which reads it from its next run on, and a node started while the link has carried one, its source's value as that source set up among them, starts with it; a value its node refuses is logged, and the node keeps the value it held before. A value set on such an input while a link feeds it is kept but not handed to the node until the link is removed. A link into it from an output that flows as a `stream` or a `trigger` is refused with `link_streams_into_a_value_only_input`, saved or not: place a node that samples it into a value between them, or set the input's value with `set_node_input_value`. A link into an input of a type no message carries, or into an input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`, is refused with `input_takes_no_wire`. A function or shader node's output that flows as a `value` feeds such an input as any other node's does. Whatever evaluates a function node outside an island works its value out as it sets up, before the node it feeds starts: the stream's function node pool, or the helper of its own every stateful function node runs in. The node it feeds starts with that value, and each value worked out after that is handed to it as above. A shader node's output is a texture, which flows as a `stream`, so a link from it into an input its node is handed is refused with `link_streams_into_a_value_only_input`. `graph` says under each input's `takes_a_wire` whether a link may end at it by these rules. These rules judge a link inside a placed stream, under a non-empty `level`, the same way, among the nodes of that level alone, by the input values each holds and the links the level holds, and judge each link a `PreviousValue` node closing a loop there is linked by; `connect` places no convert node there, so a link that needs one is refused naming it. A link there reaching a fragment node, a `GraphInput` or `GraphOutput` that does not yet say what it carries, or a node whose type is not described is saved unjudged, and its entry under `connected_links` says why under `not_judged_because`.
    *
    * Since contract version 1, stable.
    */
@@ -6904,7 +6858,7 @@ export interface ControlOperations {
   /**
    * Answer what `connect` would answer for one link in a loaded stream, changing nothing.
    *
-   * Answer what `connect` would answer for one link in a loaded stream, judged against its running graph by the same rules, changing neither the graph nor the project's history: it takes `connect`'s `stream`, `level`, `source` and `target`. `outcome` is one of the values its schema lists, each described there; with `refused` comes the whole `refusal` `connect` would answer, its `refusal_code` among them, such as `link_pin_types_do_not_connect`, `link_needs_a_module_conversion`, `input_takes_no_wire` or `link_streams_into_a_setting`. With `connects_through_convert_node` comes `convert_node`, the built-in node `connect` would place between the two ends: its `node_type`, the `input_port` and `output_port` the link runs through, their pin types, and the `input_values` it would hold. `warnings` lists what the link would do that a person may not expect, none of which blocks it. A link inside a placed stream, under a non-empty `level`, is judged among the nodes of that level as `connect` judges it there. Some links are not checked yet, and `check_link` itself fails on them, saying why: one reaching a fragment node or a `GraphInput` or `GraphOutput` that does not yet say what it carries; inside a placed stream, one reaching a node whose type is not described; and one closing a loop of function nodes, which `connect` closes through a `PreviousValue` node it adds.
+   * Answer what `connect` would answer for one link in a loaded stream, judged against its running graph by the same rules, changing neither the graph nor the project's history: it takes `connect`'s `stream`, `level`, `source` and `target`. `outcome` is one of the values its schema lists, each described there; with `refused` comes the whole `refusal` `connect` would answer, its `refusal_code` among them, such as `link_pin_types_do_not_connect`, `link_needs_a_module_conversion`, `input_takes_no_wire` or `link_streams_into_a_value_only_input`. With `connects_through_convert_node` comes `convert_node`, the built-in node `connect` would place between the two ends: its `node_type`, the `input_port` and `output_port` the link runs through, their pin types, and the `input_values` it would hold. `warnings` lists what the link would do that a person may not expect, none of which blocks it. A link inside a placed stream, under a non-empty `level`, is judged among the nodes of that level as `connect` judges it there. Some links are not checked yet, and `check_link` itself fails on them, saying why: one reaching a fragment node or a `GraphInput` or `GraphOutput` that does not yet say what it carries; inside a placed stream, one reaching a node whose type is not described; and one closing a loop of function nodes, which `connect` closes through a `PreviousValue` node it adds.
    *
    * Since contract version 3, stable.
    */
@@ -6915,7 +6869,7 @@ export interface ControlOperations {
   /**
    * Answer what `check_link` would answer for each link between one placed port and many candidate ports, changing nothing.
    *
-   * Answer, in one call, what `check_link` would answer for each link between one placed port of a loaded stream and many candidate ports of the other direction, changing nothing. `from` is the placed port: `{"output": {"node": …, "port": …}}`, each candidate then an input, or `{"input": …}`, each candidate then an output. `among` is `"placed_ports"`, every such port of every node at the level; `"node_type_ports"`, every such port of every node type the stream has described: the built-ins, the installed modules' types, and the project's own types once a node of each has been placed, to learn which node type can take an output before placing one; or `{"ends": [...]}`, these ends alone, each `{"kind": "placed_port", "node", "port"}` or `{"kind": "node_type_port", "node_type", "port"}`, with `member` naming one member of a bundle the port carries. Among placed or node type ports, each port carrying a bundle is followed by each of its members as an end of its own. Each entry of `candidates` holds its `end` and its `check`, which is exactly what `check_link` answers for that link. A node type's port is judged as the port of a node an `add_node` with no input values would place: one of several types by the one that connects best, any type, or a type found from a link or a setting, as the placed port's type, the last with the warning `type_found_only_once_placed`. A candidate `connect` would refuse is left out unless `include_refused` is true. A candidate `check_link` would not check yet is listed under `not_checked` with why: one reaching a fragment node, or a port of a fragment or a graph interface node type; one closing a loop of function nodes; and a port of a node type the stream has not described yet, which this call never describes, so place a node of it first. A non-empty `level` is refused, so check a link inside a placed stream with `check_link`, and so is a `from` naming a node the graph does not hold or a port its node does not have in that direction.
+   * Answer, in one call, what `check_link` would answer for each link between one placed port of a loaded stream and many candidate ports of the other direction, changing nothing. `from` is the placed port: `{"output": {"node": …, "port": …}}`, each candidate then an input, or `{"input": …}`, each candidate then an output. `among` is `"placed_ports"`, every such port of every node at the level; `"node_type_ports"`, every such port of every node type the stream has described: the built-ins, the installed modules' types, and the project's own types once a node of each has been placed, to learn which node type can take an output before placing one; or `{"ends": [...]}`, these ends alone, each `{"kind": "placed_port", "node", "port"}` or `{"kind": "node_type_port", "node_type", "port"}`, with `member` naming one member of a bundle the port carries. Among placed or node type ports, each port carrying a bundle is followed by each of its members as an end of its own. Each entry of `candidates` holds its `end` and its `check`, which is exactly what `check_link` answers for that link. A node type's port is judged as the port of a node an `add_node` with no input values would place: one of several types by the one that connects best, any type, or a type found from a link or an input, as the placed port's type, the last with the warning `type_found_only_once_placed`. A candidate `connect` would refuse is left out unless `include_refused` is true. A candidate `check_link` would not check yet is listed under `not_checked` with why: one reaching a fragment node, or a port of a fragment or a graph interface node type; one closing a loop of function nodes; and a port of a node type the stream has not described yet, which this call never describes, so place a node of it first. A non-empty `level` is refused, so check a link inside a placed stream with `check_link`, and so is a `from` naming a node the graph does not hold or a port its node does not have in that direction.
    *
    * Since contract version 3, stable.
    */
@@ -6926,7 +6880,7 @@ export interface ControlOperations {
   /**
    * Run one of the project's `@graph_generator` functions in the stream's own interpreter and place what it builds in a loaded stream's graph as a fragment node, as one transaction.
    *
-   * Run one of the project's `@graph_generator` functions in the stream's own interpreter and place what it builds in a loaded stream's graph as a fragment node, as one transaction: its generator as `type`, its promoted settings by name, and the nodes and links it built stored under `fragment`, each node with a UUID of its own. Run again under the name of a fragment the graph holds, it refreshes that fragment with the fresh run: each node it builds keeps the UUID of the node of the same name it built before, so links into the fragment and the graph's history hold. A generator that raises, refuses, or is not found is refused with its traceback, nothing changed. Answers as `transact` does, a new fragment node under `added_nodes`; undo restores the fragment as it was.
+   * Run one of the project's `@graph_generator` functions in the stream's own interpreter and place what it builds in a loaded stream's graph as a fragment node, as one transaction: its generator as `type`, its promoted inputs by name, and the nodes and links it built stored under `fragment`, each node with a UUID of its own. Run again under the name of a fragment the graph holds, it refreshes that fragment with the fresh run: each node it builds keeps the UUID of the node of the same name it built before, so links into the fragment and the graph's history hold. A generator that raises, refuses, or is not found is refused with its traceback, nothing changed. Answers as `transact` does, a new fragment node under `added_nodes`; undo restores the fragment as it was.
    *
    * Since contract version 1, stable.
    */
@@ -6957,7 +6911,7 @@ export interface ControlOperations {
   /**
    * Set the value one input of one node holds while no link feeds it, saved or live, as one transaction.
    *
-   * Set the value one input of one node holds while no link feeds it, as one transaction, on every kind of node: an input `graph` lists under the node's `ports.inputs`, or a setting it holds among its `input_values`. With `mode` `commit`, the default, the value is saved in the graph document, set on the running node and recorded as one commit that undo reverses to the value it replaced; with `mode` `live` it is set on the running node alone. A live value follows the lifetime its input declares: on a `kept` input, the default, it outlives Stop, the project's close and a restart of the runtime, and is held while the stream is stopped for its next Play; on a `reset` input it is taken off at Stop, so the input reads its saved value again, and a live set on it while the stream is stopped is refused with `node_not_running` and `not_running_because` `playback_stopped`. Omit `value`, or send `null`, to take the value off, so the input reads its declared default. The value is checked before anything is set: an input the node does not have is refused with `port_not_found`, an input that takes only a link with `input_takes_no_value`, and a value of another type or outside its range with `input_value_not_valid`, never clamped; each refusal names the node and the input. A set on an input a link feeds is kept and answered under `overridden_by_links`, since the link's messages are what the node reads. A set on a setting that a link feeds is kept and answered there too: the node goes on reading what the link carries, and is handed the set value once the link is removed. Omit `node` to set one of the stream's own inputs at the stream's own level: `input` names the port a top-level `GraphInput` declares, the set is made on that node's `value` input, which takes a value of the kind the `GraphInput` declares, a number within its `range`, and lasts as its `lifetime` says; a name no `GraphInput` declares is refused with `port_not_found`, naming the stream's inputs. A set of the `pin_type` of a top-level `GraphInput` that saves a value carries that value into the new type in the same commit, which one undo reverses whole: when exactly one conversion the stream registers takes the former type and gives the new one, the value is cast by it and then held within the Input's `range`, among them the built-in `FloatToInteger`, which truncates toward zero within an Integer's range, `IntegerToFloat`, exact, and `BooleanToInteger`, `IntegerToBoolean`, `BooleanToFloat` and `FloatToBoolean`, 0 and 1; with none, or when the one that fits is a module's, a node body that converts only inside a started stream, a value the new type takes as it is is kept; otherwise the value gives way to the new type's default, no saved value, as it does when more than one conversion fits, the cast is refused, or an Integer's `range` holds no whole number. Each such value is answered under `saved_values_retyped`: its `value_before`, the `value` it now saves and the conversion under `cast_by`, or why it took the default under `default_because` with each conversion that fits under `conversions_that_fit`. It is also an operation of `transact`, where a `live` transaction sets each input of a node once: a second live set of the same input is refused with `refused`, since each value set live is published as its own write.
+   * Set the value one input of one node holds while no link feeds it, as one transaction, on every kind of node: an input `graph` lists under the node's `ports.inputs`, or an input it is handed among its `input_values`. With `mode` `commit`, the default, the value is saved in the graph document, set on the running node and recorded as one commit that undo reverses to the value it replaced; with `mode` `live` it is set on the running node alone. A live value follows the lifetime its input declares: on a `kept` input, the default, it outlives Stop, the project's close and a restart of the runtime, and is held while the stream is stopped for its next Play; on a `reset` input it is taken off at Stop, so the input reads its saved value again, and a live set on it while the stream is stopped is refused with `node_not_running` and `not_running_because` `playback_stopped`. Omit `value`, or send `null`, to take the value off, so the input reads its declared default. The value is checked before anything is set: an input the node does not have is refused with `port_not_found`, an input that takes only a link with `input_takes_no_value`, and a value of another type or outside its range with `input_value_not_valid`, never clamped; each refusal names the node and the input. A set on an input a link feeds is kept and answered under `overridden_by_links`, since the link's messages are what the node reads. A set on an input its node is handed that a link feeds is kept and answered there too: the node goes on reading what the link carries, and is handed the set value once the link is removed. Omit `node` to set one of the stream's own inputs at the stream's own level: `input` names the port a top-level `GraphInput` declares, the set is made on that node's `value` input, which takes a value of the kind the `GraphInput` declares, a number within its `range`, and lasts as its `lifetime` says; a name no `GraphInput` declares is refused with `port_not_found`, naming the stream's inputs. A set of the `pin_type` of a top-level `GraphInput` that saves a value carries that value into the new type in the same commit, which one undo reverses whole: when exactly one conversion the stream registers takes the former type and gives the new one, the value is cast by it and then held within the Input's `range`, among them the built-in `FloatToInteger`, which truncates toward zero within an Integer's range, `IntegerToFloat`, exact, and `BooleanToInteger`, `IntegerToBoolean`, `BooleanToFloat` and `FloatToBoolean`, 0 and 1; with none, or when the one that fits is a module's, a node body that converts only inside a started stream, a value the new type takes as it is is kept; otherwise the value gives way to the new type's default, no saved value, as it does when more than one conversion fits, the cast is refused, or an Integer's `range` holds no whole number. Each such value is answered under `saved_values_retyped`: its `value_before`, the `value` it now saves and the conversion under `cast_by`, or why it took the default under `default_because` with each conversion that fits under `conversions_that_fit`. It is also an operation of `transact`, where a `live` transaction sets each input of a node once: a second live set of the same input is refused with `refused`, since each value set live is published as its own write.
    *
    * Since contract version 3, stable.
    */
@@ -6968,7 +6922,7 @@ export interface ControlOperations {
   /**
    * Give a node another name, a label, as one transaction.
    *
-   * Give a node another name, a label, as one transaction; the node keeps its UUID, which every address names it by. Refused while a setting of another node names it by its name.
+   * Give a node another name, a label, as one transaction; the node keeps its UUID, which every address names it by. Refused while an input of another node names it by its name.
    *
    * Since contract version 1, stable.
    */
@@ -7419,7 +7373,7 @@ export interface ControlOperations {
   /**
    * Place an imported project's stream in a loaded stream's graph as a fragment node, as one transaction.
    *
-   * Place a stream of an imported project in a loaded stream's graph, as one committed transaction: a fragment node of type `tatolab.project:StreamFragment` whose setting `stream`, `{"asset", "from"}`, references the stream. The graph document stores the reference alone; each load, and each change to the stream or its import, places the stream's nodes and links as its graph document under `imports/<folder>/` is on disk, each node under the UUID UUIDv5(fragment node's UUID, its own). Its Graph Input and Output nodes are the fragment's ports. Answers as `transact` does. Refused for a name a node of the graph already holds, and for a stream that holds the stream it is placed in, naming each stream of the cycle.
+   * Place a stream of an imported project in a loaded stream's graph, as one committed transaction: a fragment node of type `tatolab.project:StreamFragment` whose input `stream`, `{"asset", "from"}`, references the stream. The graph document stores the reference alone; each load, and each change to the stream or its import, places the stream's nodes and links as its graph document under `imports/<folder>/` is on disk, each node under the UUID UUIDv5(fragment node's UUID, its own). Its Graph Input and Output nodes are the fragment's ports. Answers as `transact` does. Refused for a name a node of the graph already holds, and for a stream that holds the stream it is placed in, naming each stream of the cycle.
    *
    * Since contract version 1, stable.
    */
@@ -7507,7 +7461,7 @@ export interface ControlOperations {
   /**
    * List the node types and graph generators a project offers, by the source each comes from.
    *
-   * List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the settings it promotes as `promoted_settings`. A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.
+   * List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the inputs it promotes as `promoted_inputs`. A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.
    *
    * Since contract version 3, stable.
    */
@@ -7518,7 +7472,7 @@ export interface ControlOperations {
   /**
    * Describe the inputs and outputs of the node types named, each with its pin type.
    *
-   * Describe each node type named in `node_types`, as `list_node_types` names it, from the best description the runtime has, in the order named. A described node type carries the source fields `list_node_types` gives it, `described_from`, its whole `documentation`, `category`, `kind`, `declared_at` (its path relative to its source's root and its line; absent on a built-in), and its `inputs` and `outputs`. Each port has its `name`, `documentation`, `pin_type` (the type, or how it is found: `is`, `one_of`, `any`, `same_as_input` or `set_by_input`) and `flow` (`value`, `stream` or `trigger`), and the `annotations` it states. Each input also has its `mode` (`wire_or_value`, `wire_only` or `setting_only`, an input the engine hands its node, always `read` `each_run`; either takes a link from an output that flows as a `value`, and each change is handed to the running node), `takes_a_wire`, whether a link may end at it: false for a setting of a type no message carries, such as a node reference or a pin type choice, and every setting of a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`, its `default_value`, its `lifetime` (`kept` or `reset`), and the JSON Schema a value set on it with `set_node_input_value` must satisfy as `value_json_schema`, its range folded in. A port of a node type not yet typed has no `pin_type` or `flow`, and its settings are listed after its ports as `setting_only` inputs. A project node type the runtime has not described in an interpreter is described from source, which reads no pin type. A node type that cannot be described carries `not_described_because`, a refusal with the runtime's words and, where the runtime serves one, the call that checks the project's code; the rest still describe. Refused whole, with `node_type_not_found` and the call to `list_node_types`, for a node type the project does not offer.
+   * Describe each node type named in `node_types`, as `list_node_types` names it, from the best description the runtime has, in the order named. A described node type carries the source fields `list_node_types` gives it, `described_from`, its whole `documentation`, `category`, `kind`, `declared_at` (its path relative to its source's root and its line; absent on a built-in), and its `inputs` and `outputs`. Each port has its `name`, `documentation`, `pin_type` (the type, or how it is found: `is`, `one_of`, `any`, `same_as_input` or `set_by_input`) and `flow` (`value`, `stream` or `trigger`), and the `annotations` it states. Each input also has its `mode` (`wire_or_value`, which takes a stored value and a link from an output that flows as a `value`, each change handed to the running node, or `wire_only`), `takes_a_wire`, whether a link may end at it: false for an input of a type no message carries, such as a node reference or a pin type choice, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`, its `default_value`, its `lifetime` (`kept` or `reset`), and the JSON Schema a value set on it with `set_node_input_value` must satisfy as `value_json_schema`, its range folded in. A port of a node type not yet typed has no `pin_type` or `flow`, and its fields are listed after its ports as `wire_or_value` inputs that take no wire. A project node type the runtime has not described in an interpreter is described from source, which reads no pin type. A node type that cannot be described carries `not_described_because`, a refusal with the runtime's words and, where the runtime serves one, the call that checks the project's code; the rest still describe. Refused whole, with `node_type_not_found` and the call to `list_node_types`, for a node type the project does not offer.
    *
    * Since contract version 3, stable.
    */
@@ -7639,7 +7593,7 @@ export interface ControlOperations {
   /**
    * Refresh, as one transaction, every fragment whose graph generator a changed module defines.
    *
-   * Refresh, as one transaction, every fragment of the project's loaded streams whose graph generator, or a generator nested in it, is defined in a module one of `changed_files` holds: each is run again with the promoted settings its fragment keeps, as `import_graph_generator` refreshes it, each node keeping its UUID by name. Answers as `transact` does; with no such fragment, it answers no operation and records no transaction. A generator that raises refuses the whole refresh with its traceback, nothing changed.
+   * Refresh, as one transaction, every fragment of the project's loaded streams whose graph generator, or a generator nested in it, is defined in a module one of `changed_files` holds: each is run again with the promoted inputs its fragment keeps, as `import_graph_generator` refreshes it, each node keeping its UUID by name. Answers as `transact` does; with no such fragment, it answers no operation and records no transaction. A generator that raises refuses the whole refresh with its traceback, nothing changed.
    *
    * Since contract version 1, stable.
    */
@@ -7712,10 +7666,10 @@ export type ControlOperationMethodName = keyof ControlOperations;
 export type ControlNotificationMethodName = keyof ControlNotifications;
 
 /** The contract version this package was generated from. */
-export declare const CONTROL_CONTRACT_VERSION: 4;
+export declare const CONTROL_CONTRACT_VERSION: 5;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 9;
+export declare const CONTROL_CONTRACT_REVISION: 0;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

@@ -21,7 +21,7 @@ from tatolab.stream import (
     Input,
     OutputPin,
     PinTypeChoice,
-    PinTypeFromSetting,
+    PinTypeFromInput,
     connection_type,
     node,
 )
@@ -34,7 +34,7 @@ OPUS = Annotated[EncodedAudio, EncodedCodecs("opus")]
 def Receive(
     *,
     content_type: Input[PinTypeChoice] = Input(PinTypeChoice(H264)),
-    content: OutputPin[Annotated[H264 | OPUS, PinTypeFromSetting("content_type")]],
+    content: OutputPin[Annotated[H264 | OPUS, PinTypeFromInput("content_type")]],
 ) -> None: ...
 
 

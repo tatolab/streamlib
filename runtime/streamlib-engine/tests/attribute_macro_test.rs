@@ -310,8 +310,8 @@ fn a_rate_read_from_a_value_input_reaches_the_descriptor_naming_that_input() {
         .annotations;
     assert_eq!(
         telemetry.sample_rate,
-        Some(ChannelsOutputPortSampleRate::FromSetting {
-            setting: "sample_rate".to_owned()
+        Some(ChannelsOutputPortSampleRate::FromInput {
+            input: "sample_rate".to_owned()
         })
     );
 }

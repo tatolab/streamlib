@@ -323,8 +323,8 @@ fn a_rate_read_from_a_value_input_names_it_by_its_identifier() {
     });
     assert_eq!(
         parsed.outputs[0].annotations.sample_rate,
-        Some(ChannelsOutputPortSampleRate::FromSetting {
-            setting: "sample_rate".to_string()
+        Some(ChannelsOutputPortSampleRate::FromInput {
+            input: "sample_rate".to_string()
         })
     );
 }

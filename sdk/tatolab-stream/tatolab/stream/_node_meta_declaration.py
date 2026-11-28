@@ -241,7 +241,7 @@ def _refuse_the_shape(node: str, has: str, to_fix: str, *, pin: Optional[str] = 
 
 
 def _takes_a_wire(input_port: "dict[str, Any]") -> bool:
-    return input_port.get("input_mode", {}).get("mode") != "setting_only"
+    return input_port.get("input_mode", {}).get("mode") != "handed_to_its_node"
 
 
 def _counted(names: "Sequence[str]", what: Literal["input", "output"]) -> str:

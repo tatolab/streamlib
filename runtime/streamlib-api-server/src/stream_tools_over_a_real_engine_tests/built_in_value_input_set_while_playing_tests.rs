@@ -34,8 +34,8 @@ fn a_project_holding_each_built_in_with_a_value_input() -> ProjectWithGraphDocum
     }))
 }
 
-/// Mental-revert: a built-in whose value input is read at setup is rebuilt by the set and named
-/// in `nodes_rebuilt`.
+/// Mental-revert: a built-in whose value input is read at setup is rebuilt by the set, and the
+/// running graph no longer matches its document.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_value_input_of_a_built_in_set_while_playing_rebuilds_no_node() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -58,7 +58,7 @@ async fn each_value_input_of_a_built_in_set_while_playing_rebuilds_no_node() {
         (MAKE_BUNDLE_UUID, "bundle_type", json!(a_tone())),
         (BREAK_BUNDLE_UUID, "bundle_type", json!(a_tone())),
     ] {
-        let answer = engine
+        engine
             .the_answer_or_the_refusal_of(
                 "transact",
                 json!({ "author": an_agent_named("alice"), "operations": [
@@ -69,10 +69,6 @@ async fn each_value_input_of_a_built_in_set_while_playing_rebuilds_no_node() {
             )
             .await
             .unwrap_or_else(|refusal| panic!("`{input}` of {node} is set: {refusal:?}"));
-        assert!(
-            answer.get("nodes_rebuilt").is_none(),
-            "setting `{input}` of {node} rebuilds no node: {answer}"
-        );
     }
 
     let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &stream_id).await;

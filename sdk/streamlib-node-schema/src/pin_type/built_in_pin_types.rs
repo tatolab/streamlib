@@ -349,7 +349,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         ),
         BuiltInPinTypeName::NodeReference => row(
             "Node reference",
-            "A setting naming another node of the graph. It never takes a wire.",
+            "An input naming another node of the graph. It never takes a wire.",
             VALUE_ONLY,
             &[],
             &["NodeReference"],
@@ -357,7 +357,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         ),
         BuiltInPinTypeName::PinTypeChoice => row(
             "Pin type choice",
-            "A setting that chooses another port's pin type; its value is a pin type. It never \
+            "An input that chooses another port's pin type; its value is a pin type. It never \
              takes a wire.",
             VALUE_ONLY,
             &[],

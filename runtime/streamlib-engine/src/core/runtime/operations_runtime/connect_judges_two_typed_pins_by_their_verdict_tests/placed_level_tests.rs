@@ -135,7 +135,7 @@ fn a_link_at_a_placed_level_takes_the_verdict_connect_takes() {
             )
             .expect_err("a setting takes no stream"),
         ),
-        PinLinkRefusal::StreamIntoASetting { .. }
+        PinLinkRefusal::StreamIntoAValueOnlyInput { .. }
     ));
     let through_a_convert_node = what_a_connect_makes_of(
         &level,

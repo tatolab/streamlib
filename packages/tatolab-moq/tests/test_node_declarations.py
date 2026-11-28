@@ -143,7 +143,7 @@ def test_each_node_is_one_function_whose_every_input_is_live():
     for node_function in (MoqGateway, MoqTrack, MoqTrackSend, MoqTrackReceive):
         assert not isinstance(node_function, type)
         for port in getattr(node_function, NODE_DECLARATION_INPUT_PORTS_STAMP):
-            assert port.get("input_mode", {}).get("mode") != "setting_only", (node_function, port)
+            assert port.get("input_mode", {}).get("mode") != "handed_to_its_node", (node_function, port)
 
 
 def test_a_receive_hands_its_native_half_what_it_carries_and_the_codec_its_choice_holds():

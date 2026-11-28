@@ -88,7 +88,7 @@ fn the_type_its_values_are_read_as(
         .map(|pin| pin.pin_type.clone())
         .ok_or_else(|| {
             Error::InvalidLink(format!(
-                "the link from `{from}` into setting `{}.{setting}` is not wired: neither end \
+                "the link from `{from}` into input `{}.{setting}` is not wired: neither end \
                  states a pin type, so the value it carries cannot be read",
                 to_node.display_name
             ))
@@ -274,7 +274,7 @@ impl TheReadOfALinkIntoASetting {
             Err(why) if !std::mem::replace(&mut handed_over.a_message_was_passed_over, true) => {
                 tracing::warn!(
                     setting = %reader.setting,
-                    "a message on the link into setting `{}` does not read as a {}, so it is \
+                    "a message on the link into input `{}` does not read as a {}, so it is \
                      passed over: {why}",
                     reader.setting,
                     reader.pin_type

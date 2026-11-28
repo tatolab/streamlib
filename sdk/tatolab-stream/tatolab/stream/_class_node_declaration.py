@@ -105,7 +105,7 @@ def read_class_node_ports(node_class: type) -> tuple[list[DeclaredPort], list[De
 
     A built-in node, which the runtime implements, is never constructed in Python, and its fields
     say what the runtime declares: a setting with no default, which a graph must set, a
-    `PinTypeChoice` setting, a pin typed `Annotated[object, PinTypeFromSetting("...")]`, a setting
+    `PinTypeChoice` setting, a pin typed `Annotated[object, PinTypeFromInput("...")]`, a setting
     read each run, and a field `PublishedOnAnOutput()`, which declares an output of its name as
     well. Each field or pin `read_pin_declaration` refuses is refused as a
     `NodeDeclarationRefusal`.
@@ -196,7 +196,7 @@ class _ClassNodeReading:
                     port=port["name"],
                     form=form,
                     pin_declaration=port["pin_declaration"],
-                    a_setting=port.get("input_mode", {}).get("mode") == "setting_only",
+                    a_setting=port.get("input_mode", {}).get("mode") == "handed_to_its_node",
                     default=(
                         self._default_of(attribute_name)
                         if form == "field"
@@ -672,7 +672,7 @@ class _NodeFunctionReading(_ClassNodeReading):
                 f"`{self._node}`'s input `{name}` carries `{input_modes[0]!r}`, and every input of "
                 f"a node function is live: a computed value whose build reads it builds again "
                 f"when it changes. To fix: drop it, and read `{name}` in a `computed(...)` build.",
-                "setting_on_a_node_function",
+                "input_handed_to_its_node_on_a_node_function",
                 pin=name,
             )
         if annotation is written:

@@ -671,8 +671,8 @@ fn a_texture_outputs_frame_rate_reaches_the_schema_stated_or_from_a_value_input(
     );
     assert_eq!(
         schema.outputs[1].annotations.frame_rate,
-        Some(ImageOutputPortFrameRate::FromSetting {
-            setting: "frames_per_second".into()
+        Some(ImageOutputPortFrameRate::FromInput {
+            input: "frames_per_second".into()
         })
     );
     assert_eq!(schema.outputs[2].annotations.frame_rate, None);

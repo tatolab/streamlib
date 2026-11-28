@@ -549,9 +549,9 @@ fn a_recorded_stream_linking_into_a_graph_inputs_value_is_held_with_that_link_se
     assert!(
         rendered["links"].as_array().unwrap().iter().any(|link| {
             link["state"] == "error"
-                && link["error_reason"].as_str().is_some_and(|why| {
-                    why.contains("input `value` of `echo`, a setting, which takes no wire")
-                })
+                && link["error_reason"]
+                    .as_str()
+                    .is_some_and(|why| why.contains("input `value` of `echo`, which takes no wire"))
         }),
         "{rendered}"
     );
