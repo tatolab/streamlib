@@ -4,25 +4,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use serial_test::serial;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
 use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner, RuntimeOperations};
-use streamlib::sdk::schemars::JsonSchema;
 use streamlib_engine::core::Result;
 use streamlib_project_repository::StreamGraphOperation;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[schemars(crate = "streamlib::sdk::schemars")]
-pub struct FrameWidthTakingTestNodeConfig {
-    #[serde(default)]
-    pub frame_width: u32,
-}
-
 #[streamlib::sdk::node(
     execution = manual,
+    input("frame_width", pin_type = Integer, takes_a_value = true),
 )]
 pub fn frame_width_taking_test_node() {}
 
@@ -32,7 +24,7 @@ fn a_running_stream_with_a_frame_width_taking_node() -> (
     Arc<LoadedStreamInThisRuntime>,
     Uuid,
 ) {
-    NODE_REGISTRY.register_with_a_config_schema_for_a_test::<FrameWidthTakingTestNode::Node, FrameWidthTakingTestNodeConfig>();
+    NODE_REGISTRY.register::<FrameWidthTakingTestNode::Node>();
     let project_directory = tempfile::tempdir().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
@@ -110,13 +102,13 @@ fn the_graph_answers_a_config_the_running_node_took_as_soon_as_the_edit_answers(
 
 #[test]
 #[serial]
-fn a_config_the_schema_of_its_setting_refuses_is_refused_and_the_node_keeps_its_config() {
+fn a_config_the_type_of_its_input_refuses_is_refused_and_the_node_keeps_its_config() {
     let (_project_directory, _runner, stream, node) =
         a_running_stream_with_a_frame_width_taking_node();
 
     let refusal =
         set_the_node_config_live(&stream, node, serde_json::json!({"frame_width": "wide"}))
-            .expect_err("a width the schema of the setting refuses is refused")
+            .expect_err("a width the type of the input refuses is refused")
             .to_string();
 
     assert!(refusal.contains("`frame_width`"), "{refusal}");

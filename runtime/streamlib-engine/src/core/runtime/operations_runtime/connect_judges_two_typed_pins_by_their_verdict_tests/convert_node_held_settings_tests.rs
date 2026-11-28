@@ -10,7 +10,7 @@ use serde_json::{Map, json};
 
 use super::*;
 use crate::core::descriptors::{
-    DeclaredPinType, PinConversionOutputPick, PinConversionOutputPicked,
+    DeclaredPinType, NodeInputMode, PinConversionOutputPick, PinConversionOutputPicked,
 };
 use crate::core::graph::{Graph, GraphEdgeWithComponents, LinkPinTypesDifferComponent};
 
@@ -82,14 +82,19 @@ fn register_the_held_settings_fixture_node_types() {
             .register_a_conversion_picking_for_a_test(
                 a_node_type(
                     NodeClassImportPath::of_built_in_node(RASTER_TO_TEXTURE),
-                    vec![a_typed_port("raster", raster())],
+                    vec![
+                        a_typed_port("raster", raster()),
+                        PortDescriptor::new(
+                            "format",
+                            "",
+                            false,
+                            PinDeclaration::exactly(PinType::String {}),
+                        )
+                        .with_input_mode(NodeInputMode::HandedToItsNode),
+                    ],
                     vec![a_texture_port("image", &[])],
                 )
-                .stating_a_conversion()
-                .with_config_schema(json!({
-                    "type": "object",
-                    "properties": {"format": {"type": "string"}},
-                })),
+                .stating_a_conversion(),
                 Box::new(|_node| Err(Error::NotSupported("a fixture runs no node".to_owned()))),
                 PinConversionOutputPick {
                     picked_for: the_format_picked_for,

@@ -79,17 +79,6 @@ fn a_node_declaring_no_config_takes_none_and_says_which_key_had_nowhere_to_go() 
     assert_eq!(node.name(), "TestNode");
 }
 
-#[test]
-fn a_node_declaring_no_config_publishes_an_empty_object_schema() {
-    let descriptor = TestNode::Node::descriptor().expect("a descriptor");
-    let config_schema = descriptor
-        .config_schema
-        .expect("every macro-emitted descriptor carries a document");
-    assert_eq!(config_schema["type"], "object");
-    assert_eq!(config_schema["additionalProperties"], false);
-    assert!(config_schema.get("properties").is_none());
-}
-
 const PROBE_NODE_DESCRIPTION: &str = "Records `video_out` to `path`.";
 
 #[streamlib::sdk::node(

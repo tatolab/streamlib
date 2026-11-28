@@ -369,7 +369,6 @@ fn a_described_class_of_the_projects_own_code(
         "execution": { "mode": "reactive" },
         "scheduling_priority": null,
         "paced_by_real_time": false,
-        "config_schema": { "type": "object" },
         "input_ports": input_ports,
         "output_ports": output_ports,
     })

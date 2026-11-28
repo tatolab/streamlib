@@ -21,7 +21,6 @@ pub(super) fn described_node_type_with_input_ports(
         "execution": {"mode": "continuous", "interval_ms": 20},
         "scheduling_priority": "high",
         "paced_by_real_time": false,
-        "config_schema": {"type": "object"},
         "input_ports": input_ports,
         "output_ports": [{"name": "levels", "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "float"}}, "flow": "stream"}, "description": "the levels it measured"}],
     })
@@ -602,10 +601,6 @@ fn a_described_node_type_reads_into_a_python_descriptor_and_its_execution() {
     assert_eq!(descriptor.runtime, NodeRuntime::Python);
     assert_eq!(descriptor.description, "consumes audio");
     assert_eq!(descriptor.scheduling.priority, ThreadPriority::High);
-    assert_eq!(
-        descriptor.config_schema,
-        Some(serde_json::json!({"type": "object"}))
-    );
     assert_eq!(descriptor.inputs[0].name, "audio");
     assert_eq!(
         descriptor.inputs[0].delivery_profile.as_deref(),
@@ -644,29 +639,16 @@ fn an_unknown_execution_mode_is_refused_naming_it() {
     assert!(refusal_of(&described).contains("\"eventually\""));
 }
 
-/// A Python node takes each value as an input, so it describes no config schema; the catalog
-/// serves the empty config's, as it does for a native node that takes none.
+/// A Rust function node a `tatolab-stream` released before its config fields were inputs
+/// stamped a config schema; it is read past, and the node is described by its inputs alone.
 ///
-/// Mental-revert: requiring the key again refuses every Python node with `missing key`.
+/// Mental-revert: refusing the key refuses every node of such a module.
 #[test]
-fn a_node_describing_no_config_schema_is_served_the_empty_configs() {
+fn a_config_schema_an_older_tatolab_stream_stamped_is_read_past() {
     let mut described = described_node_type_with_input_ports(serde_json::json!([]));
-    described.as_object_mut().unwrap().remove("config_schema");
+    described["config_schema"] = serde_json::json!({"type": "object"});
 
-    let declaration = read(&described).unwrap();
-
-    assert_eq!(
-        declaration.descriptor.config_schema,
-        Some(EmptyConfig::node_config_schema_document())
-    );
-}
-
-#[test]
-fn a_config_schema_that_is_not_an_object_is_refused() {
-    let mut described = described_node_type_with_input_ports(serde_json::json!([]));
-    described["config_schema"] = serde_json::json!(["not", "an", "object"]);
-
-    assert!(refusal_of(&described).contains("config_schema must be a JSON object"));
+    read(&described).unwrap_or_else(|refusal| panic!("the described node type reads: {refusal}"));
 }
 
 /// The decorator refuses the sentinel; this reader does not, and must not.

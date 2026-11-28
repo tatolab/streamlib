@@ -34,26 +34,12 @@ const ANNOTATIONS_OF_THE_STREAM_AN_OUTPUT_CARRIES: [&str; 4] = [
 const PIN_TYPES: &str = "._pin_types";
 const PIN_TYPE_CHOICE: &str = "._pin_type_choice";
 
-/// Refuse a built-in `descriptor` declaring what a class node cannot: a config schema listing
-/// a key, or a port that states neither one pin type nor the setting choosing its type.
+/// Refuse a built-in `descriptor` declaring what a class node cannot: a port that states neither
+/// one pin type nor the setting choosing its type.
 pub(super) fn refuse_what_a_class_node_cannot_declare(
     descriptor: &BuiltInNodeDescriptor,
     refused_item_label: &str,
 ) -> Result<()> {
-    if let Some(config_keys) = descriptor
-        .config_schema
-        .as_ref()
-        .and_then(|config_schema| config_schema.get("properties"))
-        .and_then(Value::as_object)
-        .filter(|properties| !properties.is_empty())
-    {
-        let config_keys: Vec<&str> = config_keys.keys().map(String::as_str).collect();
-        bail!(
-            "{refused_item_label} takes a config of `{}`, and a built-in declares each value it \
-             takes as a setting, as a class node does",
-            config_keys.join("`, `")
-        );
-    }
     if let Some(port) = descriptor
         .inputs
         .iter()

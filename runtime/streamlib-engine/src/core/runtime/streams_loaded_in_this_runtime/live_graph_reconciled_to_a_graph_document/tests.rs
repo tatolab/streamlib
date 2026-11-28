@@ -596,7 +596,6 @@ fn a_describe_answer_of(described_node_types: &[(&NodeClassImportPath, &str)]) -
                 "execution": {"mode": "reactive"},
                 "scheduling_priority": null,
                 "paced_by_real_time": false,
-                "config_schema": {"type": "object"},
                 "input_ports": [{"name": input_port, "description": "", "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "string"}}, "flow": "stream"}, "delivery_profile": "newest"}],
                 "output_ports": [],
             }))

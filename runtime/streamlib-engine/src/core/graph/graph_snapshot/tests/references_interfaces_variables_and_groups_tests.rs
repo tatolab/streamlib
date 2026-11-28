@@ -45,22 +45,13 @@ fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneStre
     };
     for descriptor in [
         descriptor_of("Gateway", GATEWAY_CLASS_FOR_THE_REFERENCE_TESTS),
-        descriptor_of("Track", TRACK_CLASS_FOR_THE_REFERENCE_TESTS)
-            .with_input(an_input_holding_a_node_reference(
+        descriptor_of("Track", TRACK_CLASS_FOR_THE_REFERENCE_TESTS).with_input(
+            an_input_holding_a_node_reference(
                 "gateway",
                 GATEWAY_CLASS_FOR_THE_REFERENCE_TESTS,
                 false,
-            ))
-            .with_config_schema(serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "track": {"type": "string"},
-                    "gateway_or_its_name": {"anyOf": [
-                        {streamlib_node_schema::NODE_REFERENCE_SCHEMA_KEYWORD: {}},
-                        {"type": "string"}
-                    ]}
-                }
-            })),
+            ),
+        ),
         descriptor_of("Send", SEND_CLASS_FOR_THE_REFERENCE_TESTS).with_input(
             an_input_holding_a_node_reference("track", TRACK_CLASS_FOR_THE_REFERENCE_TESTS, true),
         ),
@@ -185,21 +176,6 @@ fn a_reference_key_holding_anything_but_a_node_object_is_refused_naming_the_key(
 }
 
 #[test]
-fn a_key_taking_a_reference_or_a_string_validates_a_string() {
-    let graph = GraphSnapshot::from_graph_document(serde_json::json!({
-        "nodes": [{
-            "name": "camera-track",
-            "type": TRACK_CLASS_FOR_THE_REFERENCE_TESTS,
-            "input_values": {"gateway_or_its_name": "cloudflare"}
-        }]
-    }))
-    .unwrap();
-    graph
-        .validate(&node_types_with_a_track_naming_its_gateway_by_reference())
-        .expect("a string is the key's other value");
-}
-
-#[test]
 fn a_setter_no_get_reads_still_holds_a_node_the_graph_holds() {
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [
@@ -225,7 +201,7 @@ fn a_setter_no_get_reads_still_holds_a_node_the_graph_holds() {
 }
 
 #[test]
-fn a_node_object_under_a_key_no_schema_marks_is_plain_config() {
+fn a_node_object_under_a_key_no_input_holds_a_reference_under_is_plain_config() {
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [{
             "name": "cloudflare",
@@ -236,7 +212,7 @@ fn a_node_object_under_a_key_no_schema_marks_is_plain_config() {
     .unwrap();
     graph
         .validate(&node_types_with_a_track_naming_its_gateway_by_reference())
-        .expect("a key no schema marks is never read as a reference");
+        .expect("a key no input holds a reference under is never read as a reference");
 }
 
 /// A link's ends are both in the stream that loads the graph, so an end
@@ -687,68 +663,6 @@ fn a_graph_with_groups_writes_them_into_its_graph_document() {
         serde_json::json!([{"id": A_GROUP_UUID, "title": "sources"}])
     );
     assert_eq!(GraphSnapshot::from_graph_document(document).unwrap(), graph);
-}
-
-const GLOW_CLASS_FOR_THE_EXPOSED_CONFIG_FIELD_TESTS: &str =
-    "graph_snapshot_exposed_config_field_tests.nodes:Glow";
-
-/// A stream that described a Python node type `Glow`, reading `video_in` and configured
-/// by a number `strength`.
-fn node_types_with_a_glow_configured_by_a_strength() -> NodeTypesOneStreamResolves {
-    let node_types = NodeTypesOneStreamResolves::new();
-    node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
-            crate::core::compiler::compiler_ops::function_node_island::tests::a_function_node_type(
-                GLOW_CLASS_FOR_THE_EXPOSED_CONFIG_FIELD_TESTS,
-                &["video_in"],
-                &["video_out"],
-            )
-            .with_config_schema(serde_json::json!({
-                "type": "object",
-                "properties": {"strength": {"type": "number", "default": 0.5}},
-            })),
-            crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
-                Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
-            ),
-        )
-        .expect("the type is described into the stream");
-    node_types
-}
-
-fn a_graph_whose_graph_input_drives_the_glows_strength(
-    exposed_config_fields: &[&str],
-) -> GraphSnapshot {
-    GraphSnapshot::from_graph_document(serde_json::json!({
-        "nodes": [
-            {"id": Uuid::new_v4(), "name": "glow",
-             "type": GLOW_CLASS_FOR_THE_EXPOSED_CONFIG_FIELD_TESTS,
-             "exposed_config_fields": exposed_config_fields},
-            {"id": Uuid::new_v4(), "name": "glow_strength", "type": "tatolab.stream:GraphInput",
-             "input_values": {"port": "glow_strength", "pin_type": {"type": "float"}, "range": [0, 1]}},
-        ],
-        "links": [
-            {"source": {"node": "glow_strength", "port": "value"},
-             "target": {"node": "glow", "port": "strength"}},
-        ]
-    }))
-    .unwrap()
-}
-
-/// A setting a node's type's config schema lists takes no wire, whether or not the node was
-/// saved exposing it.
-///
-/// Mental-revert: reading the saved exposure as an input port validates the link.
-#[test]
-fn a_link_into_a_config_field_is_refused_naming_its_inputs_though_the_node_exposes_it() {
-    let refusal = a_graph_whose_graph_input_drives_the_glows_strength(&["strength"])
-        .validate(&node_types_with_a_glow_configured_by_a_strength())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        refusal.contains("node `glow` has no input port `strength`")
-            && refusal.contains("video_in"),
-        "{refusal}"
-    );
 }
 
 /// A node saved exposing config fields before its type was typed opens exposing none: on a

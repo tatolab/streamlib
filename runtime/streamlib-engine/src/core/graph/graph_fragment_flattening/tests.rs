@@ -15,8 +15,7 @@ const TINT_UUID: &str = "6f0a1c52-3d0e-4c1b-9a43-6a0c1f8f0a04";
 
 const TINT_NODE_TYPE: &str = "looks.nodes:Tint";
 
-/// A stream that described `Tint`, whose config schema marks `reads_radius_of` alone as a
-/// node reference.
+/// A stream that described `Tint`, whose `reads_radius_of` input alone holds a node reference.
 fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesOneStreamResolves {
     let node_types = NodeTypesOneStreamResolves::new();
     let descriptor = crate::core::descriptors::NodeDescriptor::new(
@@ -24,13 +23,29 @@ fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesO
         crate::core::descriptors::NodeClassImportPath::new(TINT_NODE_TYPE).unwrap(),
         "fragment flattening test",
     )
-    .with_config_schema(serde_json::json!({
-        "type": "object",
-        "properties": {
-            "reads_radius_of": {streamlib_node_schema::NODE_REFERENCE_SCHEMA_KEYWORD: {}},
-            "label_shaped_like_a_reference": {"type": "object"},
-        }
-    }));
+    .with_input(
+        crate::core::descriptors::PortDescriptor::new(
+            "reads_radius_of",
+            "",
+            false,
+            crate::core::descriptors::PinDeclaration::exactly(
+                crate::core::descriptors::PinType::NodeReference {
+                    referenced_node_type: None,
+                    one_referrer_per_referenced_node: false,
+                },
+            ),
+        )
+        .with_input_mode(crate::core::descriptors::NodeInputMode::HandedToItsNode),
+    )
+    .with_input(
+        crate::core::descriptors::PortDescriptor::of_a_pin_declared_or_not(
+            "label_shaped_like_a_reference",
+            "",
+            false,
+            None,
+        )
+        .with_input_mode(crate::core::descriptors::NodeInputMode::WireOrValue),
+    );
     node_types
         .register_a_type_described_in_this_streams_node_interpreter(
             descriptor,

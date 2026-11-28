@@ -1,9 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-pub use streamlib_node_schema::config_schema_document::{
-    NodeConfigJsonSchema, schema_carrying_the_declared_description,
-};
 pub use streamlib_node_schema::description_lint::{
     DescribedDeclaration, DescriptionLintFinding, DescriptionLintProblem,
     lint_the_descriptions_of_a_node_type,
@@ -33,10 +30,10 @@ pub use streamlib_node_schema::{
     ArrayOutputPortResidency, AudioWindowContract, AudioWindowContractDeclaredValues,
     ChannelsOutputPortSampleRate, ChannelsOutputPortSampleType, FunctionNodeLanguage,
     ImageOutputPortFrameRate, ImageStreamContentLightLevel, ImageStreamFacts, ImageStreamFrameRate,
-    ImageStreamMasteringDisplayColourVolume, NODE_REFERENCE_SCHEMA_KEYWORD, NodeClassImportPath,
-    NodeClassShortName, NodeKind, NodeReferenceInConfig, NodeScheduling, NodeValueLifetime,
-    PIN_GROUP_MOST_SLOTS, PacketsStreamFacts, PinGroupDescriptor, PinGroupSlotCount,
-    PinGroupSlotPort, PortStreamFacts, output_port_frame_rate_resolved_against_config,
+    ImageStreamMasteringDisplayColourVolume, NodeClassImportPath, NodeClassShortName, NodeKind,
+    NodeReferenceInConfig, NodeScheduling, NodeValueLifetime, PIN_GROUP_MOST_SLOTS,
+    PacketsStreamFacts, PinGroupDescriptor, PinGroupSlotCount, PinGroupSlotPort, PortStreamFacts,
+    output_port_frame_rate_resolved_against_config,
     refuse_audio_window_beside_a_skipping_delivery_profile,
     refuse_stream_facts_of_another_pin_type,
 };

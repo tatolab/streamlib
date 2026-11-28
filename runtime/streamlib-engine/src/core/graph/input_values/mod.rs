@@ -3,14 +3,13 @@
 
 //! The one check of a value set on a node's input, in both modes and before any value of a
 //! transaction is applied. An input whose port names its pin type takes what the type takes; a
-//! port not yet typed keeps the checks it had before, and a setting its type's config schema
-//! lists takes what the schema states of it.
+//! port not yet typed keeps the checks it had before.
 
 use serde_json::{Map, Value};
 
 use crate::core::descriptors::{NodeClassImportPath, NodeKind, PinNumberRange};
 use crate::core::graph::PortInfo;
-use crate::core::nodes::{NodeTypesOneStreamResolves, the_config_fields_described_as_settings};
+use crate::core::nodes::NodeTypesOneStreamResolves;
 
 mod bundle_input_read;
 mod live_input_values;
@@ -108,10 +107,6 @@ pub fn refuse_an_input_value_its_input_does_not_take(
     }) else {
         return Ok(());
     };
-    let settings_its_config_schema_lists = node_types
-        .descriptor(node_type)
-        .map(|descriptor| the_config_fields_described_as_settings(&descriptor))
-        .unwrap_or_default();
     let the_input_port = ports
         .the_input_of_the_type_a_name_finds(input)
         .map(|port| port.typed_by_its_setting_in(&ports.inputs, node.input_values_after_the_set));
@@ -148,124 +143,21 @@ pub fn refuse_an_input_value_its_input_does_not_take(
             None => Ok(()),
         };
     }
-    let Some(setting) = settings_its_config_schema_lists
-        .iter()
-        .find(|setting| setting.name == input)
-    else {
-        let its_inputs: Vec<String> = ports
-            .inputs
-            .iter()
-            .map(|port| port.name.clone())
-            .chain(
-                settings_its_config_schema_lists
+    Err(InputValueRefusal::of(
+        InputValueRefusalCode::PortNotFound,
+        format!(
+            "node `{}` (`{node_type}`) has no input `{input}`; its inputs are {}. To fix: name \
+             one of them",
+            node.name,
+            names_in_backticks(
+                &ports
+                    .inputs
                     .iter()
-                    .map(|setting| setting.name.clone()),
+                    .map(|port| port.name.clone())
+                    .collect::<Vec<_>>()
             )
-            .collect();
-        return Err(InputValueRefusal::of(
-            InputValueRefusalCode::PortNotFound,
-            format!(
-                "node `{}` (`{node_type}`) has no input `{input}`; its inputs are {}. To fix: \
-                 name one of them",
-                node.name,
-                names_in_backticks(&its_inputs)
-            ),
-        ));
-    };
-    let Some(value) = value else {
-        return Ok(());
-    };
-    refuse_a_value_the_schema_of_a_setting_refuses(&setting.field_value_json_schema, value).map_err(
-        |refusal| {
-            InputValueRefusal::of(
-                InputValueRefusalCode::InputValueNotValid,
-                format!(
-                    "the value of input `{input}` of `{}` is {value}, and its type refuses it: \
-                     node `{}`'s setting `{input}` is refused by what the config schema of its \
-                     type `{node_type}` states of it: {refusal}",
-                    node.name, node.name
-                ),
-            )
-        },
-    )
-}
-
-/// Refuse the input values of node `node_name` of `node_type` when the config schema its type
-/// states refuses its settings, the values naming no input port of the type, read whole: a value
-/// a setting's schema refuses, a setting the schema requires and no value holds, or a name the
-/// schema is closed to, as a view's is. A value on an input port is left to the checks of that
-/// port, and a `null` value holds nothing.
-pub(crate) fn refuse_input_values_the_config_schema_of_its_type_refuses(
-    node_types: &NodeTypesOneStreamResolves,
-    node_name: &str,
-    node_type: &NodeClassImportPath,
-    input_values: &Map<String, Value>,
-) -> crate::core::error::Result<()> {
-    let (Some(config_schema), Some(ports)) = (
-        node_types
-            .descriptor(node_type)
-            .and_then(|descriptor| descriptor.config_schema),
-        node_types.port_info(node_type),
-    ) else {
-        return Ok(());
-    };
-    let settings: Map<String, Value> = input_values
-        .iter()
-        .filter(|(name, value)| {
-            !value.is_null() && ports.the_input_of_the_type_a_name_finds(name).is_none()
-        })
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect();
-    let refused = |refusal: String| crate::core::error::Error::NodeConfigRefused {
-        node_name: node_name.to_owned(),
-        node_type: node_type.clone(),
-        refusal,
-    };
-    let validator = jsonschema::validator_for(&config_schema).map_err(|unreadable| {
-        refused(format!(
-            "its type publishes a config schema the runtime cannot read: {unreadable}"
-        ))
-    })?;
-    let settings = Value::Object(settings);
-    let what_the_schema_refuses: Vec<String> = validator
-        .iter_errors(&settings)
-        .map(|refusal| {
-            let setting = refusal.instance_path().to_string();
-            if setting.is_empty() {
-                refusal.to_string()
-            } else {
-                format!("`{}`: {refusal}", setting.trim_start_matches('/'))
-            }
-        })
-        .collect();
-    if what_the_schema_refuses.is_empty() {
-        return Ok(());
-    }
-    Err(refused(format!(
-        "the config schema of its type refuses its settings: {}",
-        what_the_schema_refuses.join("; ")
-    )))
-}
-
-/// Refuse `value` when `setting_schema`, the schema a node type's config schema states of one
-/// of its settings, refuses it, saying what it refuses; a schema the runtime cannot read refuses
-/// nothing it could check.
-fn refuse_a_value_the_schema_of_a_setting_refuses(
-    setting_schema: &Value,
-    value: &Value,
-) -> Result<(), String> {
-    let Ok(validator) = jsonschema::validator_for(setting_schema) else {
-        return Ok(());
-    };
-    let what_the_schema_refuses: Vec<String> = validator
-        .iter_errors(value)
-        .map(|refusal| refusal.to_string())
-        .collect();
-    if what_the_schema_refuses.is_empty() {
-        Ok(())
-    } else {
-        Err(what_the_schema_refuses.join("; "))
-    }
+        ),
+    ))
 }
 
 /// Refuse `value`, set on member `member` of input `input` of `node`, `port` when the input is a

@@ -130,10 +130,9 @@ impl LoadedStreamInThisRuntime {
     }
 
     /// Set each of `sets` on the node `node_run_id`, in order, and hand the node what its inputs
-    /// read now; whole or not at all. When a set is on a setting, its type's config schema lists
-    /// or a setting port, the values the node holds once every set is made are checked once: by
-    /// the schema the type states of each setting and of its settings whole, and by each port the
-    /// graph's interface declares, before any is made, and by each reference it makes once all
+    /// read now; whole or not at all. When a set is on a setting port, the values the node holds
+    /// once every set is made are checked once: by each port the graph's interface declares,
+    /// before any is made, and by each reference it makes once all
     /// are; a refusal puts back each value set, last first. A set is never refused for a wired
     /// link it leaves with two ends that no longer connect: the next commit holds that link
     /// unwired, as [`Self::judge_again_the_links_the_type_choices_of_the_node_reach`] says.
@@ -235,10 +234,9 @@ impl LoadedStreamInThisRuntime {
     }
 
     /// Refuse `sets` on the node `node_run_id` when the values it would hold once all are made
-    /// break what its type's config schema states of a setting set or of its settings whole, or
-    /// a port the graph's interface declares, which would no longer meet the port of the node
-    /// linked to it; answers whether a set is on a setting. Sets on inputs that are no setting are
-    /// no refusal here.
+    /// break a port the graph's interface declares, which would no longer meet the port of the
+    /// node linked to it; answers whether a set is on a setting. Sets on inputs that are no
+    /// setting are no refusal here.
     fn refuse_settings_the_sets_would_leave_refused(
         &self,
         node_run_id: &NodeRunId,
@@ -249,13 +247,9 @@ impl LoadedStreamInThisRuntime {
             let Some(node) = graph.traversal().v(node_run_id).first() else {
                 return Ok(false);
             };
-            let is_a_schema_setting = |input: &str| {
-                node.input_port(input).is_none()
-                    && node_types.its_config_schema_lists_the_setting(&node.node_type, input)
-            };
             let is_a_setting = |input: &str| {
-                is_a_schema_setting(input)
-                    || node.input_port(input).is_some_and(PortInfo::is_handed_to_its_node)
+                node.input_port(input)
+                    .is_some_and(PortInfo::is_handed_to_its_node)
             };
             if !sets.iter().any(|set| is_a_setting(&set.input)) {
                 return Ok(false);
@@ -265,34 +259,16 @@ impl LoadedStreamInThisRuntime {
                 let input = node
                     .input_port(&set.input)
                     .map_or(set.input.as_str(), |port| port.name.as_str());
-                if let Some(after_the_set) = streamlib_project_repository::the_input_value_after_the_set(
-                    input_values_after_the_sets.remove(input),
-                    set.member.as_deref(),
-                    set.value.as_ref(),
-                ) {
+                if let Some(after_the_set) =
+                    streamlib_project_repository::the_input_value_after_the_set(
+                        input_values_after_the_sets.remove(input),
+                        set.member.as_deref(),
+                        set.value.as_ref(),
+                    )
+                {
                     input_values_after_the_sets.insert(input.to_owned(), after_the_set);
                 }
             }
-            for set in sets.iter().filter(|set| is_a_schema_setting(&set.input)) {
-                crate::core::graph::input_values::refuse_an_input_value_its_input_does_not_take(
-                    node_types,
-                    &crate::core::graph::input_values::NodeAnInputValueIsSetOn {
-                        name: &node.display_name,
-                        node_type: &node.node_type,
-                        input_values_after_the_set: &input_values_after_the_sets,
-                    },
-                    &set.input,
-                    set.member.as_deref(),
-                    set.value.as_ref(),
-                )
-                .map_err(|refusal| Error::Configuration(refusal.words))?;
-            }
-            crate::core::graph::input_values::refuse_input_values_the_config_schema_of_its_type_refuses(
-                node_types,
-                &node.display_name,
-                &node.node_type,
-                &input_values_after_the_sets,
-            )?;
             self.graph_only_nodes_as_drawn
                 .lock()
                 .interface_as_drawn
@@ -810,13 +786,7 @@ fn set_the_saved_value(
         .first_mut()
         .ok_or_else(|| Error::NodeNotFound(node_run_id.to_string()))?;
     let node_uuid = node.node_uuid;
-    let is_a_setting_its_config_schema_lists = node.input_port(input).is_none()
-        && node_types.its_config_schema_lists_the_setting(&node.node_type, input);
-    let Some(input) = node
-        .input_port(input)
-        .map(|port| port.name.clone())
-        .or_else(|| is_a_setting_its_config_schema_lists.then(|| input.to_owned()))
-    else {
+    let Some(input) = node.input_port(input).map(|port| port.name.clone()) else {
         return Err(Error::NodePortNotFound {
             node_run_id: node.display_name.clone(),
             port_name: input.to_string(),

@@ -45,6 +45,7 @@ mod stream_graph_placed_stream_level;
 mod stream_graph_placed_stream_ports;
 mod stream_graph_studio_contract;
 mod tatolab_view_manifest;
+mod tatolab_view_settings_as_inputs;
 #[cfg(feature = "history")]
 mod view_manifest_check;
 
@@ -197,5 +198,6 @@ pub use tatolab_view_manifest::{
     VIEW_CONTRACT_READ_MINOR, a_panel_writes, is_a_type_a_panel_writes_a_value_of,
     read_tatolab_view_manifest,
 };
+pub use tatolab_view_settings_as_inputs::TatolabViewSettingInput;
 #[cfg(feature = "history")]
 pub use view_manifest_check::{ViewManifestsChecked, check_a_projects_view_manifests};

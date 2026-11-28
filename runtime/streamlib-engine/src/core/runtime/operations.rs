@@ -266,8 +266,8 @@ pub trait RuntimeOperations: Send + Sync {
     ) -> Result<String>;
 
     /// Refuse a node of type `node_type` named `node_name` holding `input_values` that a live
-    /// add to this stream would refuse: a type it does not resolve once described, or a config
-    /// the type's config schema refuses.
+    /// add to this stream would refuse: a type it does not resolve once described, or a value
+    /// naming a node the graph does not hold.
     fn refuse_a_node_a_live_add_would_refuse(
         &self,
         node_type: &str,
@@ -323,11 +323,6 @@ pub trait RuntimeOperations: Send + Sync {
 
     /// Export graph state as JSON asynchronously.
     fn to_json_async(&self) -> BoxFuture<'_, Result<serde_json::Value>>;
-
-    /// This stream's graph as `graph` answers it: its running graph, each view node with the
-    /// settings its view's manifest declares among its inputs. Every edit and check reads
-    /// `to_json_async`.
-    fn the_graph_as_answered_async(&self) -> BoxFuture<'_, Result<serde_json::Value>>;
 
     /// Hold output port `port_name` of the node whose UUID, as `graph` lists it under `id`, is
     /// `node_id` open for a viewer,

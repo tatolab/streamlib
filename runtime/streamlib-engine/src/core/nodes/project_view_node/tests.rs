@@ -41,26 +41,46 @@ fn the_deck_manifest() -> JsonValue {
     })
 }
 
+/// A view's settings are ordinary inputs of its node, declared as every other node's inputs
+/// are: each takes a wire or a value, of the pin type its schema states, holding its default.
+///
+/// Mental-revert: describing the settings by a config schema leaves them out of the node's
+/// inputs, so a value set on one never reaches the running view.
 #[test]
-fn a_view_node_takes_only_the_settings_its_view_declares_unless_the_view_opens_them() {
-    let config_schema_of = |manifest: JsonValue| {
-        the_node_type_of_a_project_view(&a_view_read_from("acme-dj:deck", manifest))
-            .expect("a node view that opens is a node type")
-            .config_schema
-            .expect("a view node publishes a config schema")
-    };
-    let mut no_settings = the_deck_manifest();
-    no_settings.as_object_mut().unwrap().remove("settings");
+fn each_setting_a_view_declares_is_an_input_of_its_node_taking_a_wire_or_a_value() {
+    let mut manifest = the_deck_manifest();
+    manifest["settings"]["properties"]["fit"] =
+        json!({ "type": "string", "enum": ["fit", "actual_size"], "default": "fit" });
+    let descriptor = the_node_type_of_a_project_view(&a_view_read_from("acme-dj:deck", manifest))
+        .expect("a node view that opens is a node type");
+
+    let bpm = descriptor
+        .inputs
+        .iter()
+        .find(|input| input.name == "bpm")
+        .expect("the setting is an input");
+    assert_eq!(bpm.input_mode, Some(NodeInputMode::WireOrValue));
+    assert_eq!(bpm.pin_default, Some(json!(120)));
     assert_eq!(
-        config_schema_of(no_settings),
-        json!({ "type": "object", "properties": {}, "additionalProperties": false })
+        bpm.pin_declaration.as_ref().map(|pin| pin.pin_type.clone()),
+        Some(DeclaredPinType::Is {
+            pin_type: PinType::Float { exact_size: None }
+        })
     );
-    let mut open_settings = the_deck_manifest();
-    open_settings["settings"]["additionalProperties"] = json!(true);
+    let fit = descriptor
+        .inputs
+        .iter()
+        .find(|input| input.name == "fit")
+        .expect("the setting is an input");
     assert_eq!(
-        config_schema_of(open_settings)["additionalProperties"],
-        json!(true)
+        fit.pin_declaration.as_ref().map(|pin| pin.pin_type.clone()),
+        Some(DeclaredPinType::Is {
+            pin_type: PinType::Menu {
+                option_names: vec!["fit".into(), "actual_size".into()]
+            }
+        })
     );
+    assert_eq!(fit.delivery_profile.as_deref(), Some("newest"));
 }
 
 #[test]
@@ -72,12 +92,6 @@ fn a_node_view_is_a_node_type_of_its_declared_ports_description_and_settings() {
     assert_eq!(descriptor.node_class_import_path.as_str(), "acme-dj:deck");
     assert_eq!(descriptor.node_class_short_name.as_str(), "DJ Deck");
     assert_eq!(descriptor.description, "Two turntables and a crossfader.");
-    assert_eq!(
-        descriptor.config_schema,
-        Some(json!({ "type": "object",
-                     "properties": { "bpm": { "type": "number", "default": 120 } },
-                     "additionalProperties": false }))
-    );
     let ports = |ports: &[PortDescriptor]| -> Vec<(String, String, Option<DeclaredPinType>, bool)> {
         ports
             .iter()
@@ -101,6 +115,14 @@ fn a_node_view_is_a_node_type_of_its_declared_ports_description_and_settings() {
                 "What plays.".to_string(),
                 Some(DeclaredPinType::Is {
                     pin_type: PinType::Audio {}
+                }),
+                false
+            ),
+            (
+                "bpm".to_string(),
+                String::new(),
+                Some(DeclaredPinType::Is {
+                    pin_type: PinType::Float { exact_size: None }
                 }),
                 false
             ),

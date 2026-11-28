@@ -24,15 +24,12 @@ use typed_built_in_node::{
     ImportedName, refuse_what_a_class_node_cannot_declare, render_fields_and_pins,
 };
 
-/// One built-in's catalog entry, as the descriptor example prints it. The
-/// config schema stays a JSON value, read only to refuse a built-in that takes one.
+/// One built-in's catalog entry, as the descriptor example prints it.
 #[derive(Debug, Deserialize)]
 pub struct BuiltInNodeDescriptor {
     #[serde(rename = "type")]
     built_in_node_type: String,
     description: String,
-    #[serde(default)]
-    config_schema: Option<Value>,
     inputs: Vec<BuiltInNodePortDescriptor>,
     outputs: Vec<BuiltInNodePortDescriptor>,
 }
