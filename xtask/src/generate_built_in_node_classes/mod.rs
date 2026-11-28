@@ -134,8 +134,8 @@ fn python_spelling_of_a_frame_rate(frame_rate: &BuiltInNodeImageOutputFrameRate)
             numerator,
             denominator,
         } => format!("`rate=ImageStreamFrameRate({numerator}, {denominator})`"),
-        BuiltInNodeImageOutputFrameRate::FromInput { input: setting } => {
-            format!("its `{setting}` input")
+        BuiltInNodeImageOutputFrameRate::FromInput { input } => {
+            format!("its `{input}` input")
         }
     }
 }

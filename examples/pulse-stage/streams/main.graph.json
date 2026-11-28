@@ -625,8 +625,7 @@
               "flow": "value"
             },
             "input_mode": {
-              "mode": "setting_only",
-              "read": "at_setup"
+              "mode": "handed_to_its_node"
             },
             "pin_default": 3
           },
@@ -643,8 +642,7 @@
               "flow": "value"
             },
             "input_mode": {
-              "mode": "setting_only",
-              "read": "at_setup"
+              "mode": "handed_to_its_node"
             },
             "pin_default": 0.9
           }

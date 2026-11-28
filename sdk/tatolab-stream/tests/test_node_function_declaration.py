@@ -187,7 +187,7 @@ def test_an_input_only_the_runtimes_own_nodes_declare_is_refused_inside_or_aroun
     """Mental-revert: look for `HandedToItsNode` only inside `Input[...]`, and the one written
     around it declares an input the engine hands the node in place of a live value input."""
     refused = refusal_of(declared_with_keywords(gain))
-    assert (refused.finding_code, refused.pin) == ("setting_on_a_node_function", "level")
+    assert (refused.finding_code, refused.pin) == ("input_handed_to_its_node_on_a_node_function", "level")
 
 
 def test_setting_only_is_retired_naming_the_live_value_input_that_replaces_it() -> None:

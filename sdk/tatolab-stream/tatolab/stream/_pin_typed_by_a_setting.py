@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The declaration of a pin carrying `PinTypeFromInput("...")`, of the type that setting
+"""The declaration of a pin carrying `PinTypeFromInput("...")`, of the type that input
 chooses: on the runtime's own node a value written `object`, and on a module's node an output of
-several stream types, each one the setting may choose."""
+several stream types, each one the input may choose."""
 
 from __future__ import annotations
 
@@ -43,15 +43,15 @@ def declaration_of_a_pin_a_setting_types(
     member_pin_type: Callable[[object], PinType],
     refusal: _Refusal,
 ) -> tuple[PinDeclarationOnTheWire, tuple[PinType, ...]]:
-    """The declaration of `pin_named`, typed by the one setting `type_settings` names, and each
-    type that setting may choose: on a module's node, the members of the union an `OutputPin` is
+    """The declaration of `pin_named`, typed by the one input `type_settings` names, and each
+    type that input may choose: on a module's node, the members of the union an `OutputPin` is
     written as, each read by `member_pin_type`, carried as a stream; on the runtime's own node,
     which chooses among every type, a value written `object`, unset while it holds none when
     `optional`, whose default, if any, is `None`. `refusal` makes the refusal of `words` under a
     finding code; the caller states its former names."""
     if len(type_settings) > 1:
         raise refusal(
-            f"{pin_named} carries {len(type_settings)} `PinTypeFromInput`s; one setting "
+            f"{pin_named} carries {len(type_settings)} `PinTypeFromInput`s; one input "
             f"chooses its type. To fix: keep one.",
             "pin_annotation_repeated",
         )
@@ -68,7 +68,7 @@ def declaration_of_a_pin_a_setting_types(
         )
     if written_type is not object:
         raise refusal(
-            f"{pin_named} carries `{setting!r}` on {written_type!r}, and the setting chooses its "
+            f"{pin_named} carries `{setting!r}` on {written_type!r}, and the input chooses its "
             f"whole type. To fix: write it `object`.",
             "pin_annotation_not_taken",
         )
@@ -100,10 +100,10 @@ def _declaration_of_an_output_pin_a_setting_chooses_among(
     refusal: _Refusal,
 ) -> tuple[PinDeclarationOnTheWire, tuple[PinType, ...]]:
     """A module's `OutputPin[Annotated[A | B, PinTypeFromInput("...")]]`: a stream of the one
-    type of `A`, `B`, ... the setting chooses."""
+    type of `A`, `B`, ... the input chooses."""
     if not an_output_pin:
         raise refusal(
-            f"{pin_named} carries `{setting!r}`, and on a module's node a setting chooses the "
+            f"{pin_named} carries `{setting!r}`, and on a module's node an input chooses the "
             f"type of an `OutputPin` alone. To fix: type it as one of several types its link "
             f"finds, `InputPin[A | B]`, or as one type.",
             "pin_type_not_read_yet",
@@ -111,7 +111,7 @@ def _declaration_of_an_output_pin_a_setting_chooses_among(
     if not is_a_union(written_type):
         raise refusal(
             f"{pin_named} carries `{setting!r}` on {name_of(written_type)}, one type, so the "
-            f"setting has nothing to choose. To fix: write each type it may choose, "
+            f"input has nothing to choose. To fix: write each type it may choose, "
             f"`OutputPin[Annotated[EncodedVideo | EncodedAudio, {setting!r}]]`, or drop it.",
             "pin_annotation_not_taken",
         )
@@ -152,7 +152,7 @@ def _refuse_what_only_a_pin_of_one_type_takes(
     for entry in metadata:
         if not isinstance(entry, (Description, FormerlyNamed, PinTypeFromInput)):
             raise refusal(
-                f"{pin_named} is typed by the setting `{setting.input}`, and carries "
+                f"{pin_named} is typed by the input `{setting.input}`, and carries "
                 f"{entry!r}, which only a pin of one type takes. To fix: {fix}",
                 "pin_annotation_not_taken",
             )

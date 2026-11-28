@@ -246,7 +246,7 @@ impl RefusalCodeAndPlace {
                     refused_input: Some(input_name.clone()),
                     ..Self::coded(InputTakesNoWire)
                 },
-                PinLinkRefusal::StreamIntoASetting {
+                PinLinkRefusal::StreamIntoAValueOnlyInput {
                     node_name,
                     input_name,
                     ..

@@ -139,7 +139,7 @@ pub(super) fn parse_stream_fact_key(
         "rate" => {
             annotations.sample_rate = Some(
                 match the_input_a_fact_is_read_from(content, "rate", read_from_value_inputs)? {
-                    Some(setting) => ChannelsOutputPortSampleRate::FromInput { input: setting },
+                    Some(input) => ChannelsOutputPortSampleRate::FromInput { input },
                     None => {
                         let rate: LitInt = content.parse()?;
                         ChannelsOutputPortSampleRate::Stated(rate.base10_parse()?)
@@ -151,7 +151,7 @@ pub(super) fn parse_stream_fact_key(
             annotations.frame_rate = Some(
                 match the_input_a_fact_is_read_from(content, "frame_rate", read_from_value_inputs)?
                 {
-                    Some(setting) => ImageOutputPortFrameRate::FromInput { input: setting },
+                    Some(input) => ImageOutputPortFrameRate::FromInput { input },
                     None => {
                         let frames_per_second: LitInt = content.parse()?;
                         ImageOutputPortFrameRate::Stated(

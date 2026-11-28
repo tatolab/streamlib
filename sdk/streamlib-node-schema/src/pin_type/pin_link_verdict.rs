@@ -106,7 +106,7 @@ pub enum PinLinkRefusal {
     },
     /// A Stream or a Trigger output enters a setting, which takes a Value wire only, since the
     /// engine reads each value its wire carries and hands it to the node.
-    StreamIntoASetting {
+    StreamIntoAValueOnlyInput {
         /// The output end.
         output: PinLinkEndNamed,
         /// How the output's messages are read.
@@ -212,7 +212,7 @@ impl fmt::Display for PinLinkRefusal {
                 "a link enters input `{input_name}` of `{node_name}`, which takes no wire. To fix: \
                  set its value with `set_node_input_value`"
             ),
-            Self::StreamIntoASetting {
+            Self::StreamIntoAValueOnlyInput {
                 output,
                 output_flow,
                 node_name,
@@ -416,7 +416,7 @@ pub fn pin_link_verdict(
             .is_some_and(NodeInputMode::is_handed_to_its_node)
     {
         return PinLinkVerdict {
-            outcome: PinLinkOutcome::Refused(Box::new(PinLinkRefusal::StreamIntoASetting {
+            outcome: PinLinkOutcome::Refused(Box::new(PinLinkRefusal::StreamIntoAValueOnlyInput {
                 output: output.into(),
                 output_flow,
                 node_name: input.end.node_name.to_owned(),

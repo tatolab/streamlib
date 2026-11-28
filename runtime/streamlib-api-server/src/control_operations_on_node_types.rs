@@ -498,7 +498,7 @@ fn a_graph_generator_listed(generator: GraphGeneratorReadFromSource) -> GraphGen
     GraphGeneratorListed {
         generator: generator.generator,
         description: generator.description,
-        promoted_inputs: generator.promoted_config,
+        promoted_inputs: generator.promoted_inputs,
         path: generator.path,
         line: generator.line,
     }

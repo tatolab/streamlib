@@ -93,7 +93,7 @@ def test_a_generator_run_answers_the_fragment_node_it_is_stored_as(
         "generators.looks:look",
         "--name",
         "Front Look",
-        "--settings",
+        "--inputs",
         json.dumps({"port": "camera"}),
     )
 
@@ -161,8 +161,8 @@ def test_a_fragment_given_no_name_takes_its_generators(project_directory: Path) 
             "promotes a setting `video` and its fragment declares an Input `video`",
         ),
         (("generators.absent:look",), "ModuleNotFoundError: No module named 'generators.absent'"),
-        (("generators.looks:look", "--settings", '{"radius": 3}'), "it promotes no `radius`"),
-        (("generators.looks:look", "--settings", "[]"), "promoted settings are one JSON object"),
+        (("generators.looks:look", "--inputs", '{"radius": 3}'), "it promotes no `radius`"),
+        (("generators.looks:look", "--inputs", "[]"), "promoted inputs are one JSON object"),
         (("look",), "named by its import path, `<module>:<function>`"),
     ],
 )

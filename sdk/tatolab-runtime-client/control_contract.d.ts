@@ -1916,7 +1916,7 @@ export type StreamGraphAction = ({
    */
   node: string;
   /**
-   * The input's name, as `graph` lists it under the node's `ports.inputs`, or a setting the node holds among its `input_values`.
+   * The input's name, as `graph` lists it under the node's `ports.inputs`, or an input the node is handed among its `input_values`.
    */
   input: string;
   /**
@@ -2554,7 +2554,7 @@ export interface SetNodeInputValueRequest {
    */
   node?: string | null;
   /**
-   * The input's name, as `graph` lists it under the node's `ports.inputs`, or a setting the node holds among its `input_values`.
+   * The input's name, as `graph` lists it under the node's `ports.inputs`, or an input the node is handed among its `input_values`.
    */
   input: string;
   /**
@@ -5092,7 +5092,8 @@ export type NodeTypeDescription = {
    */
   declared_at?: ProjectFilePlaceOnTheWire | null;
   /**
-   * Every input: each port that takes a wire, then each config field, which takes a value only.
+   * Every input: each port that takes a wire, then each field of a node type not yet typed,
+   * which takes a value only.
    */
   inputs: Array<NodeTypeInputDescribed>;
   /**
@@ -6372,10 +6373,6 @@ export interface CallOperationRequest {
 
 /**
  * Whether an input takes a wire, a stored value, or both.
- * 
- * A `tatolab-stream` released before contract 5 stamps the variant the engine hands its value
- * to as `setting_only`, sometimes with a `read` beside it; both read as that variant, since
- * every input is read each run.
  */
 export type NodeInputMode = {
   mode: "wire_or_value";
@@ -7475,7 +7472,7 @@ export interface ControlOperations {
   /**
    * Describe the inputs and outputs of the node types named, each with its pin type.
    *
-   * Describe each node type named in `node_types`, as `list_node_types` names it, from the best description the runtime has, in the order named. A described node type carries the source fields `list_node_types` gives it, `described_from`, its whole `documentation`, `category`, `kind`, `declared_at` (its path relative to its source's root and its line; absent on a built-in), and its `inputs` and `outputs`. Each port has its `name`, `documentation`, `pin_type` (the type, or how it is found: `is`, `one_of`, `any`, `same_as_input` or `set_by_input`) and `flow` (`value`, `stream` or `trigger`), and the `annotations` it states. Each input also has its `mode` (`wire_or_value`, which takes a stored value and a link from an output that flows as a `value`, each change handed to the running node, or `wire_only`), `takes_a_wire`, whether a link may end at it: false for an input of a type no message carries, such as a node reference or a pin type choice, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`, its `default_value`, its `lifetime` (`kept` or `reset`), and the JSON Schema a value set on it with `set_node_input_value` must satisfy as `value_json_schema`, its range folded in. A port of a node type not yet typed has no `pin_type` or `flow`, and its config fields are listed after its ports as `wire_or_value` inputs that take no wire. A project node type the runtime has not described in an interpreter is described from source, which reads no pin type. A node type that cannot be described carries `not_described_because`, a refusal with the runtime's words and, where the runtime serves one, the call that checks the project's code; the rest still describe. Refused whole, with `node_type_not_found` and the call to `list_node_types`, for a node type the project does not offer.
+   * Describe each node type named in `node_types`, as `list_node_types` names it, from the best description the runtime has, in the order named. A described node type carries the source fields `list_node_types` gives it, `described_from`, its whole `documentation`, `category`, `kind`, `declared_at` (its path relative to its source's root and its line; absent on a built-in), and its `inputs` and `outputs`. Each port has its `name`, `documentation`, `pin_type` (the type, or how it is found: `is`, `one_of`, `any`, `same_as_input` or `set_by_input`) and `flow` (`value`, `stream` or `trigger`), and the `annotations` it states. Each input also has its `mode` (`wire_or_value`, which takes a stored value and a link from an output that flows as a `value`, each change handed to the running node, or `wire_only`), `takes_a_wire`, whether a link may end at it: false for an input of a type no message carries, such as a node reference or a pin type choice, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`, its `default_value`, its `lifetime` (`kept` or `reset`), and the JSON Schema a value set on it with `set_node_input_value` must satisfy as `value_json_schema`, its range folded in. A port of a node type not yet typed has no `pin_type` or `flow`, and its fields are listed after its ports as `wire_or_value` inputs that take no wire. A project node type the runtime has not described in an interpreter is described from source, which reads no pin type. A node type that cannot be described carries `not_described_because`, a refusal with the runtime's words and, where the runtime serves one, the call that checks the project's code; the rest still describe. Refused whole, with `node_type_not_found` and the call to `list_node_types`, for a node type the project does not offer.
    *
    * Since contract version 3, stable.
    */

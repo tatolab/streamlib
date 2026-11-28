@@ -172,7 +172,7 @@ fn an_image_outputs_frame_rate_renders_under_the_port() {
         "{rendered}"
     );
     assert!(
-        rendered.contains("Frame rate: its `frames_per_second` setting."),
+        rendered.contains("Frame rate: its `frames_per_second` input."),
         "{rendered}"
     );
 }

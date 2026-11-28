@@ -188,23 +188,23 @@ def test_a_generator_placed_as_a_fragment_names_no_clock() -> None:
     assert run_graph_generator(names_a_clock)["clock"]["step_ns"] == 1_000_000
 
 
-def test_a_setting_the_generator_does_not_promote_is_refused_naming_those_it_does() -> None:
+def test_an_input_the_generator_does_not_promote_is_refused_naming_those_it_does() -> None:
     with pytest.raises(TypeError) as refusal:
         StreamBuilder("rig").add(invert_twice, radius=3)
 
     assert str(refusal.value) == (
         "graph generator `test_graph_generator_fragments:invert_twice`: it promotes no "
-        "`radius`. The settings it promotes are: `strength`"
+        "`radius`. The inputs it promotes are: `strength`"
     )
 
 
-def test_a_node_class_given_promoted_settings_is_refused_naming_input_values() -> None:
+def test_a_node_class_given_promoted_inputs_is_refused_naming_input_values() -> None:
     with pytest.raises(TypeError, match=r"pass its values as `input_values=\{\.\.\.\}`"):
         StreamBuilder("rig").add(FrameInverter, strength=3)  # pyright: ignore[reportArgumentType]
 
 
-def test_a_generator_given_input_values_is_refused_naming_keyword_settings() -> None:
-    with pytest.raises(TypeError, match="takes its promoted settings as keyword arguments"):
+def test_a_generator_given_input_values_is_refused_naming_keyword_inputs() -> None:
+    with pytest.raises(TypeError, match="takes its promoted inputs as keyword arguments"):
         StreamBuilder("rig").add(invert_twice, input_values={"strength": 3})  # pyright: ignore[reportCallIssue, reportArgumentType]
 
 

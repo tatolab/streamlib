@@ -477,7 +477,7 @@ class PinTypeSpelling:
     carries it and no field or function parameter does."""
 
 
-_SETTING_TYPE_NOT_TAKEN = "a function node takes no setting yet"
+_SETTING_TYPE_NOT_TAKEN = "a function node takes no input of this type yet"
 _A_CHOICE_ONLY_A_NODE_FUNCTION_INPUT_DECLARES = "only an input of a node written as one function chooses a pin's type"
 
 PIN_TYPE_SPELLINGS: Final[tuple[PinTypeSpelling, ...]] = (

@@ -41,7 +41,7 @@ pub const DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION: &str = "The imported project's
 pub const DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION: &str = "The fragment node's name, cast to lowercase URL-safe; the stream's own name when omitted. Any node of that name already in the graph refuses the placement.";
 
 /// How `set_node_input_value`'s `input` is described to its caller.
-pub const NODE_INPUT_ARGUMENT_DESCRIPTION: &str = "The input's name, as `graph` lists it under the node's `ports.inputs`, or a setting the node holds among its `input_values`.";
+pub const NODE_INPUT_ARGUMENT_DESCRIPTION: &str = "The input's name, as `graph` lists it under the node's `ports.inputs`, or an input the node is handed among its `input_values`.";
 /// How `set_node_input_value`'s `value` is described to its caller.
 pub const NODE_INPUT_VALUE_ARGUMENT_DESCRIPTION: &str = "The value the input holds while no link feeds it, in its pin type's stored form; a link into the input wins over it. Omit it, or send `null`, to take the value off, so the input reads its declared default. A value the input does not take is refused with `input_value_not_valid`, never clamped.";
 /// How a node's `studio` is described to its caller.

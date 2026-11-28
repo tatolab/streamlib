@@ -317,7 +317,8 @@ pub struct NodeTypeDescription {
     /// Where it is declared, its path relative to its source's root; absent on a built-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared_at: Option<ProjectFilePlaceOnTheWire>,
-    /// Every input: each port that takes a wire, then each config field, which takes a value only.
+    /// Every input: each port that takes a wire, then each field of a node type not yet typed,
+    /// which takes a value only.
     pub inputs: Vec<NodeTypeInputDescribed>,
     /// Every output.
     pub outputs: Vec<NodeTypePortDescribed>,

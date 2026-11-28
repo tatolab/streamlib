@@ -9,31 +9,21 @@ use serde::{Deserialize, Serialize};
 use crate::pin_type::PinType;
 
 /// The sample rate an Audio output states, written on the class or read from one of its node's
-/// inputs, which the wire names `from_input`. A node an SDK released before contract 5 declares
-/// still reads, as `from_setting` or `from_config`.
+/// inputs, which the wire names `from_input`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChannelsOutputPortSampleRate {
     Stated(u32),
-    #[serde(alias = "from_setting", alias = "from_config")]
-    FromInput {
-        #[serde(alias = "setting", alias = "config_key")]
-        input: String,
-    },
+    FromInput { input: String },
 }
 
 /// The frame rate a Texture output states, written on the class or read from one of its node's
-/// inputs, which the wire names `from_input`. A node an SDK released before contract 5 declares
-/// still reads, as `from_setting` or `from_config`.
+/// inputs, which the wire names `from_input`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageOutputPortFrameRate {
     Stated(crate::ImageStreamFrameRate),
-    #[serde(alias = "from_setting", alias = "from_config")]
-    FromInput {
-        #[serde(alias = "setting", alias = "config_key")]
-        input: String,
-    },
+    FromInput { input: String },
 }
 
 /// The sample type of an Audio output.

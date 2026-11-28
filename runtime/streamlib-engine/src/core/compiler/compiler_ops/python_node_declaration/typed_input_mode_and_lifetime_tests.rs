@@ -17,7 +17,7 @@ fn a_described_class_node_with_typed_fields() -> serde_json::Value {
                 "flow": "value",
             },
             "pin_default": "fast",
-            "input_mode": {"mode": "handed_to_its_node", "read": "at_setup"},
+            "input_mode": {"mode": "handed_to_its_node"},
             "lifetime": "reset",
         },
         {

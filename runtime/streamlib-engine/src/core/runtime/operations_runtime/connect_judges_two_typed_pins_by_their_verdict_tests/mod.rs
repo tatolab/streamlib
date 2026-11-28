@@ -363,7 +363,7 @@ fn a_value_wire_into_a_setting_connects_and_a_stream_into_it_is_refused() {
         )
         .expect_err("a setting takes a Value wire only"),
     );
-    let PinLinkRefusal::StreamIntoASetting {
+    let PinLinkRefusal::StreamIntoAValueOnlyInput {
         output_flow,
         node_name,
         input_name,
@@ -568,7 +568,7 @@ fn a_saved_graphs_link_its_pin_types_alone_refuse_is_kept_when_both_ends_travel_
         .expect_err("a setting takes no stream, saved or not"),
     );
     assert!(
-        matches!(refusal, PinLinkRefusal::StreamIntoASetting { .. }),
+        matches!(refusal, PinLinkRefusal::StreamIntoAValueOnlyInput { .. }),
         "{refusal:?}"
     );
     assert_eq!(the_links_in(&compiler), 1);

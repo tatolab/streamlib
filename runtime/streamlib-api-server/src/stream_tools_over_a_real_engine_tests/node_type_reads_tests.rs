@@ -73,7 +73,7 @@ pub(super) fn the_project_source() -> Value {
         ],
         "graph_generators": [{
             "generator": "graphs:two_cameras", "description": "Two cameras side by side.",
-            "promoted_config": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
+            "promoted_inputs": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
             "path": "graphs.py", "line": 12,
         }],
         "unreadable_modules": [],

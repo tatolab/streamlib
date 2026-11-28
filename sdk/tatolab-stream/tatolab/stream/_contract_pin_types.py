@@ -90,12 +90,7 @@ type PinAnnotationName = Literal[
 
 
 type NodeInputMode = Literal["wire_or_value", "wire_only", "handed_to_its_node"]
-"""Whether an input takes a wire, a stored value, or both.
-
-A `tatolab-stream` released before contract 5 stamps the variant the engine hands its
-value to as `setting_only`, sometimes with a `read` beside it; both read as that
-variant, since every input is read each run.
-"""
+"""Whether an input takes a wire, a stored value, or both."""
 
 
 class BooleanPinType(TypedDict):

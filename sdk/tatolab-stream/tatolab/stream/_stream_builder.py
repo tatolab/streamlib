@@ -340,7 +340,7 @@ class StreamBuilder:
         identity: str = getattr(generator_function, _GRAPH_GENERATOR_IDENTITY_ATTRIBUTE)
         if given_input_values:
             raise TypeError(
-                f"graph generator `{identity}` takes its promoted settings as keyword "
+                f"graph generator `{identity}` takes its promoted inputs as keyword "
                 f"arguments of `add`, not `input_values`: "
                 f"`stream_builder.add({generator_function.__name__}, radius=8)`"
             )

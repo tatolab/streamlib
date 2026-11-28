@@ -877,7 +877,7 @@ pub struct GraphGeneratorReadFromSource {
     /// Its docstring.
     pub description: String,
     /// Each parameter after the builder: an input the fragment promotes.
-    pub promoted_config: Vec<GraphGeneratorPromotedInputReadFromSource>,
+    pub promoted_inputs: Vec<GraphGeneratorPromotedInputReadFromSource>,
     /// The file declaring it, relative to its source's root.
     pub path: String,
     /// The line of its `def`.

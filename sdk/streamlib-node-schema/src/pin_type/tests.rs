@@ -304,13 +304,13 @@ fn a_declaration_writes_its_defaults_as_nothing() {
 }
 
 /// An input the engine hands its node is written `handed_to_its_node`, and the `setting_only`,
-/// with or without a `read` beside it, that a `tatolab-stream` released before contract 5 stamps
-/// reads as the same mode.
+/// with or without a `read` beside it, that a graph document holding a fragment's stored output
+/// may write reads as the same mode.
 ///
-/// Mental-revert: dropping the old name refuses every node a released SDK declares with an
-/// input the engine hands its node.
+/// Mental-revert: dropping the old name refuses to load every stream whose document stores such
+/// a fragment.
 #[test]
-fn an_input_mode_is_tagged_and_the_name_a_released_sdk_stamps_still_reads() {
+fn an_input_mode_is_tagged_and_the_name_a_stored_fragment_holds_still_reads() {
     for stamped in [
         json!({ "mode": "handed_to_its_node" }),
         json!({ "mode": "setting_only" }),
@@ -377,13 +377,11 @@ fn an_asset_that_is_not_a_uuid_is_refused() {
     );
 }
 
-/// A rate read from an input is written `from_input`, and the `from_setting` and `from_config`
-/// that SDKs released before contract 5 wrote still read.
+/// A rate read from an input is written `from_input`.
 ///
-/// Mental-revert: dropping an old spelling refuses every node a released SDK declares with a
-/// rate read from an input.
+/// Mental-revert: writing the field under another name makes every client read no rate.
 #[test]
-fn a_rate_read_from_an_input_is_written_from_input_and_reads_its_older_spellings() {
+fn a_rate_read_from_an_input_is_written_from_input() {
     let read_from_rate = crate::ChannelsOutputPortSampleRate::FromInput {
         input: "rate".into(),
     };
@@ -391,15 +389,13 @@ fn a_rate_read_from_an_input_is_written_from_input_and_reads_its_older_spellings
         serde_json::to_value(&read_from_rate).unwrap(),
         json!({ "from_input": { "input": "rate" } })
     );
-    for older in [
-        json!({ "from_setting": { "setting": "rate" } }),
-        json!({ "from_config": { "config_key": "rate" } }),
-    ] {
-        assert_eq!(
-            serde_json::from_value::<crate::ChannelsOutputPortSampleRate>(older).unwrap(),
-            read_from_rate
-        );
-    }
+    assert_eq!(
+        serde_json::from_value::<crate::ChannelsOutputPortSampleRate>(
+            json!({ "from_input": { "input": "rate" } })
+        )
+        .unwrap(),
+        read_from_rate
+    );
 }
 
 #[test]

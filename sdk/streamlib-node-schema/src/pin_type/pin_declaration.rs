@@ -186,10 +186,6 @@ pub struct PinNumberRange {
 }
 
 /// Whether an input takes a wire, a stored value, or both.
-///
-/// A `tatolab-stream` released before contract 5 stamps the variant the engine hands its value
-/// to as `setting_only`, sometimes with a `read` beside it; both read as that variant, since
-/// every input is read each run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum NodeInputMode {
@@ -199,6 +195,8 @@ pub enum NodeInputMode {
     WireOnly,
     /// A value the engine hands its node each run: a stored value, or what a Value wire into
     /// it carries, which the engine reads for it.
+    // A graph document holding a fragment's stored output may write it `setting_only`, with a
+    // `read` beside it; that reads as this variant, since every input is read each run.
     #[serde(alias = "setting_only")]
     HandedToItsNode,
 }

@@ -203,7 +203,7 @@ def _a_narrowing_on_the_whole_union() -> None:
         (_a_choice_holding_no_default, "pin_default_not_of_its_type", "no type by default"),
         (_a_choice_no_output_names, "pin_annotation_not_taken", "types no output"),
         (_an_output_naming_no_choice, "output_type_found_from_no_input", "no `PinTypeChoice` field"),
-        (_two_outputs_naming_one_choice, "pin_annotation_repeated", "both typed by the setting"),
+        (_two_outputs_naming_one_choice, "pin_annotation_repeated", "both typed by the input"),
         (_an_input_pin_a_setting_types, "pin_type_not_read_yet", "the type of an `OutputPin` alone"),
         (_one_type_a_setting_types, "pin_annotation_not_taken", "nothing to choose"),
         (_a_value_among_the_types, "pin_type_not_read_yet", "which is no stream"),

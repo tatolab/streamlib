@@ -70,42 +70,42 @@ fn a_texture_outputs_frame_rate_reads_stated_or_from_a_setting_the_node_declares
         }))
     );
     read(&a_described_node_type_whose_texture_output_states(
-        serde_json::json!({"from_config": {"config_key": "frames_per_second"}}),
+        serde_json::json!({"from_input": {"input": "frames_per_second"}}),
     ))
     .expect("a frame rate read from a setting the node declares reads");
     read(&a_described_node_type_whose_texture_output_states(
-        serde_json::json!({"from_config": {"config_key": "rate"}}),
+        serde_json::json!({"from_input": {"input": "rate"}}),
     ))
     .expect("a frame rate read from a Bundle of a numerator and a denominator reads");
 
     let refusal = refusal_of(&a_described_node_type_whose_texture_output_states(
-        serde_json::json!({"from_config": {"config_key": "fps"}}),
+        serde_json::json!({"from_input": {"input": "fps"}}),
     ));
     assert!(
         refusal.contains(
-            "output \"video\" runs at the frame rate its node's setting \"fps\" holds, and the \
-             node declares no setting \"fps\". To fix:"
+            "output \"video\" runs at the frame rate its node's input \"fps\" holds, and the \
+             node declares no input \"fps\". To fix:"
         ),
         "{refusal}"
     );
 
     let refusal = refusal_of(&a_described_node_type_whose_texture_output_states(
-        serde_json::json!({"from_config": {"config_key": "title"}}),
+        serde_json::json!({"from_input": {"input": "title"}}),
     ));
     assert!(
         refusal.contains(
-            "output \"video\" runs at the frame rate its node's setting \"title\" holds, and \
-             that setting is a String, which holds no frame rate. To fix: type \"title\" an \
+            "output \"video\" runs at the frame rate its node's input \"title\" holds, and \
+             that input is a String, which holds no frame rate. To fix: type \"title\" an \
              Integer of frames per second"
         ),
         "{refusal}"
     );
 
     let refusal = refusal_of(&a_described_node_type_whose_texture_output_states(
-        serde_json::json!({"from_config": {"config_key": "look"}}),
+        serde_json::json!({"from_input": {"input": "look"}}),
     ));
     assert!(
-        refusal.contains("setting \"look\" holds, and that setting is a Bundle"),
+        refusal.contains("input \"look\" holds, and that input is a Bundle"),
         "{refusal}"
     );
 }
@@ -125,7 +125,7 @@ fn a_pin_groups_texture_output_reading_its_frame_rate_from_no_setting_is_refused
             "pin_declaration": {
                 "pin_type": {"kind": "is", "pin_type": {"type": "texture"}},
                 "flow": "stream",
-                "annotations": {"frame_rate": {"from_config": {"config_key": "fps"}}},
+                "annotations": {"frame_rate": {"from_input": {"input": "fps"}}},
             },
         }],
     }]);
@@ -133,7 +133,7 @@ fn a_pin_groups_texture_output_reading_its_frame_rate_from_no_setting_is_refused
     let refusal = refusal_of(&described);
 
     assert!(
-        refusal.contains("output \"picture\" runs at the frame rate its node's setting \"fps\""),
+        refusal.contains("output \"picture\" runs at the frame rate its node's input \"fps\""),
         "{refusal}"
     );
 }

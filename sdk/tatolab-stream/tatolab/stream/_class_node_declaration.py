@@ -672,7 +672,7 @@ class _NodeFunctionReading(_ClassNodeReading):
                 f"`{self._node}`'s input `{name}` carries `{input_modes[0]!r}`, and every input of "
                 f"a node function is live: a computed value whose build reads it builds again "
                 f"when it changes. To fix: drop it, and read `{name}` in a `computed(...)` build.",
-                "setting_on_a_node_function",
+                "input_handed_to_its_node_on_a_node_function",
                 pin=name,
             )
         if annotation is written:

@@ -45,17 +45,17 @@ struct GraphGeneratorRunDocument {
     failed_because: Option<String>,
 }
 
-/// The command that runs `generator` over `promoted_settings` as a fragment named
+/// The command that runs `generator` over `promoted_inputs` as a fragment named
 /// `fragment_name` in the project of `stream_environment`.
 pub(crate) fn graph_generator_run_command(
     stream_environment: &StreamEnvironment,
     generator: &str,
     fragment_name: Option<&str>,
-    promoted_settings: &Map<String, Value>,
+    promoted_inputs: &Map<String, Value>,
 ) -> Result<Command> {
-    let promoted_settings_json = serde_json::to_string(promoted_settings).map_err(|not_written| {
+    let promoted_inputs_json = serde_json::to_string(promoted_inputs).map_err(|not_written| {
         Error::Configuration(format!(
-            "graph generator `{generator}`'s promoted settings do not write as JSON: {not_written}"
+            "graph generator `{generator}`'s promoted inputs do not write as JSON: {not_written}"
         ))
     })?;
     let mut command = entry_command_in_the_projects_interpreter(
@@ -71,11 +71,11 @@ pub(crate) fn graph_generator_run_command(
                 .into_iter()
                 .flatten(),
         )
-        .args(["--settings", &promoted_settings_json]);
+        .args(["--inputs", &promoted_inputs_json]);
     Ok(command)
 }
 
-/// Run `generator` over `promoted_settings` as a fragment named `fragment_name`, or its own
+/// Run `generator` over `promoted_inputs` as a fragment named `fragment_name`, or its own
 /// name, in the project of `stream_environment`, answering the fragment node it is stored as:
 /// `{name, type, input_values, fragment}`, its nodes and links by name. Refused with the project's
 /// own traceback when the generator did not run, and when the run could not start, ran past
@@ -84,7 +84,7 @@ pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
     stream_environment: &StreamEnvironment,
     generator: &str,
     fragment_name: Option<&str>,
-    promoted_settings: &Map<String, Value>,
+    promoted_inputs: &Map<String, Value>,
 ) -> Result<Value> {
     let interpreter = stream_environment.interpreter.display();
     let refused = |why: String| {
@@ -94,7 +94,7 @@ pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
         stream_environment,
         generator,
         fragment_name,
-        promoted_settings,
+        promoted_inputs,
     )?;
     let run = run_an_entry_in_the_projects_interpreter(
         &mut command,
@@ -138,20 +138,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_run_names_its_entry_isolated_with_the_generator_name_and_settings() {
+    fn the_run_names_its_entry_isolated_with_the_generator_name_and_inputs() {
         let project_directory = tempfile::tempdir().unwrap();
         let stream_environment = StreamEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter: project_directory.path().join(".venv/bin/python"),
         };
-        let mut promoted_settings = Map::new();
-        promoted_settings.insert("radius".to_owned(), Value::from(8));
+        let mut promoted_inputs = Map::new();
+        promoted_inputs.insert("radius".to_owned(), Value::from(8));
 
         let command = graph_generator_run_command(
             &stream_environment,
             "generators.look:look",
             Some("front-look"),
-            &promoted_settings,
+            &promoted_inputs,
         )
         .unwrap();
 
@@ -168,7 +168,7 @@ mod tests {
                 "generators.look:look",
                 "--name",
                 "front-look",
-                "--settings",
+                "--inputs",
                 r#"{"radius":8}"#,
             ]
         );
