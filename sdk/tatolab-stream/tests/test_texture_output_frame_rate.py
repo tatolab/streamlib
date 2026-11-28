@@ -12,7 +12,7 @@ import pytest
 
 from tatolab.stream import (
     FrameRate,
-    FrameRateFromSetting,
+    FrameRateFromInput,
     Input,
     InputPin,
     NodeDeclarationRefusal,
@@ -33,13 +33,13 @@ def refusal_of(node_function: Any) -> NodeDeclarationRefusal:
     return refused.value
 
 
-def test_a_texture_output_states_a_fixed_frame_rate_or_one_a_setting_holds() -> None:
+def test_a_texture_output_states_a_fixed_frame_rate_or_one_an_input_holds() -> None:
     @node(execution="reactive")
     def Camera(
         *,
         frames_per_second: Input[int] = Input(30),
         video: OutputPin[Annotated[Texture, FrameRate(30000, 1001)]],
-        preview: OutputPin[Annotated[Texture, FrameRateFromSetting("frames_per_second")]],
+        preview: OutputPin[Annotated[Texture, FrameRateFromInput("frames_per_second")]],
         still: OutputPin[Texture],
     ) -> None:
         return None
@@ -48,7 +48,7 @@ def test_a_texture_output_states_a_fixed_frame_rate_or_one_a_setting_holds() -> 
         "frame_rate": {"stated": {"numerator": 30000, "denominator": 1001}}
     }
     assert output_port(Camera, "preview")["pin_declaration"]["annotations"] == {
-        "frame_rate": {"from_config": {"config_key": "frames_per_second"}}
+        "frame_rate": {"from_input": {"input": "frames_per_second"}}
     }
     assert "annotations" not in output_port(Camera, "still")["pin_declaration"]
 
@@ -56,11 +56,11 @@ def test_a_texture_output_states_a_fixed_frame_rate_or_one_a_setting_holds() -> 
 def FrameRateOnAnInput(*, video: InputPin[Annotated[Texture, FrameRate(30)]]) -> None: ...
 
 
-def FrameRateOnAFloat(*, level: OutputPin[Annotated[float, FrameRateFromSetting("rate")]]) -> None: ...
+def FrameRateOnAFloat(*, level: OutputPin[Annotated[float, FrameRateFromInput("rate")]]) -> None: ...
 
 
 def TwoFrameRates(
-    *, video: OutputPin[Annotated[Texture, FrameRate(30), FrameRateFromSetting("rate")]]
+    *, video: OutputPin[Annotated[Texture, FrameRate(30), FrameRateFromInput("rate")]]
 ) -> None: ...
 
 
@@ -68,7 +68,7 @@ def TwoFrameRates(
     ("node_function", "finding_code", "fix"),
     [
         (FrameRateOnAnInput, "pin_annotation_not_taken", "state it on the Texture output that sends the frames"),
-        (FrameRateOnAFloat, "pin_annotation_not_taken", "`OutputPin[Annotated[Texture, FrameRateFromSetting(...)]]`"),
+        (FrameRateOnAFloat, "pin_annotation_not_taken", "`OutputPin[Annotated[Texture, FrameRateFromInput(...)]]`"),
         (TwoFrameRates, "pin_annotation_repeated", "keep one"),
     ],
 )
@@ -94,4 +94,4 @@ def test_a_frame_rate_is_a_whole_number_of_frames_over_a_whole_number_of_seconds
 
 def test_a_frame_rate_from_a_setting_names_the_setting() -> None:
     with pytest.raises(ValueError):
-        FrameRateFromSetting(" ")
+        FrameRateFromInput(" ")

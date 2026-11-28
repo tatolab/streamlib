@@ -15,7 +15,7 @@ from ._built_in_node import BuiltInNode
 from ._class_node_pins import InputPin, OutputPin
 from ._description import Description
 from ._input_declaration_annotations import HandedToItsNode, StreamDelivery
-from ._pin_type_choice import PinTypeChoice, PinTypeFromSetting
+from ._pin_type_choice import PinTypeChoice, PinTypeFromInput
 from ._pin_types import Audio, Tensor, Texture, UInt32
 
 __all__ = [
@@ -143,7 +143,7 @@ class BreakBundle(BuiltInNode):
     bundle: InputPin[
         Annotated[
             object,
-            PinTypeFromSetting("bundle_type"),
+            PinTypeFromInput("bundle_type"),
             Description("The bundle to break into its members"),
         ]
     ]
@@ -157,7 +157,7 @@ class BreakBundle(BuiltInNode):
     members: OutputPin[
         Annotated[
             object,
-            PinTypeFromSetting("bundle_type"),
+            PinTypeFromInput("bundle_type"),
             Description("The bundle's members, a wire starting at each"),
         ]
     ]
@@ -300,7 +300,7 @@ class MakeBundle(BuiltInNode):
     members: InputPin[
         Annotated[
             object,
-            PinTypeFromSetting("bundle_type"),
+            PinTypeFromInput("bundle_type"),
             Description("The bundle's members, each wired or set on its own"),
         ]
     ]
@@ -314,7 +314,7 @@ class MakeBundle(BuiltInNode):
     bundle: OutputPin[
         Annotated[
             object,
-            PinTypeFromSetting("bundle_type"),
+            PinTypeFromInput("bundle_type"),
             Description("One bundle built from the newest value of each member"),
         ]
     ]

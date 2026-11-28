@@ -110,18 +110,18 @@ pub enum PinType {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         one_referrer_per_referenced_node: bool,
     },
-    /// A setting naming another node of the graph. It never takes a wire.
+    /// An input naming another node of the graph. It never takes a wire.
     NodeReference {
         /// The node type the referenced node must be; absent, any node.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(with = "Option<String>")]
         referenced_node_type: Option<NodeClassImportPath>,
-        /// Whether one node at most may name a given node through this setting.
+        /// Whether one node at most may name a given node through this input.
         #[serde(default)]
         one_referrer_per_referenced_node: bool,
     },
-    /// A setting that chooses another port's pin type; its value is a pin type. It never takes
-    /// a wire.
+    /// An input that chooses another port's pin type; its value is a pin type. It never takes a
+    /// wire.
     PinTypeChoice {
         /// The types it may choose; empty chooses any, unless it chooses among the bundles its
         /// stream declares.

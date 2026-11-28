@@ -62,7 +62,7 @@ async fn a_device_opened_again_by_an_input_set_while_playing_closes_the_one_it_r
         .await;
     wait_until_the_device_of(&stream_id, StubExclusiveDevice::opens, 1).await;
 
-    let answer = engine
+    engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
@@ -73,10 +73,6 @@ async fn a_device_opened_again_by_an_input_set_while_playing_closes_the_one_it_r
         )
         .await
         .expect("the width is set");
-    assert!(
-        answer.get("nodes_rebuilt").is_none(),
-        "no node is rebuilt: {answer}"
-    );
     wait_until_the_device_of(&stream_id, StubExclusiveDevice::releases, 1).await;
 
     let (bodies_run, events) = the_device_held_in(&stream_id, |held| {

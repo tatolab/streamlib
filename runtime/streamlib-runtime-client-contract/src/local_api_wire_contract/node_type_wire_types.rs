@@ -16,7 +16,7 @@ use streamlib_node_schema::pin_type::{
 };
 
 use super::{
-    ControlOperationRefusalOnTheWire, GraphGeneratorPromotedSettingReadFromSource,
+    ControlOperationRefusalOnTheWire, GraphGeneratorPromotedInputReadFromSource,
     NodeModuleNotReadable, ProjectFilePlaceOnTheWire,
 };
 
@@ -265,8 +265,8 @@ pub struct GraphGeneratorListed {
     pub generator: String,
     /// Its docstring.
     pub description: String,
-    /// Each parameter after the builder: a setting the fragment promotes.
-    pub promoted_settings: Vec<GraphGeneratorPromotedSettingReadFromSource>,
+    /// Each parameter after the builder: an input the fragment promotes.
+    pub promoted_inputs: Vec<GraphGeneratorPromotedInputReadFromSource>,
     /// The file declaring it, relative to its source's root.
     pub path: String,
     /// The line of its `def`.
@@ -317,7 +317,7 @@ pub struct NodeTypeDescription {
     /// Where it is declared, its path relative to its source's root; absent on a built-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared_at: Option<ProjectFilePlaceOnTheWire>,
-    /// Every input: each port that takes a wire, then each setting, which takes a value only.
+    /// Every input: each port that takes a wire, then each config field, which takes a value only.
     pub inputs: Vec<NodeTypeInputDescribed>,
     /// Every output.
     pub outputs: Vec<NodeTypePortDescribed>,
@@ -352,7 +352,7 @@ pub struct NodeTypePinGroupDescribed {
 pub enum NodeTypePinGroupSlots {
     /// One empty slot after the last a link reaches: wiring the empty slot adds the next.
     FollowTheirWires,
-    /// As many as the node's input named after the group says, a setting read at setup.
+    /// As many as the node's input named after the group says.
     SetByTheInputOfTheGroupsName,
 }
 
@@ -412,10 +412,6 @@ pub struct NodeTypeInputDescribed {
     /// `GetVariable`, and each legacy field of a node type not yet typed, which is no port.
     #[serde(default = "an_input_takes_a_wire_unless_it_says_not")]
     pub takes_a_wire: bool,
-    /// When its node reads an input the engine hands it: always each run, as every input is
-    /// live. Absent on an input that takes a wire.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub read: Option<NodeTypeInputReadTime>,
     /// The value it reads while nothing feeds it and no value is set, null for an input that
     /// reads nothing by default; absent when it declares none.
     #[serde(
@@ -444,43 +440,21 @@ fn an_input_takes_a_wire_unless_it_says_not() -> bool {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NodeTypeInputMode {
-    /// A link or a stored value, read each run.
+    /// A link or a stored value, read each run; `takes_a_wire` says whether a link may end at
+    /// it.
     WireOrValue,
     /// A link only, read each run.
     WireOnly,
-    /// A value the engine hands its node each run: a stored value, or what a Value wire into
-    /// it carries.
-    #[serde(rename = "setting_only")]
-    HandedToItsNode,
-}
-
-/// When a node reads an input the engine hands it, under the name contract 4 publishes, which
-/// contract 5 drops.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "SettingReadTime"))]
-#[serde(rename_all = "snake_case")]
-pub enum NodeTypeInputReadTime {
-    /// Once, at setup: no runtime answers it since every input is live.
-    AtSetup,
-    /// Each run.
-    EachRun,
 }
 
 impl NodeTypeInputMode {
-    /// The mode `mode` names.
+    /// The mode `mode` names: an input the engine hands its node takes a stored value, and a
+    /// link where `takes_a_wire` says so, as any other input that takes a value does.
     pub fn of(mode: NodeInputMode) -> Self {
         match mode {
-            NodeInputMode::WireOrValue => Self::WireOrValue,
+            NodeInputMode::WireOrValue | NodeInputMode::HandedToItsNode => Self::WireOrValue,
             NodeInputMode::WireOnly => Self::WireOnly,
-            NodeInputMode::HandedToItsNode => Self::HandedToItsNode,
         }
-    }
-
-    /// When an input of this mode is read, as contract 4 names it: each run for an input the
-    /// engine hands its node, and nothing for any other.
-    pub fn read_time(self) -> Option<NodeTypeInputReadTime> {
-        matches!(self, Self::HandedToItsNode).then_some(NodeTypeInputReadTime::EachRun)
     }
 }
 

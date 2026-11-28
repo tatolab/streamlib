@@ -152,8 +152,8 @@ fn annotations_stating(name: PinAnnotationName) -> PinAnnotations {
             ..none
         },
         PinAnnotationName::FrameRate => PinAnnotations {
-            frame_rate: Some(crate::ImageOutputPortFrameRate::FromSetting {
-                setting: "fps".into(),
+            frame_rate: Some(crate::ImageOutputPortFrameRate::FromInput {
+                input: "fps".into(),
             }),
             ..none
         },
@@ -184,8 +184,8 @@ fn each_annotation_name_is_the_key_of_the_one_field_it_names() {
         unit: Some("Hz".into()),
         meaning: Some("frequency".into()),
         control: Some("slider".into()),
-        frame_rate: Some(crate::ImageOutputPortFrameRate::FromSetting {
-            setting: "fps".into(),
+        frame_rate: Some(crate::ImageOutputPortFrameRate::FromInput {
+            input: "fps".into(),
         }),
         sample_rate: Some(crate::ChannelsOutputPortSampleRate::Stated(48_000)),
         sample_type: Some(crate::ChannelsOutputPortSampleType::F32),
@@ -303,14 +303,16 @@ fn a_declaration_writes_its_defaults_as_nothing() {
     assert_eq!(read, declaration);
 }
 
-/// An input the engine hands its node is written as contract 4's `setting_only`, and the `read`
-/// a `tatolab-stream` released before every input was live stamps beside it is ignored.
+/// An input the engine hands its node is written `handed_to_its_node`, and the `setting_only`,
+/// with or without a `read` beside it, that a `tatolab-stream` released before contract 5 stamps
+/// reads as the same mode.
 ///
-/// Mental-revert: refusing a field the mode does not name refuses every node a released SDK
-/// declares with a setting.
+/// Mental-revert: dropping the old name refuses every node a released SDK declares with an
+/// input the engine hands its node.
 #[test]
-fn an_input_mode_is_tagged_and_a_read_time_beside_it_is_ignored() {
+fn an_input_mode_is_tagged_and_the_name_a_released_sdk_stamps_still_reads() {
     for stamped in [
+        json!({ "mode": "handed_to_its_node" }),
         json!({ "mode": "setting_only" }),
         json!({ "mode": "setting_only", "read": "at_setup" }),
         json!({ "mode": "setting_only", "read": "each_run" }),
@@ -320,7 +322,7 @@ fn an_input_mode_is_tagged_and_a_read_time_beside_it_is_ignored() {
     }
     assert_eq!(
         serde_json::to_value(NodeInputMode::HandedToItsNode).expect("writes"),
-        json!({ "mode": "setting_only" })
+        json!({ "mode": "handed_to_its_node" })
     );
     assert_eq!(
         serde_json::to_value(NodeInputMode::WireOnly).expect("writes"),
@@ -375,31 +377,36 @@ fn an_asset_that_is_not_a_uuid_is_refused() {
     );
 }
 
-/// A rate read from a setting is written `from_setting`, and the `from_config` an older
-/// declaration wrote still reads.
+/// A rate read from an input is written `from_input`, and the `from_setting` and `from_config`
+/// that SDKs released before contract 5 wrote still read.
+///
+/// Mental-revert: dropping an old spelling refuses every node a released SDK declares with a
+/// rate read from an input.
 #[test]
-fn a_rate_read_from_a_setting_is_written_from_setting_and_reads_its_older_spelling() {
-    let read_from_rate = crate::ChannelsOutputPortSampleRate::FromSetting {
-        setting: "rate".into(),
+fn a_rate_read_from_an_input_is_written_from_input_and_reads_its_older_spellings() {
+    let read_from_rate = crate::ChannelsOutputPortSampleRate::FromInput {
+        input: "rate".into(),
     };
     assert_eq!(
         serde_json::to_value(&read_from_rate).unwrap(),
-        json!({ "from_setting": { "setting": "rate" } })
+        json!({ "from_input": { "input": "rate" } })
     );
-    assert_eq!(
-        serde_json::from_value::<crate::ChannelsOutputPortSampleRate>(
-            json!({ "from_config": { "config_key": "rate" } })
-        )
-        .unwrap(),
-        read_from_rate
-    );
+    for older in [
+        json!({ "from_setting": { "setting": "rate" } }),
+        json!({ "from_config": { "config_key": "rate" } }),
+    ] {
+        assert_eq!(
+            serde_json::from_value::<crate::ChannelsOutputPortSampleRate>(older).unwrap(),
+            read_from_rate
+        );
+    }
 }
 
 #[test]
 fn a_pin_annotation_reuses_the_port_stream_fact_forms() {
     let annotations: PinAnnotations = serde_json::from_value(json!({
         "frame_rate": { "stated": { "numerator": 30000, "denominator": 1001 } },
-        "sample_rate": { "from_setting": { "setting": "rate" } },
+        "sample_rate": { "from_input": { "input": "rate" } },
         "sample_type": "f32",
         "residency": "gpu",
     }))
@@ -415,8 +422,8 @@ fn a_pin_annotation_reuses_the_port_stream_fact_forms() {
     );
     assert_eq!(
         annotations.sample_rate,
-        Some(crate::ChannelsOutputPortSampleRate::FromSetting {
-            setting: "rate".into()
+        Some(crate::ChannelsOutputPortSampleRate::FromInput {
+            input: "rate".into()
         })
     );
 }

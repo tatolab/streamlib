@@ -109,7 +109,7 @@ INVERT_TWICE_FRAGMENT: dict[str, Any] = {
         {"name": "strength", "description": "",
          "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "integer"}},
                              "flow": "value"},
-         "input_mode": {"mode": "setting_only"},
+         "input_mode": {"mode": "handed_to_its_node"},
          "pin_default": 4},
     ],
 }

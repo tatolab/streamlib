@@ -41,7 +41,7 @@ const CHOSEN_BY_DEFAULT_SOURCE: &str = "FoundAnotherWayChosenByDefaultSource";
 const CHANNELS_FLOAT_SINK: &str = "FoundAnotherWayChannelsFloatSink";
 /// A node whose output `value`, typed by its setting `kind` choosing H.264, Opus or a named
 /// `Note` and choosing the `Note` by default, carries the type `kind` holds, declared as a
-/// module declares an `OutputPin[Annotated[H264 | OPUS | Note, PinTypeFromSetting("kind")]]`, as
+/// module declares an `OutputPin[Annotated[H264 | OPUS | Note, PinTypeFromInput("kind")]]`, as
 /// a stream.
 const CODEC_CHOSEN_SOURCE: &str = "FoundAnotherWayCodecChosenSource";
 const H264_SINK: &str = "FoundAnotherWayH264Sink";

@@ -219,7 +219,6 @@ impl StreamGraphTransactionExecutor<'_> {
             connected_links,
             added_groups,
             added_notes,
-            nodes_rebuilt: Vec::new(),
             overridden_by_links,
             saved_values_retyped,
         }

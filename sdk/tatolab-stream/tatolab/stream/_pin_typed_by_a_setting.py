@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The declaration of a pin carrying `PinTypeFromSetting("...")`, of the type that setting
+"""The declaration of a pin carrying `PinTypeFromInput("...")`, of the type that setting
 chooses: on the runtime's own node a value written `object`, and on a module's node an output of
 several stream types, each one the setting may choose."""
 
@@ -19,7 +19,7 @@ from ._pin_declaration_refusal_words import (
     words_refusing_a_pin_of_several_types_taking,
 )
 from ._pin_spelling_words import is_a_union, name_of
-from ._pin_type_choice import PinTypeFromSetting
+from ._pin_type_choice import PinTypeFromInput
 
 if TYPE_CHECKING:
     from ._pin_declaration import NodeDeclarationFindingCode, PinDirection, PinForm
@@ -34,7 +34,7 @@ def declaration_of_a_pin_a_setting_types(
     pin_named: str,
     written_type: object,
     metadata: Sequence[object],
-    type_settings: Sequence[PinTypeFromSetting],
+    type_settings: Sequence[PinTypeFromInput],
     of_the_runtimes_own_node: bool,
     direction: PinDirection,
     form: PinForm,
@@ -51,7 +51,7 @@ def declaration_of_a_pin_a_setting_types(
     finding code; the caller states its former names."""
     if len(type_settings) > 1:
         raise refusal(
-            f"{pin_named} carries {len(type_settings)} `PinTypeFromSetting`s; one setting "
+            f"{pin_named} carries {len(type_settings)} `PinTypeFromInput`s; one setting "
             f"chooses its type. To fix: keep one.",
             "pin_annotation_repeated",
         )
@@ -74,7 +74,7 @@ def declaration_of_a_pin_a_setting_types(
         )
     _refuse_what_only_a_pin_of_one_type_takes(pin_named, setting, metadata, refusal, "drop it.")
     declaration: PinDeclarationOnTheWire = {
-        "pin_type": {"kind": "set_by_input", "input_name": setting.setting},
+        "pin_type": {"kind": "set_by_input", "input_name": setting.input},
         "flow": "value",
     }
     if direction == "output" or not optional:
@@ -94,12 +94,12 @@ def _declaration_of_an_output_pin_a_setting_chooses_among(
     pin_named: str,
     written_type: object,
     metadata: Sequence[object],
-    setting: PinTypeFromSetting,
+    setting: PinTypeFromInput,
     an_output_pin: bool,
     member_pin_type: Callable[[object], PinType],
     refusal: _Refusal,
 ) -> tuple[PinDeclarationOnTheWire, tuple[PinType, ...]]:
-    """A module's `OutputPin[Annotated[A | B, PinTypeFromSetting("...")]]`: a stream of the one
+    """A module's `OutputPin[Annotated[A | B, PinTypeFromInput("...")]]`: a stream of the one
     type of `A`, `B`, ... the setting chooses."""
     if not an_output_pin:
         raise refusal(
@@ -140,19 +140,19 @@ def _declaration_of_an_output_pin_a_setting_chooses_among(
             )
         chosen_among.append(pin_type)
     declaration: PinDeclarationOnTheWire = {
-        "pin_type": {"kind": "set_by_input", "input_name": setting.setting},
+        "pin_type": {"kind": "set_by_input", "input_name": setting.input},
         "flow": "stream",
     }
     return declaration, tuple(chosen_among)
 
 
 def _refuse_what_only_a_pin_of_one_type_takes(
-    pin_named: str, setting: PinTypeFromSetting, metadata: Sequence[object], refusal: _Refusal, fix: str
+    pin_named: str, setting: PinTypeFromInput, metadata: Sequence[object], refusal: _Refusal, fix: str
 ) -> None:
     for entry in metadata:
-        if not isinstance(entry, (Description, FormerlyNamed, PinTypeFromSetting)):
+        if not isinstance(entry, (Description, FormerlyNamed, PinTypeFromInput)):
             raise refusal(
-                f"{pin_named} is typed by the setting `{setting.setting}`, and carries "
+                f"{pin_named} is typed by the setting `{setting.input}`, and carries "
                 f"{entry!r}, which only a pin of one type takes. To fix: {fix}",
                 "pin_annotation_not_taken",
             )

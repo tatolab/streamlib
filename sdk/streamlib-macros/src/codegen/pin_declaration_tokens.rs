@@ -80,7 +80,7 @@ fn stream_annotation_tokens(annotations: &PinAnnotations) -> Option<TokenStream>
         Some(tokens) => quote! { ::std::option::Option::Some(#tokens) },
         None => quote! { ::std::option::Option::None },
     };
-    let naming_the_input = |input: &str| quote! { setting: ::std::string::String::from(#input) };
+    let naming_the_input = |input: &str| quote! { input: ::std::string::String::from(#input) };
     let frame_rate = annotations.frame_rate.as_ref().map(|frame_rate| match frame_rate {
         ImageOutputPortFrameRate::Stated(frame_rate) => {
             let numerator = frame_rate.numerator;
@@ -92,18 +92,18 @@ fn stream_annotation_tokens(annotations: &PinAnnotations) -> Option<TokenStream>
                 })
             }
         }
-        ImageOutputPortFrameRate::FromSetting { setting } => {
-            let setting = naming_the_input(setting);
-            quote! { #descriptors::ImageOutputPortFrameRate::FromSetting { #setting } }
+        ImageOutputPortFrameRate::FromInput { input } => {
+            let input = naming_the_input(input);
+            quote! { #descriptors::ImageOutputPortFrameRate::FromInput { #input } }
         }
     });
     let sample_rate = annotations.sample_rate.as_ref().map(|rate| match rate {
         ChannelsOutputPortSampleRate::Stated(rate) => {
             quote! { #descriptors::ChannelsOutputPortSampleRate::Stated(#rate) }
         }
-        ChannelsOutputPortSampleRate::FromSetting { setting } => {
-            let setting = naming_the_input(setting);
-            quote! { #descriptors::ChannelsOutputPortSampleRate::FromSetting { #setting } }
+        ChannelsOutputPortSampleRate::FromInput { input } => {
+            let input = naming_the_input(input);
+            quote! { #descriptors::ChannelsOutputPortSampleRate::FromInput { #input } }
         }
     });
     let sample_type = annotations

@@ -111,7 +111,6 @@ fn an_input_port_described(
         port: a_port_described(port),
         mode: Some(mode),
         takes_a_wire: port_info.takes_a_wire_on_a_node_of(&descriptor.node_class_import_path),
-        read: mode.read_time(),
         default_value: port.pin_default.clone(),
         lifetime: Some(port.lifetime),
         value_json_schema: declared
@@ -164,7 +163,6 @@ fn a_setting_described(setting: ConfigFieldDescribedAsASetting) -> NodeTypeInput
         },
         mode: Some(mode),
         takes_a_wire: false,
-        read: mode.read_time(),
         default_value: setting.default_value,
         lifetime: Some(NodeValueLifetime::Kept),
         value_json_schema: declared

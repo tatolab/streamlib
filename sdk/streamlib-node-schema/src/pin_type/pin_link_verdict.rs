@@ -209,8 +209,8 @@ impl fmt::Display for PinLinkRefusal {
                 input_name,
             } => write!(
                 formatter,
-                "a link enters input `{input_name}` of `{node_name}`, a setting, which takes no \
-                 wire. To fix: set its value with `set_node_input_value`"
+                "a link enters input `{input_name}` of `{node_name}`, which takes no wire. To fix: \
+                 set its value with `set_node_input_value`"
             ),
             Self::StreamIntoASetting {
                 output,
@@ -221,10 +221,10 @@ impl fmt::Display for PinLinkRefusal {
                 let flow = output_flow.name();
                 write!(
                     formatter,
-                    "cannot link {output} to setting `{input_name}` of `{node_name}`: the output \
-                     flows as `{flow}`, and a setting takes a `value` wire only, since the engine \
+                    "cannot link {output} to input `{input_name}` of `{node_name}`: the output \
+                     flows as `{flow}`, and the input takes a `value` wire only, since the engine \
                      hands its node each value the wire carries. To fix: place a node that \
-                     samples the {flow} into a value between them, or set the setting's value \
+                     samples the {flow} into a value between them, or set the input's value \
                      with `set_node_input_value`"
                 )
             }
@@ -338,7 +338,7 @@ pub enum PinLinkWarning {
     },
     /// The output states no pixel format, and the input takes only some.
     TextureOutputStatesNoFormat,
-    /// A node type's port finds its type from a link into its node or from a setting, so it is
+    /// A node type's port finds its type from a link into its node or from an input, so it is
     /// judged as taking the other end's type before a node of the type is placed.
     TypeFoundOnlyOncePlaced,
 }
@@ -374,7 +374,7 @@ impl fmt::Display for PinLinkWarning {
                 "the output states no pixel format, so it may send one the input cannot take",
             ),
             Self::TypeFoundOnlyOncePlaced => formatter.write_str(
-                "the node type's port finds its type from a link into its node or from a setting, \
+                "the node type's port finds its type from a link into its node or from an input, \
                  so it is judged as taking the other end's type until a node of the type is \
                  placed",
             ),

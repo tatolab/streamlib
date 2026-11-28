@@ -16,17 +16,17 @@ fn a_described_node_type_whose_texture_output_states(
     let mut described = described_node_type_with_input_ports(serde_json::json!([{
         "name": "frames_per_second",
         "description": "",
-        "input_mode": {"mode": "setting_only"},
+        "input_mode": {"mode": "handed_to_its_node"},
         "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "integer"}}, "flow": "value"},
     }, {
         "name": "title",
         "description": "",
-        "input_mode": {"mode": "setting_only"},
+        "input_mode": {"mode": "handed_to_its_node"},
         "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "string"}}, "flow": "value"},
     }, {
         "name": "rate",
         "description": "",
-        "input_mode": {"mode": "setting_only"},
+        "input_mode": {"mode": "handed_to_its_node"},
         "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "bundle", "members": [
             {"name": "numerator", "member_type": {"type": "integer"}},
             {"name": "denominator", "member_type": {"type": "integer"}},
@@ -34,7 +34,7 @@ fn a_described_node_type_whose_texture_output_states(
     }, {
         "name": "look",
         "description": "",
-        "input_mode": {"mode": "setting_only"},
+        "input_mode": {"mode": "handed_to_its_node"},
         "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "bundle", "members": [
             {"name": "label", "member_type": {"type": "string"}},
         ]}}, "flow": "value"},

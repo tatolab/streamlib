@@ -22,8 +22,7 @@ pub enum ControlOperationRefusalCode {
     NodeNotRunning,
     /// The runtime could not carry the request out, through no doing of the caller.
     RuntimeFailed,
-    /// The node has no input or setting of the name sent; the runtime's words list the ones it
-    /// has.
+    /// The node has no input of the name sent; the runtime's words list the ones it has.
     PortNotFound,
     /// The input takes only a link, so it holds no value.
     InputTakesNoValue,
@@ -50,14 +49,15 @@ pub enum ControlOperationRefusalCode {
     /// type. With exactly one, `suggested_call` is the `transact` that places it between them,
     /// only when both ends are UUID-named nodes the edited level holds.
     LinkNeedsAModuleConversion,
-    /// The link sent ends at an input that takes no link: a setting read each run, a setting of
-    /// a type no message carries, or a setting of a `GraphInput`, `GraphOutput`, `SetVariable`
-    /// or `GetVariable`; `refused_input` names it.
+    /// The link sent ends at an input that takes no link: an input of a type no message carries,
+    /// or an input of a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable` that its node
+    /// is handed; `refused_input` names it.
     InputTakesNoWire,
-    /// The link sent carries a Stream or a Trigger into a setting read at setup, which takes a
-    /// Value wire only, since each change of what it carries rebuilds the setting's node;
-    /// `refused_input` names the setting, and the runtime's words the node to place between them.
-    LinkStreamsIntoASetting,
+    /// The link sent carries a Stream or a Trigger into an input its node is handed, which takes
+    /// a Value wire only, since the engine reads each value the wire carries and hands it to the
+    /// node; `refused_input` names the input, and the runtime's words the node to place between
+    /// them.
+    LinkStreamsIntoAValueOnlyInput,
     /// The project holds no file or folder at the path sent; `refused_file` names it.
     FileNotFound,
     /// The file changed, or was taken out, since it was read, so the write was not made;

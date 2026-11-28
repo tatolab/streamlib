@@ -58,7 +58,7 @@ class HandedToItsNode(_InputModeAnnotation):
 
     def input_mode(self) -> dict[str, str]:
         """The input mode it states, as the engine reads it."""
-        return {"mode": "setting_only"}
+        return {"mode": "handed_to_its_node"}
 
 
 @final

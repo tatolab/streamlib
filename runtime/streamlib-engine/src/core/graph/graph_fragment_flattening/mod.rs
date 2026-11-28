@@ -548,7 +548,6 @@ impl GraphFragmentAsDrawn {
                 links,
                 groups: stored.groups.clone(),
             }),
-            live: None,
         }
     }
 
@@ -824,7 +823,6 @@ pub(crate) fn rendered_as_stored(node: &GraphSnapshotNode) -> GraphNodeOutput {
         inputs_waiting_for_a_value: Vec::new(),
         components: GraphNodeComponentsOnTheWire::default(),
         fragment: None,
-        live: None,
     }
 }
 

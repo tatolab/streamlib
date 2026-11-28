@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """A module's class node choosing an output's type with a setting: the `PinTypeChoice` field an
-`OutputPin[Annotated[A | B, PinTypeFromSetting("...")]]` names may choose `A`, `B`, ..., and the
+`OutputPin[Annotated[A | B, PinTypeFromInput("...")]]` names may choose `A`, `B`, ..., and the
 output carries the one it chooses."""
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def give_each_type_choice_what_it_may_choose(
             raise NodeDeclarationRefusal(
                 f"`{node}`'s `PinTypeChoice` field `{name}` types no output, so it would choose "
                 f"nothing. To fix: type an output by it, `OutputPin[Annotated[EncodedVideo | "
-                f'EncodedAudio, PinTypeFromSetting("{name}")]]`, or drop it.',
+                f'EncodedAudio, PinTypeFromInput("{name}")]]`, or drop it.',
                 finding_code="pin_annotation_not_taken",
                 node=node,
                 pin=name,

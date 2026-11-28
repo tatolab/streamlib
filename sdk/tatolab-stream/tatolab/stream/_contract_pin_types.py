@@ -31,9 +31,9 @@ __all__ = [
     "EncodedVideoPinType",
     "FloatPinType",
     "FloatSize",
-    "FromSetting",
-    "FromSettingChannelsOutputPortSampleRate",
-    "FromSettingImageOutputPortFrameRate",
+    "FromInput",
+    "FromInputChannelsOutputPortSampleRate",
+    "FromInputImageOutputPortFrameRate",
     "ImageOutputPortFrameRate",
     "ImageStreamFrameRate",
     "IntegerPinType",
@@ -89,12 +89,12 @@ type PinAnnotationName = Literal[
 """An annotation a pin may state: a key of `PinAnnotations`."""
 
 
-type NodeInputMode = Literal["wire_or_value", "wire_only", "setting_only"]
+type NodeInputMode = Literal["wire_or_value", "wire_only", "handed_to_its_node"]
 """Whether an input takes a wire, a stored value, or both.
 
-The variant the engine hands its value to serializes as contract 4's `setting_only`, and
-a `read` beside it, which a `tatolab-stream` released before every input was live still
-stamps, is ignored: every input is read each run.
+A `tatolab-stream` released before contract 5 stamps the variant the engine hands its
+value to as `setting_only`, sometimes with a `read` beside it; both read as that
+variant, since every input is read each run.
 """
 
 
@@ -267,19 +267,19 @@ class ConnectionPinType(TypedDict):
 
 
 class NodeReferencePinType(TypedDict):
-    """A setting naming another node of the graph. It never takes a wire."""
+    """An input naming another node of the graph. It never takes a wire."""
 
     referenced_node_type: NotRequired[str | None]
     """The node type the referenced node must be; absent, any node."""
 
     one_referrer_per_referenced_node: NotRequired[bool]
-    """Whether one node at most may name a given node through this setting."""
+    """Whether one node at most may name a given node through this input."""
 
     type: Literal["node_reference"]
 
 
 class PinTypeChoicePinType(TypedDict):
-    """A setting that chooses another port's pin type; its value is a pin type. It never
+    """An input that chooses another port's pin type; its value is a pin type. It never
     takes a wire.
     """
 
@@ -414,12 +414,12 @@ class PinAnnotations(TypedDict):
 
     frame_rate: NotRequired[ImageOutputPortFrameRate | None]
     """The frame rate a Texture output's stream has, stated or read from one of its
-    node's settings.
+    node's inputs.
     """
 
     sample_rate: NotRequired[ChannelsOutputPortSampleRate | None]
     """The sample rate an Audio output's stream has, stated or read from one of its
-    node's settings.
+    node's inputs.
     """
 
     sample_type: NotRequired[ChannelsOutputPortSampleType | None]
@@ -450,23 +450,23 @@ class StatedImageOutputPortFrameRate(TypedDict):
     stated: ImageStreamFrameRate
 
 
-class FromSetting(TypedDict):
-    """What a `from_setting` key holds."""
+class FromInput(TypedDict):
+    """What a `from_input` key holds."""
 
-    setting: str
+    input: str
 
 
-class FromSettingImageOutputPortFrameRate(TypedDict):
-    """The value of the node's setting of this name."""
+class FromInputImageOutputPortFrameRate(TypedDict):
+    """The value of the node's input of this name."""
 
-    from_setting: FromSetting
+    from_input: FromInput
 
 
 type ImageOutputPortFrameRate = (
-    StatedImageOutputPortFrameRate | FromSettingImageOutputPortFrameRate
+    StatedImageOutputPortFrameRate | FromInputImageOutputPortFrameRate
 )
 """The frame rate a Texture output states, written on the class or read from one of its
-node's settings.
+node's inputs.
 """
 
 
@@ -484,17 +484,17 @@ class StatedChannelsOutputPortSampleRate(TypedDict):
     stated: int
 
 
-class FromSettingChannelsOutputPortSampleRate(TypedDict):
-    """The value of the node's setting of this name."""
+class FromInputChannelsOutputPortSampleRate(TypedDict):
+    """The value of the node's input of this name."""
 
-    from_setting: FromSetting
+    from_input: FromInput
 
 
 type ChannelsOutputPortSampleRate = (
-    StatedChannelsOutputPortSampleRate | FromSettingChannelsOutputPortSampleRate
+    StatedChannelsOutputPortSampleRate | FromInputChannelsOutputPortSampleRate
 )
 """The sample rate an Audio output states, written on the class or read from one of its
-node's settings.
+node's inputs.
 """
 
 
@@ -919,7 +919,7 @@ BUILT_IN_PIN_TYPES: tuple[PinTypeDescription, ...] = (
         name="node_reference",
         label="Node reference",
         documentation=(
-            "A setting naming another node of the graph. It never takes a wire."
+            "An input naming another node of the graph. It never takes a wire."
         ),
         flows=("value",),
         annotations=(),
@@ -932,7 +932,7 @@ BUILT_IN_PIN_TYPES: tuple[PinTypeDescription, ...] = (
         name="pin_type_choice",
         label="Pin type choice",
         documentation=(
-            "A setting that chooses another port's pin type; its value is a pin type. "
+            "An input that chooses another port's pin type; its value is a pin type. "
             "It never takes a wire."
         ),
         flows=("value",),

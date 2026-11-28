@@ -22,7 +22,7 @@ from tatolab.stream import (
     NodeDeclarationRefusal,
     OutputPin,
     PinTypeChoice,
-    PinTypeFromSetting,
+    PinTypeFromInput,
     Texture,
     named_pin_type,
     node,
@@ -57,7 +57,7 @@ def Receive(
     *,
     content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Note)),
     content: OutputPin[
-        Annotated[H264 | OPUS | Note, PinTypeFromSetting("content_type"), Description("What arrives")]
+        Annotated[H264 | OPUS | Note, PinTypeFromInput("content_type"), Description("What arrives")]
     ],
     pictures_or_sound: InputPin[Texture | Note],
 ) -> None:
@@ -110,7 +110,7 @@ def _a_default_none_of_the_union_chooses() -> None:
     def ChoosesSound(
         *,
         content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Audio)),
-        content: OutputPin[Annotated[H264 | OPUS, PinTypeFromSetting("content_type")]],
+        content: OutputPin[Annotated[H264 | OPUS, PinTypeFromInput("content_type")]],
     ) -> None:
         return None
 
@@ -120,7 +120,7 @@ def _a_choice_holding_no_default() -> None:
     def ChoosesNothingByDefault(
         *,
         content_type: Input[PinTypeChoice | None] = Input(None),
-        content: OutputPin[Annotated[H264 | OPUS, PinTypeFromSetting("content_type")]],
+        content: OutputPin[Annotated[H264 | OPUS, PinTypeFromInput("content_type")]],
     ) -> None:
         return None
 
@@ -138,7 +138,7 @@ def _an_output_naming_no_choice() -> None:
     @node(execution="manual")
     def NamesNoChoice(
         *,
-        content: OutputPin[Annotated[H264 | OPUS, PinTypeFromSetting("content_type")]],
+        content: OutputPin[Annotated[H264 | OPUS, PinTypeFromInput("content_type")]],
     ) -> None:
         return None
 
@@ -148,8 +148,8 @@ def _two_outputs_naming_one_choice() -> None:
     def TwoOutputs(
         *,
         content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Note)),
-        content: OutputPin[Annotated[H264 | Note, PinTypeFromSetting("content_type")]],
-        copy: OutputPin[Annotated[H264 | Note, PinTypeFromSetting("content_type")]],
+        content: OutputPin[Annotated[H264 | Note, PinTypeFromInput("content_type")]],
+        copy: OutputPin[Annotated[H264 | Note, PinTypeFromInput("content_type")]],
     ) -> None:
         return None
 
@@ -159,7 +159,7 @@ def _an_input_pin_a_setting_types() -> None:
     def TypesAnInput(
         *,
         content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Note)),
-        content: InputPin[Annotated[H264 | Note, PinTypeFromSetting("content_type")]],
+        content: InputPin[Annotated[H264 | Note, PinTypeFromInput("content_type")]],
     ) -> None:
         return None
 
@@ -169,7 +169,7 @@ def _one_type_a_setting_types() -> None:
     def OneType(
         *,
         content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Note)),
-        content: OutputPin[Annotated[Note, PinTypeFromSetting("content_type")]],
+        content: OutputPin[Annotated[Note, PinTypeFromInput("content_type")]],
     ) -> None:
         return None
 
@@ -179,7 +179,7 @@ def _a_value_among_the_types() -> None:
     def ChoosesANumber(
         *,
         content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Note)),
-        content: OutputPin[Annotated[float | Note, PinTypeFromSetting("content_type")]],
+        content: OutputPin[Annotated[float | Note, PinTypeFromInput("content_type")]],
     ) -> None:
         return None
 
@@ -190,7 +190,7 @@ def _a_narrowing_on_the_whole_union() -> None:
         *,
         content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Note)),
         content: OutputPin[
-            Annotated[EncodedVideo | Note, EncodedCodecs("h264"), PinTypeFromSetting("content_type")]
+            Annotated[EncodedVideo | Note, EncodedCodecs("h264"), PinTypeFromInput("content_type")]
         ],
     ) -> None:
         return None

@@ -176,7 +176,7 @@ impl RefusalCodeAndPlace {
     pub(crate) fn of_an_engine_error(refusal: &Error) -> Self {
         use ControlOperationRefusalCode::{
             InputTakesNoWire, InputValueNotValid, LinkAlreadyExists, LinkNeedsAModuleConversion,
-            LinkPinTypesDoNotConnect, LinkStreamsIntoASetting, NodeNameTaken, NodeNotFound,
+            LinkPinTypesDoNotConnect, LinkStreamsIntoAValueOnlyInput, NodeNameTaken, NodeNotFound,
             NodeNotRunning, NodeTypeNotFound, PortNotFound, Refused, RuntimeFailed,
             ShaderNodeFusedGroupNotBuilt,
         };
@@ -253,7 +253,7 @@ impl RefusalCodeAndPlace {
                 } => Self {
                     refused_node: Some(node_name.clone()),
                     refused_input: Some(input_name.clone()),
-                    ..Self::coded(LinkStreamsIntoASetting)
+                    ..Self::coded(LinkStreamsIntoAValueOnlyInput)
                 },
                 PinLinkRefusal::PinTypesDoNotConnect {
                     conversions_that_bridge,

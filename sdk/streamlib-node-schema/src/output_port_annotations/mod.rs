@@ -8,29 +8,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::pin_type::PinType;
 
-/// The sample rate an Audio output states, written on the class or read
-/// from one of its node's settings, which the wire names `from_setting`.
+/// The sample rate an Audio output states, written on the class or read from one of its node's
+/// inputs, which the wire names `from_input`. A node an SDK released before contract 5 declares
+/// still reads, as `from_setting` or `from_config`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChannelsOutputPortSampleRate {
     Stated(u32),
-    #[serde(alias = "from_config")]
-    FromSetting {
-        #[serde(alias = "config_key")]
-        setting: String,
+    #[serde(alias = "from_setting", alias = "from_config")]
+    FromInput {
+        #[serde(alias = "setting", alias = "config_key")]
+        input: String,
     },
 }
 
-/// The frame rate a Texture output states, written on the class or read from
-/// one of its node's settings, which the wire names `from_setting`.
+/// The frame rate a Texture output states, written on the class or read from one of its node's
+/// inputs, which the wire names `from_input`. A node an SDK released before contract 5 declares
+/// still reads, as `from_setting` or `from_config`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageOutputPortFrameRate {
     Stated(crate::ImageStreamFrameRate),
-    #[serde(alias = "from_config")]
-    FromSetting {
-        #[serde(alias = "config_key")]
-        setting: String,
+    #[serde(alias = "from_setting", alias = "from_config")]
+    FromInput {
+        #[serde(alias = "setting", alias = "config_key")]
+        input: String,
     },
 }
 
@@ -82,7 +84,7 @@ pub fn output_port_frame_rate_resolved_against_config(
     let config_key = match frame_rate {
         None => return Ok(None),
         Some(ImageOutputPortFrameRate::Stated(frame_rate)) => return Ok(Some(*frame_rate)),
-        Some(ImageOutputPortFrameRate::FromSetting { setting }) => setting,
+        Some(ImageOutputPortFrameRate::FromInput { input }) => input,
     };
     let refusal = |held: &serde_json::Value| {
         format!(

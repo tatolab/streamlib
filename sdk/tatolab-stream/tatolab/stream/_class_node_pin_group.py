@@ -67,7 +67,7 @@ class ClassNodePinGroup:
         """Whether the group has one empty slot after the last wired one, rather than as many as
         the node's input named after it says: its slot holds an input that is no setting."""
         return any(
-            port.get("input_mode", {}).get("mode") != "setting_only"
+            port.get("input_mode", {}).get("mode") != "handed_to_its_node"
             for port in self.declared["inputs"]
         )
 

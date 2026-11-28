@@ -47,8 +47,8 @@ fn set_on_the_blur(stream_asset: Uuid, input: &str, value: Value) -> Value {
             "input": input, "value": value })
 }
 
-/// Mental-revert: leaving the node to rebuild for a setting set while its stream runs runs its
-/// setup again and names it under `nodes_rebuilt`.
+/// Mental-revert: leaving the node to rebuild for an input set while its stream runs runs its
+/// setup again.
 #[tokio::test(flavor = "multi_thread")]
 #[serial_test::serial(nodes_reading_their_settings_at_setup)]
 #[cfg_attr(
@@ -61,7 +61,7 @@ async fn a_transaction_setting_three_settings_hands_them_to_their_running_node_w
         the_stream_main_running_a_node_reading_its_settings_at_setup(&engine);
     let stream_asset = project.stream_asset_of("main");
 
-    let answer = engine
+    engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
@@ -73,7 +73,6 @@ async fn a_transaction_setting_three_settings_hands_them_to_their_running_node_w
         .await
         .expect("the node takes the three settings");
 
-    assert!(answer.get("nodes_rebuilt").is_none(), "{answer}");
     let setups = the_settings_each_setup_read(blur());
     assert_eq!(setups.len(), 1, "one setup, at the start: {setups:?}");
     assert_eq!(

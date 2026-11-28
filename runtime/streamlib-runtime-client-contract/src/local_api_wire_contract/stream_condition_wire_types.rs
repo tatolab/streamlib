@@ -173,10 +173,6 @@ pub enum DiagnosticKindOnTheWire {
     NodeRaising,
     /// A running node says it is not ready yet.
     NodeNotReady,
-    /// An edit the stream's graph document holds that its running graph did not take: `graph`
-    /// shows the document's graph, each part the running graph does not hold yet carrying
-    /// `live: false`, and the stream takes the edit when its playback stops.
-    EditNotLive,
     /// A link the running graph holds that could not be wired, so its reader reads nothing
     /// from it: the words say why, in the words of the end that refused it.
     LinkNotWired,
@@ -215,7 +211,7 @@ impl DiagnosticKindOnTheWire {
             | Self::NodeRaising
             | Self::ComputedValueBuildPanicked
             | Self::ComputedValueComparisonPanicked => DiagnosticRecoveryOnTheWire::FixTheCode,
-            Self::StartRefused | Self::NodeFailed | Self::EditNotLive => {
+            Self::StartRefused | Self::NodeFailed => {
                 DiagnosticRecoveryOnTheWire::RestartThePlayback
             }
             Self::LinkRefused | Self::LinkNotWired | Self::LinkPinTypesDiffer => {

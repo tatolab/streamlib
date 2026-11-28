@@ -113,7 +113,7 @@ export type PinType = {
    */
   referenced_node_type?: string | null;
   /**
-   * Whether one node at most may name a given node through this setting.
+   * Whether one node at most may name a given node through this input.
    */
   one_referrer_per_referenced_node?: boolean;
   type: "node_reference";
@@ -215,12 +215,12 @@ export interface PinAnnotations {
   control?: string | null;
   /**
    * The frame rate a Texture output's stream has, stated or read from one of its node's
-   * settings.
+   * inputs.
    */
   frame_rate?: ImageOutputPortFrameRate | null;
   /**
    * The sample rate an Audio output's stream has, stated or read from one of its node's
-   * settings.
+   * inputs.
    */
   sample_rate?: ChannelsOutputPortSampleRate | null;
   /**
@@ -253,13 +253,13 @@ export interface PinNumberRange {
 }
 
 /**
- * The frame rate a Texture output states, written on the class or read from one of its node's settings.
+ * The frame rate a Texture output states, written on the class or read from one of its node's inputs.
  */
 export type ImageOutputPortFrameRate = {
   stated: ImageStreamFrameRate;
 } | {
-  from_setting: {
-    setting: string;
+  from_input: {
+    input: string;
   };
 };
 
@@ -272,13 +272,13 @@ export interface ImageStreamFrameRate {
 }
 
 /**
- * The sample rate an Audio output states, written on the class or read from one of its node's settings.
+ * The sample rate an Audio output states, written on the class or read from one of its node's inputs.
  */
 export type ChannelsOutputPortSampleRate = {
   stated: number;
 } | {
-  from_setting: {
-    setting: string;
+  from_input: {
+    input: string;
   };
 };
 

@@ -123,29 +123,23 @@ fn a_project_whose_tensor_to_texture_feeds_a_reader() -> ProjectWithGraphDocumen
 }
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
-    /// Set `input` of the `TensorToTexture` to `value` through `transact`, asserting no node is
-    /// rebuilt for it.
+    /// Set `input` of the `TensorToTexture` to `value` through `transact`.
     async fn set_on_the_tensor_to_texture(
         &self,
         project: &ProjectWithGraphDocuments,
         input: &str,
         value: Value,
     ) {
-        let answer = self
-            .the_answer_or_the_refusal_of(
-                "transact",
-                json!({ "author": an_agent_named("alice"), "operations": [
+        self.the_answer_or_the_refusal_of(
+            "transact",
+            json!({ "author": an_agent_named("alice"), "operations": [
                     { "operation": "set_node_input_value",
                       "stream": project.stream_asset_of("main"),
                       "node": TO_TEXTURE_NODE_UUID, "input": input, "value": value },
                 ] }),
-            )
-            .await
-            .unwrap_or_else(|refusal| panic!("`{input}` is set: {refusal:?}"));
-        assert!(
-            answer.get("nodes_rebuilt").is_none(),
-            "no node is rebuilt: {answer}"
-        );
+        )
+        .await
+        .unwrap_or_else(|refusal| panic!("`{input}` is set: {refusal:?}"));
     }
 }
 
