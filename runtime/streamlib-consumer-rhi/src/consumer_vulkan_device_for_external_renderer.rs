@@ -12,10 +12,15 @@
 //! device begins, and submitted here, so the acquire and release barriers and
 //! the surface-share timeline edge around the renderer's work stay the RHI's.
 
+#[cfg(target_os = "linux")]
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use streamlib_surface_client::{CheckedOutTexture, CheckedOutTextureMemory};
+use streamlib_surface_client::CheckedOutTexture;
+#[cfg(target_os = "linux")]
+use streamlib_surface_client::CheckedOutTextureMemory;
+#[cfg(target_os = "macos")]
+use streamlib_surface_client::OwnedMachSendRight;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
@@ -228,7 +233,8 @@ impl ConsumerVulkanDeviceForExternalRenderer {
     }
 
     /// Import a node output texture checked out over surface-share as a
-    /// render target, joining its timeline pair.
+    /// render target, joining its timeline pair: on Linux its memory crossed
+    /// as a DMA-BUF or OPAQUE_FD, on macOS as an IOSurface.
     pub fn import_node_output_texture_as_render_target(
         &self,
         surface_id: &str,
@@ -242,6 +248,16 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                     checked_out.format_wire_name
                 ))
             })?;
+        self.import_render_target_over_the_platform_handles(surface_id, format, checked_out)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn import_render_target_over_the_platform_handles(
+        &self,
+        surface_id: &str,
+        format: TextureFormat,
+        checked_out: CheckedOutTexture,
+    ) -> Result<ExternalRendererRenderTarget> {
         let device = &self.consumer_vulkan_device;
         let texture = match checked_out.memory {
             CheckedOutTextureMemory::DmaBuf {
@@ -273,19 +289,12 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                 exporting_device_uuid,
             } => {
                 let vk_image_usage_flags = checked_out.vk_image_usage_flags;
+                refuse_a_target_without_render_attachment_usage(surface_id, vk_image_usage_flags)?;
                 if exporting_device_uuid != device.physical_device_uuid() {
                     return Err(ConsumerRhiError::Gpu(format!(
                         "texture {surface_id:?} was exported by another GPU; an OPAQUE_FD \
                          import onto {} would read the wrong memory",
                         device.name()
-                    )));
-                }
-                if !vk::ImageUsageFlags::from_bits_truncate(vk_image_usage_flags)
-                    .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-                {
-                    return Err(ConsumerRhiError::Gpu(format!(
-                        "texture {surface_id:?} was created without render_attachment usage, so \
-                         a renderer cannot draw to it; acquire it with render_attachment"
                     )));
                 }
                 let raw_memory_fd = memory_fd.into_raw_fd();
@@ -320,6 +329,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
         })
     }
 
+    #[cfg(target_os = "linux")]
     fn import_timeline_edge(
         &self,
         surface_id: &str,
@@ -338,6 +348,70 @@ impl ConsumerVulkanDeviceForExternalRenderer {
         .map_err(|import_failure| {
             // SAFETY: Vulkan takes the fd only on success.
             drop(unsafe { OwnedFd::from_raw_fd(raw_edge_fd) });
+            ConsumerRhiError::Gpu(format!(
+                "texture {surface_id:?}'s {edge_name} timeline would not import: {import_failure}"
+            ))
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn import_render_target_over_the_platform_handles(
+        &self,
+        surface_id: &str,
+        format: TextureFormat,
+        checked_out: CheckedOutTexture,
+    ) -> Result<ExternalRendererRenderTarget> {
+        refuse_a_target_without_render_attachment_usage(
+            surface_id,
+            checked_out.vk_image_usage_flags,
+        )?;
+        let iosurface = objc2_io_surface::IOSurfaceRef::lookup_from_mach_port(
+            checked_out.iosurface_port.as_raw_name(),
+        )
+        .ok_or_else(|| {
+            ConsumerRhiError::Gpu(format!(
+                "texture {surface_id:?}'s check_out carried a port that names no IOSurface"
+            ))
+        })?;
+        let texture = ConsumerVulkanTexture::from_iosurface(
+            &self.consumer_vulkan_device,
+            &iosurface,
+            checked_out.width,
+            checked_out.height,
+            format,
+            crate::VulkanImageUsage(checked_out.vk_image_usage_flags),
+        )?;
+        Ok(ExternalRendererRenderTarget {
+            texture,
+            produce_done_timeline: self.import_timeline_edge(
+                surface_id,
+                "produce_done",
+                checked_out.produce_done_timeline_port.as_ref(),
+            )?,
+            _consume_done_timeline: self.import_timeline_edge(
+                surface_id,
+                "consume_done",
+                checked_out.consume_done_timeline_port.as_ref(),
+            )?,
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn import_timeline_edge(
+        &self,
+        surface_id: &str,
+        edge_name: &str,
+        edge_port: Option<&OwnedMachSendRight>,
+    ) -> Result<Option<ConsumerVulkanTimelineSemaphore>> {
+        let Some(edge_port) = edge_port else {
+            return Ok(None);
+        };
+        ConsumerVulkanTimelineSemaphore::from_imported_metal_shared_event_mach_send_right(
+            &self.consumer_vulkan_device,
+            edge_port,
+        )
+        .map(Some)
+        .map_err(|import_failure| {
             ConsumerRhiError::Gpu(format!(
                 "texture {surface_id:?}'s {edge_name} timeline would not import: {import_failure}"
             ))
@@ -524,6 +598,22 @@ impl ExternalRendererFrame<'_> {
     }
 }
 
+/// Refuse a texture a renderer cannot draw to.
+fn refuse_a_target_without_render_attachment_usage(
+    surface_id: &str,
+    vk_image_usage_flags: u32,
+) -> Result<()> {
+    if vk::ImageUsageFlags::from_bits_truncate(vk_image_usage_flags)
+        .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+    {
+        return Ok(());
+    }
+    Err(ConsumerRhiError::Gpu(format!(
+        "texture {surface_id:?} was created without render_attachment usage, so a renderer \
+         cannot draw to it; acquire it with render_attachment"
+    )))
+}
+
 fn whole_colour_subresource_range() -> vk::ImageSubresourceRange {
     vk::ImageSubresourceRange {
         aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -539,6 +629,49 @@ mod tests {
     use std::mem::{offset_of, size_of};
 
     use super::*;
+
+    /// Mental-revert: create the device without the features a vector
+    /// renderer draws with, and a renderer that enables them on its own
+    /// pipelines fails validation on this device.
+    #[test]
+    fn an_external_renderer_device_hands_out_the_device_it_made() {
+        let vulkan_device_uuid =
+            match crate::vulkan_device_uuid_of_the_first_device_the_loader_enumerates() {
+                Ok(vulkan_device_uuid) => vulkan_device_uuid,
+                Err(unavailable) => {
+                    tracing::info!("Skipping test — no Vulkan device: {unavailable}");
+                    return;
+                }
+            };
+        let device = ConsumerVulkanDeviceForExternalRenderer::new_on_the_device_the_runtime_named(
+            vulkan_device_uuid,
+        )
+        .expect("an external-renderer device is created on the first device");
+        let handles = device.raw_vulkan_handles_for_the_external_renderer();
+        assert_ne!(handles.vk_instance, 0);
+        assert_ne!(handles.vk_physical_device, 0);
+        assert_ne!(handles.vk_device, 0);
+        assert_ne!(handles.vk_graphics_queue, 0);
+        assert_ne!(handles.vk_get_instance_proc_addr, 0);
+        assert_eq!(
+            handles.vulkan_api_version,
+            REQUESTED_VULKAN_INSTANCE_API_VERSION
+        );
+        let supported = unsafe {
+            device
+                .consumer_vulkan_device
+                .instance()
+                .get_physical_device_features(device.consumer_vulkan_device.physical_device())
+        };
+        assert_eq!(
+            handles.enabled_features.independent_blend,
+            supported.independent_blend
+        );
+        assert_eq!(
+            handles.enabled_features.fragment_stores_and_atomics,
+            supported.fragment_stores_and_atomics
+        );
+    }
 
     #[test]
     fn the_device_handles_lay_out_as_the_c_struct_a_renderer_reads() {

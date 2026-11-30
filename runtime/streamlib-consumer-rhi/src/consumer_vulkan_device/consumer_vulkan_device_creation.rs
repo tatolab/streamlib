@@ -48,13 +48,6 @@ impl ConsumerVulkanDevice {
         vulkan_device_uuid_the_runtime_named: [u8; 16],
         queues: ConsumerVulkanDeviceQueues,
     ) -> Result<Self> {
-        #[cfg_attr(
-            not(target_os = "linux"),
-            expect(
-                unused_variables,
-                reason = "only the Linux external renderer reads the loader's vkGetInstanceProcAddr"
-            )
-        )]
         let (entry, instance, get_instance_proc_addr) = create_the_consumer_vulkan_instance()?;
         let (physical_devices, mut enumerated_devices): (Vec<_>, Vec<_>) =
             physical_devices_the_loader_enumerates_on(&instance)?
@@ -258,7 +251,6 @@ impl ConsumerVulkanDevice {
                 .video_maintenance1(true)
                 .build();
 
-        #[cfg(target_os = "linux")]
         let enabled_physical_device_features = match queues {
             ConsumerVulkanDeviceQueues::ExternalRenderer => {
                 physical_device_features_an_external_renderer_draws_with(&unsafe {
@@ -267,8 +259,6 @@ impl ConsumerVulkanDevice {
             }
             _ => vk::PhysicalDeviceFeatures::default(),
         };
-        #[cfg(not(target_os = "linux"))]
-        let enabled_physical_device_features = vk::PhysicalDeviceFeatures::default();
 
         #[cfg_attr(
             not(target_os = "linux"),
@@ -305,10 +295,7 @@ impl ConsumerVulkanDevice {
             },
         );
         #[cfg(not(target_os = "linux"))]
-        let video_codec_queue = {
-            let ConsumerVulkanDeviceQueues::ImportOnly = queues;
-            None
-        };
+        let video_codec_queue = None;
         let memory_properties =
             unsafe { instance.get_physical_device_memory_properties(physical_device) };
 
@@ -341,9 +328,7 @@ impl ConsumerVulkanDevice {
             live_allocation_count: AtomicUsize::new(0),
             video_codec_queue,
             queue_mutex: Mutex::new(()),
-            #[cfg(target_os = "linux")]
             get_instance_proc_addr,
-            #[cfg(target_os = "linux")]
             enabled_physical_device_features,
         })
     }
@@ -351,7 +336,6 @@ impl ConsumerVulkanDevice {
     /// A consumer device an embedded renderer draws on: the import queue, with
     /// the core features a vector renderer uses enabled wherever the device
     /// on `vulkan_device_uuid_the_runtime_named` supports them.
-    #[cfg(target_os = "linux")]
     pub(crate) fn new_for_an_external_renderer_on_the_device_the_runtime_named(
         vulkan_device_uuid_the_runtime_named: [u8; 16],
     ) -> Result<Self> {

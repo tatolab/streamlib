@@ -7,12 +7,15 @@
 //! build opens draws every frame on a thread here with rive-runtime straight into
 //! the node's output texture and publishes it, with no Python attached.
 
-#[cfg(not(target_os = "linux"))]
-compile_error!("tatolab-rive draws on the consumer RHI's external-renderer device, Linux only");
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+compile_error!(
+    "tatolab-rive draws on the consumer RHI's external-renderer device, on Linux and macOS"
+);
 
 pub mod rive_image_frame;
 pub mod rive_scene_bridge;
 pub mod rive_source_frame_loop;
+pub mod surface_share_texture_check_out;
 pub mod view_model_data_message;
 
 use pyo3::create_exception;

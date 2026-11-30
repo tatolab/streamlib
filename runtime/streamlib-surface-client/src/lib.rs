@@ -101,6 +101,15 @@ pub use macos::{
 };
 
 #[cfg(target_os = "macos")]
+mod macos_surface_check_out;
+
+#[cfg(target_os = "macos")]
+pub use macos_surface_check_out::{
+    CheckedOutTexture, check_out_texture_on_surface_share, publish_image_layout_on_surface_share,
+    release_check_out_on_surface_share,
+};
+
+#[cfg(target_os = "macos")]
 mod metal_shared_event_mach_port;
 
 #[cfg(target_os = "macos")]
