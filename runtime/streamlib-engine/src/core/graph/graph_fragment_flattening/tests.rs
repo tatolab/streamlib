@@ -234,6 +234,46 @@ fn a_set_variable_inside_a_fragment_names_its_referenced_node_by_its_path() {
 }
 
 #[test]
+fn an_output_of_a_fragment_at_any_level_reads_the_running_port_its_graph_output_reads() {
+    let fragments = flattened(a_camera_through_look_holding_soft_into_a_display())
+        .expect("flattens")
+        .fragments_as_drawn;
+    let tint_out = LinkPortRefOutput {
+        node: "look/soft/tint".to_string(),
+        port: "video_out".to_string(),
+        member: None,
+    };
+    for (fragment_uuid, fragment_path_of_names) in [(LOOK_UUID, "look"), (SOFT_UUID, "look/soft")] {
+        assert_eq!(
+            fragments
+                .what_an_output_of_a_fragment_reads(fragment_uuid, "video")
+                .expect("a fragment has the UUID")
+                .expect("its Output reads a port"),
+            WhatAnOutputOfAFragmentReads::TheRunningPort {
+                fragment_path_of_names: fragment_path_of_names.to_string(),
+                running_port: tint_out.clone(),
+            },
+        );
+    }
+    assert!(
+        fragments
+            .what_an_output_of_a_fragment_reads(BLUR_UUID, "video_out")
+            .is_none(),
+        "a running node is no fragment"
+    );
+    assert_eq!(
+        fragments
+            .what_an_output_of_a_fragment_reads(LOOK_UUID, "audio")
+            .expect("a fragment has the UUID")
+            .expect("an Output it does not declare is no failure"),
+        WhatAnOutputOfAFragmentReads::NothingItDeclares {
+            fragment_path_of_names: "look".to_string(),
+            outputs_it_declares: vec!["video".to_string()],
+        },
+    );
+}
+
+#[test]
 fn a_link_to_a_port_the_fragment_does_not_declare_is_refused_naming_the_ports_it_does() {
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
     graph["links"][0]["target"]["port"] = serde_json::json!("audio");
