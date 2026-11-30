@@ -30,6 +30,12 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   RUST_BACKTRACE: 1
 
+# `bash` runs each step with `-o pipefail`, so a step whose output is copied to the run's log
+# still fails with its command.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   every-example-plays:
     name: Every example plays (Linux GPU rig)
@@ -47,35 +53,37 @@ jobs:
           clean: false
 
       - name: Remove what an earlier run left untracked, keeping the ignored build
-        run: git clean -ffd
+        run: |
+          git clean -ffd
+          : > "$RUNNER_TEMP/rig.log"
 
       - name: Install the Rust toolchain rust-toolchain.toml pins
         run: rustup toolchain install
 
       - name: Stage the Slang compiler
-        run: bash scripts/stage_slang_compiler_libraries.sh
+        run: bash scripts/stage_slang_compiler_libraries.sh 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # The browser host the lower third's Browser Source leases is staged into the unit only
       # when `CEF_PATH` names a CEF distribution; kept on the rig, one per pinned CEF version.
       - name: Fetch the CEF distribution the browser host links
         run: |
           cef_directory="$HOME/.cache/tatolab-gpu-rig/cef-${{ hashFiles('packages/tatolab-browser/Cargo.lock') }}"
-          [ -f "$cef_directory/archive.json" ] || python3 -I scripts/fetch_cef_binary_distribution.py "$cef_directory"
+          [ -f "$cef_directory/archive.json" ] || python3 -I scripts/fetch_cef_binary_distribution.py "$cef_directory" 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
           echo "CEF_PATH=$cef_directory" >> "$GITHUB_ENV"
 
       # With the machine directories under a test root, which the stream suite requires.
       - name: Build the runtime unit
-        run: cargo xtask build-runtime --machine-directories-under-a-test-root
+        run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # The runtime syncs each sample's venv, which requires this checkout's `tatolab-stream`.
       - name: Build this checkout's tatolab-stream
         run: |
           rm -rf "$RUNNER_TEMP/tatolab-stream-dist"
-          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       - name: The suite's venv, from its lockfile
         working-directory: tests/stream-on-runtime
-        run: uv sync --frozen
+        run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
       # audio examples and the display for the examples that open a window.
@@ -91,4 +99,15 @@ jobs:
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then export WAYLAND_DISPLAY=wayland-0; fi
           export DISPLAY="${DISPLAY:-:0}"
-          .venv/bin/pytest -v test_every_shipped_example_plays.py
+          .venv/bin/pytest -v -rfEs test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # The end of what the failed step printed, as an annotation, which the checks API serves to
+      # anyone reading the pull request without the run's log.
+      - name: Annotate the failure with the end of its output
+        if: failure()
+        run: |
+          tail -n 60 "$RUNNER_TEMP/rig.log" | python3 -I -c '
+          import sys
+          text = sys.stdin.read().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=End of the failed step::{text}")
+          '
