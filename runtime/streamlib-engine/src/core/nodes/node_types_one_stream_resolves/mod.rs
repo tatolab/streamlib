@@ -740,7 +740,21 @@ impl NodeTypesOneStreamResolves {
         {
             return Ok(());
         }
-        NODE_REGISTRY.refuse_a_node_this_runtime_cannot_add(node_name, node_type, input_values)
+        NODE_REGISTRY.refuse_a_node_this_runtime_cannot_add(node_name, node_type, input_values)?;
+        if NODE_REGISTRY.can_create(node_type)
+            || !self.is_a_view_type_of_this_streams_project(node_type)
+        {
+            return Ok(());
+        }
+        let Some(ports) = self.port_info(node_type) else {
+            return Ok(());
+        };
+        crate::core::nodes::node_instance_factory::refuse_an_input_value_no_input_takes(
+            node_name,
+            node_type,
+            &ports,
+            input_values,
+        )
     }
 
     pub fn create(&self, node: &GraphNode) -> Result<NodeInstance> {

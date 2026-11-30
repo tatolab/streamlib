@@ -42,7 +42,8 @@ fn the_deck_manifest() -> JsonValue {
 }
 
 /// A view's settings are ordinary inputs of its node, declared as every other node's inputs
-/// are: each takes a wire or a value, of the pin type its schema states, holding its default.
+/// are, each holding its default: one of the pin type its schema states takes a wire or a value,
+/// and a free-form one, of no pin type, is handed to its node, taking any value.
 ///
 /// Mental-revert: describing the settings by a config schema leaves them out of the node's
 /// inputs, so a value set on one never reaches the running view.
@@ -51,6 +52,7 @@ fn each_setting_a_view_declares_is_an_input_of_its_node_taking_a_wire_or_a_value
     let mut manifest = the_deck_manifest();
     manifest["settings"]["properties"]["fit"] =
         json!({ "type": "string", "enum": ["fit", "actual_size"], "default": "fit" });
+    manifest["settings"]["properties"]["curve"] = json!({ "type": "object", "default": {} });
     let descriptor = the_node_type_of_a_project_view(&a_view_read_from("acme-dj:deck", manifest))
         .expect("a node view that opens is a node type");
 
@@ -81,6 +83,14 @@ fn each_setting_a_view_declares_is_an_input_of_its_node_taking_a_wire_or_a_value
         })
     );
     assert_eq!(fit.delivery_profile.as_deref(), Some("newest"));
+    let curve = descriptor
+        .inputs
+        .iter()
+        .find(|input| input.name == "curve")
+        .expect("the setting is an input");
+    assert_eq!(curve.pin_declaration, None);
+    assert_eq!(curve.input_mode, Some(NodeInputMode::HandedToItsNode));
+    assert_eq!(curve.pin_default, Some(json!({})));
 }
 
 #[test]
@@ -166,8 +176,8 @@ fn each_output_a_panel_writes_is_a_value_publishing_its_same_named_setting_read_
     )
     .expect("an output takes the name of the setting whose value it publishes")
     .descriptor;
-    let [_waveform, setting] = descriptor.inputs.as_slice() else {
-        panic!("the deck takes its declared input and one input of its output's name");
+    let [_waveform, _bpm, setting] = descriptor.inputs.as_slice() else {
+        panic!("the deck takes its declared input, its setting and one input of its output's name");
     };
 
     assert_eq!(
@@ -232,7 +242,7 @@ fn an_image_or_packets_output_has_no_input_of_its_name_and_is_no_value() {
             .iter()
             .map(|port| port.name.as_str())
             .collect::<Vec<_>>(),
-        ["waveform", "crossfader"],
+        ["waveform", "bpm", "crossfader"],
         "no panel writes an Image output, so it has no input of its name"
     );
     assert!(!descriptor.outputs[0].flows_as_a_value());

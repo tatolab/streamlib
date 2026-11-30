@@ -132,8 +132,8 @@ impl LoadedStreamInThisRuntime {
     /// Set each of `sets` on the node `node_run_id`, in order, and hand the node what its inputs
     /// read now; whole or not at all. When a set is on a setting port, the values the node holds
     /// once every set is made are checked once: by each port the graph's interface declares,
-    /// before any is made, and by each reference it makes once all
-    /// are; a refusal puts back each value set, last first. A set is never refused for a wired
+    /// before any is made, and by each reference it makes once all are; a refusal puts back
+    /// each value set, last first. A set is never refused for a wired
     /// link it leaves with two ends that no longer connect: the next commit holds that link
     /// unwired, as [`Self::judge_again_the_links_the_type_choices_of_the_node_reach`] says.
     pub(crate) fn set_the_input_values_of_a_node(

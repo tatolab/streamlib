@@ -639,8 +639,8 @@ fn an_unknown_execution_mode_is_refused_naming_it() {
     assert!(refusal_of(&described).contains("\"eventually\""));
 }
 
-/// A Rust function node a `tatolab-stream` released before its config fields were inputs
-/// stamped a config schema; it is read past, and the node is described by its inputs alone.
+/// A described node type carrying a `config_schema` key reads: the key is read past, and the
+/// node is described by its inputs alone.
 ///
 /// Mental-revert: refusing the key refuses every node of such a module.
 #[test]

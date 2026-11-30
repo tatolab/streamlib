@@ -6,14 +6,14 @@
 
 use super::*;
 
-/// A native node taking a `frame_width` Integer, a typed `gain` input, an Image `video` input
-/// that takes only a link, a typed `level` output a `gain` can be linked from, and an Integer
+/// A native node taking a typed `gain` input, an Image `video` input that takes only a link, a
+/// `frame_width` Integer, a typed `level` output a `gain` can be linked from, and an Integer
 /// `count` output a `gain` reads for free.
 #[streamlib::sdk::node(
     execution = manual,
-    input("frame_width", pin_type = Integer, takes_a_value = true),
     input("gain", delivery_profile = "newest", pin_type = Float),
     input("video", delivery_profile = "newest", pin_type = Texture),
+    input("frame_width", pin_type = Integer, takes_a_value = true),
     output("level", pin_type = Float),
     output("count", pin_type = Integer),
 )]

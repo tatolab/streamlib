@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use streamlib_node_schema::pin_type::{IntegerSize, PinNumberRange, PinType};
 
-use super::*;
+use crate::TatolabViewManifest;
 
 /// A `node` view whose `settings` is `settings`.
 fn a_node_view_declaring(settings: Value) -> TatolabViewManifest {

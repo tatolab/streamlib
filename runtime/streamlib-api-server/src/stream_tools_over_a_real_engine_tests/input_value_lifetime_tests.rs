@@ -326,8 +326,7 @@ const LIVE_INPUT_VALUES_TABLE: streamlib_project_repository::ProjectStoreTableNa
 
 /// A stream loading its graph holds as live only the values its project's store keeps for an
 /// input that still keeps a live value and takes it, and forgets every other one there: one on a
-/// `reset` input, one on an input the node does not have, one its input no longer takes, and
-/// one on a setting its node holds in its config.
+/// `reset` input, one on an input the node does not have, and one its input no longer takes.
 ///
 /// Mental-revert: holding each kept value without its checks reads `flash` as live; dropping the
 /// forgetting of a value that no longer fits leaves its key in the store.
@@ -382,6 +381,7 @@ async fn a_kept_value_that_no_longer_fits_its_input_is_forgotten_as_the_stream_l
             )
         };
         assert_eq!(reads("mixer", "gain"), (json!(0.6), json!("live")));
+        assert_eq!(reads("mixer", "frame_width"), (json!(640), json!("live")));
         assert_eq!(reads("dimmer", "flash"), (json!(0.1), json!("saved")));
         assert_eq!(reads("dimmer", "gain"), (Value::Null, Value::Null));
         engine
@@ -396,6 +396,6 @@ async fn a_kept_value_that_no_longer_fits_its_input_is_forgotten_as_the_stream_l
         project_store
             .keys_in(LIVE_INPUT_VALUES_TABLE)
             .expect("the kept values list"),
-        [format!("{mixer}/gain")]
+        [format!("{mixer}/frame_width"), format!("{mixer}/gain")]
     );
 }

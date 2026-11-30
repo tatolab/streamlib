@@ -583,30 +583,7 @@ impl NodeInstanceFactory {
         let Some(ports) = self.port_info(node_type) else {
             return Ok(());
         };
-        let Some(name_it_does_not_take) = input_values
-            .keys()
-            .find(|name| ports.the_input_of_the_type_a_name_finds(name).is_none())
-        else {
-            return Ok(());
-        };
-        let mut what_it_takes: Vec<String> = ports
-            .inputs
-            .iter()
-            .map(|input| format!("`{}`", input.name))
-            .collect();
-        what_it_takes.sort();
-        Err(Error::NodeConfigRefused {
-            node_name: node_name.to_string(),
-            node_type: node_type.clone(),
-            refusal: format!(
-                "unknown input `{name_it_does_not_take}`, expected {}",
-                if what_it_takes.is_empty() {
-                    "none".to_owned()
-                } else {
-                    what_it_takes.join(", ")
-                }
-            ),
-        })
+        refuse_an_input_value_no_input_takes(node_name, node_type, &ports, input_values)
     }
 
     pub fn can_create(&self, node_type: &NodeClassImportPath) -> bool {
@@ -712,13 +689,46 @@ fn duplicate_class_import_path(node_class_import_path: &NodeClassImportPath) -> 
     ))
 }
 
+/// Refuse `input_values`, the values a node `node_name` of `node_type` is added holding, when one
+/// names no input among `ports`, its type's, naming the inputs it takes.
+pub(crate) fn refuse_an_input_value_no_input_takes(
+    node_name: &str,
+    node_type: &NodeClassImportPath,
+    ports: &GraphNodePorts,
+    input_values: &serde_json::Map<String, serde_json::Value>,
+) -> Result<()> {
+    let Some(name_it_does_not_take) = input_values
+        .keys()
+        .find(|name| ports.the_input_of_the_type_a_name_finds(name).is_none())
+    else {
+        return Ok(());
+    };
+    let mut what_it_takes: Vec<String> = ports
+        .inputs
+        .iter()
+        .map(|input| format!("`{}`", input.name))
+        .collect();
+    what_it_takes.sort();
+    Err(Error::NodeConfigRefused {
+        node_name: node_name.to_string(),
+        node_type: node_type.clone(),
+        refusal: format!(
+            "unknown input `{name_it_does_not_take}`, expected {}",
+            if what_it_takes.is_empty() {
+                "none".to_owned()
+            } else {
+                what_it_takes.join(", ")
+            }
+        ),
+    })
+}
+
 /// `descriptor` as its node type is registered: each input with a pin that
 /// states no delivery profile reads by its pin's default. Refuses a port not in
 /// cast form under a name of its own — every lookup casts its argument, so a
 /// port registered under an uncast name could never be reached — a name a port
 /// had that would not find that port alone, an output that may be unset, a flow
-/// a port's pin type does not take, a config field named as an input port, and
-/// a conversion of any shape but one wired input and one output, each typed.
+/// a port's pin type does not take, and a conversion of any shape but one wired input and one output, each typed.
 pub(crate) fn the_node_type_as_registered(
     descriptor: NodeDescriptor,
 ) -> Result<NodeTypeAsRegistered> {

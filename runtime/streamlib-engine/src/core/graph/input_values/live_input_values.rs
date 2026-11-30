@@ -274,8 +274,7 @@ pub(crate) fn the_lifetime_of_the_input(node: &GraphNode, input: &str) -> NodeVa
 /// Whether input `port` of a node running as `node_kind` takes a stored value: a setting does;
 /// else what its pin type holds and, on a node that is no function or shader node and whose
 /// input does not state that it takes a wire or a value, only an input whose type travels as a
-/// control message; on a port that names no pin type, any input of a function node and any input
-/// that states that it takes a wire or a value, as a view's free-form option does.
+/// control message; on a port that names no pin type, any input of a function node.
 pub(crate) fn the_input_port_takes_a_value(node_kind: Option<NodeKind>, port: &PortInfo) -> bool {
     if port.is_handed_to_its_node() {
         return true;
@@ -285,7 +284,7 @@ pub(crate) fn the_input_port_takes_a_value(node_kind: Option<NodeKind>, port: &P
         Some(_) if the_node_reads_a_value_set_on_the_input_whole(node_kind, port) => true,
         None if matches!(node_kind, Some(NodeKind::Function { .. })) => true,
         Some(pin) => crate::core::pin_value_packing::channel_count_of(&pin.pin_type).is_some(),
-        None => port.input_mode == Some(crate::core::descriptors::NodeInputMode::WireOrValue),
+        None => false,
     }
 }
 

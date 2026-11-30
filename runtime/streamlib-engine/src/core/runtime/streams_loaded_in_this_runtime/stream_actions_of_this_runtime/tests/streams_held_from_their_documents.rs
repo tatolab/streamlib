@@ -574,7 +574,7 @@ fn a_stream_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_
     graph["nodes"] = serde_json::json!([{
         "name": "source",
         "type": crate::core::test_support::MockSourceTakingOneSetting::Node::node_class_import_path().as_str(),
-        "input_values": {"frame_width": "wide"},
+        "input_values": {"frame_height": 480},
     }]);
     let project = ProjectWithGraphDocuments::holding(graph);
     let camera = project.stream_id_of("camera");
@@ -585,7 +585,7 @@ fn a_stream_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_
 
     let (stream, failed_because) = the_one_failed_stream_of(&run);
     assert_eq!(stream.stream_id, camera);
-    assert!(failed_because.contains("frame_width"), "{failed_because}");
+    assert!(failed_because.contains("frame_height"), "{failed_because}");
     let held = runner
         .loaded_stream_of_the_id(&camera)
         .expect("the stream is held from its document, its graph there to read and edit");

@@ -5,7 +5,8 @@
 //! property of `settings` is an input of the property's name, of the pin type its JSON Schema
 //! states exactly, holding the `default` it gives while no value is set.
 
-use serde_json::{Map, Value};
+use serde::Deserialize;
+use serde_json::Value;
 use streamlib_node_schema::pin_type::{
     IntegerSize, PinAnnotations, PinNumberRange, PinProjectAssetAnnotation, PinType,
 };
@@ -56,21 +57,21 @@ impl TatolabViewManifest {
 /// The setting `name`, of schema `setting_schema`, as an input.
 fn a_setting_as_an_input(name: &str, setting_schema: &Value) -> TatolabViewSettingInput {
     let pin_type = the_pin_type_a_setting_schema_states_exactly(setting_schema);
+    let (project_asset, range) = match &pin_type {
+        Some(PinType::String {}) => (
+            setting_schema
+                .get(PROJECT_ASSET_SCHEMA_KEYWORD)
+                .and_then(|keyword| PinProjectAssetAnnotation::deserialize(keyword).ok()),
+            None,
+        ),
+        Some(PinType::Integer { .. } | PinType::Float { .. }) => {
+            (None, the_number_range_of(setting_schema))
+        }
+        _ => (None, None),
+    };
     let annotations = PinAnnotations {
-        project_asset: pin_type
-            .as_ref()
-            .filter(|pin_type| matches!(pin_type, PinType::String {}))
-            .and_then(|_| {
-                setting_schema
-                    .get(PROJECT_ASSET_SCHEMA_KEYWORD)
-                    .and_then(|keyword| {
-                        serde_json::from_value::<PinProjectAssetAnnotation>(keyword.clone()).ok()
-                    })
-            }),
-        range: pin_type
-            .as_ref()
-            .filter(|pin_type| matches!(pin_type, PinType::Integer { .. } | PinType::Float { .. }))
-            .and_then(|_| the_number_range_of(setting_schema)),
+        project_asset,
+        range,
         ..PinAnnotations::default()
     };
     TatolabViewSettingInput {
@@ -165,7 +166,7 @@ fn the_option_names_of_a_menu(setting_schema: &Value) -> Option<Vec<String>> {
 
 /// The one string a `oneOf` member takes, by `const` or by an `enum` of one; `None` otherwise.
 fn the_one_option_a_member_takes(member: &Value) -> Option<String> {
-    let member: &Map<String, Value> = member.as_object()?;
+    let member = member.as_object()?;
     match (member.get("const"), member.get("enum")) {
         (Some(Value::String(option)), None) => Some(option.clone()),
         (None, Some(Value::Array(options))) => match options.as_slice() {
@@ -175,7 +176,3 @@ fn the_one_option_a_member_takes(member: &Value) -> Option<String> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-#[path = "tatolab_view_settings_as_inputs_tests.rs"]
-mod tatolab_view_settings_as_inputs_tests;

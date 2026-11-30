@@ -155,7 +155,8 @@ async fn each_placed_candidate_answers_what_check_link_answers_from_either_direc
 }
 
 /// Without `include_refused`, a candidate `connect` would refuse is left out and the rest are
-/// kept: a Float output connects into the mixer's own Float input alone of the placed inputs.
+/// kept: of the placed inputs, a Float output connects into the mixer's own Float input, and into
+/// its Integer `frame_width` with a free conversion.
 ///
 /// Mental-revert: a filter keeping every candidate would list the monitor's input, which a
 /// Float output does not feed.
@@ -177,10 +178,16 @@ async fn a_refused_candidate_is_left_out_unless_the_refused_are_asked_for() {
 
     assert_eq!(
         answer,
-        json!({ "candidates": [{
-            "end": { "kind": "placed_port", "node": MIXER_NODE_UUID, "port": "gain" },
-            "check": { "outcome": "connects" },
-        }] })
+        json!({ "candidates": [
+            {
+                "end": { "kind": "placed_port", "node": MIXER_NODE_UUID, "port": "gain" },
+                "check": { "outcome": "connects" },
+            },
+            {
+                "end": { "kind": "placed_port", "node": MIXER_NODE_UUID, "port": "frame_width" },
+                "check": { "outcome": "connects_with_free_conversion" },
+            },
+        ] })
     );
 }
 

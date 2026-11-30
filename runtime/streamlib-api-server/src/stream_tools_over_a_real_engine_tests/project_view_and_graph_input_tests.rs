@@ -226,11 +226,12 @@ async fn a_graph_document_holding_a_view_node_loads_it_with_the_views_ports() {
     assert_eq!(project.the_graph_document_of("main"), document_before);
 }
 
-/// A view node renders each setting its manifest declares as an input after its ports, taking a
-/// wire or a value as every other node's inputs do: `bpm` and `label` typed, as their schemas
-/// state a type exactly, and `curve`, free-form, of no pin type. The input values `graph` serves
-/// keep their keys, a typed setting refuses a value its pin type does not take, and the graph
-/// document on disk is unchanged by the load.
+/// A view node renders each setting its manifest declares as an input after its ports: `bpm` and
+/// `label` typed, as their schemas state a type exactly, taking a wire or a value as every other
+/// node's inputs do, and `curve`, free-form, of no pin type, taking any value. The
+/// input values `graph` serves keep their keys, a typed setting refuses a value its pin type does
+/// not take, a free-form one takes an object, and the graph document on disk is unchanged by the
+/// load.
 ///
 /// Mental-revert: rendering the view node's declared ports alone leaves `bpm` out of its inputs.
 #[tokio::test(flavor = "multi_thread")]
@@ -310,6 +311,14 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_of_its_node() {
         "{}",
         refusal.runtime_words
     );
+    engine
+        .the_answer_or_the_refusal_of(
+            "set_node_input_value",
+            json!({ "stream": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
+                    "input": "curve", "value": { "ease": "out" } }),
+        )
+        .await
+        .expect("`curve` takes any value");
 }
 
 /// A native reader of Strings on its input `cue`, which does nothing with them.

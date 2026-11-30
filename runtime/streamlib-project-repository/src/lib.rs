@@ -46,6 +46,8 @@ mod stream_graph_placed_stream_ports;
 mod stream_graph_studio_contract;
 mod tatolab_view_manifest;
 mod tatolab_view_settings_as_inputs;
+#[cfg(test)]
+mod tatolab_view_settings_as_inputs_tests;
 #[cfg(feature = "history")]
 mod view_manifest_check;
 

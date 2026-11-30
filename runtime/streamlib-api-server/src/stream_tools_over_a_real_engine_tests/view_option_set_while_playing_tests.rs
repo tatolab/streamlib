@@ -12,7 +12,8 @@ use super::*;
 const PREVIEW_NODE_UUID: &str = "9e7e9e7e-9e7e-4e7e-8e7e-9e7e9e7e9e7e";
 
 /// A project bringing the view `preview`, whose options are `fit`, a menu of `fit` and
-/// `actual_size`, and `safe_areas`, a boolean; its stream `main` holds one node of it.
+/// `actual_size`, `safe_areas`, a boolean, and `guides`, free-form; its stream `main` holds one
+/// node of it.
 fn a_project_whose_stream_holds_a_preview() -> ProjectWithGraphDocuments {
     let project = ProjectWithGraphDocuments::holding(json!({
         "stream": "main",
@@ -33,6 +34,7 @@ fn a_project_whose_stream_holds_a_preview() -> ProjectWithGraphDocuments {
             "settings": { "type": "object", "properties": {
                 "fit": { "type": "string", "enum": ["fit", "actual_size"], "default": "fit" },
                 "safe_areas": { "type": "boolean", "default": false },
+                "guides": { "type": "object", "default": {} },
             } },
         })
         .to_string(),
@@ -65,6 +67,19 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     assert_eq!(safe_areas["value"], true, "{safe_areas}");
     assert_eq!(safe_areas["value_comes_from"], "live", "{safe_areas}");
     assert_eq!(safe_areas["takes_a_wire"], true, "{safe_areas}");
+    let guides = json!({ "thirds": true });
+    engine
+        .the_answer_or_the_refusal_of(
+            "set_node_input_value",
+            json!({ "stream": stream_id, "node": PREVIEW_NODE_UUID, "input": "guides",
+                    "value": guides, "mode": "live" }),
+        )
+        .await
+        .expect("a playing view node takes its free-form option live");
+    let preview = the_node_named(&engine.the_live_graph_of(&stream_id), "preview");
+    let guides_input = the_input_named(&preview, "guides");
+    assert_eq!(guides_input["value"], guides, "{guides_input}");
+    assert_eq!(guides_input["value_comes_from"], "live", "{guides_input}");
     assert_eq!(project.the_graph_document_of("main"), document_before);
 
     let saved = engine

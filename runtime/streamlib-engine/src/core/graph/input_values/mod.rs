@@ -307,7 +307,8 @@ pub(crate) fn refuse_a_value_the_input_port_does_not_take(
         ));
     }
     if port.is_handed_to_its_node() && port.pin.is_none() {
-        // A setting its schema alone types is checked by that schema when its node is set up.
+        // An input of no pin type that its node is handed, as a view's free-form setting,
+        // takes any value.
         return Ok(());
     }
     if let Some(pin) = port.pin.as_ref().filter(|pin| {
