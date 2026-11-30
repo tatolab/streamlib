@@ -876,18 +876,18 @@ pub struct GraphGeneratorReadFromSource {
     pub generator: String,
     /// Its docstring.
     pub description: String,
-    /// Each parameter after the builder: a setting the fragment promotes.
-    pub promoted_config: Vec<GraphGeneratorPromotedSettingReadFromSource>,
+    /// Each parameter after the builder: an input the fragment promotes.
+    pub promoted_inputs: Vec<GraphGeneratorPromotedInputReadFromSource>,
     /// The file declaring it, relative to its source's root.
     pub path: String,
     /// The line of its `def`.
     pub line: u32,
 }
 
-/// One setting a graph generator promotes, as its parameter states it.
+/// One input a graph generator promotes, as its parameter states it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct GraphGeneratorPromotedSettingReadFromSource {
+pub struct GraphGeneratorPromotedInputReadFromSource {
     /// The parameter's name.
     pub name: String,
     /// Its annotation as written.

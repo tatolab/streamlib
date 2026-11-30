@@ -48,7 +48,7 @@ __all__ = [
 def run_graph_generator(
     generator_function: Callable[..., object],
     *,
-    promoted_settings: Mapping[str, Any] | None = None,
+    promoted_inputs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run a `@graph_generator` function once over a fresh `StreamBuilder`, filling a stream, and return the graph it built."""
     if not is_graph_generator(generator_function):
@@ -56,7 +56,7 @@ def run_graph_generator(
             f"{generator_function!r} is not a graph generator: decorate it with "
             f"@graph_generator — a module-level `def` taking a `StreamBuilder`"
         )
-    settings = dict(promoted_settings or {})
+    settings = dict(promoted_inputs or {})
     _refuse_settings_the_generator_does_not_promote(generator_function, settings)
     stream_builder = StreamBuilder(getattr(generator_function, _GRAPH_GENERATOR_NAME_ATTRIBUTE))
     with _running_the_graph_generator(generator_function):
@@ -70,9 +70,9 @@ def place_graph_generator(
     generator_function: Callable[..., object],
     *,
     name: str | None = None,
-    promoted_settings: Mapping[str, Any] | None = None,
+    promoted_inputs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run a `@graph_generator` function as a fragment placed under `name` (cast) or its own name, and return the fragment node a graph document stores: its `name`, its generator as `type`, its promoted settings as `input_values` and its `fragment`."""
+    """Run a `@graph_generator` function as a fragment placed under `name` (cast) or its own name, and return the fragment node a graph document stores: its `name`, its generator as `type`, its promoted inputs as `input_values` and its `fragment`."""
     if not is_graph_generator(generator_function):
         raise TypeError(
             f"{generator_function!r} is not a graph generator: decorate it with "
@@ -80,7 +80,7 @@ def place_graph_generator(
         )
     placing_builder = StreamBuilder(getattr(generator_function, _GRAPH_GENERATOR_NAME_ATTRIBUTE))
     placed = placing_builder.add(
-        generator_function, name=name, **dict(promoted_settings or {})
+        generator_function, name=name, **dict(promoted_inputs or {})
     )
     fragment_node = placing_builder._recorded_nodes_by_name[placed.name].as_graph_document_node()
     _refuse_a_fragment_nested_deeper_than_a_graph_document_reads({"nodes": [fragment_node]})

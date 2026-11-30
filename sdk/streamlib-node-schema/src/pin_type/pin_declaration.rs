@@ -138,11 +138,11 @@ pub struct PinAnnotations {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<String>,
     /// The frame rate a Texture output's stream has, stated or read from one of its node's
-    /// settings.
+    /// inputs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_rate: Option<ImageOutputPortFrameRate>,
     /// The sample rate an Audio output's stream has, stated or read from one of its node's
-    /// settings.
+    /// inputs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<ChannelsOutputPortSampleRate>,
     /// The sample type an Audio output's stream has.
@@ -186,10 +186,6 @@ pub struct PinNumberRange {
 }
 
 /// Whether an input takes a wire, a stored value, or both.
-///
-/// The variant the engine hands its value to serializes as contract 4's `setting_only`, and a
-/// `read` beside it, which a `tatolab-stream` released before every input was live still
-/// stamps, is ignored: every input is read each run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum NodeInputMode {
@@ -199,7 +195,9 @@ pub enum NodeInputMode {
     WireOnly,
     /// A value the engine hands its node each run: a stored value, or what a Value wire into
     /// it carries, which the engine reads for it.
-    #[serde(rename = "setting_only")]
+    // A graph document holding a fragment's stored output may write it `setting_only`, with a
+    // `read` beside it; that reads as this variant, since every input is read each run.
+    #[serde(alias = "setting_only")]
     HandedToItsNode,
 }
 

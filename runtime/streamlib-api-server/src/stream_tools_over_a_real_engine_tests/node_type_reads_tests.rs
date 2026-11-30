@@ -73,7 +73,7 @@ pub(super) fn the_project_source() -> Value {
         ],
         "graph_generators": [{
             "generator": "graphs:two_cameras", "description": "Two cameras side by side.",
-            "promoted_config": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
+            "promoted_inputs": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
             "path": "graphs.py", "line": 12,
         }],
         "unreadable_modules": [],
@@ -343,7 +343,7 @@ async fn a_projects_node_types_are_listed_by_source_with_the_runtimes_own_last()
         sources[0]["graph_generators"],
         json!([{
             "generator": "graphs:two_cameras", "description": "Two cameras side by side.",
-            "promoted_settings": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
+            "promoted_inputs": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
             "path": "graphs.py", "line": 12,
         }])
     );
@@ -418,8 +418,8 @@ async fn a_built_in_node_type_is_described_with_each_input_mode_value_schema_and
             { "name": "video", "documentation": "",
               "pin_type": { "kind": "is", "pin_type": { "type": "texture" } }, "flow": "stream",
               "mode": "wire_only", "takes_a_wire": true, "lifetime": "kept" },
-            { "name": "frame_width", "documentation": "", "mode": "setting_only",
-              "takes_a_wire": false, "read": "each_run", "lifetime": "kept",
+            { "name": "frame_width", "documentation": "", "mode": "wire_or_value",
+              "takes_a_wire": false, "lifetime": "kept",
               "value_json_schema": {
                   "type": ["integer", "null"], "format": "uint32", "minimum": 0,
                   "default": null,

@@ -14,18 +14,18 @@ use super::{
 };
 use crate::ImageStreamFrameRate;
 
-/// The schema of the variant `{"from_setting": {"setting": "<name>"}}`.
-fn from_setting_variant(description: &str) -> Schema {
+/// The schema of the variant `{"from_input": {"input": "<name>"}}`.
+fn from_input_variant(description: &str) -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
-            "from_setting": {
+            "from_input": {
                 "type": "object",
-                "properties": { "setting": { "type": "string" } },
-                "required": ["setting"],
+                "properties": { "input": { "type": "string" } },
+                "required": ["input"],
             },
         },
-        "required": ["from_setting"],
+        "required": ["from_input"],
         "additionalProperties": false,
         "description": description,
     })
@@ -82,10 +82,10 @@ impl JsonSchema for ImageOutputPortFrameRate {
                     generator.subschema_for::<ImageStreamFrameRate>(),
                     "Frames per second, stated on the class.",
                 ),
-                from_setting_variant("The value of the node's setting of this name."),
+                from_input_variant("The value of the node's input of this name."),
             ],
             "description": "The frame rate a Texture output states, written on the class or \
-                            read from one of its node's settings.",
+                            read from one of its node's inputs.",
         })
     }
 }
@@ -102,10 +102,10 @@ impl JsonSchema for ChannelsOutputPortSampleRate {
                     generator.subschema_for::<u32>(),
                     "Samples per second, stated on the class.",
                 ),
-                from_setting_variant("The value of the node's setting of this name."),
+                from_input_variant("The value of the node's input of this name."),
             ],
             "description": "The sample rate an Audio output states, written on the class or \
-                            read from one of its node's settings.",
+                            read from one of its node's inputs.",
         })
     }
 }

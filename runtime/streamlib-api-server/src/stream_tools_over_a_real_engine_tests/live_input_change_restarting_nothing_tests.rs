@@ -42,7 +42,7 @@ async fn an_input_set_through_transact_while_playing_restarts_nothing() {
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
 
-    let answer = engine
+    engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
@@ -52,10 +52,6 @@ async fn an_input_set_through_transact_while_playing_restarts_nothing() {
         )
         .await
         .expect("the level is set");
-    assert!(
-        answer.get("nodes_rebuilt").is_none(),
-        "no node is rebuilt: {answer}"
-    );
 
     engine
         .assert_the_stream_restarted_nothing_once_its_node_reads(0.75, &project, &stream_id)

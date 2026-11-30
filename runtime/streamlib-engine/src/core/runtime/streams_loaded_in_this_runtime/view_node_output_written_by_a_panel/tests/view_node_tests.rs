@@ -394,7 +394,7 @@ fn a_write_sets_the_view_nodes_input_of_the_outputs_name_which_takes_a_value_wir
         .expect_err("the input of an output's name is a setting, which takes a Value wire only")
         .to_string();
     assert!(
-        refusal.contains("a setting takes a `value` wire only"),
+        refusal.contains("the input takes a `value` wire only"),
         "{refusal}"
     );
 }

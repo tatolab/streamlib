@@ -16,8 +16,8 @@ fn a_texture_outputs_frame_rate_resolves_from_its_class_or_its_nodes_config() {
             denominator: 1_001
         }))
     );
-    let from_config = ImageOutputPortFrameRate::FromSetting {
-        setting: "frames_per_second".into(),
+    let from_config = ImageOutputPortFrameRate::FromInput {
+        input: "frames_per_second".into(),
     };
     let resolved = |config: serde_json::Value| {
         output_port_frame_rate_resolved_against_config(Some(&from_config), Some(&config))
@@ -135,12 +135,12 @@ mod contract_json_schema {
             denominator: 1,
         };
         assert_serializes_as_a_variant_of_the_schema(ImageOutputPortFrameRate::Stated(frame_rate));
-        assert_serializes_as_a_variant_of_the_schema(ImageOutputPortFrameRate::FromSetting {
-            setting: "fps".into(),
+        assert_serializes_as_a_variant_of_the_schema(ImageOutputPortFrameRate::FromInput {
+            input: "fps".into(),
         });
         assert_serializes_as_a_variant_of_the_schema(ChannelsOutputPortSampleRate::Stated(48_000));
-        assert_serializes_as_a_variant_of_the_schema(ChannelsOutputPortSampleRate::FromSetting {
-            setting: "rate".into(),
+        assert_serializes_as_a_variant_of_the_schema(ChannelsOutputPortSampleRate::FromInput {
+            input: "rate".into(),
         });
         let frame_rate_schema = schema_of::<ImageStreamFrameRate>();
         let written = serde_json::to_value(frame_rate).expect("writes");

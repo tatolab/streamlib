@@ -130,13 +130,13 @@ async fn the_variable_node_types_are_described_with_typed_inputs_and_outputs() {
             (
                 "variable".to_string(),
                 json!({ "kind": "is", "pin_type": { "type": "string" } }),
-                json!("setting_only")
+                json!("wire_or_value")
             ),
             (
                 "node_reference".to_string(),
                 json!({ "kind": "is", "pin_type": {
                     "type": "node_reference", "one_referrer_per_referenced_node": false } }),
-                json!("setting_only")
+                json!("wire_or_value")
             ),
             (
                 "value".to_string(),
@@ -152,7 +152,7 @@ async fn the_variable_node_types_are_described_with_typed_inputs_and_outputs() {
         [(
             "variable".to_string(),
             json!({ "kind": "is", "pin_type": { "type": "string" } }),
-            json!("setting_only")
+            json!("wire_or_value")
         )],
         "{get}"
     );

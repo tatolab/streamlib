@@ -117,28 +117,22 @@ fn a_project_whose_source_chooses_for_its_reader(format: PinType) -> ProjectWith
 }
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
-    /// Set the `format` of `source` to `format` through `transact`, asserting no node is
-    /// rebuilt for it.
+    /// Set the `format` of `source` to `format` through `transact`.
     async fn set_the_format_of_the_source(
         &self,
         project: &ProjectWithGraphDocuments,
         format: PinType,
     ) {
-        let answer = self
-            .the_answer_or_the_refusal_of(
-                "transact",
-                json!({ "author": an_agent_named("alice"), "operations": [
+        self.the_answer_or_the_refusal_of(
+            "transact",
+            json!({ "author": an_agent_named("alice"), "operations": [
                     { "operation": "set_node_input_value",
                       "stream": project.stream_asset_of("main"),
                       "node": SOURCE_NODE_UUID, "input": "format", "value": format },
                 ] }),
-            )
-            .await
-            .expect("an input choosing a pin type is never refused for its links");
-        assert!(
-            answer.get("nodes_rebuilt").is_none(),
-            "no node is rebuilt: {answer}"
-        );
+        )
+        .await
+        .expect("an input choosing a pin type is never refused for its links");
     }
 
     /// Wait until the reader of `stream_id` has read more than `read_before`.

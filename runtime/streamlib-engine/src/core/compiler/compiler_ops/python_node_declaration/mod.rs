@@ -132,7 +132,7 @@ impl PythonNodeDeclaration {
         descriptor.conversion = read_whether_it_states_a_conversion(described_node_type)?;
         if let Some(refusal) = descriptor
             .refusal_of_a_port_whose_type_no_input_finds()
-            .or_else(|| descriptor.refusal_of_a_frame_rate_no_setting_holds())
+            .or_else(|| descriptor.refusal_of_a_frame_rate_no_input_holds())
         {
             return Err(refusal);
         }

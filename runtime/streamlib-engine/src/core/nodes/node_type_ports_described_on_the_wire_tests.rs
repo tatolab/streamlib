@@ -60,11 +60,13 @@ fn an_input_takes_a_value_in_its_description_only_where_the_engine_sets_it_one()
     );
 }
 
-/// An input whose pin type never takes a wire, declaring no mode, is described as a setting.
+/// An input whose pin type never takes a wire, declaring no mode, is described as an input that
+/// takes a value and no wire.
 ///
-/// Mental-revert: describing it as a link or a value advertises a wire the link check refuses.
+/// Mental-revert: describing it as a link alone, or as taking a wire, advertises a wire the link
+/// check refuses.
 #[test]
-fn an_input_whose_pin_type_takes_no_wire_is_described_as_a_setting() {
+fn an_input_whose_pin_type_takes_no_wire_is_described_as_taking_a_value_and_no_wire() {
     let descriptor = NodeDescriptor::new(
         NodeClassShortName::new("Chooser").unwrap(),
         NodeClassImportPath::new("nodes.choose:Chooser").unwrap(),
@@ -81,7 +83,7 @@ fn an_input_whose_pin_type_takes_no_wire_is_described_as_a_setting() {
 
     assert_eq!(
         described.inputs[0].mode,
-        Some(NodeTypeInputMode::HandedToItsNode)
+        Some(NodeTypeInputMode::WireOrValue)
     );
     assert!(described.inputs[0].value_json_schema.is_some());
     assert!(!described.inputs[0].takes_a_wire);

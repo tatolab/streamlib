@@ -312,7 +312,7 @@ def test_a_plain_projects_node_types_are_read_with_their_ports_and_nothing_runs(
         {
             "generator": "generators.arm:arm_rig",
             "description": "Six joints and a solver.",
-            "promoted_config": [
+            "promoted_inputs": [
                 {"name": "joints", "annotation": "int", "default": 6},
                 {"name": "label", "annotation": "str", "default": "arm"},
                 {"name": "gain", "annotation": None, "default_as_written": "compute_gain()"},

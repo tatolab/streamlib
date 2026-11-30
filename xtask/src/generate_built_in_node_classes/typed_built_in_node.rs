@@ -128,7 +128,7 @@ fn render_input(
     }
     let mode = match input.input_mode.as_ref() {
         None => None,
-        Some(input_mode) if input_mode.mode == "setting_only" => Some("HandedToItsNode"),
+        Some(input_mode) if input_mode.mode == "handed_to_its_node" => Some("HandedToItsNode"),
         Some(input_mode) if input_mode.mode == "wire_only" => Some("WireOnly"),
         Some(input_mode) if input_mode.mode == "wire_or_value" => None,
         Some(input_mode) => bail!("{port_label} takes its value as `{}`", input_mode.mode),
@@ -189,11 +189,11 @@ fn render_pin(
     imports.insert((CLASS_NODE_PINS, pin_form));
     let mut annotations = match port.the_setting_choosing_its_type() {
         Some(setting_name) => {
-            imports.insert((PIN_TYPE_CHOICE, "PinTypeFromSetting"));
+            imports.insert((PIN_TYPE_CHOICE, "PinTypeFromInput"));
             vec![
                 "object".to_owned(),
                 format!(
-                    "PinTypeFromSetting({})",
+                    "PinTypeFromInput({})",
                     python_string_literal(setting_name, &port_label)?
                 ),
             ]

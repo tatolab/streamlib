@@ -239,7 +239,7 @@ export const BUILT_IN_PIN_TYPES = Object.freeze([
   Object.freeze({
     name: "node_reference",
     label: "Node reference",
-    documentation: "A setting naming another node of the graph. It never takes a wire.",
+    documentation: "An input naming another node of the graph. It never takes a wire.",
     flows: Object.freeze(["value"]),
     annotations: Object.freeze([]),
     python_forms: Object.freeze(["NodeReference"]),
@@ -251,7 +251,7 @@ export const BUILT_IN_PIN_TYPES = Object.freeze([
   Object.freeze({
     name: "pin_type_choice",
     label: "Pin type choice",
-    documentation: "A setting that chooses another port's pin type; its value is a pin type. It never takes a wire.",
+    documentation: "An input that chooses another port's pin type; its value is a pin type. It never takes a wire.",
     flows: Object.freeze(["value"]),
     annotations: Object.freeze([]),
     python_forms: Object.freeze(["PinTypeChoice"]),

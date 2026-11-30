@@ -62,8 +62,8 @@ pub struct StreamGraphOnTheWire {
     pub nodes: Vec<GraphNodeOnTheWire>,
     /// Every link between those nodes' ports.
     pub links: Vec<GraphLinkOnTheWire>,
-    /// Every reference edge: a node's setting naming another node, read back live from the
-    /// nodes' settings; absent when the graph holds none.
+    /// Every reference edge: a node's input naming another node, read back live from the nodes'
+    /// inputs; absent when the graph holds none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<ConfigNodeReferenceEdgeOnTheWire>,
     /// The name of the machine the stream runs on, the first part of
@@ -107,12 +107,12 @@ pub struct LabelledNodeGroup {
     pub colour: String,
 }
 
-/// One reference edge: a setting of node `node` names node `referenced_node`. It carries no
+/// One reference edge: an input of node `node` names node `referenced_node`. It carries no
 /// data and is never a link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ConfigNodeReferenceEdgeOnTheWire {
-    /// The name of the node whose setting holds the reference.
+    /// The name of the node whose input holds the reference.
     pub node: String,
     /// The name of the node the reference names.
     pub referenced_node: String,
@@ -157,11 +157,6 @@ pub struct GraphNodeOnTheWire {
     /// node is. A spec key, present on a fragment alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fragment: Option<GraphFragmentOnTheWire>,
-    /// `false` on a node the stream's graph document holds and its running graph does not hold
-    /// yet, drawn as the document writes it until the stream's playback stops; absent on every
-    /// other node.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub live: Option<bool>,
 }
 
 /// How a node's code runs.
@@ -290,14 +285,14 @@ pub struct GraphNodePortOnTheWire {
     pub pin: Option<ResolvedPin>,
     /// What the port's pin states besides its type, such as its range, its unit and the control
     /// that sets it, none of which decides a link: as its node type declares it, and on a
-    /// `GraphInput`'s `value` input, as that node's settings state it. Absent on a port that
+    /// `GraphInput`'s `value` input, as that node's other inputs state it. Absent on a port that
     /// states none.
     #[serde(default, skip_serializing_if = "PinAnnotations::is_empty")]
     pub annotations: PinAnnotations,
-    /// On an input, whether a link may end at it: `false` on a setting read each run, a setting
-    /// of a type no message carries, and every setting of a `GraphInput`, `GraphOutput`,
+    /// On an input, whether a link may end at it: `false` on an input of a type no message
+    /// carries, and every input its node is handed on a `GraphInput`, `GraphOutput`,
     /// `SetVariable` or `GetVariable`. Absent on an output, on the `value` port of a graph
-    /// interface or graph variable, and on a setting of a placed stream.
+    /// interface or graph variable, and on an input value of a placed stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub takes_a_wire: Option<bool>,
     /// On an input, the value it reads while unlinked, as `value`, and where that value comes

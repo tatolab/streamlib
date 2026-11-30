@@ -21,7 +21,7 @@ from tatolab.stream import (
     OutputPin,
     PinGroup,
     PinTypeChoice,
-    PinTypeFromSetting,
+    PinTypeFromInput,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     Tensor,
@@ -187,7 +187,7 @@ def test_an_input_only_the_runtimes_own_nodes_declare_is_refused_inside_or_aroun
     """Mental-revert: look for `HandedToItsNode` only inside `Input[...]`, and the one written
     around it declares an input the engine hands the node in place of a live value input."""
     refused = refusal_of(declared_with_keywords(gain))
-    assert (refused.finding_code, refused.pin) == ("setting_on_a_node_function", "level")
+    assert (refused.finding_code, refused.pin) == ("input_handed_to_its_node_on_a_node_function", "level")
 
 
 def test_setting_only_is_retired_naming_the_live_value_input_that_replaces_it() -> None:
@@ -199,10 +199,27 @@ def test_setting_only_is_retired_naming_the_live_value_input_that_replaces_it() 
     assert "`Input[...]`" in str(refused.value)
 
 
+@pytest.mark.parametrize(
+    ("retired", "replaced_by"),
+    [("PinTypeFromSetting", "PinTypeFromInput"), ("FrameRateFromSetting", "FrameRateFromInput")],
+)
+def test_a_name_saying_setting_is_retired_naming_the_one_saying_input(
+    retired: str, replaced_by: str
+) -> None:
+    """Mental-revert: export the old name again, and an author keeps writing a "setting" the
+    contract no longer names."""
+    import tatolab.stream
+
+    with pytest.raises(ImportError) as refused:
+        getattr(tatolab.stream, retired)
+    assert f"`tatolab.stream.{retired}` is retired" in str(refused.value)
+    assert f"`{replaced_by}(" in str(refused.value)
+
+
 def convert(
     *,
     content_type: Input[PinTypeChoice] = Input(PinTypeChoice(Texture)),
-    result: OutputPin[Annotated[Texture | Tensor, PinTypeFromSetting("content_type")]],
+    result: OutputPin[Annotated[Texture | Tensor, PinTypeFromInput("content_type")]],
 ) -> None: ...
 
 
