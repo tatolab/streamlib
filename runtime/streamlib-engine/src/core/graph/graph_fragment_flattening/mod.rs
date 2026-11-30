@@ -95,8 +95,8 @@ pub struct GraphSnapshotWithFragmentsFlattened {
 
 impl GraphSnapshot {
     /// Flatten this graph's fragments into it, refusing by name a link to a port a fragment's
-    /// interface does not declare. An inner node's config is renamed only at the keys its type's
-    /// config schema, as `node_types` resolves it, marks as node references.
+    /// interface does not declare. An inner node's values are renamed only at the inputs its
+    /// type, as `node_types` resolves it, declares as node references.
     pub fn with_graph_fragments_flattened(
         &self,
         node_types: &NodeTypesOneStreamResolves,
@@ -548,7 +548,6 @@ impl GraphFragmentAsDrawn {
                 links,
                 groups: stored.groups.clone(),
             }),
-            live: None,
         }
     }
 
@@ -824,7 +823,6 @@ pub(crate) fn rendered_as_stored(node: &GraphSnapshotNode) -> GraphNodeOutput {
         inputs_waiting_for_a_value: Vec::new(),
         components: GraphNodeComponentsOnTheWire::default(),
         fragment: None,
-        live: None,
     }
 }
 

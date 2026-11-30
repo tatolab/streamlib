@@ -92,13 +92,12 @@ pub use descriptors::{
     ChannelsOutputPortSampleRate, ChannelsOutputPortSampleType, CodeExamples, DescribedDeclaration,
     DescriptionLintFinding, DescriptionLintProblem, FunctionNodeLanguage, ImageOutputPortFrameRate,
     ImageStreamContentLightLevel, ImageStreamFacts, ImageStreamFrameRate,
-    ImageStreamMasteringDisplayColourVolume, NODE_REFERENCE_SCHEMA_KEYWORD, NodeClassImportPath,
-    NodeClassShortName, NodeConfigJsonSchema, NodeDescriptor, NodeKind, NodeReferenceInConfig,
-    NodeRuntime, NodeScheduling, NodeValueLifetime, PacketsStreamFacts, PortDescriptor,
-    PortStreamFacts, lint_the_descriptions_of_a_node_type,
-    output_port_frame_rate_resolved_against_config,
+    ImageStreamMasteringDisplayColourVolume, NodeClassImportPath, NodeClassShortName,
+    NodeDescriptor, NodeKind, NodeReferenceInConfig, NodeRuntime, NodeScheduling,
+    NodeValueLifetime, PacketsStreamFacts, PortDescriptor, PortStreamFacts,
+    lint_the_descriptions_of_a_node_type, output_port_frame_rate_resolved_against_config,
     refuse_audio_window_beside_a_skipping_delivery_profile,
-    refuse_stream_facts_of_another_pin_type, schema_carrying_the_declared_description,
+    refuse_stream_facts_of_another_pin_type,
 };
 pub use error::{
     ChannelTrustTierLabel, DeviceMemoryHeapBudgetSource, DeviceMemoryHeapLocality, Error,

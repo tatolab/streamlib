@@ -612,7 +612,6 @@ pub(super) fn a_rendered_node(name: &str) -> GraphNodeOutput {
         },
         components: Default::default(),
         input_values: serde_json::Map::new(),
-        live: None,
         studio: serde_json::Map::new(),
         inputs_waiting_for_a_value: Vec::new(),
         fragment: None,

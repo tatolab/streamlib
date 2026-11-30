@@ -30,7 +30,7 @@ from ._pin_spelling_words import (
     spellings_read_today,
     written_forms_a_list_element_takes,
 )
-from ._pin_type_choice import PinTypeFromSetting
+from ._pin_type_choice import PinTypeFromInput
 from ._pin_types import PIN_VALUE_CLASSES, PinTypeSpelling
 
 __all__ = [
@@ -176,7 +176,7 @@ def refuse_what_a_bundle_member_does_not_state(
             "pin_type_unknown",
         )
     for entry in metadata:
-        if isinstance(entry, (Description, FormerlyNamed, PinTypeFromSetting)) or (
+        if isinstance(entry, (Description, FormerlyNamed, PinTypeFromInput)) or (
             ANNOTATION_NAME_OF_EACH_CLASS.get(type(entry)) not in (None, "meaning")
         ):
             raise refusal(

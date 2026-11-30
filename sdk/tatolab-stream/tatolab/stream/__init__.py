@@ -41,13 +41,13 @@ from ._named_pin_type_declaration import NamedPinTypeValue as NamedPinTypeValue
 from ._named_pin_type_declaration import named_pin_type as named_pin_type
 from ._number_range import NumberRange as NumberRange
 from ._pin_annotations import FrameRate as FrameRate
-from ._pin_annotations import FrameRateFromSetting as FrameRateFromSetting
+from ._pin_annotations import FrameRateFromInput as FrameRateFromInput
 from ._pin_annotations import NumberStep as NumberStep
 from ._pin_annotations import NumberUnit as NumberUnit
 from ._pin_annotations import PinControl as PinControl
 from ._pin_annotations import PinMeaning as PinMeaning
 from ._pin_type_choice import PinTypeChoice as PinTypeChoice
-from ._pin_type_choice import PinTypeFromSetting as PinTypeFromSetting
+from ._pin_type_choice import PinTypeFromInput as PinTypeFromInput
 from ._pin_declaration import NodeDeclarationRefusal as NodeDeclarationRefusal
 from ._class_node_pins import InputPin as InputPin
 from ._class_node_pins import OutputPin as OutputPin
@@ -239,13 +239,13 @@ __all__ = [
     "NamedPinTypeValue",
     "NumberRange",
     "FrameRate",
-    "FrameRateFromSetting",
+    "FrameRateFromInput",
     "NumberStep",
     "NumberUnit",
     "PinControl",
     "PinMeaning",
     "PinTypeChoice",
-    "PinTypeFromSetting",
+    "PinTypeFromInput",
     "NodeDeclarationRefusal",
     "Float32",
     "Float64",

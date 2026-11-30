@@ -122,7 +122,7 @@ pub(crate) async fn machine_wide_graph_json(
             Err(Error::NotFound(_)) => continue,
             Err(other) => return Err(other),
         };
-        stream_graphs.push(stream_operations.the_graph_as_answered_async().await?);
+        stream_graphs.push(stream_operations.to_json_async().await?);
     }
     give_the_stream_graphs_their_condition(operations_on_the_loaded_streams, &mut stream_graphs)
         .await?;

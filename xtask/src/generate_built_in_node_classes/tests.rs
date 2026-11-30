@@ -18,14 +18,13 @@ fn refusal_of(descriptor: Value) -> String {
         .to_string()
 }
 
-/// A built-in taking no config whose every port states one pin type, as the runtime describes
+/// A built-in whose every port states one pin type, as the runtime describes
 /// it: a Stream input, two inputs taking no wire, one read at setup and a Menu read each run,
 /// and an output.
 fn texture_tinter_descriptor_with_settings() -> Value {
     json!({
         "type": "tatolab.stream:TextureTinter",
         "description": "Tints textures",
-        "config_schema": null,
         "inputs": [
             {
                 "name": "image", "description": "The textures to tint",
@@ -37,7 +36,7 @@ fn texture_tinter_descriptor_with_settings() -> Value {
                 "required": false, "delivery_profile": null,
                 "pin_type": {"kind": "is", "pin_type": {"type": "integer", "exact_size": "uint8"}},
                 "flow": "value",
-                "input_mode": {"mode": "setting_only"},
+                "input_mode": {"mode": "handed_to_its_node"},
                 "default_value": 3
             },
             {
@@ -45,7 +44,7 @@ fn texture_tinter_descriptor_with_settings() -> Value {
                 "required": false, "delivery_profile": null,
                 "pin_type": {"kind": "is", "pin_type": {"type": "menu", "option_names": ["warm", "cool"]}},
                 "flow": "value",
-                "input_mode": {"mode": "setting_only"},
+                "input_mode": {"mode": "handed_to_its_node"},
                 "default_value": "warm"
             }
         ],
@@ -159,7 +158,7 @@ fn an_image_outputs_frame_rate_renders_under_the_port() {
             "pin_type": {"kind": "is", "pin_type": {"type": "texture"}},
             "flow": "stream",
             "annotations": {
-                "frame_rate": {"from_setting": {"setting": "frames_per_second"}}
+                "frame_rate": {"from_input": {"input": "frames_per_second"}}
             }
         }]
     });
@@ -172,7 +171,7 @@ fn an_image_outputs_frame_rate_renders_under_the_port() {
         "{rendered}"
     );
     assert!(
-        rendered.contains("Frame rate: its `frames_per_second` setting."),
+        rendered.contains("Frame rate: its `frames_per_second` input."),
         "{rendered}"
     );
 }
@@ -210,7 +209,7 @@ fn a_port_typed_by_a_setting_renders_as_a_pin_typed_by_that_setting() {
              "pin_type": typed_by_the_setting, "flow": "value"},
             {"name": "bundle_type", "description": "The bundle carried",
              "pin_type": {"kind": "is", "pin_type": {"type": "pin_type_choice"}}, "flow": "value",
-             "input_mode": {"mode": "setting_only"}}
+             "input_mode": {"mode": "handed_to_its_node"}}
         ],
         "outputs": [
             {"name": "passed", "description": "What passes on", "pin_type": typed_by_the_setting,
@@ -226,7 +225,7 @@ fn a_port_typed_by_a_setting_renders_as_a_pin_typed_by_that_setting() {
     assert!(
         rendered.contains(
             "    carried: InputPin[\n        Annotated[\n            object,\n            \
-             PinTypeFromSetting(\"bundle_type\"),\n"
+             PinTypeFromInput(\"bundle_type\"),\n"
         ),
         "{rendered}"
     );
@@ -240,31 +239,13 @@ fn a_port_typed_by_a_setting_renders_as_a_pin_typed_by_that_setting() {
     assert!(
         rendered.contains(
             "    passed: OutputPin[\n        Annotated[\n            object,\n            \
-             PinTypeFromSetting(\"bundle_type\"),\n"
+             PinTypeFromInput(\"bundle_type\"),\n"
         ),
         "{rendered}"
     );
     assert!(
-        rendered.contains("from ._pin_type_choice import PinTypeChoice, PinTypeFromSetting\n"),
+        rendered.contains("from ._pin_type_choice import PinTypeChoice, PinTypeFromInput\n"),
         "{rendered}"
-    );
-}
-
-/// A built-in taking a config is refused by name, since nothing renders a config any more.
-///
-/// Mental-revert: rendering it untyped puts a class with no fields or pins in the module, and
-/// `stream_builder.add` checks none of the values it is given.
-#[test]
-fn a_built_in_that_takes_a_config_is_refused_by_name() {
-    let mut descriptor = texture_tinter_descriptor_with_settings();
-    descriptor["config_schema"] = json!({
-        "type": "object",
-        "properties": {"path": {"description": "The file.", "type": "string", "default": "out"}}
-    });
-    let refusal = refusal_of(descriptor);
-    assert!(
-        refusal.contains("built-in `TextureTinter` takes a config of `path`"),
-        "{refusal}"
     );
 }
 

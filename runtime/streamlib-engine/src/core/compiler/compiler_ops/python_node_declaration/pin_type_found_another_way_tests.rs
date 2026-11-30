@@ -31,7 +31,6 @@ fn described_with(
         "execution": {"mode": "reactive"},
         "scheduling_priority": "normal",
         "paced_by_real_time": false,
-        "config_schema": {"type": "object"},
         "input_ports": inputs.iter().map(port).collect::<Vec<_>>(),
         "output_ports": outputs.iter().map(port).collect::<Vec<_>>(),
     })
@@ -148,7 +147,6 @@ fn a_described_function_node_passing_its_input_on() -> serde_json::Value {
         "execution": {"mode": "reactive"},
         "scheduling_priority": "normal",
         "paced_by_real_time": false,
-        "config_schema": {"type": "object"},
         "input_ports": [
             {
                 "name": "value",
@@ -246,7 +244,6 @@ fn a_described_hold_frame() -> serde_json::Value {
         "execution": {"mode": "reactive"},
         "scheduling_priority": "normal",
         "paced_by_real_time": false,
-        "config_schema": {"type": "object", "additionalProperties": false},
         "input_ports": [
             {
                 "name": "frame",

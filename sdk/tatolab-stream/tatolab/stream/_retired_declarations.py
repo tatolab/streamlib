@@ -120,6 +120,14 @@ RETIRED_IMPORTS: Final = (
             "a `computed(lambda: ...)` that builds again when it changes"
         ),
     ),
+    RetiredImport(
+        name="PinTypeFromSetting",
+        replaced_by='`PinTypeFromInput("...")`, naming the input that chooses the pin\'s type',
+    ),
+    RetiredImport(
+        name="FrameRateFromSetting",
+        replaced_by='`FrameRateFromInput("...")`, naming the input that holds the frame rate',
+    ),
     RetiredImport(name="Array", replaced_by="`Tensor`, the pin type of an array of numbers"),
     RetiredImport(
         name="Channels",

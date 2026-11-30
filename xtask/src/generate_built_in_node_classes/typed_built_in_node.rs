@@ -34,26 +34,12 @@ const ANNOTATIONS_OF_THE_STREAM_AN_OUTPUT_CARRIES: [&str; 4] = [
 const PIN_TYPES: &str = "._pin_types";
 const PIN_TYPE_CHOICE: &str = "._pin_type_choice";
 
-/// Refuse a built-in `descriptor` declaring what a class node cannot: a config schema listing
-/// a key, or a port that states neither one pin type nor the setting choosing its type.
+/// Refuse a built-in `descriptor` declaring what a class node cannot: a port that states neither
+/// one pin type nor the setting choosing its type.
 pub(super) fn refuse_what_a_class_node_cannot_declare(
     descriptor: &BuiltInNodeDescriptor,
     refused_item_label: &str,
 ) -> Result<()> {
-    if let Some(config_keys) = descriptor
-        .config_schema
-        .as_ref()
-        .and_then(|config_schema| config_schema.get("properties"))
-        .and_then(Value::as_object)
-        .filter(|properties| !properties.is_empty())
-    {
-        let config_keys: Vec<&str> = config_keys.keys().map(String::as_str).collect();
-        bail!(
-            "{refused_item_label} takes a config of `{}`, and a built-in declares each value it \
-             takes as a setting, as a class node does",
-            config_keys.join("`, `")
-        );
-    }
     if let Some(port) = descriptor
         .inputs
         .iter()
@@ -142,7 +128,7 @@ fn render_input(
     }
     let mode = match input.input_mode.as_ref() {
         None => None,
-        Some(input_mode) if input_mode.mode == "setting_only" => Some("HandedToItsNode"),
+        Some(input_mode) if input_mode.mode == "handed_to_its_node" => Some("HandedToItsNode"),
         Some(input_mode) if input_mode.mode == "wire_only" => Some("WireOnly"),
         Some(input_mode) if input_mode.mode == "wire_or_value" => None,
         Some(input_mode) => bail!("{port_label} takes its value as `{}`", input_mode.mode),
@@ -203,11 +189,11 @@ fn render_pin(
     imports.insert((CLASS_NODE_PINS, pin_form));
     let mut annotations = match port.the_setting_choosing_its_type() {
         Some(setting_name) => {
-            imports.insert((PIN_TYPE_CHOICE, "PinTypeFromSetting"));
+            imports.insert((PIN_TYPE_CHOICE, "PinTypeFromInput"));
             vec![
                 "object".to_owned(),
                 format!(
-                    "PinTypeFromSetting({})",
+                    "PinTypeFromInput({})",
                     python_string_literal(setting_name, &port_label)?
                 ),
             ]

@@ -159,7 +159,6 @@ fn a_described_type(node_type: &NodeClassImportPath, input_port: &str) -> serde_
         "execution": {"mode": "reactive"},
         "scheduling_priority": null,
         "paced_by_real_time": false,
-        "config_schema": {"type": "object"},
         "input_ports": [{"name": input_port, "description": "", "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "string"}}, "flow": "stream"}, "delivery_profile": "newest"}],
         "output_ports": [],
     })
@@ -577,7 +576,6 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
             "execution": {"mode": "reactive"},
             "scheduling_priority": null,
             "paced_by_real_time": false,
-            "config_schema": {"type": "object"},
             "input_ports": [],
             "output_ports": [{"name": port_name_too_long_for_a_channel, "description": "", "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "texture"}}, "flow": "stream"}}],
         }],
@@ -844,7 +842,6 @@ fn a_described_conversion(node_type: &NodeClassImportPath) -> serde_json::Value 
         "execution": {"mode": "reactive"},
         "scheduling_priority": null,
         "paced_by_real_time": false,
-        "config_schema": {"type": "object"},
         "input_ports": [picture("video")],
         "output_ports": [picture("out")],
         "conversion": true,

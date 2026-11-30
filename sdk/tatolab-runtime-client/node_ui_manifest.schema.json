@@ -152,12 +152,12 @@
         {
           "type": "string",
           "const": "node_reference",
-          "description": "A setting naming another node of the graph. It never takes a wire."
+          "description": "An input naming another node of the graph. It never takes a wire."
         },
         {
           "type": "string",
           "const": "pin_type_choice",
-          "description": "A setting that chooses another port's pin type; its value is a pin type. It never takes a wire."
+          "description": "An input that chooses another port's pin type; its value is a pin type. It never takes a wire."
         }
       ],
       "description": "The name of a built-in pin type: the `type` tag of its pin type."

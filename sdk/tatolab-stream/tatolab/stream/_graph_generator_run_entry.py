@@ -6,13 +6,13 @@
 """The entry the runtime runs in a project's own interpreter to run one graph generator.
 
 The runtime starts it as `<venv python> -I -m tatolab.stream._graph_generator_run_entry
-GENERATOR [--name NAME] [--settings JSON]` with the project directory as the working
+GENERATOR [--name NAME] [--inputs JSON]` with the project directory as the working
 directory. `GENERATOR` is `<module>:<function>`, imported with the project directory first
 on `sys.path`. Whatever the project's code does, stdout carries exactly one JSON object and
 the exit code is 0. The object is one of:
 
 - `{"generator", "placed"}` — the fragment node the generator's run is stored as: its
-  `name`, its generator as `type`, its promoted settings as `input_values` and its `fragment`;
+  `name`, its generator as `type`, its promoted inputs as `input_values` and its `fragment`;
 - `{"generator", "failed_because"}` — the module did not import, `GENERATOR` names no
   `@graph_generator`, or the generator refused or raised, with its traceback.
 
@@ -44,7 +44,7 @@ GENERATOR_FAILED_BECAUSE_DOCUMENT_KEY = "failed_because"
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
-    """The entry's arguments: the generator, the fragment's name and its promoted settings."""
+    """The entry's arguments: the generator, the fragment's name and its promoted inputs."""
     parser = argparse.ArgumentParser(
         prog="python -I -m tatolab.stream._graph_generator_run_entry",
         description=(
@@ -65,11 +65,11 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="The fragment's name; the generator's own name when omitted.",
     )
     parser.add_argument(
-        "--settings",
-        dest="promoted_settings_json",
+        "--inputs",
+        dest="promoted_inputs_json",
         metavar="JSON",
         default="{}",
-        help="The generator's promoted settings, as one JSON object.",
+        help="The generator's promoted inputs, as one JSON object.",
     )
     return parser
 
@@ -118,21 +118,21 @@ def _the_generator_named(generator: str) -> Any:
 
 
 def run_the_named_generator(
-    generator: str, fragment_name: Optional[str], promoted_settings_json: str
+    generator: str, fragment_name: Optional[str], promoted_inputs_json: str
 ) -> dict[str, Any]:
     """The document of one run of `generator`: the fragment node it placed, or why it placed
     none."""
     try:
-        promoted_settings = json.loads(promoted_settings_json)
-        if not isinstance(promoted_settings, dict):
+        promoted_inputs = json.loads(promoted_inputs_json)
+        if not isinstance(promoted_inputs, dict):
             raise ValueError(
-                f"a generator's promoted settings are one JSON object; got "
-                f"{promoted_settings_json}"
+                f"a generator's promoted inputs are one JSON object; got "
+                f"{promoted_inputs_json}"
             )
         placed = place_graph_generator(
             _the_generator_named(generator),
             name=fragment_name,
-            promoted_settings=promoted_settings,
+            promoted_inputs=promoted_inputs,
         )
     except Exception as generator_failure:  # noqa: BLE001 — reported as the project's own
         return {
@@ -153,7 +153,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         document = run_the_named_generator(
             arguments.generator,
             arguments.fragment_name,
-            arguments.promoted_settings_json,
+            arguments.promoted_inputs_json,
         )
     except BaseException:
         os.close(document_stdout_descriptor)

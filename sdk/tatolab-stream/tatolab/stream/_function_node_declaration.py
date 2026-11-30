@@ -74,10 +74,6 @@ PYTHON_FUNCTION_NODE_LANGUAGE = "python"
 NODE_DECLARATION_LANGUAGE_STAMP = "__tatolab_node_language__"
 NODE_DECLARATION_FUNCTION_SIGNATURE_STAMP = "__tatolab_node_function_signature__"
 NODE_DECLARATION_FUNCTION_STATE_FIELDS_STAMP = "__tatolab_node_function_state_fields__"
-# The stamp a Rust function node's config schema rides on, read beside the stamps every node
-# carries; a Python node takes no config and stamps none.
-NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP = "__tatolab_node_config_schema__"
-
 # The value type of a message a function node hands on unread.
 UNREAD_MESSAGE_VALUE_TYPE = "unread_message"
 

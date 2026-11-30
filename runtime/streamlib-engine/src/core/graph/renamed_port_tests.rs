@@ -402,7 +402,6 @@ fn node_types_holding_the_renamed_python_node(import_path: &str) -> NodeTypesOne
         "language": "python",
         "runs_as_python": true,
         "state_fields": [],
-        "config_schema": {"type": "object"},
         "input_ports": declared["input_ports"],
         "output_ports": declared["output_ports"],
         "function_signature": declared["function_signature"],

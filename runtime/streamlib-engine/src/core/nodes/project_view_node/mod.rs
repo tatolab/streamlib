@@ -41,7 +41,7 @@ use crate::iceoryx2::{
 
 mod view_node_settings;
 
-pub(crate) use view_node_settings::render_the_settings_of_each_view_node_into;
+use view_node_settings::the_setting_inputs_of_a_view_node;
 
 /// How a link into a view node's input delivers: the node itself reads nothing, a panel reads
 /// the port linked into it through a viewer, so the link never holds its writer back.
@@ -71,14 +71,13 @@ pub(crate) fn the_node_type_of_a_project_view(
         short_name,
         node_type,
         manifest.description.clone().unwrap_or_default(),
-    )
-    .with_config_schema(the_config_schema_of_a_view_node(manifest.settings.as_ref()));
+    );
     descriptor.inputs = manifest
         .inputs
         .iter()
-        .map(|port| {
-            the_port_a_view_declares(port).with_delivery_profile(VIEW_NODE_INPUT_DELIVERY_PROFILE)
-        })
+        .map(the_port_a_view_declares)
+        .chain(the_setting_inputs_of_a_view_node(manifest))
+        .map(|port| port.with_delivery_profile(VIEW_NODE_INPUT_DELIVERY_PROFILE))
         .chain(
             manifest
                 .outputs
@@ -214,20 +213,6 @@ pub(crate) fn the_saved_values_without_any_on_an_output_a_panel_writes(
         !holds_no_saved_value
     });
     pins
-}
-
-/// The config schema a node of a view takes: the view's `settings`, closed to the settings it
-/// declares unless `additionalProperties` says otherwise; a view declaring none takes none.
-fn the_config_schema_of_a_view_node(settings: Option<&JsonValue>) -> JsonValue {
-    let mut config_schema = settings
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!({ "type": "object", "properties": {} }));
-    if let Some(declaration) = config_schema.as_object_mut() {
-        declaration
-            .entry("additionalProperties")
-            .or_insert(JsonValue::Bool(false));
-    }
-    config_schema
 }
 
 /// The port `port` declares: of exactly its pin type.

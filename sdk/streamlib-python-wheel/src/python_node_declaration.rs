@@ -37,9 +37,8 @@ pub(crate) fn read_a_channel_count_or_the_source_spelling(
 mod tests {
     use super::*;
     use pyo3::types::{PyDict, PyList};
-    use streamlib::sdk::descriptors::{NodeClassImportPath, NodeConfigJsonSchema, PortDescriptor};
+    use streamlib::sdk::descriptors::{NodeClassImportPath, PortDescriptor};
     use streamlib::sdk::node_interpreter::PythonNodeDeclaration;
-    use streamlib::sdk::nodes::EmptyConfig;
 
     fn described_node_type_of(declared_node: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
         let stamp = |name: &str| -> PyResult<serde_json::Value> {
@@ -47,7 +46,7 @@ mod tests {
         };
         let module = declared_node.getattr("__module__")?.extract::<String>()?;
         let qualname = declared_node.getattr("__qualname__")?.extract::<String>()?;
-        let mut described = serde_json::json!({
+        Ok(serde_json::json!({
             "import_path": format!("{module}:{qualname}"),
             "short_name": declared_node.getattr("__name__")?.extract::<String>()?,
             "description": stamp("__tatolab_node_description__")?,
@@ -59,12 +58,7 @@ mod tests {
             "output_ports": stamp("__tatolab_node_output_ports__")?,
             "conversion": stamp("__tatolab_node_conversion__")?,
             "pin_groups": stamp("__tatolab_node_pin_groups__")?,
-        });
-        // Only a Rust function node stamps a config schema, as the node interpreter describes it.
-        if declared_node.hasattr("__tatolab_node_config_schema__")? {
-            described["config_schema"] = stamp("__tatolab_node_config_schema__")?;
-        }
-        Ok(described)
+        }))
     }
 
     fn read_declaration_off(
@@ -324,25 +318,6 @@ def AudioConsumer(
                 conversion.output_port_name.as_str()
             ),
             ("video", "encoded_video")
-        );
-    }
-
-    /// A node function takes each value as an input, so it describes no config, and the catalog
-    /// serves it the document Rust publishes for a node that takes none.
-    #[test]
-    fn a_node_function_declaring_no_config_carries_the_same_document_rust_publishes() {
-        let declaration = read_python_declaration(
-            "\
-@node(execution='manual')
-def AudioConsumer() -> None:
-    return None
-",
-        )
-        .expect("the declaration reads");
-
-        assert_eq!(
-            declaration.descriptor.config_schema,
-            Some(EmptyConfig::node_config_schema_document())
         );
     }
 

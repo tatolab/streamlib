@@ -411,7 +411,7 @@ fn a_stream_or_a_trigger_into_an_input_handed_to_its_node_is_refused_naming_the_
         let PinLinkOutcome::Refused(refusal) = verdict.outcome else {
             panic!("a setting takes a Value wire only: {verdict:?}");
         };
-        let PinLinkRefusal::StreamIntoASetting {
+        let PinLinkRefusal::StreamIntoAValueOnlyInput {
             output_flow: refused_flow,
             node_name,
             input_name,
@@ -426,7 +426,7 @@ fn a_stream_or_a_trigger_into_an_input_handed_to_its_node_is_refused_naming_the_
         );
         let words = refusal.to_string();
         assert!(
-            words.contains("setting `in` of `sink`")
+            words.contains("input `in` of `sink`")
                 && words.contains(&format!("flows as `{}`", output_flow.name()))
                 && words.contains("place a node that samples"),
             "{words}"

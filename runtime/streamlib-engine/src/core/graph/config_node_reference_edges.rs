@@ -8,8 +8,8 @@
 //! and checked against the graph's nodes and their types.
 
 use streamlib_node_schema::{
-    ConfigKeyHoldingANodeReference, config_keys_holding_a_node_reference,
-    inputs_holding_a_node_reference, node_name_a_config_value_references,
+    ConfigKeyHoldingANodeReference, inputs_holding_a_node_reference,
+    node_name_a_config_value_references,
 };
 
 use std::collections::HashMap;
@@ -25,8 +25,7 @@ use crate::core::nodes::{
 use crate::core::{Error, Result};
 
 /// The keys of `node_type` that hold a node reference: each input of a `NodeReference` it
-/// declares, a `SetVariable`'s among them, then each config key its config schema marks that no
-/// such input is named; none when the type has neither.
+/// declares, a `SetVariable`'s among them; none when the type declares none.
 pub(crate) fn config_keys_of_a_node_type_holding_a_node_reference(
     node_types: &NodeTypesOneStreamResolves,
     node_type: &NodeClassImportPath,
@@ -37,15 +36,7 @@ pub(crate) fn config_keys_of_a_node_type_holding_a_node_reference(
     let Some(descriptor) = node_types.descriptor(node_type) else {
         return Vec::new();
     };
-    let mut keys = inputs_holding_a_node_reference(&descriptor.inputs);
-    if let Some(config_schema) = &descriptor.config_schema {
-        for marked in config_keys_holding_a_node_reference(config_schema) {
-            if !keys.iter().any(|key| key.config_key == marked.config_key) {
-                keys.push(marked);
-            }
-        }
-    }
-    keys
+    inputs_holding_a_node_reference(&descriptor.inputs)
 }
 
 /// One reference edge `node_name`'s config holds, with the type the key it sits
@@ -70,7 +61,6 @@ pub(crate) fn config_node_reference_edges_of_one_node(
     for ConfigKeyHoldingANodeReference {
         config_key,
         referenced_node_type_import_path,
-        takes_a_value_other_than_a_node_reference,
         one_referrer_per_referenced_node,
     } in keys_holding_a_node_reference
     {
@@ -78,9 +68,6 @@ pub(crate) fn config_node_reference_edges_of_one_node(
             continue;
         };
         let Some(referenced_node) = node_name_a_config_value_references(config_value) else {
-            if takes_a_value_other_than_a_node_reference {
-                continue;
-            }
             return Err(Error::GraphError(format!(
                 "node `{node_name}`'s config key `{config_key}` holds {config_value}, and the \
                  key holds a reference to another node of the graph, written \

@@ -498,7 +498,7 @@ fn a_graph_generator_listed(generator: GraphGeneratorReadFromSource) -> GraphGen
     GraphGeneratorListed {
         generator: generator.generator,
         description: generator.description,
-        promoted_settings: generator.promoted_config,
+        promoted_inputs: generator.promoted_inputs,
         path: generator.path,
         line: generator.line,
     }
@@ -618,7 +618,6 @@ fn an_input_read_from_source(port: &NodeTypePortReadFromSource) -> NodeTypeInput
         port: a_port_read_from_source(port),
         mode: None,
         takes_a_wire: true,
-        read: None,
         default_value: port.pin_default.clone(),
         lifetime: None,
         value_json_schema: None,

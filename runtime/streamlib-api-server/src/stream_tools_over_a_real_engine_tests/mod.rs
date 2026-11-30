@@ -103,6 +103,7 @@ mod trigger_fire_tests;
 mod typed_pin_link_tests;
 mod value_input_linked_after_a_live_add_tests;
 mod venv_sync_stream_action_resource_tests;
+mod view_option_set_while_playing_tests;
 mod view_output_of_a_playing_stream_tests;
 
 /// A native source with one output port, `video`, and nothing to do.

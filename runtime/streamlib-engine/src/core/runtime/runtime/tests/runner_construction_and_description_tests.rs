@@ -171,7 +171,7 @@ fn test_new_inside_tokio_uses_external_handle() {
 
 #[test]
 #[serial]
-fn a_setting_its_config_schema_lists_is_held_among_the_nodes_input_values() {
+fn a_value_set_on_an_input_is_held_among_the_nodes_input_values() {
     use crate::core::nodes::NodeSpec;
     use crate::core::test_support::{MockSourceTakingOneSetting, ensure_test_mocks_registered};
 
@@ -212,7 +212,7 @@ fn a_setting_its_config_schema_lists_is_held_among_the_nodes_input_values() {
 
 #[test]
 #[serial]
-fn a_setting_value_the_schema_its_type_states_refuses_is_refused_and_never_held() {
+fn a_value_the_pin_type_of_its_input_refuses_is_refused_and_never_held() {
     use crate::core::nodes::NodeSpec;
     use crate::core::test_support::{MockSourceTakingOneSetting, ensure_test_mocks_registered};
 

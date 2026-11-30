@@ -215,16 +215,16 @@ pub struct ConvertNodeToInsertOnTheWire {
     pub input_pin_type: PinType,
     /// The output that feeds the link's input.
     pub output_port: String,
-    /// The type that output gives, under the settings `input_values` holds.
+    /// The type that output gives, under the input values `input_values` holds.
     pub output_pin_type: PinType,
-    /// The settings the node holds, each by its input's name, picked for the link's input; absent
-    /// when what its output gives follows no setting.
+    /// The input values the node holds, each by its input's name, picked for the link's input;
+    /// absent when what its output gives follows no input.
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub input_values: serde_json::Map<String, serde_json::Value>,
 }
 
 impl ConvertNodeToInsertOnTheWire {
-    /// The wire form of `convert_node`, its output typed as the settings it picks make it.
+    /// The wire form of `convert_node`, its output typed as the input values it picks make it.
     fn of(convert_node: &ConvertNodeToInsert) -> Self {
         let conversion = &convert_node.conversion;
         Self {
@@ -281,8 +281,8 @@ pub enum PinLinkWarningOnTheWire {
         /// The warning in the runtime's words, for a person to read.
         words: String,
     },
-    /// The candidate, a node type's port, finds its type from a link into its node or from a
-    /// setting, so it is judged as taking the other end's type; a node of the type, once placed
+    /// The candidate, a node type's port, finds its type from a link into its node or from an
+    /// input, so it is judged as taking the other end's type; a node of the type, once placed
     /// and given them, may still refuse the link.
     TypeFoundOnlyOncePlaced {
         /// The warning in the runtime's words, for a person to read.

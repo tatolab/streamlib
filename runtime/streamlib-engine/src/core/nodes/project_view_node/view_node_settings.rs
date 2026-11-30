@@ -1,36 +1,30 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The settings a view's manifest declares, as inputs of a node of that view, which `graph`
-//! renders reading the node's config. Each is the input the node catalog already lists for it, as
-//! for any config field of a node type not yet typed: read when the node is set up, taking no
-//! wire, of exactly the pin type its JSON Schema states where it states one. Each stays a field
-//! of the node's config, checked by the view's `settings` schema as before, so `graph` serves the
-//! same config keys.
+//! The settings a view's manifest declares, as inputs of a node of that view, declared as every
+//! other node's inputs are: each holds its `default` while no value is set, and one whose JSON
+//! Schema states a pin type exactly is of that type and takes a wire or a value; a free-form one,
+//! of no pin type, is handed to its node and takes any value.
 
-use crate::core::descriptors::{NodeDescriptor, NodeInputMode, PinDeclaration, PortDescriptor};
-use crate::core::graph::input_values::{
-    TakesAWireRendered, the_settings_rendered_reading_the_values_held,
-};
-use crate::core::json_schema::GraphNodeOutput;
-use crate::core::nodes::{
-    ConfigFieldDescribedAsASetting, NodeTypesOneStreamResolves,
-    the_config_fields_described_as_settings,
-};
+use streamlib_project_repository::{TatolabViewManifest, TatolabViewSettingInput};
 
-/// Each setting `descriptor`, the node type of a view, declares in its manifest's `settings`, in
-/// the order the manifest lists them, as an input read each run.
-pub(crate) fn the_settings_of_a_view_node(descriptor: &NodeDescriptor) -> Vec<PortDescriptor> {
-    the_config_fields_described_as_settings(descriptor)
+use crate::core::descriptors::{NodeInputMode, PinDeclaration, PortDescriptor};
+
+/// Each setting `manifest` declares, in the order its `settings` lists them, as an input of the
+/// view's node.
+pub(super) fn the_setting_inputs_of_a_view_node(
+    manifest: &TatolabViewManifest,
+) -> impl Iterator<Item = PortDescriptor> {
+    manifest
+        .the_settings_as_inputs()
         .into_iter()
-        .map(a_view_setting_declared)
-        .collect()
+        .map(a_setting_input_declared)
 }
 
-/// `setting` as a setting read when the node is set up: of exactly the pin type its schema
-/// states, with the annotations it states, else of no pin type, with the default its schema
-/// states.
-fn a_view_setting_declared(setting: ConfigFieldDescribedAsASetting) -> PortDescriptor {
+/// `setting` as an input with the default its schema states: of exactly the pin type its schema
+/// states, with the annotations it states, taking a wire or a value; else of no pin type, handed
+/// to its node, taking any value.
+fn a_setting_input_declared(setting: TatolabViewSettingInput) -> PortDescriptor {
     let port = match setting.pin_type {
         Some(pin_type) => PortDescriptor::new(
             setting.name,
@@ -40,38 +34,15 @@ fn a_view_setting_declared(setting: ConfigFieldDescribedAsASetting) -> PortDescr
                 annotations: setting.annotations,
                 ..PinDeclaration::exactly(pin_type)
             },
-        ),
+        )
+        .with_input_mode(NodeInputMode::WireOrValue),
         None => {
             PortDescriptor::of_a_pin_declared_or_not(setting.name, setting.description, false, None)
+                .with_input_mode(NodeInputMode::HandedToItsNode)
         }
-    }
-    .with_input_mode(NodeInputMode::HandedToItsNode);
+    };
     match setting.default_value {
         Some(default) => port.with_pin_default(default),
         None => port,
-    }
-}
-
-/// Put the settings of each view node among `nodes`, as `graph` renders them, before its other
-/// inputs, each taking no wire and reading the value its config holds, else the default its
-/// schema states. A node of a type that is no view of this stream's project is left as it is.
-pub(crate) fn render_the_settings_of_each_view_node_into(
-    nodes: &mut [GraphNodeOutput],
-    node_types: &NodeTypesOneStreamResolves,
-) {
-    for node in nodes {
-        if !node_types.is_a_view_type_of_this_streams_project(&node.node_type) {
-            continue;
-        }
-        let Some(descriptor) = node_types.descriptor(&node.node_type) else {
-            continue;
-        };
-        let settings = the_settings_of_a_view_node(&descriptor);
-        let rendered = the_settings_rendered_reading_the_values_held(
-            &settings,
-            &node.input_values,
-            TakesAWireRendered::NoneOfThemTakesOne,
-        );
-        node.ports.inputs.splice(0..0, rendered);
     }
 }

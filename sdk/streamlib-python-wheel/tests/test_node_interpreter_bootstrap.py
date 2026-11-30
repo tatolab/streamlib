@@ -35,7 +35,6 @@ from tatolab.stream._node_declaration import (
     NODE_DECLARATION_CONVERSION_STAMP,
     NODE_DECLARATION_PIN_GROUPS_STAMP,
 )
-from tatolab.stream._rust_function_node_declaration import NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP
 
 #: The directory holding the `tatolab/runtime/` this process imported.
 LEND_DIRECTORY = Path(tatolab.runtime.__file__).resolve().parent.parent.parent
@@ -259,7 +258,6 @@ def test_the_bootstrap_spells_each_stamp_not_every_node_carries_as_tatolab_strea
         "category": NODE_DECLARATION_CATEGORY_STAMP,
         "conversion": NODE_DECLARATION_CONVERSION_STAMP,
         "pin_groups": NODE_DECLARATION_PIN_GROUPS_STAMP,
-        "config_schema": NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP,
     }
 
 

@@ -237,9 +237,7 @@ impl Graph {
 
     /// Whether input `input` of the node `node_run_id` is a setting, whose wire the engine reads
     /// in its node's place and whose values it hands the node as it hands a value set on it: one
-    /// its port says is, read at setup or each run, or one its type's config schema lists of a
-    /// function node that runs as a node of its own; `false` when this graph holds no such node
-    /// or input.
+    /// its port says is; `false` when this graph holds no such node or input.
     pub(crate) fn is_a_setting_whose_wire_the_engine_reads(
         &self,
         node_run_id: &NodeRunId,
@@ -248,14 +246,8 @@ impl Graph {
         self.traversal()
             .v(node_run_id)
             .first()
-            .is_some_and(|node| match node.input_port(input) {
-                Some(port) => port.is_handed_to_its_node(),
-                None => self.is_a_schema_setting_of_a_function_node_run_on_its_own(
-                    node,
-                    node_run_id,
-                    input,
-                ),
-            })
+            .and_then(|node| node.input_port(input))
+            .is_some_and(|port| port.is_handed_to_its_node())
     }
 
     /// Whether input `input` of the node `node_run_id` is one its node is first built with as it
@@ -289,26 +281,6 @@ impl Graph {
                     .node_types_this_stream_resolves()
                     .runs_as_python(&node.node_type)
         })
-    }
-
-    /// Whether `input` of `node`, the node `node_run_id`, is a setting its type's config schema
-    /// lists of a function node that runs as a node of its own, not inside the read of each node
-    /// it feeds.
-    fn is_a_schema_setting_of_a_function_node_run_on_its_own(
-        &self,
-        node: &GraphNode,
-        node_run_id: &NodeRunId,
-        input: &str,
-    ) -> bool {
-        matches!(
-            node.node_kind(),
-            Some(crate::core::descriptors::NodeKind::Function { .. })
-        ) && !crate::core::compiler::compiler_ops::function_node_island::runs_inside_the_read_of_each_node_it_feeds(
-            self,
-            node_run_id,
-        ) && self
-            .node_types_this_stream_resolves()
-            .its_config_schema_lists_the_setting(&node.node_type, input)
     }
 
     /// Each `GraphInput` of this graph, each at its stream's top level.

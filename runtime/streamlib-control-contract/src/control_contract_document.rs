@@ -455,6 +455,43 @@ mod tests {
         }
     }
 
+    /// Contract 5 holds none of the fields every input being live made dead, nor a name that
+    /// calls an input value a setting.
+    ///
+    /// Mental-revert: publishing `read`, `nodes_rebuilt`, `edit_not_live` or a node's `live`
+    /// again, or a `setting_only` mode, fails here.
+    #[test]
+    fn the_contract_holds_no_dead_input_field_and_no_setting_name() {
+        let document = control_contract_document();
+        let schemas = &document["components"]["schemas"];
+        for (schema, property) in [
+            ("NodeTypeInputDescribed", "read"),
+            ("GraphTransactionToolResult", "nodes_rebuilt"),
+            ("GraphNodeOnTheWire", "live"),
+            ("GraphLinkOnTheWire", "live"),
+            ("GraphGeneratorListed", "promoted_settings"),
+        ] {
+            assert!(
+                schemas[schema]["properties"].is_object(),
+                "`{schema}` has properties"
+            );
+            assert!(
+                schemas[schema]["properties"].get(property).is_none(),
+                "`{schema}` holds `{property}`"
+            );
+        }
+        let written = document.to_string();
+        for name in [
+            "SettingReadTime",
+            "setting_only",
+            "edit_not_live",
+            "from_setting",
+            "link_streams_into_a_setting",
+        ] {
+            assert!(!written.contains(name), "the contract names `{name}`");
+        }
+    }
+
     #[test]
     fn the_committed_contract_file_is_what_the_registry_generates() {
         let committed = include_str!("../contract.json");

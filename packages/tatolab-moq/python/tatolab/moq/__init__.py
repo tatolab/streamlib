@@ -38,7 +38,7 @@ from tatolab.stream import (
     NumberRange,
     OutputPin,
     PinTypeChoice,
-    PinTypeFromSetting,
+    PinTypeFromInput,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     SoleReferrer,
@@ -543,7 +543,7 @@ def MoqTrackReceive(
     content: OutputPin[
         Annotated[
             ReceivedContent,
-            PinTypeFromSetting("content_type"),
+            PinTypeFromInput("content_type"),
             Description("Each object of the track, out of hang's container when it rides one"),
         ]
     ],

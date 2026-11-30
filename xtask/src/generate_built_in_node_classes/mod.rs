@@ -24,15 +24,12 @@ use typed_built_in_node::{
     ImportedName, refuse_what_a_class_node_cannot_declare, render_fields_and_pins,
 };
 
-/// One built-in's catalog entry, as the descriptor example prints it. The
-/// config schema stays a JSON value, read only to refuse a built-in that takes one.
+/// One built-in's catalog entry, as the descriptor example prints it.
 #[derive(Debug, Deserialize)]
 pub struct BuiltInNodeDescriptor {
     #[serde(rename = "type")]
     built_in_node_type: String,
     description: String,
-    #[serde(default)]
-    config_schema: Option<Value>,
     inputs: Vec<BuiltInNodePortDescriptor>,
     outputs: Vec<BuiltInNodePortDescriptor>,
 }
@@ -75,7 +72,7 @@ impl BuiltInNodePortDescriptor {
     fn is_handed_to_its_node(&self) -> bool {
         self.input_mode
             .as_ref()
-            .is_some_and(|input_mode| input_mode.mode == "setting_only")
+            .is_some_and(|input_mode| input_mode.mode == "handed_to_its_node")
     }
 
     /// The one pin type the port states, in the contract's form; `None` when it states none, or
@@ -118,19 +115,12 @@ impl BuiltInNodePortDescriptor {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum BuiltInNodeImageOutputFrameRate {
-    Stated {
-        numerator: u32,
-        denominator: u32,
-    },
-    #[serde(alias = "from_config")]
-    FromSetting {
-        #[serde(alias = "config_key")]
-        setting: String,
-    },
+    Stated { numerator: u32, denominator: u32 },
+    FromInput { input: String },
 }
 
 /// How an Image output's declared frame rate reads: `rate=30`,
-/// `rate=ImageStreamFrameRate(30000, 1001)`, or the setting it is read from.
+/// `rate=ImageStreamFrameRate(30000, 1001)`, or the input it is read from.
 fn python_spelling_of_a_frame_rate(frame_rate: &BuiltInNodeImageOutputFrameRate) -> String {
     match frame_rate {
         BuiltInNodeImageOutputFrameRate::Stated {
@@ -141,8 +131,8 @@ fn python_spelling_of_a_frame_rate(frame_rate: &BuiltInNodeImageOutputFrameRate)
             numerator,
             denominator,
         } => format!("`rate=ImageStreamFrameRate({numerator}, {denominator})`"),
-        BuiltInNodeImageOutputFrameRate::FromSetting { setting } => {
-            format!("its `{setting}` setting")
+        BuiltInNodeImageOutputFrameRate::FromInput { input } => {
+            format!("its `{input}` input")
         }
     }
 }

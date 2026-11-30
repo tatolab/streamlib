@@ -32,9 +32,6 @@ from tatolab.stream._node_declaration import (
     NODE_DECLARATION_KIND_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )
-from tatolab.stream._rust_function_node_declaration import (
-    NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP,
-)
 
 _EVALUATE_ENTRY_TYPE = ctypes.CFUNCTYPE(
     ctypes.c_int32,
@@ -105,7 +102,7 @@ def test_a_rust_function_node_carries_the_category_its_native_half_declares():
     assert getattr(categorized, NODE_DECLARATION_CATEGORY_STAMP) == "Animation/Ramps"
 
 
-def test_its_ports_config_and_state_are_stamped_as_a_function_nodes():
+def test_its_ports_and_state_are_stamped_as_a_function_nodes_each_config_field_an_input():
     assert getattr(Ramp, NODE_DECLARATION_INPUT_PORTS_STAMP) == [
         {
             "name": "rate",
@@ -113,22 +110,25 @@ def test_its_ports_config_and_state_are_stamped_as_a_function_nodes():
             "delivery_profile": "newest",
             "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "float"}}, "flow": "value"},
             "pin_default": 0.5,
-        }
+        },
+        {
+            "name": "gain",
+            "description": "",
+            "delivery_profile": "newest",
+            "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "float"}}, "flow": "value"},
+            "pin_default": 2.0,
+        },
     ]
     assert [port["name"] for port in getattr(Ramp, NODE_DECLARATION_OUTPUT_PORTS_STAMP)] == [
         "level",
         "evaluated_at_ns",
         "overflowed",
     ]
-    assert getattr(Ramp, NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP) == {
-        "type": "object",
-        "properties": {"gain": {"type": "number", "default": 2.0}},
-        "additionalProperties": False,
-    }
     assert getattr(Ramp, NODE_DECLARATION_FUNCTION_STATE_FIELDS_STAMP) == ["level"]
     signature = getattr(Ramp, NODE_DECLARATION_FUNCTION_SIGNATURE_STAMP)
     assert signature["inputs"] == [
-        {"parameter": "rate", "port": "rate", "value_type": "float", "optional": False, "default": 0.5}
+        {"parameter": "rate", "port": "rate", "value_type": "float", "optional": False, "default": 0.5},
+        {"parameter": "gain", "port": "gain", "value_type": "float", "optional": False, "default": 2.0},
     ]
     assert (signature["time_parameter"], signature["state_parameter"]) == ("now", "previous")
 
@@ -139,6 +139,20 @@ def test_it_is_called_through_its_evaluate_entry_with_its_rust_parameter_names()
     assert next_state == {"level": 1.5}
     outputs, _ = Ramp(0.25, now=9, previous=next_state)
     assert outputs == {"level": 2.0, "evaluated_at_ns": 9, "overflowed": True}
+
+
+def test_a_config_field_is_handed_as_the_input_it_is_by_its_own_name():
+    outputs, _ = Ramp(0.5, now=7, gain=3.0)
+    assert outputs["level"] == 1.5
+    with pytest.raises(TypeError, match="`gain` twice"):
+        Ramp(0.5, now=7, gain=3.0, config={"gain": 3.0})
+
+
+def test_a_config_field_named_as_an_input_pin_is_refused_by_name():
+    with pytest.raises(ValueError, match="'rate'"):
+        node.rust_function(
+            a_ramp_declaration(config_fields=[{"name": "rate", "value_type": "float", "default": 1.0}])
+        )
 
 
 def test_a_call_its_evaluate_entry_refuses_raises():
@@ -210,8 +224,8 @@ def test_a_negative_zero_default_keeps_its_sign():
             config_fields=[{"name": "gain", "value_type": "float", "default": -0.0}]
         )
     )
-    schema = getattr(negative_zero_gain, NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP)
-    assert math.copysign(1.0, schema["properties"]["gain"]["default"]) == -1.0
+    (_, gain) = getattr(negative_zero_gain, NODE_DECLARATION_INPUT_PORTS_STAMP)
+    assert math.copysign(1.0, gain["pin_default"]) == -1.0
 
 
 @_EVALUATE_ENTRY_TYPE

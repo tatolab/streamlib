@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A module's class node choosing an output's type with a setting: the `PinTypeChoice` field an
-`OutputPin[Annotated[A | B, PinTypeFromSetting("...")]]` names may choose `A`, `B`, ..., and the
+"""A module's class node choosing an output's type with an input: the `PinTypeChoice` field an
+`OutputPin[Annotated[A | B, PinTypeFromInput("...")]]` names may choose `A`, `B`, ..., and the
 output carries the one it chooses."""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def give_each_type_choice_what_it_may_choose(
     """Write, onto each `PinTypeChoice` field of `node`'s `input_ports`, the types the one output
     of `output_ports` it types may choose, `among_of_each_output` by the output's port.
 
-    Refused, as a `NodeDeclarationRefusal`: an output naming a setting that is no `PinTypeChoice`
+    Refused, as a `NodeDeclarationRefusal`: an output naming an input that is no `PinTypeChoice`
     field, two outputs naming one, a field choosing no type by default or one none of the types
     is, and a `PinTypeChoice` field no output names, which would choose nothing."""
     choice_by_name = {
@@ -43,7 +43,7 @@ def give_each_type_choice_what_it_may_choose(
         choice = choice_by_name.get(setting)
         if choice is None:
             raise NodeDeclarationRefusal(
-                f"`{node}`'s output `{output['name']}` is typed by the setting `{setting}`, and "
+                f"`{node}`'s output `{output['name']}` is typed by the input `{setting}`, and "
                 f"`{node}` has no `PinTypeChoice` field `{setting}`. To fix: declare "
                 f"`{setting}: PinTypeChoice = PinTypeChoice(...)`, choosing one of its types.",
                 finding_code="output_type_found_from_no_input",
@@ -53,8 +53,8 @@ def give_each_type_choice_what_it_may_choose(
         if setting in output_typed_by_each_choice:
             raise NodeDeclarationRefusal(
                 f"`{node}`'s outputs `{output_typed_by_each_choice[setting]}` and "
-                f"`{output['name']}` are both typed by the setting `{setting}`, and a "
-                f"`PinTypeChoice` types one output. To fix: give each output a setting of its own.",
+                f"`{output['name']}` are both typed by the input `{setting}`, and a "
+                f"`PinTypeChoice` types one output. To fix: give each output an input of its own.",
                 finding_code="pin_annotation_repeated",
                 node=node,
                 pin=output["name"],
@@ -67,7 +67,7 @@ def give_each_type_choice_what_it_may_choose(
             raise NodeDeclarationRefusal(
                 f"`{node}`'s `PinTypeChoice` field `{name}` types no output, so it would choose "
                 f"nothing. To fix: type an output by it, `OutputPin[Annotated[EncodedVideo | "
-                f'EncodedAudio, PinTypeFromSetting("{name}")]]`, or drop it.',
+                f'EncodedAudio, PinTypeFromInput("{name}")]]`, or drop it.',
                 finding_code="pin_annotation_not_taken",
                 node=node,
                 pin=name,

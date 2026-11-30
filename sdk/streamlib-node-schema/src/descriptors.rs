@@ -195,8 +195,6 @@ pub struct NodeDescriptor {
     #[serde(default)]
     pub entrypoint: Option<String>,
     #[serde(default)]
-    pub config_schema: Option<serde_json::Value>,
-    #[serde(default)]
     pub scheduling: NodeScheduling,
     #[serde(default)]
     pub paced_by_real_time: bool,
@@ -240,7 +238,6 @@ impl NodeDescriptor {
             node_kind: NodeKind::default(),
             runtime: NodeRuntime::default(),
             entrypoint: None,
-            config_schema: None,
             scheduling: NodeScheduling::default(),
             paced_by_real_time: false,
             function_node_state_fields: Vec::new(),
@@ -272,11 +269,6 @@ impl NodeDescriptor {
     /// Declare the palette category an editor files the node type under.
     pub fn with_category(mut self, category: impl Into<String>) -> Self {
         self.category = Some(category.into());
-        self
-    }
-
-    pub fn with_config_schema(mut self, config_schema: serde_json::Value) -> Self {
-        self.config_schema = Some(config_schema);
         self
     }
 
@@ -340,57 +332,60 @@ impl NodeDescriptor {
         })
     }
 
-    /// Why an output's frame rate, read from one of the node type's settings, cannot be read: it
-    /// names a setting the node type does not declare, or one of a type that holds no frame
+    /// Why an output's frame rate, read from one of the node type's inputs, cannot be read: it
+    /// names an input the node type does not declare, or one of a type that holds no frame
     /// rate; `None` when every such output, its own or one each slot of a pin group holds, names
-    /// a setting that holds one.
-    pub fn refusal_of_a_frame_rate_no_setting_holds(&self) -> Option<String> {
+    /// an input that holds one.
+    pub fn refusal_of_a_frame_rate_no_input_holds(&self) -> Option<String> {
         let each_pin_groups_outputs = self.pin_groups.iter().flat_map(|group| &group.outputs);
-        self.outputs.iter().chain(each_pin_groups_outputs).find_map(|output| {
-            let declared = output.declared_pin()?;
-            let Some(ImageOutputPortFrameRate::FromSetting { setting: config_key }) =
-                declared.annotations.frame_rate.as_ref()
-            else {
-                return None;
-            };
-            let Some(setting) = self
-                .inputs
-                .iter()
-                .find(|input| input.name == *config_key && input.is_handed_to_its_node())
-            else {
-                return Some(format!(
-                    "output {:?} runs at the frame rate its node's setting {config_key:?} holds, \
-                     and the node declares no setting {config_key:?}. To fix: declare a setting \
-                     {config_key:?} holding the frame rate, or name one the node declares",
-                    output.name
-                ));
-            };
-            let setting_type = setting
-                .declared_pin()
-                .and_then(PinDeclaration::into_resolved)?;
-            let holds_a_frame_rate = match &setting_type.pin_type {
-                PinType::Integer { .. } => true,
-                PinType::Bundle { members, .. } => {
-                    let mut member_names: Vec<&str> = members
-                        .iter()
-                        .filter(|member| matches!(member.member_type, PinType::Integer { .. }))
-                        .map(|member| member.name.as_str())
-                        .collect();
-                    member_names.sort_unstable();
-                    members.len() == 2 && member_names == ["denominator", "numerator"]
-                }
-                _ => false,
-            };
-            (!holds_a_frame_rate).then(|| {
-                format!(
-                    "output {:?} runs at the frame rate its node's setting {config_key:?} holds, \
-                     and that setting is a {}, which holds no frame rate. To fix: type \
-                     {config_key:?} an Integer of frames per second, or a Bundle of an Integer \
+        self.outputs
+            .iter()
+            .chain(each_pin_groups_outputs)
+            .find_map(|output| {
+                let declared = output.declared_pin()?;
+                let Some(ImageOutputPortFrameRate::FromInput { input: input_name }) =
+                    declared.annotations.frame_rate.as_ref()
+                else {
+                    return None;
+                };
+                let Some(input) = self
+                    .inputs
+                    .iter()
+                    .find(|input| input.name == *input_name && input.is_handed_to_its_node())
+                else {
+                    return Some(format!(
+                        "output {:?} runs at the frame rate its node's input {input_name:?} holds, \
+                     and the node declares no input {input_name:?}. To fix: declare an input \
+                     {input_name:?} holding the frame rate, or name one the node declares",
+                        output.name
+                    ));
+                };
+                let input_type = input
+                    .declared_pin()
+                    .and_then(PinDeclaration::into_resolved)?;
+                let holds_a_frame_rate = match &input_type.pin_type {
+                    PinType::Integer { .. } => true,
+                    PinType::Bundle { members, .. } => {
+                        let mut member_names: Vec<&str> = members
+                            .iter()
+                            .filter(|member| matches!(member.member_type, PinType::Integer { .. }))
+                            .map(|member| member.name.as_str())
+                            .collect();
+                        member_names.sort_unstable();
+                        members.len() == 2 && member_names == ["denominator", "numerator"]
+                    }
+                    _ => false,
+                };
+                (!holds_a_frame_rate).then(|| {
+                    format!(
+                        "output {:?} runs at the frame rate its node's input {input_name:?} holds, \
+                     and that input is a {}, which holds no frame rate. To fix: type \
+                     {input_name:?} an Integer of frames per second, or a Bundle of an Integer \
                      `numerator` and an Integer `denominator`",
-                    output.name, setting_type.pin_type
-                )
+                        output.name, input_type.pin_type
+                    )
+                })
             })
-        })
     }
 
     pub fn with_input(mut self, port: PortDescriptor) -> Self {

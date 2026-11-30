@@ -325,8 +325,8 @@ mod tests {
         let camera_video = PortInfo {
             annotations: crate::core::graph::PortAnnotations(
                 crate::core::descriptors::PinAnnotations {
-                    frame_rate: Some(ImageOutputPortFrameRate::FromSetting {
-                        setting: "frames_per_second".into(),
+                    frame_rate: Some(ImageOutputPortFrameRate::FromInput {
+                        input: "frames_per_second".into(),
                     }),
                     ..Default::default()
                 },
@@ -384,8 +384,8 @@ mod tests {
             StreamFactsOfOutputPorts::as_declared_by(&[stated], None).current_facts_of("video"),
             image_facts_at(30_000, 1_001)
         );
-        let from_a_setting = port_stating(ImageOutputPortFrameRate::FromSetting {
-            setting: "frames_per_second".into(),
+        let from_a_setting = port_stating(ImageOutputPortFrameRate::FromInput {
+            input: "frames_per_second".into(),
         });
         assert_eq!(
             StreamFactsOfOutputPorts::as_declared_by(
@@ -405,8 +405,8 @@ mod tests {
         let port = PortInfo {
             annotations: crate::core::graph::PortAnnotations(
                 crate::core::descriptors::PinAnnotations {
-                    frame_rate: Some(ImageOutputPortFrameRate::FromSetting {
-                        setting: "fps".into(),
+                    frame_rate: Some(ImageOutputPortFrameRate::FromInput {
+                        input: "fps".into(),
                     }),
                     ..Default::default()
                 },

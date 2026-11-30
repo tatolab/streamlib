@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """`PinTypeChoice`, the value of a setting that chooses another pin's type, and
-`PinTypeFromSetting`, which types a pin by the setting that chooses it."""
+`PinTypeFromInput`, which types a pin by the input that chooses it."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Annotated, Any, Final, final
 
 from ._contract_pin_types import PinType
 
-__all__ = ["PinTypeChoice", "PinTypeFromSetting"]
+__all__ = ["PinTypeChoice", "PinTypeFromInput"]
 
 _WHAT_A_CHOICE_IS_READ_AS: Final = "PinTypeChoice"
 
@@ -106,28 +106,28 @@ class PinTypeChoice:
 
 
 @final
-class PinTypeFromSetting:
-    """Types a pin by the `PinTypeChoice` setting `setting` names: a module's output of several
-    types, `OutputPin[Annotated[EncodedVideo | EncodedAudio, PinTypeFromSetting("content_type")]]`,
-    of the one the setting chooses, or a pin of the runtime's own node written `object`."""
+class PinTypeFromInput:
+    """Types a pin by the `PinTypeChoice` input `input` names: a module's output of several
+    types, `OutputPin[Annotated[EncodedVideo | EncodedAudio, PinTypeFromInput("content_type")]]`,
+    of the one the input chooses, or a pin of the runtime's own node written `object`."""
 
-    __slots__ = ("_setting",)
+    __slots__ = ("_input",)
 
-    def __init__(self, setting: str) -> None:
-        if not isinstance(setting, str) or not setting:
-            raise TypeError(f"PinTypeFromSetting(...) names a setting, got {setting!r}.")
-        self._setting = setting
+    def __init__(self, input: str) -> None:
+        if not isinstance(input, str) or not input:
+            raise TypeError(f"PinTypeFromInput(...) names an input, got {input!r}.")
+        self._input = input
 
     @property
-    def setting(self) -> str:
-        """The setting that chooses the pin's type, as written."""
-        return self._setting
+    def input(self) -> str:
+        """The input that chooses the pin's type, as written."""
+        return self._input
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, PinTypeFromSetting) and other._setting == self._setting
+        return isinstance(other, PinTypeFromInput) and other._input == self._input
 
     def __hash__(self) -> int:
-        return hash((PinTypeFromSetting, self._setting))
+        return hash((PinTypeFromInput, self._input))
 
     def __repr__(self) -> str:
-        return f"PinTypeFromSetting({self._setting!r})"
+        return f"PinTypeFromInput({self._input!r})"

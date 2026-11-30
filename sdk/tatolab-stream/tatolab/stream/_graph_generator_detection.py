@@ -30,7 +30,7 @@ _FUNCTION_LOCAL_MARKER = "<locals>"
 _GRAPH_GENERATOR_TAKES_NO_ARGUMENTS = (
     "@graph_generator takes no arguments: the name is the function's. Write "
     "`@graph_generator` bare above `def main(stream_builder: StreamBuilder) -> None:`, "
-    "each parameter after the builder a setting the generator promotes."
+    "each parameter after the builder an input the generator promotes."
 )
 
 # The keywords `StreamBuilder.add` reads itself, which no generator may promote.
@@ -50,13 +50,13 @@ if TYPE_CHECKING:
     def graph_generator(
         graph_generator_function: _GraphGeneratorFunction, /
     ) -> _GraphGeneratorFunction:
-        """Mark a module-level function of a `StreamBuilder` and its promoted settings as a graph generator; return it unchanged."""
+        """Mark a module-level function of a `StreamBuilder` and its promoted inputs as a graph generator; return it unchanged."""
         ...
 
 else:
 
     def graph_generator(graph_generator_function=None, /, **misused_keyword_arguments):
-        """Mark a module-level function of a `StreamBuilder` and its promoted settings as a graph generator; return it unchanged."""
+        """Mark a module-level function of a `StreamBuilder` and its promoted inputs as a graph generator; return it unchanged."""
         if graph_generator_function is None or misused_keyword_arguments:
             raise TypeError(_GRAPH_GENERATOR_TAKES_NO_ARGUMENTS)
         return _stamp_graph_generator(graph_generator_function)
@@ -139,7 +139,7 @@ def _the_function_unless_it_cannot_be_a_graph_generator(candidate: object) -> Fu
     if not (takes_the_builder_first and promoted_settings_are_named):
         raise TypeError(
             f"a graph generator takes the `StreamBuilder` it builds on as its one "
-            f"positional parameter, then each setting it promotes by name — "
+            f"positional parameter, then each input it promotes by name — "
             f"`def {generator_function.__name__}(stream_builder: StreamBuilder, "
             f"radius: int = 4) -> None:`; `{module}:{qualname}` is "
             f"`{generator_function.__name__}{inspect.signature(generator_function)}`"
@@ -154,7 +154,7 @@ def _the_function_unless_it_cannot_be_a_graph_generator(candidate: object) -> Fu
             f"graph generator `{module}:{qualname}` promotes "
             f"{', '.join(f'`{name}`' for name in settings_add_takes_itself)}, which "
             f"`stream_builder.add` takes itself — the fragment's name and a node's input values — "
-            f"so no placement could set it. Give the setting another name."
+            f"so no placement could set it. Give the input another name."
         )
     return generator_function
 
@@ -217,7 +217,7 @@ def _refuse_settings_the_generator_does_not_promote(
             f"{', '.join(f'`{name}`' for name in missing)} has no default and is not given"
         )
     raise TypeError(
-        f"graph generator `{identity}`: {'; '.join(what_is_wrong)}. The settings it "
+        f"graph generator `{identity}`: {'; '.join(what_is_wrong)}. The inputs it "
         f"promotes are: {promoted_listed}"
     )
 

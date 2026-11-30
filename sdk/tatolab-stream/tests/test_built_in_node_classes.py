@@ -72,7 +72,7 @@ def test_a_typed_built_ins_settings_are_fields_handed_to_their_node_with_their_d
         port["name"]: port
         for port in getattr(tatolab.stream.TensorToTexture, "__tatolab_node_input_ports__")
     }
-    assert inputs["format"]["input_mode"] == {"mode": "setting_only"}
+    assert inputs["format"]["input_mode"] == {"mode": "handed_to_its_node"}
     assert inputs["format"]["pin_declaration"]["pin_type"]["pin_type"]["type"] == "menu"
 
 

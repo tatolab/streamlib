@@ -271,15 +271,7 @@ fn the_catalog_lists_its_format_as_a_menu_read_each_run() {
     assert_eq!(format["default_value"], serde_json::json!("rgba8_unorm"));
     assert_eq!(
         format["input_mode"],
-        serde_json::json!({"mode": "setting_only"})
-    );
-    assert!(
-        descriptor
-            .config_schema
-            .as_ref()
-            .and_then(|config_schema| config_schema.get("properties"))
-            .is_none(),
-        "it takes no config: {rendered}"
+        serde_json::json!({"mode": "handed_to_its_node"})
     );
 }
 

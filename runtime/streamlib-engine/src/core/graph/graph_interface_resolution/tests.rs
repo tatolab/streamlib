@@ -476,7 +476,7 @@ fn a_link_into_an_input_or_out_of_an_output_is_refused_naming_the_node() {
         }));
     let refusal = refusal_of(into_an_input);
     assert!(
-        refusal.contains("enters input `value` of `overlay`, a setting, which takes no wire"),
+        refusal.contains("enters input `value` of `overlay`, which takes no wire"),
         "got {refusal}"
     );
 
@@ -543,7 +543,6 @@ fn the_render_puts_each_interface_node_and_link_back_where_it_was_drawn() {
         },
         components: Default::default(),
         input_values: serde_json::Map::new(),
-        live: None,
         studio: serde_json::Map::new(),
         inputs_waiting_for_a_value: Vec::new(),
         fragment: None,
