@@ -246,10 +246,10 @@ fn an_output_of_a_fragment_at_any_level_reads_the_running_port_its_graph_output_
     for (fragment_uuid, fragment_path_of_names) in [(LOOK_UUID, "look"), (SOFT_UUID, "look/soft")] {
         assert_eq!(
             fragments
-                .the_running_port_an_output_of_a_fragment_reads(fragment_uuid, "video")
+                .what_an_output_of_a_fragment_reads(fragment_uuid, "video")
                 .expect("a fragment has the UUID")
-                .expect("it declares the Output"),
-            RunningPortAnOutputOfAFragmentReads {
+                .expect("its Output reads a port"),
+            WhatAnOutputOfAFragmentReads::TheRunningPort {
                 fragment_path_of_names: fragment_path_of_names.to_string(),
                 running_port: tint_out.clone(),
             },
@@ -257,16 +257,20 @@ fn an_output_of_a_fragment_at_any_level_reads_the_running_port_its_graph_output_
     }
     assert!(
         fragments
-            .the_running_port_an_output_of_a_fragment_reads(BLUR_UUID, "video_out")
+            .what_an_output_of_a_fragment_reads(BLUR_UUID, "video_out")
             .is_none(),
         "a running node is no fragment"
     );
-    let refusal = fragments
-        .the_running_port_an_output_of_a_fragment_reads(LOOK_UUID, "audio")
-        .expect("a fragment has the UUID")
-        .expect_err("it declares no Output `audio`")
-        .to_string();
-    assert!(refusal.contains("its Outputs are: `video`"), "{refusal}");
+    assert_eq!(
+        fragments
+            .what_an_output_of_a_fragment_reads(LOOK_UUID, "audio")
+            .expect("a fragment has the UUID")
+            .expect("an Output it does not declare is no failure"),
+        WhatAnOutputOfAFragmentReads::NothingItDeclares {
+            fragment_path_of_names: "look".to_string(),
+            outputs_it_declares: vec!["video".to_string()],
+        },
+    );
 }
 
 #[test]

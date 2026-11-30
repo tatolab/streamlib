@@ -974,6 +974,21 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
         hand_off.viewer_reads,
     )
     .expect("the viewer subscribes to the running port's channel");
+    let refusal = async_runtime
+        .block_on(stream.open_a_viewer_of_an_output_port(
+            LOOK_UUID.to_owned(),
+            "audio".into(),
+            None,
+        ))
+        .expect_err("an Output the subgraph does not declare opens no viewer");
+    assert!(
+        matches!(
+            &refusal,
+            Error::NodeInAStreamHasNoOutputPortNamed { node, port, output_ports_the_node_has, .. }
+                if node == "look" && port == "audio" && output_ports_the_node_has.contains("titles")
+        ),
+        "{refusal:?}"
+    );
     camera_output
         .write_bytes_with_timestamp("out1", b"title", 10, MessageGroupBoundary::StartsGroup)
         .expect("the camera writes");

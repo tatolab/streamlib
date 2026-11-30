@@ -47,13 +47,19 @@ use crate::core::{Error, Result};
 /// runs under.
 pub const GRAPH_FRAGMENT_NODE_PATH_SEPARATOR: char = '/';
 
-/// The running port an Output of a fragment reads, with the fragment's path of names.
+/// What an Output named on a fragment reads, with the fragment's path of names.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RunningPortAnOutputOfAFragmentReads {
-    /// The fragment's path of names from the stream, as its node is drawn.
-    pub fragment_path_of_names: String,
+pub enum WhatAnOutputOfAFragmentReads {
     /// The port its `GraphOutput` reads, named as the graph the runtime runs names it.
-    pub running_port: LinkPortRefOutput,
+    TheRunningPort {
+        fragment_path_of_names: String,
+        running_port: LinkPortRefOutput,
+    },
+    /// The fragment declares no Output of that name.
+    NothingItDeclares {
+        fragment_path_of_names: String,
+        outputs_it_declares: Vec<String>,
+    },
 }
 
 /// One fragment as drawn, with what its interface declares, so `graph` renders it back.
@@ -628,16 +634,15 @@ impl GraphFragmentAsDrawn {
 }
 
 impl GraphFragmentsAsDrawn {
-    /// The running port the Output `port` of the fragment whose node UUID is `fragment_node_id`
-    /// reads, at any level: the port its `GraphOutput` reads, named as the graph the runtime
-    /// runs names it, which is where each link out of that Output is carried from. `None` when
-    /// no fragment has that UUID; refused naming the Outputs it declares when it declares no
-    /// Output `port`.
-    pub fn the_running_port_an_output_of_a_fragment_reads(
+    /// What the Output `port` of the fragment whose node UUID is `fragment_node_id` reads, at
+    /// any level: the port its `GraphOutput` reads, named as the graph the runtime runs names
+    /// it, which is where each link out of that Output is carried from, or the Outputs it does
+    /// declare. `None` when no fragment has that UUID.
+    pub fn what_an_output_of_a_fragment_reads(
         &self,
         fragment_node_id: &str,
         port: &str,
-    ) -> Option<Result<RunningPortAnOutputOfAFragmentReads>> {
+    ) -> Option<Result<WhatAnOutputOfAFragmentReads>> {
         fn find_in<'drawn>(
             fragments: &'drawn [GraphFragmentAsDrawn],
             fragment_node_id: &str,
@@ -653,10 +658,32 @@ impl GraphFragmentsAsDrawn {
                 find_in(&fragment.fragments_it_holds, fragment_node_id)
             })
         }
-        find_in(&self.fragments, fragment_node_id).map(|fragment| {
-            Ok(RunningPortAnOutputOfAFragmentReads {
-                fragment_path_of_names: fragment.path_of_names.clone(),
-                running_port: fragment.the_running_port_its_output_reads(port)?,
+        let fragment = find_in(&self.fragments, fragment_node_id)?;
+        let fragment_path_of_names = fragment.path_of_names.clone();
+        let outputs_it_declares: Vec<String> = fragment
+            .interface_as_drawn
+            .declared_ports()
+            .filter(|declared| declared.direction == GraphInterfacePortDirection::Output)
+            .map(|declared| declared.port.clone())
+            .collect();
+        let declares_it = cast_of(port).is_ok_and(|port_cast| {
+            outputs_it_declares
+                .iter()
+                .any(|output| cast_of(output).is_ok_and(|cast| cast == port_cast))
+        });
+        Some(if declares_it {
+            fragment
+                .the_running_port_its_output_reads(port)
+                .map(
+                    |running_port| WhatAnOutputOfAFragmentReads::TheRunningPort {
+                        fragment_path_of_names,
+                        running_port,
+                    },
+                )
+        } else {
+            Ok(WhatAnOutputOfAFragmentReads::NothingItDeclares {
+                fragment_path_of_names,
+                outputs_it_declares,
             })
         })
     }

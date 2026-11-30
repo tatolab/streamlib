@@ -19,6 +19,7 @@ use crate::core::compiler::compiler_ops::{
     open_the_source_side_for_a_reader_on_the_reserved_slot,
 };
 use crate::core::error::{Error, Result, WhyANodeOfAStreamIsNotRunning};
+use crate::core::graph::graph_fragment_flattening::WhatAnOutputOfAFragmentReads;
 use crate::core::graph::{
     Graph, GraphNode, OutputLinkPortRef, names_listed_for_a_refusal, node_named_or_refused,
     port_names_listed_for_a_refusal, the_bundle_frame_type_an_output_may_carry,
@@ -205,20 +206,40 @@ impl LoadedStreamInThisRuntime {
         let port_name = port_name.to_string();
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_stream_that_has_not_failed_does_not_run();
-        let running_port_a_fragments_output_reads = self
+        let what_a_fragments_output_reads = self
             .graph_only_nodes_as_drawn
             .lock()
             .fragments_as_drawn
-            .the_running_port_an_output_of_a_fragment_reads(&node_id, &port_name)
+            .what_an_output_of_a_fragment_reads(&node_id, &port_name)
             .transpose()?;
+        let running_port_a_fragments_output_reads = match what_a_fragments_output_reads {
+            None => None,
+            Some(WhatAnOutputOfAFragmentReads::TheRunningPort {
+                fragment_path_of_names,
+                running_port,
+            }) => Some((fragment_path_of_names, running_port)),
+            Some(WhatAnOutputOfAFragmentReads::NothingItDeclares {
+                fragment_path_of_names,
+                outputs_it_declares,
+            }) => {
+                return Err(Error::NodeInAStreamHasNoOutputPortNamed {
+                    stream: stream_id,
+                    node: fragment_path_of_names,
+                    port: port_name,
+                    output_ports_the_node_has: port_names_listed_for_a_refusal(
+                        outputs_it_declares.iter().map(String::as_str),
+                    ),
+                });
+            }
+        };
         let viewer_held_open = tokio::task::spawn_blocking(
             crate::core::logging::carrying_this_threads_project_log_route_entry(move || {
                 let (node_name, pin_type, viewer_reads, source_side) =
                     compiler.scope(|graph, _tx| -> Result<_> {
                         let (node, running_port) = match &running_port_a_fragments_output_reads {
-                            Some(read) => (
-                                node_named_or_refused(graph, &stream_id, &read.running_port.node)?,
-                                read.running_port.port.as_str(),
+                            Some((_, running_port)) => (
+                                node_named_or_refused(graph, &stream_id, &running_port.node)?,
+                                running_port.port.as_str(),
                             ),
                             None => (
                                 the_node_with_the_id(graph, &stream_id, &node_id)?,
@@ -238,7 +259,7 @@ impl LoadedStreamInThisRuntime {
                             running_port,
                         )?;
                         let node_name = match &running_port_a_fragments_output_reads {
-                            Some(read) => read.fragment_path_of_names.clone(),
+                            Some((fragment_path_of_names, _)) => fragment_path_of_names.clone(),
                             None => node.display_name.clone(),
                         };
                         let pin_type = the_pin_type_of_an_output(graph, node, running_port);

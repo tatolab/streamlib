@@ -26,15 +26,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.client.client import Client
+from mcp.client.stdio import StdioServerParameters
+from mcp.types import TextContent
+
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import (
     GRAPH_INTERFACE_COMPONENT_KEY,
     GRAPH_VARIABLE_COMPONENT_KEY,
     call_operation_tool_call,
 )
-from mcp.client.client import Client
-from mcp.client.stdio import StdioServerParameters
-from mcp.types import TextContent
 from runtime_unit_under_test import RuntimeUnitUnderTest
 
 EXAMPLES_DIRECTORY = Path(__file__).resolve().parents[2] / "examples"
@@ -178,27 +179,55 @@ def _is_a_uuid(text: str) -> bool:
     return [len(part) for part in parts] == [8, 4, 4, 4, 12]
 
 
+def _a_node_named_or_with_the_id(
+    nodes: list[dict[str, Any]], reference: str
+) -> dict[str, Any]:
+    [node] = [node for node in nodes if reference in (node["name"], node.get("id"))]
+    return node
+
+
+def the_running_node_and_port_behind(
+    node: dict[str, Any], port: str
+) -> tuple[dict[str, Any], str]:
+    """The node that runs and its output a link out of `port` of `node` reads: the node itself,
+    or, for a subgraph, the port its `GraphOutput` of that name reads, at any depth."""
+    fragment = node.get("fragment")
+    if not isinstance(fragment, dict):
+        return node, port
+    [graph_output] = [
+        inner
+        for inner in fragment["nodes"]
+        if (inner.get("components", {}).get(GRAPH_INTERFACE_COMPONENT_KEY) or {}).get(
+            "direction"
+        )
+        == "output"
+        and inner["components"][GRAPH_INTERFACE_COMPONENT_KEY]["port"] == port
+    ]
+    [link_into_it] = [
+        link
+        for link in fragment["links"]
+        if link["target"]["node"] in (graph_output["name"], graph_output.get("id"))
+    ]
+    return the_running_node_and_port_behind(
+        _a_node_named_or_with_the_id(fragment["nodes"], link_into_it["source"]["node"]),
+        link_into_it["source"]["port"],
+    )
+
+
 def views_no_frame_reaches(graph: dict[str, Any]) -> list[str]:
-    """Each view input whose source has written nothing yet: the node linked into it, or, for a
-    subgraph, every node it runs."""
+    """Each view input whose port, the one a link into it reads, has written nothing yet."""
     node_by_name = {node["name"]: node for node in graph["nodes"]}
     starved = []
     for wired in view_inputs_wired(graph):
-        source = node_by_name[wired["node"]]
-        running = (
-            [node for _, node in nodes_at_every_level(source["fragment"]["nodes"])]
-            if isinstance(source.get("fragment"), dict)
-            else [source]
+        node, port = the_running_node_and_port_behind(
+            node_by_name[wired["node"]], wired["port"]
         )
-        written = [
-            sum(
-                (node.get("components", {}).get("metrics") or {})
-                .get("written_bags_by_output_port", {})
-                .values()
-            )
-            for node in running
-        ]
-        if not any(written):
+        written = (
+            (node.get("components", {}).get("metrics") or {})
+            .get("written_bags_by_output_port", {})
+            .get(port, 0)
+        )
+        if not written:
             starved.append(
                 f"{wired['view']}.{wired['input']} from {wired['node']}.{wired['port']}"
             )
