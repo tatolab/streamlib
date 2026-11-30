@@ -10,6 +10,16 @@
         "node": "0df89cab-ab3c-49de-8cb3-101effa63f46",
         "port": "camera_frame_from_upstream"
       }
+    },
+    {
+      "source": {
+        "node": "0df89cab-ab3c-49de-8cb3-101effa63f46",
+        "port": "halftone_frame_to_downstream"
+      },
+      "target": {
+        "node": "aab2ab28-3717-5925-8bac-fe3c4161840a",
+        "port": "video"
+      }
     }
   ],
   "nodes": [
@@ -31,6 +41,11 @@
       },
       "name": "halftonecompute",
       "type": "nodes.halftone_compute:HalftoneCompute"
+    },
+    {
+      "id": "aab2ab28-3717-5925-8bac-fe3c4161840a",
+      "name": "audio-video-preview",
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
     }
   ]
 }

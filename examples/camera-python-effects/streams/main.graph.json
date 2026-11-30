@@ -70,6 +70,16 @@
         "node": "9b2767c6-736b-4200-ba04-7ec6ad777f4e",
         "port": "overlay_from_neon_source"
       }
+    },
+    {
+      "source": {
+        "node": "9b2767c6-736b-4200-ba04-7ec6ad777f4e",
+        "port": "video_to_downstream"
+      },
+      "target": {
+        "node": "82b9c8a1-9aff-5680-b969-26c77b49e13a",
+        "port": "video"
+      }
     }
   ],
   "nodes": [
@@ -115,6 +125,11 @@
       "id": "9b2767c6-736b-4200-ba04-7ec6ad777f4e",
       "name": "breakingnewscompositor",
       "type": "camera_python_effects.nodes.breaking_news_compositor:BreakingNewsCompositor"
+    },
+    {
+      "id": "82b9c8a1-9aff-5680-b969-26c77b49e13a",
+      "name": "audio-video-preview",
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
     }
   ]
 }
