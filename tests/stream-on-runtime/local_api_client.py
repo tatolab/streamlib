@@ -44,6 +44,8 @@ RUNNING_NODE_STATE = "Running"
 #: The diagnostic a node carries while one of its computed values builds its first value; the
 #: node runs no frame until every one has.
 COMPUTED_VALUE_NOT_YET_BUILT_DIAGNOSTIC_KIND = "computed_value_not_yet_built"
+#: The diagnostic a node carries once a build of one of its computed values failed.
+COMPUTED_VALUE_BUILD_FAILED_DIAGNOSTIC_KIND = "computed_value_build_failed"
 #: The component an interface node carries what it declares under.
 GRAPH_INTERFACE_COMPONENT_KEY = "graph_interface"
 #: The component a variable node carries what it holds under.
@@ -274,8 +276,10 @@ class LocalApiClient:
         A node inside a fragment counts under its path of names, `look/soft/sink`; the
         fragment itself runs nothing and has no state. A Running node whose computed value is
         still building its first value runs no frame, so the stream's condition carries none of
-        those. Returns the graph that satisfied it; past the timeout raises naming each node's
-        last state and each computed value still building.
+        those. A computed value whose build failed never gets a value until an input it read
+        changes, so one fails the wait at once, naming it. Returns the graph that satisfied it;
+        past the timeout raises naming each node's last state and each computed value still
+        building.
         """
         expected = set(expected_node_names or ())
         deadline = time.monotonic() + timeout
@@ -301,11 +305,20 @@ class LocalApiClient:
             time.sleep(GRAPH_POLL_INTERVAL_SECONDS)
 
     def _computed_values_still_building_in(self, stream: str) -> "list[dict[str, Any]]":
-        """Each diagnostic of a computed value building its first value the stream's condition carries."""
+        """Each diagnostic of a computed value building its first value the stream's condition
+        carries; a failed build raises naming it."""
         (listed,) = [listed for listed in self.list_streams() if listed["stream"] == stream]
+        diagnostics = listed["condition"]["diagnostics"]
+        failed = [
+            diagnostic
+            for diagnostic in diagnostics
+            if diagnostic["kind"] == COMPUTED_VALUE_BUILD_FAILED_DIAGNOSTIC_KIND
+        ]
+        if failed:
+            raise AssertionError(f"a computed value of the stream failed its build: {failed}")
         return [
             diagnostic
-            for diagnostic in listed["condition"]["diagnostics"]
+            for diagnostic in diagnostics
             if diagnostic["kind"] == COMPUTED_VALUE_NOT_YET_BUILT_DIAGNOSTIC_KIND
         ]
 

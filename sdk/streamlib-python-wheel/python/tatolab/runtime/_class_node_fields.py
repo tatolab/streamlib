@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, Optional
 
+from tatolab.stream import log
 from tatolab.stream._class_node_declaration import NO_DEFAULT, ClassNodeMember
 from tatolab.stream._node_context_protocols import LinkInputDataReader, NodeLinkDataAccess
 
@@ -89,9 +90,16 @@ class ClassNodeFields:
 
         A wire's value is taken here, before the node's body runs, so a computed value reading
         the field is first built with it rather than built with the set value and again with the
-        wire's. `fed_by_an_island` names the ports an island of function nodes feeds.
+        wire's. `fed_by_an_island` names the ports an island of function nodes feeds. A wire
+        whose value does not read leaves its field the set value, and is read again at the
+        node's next frame.
         """
-        return {**self._set_values, **self._take_the_newest_value_each_wire_gives(fed_by_an_island)}
+        return {
+            **self._set_values,
+            **self._take_the_newest_value_each_wire_gives(
+                fed_by_an_island, a_refused_read_waits_for_the_next_frame=True
+            ),
+        }
 
     def take_set_values(self, node_instance: object, stored_input_values: "dict[str, Any]") -> None:
         """Hold each of `stored_input_values` a field takes as its set value, and assign it to each field no wire feeds.
@@ -131,15 +139,31 @@ class ClassNodeFields:
             self._assign_field_values(node_instance, given)
 
     def _take_the_newest_value_each_wire_gives(
-        self, fed_by_an_island: "Collection[str]"
+        self,
+        fed_by_an_island: "Collection[str]",
+        *,
+        a_refused_read_waits_for_the_next_frame: bool = False,
     ) -> "dict[str, Any]":
         """The newest value each field's wire gave since it was last read, by its port's name;
-        each field given one holds it from its wire from here on."""
+        each field given one holds it from its wire from here on. A read that raises raises,
+        unless `a_refused_read_waits_for_the_next_frame`, which logs it and leaves its field
+        out."""
         given: "dict[str, Any]" = {}
         for port, read in self._read_from_its_wire.items():
             if not self._a_wire_feeds(port, fed_by_an_island):
                 continue
-            value = read()
+            try:
+                value = read()
+            except Exception as wire_value_refused:
+                if not a_refused_read_waits_for_the_next_frame:
+                    raise
+                log.warn(
+                    "a value input's wire gave a value that does not read, so the node is built "
+                    "with its set value and the wire is read again at its next frame",
+                    input_port=port,
+                    error=str(wire_value_refused),
+                )
+                continue
             if value is not None:
                 given[port] = value
                 self._each_held_from_its_wire.add(port)
