@@ -482,14 +482,16 @@ impl ValueSourceNode {
         Ok(read_by_an_input_alone)
     }
 
-    /// Take what waits on each input: one read of each input a link feeds, then each fire
-    /// queued on it.
+    /// Take what waits on each input: one read of each input a link or a function node island
+    /// feeds, then each fire queued on it.
     fn take_every_waiting_input_message(&self) -> Result<()> {
         let Some(input_mailboxes) = self.input_mailboxes.as_ref() else {
             return Ok(());
         };
         for input in &self.descriptor.inputs {
-            if input_mailboxes.is_fed_by_a_link(&input.name) {
+            if input_mailboxes.is_fed_by_a_link(&input.name)
+                || input_mailboxes.is_fed_by_a_function_node_island(&input.name)
+            {
                 input_mailboxes.read_raw(&input.name)?;
             }
             while input_mailboxes.a_trigger_fire_is_queued_on(&input.name) {

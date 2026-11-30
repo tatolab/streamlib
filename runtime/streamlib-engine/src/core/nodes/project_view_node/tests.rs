@@ -572,3 +572,123 @@ fn a_fire_on_an_unlinked_trigger_input_of_a_view_node_is_taken_in_one_run() {
         "nothing waits once the run returns"
     );
 }
+
+const ISLAND_READER_INPUT_PORT: &str = "function_node_island_input_l-level";
+
+/// An island handing on unread the newest message a link from outside it brings, the way a Gate
+/// left open does.
+struct IslandHandingOnTheNewestMessageFromOutsideIt {
+    reader_input_ports: Vec<String>,
+    mailboxes_it_reads: std::sync::Weak<InputMailboxesInner>,
+}
+
+impl crate::iceoryx2::FunctionNodeIslandEvaluatedAtEachRead
+    for IslandHandingOnTheNewestMessageFromOutsideIt
+{
+    fn evaluate_the_island_output_for_this_read(
+        &self,
+    ) -> Result<crate::iceoryx2::FunctionNodeIslandOutputForOneRead> {
+        let mailboxes = self
+            .mailboxes_it_reads
+            .upgrade()
+            .expect("the mailboxes live");
+        let mut newest_message = None;
+        while let Some(message) = mailboxes.read_raw(ISLAND_READER_INPUT_PORT)? {
+            newest_message = Some(message);
+        }
+        Ok(crate::iceoryx2::FunctionNodeIslandOutputForOneRead {
+            value: match newest_message {
+                Some(message) => crate::iceoryx2::FunctionNodeIslandOutputValue::MessageHandedOnUnread(
+                    crate::iceoryx2::MessageAFunctionNodeIslandHandsOnUnread::read_off_its_channel(
+                        &message,
+                    ),
+                ),
+                None => crate::iceoryx2::FunctionNodeIslandOutputValue::Nothing,
+            },
+            evaluated_at_ns: 0,
+        })
+    }
+
+    fn the_first_function_node_it_runs_as_python(&self) -> Option<&str> {
+        None
+    }
+
+    fn the_reader_input_ports_its_links_from_outside_it_arrive_at(&self) -> &[String] {
+        &self.reader_input_ports
+    }
+}
+
+/// A message a function node island feeding a view node's input hands on is taken in one run,
+/// so nothing waits once the run returns and the node's reactive loop sleeps until the next one.
+///
+/// Mental-revert: reading only the inputs a link feeds leaves the message the island hands on
+/// waiting, and the loop runs the node again and again while it waits.
+#[test]
+fn a_message_an_island_feeding_a_view_node_input_hands_on_is_taken_in_one_run() {
+    let descriptor = the_node_type_of_a_project_view(&a_view_read_from(
+        "acme-dj:meter",
+        json!({
+            "contract": "1.1", "title": "Meter", "entry": "index.html", "placement": "node",
+            "inputs": [{ "name": "level", "pin_type": { "type": "string" } }]
+        }),
+    ))
+    .expect("a node view that opens is a node type");
+    let node = GraphNode::new(
+        descriptor.node_class_import_path.clone(),
+        None,
+        "meter",
+        serde_json::Map::new(),
+        descriptor
+            .inputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+        descriptor
+            .outputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+    );
+    let mut meter = ValueSourceNode::for_the_node(&node, descriptor);
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    meter
+        .set_iceoryx2_resources(
+            None,
+            Some(InputMailboxes::from_inner_arc(Arc::clone(&mailboxes))),
+        )
+        .expect("the mailboxes are installed");
+    mailboxes.add_port(
+        ISLAND_READER_INPUT_PORT,
+        8,
+        crate::iceoryx2::ReadMode::ReadNextInOrder,
+    );
+    let link_from_outside_the_island =
+        crate::iceoryx2::channel_sample_test_support::TestLinkIntoAnInputPort::bound_into(
+            &mailboxes,
+            ISLAND_READER_INPUT_PORT,
+            16,
+        );
+    mailboxes.feed_an_input_port_from_a_function_node_island(
+        "level",
+        Arc::new(IslandHandingOnTheNewestMessageFromOutsideIt {
+            reader_input_ports: vec![ISLAND_READER_INPUT_PORT.to_string()],
+            mailboxes_it_reads: Arc::downgrade(&mailboxes),
+        }),
+    );
+    link_from_outside_the_island.send(
+        &crate::iceoryx2::channel_sample_test_support::TestChannelSample::carrying(0, b"loud"),
+    );
+    assert!(
+        mailboxes.any_port_has_data(),
+        "the message the island hands on waits"
+    );
+
+    meter
+        .take_every_waiting_input_message()
+        .expect("what waits is taken");
+
+    assert!(
+        !mailboxes.any_port_has_data(),
+        "nothing waits once the run returns"
+    );
+}

@@ -214,24 +214,23 @@ def the_running_node_and_port_behind(
     )
 
 
-def views_no_frame_reaches(graph: dict[str, Any]) -> list[str]:
-    """Each view input whose port, the one a link into it reads, has written nothing yet."""
+def frames_written_to_each_view(graph: dict[str, Any]) -> dict[str, int]:
+    """How many frames the port each view input reads, the one a link into it reads, has
+    written, by the view input."""
     node_by_name = {node["name"]: node for node in graph["nodes"]}
-    starved = []
+    written = {}
     for wired in view_inputs_wired(graph):
         node, port = the_running_node_and_port_behind(
             node_by_name[wired["node"]], wired["port"]
         )
-        written = (
+        written[
+            f"{wired['view']}.{wired['input']} from {wired['node']}.{wired['port']}"
+        ] = (
             (node.get("components", {}).get("metrics") or {})
             .get("written_bags_by_output_port", {})
             .get(port, 0)
         )
-        if not written:
-            starved.append(
-                f"{wired['view']}.{wired['input']} from {wired['node']}.{wired['port']}"
-            )
-    return starved
+    return written
 
 
 def each_view_shows_frames(
@@ -241,8 +240,8 @@ def each_view_shows_frames(
     stream_id: str,
 ) -> None:
     """As Preview does, over one connection that stays open: open a viewer on each port wired into
-    a view node, once however many views it feeds, hold them all while frames reach each view,
-    then close them."""
+    a view node, once however many views it feeds, hold them all until each view's port writes
+    more frames than it had before they opened, then close them."""
     tatolab_mcp = StdioServerParameters(
         command=str(runtime_unit.tatolab_executable),
         args=["mcp"],
@@ -257,6 +256,7 @@ def each_view_shows_frames(
     async def viewers_held() -> None:
         async with Client(tatolab_mcp) as client:
             graph = answer_of(await client.call_tool("graph", {"stream": stream_id}))
+            written_before_the_viewers_opened = frames_written_to_each_view(graph)
             viewers = []
             ports_viewed = set()
             for wired in view_inputs_wired(graph):
@@ -279,9 +279,13 @@ def each_view_shows_frames(
                 )
                 viewers.append(answer_of(opened)["viewer"])
             deadline = time.monotonic() + FRAMES_REACH_EACH_VIEW_TIMEOUT_SECONDS
-            while starved := views_no_frame_reaches(
-                answer_of(await client.call_tool("graph", {"stream": stream_id}))
-            ):
+            while starved := [
+                view_input
+                for view_input, written in frames_written_to_each_view(
+                    answer_of(await client.call_tool("graph", {"stream": stream_id}))
+                ).items()
+                if written <= written_before_the_viewers_opened.get(view_input, 0)
+            ]:
                 assert time.monotonic() < deadline, (
                     f"no frame reached a view of {example}/{stream_id}: {starved}"
                 )
@@ -344,6 +348,11 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
             time.sleep(POLL_INTERVAL_SECONDS)
         each_view_shows_frames(
             runtime_unit, private_machine_directories, example, stream_id
+        )
+        wrong = what_is_wrong_with(local_api.graph(stream=stream_id))
+        assert not wrong, (
+            f"{example}/{stream_id} stopped running cleanly while watched: {wrong}\n"
+            f"{tatolabd.recent_stderr()}"
         )
 
     stopped = local_api.call_tool(

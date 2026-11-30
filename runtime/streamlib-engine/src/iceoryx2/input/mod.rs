@@ -894,6 +894,15 @@ impl InputMailboxes {
         }
     }
 
+    /// Whether a function node island feeds `port`, evaluated at each read in place of a
+    /// mailbox.
+    pub(crate) fn is_fed_by_a_function_node_island(&self, port: &str) -> bool {
+        match (self.host_inner(), cast_exposed_name_to_url_safe(port)) {
+            (Some(inner), Ok(port)) => inner.function_node_island_feeding(&port).is_some(),
+            _ => false,
+        }
+    }
+
     /// Whether a fire set on `port` waits to be read.
     pub(crate) fn a_trigger_fire_is_queued_on(&self, port: &str) -> bool {
         match (self.host_inner(), cast_exposed_name_to_url_safe(port)) {

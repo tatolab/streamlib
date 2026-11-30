@@ -192,6 +192,39 @@ impl AStreamOfAProjectBringingViews {
         })
     }
 
+    /// Wait, at most `budget`, until the node `node_id` has taken a message off one of its inbound
+    /// links.
+    fn wait_until_the_node_has_taken_a_message(&self, node_id: &NodeRunId, budget: Duration) {
+        let deadline = Instant::now() + budget;
+        loop {
+            let taken: u64 = self.stream.compiler.scope(|graph, _tx| {
+                graph
+                    .traversal()
+                    .v(node_id)
+                    .first()
+                    .unwrap()
+                    .get::<crate::core::graph::NodeMetrics>()
+                    .map(|metrics| {
+                        metrics
+                            .loss_counts
+                            .loss_count_snapshot()
+                            .taken_bags_by_inbound_link
+                            .values()
+                            .sum()
+                    })
+                    .unwrap_or(0)
+            });
+            if taken > 0 {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the node took no message within {budget:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn a_reader_of(&self, node_uuid: &str, port: &str) -> OutputPortViewerHeldOpenAndRead {
         let viewer = self
             .async_runtime
