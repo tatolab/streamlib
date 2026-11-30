@@ -39,6 +39,10 @@ const RIVE_BUILD_ARGUMENTS: [&str; 8] = [
 const RIVE_RENDERER_STATIC_LIBRARY: &str = "librive_pls_renderer.a";
 const RIVE_RENDERER_VMA_SYMBOL_PREFIX: &str = "tatolab_rive_";
 
+/// The system frameworks rive-runtime's libraries call into on macOS.
+const RIVE_RUNTIME_MACOS_FRAMEWORKS: [&str; 4] =
+    ["CoreFoundation", "CoreGraphics", "CoreText", "ImageIO"];
+
 const BRIDGE_SOURCES: [&str; 3] = [
     "native/premake5.lua",
     "native/tatolab_rive_external_renderer_bridge.cpp",
@@ -244,6 +248,11 @@ fn link_every_static_library_in(build_output: &Path, target_platform: TargetPlat
                 println!("cargo:rustc-link-arg={}", static_library.display());
             }
             println!("cargo:rustc-link-lib=dylib=c++");
+            // rive-runtime's text shapes with Core Text and its image
+            // decoders read through ImageIO on a Mac.
+            for framework in RIVE_RUNTIME_MACOS_FRAMEWORKS {
+                println!("cargo:rustc-link-lib=framework={framework}");
+            }
         }
     }
 }
