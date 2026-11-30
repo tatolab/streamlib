@@ -192,6 +192,37 @@ def test_an_island_mixing_a_compiled_python_and_a_rust_function_node_feeds_its_p
     )
 
 
+def test_a_rust_nodes_config_field_set_as_its_input_reaches_its_config_in_an_island():
+    data_plane = _engine.open_node_link_data_access_for_helper_process()
+    data_plane.declare_ports(["weighted"], [])
+    island = {
+        "input_port": "weighted",
+        "link_id": "L-config-field-as-an-input",
+        "output": {"node": "weighted-1", "port": "result"},
+        "nodes": [
+            {
+                "node": "weighted-1",
+                "breadcrumb_number": 0,
+                "import_path": f"{__name__}:WeightedSum",
+                "config": None,
+                "pins": {"x": 3.0, "weight": 4.0},
+                "links_into": [],
+            },
+        ],
+    }
+    feed_each_input_port_from_its_function_node_island(
+        data_plane, [island], {f"{__name__}:WeightedSum": WeightedSum}.__getitem__
+    )
+
+    payload = data_plane.read_from_input_port("weighted")
+    assert payload is not None
+    (weighted,) = struct.unpack("<d", bytes(payload))
+    assert weighted == pytest.approx(3 * 4.0 + 0.25), (
+        "`weight`, a config field and so an input of the node, is set under `pins`, and the "
+        "Rust node weights its `x` of 3 by it"
+    )
+
+
 @_EVALUATE_ENTRY_TYPE
 def _rust_reciprocal_evaluate_entry(
     input_values: Any, config_values: Any, state_values: Any, output_values: Any, now_ns: int
