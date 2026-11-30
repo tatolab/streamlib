@@ -85,6 +85,8 @@ jobs:
         working-directory: tests/stream-on-runtime
         run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
+      # Each example's project and venv go under the runner's own temporary directory, on disk
+      # and emptied after each run, never the rig's size-capped `/tmp`.
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
       # audio examples and the display for the examples that open a window.
       - name: Every shipped example plays, shows in each view and stops
@@ -99,7 +101,7 @@ jobs:
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then export WAYLAND_DISPLAY=wayland-0; fi
           export DISPLAY="${DISPLAY:-:0}"
-          .venv/bin/pytest -v -rfEs test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest" test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # The end of what the failed step printed, as an annotation, which the checks API serves to
       # anyone reading the pull request without the run's log.
