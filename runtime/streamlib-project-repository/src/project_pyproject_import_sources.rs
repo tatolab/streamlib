@@ -18,9 +18,10 @@ pub const PYPROJECT_FILE_NAME: &str = "pyproject.toml";
 /// source into `imports/` that no import holds now taken out with its requirement. Each source
 /// is written `{ path = "imports/<folder>", package = false }`: uv installs the module's
 /// requirements and never builds the module, so no import's code reaches the project's shared
-/// import path. A distribution an import sources from inside its own folder, such as a module's
-/// wheels, is the import's to bring: the project's own source and requirement for it are taken
-/// out, since uv refuses two sources for one distribution. A manifest with no `[project]` table
+/// import path. A distribution an import requires and sources from files it ships, such as a
+/// module's wheels, is the import's to bring: the project's own source for it is taken out, since
+/// uv refuses two sources for one distribution, and so is its requirement, which with no source
+/// left would send uv to an index for it on every platform the import's wheels leave out. A manifest with no `[project]` table
 /// has no requirements to name an import in, so it is left as it is.
 pub fn pyproject_with_each_import_as_a_uv_path_source(
     pyproject_text: &str,
@@ -48,7 +49,7 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
         let Some(declared) = what_the_folder_declares(&import_folder)? else {
             continue;
         };
-        distributions_the_imports_bring.extend(declared.distributions_it_sources_from_its_folder);
+        distributions_the_imports_bring.extend(declared.distributions_it_brings);
         if let Some(distribution_name) = declared.distribution_name {
             let source_path = format!("{PROJECT_IMPORTS_DIRECTORY}/{}", import.folder);
             if let Some(first_source_path) =
@@ -375,14 +376,13 @@ fn is_a_source_into_the_first_party_module_links_folder(source: &Item) -> bool {
         })
 }
 
-/// The distribution name `folder`'s own `pyproject.toml` declares, normalized; `None` when the
-/// folder holds no `pyproject.toml` or it names no `[project].name`.
 /// What an import folder's `pyproject.toml` declares, read by [`what_the_folder_declares`].
 struct WhatAnImportFolderDeclares {
     /// Its `[project].name`, normalized; `None` when it names none.
     distribution_name: Option<String>,
-    /// Each distribution its `[tool.uv.sources]` takes from a path inside the folder, normalized.
-    distributions_it_sources_from_its_folder: Vec<String>,
+    /// Each distribution it brings, normalized: one its `[project].dependencies` requires and its
+    /// `[tool.uv.sources]` takes only from files it ships, such as a module's wheels.
+    distributions_it_brings: Vec<String>,
 }
 
 /// What the `pyproject.toml` in `folder` declares; `None` when it holds none.
@@ -406,7 +406,21 @@ fn what_the_folder_declares(
         .and_then(|project| project.get("name"))
         .and_then(Item::as_str)
         .map(normalized_distribution_name);
-    let distributions_it_sources_from_its_folder = pyproject
+    let names_it_requires: Vec<String> = pyproject
+        .get("project")
+        .and_then(|project| project.get("dependencies"))
+        .and_then(Item::as_array)
+        .map(|requirements| {
+            requirements
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|requirement| {
+                    normalized_distribution_name(the_name_a_requirement_names(requirement))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let distributions_it_brings = pyproject
         .get("tool")
         .and_then(|tool| tool.get("uv"))
         .and_then(|uv| uv.get("sources"))
@@ -414,26 +428,36 @@ fn what_the_folder_declares(
         .map(|sources| {
             sources
                 .iter()
-                .filter(|(_, source)| every_path_of_the_source_is_inside_its_folder(source))
+                .filter(|(_, source)| every_path_of_the_source_is_a_file_the_folder_ships(source))
                 .map(|(name, _)| normalized_distribution_name(name))
+                .filter(|name| names_it_requires.contains(name))
                 .collect()
         })
         .unwrap_or_default();
     Ok(Some(WhatAnImportFolderDeclares {
         distribution_name,
-        distributions_it_sources_from_its_folder,
+        distributions_it_brings,
     }))
 }
 
 /// Whether `source`, one uv source or an array of them split by marker, takes its distribution
-/// only from relative paths that stay inside the folder declaring it.
-fn every_path_of_the_source_is_inside_its_folder(source: &Item) -> bool {
-    let is_a_path_inside = |path: &str| {
+/// only from files the folder declaring it ships: relative paths that stay inside it, outside its
+/// `.tatolab/` (the first-party module links the runtime writes into every project, which name the
+/// same wheels as the importing project's own) and its own `imports/`.
+fn every_path_of_the_source_is_a_file_the_folder_ships(source: &Item) -> bool {
+    let is_a_file_the_folder_ships = |path: &str| {
         let path = Path::new(path);
+        let first_part = path.components().find_map(|component| match component {
+            Component::Normal(part) => Some(part),
+            _ => None,
+        });
         path.is_relative()
             && path
                 .components()
                 .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
+            && first_part.is_some_and(|first_part| {
+                first_part != ".tatolab" && first_part != PROJECT_IMPORTS_DIRECTORY
+            })
     };
     let path_of = |one_source: &dyn TableLike| {
         one_source
@@ -456,7 +480,7 @@ fn every_path_of_the_source_is_inside_its_folder(source: &Item) -> bool {
     !paths.is_empty()
         && paths
             .iter()
-            .all(|path| path.as_deref().is_some_and(is_a_path_inside))
+            .all(|path| path.as_deref().is_some_and(is_a_file_the_folder_ships))
 }
 
 fn is_a_source_into_the_imports_folder(source: &Item) -> bool {
@@ -786,6 +810,64 @@ mod tests {
             ["tatolab-camera-module-project"],
             "{written}"
         );
+    }
+
+    #[test]
+    fn a_removed_module_import_takes_the_distribution_it_brought_out_with_it() {
+        let project = tempfile::tempdir().unwrap();
+        let camera = the_marketplace_camera_import(project.path());
+        let with_the_camera = pyproject_with_each_import_as_a_uv_path_source(
+            A_PROJECT_SOURCING_THE_CAMERA_FROM_THE_WORKSPACE,
+            project.path(),
+            &[camera],
+        )
+        .unwrap();
+
+        let without =
+            pyproject_with_each_import_as_a_uv_path_source(&with_the_camera, project.path(), &[])
+                .unwrap();
+
+        let pyproject: toml::Value = toml::from_str(&without).unwrap();
+        assert_eq!(
+            pyproject["project"]["dependencies"],
+            toml::Value::try_from(["tatolab-stream>=0.54.3"]).unwrap()
+        );
+        assert!(pyproject.get("tool").is_none(), "{without}");
+    }
+
+    #[test]
+    fn an_import_whose_first_party_links_name_the_projects_packages_leaves_the_projects_floor() {
+        let project = tempfile::tempdir().unwrap();
+        let lib = an_import_named(project.path(), "lib", "lib");
+        std::fs::write(
+            project.path().join("imports/lib").join(PYPROJECT_FILE_NAME),
+            "[project]\nname = \"lib\"\nversion = \"0.1.0\"\n\
+             dependencies = [\"tatolab-stream\", \"tatolab-camera\"]\n\n\
+             [tool.uv.sources]\n\
+             tatolab-stream = { path = \".tatolab/first-party-imports/tatolab_stream-0.71.2-py3-none-any.whl\" }\n\
+             tatolab-camera = { path = \"imports/camera/wheels/tatolab_camera-0.71.2-cp312-abi3-macosx_26_0_arm64.whl\" }\n",
+        )
+        .unwrap();
+
+        let once = pyproject_with_each_import_as_a_uv_path_source(
+            A_PROJECT_SOURCING_THE_CAMERA_FROM_THE_WORKSPACE,
+            project.path(),
+            std::slice::from_ref(&lib),
+        )
+        .unwrap();
+        let twice =
+            pyproject_with_each_import_as_a_uv_path_source(&once, project.path(), &[lib]).unwrap();
+
+        let pyproject: toml::Value = toml::from_str(&once).unwrap();
+        assert_eq!(
+            pyproject["project"]["dependencies"],
+            toml::Value::try_from(["tatolab-stream>=0.54.3", "tatolab-camera", "lib"]).unwrap()
+        );
+        assert_eq!(
+            pyproject["tool"]["uv"]["sources"]["tatolab-camera"]["path"].as_str(),
+            Some("../../packages/tatolab-camera")
+        );
+        assert_eq!(twice, once);
     }
 
     #[test]
