@@ -406,6 +406,7 @@ class HelperProcessLifecycle:
                 self._bridge,
                 port_wiring.get("input_values"),
                 slot_counts,
+                input_ports_an_island_feeds=self._input_ports_an_island_feeds(),
             )
             self._hosted.call_hook_letting_failure_propagate(
                 "setup", self._hosted.full_access_context

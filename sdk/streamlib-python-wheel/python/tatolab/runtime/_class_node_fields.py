@@ -83,9 +83,15 @@ class ClassNodeFields:
         self._set_values.update(set_values)
         return set_values
 
-    def values_to_build_with(self) -> "dict[str, Any]":
-        """The value each field is built with, by its port's name: its set value, or its default when it has none."""
-        return dict(self._set_values)
+    def values_to_build_with(self, *, fed_by_an_island: "Collection[str]" = ()) -> "dict[str, Any]":
+        """The value each field is built with, by its port's name: the newest value its wire gave
+        where a wire feeds it and gave one, else its set value, or its default when it has none.
+
+        A wire's value is taken here, before the node's body runs, so a computed value reading
+        the field is first built with it rather than built with the set value and again with the
+        wire's. `fed_by_an_island` names the ports an island of function nodes feeds.
+        """
+        return {**self._set_values, **self._take_the_newest_value_each_wire_gives(fed_by_an_island)}
 
     def take_set_values(self, node_instance: object, stored_input_values: "dict[str, Any]") -> None:
         """Hold each of `stored_input_values` a field takes as its set value, and assign it to each field no wire feeds.
@@ -120,6 +126,15 @@ class ClassNodeFields:
         A wire is a link, or the island of function nodes that `fed_by_an_island` names its
         port of, which is evaluated where the field is read.
         """
+        given = self._take_the_newest_value_each_wire_gives(fed_by_an_island)
+        if given:
+            self._assign_field_values(node_instance, given)
+
+    def _take_the_newest_value_each_wire_gives(
+        self, fed_by_an_island: "Collection[str]"
+    ) -> "dict[str, Any]":
+        """The newest value each field's wire gave since it was last read, by its port's name;
+        each field given one holds it from its wire from here on."""
         given: "dict[str, Any]" = {}
         for port, read in self._read_from_its_wire.items():
             if not self._a_wire_feeds(port, fed_by_an_island):
@@ -128,8 +143,7 @@ class ClassNodeFields:
             if value is not None:
                 given[port] = value
                 self._each_held_from_its_wire.add(port)
-        if given:
-            self._assign_field_values(node_instance, given)
+        return given
 
     def hand_back_the_set_value_of(
         self, node_instance: object, port: str, *, fed_by_an_island: "Collection[str]" = ()

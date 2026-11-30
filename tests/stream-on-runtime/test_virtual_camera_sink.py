@@ -87,6 +87,10 @@ REFUSED_CAMERA_NAME = "Refused cam"
 PIPEWIRE_DOOR_CAMERA_NAME = f"StreamLib pipewire {os.getpid()}"
 PIPEWIRE_DOOR_CAMERA_NODE_NAME = f"streamlib-camera-streamlib-pipewire-{os.getpid()}"
 PIPEWIRE_CONSUMER_TIMEOUT_SECONDS = 30.0
+VIRTUAL_CAMERA_SINK_NODE_NAME = "virtualcamerasink"
+COMPUTED_VALUE_BUILD_FAILED_DIAGNOSTIC_KIND = "computed_value_build_failed"
+CAMERA_CREATED_LINE = "VirtualCameraSink: camera created"
+CAMERA_POLL_INTERVAL_SECONDS = 0.05
 FIRST_LOOPBACK_CAMERA_NAME = f"StreamLib test {os.getpid()}"
 SECOND_LOOPBACK_CAMERA_NAME = f"{FIRST_LOOPBACK_CAMERA_NAME} B"
 FRAMES_CAMERA_NAME = f"StreamLib frames {os.getpid()}"
@@ -375,27 +379,34 @@ def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     """The complement of the camera tests: on a machine that has not run the
-    verb, a sink forced onto the loopback door never reaches Running, its setup
-    fails with the sink's own text naming the verb, and the engine — still
-    hosting the source — shuts down cleanly rather than dying."""
+    verb, a sink forced onto the loopback door opens no camera: its open camera,
+    a computed value, fails its build with the sink's own text naming the verb,
+    while the source runs beside it, and the engine shuts down cleanly rather
+    than dying."""
     tatolabd = start_tatolabd_running_stream(
         run_graph_generator(a_test_pattern_into_a_loopback_camera_this_machine_may_refuse)
     )
+    stream_id = tatolabd.await_the_latest_stream_loaded()
+    local_api = tatolabd.local_api_client()
 
-    node_states = tatolabd.local_api_client().await_every_node_past_setup(
-        stream=tatolabd.await_the_latest_stream_loaded(),
+    refusal = local_api.await_the_diagnostic_of_a_node(
+        stream=stream_id,
+        node_name=VIRTUAL_CAMERA_SINK_NODE_NAME,
+        kind=COMPUTED_VALUE_BUILD_FAILED_DIAGNOSTIC_KIND,
         timeout=READINESS_TIMEOUT_SECONDS,
     )
-    tatolabd.await_stderr_containing("Setup failed:")
-    refusal = tatolabd.stderr_text
-    assert node_states["virtualcamerasink"] == "Error", node_states
+    node_states = local_api.await_every_node_past_setup(
+        stream=stream_id, timeout=READINESS_TIMEOUT_SECONDS
+    )
     assert node_states["testpatternsource"] == "Running", (
         f"the source keeps running beside the refused sink: {node_states}"
     )
-    assert "VirtualCameraSink" in refusal
-    assert "no permission to create a v4l2loopback camera" in refusal, refusal
-    assert "/dev/v4l2loopback is absent" in refusal or "not writable by this user" in refusal, refusal
-    assert "tatolab enable-virtual-camera" in refusal, "the refusal names the one-time verb"
+    words = refusal["words"]
+    assert "VirtualCameraSink" in words, refusal
+    assert "no permission to create a v4l2loopback camera" in words, refusal
+    assert "/dev/v4l2loopback is absent" in words or "not writable by this user" in words, refusal
+    assert "tatolab enable-virtual-camera" in words, "the refusal names the one-time verb"
+    assert refusal["recovery"] == "change_an_input_the_build_read", refusal
 
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -422,32 +433,63 @@ def assert_a_pipewiresrc_consumer_reads_frames_from_the_camera() -> None:
     assert consumer.returncode == 0, consumer.stdout + consumer.stderr
 
 
+def the_pipewire_camera_created_or_its_refusal(
+    tatolabd: TatolabdUnderTest, stream_id: str
+) -> "tuple[str | None, dict[str, object] | None]":
+    """The sink's `camera created` line once its camera opens, or the failed build of its
+    camera once that fails, whichever comes first; past the timeout raises naming both."""
+    local_api = tatolabd.local_api_client()
+    deadline = time.monotonic() + READINESS_TIMEOUT_SECONDS
+    while True:
+        created = [
+            line for line in tatolabd.stderr_text.splitlines() if CAMERA_CREATED_LINE in line
+        ]
+        if created:
+            return created[0], None
+        (listed,) = [listed for listed in local_api.list_streams() if listed["stream"] == stream_id]
+        for diagnostic in listed["condition"]["diagnostics"]:
+            place = diagnostic["place"]
+            if (
+                diagnostic["kind"] == COMPUTED_VALUE_BUILD_FAILED_DIAGNOSTIC_KIND
+                and place.get("node_name") == VIRTUAL_CAMERA_SINK_NODE_NAME
+            ):
+                return None, diagnostic
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"the sink neither created its camera nor failed to within "
+                f"{READINESS_TIMEOUT_SECONDS}s: {listed['condition']}\n{tatolabd.recent_stderr()}"
+            )
+        time.sleep(CAMERA_POLL_INTERVAL_SECONDS)
+
+
 @pytest.mark.linux_only_capability(reason="PipeWire is Linux")
 @pytest.mark.requires_gpu
 def test_the_pipewire_door_opens_where_a_daemon_answers_and_is_refused_by_name_elsewhere(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
-    """Where a PipeWire daemon answers the sink reaches Running with its camera
-    created and a GStreamer consumer reads frames from it; where none does — a CI container — setup refuses naming the door and why,
-    and the source keeps running beside it."""
+    """Where a PipeWire daemon answers the sink creates its camera and a GStreamer
+    consumer reads frames from it; where none does — a CI container — its open camera,
+    a computed value, fails its build naming the door and why, and the source keeps
+    running beside it."""
     tatolabd = start_tatolabd_running_stream(
         run_graph_generator(a_test_pattern_into_a_camera_on_the_pipewire_door)
     )
+    stream_id = tatolabd.await_the_latest_stream_loaded()
 
+    created, refusal = the_pipewire_camera_created_or_its_refusal(tatolabd, stream_id)
     node_states = tatolabd.local_api_client().await_every_node_past_setup(
-        stream=tatolabd.await_the_latest_stream_loaded(),
-        timeout=READINESS_TIMEOUT_SECONDS,
+        stream=stream_id, timeout=READINESS_TIMEOUT_SECONDS
     )
     assert node_states["testpatternsource"] == "Running", node_states
-    if node_states["virtualcamerasink"] == "Running":
-        created = tatolabd.await_stderr_containing("camera created")
+    if created is not None:
         assert "pipewire" in created, created
         assert_a_pipewiresrc_consumer_reads_frames_from_the_camera()
         tatolabd.await_stderr_containing("first frame presented")
     else:
-        assert node_states["virtualcamerasink"] == "Error", node_states
-        refusal = tatolabd.await_stderr_containing("the PipeWire camera door is not available")
-        assert f'"{PIPEWIRE_DOOR_CAMERA_NAME}"' in refusal, refusal
+        assert refusal is not None
+        words = str(refusal["words"])
+        assert "the PipeWire camera door is not available" in words, refusal
+        assert f'"{PIPEWIRE_DOOR_CAMERA_NAME}"' in words, refusal
 
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

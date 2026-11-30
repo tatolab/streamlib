@@ -41,6 +41,9 @@ STREAM_ACTION_FOLLOW_DEADLINE_SECONDS = 480.0
 STREAM_ACTION_FOLLOW_POLL_SECONDS = 0.1
 
 RUNNING_NODE_STATE = "Running"
+#: The diagnostic a node carries while one of its computed values builds its first value; the
+#: node runs no frame until every one has.
+COMPUTED_VALUE_NOT_YET_BUILT_DIAGNOSTIC_KIND = "computed_value_not_yet_built"
 #: The component an interface node carries what it declares under.
 GRAPH_INTERFACE_COMPONENT_KEY = "graph_interface"
 #: The component a variable node carries what it holds under.
@@ -265,15 +268,19 @@ class LocalApiClient:
         expected_node_names: "Iterable[str] | None" = None,
         timeout: float = EVERY_NODE_RUNNING_TIMEOUT_SECONDS,
     ) -> "dict[str, Any]":
-        """Poll the stream's graph until every node — and each of `expected_node_names` — is Running.
+        """Poll the stream's graph until every node — and each of `expected_node_names` — is Running
+        with every computed value built.
 
         A node inside a fragment counts under its path of names, `look/soft/sink`; the
-        fragment itself runs nothing and has no state. Returns the graph that satisfied it;
-        past the timeout raises naming each node's last state.
+        fragment itself runs nothing and has no state. A Running node whose computed value is
+        still building its first value runs no frame, so the stream's condition carries none of
+        those. Returns the graph that satisfied it; past the timeout raises naming each node's
+        last state and each computed value still building.
         """
         expected = set(expected_node_names or ())
         deadline = time.monotonic() + timeout
         node_states: "dict[str, Any]" = {}
+        still_building: "list[dict[str, Any]]" = []
         while True:
             graph = self.graph(stream)
             node_states = node_states_at_every_level(graph["nodes"], "")
@@ -282,13 +289,25 @@ class LocalApiClient:
                 and expected <= node_states.keys()
                 and all(state == RUNNING_NODE_STATE for state in node_states.values())
             ):
-                return graph
+                still_building = self._computed_values_still_building_in(stream)
+                if not still_building:
+                    return graph
             if time.monotonic() >= deadline:
                 raise AssertionError(
-                    f"not every node was {RUNNING_NODE_STATE} within {timeout}s "
-                    f"(expected {sorted(expected)}): {node_states}"
+                    f"not every node was {RUNNING_NODE_STATE} with its computed values built "
+                    f"within {timeout}s (expected {sorted(expected)}): {node_states}; still "
+                    f"building: {still_building}"
                 )
             time.sleep(GRAPH_POLL_INTERVAL_SECONDS)
+
+    def _computed_values_still_building_in(self, stream: str) -> "list[dict[str, Any]]":
+        """Each diagnostic of a computed value building its first value the stream's condition carries."""
+        (listed,) = [listed for listed in self.list_streams() if listed["stream"] == stream]
+        return [
+            diagnostic
+            for diagnostic in listed["condition"]["diagnostics"]
+            if diagnostic["kind"] == COMPUTED_VALUE_NOT_YET_BUILT_DIAGNOSTIC_KIND
+        ]
 
     def await_every_node_past_setup(
         self, *, stream: str, timeout: float = EVERY_NODE_RUNNING_TIMEOUT_SECONDS
