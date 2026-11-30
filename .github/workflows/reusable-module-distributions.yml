@@ -238,18 +238,27 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Name each module that did not build
+      # A module one of whose wheels failed to build is left out whole: the
+      # catalog refuses a module the listing's Linux x86-64 venv cannot install,
+      # so a wheel the other platform built would fail every module's publish.
+      - name: Leave out each module that did not build on every platform
         env:
           MODULE_BUILD_RESULTS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          echo "$MODULE_BUILD_RESULTS" | python3 -c "
-          import json, sys
-          for job_name, job in json.load(sys.stdin).items():
-              if job['result'] != 'success':
-                  print('::warning::' + job_name + ' ended ' + job['result'] + '; its module is left out of this publish')
-          "
           mkdir -p dist
+          echo "$MODULE_BUILD_RESULTS" | python3 -c "
+          import glob, json, os, sys
+          for job_name, job in json.load(sys.stdin).items():
+              if job['result'] == 'success':
+                  continue
+              print('::warning::' + job_name + ' ended ' + job['result'] + '; its module is left out of this publish')
+              if job_name.startswith('build-') and job_name.endswith('-distribution'):
+                  wheel_name = job_name[len('build-'):-len('-distribution')].replace('-', '_')
+                  for wheel_path in glob.glob('dist/' + wheel_name + '-*.whl'):
+                      print('leaving out ' + wheel_path)
+                      os.remove(wheel_path)
+          "
           ls -l dist
 
       # The index never takes a file name twice, so a wheel uploaded at the wrong
