@@ -192,7 +192,6 @@ async fn a_graph_document_holding_a_view_node_loads_it_with_the_views_ports() {
     let mut graph = the_graph_of_a_stream_named("main");
     graph["nodes"].as_array_mut().unwrap().push(json!({
         "id": DECK_NODE_UUID, "name": "deck", "type": format!("{TEST_PROJECT_NAME}:deck"),
-        "input_values": { "bpm": 128 },
     }));
     let project = ProjectWithGraphDocuments::holding(graph);
     a_view_folder_in(
