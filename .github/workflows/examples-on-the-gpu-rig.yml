@@ -114,17 +114,29 @@ jobs:
           export DISPLAY="${DISPLAY:-:0}"
           .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest" test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
-      # The test summary, or else the end of what the failed step printed, as an annotation, which
-      # the checks API serves to anyone reading the pull request without the run's log.
-      - name: Annotate the failure with the end of its output
-        if: failure()
+      # What the run ended with, as an annotation, which the checks API serves to anyone reading
+      # the pull request without the run's log: each test's outcome and the summary on a pass, the
+      # test summary or else the end of the failed step's output on a failure.
+      - name: Annotate the run with how it ended
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
         run: |
           python3 -I - "$RUNNER_TEMP/rig.log" <<'EOF'
+          import os
+          import re
           import sys
 
           log = open(sys.argv[1], errors="replace").read()
-          summary_starts = log.rfind("short test summary info")
-          end = log[summary_starts:] if summary_starts >= 0 else "\n".join(log.splitlines()[-60:])
-          text = end[-60000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print(f"::error title=End of the failed step::{text}")
+          if os.environ["JOB_STATUS"] == "success":
+              level, title = "notice", "Every example's outcome"
+              outcomes = re.findall(r"^(test_\S+::\S+) (PASSED|FAILED|SKIPPED|ERROR)", log, re.M)
+              lines = [f"{outcome} {test.split('::', 1)[1]}" for test, outcome in outcomes]
+              text = "\n".join(lines + log.strip().splitlines()[-1:])
+          else:
+              level, title = "error", "End of the failed step"
+              summary_starts = log.rfind("short test summary info")
+              text = log[summary_starts:] if summary_starts >= 0 else "\n".join(log.splitlines()[-60:])
+          text = text[-60000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::{level} title={title}::{text}")
           EOF
