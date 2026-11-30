@@ -111,6 +111,25 @@ impl Runner {
         }
     }
 
+    /// Why `stream`, a loaded stream, cannot play: its project's `.venv` not made, which its
+    /// record holds and which leaves every node of its graph undescribed, before what its graph as
+    /// held says, then any other failure its record holds; `None` when it can play.
+    fn why_a_loaded_stream_cannot_play(
+        &self,
+        stream: &LoadedStreamInThisRuntime,
+    ) -> Option<StreamFailure> {
+        let recorded_failure = self.why_the_record_of_a_loaded_stream_holds_it_failed(stream);
+        if let Some(venv_not_made) = recorded_failure
+            .as_ref()
+            .filter(|failure| failure.kind == StreamFailureKind::ProjectVenvNotMade)
+        {
+            return Some(venv_not_made.clone());
+        }
+        stream
+            .why_its_graph_as_held_keeps_this_stream_from_playing()
+            .or(recorded_failure)
+    }
+
     /// Every stream the runtime holds, by id: each loaded stream, then each
     /// record not loaded — one an earlier runtime wrote listed failed. A record
     /// that cannot be read is logged and left out.
@@ -119,9 +138,7 @@ impl Runner {
             .every_loaded_stream()
             .iter()
             .map(|stream| {
-                let why_it_cannot_play = stream
-                    .why_its_graph_as_held_keeps_this_stream_from_playing()
-                    .or_else(|| self.why_the_record_of_a_loaded_stream_holds_it_failed(stream));
+                let why_it_cannot_play = self.why_a_loaded_stream_cannot_play(stream);
                 let paused = is_paused(stream.status());
                 let held_stopped = stream.is_held_stopped();
                 let failed = why_it_cannot_play.is_some();
