@@ -575,7 +575,7 @@ fn a_stream_holding_a_view_node_with_an_unlinked_setting_stops_with_no_thread_ab
         .stream
         .connect(
             OutputLinkPortRef::new(camera_id.clone(), "out1"),
-            InputLinkPortRef::new(meter_id, "cue_in"),
+            InputLinkPortRef::new(meter_id.clone(), "cue_in"),
         )
         .expect("the camera's output links into the view node's input");
     project.stream.start().expect("the stream plays");
@@ -594,7 +594,7 @@ fn a_stream_holding_a_view_node_with_an_unlinked_setting_stops_with_no_thread_ab
             streamlib_ipc_types::DataChannelPayloadDescriptor::records_message(),
         )
         .expect("the camera writes");
-    std::thread::sleep(Duration::from_millis(500));
+    project.wait_until_the_node_has_taken_a_message(&meter_id, Duration::from_secs(10));
     project.stream.stop().expect("the stream stops");
 
     assert_eq!(

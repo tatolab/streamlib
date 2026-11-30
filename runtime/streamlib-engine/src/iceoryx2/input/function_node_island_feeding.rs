@@ -12,7 +12,18 @@ use crate::iceoryx2::function_node_island_input_port::{
     PinValueReadByAnUnlinkedInputPort,
 };
 
-use super::InputMailboxesInner;
+use super::{InputMailboxes, InputMailboxesInner};
+
+impl InputMailboxes {
+    /// Whether a function node island feeds `port`, evaluated at each read in place of a
+    /// mailbox.
+    pub(crate) fn is_fed_by_a_function_node_island(&self, port: &str) -> bool {
+        match (self.host_inner(), cast_exposed_name_to_url_safe(port)) {
+            (Some(inner), Ok(port)) => inner.function_node_island_feeding(&port).is_some(),
+            _ => false,
+        }
+    }
+}
 
 impl InputMailboxesInner {
     /// Feed `port` from `island`, evaluated at each read of the port in place
