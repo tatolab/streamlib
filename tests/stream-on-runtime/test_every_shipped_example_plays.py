@@ -19,22 +19,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.client.client import Client
+from mcp.client.stdio import StdioServerParameters
 from mcp.types import TextContent
 
-from conftest import TatolabdUnderTest
+from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import (
     GRAPH_INTERFACE_COMPONENT_KEY,
     GRAPH_VARIABLE_COMPONENT_KEY,
-    LocalApiClient,
     call_operation_tool_call,
-    node_states_at_every_level,
 )
+from runtime_unit_under_test import RuntimeUnitUnderTest
 
 EXAMPLES_DIRECTORY = Path(__file__).resolve().parents[2] / "examples"
 
@@ -59,11 +61,19 @@ RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, str | None] = {
     "test-pattern-halftone-lens": None,
 }
 
+#: The variable from the runtime's environment an example needs and what it names, for an example
+#: that takes a credential no repository holds. Unset, the example is skipped naming it.
+ENVIRONMENT_VARIABLE_AN_EXAMPLE_NEEDS: dict[str, tuple[str, str]] = {
+    "camera-webrtc-publish": (
+        "STREAMLIB_WHIP_URL",
+        "the WHIP endpoint it publishes to",
+    ),
+}
+
 #: A sample's first load makes its venv, building any module it takes from the checkout.
 PROJECT_LOAD_TIMEOUT_SECONDS = 900.0
 EVERY_NODE_RUNNING_TIMEOUT_SECONDS = 180.0
 FRAMES_REACH_EACH_VIEW_TIMEOUT_SECONDS = 120.0
-VIEWER_HELD_OPEN_SECONDS = 2.0
 POLL_INTERVAL_SECONDS = 0.5
 
 #: What the runtime logs when Stop abandons a node thread that did not return.
@@ -106,7 +116,8 @@ def test_every_example_is_listed_as_a_sample_and_says_what_it_needs(
 def nodes_at_every_level(
     nodes: list[dict[str, Any]], path_of_names: str = ""
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Each node that runs, under its path of names, inside every fragment."""
+    """Each node that runs, under its path of names, inside every fragment: an interface or a
+    variable node runs nothing, at any level, and is left out."""
     running: list[tuple[str, dict[str, Any]]] = []
     for node in nodes:
         path = f"{path_of_names}{node['name']}"
@@ -114,25 +125,20 @@ def nodes_at_every_level(
         if isinstance(node.get("fragment"), dict):
             running.extend(nodes_at_every_level(node["fragment"]["nodes"], f"{path}/"))
         elif not (
-            path_of_names
-            and (
-                GRAPH_INTERFACE_COMPONENT_KEY in components
-                or GRAPH_VARIABLE_COMPONENT_KEY in components
-            )
+            GRAPH_INTERFACE_COMPONENT_KEY in components
+            or GRAPH_VARIABLE_COMPONENT_KEY in components
         ):
             running.append((path, node))
     return running
 
 
 def what_is_wrong_with(graph: dict[str, Any]) -> list[str]:
-    """Each node that failed or raises and each link set aside or in error, in words."""
-    wrong = [
-        f"node {path}: {state}"
-        for path, state in node_states_at_every_level(graph["nodes"], "").items()
-        if state != "Running"
-    ]
+    """Each running node that is not Running or raises, and each link in error, in words."""
+    wrong = []
     for path, node in nodes_at_every_level(graph["nodes"]):
         components = node.get("components", {})
+        if components.get("state") != "Running":
+            wrong.append(f"node {path}: {components.get('state')}")
         if components.get("process_raising_because"):
             wrong.append(f"node {path} raises: {components['process_raising_because']}")
         if components.get("health") in ("raising", "failed"):
@@ -173,39 +179,6 @@ def _is_a_uuid(text: str) -> bool:
     return [len(part) for part in parts] == [8, 4, 4, 4, 12]
 
 
-def frames_a_viewer_reads(
-    local_api: LocalApiClient, stream_id: str, wired: dict[str, Any]
-) -> dict[str, Any]:
-    """Open a viewer on the port wired into a view, as Preview does, hold it open, and answer what
-    `open_viewer` answered; refused with the runtime's words."""
-
-    async def held_open(client: Any) -> dict[str, Any]:
-        opened = await client.call_tool(
-            *call_operation_tool_call(
-                "open_viewer",
-                {
-                    "stream": stream_id,
-                    "node_id": wired["node_id"],
-                    "port": wired["port"],
-                },
-            )
-        )
-        stated = opened.content[0]
-        assert isinstance(stated, TextContent), opened.content
-        answer = json.loads(stated.text)
-        assert opened.is_error is False, (
-            f"Preview of {wired['view']}.{wired['input']} cannot open {wired['node']}."
-            f"{wired['port']}: {answer}"
-        )
-        await asyncio.sleep(VIEWER_HELD_OPEN_SECONDS)
-        await client.call_tool(
-            *call_operation_tool_call("close_viewer", {"viewer": answer["viewer"]})
-        )
-        return answer
-
-    return local_api.answer_over_mcp(held_open)
-
-
 def views_no_frame_reaches(graph: dict[str, Any]) -> list[str]:
     """Each view input whose source has written nothing yet: the node linked into it, or, for a
     subgraph, every node it runs."""
@@ -233,13 +206,76 @@ def views_no_frame_reaches(graph: dict[str, Any]) -> list[str]:
     return starved
 
 
+def each_view_shows_frames(
+    runtime_unit: RuntimeUnitUnderTest,
+    private_machine_directories: PrivateMachineDirectories,
+    example: str,
+    stream_id: str,
+) -> None:
+    """As Preview does, over one connection that stays open: open a viewer on the port wired into
+    each view node, hold them all while frames reach each view, then close them."""
+    tatolab_mcp = StdioServerParameters(
+        command=str(runtime_unit.tatolab_executable),
+        args=["mcp"],
+        env=private_machine_directories.environment,
+    )
+
+    def answer_of(result: Any) -> Any:
+        stated = result.content[0]
+        assert isinstance(stated, TextContent), result.content
+        return json.loads(stated.text)
+
+    async def viewers_held() -> None:
+        async with Client(tatolab_mcp) as client:
+            graph = answer_of(await client.call_tool("graph", {"stream": stream_id}))
+            viewers = []
+            for wired in view_inputs_wired(graph):
+                opened = await client.call_tool(
+                    *call_operation_tool_call(
+                        "open_viewer",
+                        {
+                            "stream": stream_id,
+                            "node_id": wired["node_id"],
+                            "port": wired["port"],
+                        },
+                    )
+                )
+                assert opened.is_error is False, (
+                    f"Preview of {example} {wired['view']}.{wired['input']} cannot open "
+                    f"{wired['node']}.{wired['port']}: {opened.content}"
+                )
+                viewers.append(answer_of(opened)["viewer"])
+            deadline = time.monotonic() + FRAMES_REACH_EACH_VIEW_TIMEOUT_SECONDS
+            while starved := views_no_frame_reaches(
+                answer_of(await client.call_tool("graph", {"stream": stream_id}))
+            ):
+                assert time.monotonic() < deadline, (
+                    f"no frame reached a view of {example}/{stream_id}: {starved}"
+                )
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+            for viewer in viewers:
+                await client.call_tool(
+                    *call_operation_tool_call("close_viewer", {"viewer": viewer})
+                )
+
+    asyncio.run(viewers_held())
+
+
 @pytest.mark.requires_gpu
 @pytest.mark.parametrize("example", each_example_with_what_it_needs())
 def test_the_example_opens_plays_shows_in_each_view_and_stops(
     example: str,
+    runtime_unit: RuntimeUnitUnderTest,
+    private_machine_directories: PrivateMachineDirectories,
     start_tatolabd: Callable[..., TatolabdUnderTest],
     tmp_path: Path,
 ):
+    if example in ENVIRONMENT_VARIABLE_AN_EXAMPLE_NEEDS:
+        variable, what_it_names = ENVIRONMENT_VARIABLE_AN_EXAMPLE_NEEDS[example]
+        if not os.environ.get(variable):
+            pytest.skip(
+                f"{example} needs {variable}, {what_it_names}, set where the suite runs"
+            )
     tatolabd = start_tatolabd()
     local_api = tatolabd.local_api_client()
 
@@ -268,25 +304,14 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
 
     for stream_id in states:
         deadline = time.monotonic() + EVERY_NODE_RUNNING_TIMEOUT_SECONDS
-        while True:
-            graph = local_api.graph(stream=stream_id)
-            wrong = what_is_wrong_with(graph)
-            if not wrong:
-                break
+        while wrong := what_is_wrong_with(local_api.graph(stream=stream_id)):
             assert time.monotonic() < deadline, (
                 f"{example}/{stream_id} does not run cleanly: {wrong}\n{tatolabd.recent_stderr()}"
             )
             time.sleep(POLL_INTERVAL_SECONDS)
-
-        for wired in view_inputs_wired(graph):
-            frames_a_viewer_reads(local_api, stream_id, wired)
-
-        deadline = time.monotonic() + FRAMES_REACH_EACH_VIEW_TIMEOUT_SECONDS
-        while starved := views_no_frame_reaches(local_api.graph(stream=stream_id)):
-            assert time.monotonic() < deadline, (
-                f"no frame reached a view of {example}/{stream_id}: {starved}"
-            )
-            time.sleep(POLL_INTERVAL_SECONDS)
+        each_view_shows_frames(
+            runtime_unit, private_machine_directories, example, stream_id
+        )
 
     stopped = local_api.call_tool(
         "stop_playback", {"project_directory": project_directory}

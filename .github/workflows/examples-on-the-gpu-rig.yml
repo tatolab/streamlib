@@ -55,6 +55,14 @@ jobs:
       - name: Stage the Slang compiler
         run: bash scripts/stage_slang_compiler_libraries.sh
 
+      # The browser host the lower third's Browser Source leases is staged into the unit only
+      # when `CEF_PATH` names a CEF distribution; kept on the rig, one per pinned CEF version.
+      - name: Fetch the CEF distribution the browser host links
+        run: |
+          cef_directory="$HOME/.cache/tatolab-gpu-rig/cef-${{ hashFiles('packages/tatolab-browser/Cargo.lock') }}"
+          [ -f "$cef_directory/archive.json" ] || python3 -I scripts/fetch_cef_binary_distribution.py "$cef_directory"
+          echo "CEF_PATH=$cef_directory" >> "$GITHUB_ENV"
+
       # With the machine directories under a test root, which the stream suite requires.
       - name: Build the runtime unit
         run: cargo xtask build-runtime --machine-directories-under-a-test-root
@@ -75,6 +83,9 @@ jobs:
         working-directory: tests/stream-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          # The WebRTC example's endpoint, a credential; unset, that example is skipped naming it.
+          STREAMLIB_WHIP_URL: ${{ secrets.STREAMLIB_WHIP_URL }}
+          STREAMLIB_WHIP_BEARER_TOKEN: ${{ secrets.STREAMLIB_WHIP_BEARER_TOKEN }}
         run: |
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
