@@ -1,0 +1,83 @@
+name: Examples on the GPU rig
+
+# Every shipped example, played on the owner's Linux GPU rig the way a person meets it: created
+# from its sample, played, watched through each view node the way Tato Studio's Preview watches
+# it, and stopped (tests/stream-on-runtime/test_every_shipped_example_plays.py). The rig has
+# what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
+# them play here too.
+#
+# The rig is a self-hosted runner labelled `tatolab-gpu-rig`, running as the owner's own user so
+# it has the toolchains, the camera and the audio session. This repository is public, so a pull
+# request from a fork never runs here: its code would run on the owner's machine.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The rig runs one stream suite at a time; a newer push to a pull request replaces its run.
+concurrency:
+  group: examples-on-the-gpu-rig-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  RUST_BACKTRACE: 1
+
+jobs:
+  every-example-plays:
+    name: Every example plays (Linux GPU rig)
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
+    timeout-minutes: 120
+    steps:
+      # `clean: false` keeps the ignored `target/` between runs, so the rig rebuilds only what a
+      # change touched; untracked files left by an earlier run are still removed below.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          clean: false
+
+      - name: Remove what an earlier run left untracked, keeping the ignored build
+        run: git clean -ffd
+
+      - name: Install the Rust toolchain rust-toolchain.toml pins
+        run: rustup toolchain install
+
+      - name: Stage the Slang compiler
+        run: bash scripts/stage_slang_compiler_libraries.sh
+
+      # With the machine directories under a test root, which the stream suite requires.
+      - name: Build the runtime unit
+        run: cargo xtask build-runtime --machine-directories-under-a-test-root
+
+      # The runtime syncs each sample's venv, which requires this checkout's `tatolab-stream`.
+      - name: Build this checkout's tatolab-stream
+        run: |
+          rm -rf "$RUNNER_TEMP/tatolab-stream-dist"
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream
+
+      - name: The suite's venv, from its lockfile
+        working-directory: tests/stream-on-runtime
+        run: uv sync --frozen
+
+      # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
+      # audio examples and the display for the examples that open a window.
+      - name: Every shipped example plays, shows in each view and stops
+        working-directory: tests/stream-on-runtime
+        env:
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then export WAYLAND_DISPLAY=wayland-0; fi
+          export DISPLAY="${DISPLAY:-:0}"
+          .venv/bin/pytest -v test_every_shipped_example_plays.py
