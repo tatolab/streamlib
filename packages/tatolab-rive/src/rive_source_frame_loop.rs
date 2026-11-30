@@ -16,7 +16,8 @@ use streamlib_consumer_rhi::{
     runtime_vulkan_device_uuid_named_at_spawn,
 };
 use streamlib_surface_client::{
-    publish_image_layout_on_surface_share, release_check_out_on_surface_share,
+    check_out_texture_on_surface_share, publish_image_layout_on_surface_share,
+    release_check_out_on_surface_share,
 };
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostInputPort, ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest,
@@ -26,8 +27,7 @@ use tatolab_module_sdk::{
 use crate::rive_image_frame::image_frame_payload_descriptor_of_a_rendered_frame;
 use crate::rive_scene_bridge::RiveSceneOnExternalRendererDevice;
 use crate::surface_share_texture_check_out::{
-    SurfaceShareConnection, check_out_texture_on_surface_share,
-    connect_to_the_runtimes_surface_share,
+    SurfaceShareConnection, connect_to_the_runtimes_surface_share,
 };
 use crate::view_model_data_message::ViewModelDataMessageApplier;
 

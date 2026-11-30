@@ -9,6 +9,13 @@
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 
+#[cfg(test)]
+use crate::SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT;
+use crate::check_out_answer::{
+    current_image_layout_of_a_texture_check_out, format_wire_name_of_a_check_out,
+    layout_publish_answered, registration_states, release_check_out_answered,
+    required_positive_u32_check_out_metadata_field, vk_image_usage_of_a_texture_check_out,
+};
 use crate::linux::{MAX_SCM_RIGHTS_FDS, send_request_with_fds};
 use crate::{refusal_the_surface_share_service_answered, resource_type_of_a_check_out};
 
@@ -68,10 +75,8 @@ impl SurfaceShareCheckOutFds {
         response: &serde_json::Value,
         received_fds: Vec<OwnedFd>,
     ) -> Result<Self, String> {
-        let has_produce_done_fd =
-            registration_states_a_timeline_fd(response, "has_produce_done_fd");
-        let has_consume_done_fd =
-            registration_states_a_timeline_fd(response, "has_consume_done_fd");
+        let has_produce_done_fd = registration_states(response, "has_produce_done_fd");
+        let has_consume_done_fd = registration_states(response, "has_consume_done_fd");
         let trailing_timeline_fd_count =
             usize::from(has_produce_done_fd) + usize::from(has_consume_done_fd);
         if received_fds.len() < trailing_timeline_fd_count + 1 {
@@ -185,10 +190,6 @@ impl CheckedOutPixelBuffer {
     }
 }
 
-/// The `vk_image_usage` a texture registration that states none carries:
-/// `TRANSFER_SRC | TRANSFER_DST | SAMPLED | STORAGE`.
-pub const SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT: u32 = 0x0F;
-
 /// The handle type a checked-out texture's memory crossed as. Either way the
 /// whole image travels as one memory fd.
 pub enum CheckedOutTextureMemory {
@@ -238,11 +239,7 @@ impl CheckedOutTexture {
         let width = required_positive_u32_check_out_metadata_field(response, surface_id, "width")?;
         let height =
             required_positive_u32_check_out_metadata_field(response, surface_id, "height")?;
-        let format_wire_name = response
-            .get("format")
-            .and_then(|value| value.as_str())
-            .unwrap_or("unknown")
-            .to_string();
+        let format_wire_name = format_wire_name_of_a_check_out(response);
         let allocation_byte_size = response
             .get("vk_image_allocation_size")
             .and_then(|value| value.as_u64())
@@ -254,21 +251,9 @@ impl CheckedOutTexture {
                      instead of failing here"
                 )
             })?;
-        let current_image_layout_raw = response
-            .get("current_image_layout")
-            .and_then(|value| value.as_i64())
-            .unwrap_or(0);
-        let current_image_layout = i32::try_from(current_image_layout_raw).map_err(|_| {
-            format!(
-                "texture {surface_id:?} reports image layout {current_image_layout_raw}, which \
-                 is not a VkImageLayout"
-            )
-        })?;
-        let vk_image_usage_flags = response
-            .get("vk_image_usage")
-            .and_then(|value| value.as_u64())
-            .and_then(|value| u32::try_from(value).ok())
-            .unwrap_or(SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT);
+        let current_image_layout =
+            current_image_layout_of_a_texture_check_out(surface_id, response)?;
+        let vk_image_usage_flags = vk_image_usage_of_a_texture_check_out(response);
         let [memory_fd] =
             <[OwnedFd; 1]>::try_from(plane_fds).map_err(|delivered: Vec<OwnedFd>| {
                 format!(
@@ -394,6 +379,19 @@ pub fn check_out_surface_on_surface_share(
     }
 }
 
+/// Check out `surface_id`, refusing one registered as anything but a texture.
+pub fn check_out_texture_on_surface_share(
+    surface_share_connection: &UnixStream,
+    surface_id: &str,
+) -> Result<CheckedOutTexture, String> {
+    match check_out_surface_on_surface_share(surface_share_connection, surface_id)? {
+        CheckedOutSurface::Texture(checked_out) => Ok(checked_out),
+        CheckedOutSurface::PixelBuffer(_) => Err(format!(
+            "surface {surface_id:?} checked out as a pixel buffer, not a texture"
+        )),
+    }
+}
+
 /// Publish the `VkImageLayout` a checked-out texture was left in, so its next
 /// reader's acquire barrier names the right source layout.
 pub fn publish_image_layout_on_surface_share(
@@ -412,17 +410,7 @@ pub fn publish_image_layout_on_surface_share(
         0,
     )
     .map_err(|request_failure| format!("update_layout of {surface_id:?}: {request_failure}"))?;
-    if let Some(refusal) = refusal_the_surface_share_service_answered(&response) {
-        return Err(format!(
-            "the surface-share service refused the layout publish for {surface_id:?}: {refusal}"
-        ));
-    }
-    match response.get("success").and_then(|value| value.as_bool()) {
-        Some(true) => Ok(()),
-        _ => Err(format!(
-            "the surface-share service did not record the layout publish for {surface_id:?}"
-        )),
-    }
+    layout_publish_answered(surface_id, &response)
 }
 
 /// Let go of one claim on `surface_id`, freeing its slot for its producer.
@@ -437,32 +425,7 @@ pub fn release_check_out_on_surface_share(
         0,
     )
     .map_err(|request_failure| format!("release_check_out of {surface_id:?}: {request_failure}"))?;
-    match refusal_the_surface_share_service_answered(&response) {
-        Some(refusal) => Err(format!(
-            "the surface-share service refused release_check_out of {surface_id:?}: {refusal}"
-        )),
-        None => Ok(()),
-    }
-}
-
-fn registration_states_a_timeline_fd(registration: &serde_json::Value, flag: &str) -> bool {
-    registration
-        .get(flag)
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-}
-
-fn required_positive_u32_check_out_metadata_field(
-    response: &serde_json::Value,
-    surface_id: &str,
-    field: &str,
-) -> Result<u32, String> {
-    response
-        .get(field)
-        .and_then(|value| value.as_u64())
-        .and_then(|value| u32::try_from(value).ok())
-        .filter(|value| *value > 0)
-        .ok_or_else(|| format!("check_out of {surface_id:?} carried no usable {field}"))
+    release_check_out_answered(surface_id, &response)
 }
 
 fn plane_u64_array_check_out_metadata_field(response: &serde_json::Value, field: &str) -> Vec<u64> {

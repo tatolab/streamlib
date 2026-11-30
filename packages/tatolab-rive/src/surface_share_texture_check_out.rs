@@ -2,29 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The runtime's surface share as this wheel reaches it: a Unix socket on
-//! Linux, a Mach service on macOS. Each output texture is checked out over it
-//! as the texture it was acquired as.
+//! Linux, a Mach service on macOS.
 
 #[cfg(target_os = "linux")]
-pub use linux::{
-    SurfaceShareConnection, check_out_texture_on_surface_share,
-    connect_to_the_runtimes_surface_share,
-};
+pub use linux::{SurfaceShareConnection, connect_to_the_runtimes_surface_share};
 #[cfg(target_os = "macos")]
-pub use macos::{
-    SurfaceShareConnection, check_out_texture_on_surface_share,
-    connect_to_the_runtimes_surface_share,
-};
+pub use macos::{SurfaceShareConnection, connect_to_the_runtimes_surface_share};
 
 #[cfg(target_os = "linux")]
 mod linux {
     use std::os::unix::net::UnixStream;
     use std::path::Path;
 
-    use streamlib_surface_client::{
-        CheckedOutSurface, CheckedOutTexture, check_out_surface_on_surface_share,
-        connect_to_surface_share_socket,
-    };
+    use streamlib_surface_client::connect_to_surface_share_socket;
 
     const SURFACE_SHARE_SOCKET_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_SURFACE_SOCKET";
 
@@ -46,25 +36,10 @@ mod linux {
             },
         )
     }
-
-    /// Check out `surface_id`, refusing one registered as anything but a texture.
-    pub fn check_out_texture_on_surface_share(
-        surface_share_connection: &SurfaceShareConnection,
-        surface_id: &str,
-    ) -> Result<CheckedOutTexture, String> {
-        match check_out_surface_on_surface_share(surface_share_connection, surface_id)? {
-            CheckedOutSurface::Texture(checked_out) => Ok(checked_out),
-            CheckedOutSurface::PixelBuffer(_) => Err(format!(
-                "output pool surface {surface_id:?} checked out as a pixel buffer, not the \
-                 texture it was acquired as"
-            )),
-        }
-    }
 }
 
 #[cfg(target_os = "macos")]
 mod macos {
-    pub use streamlib_surface_client::check_out_texture_on_surface_share;
     use streamlib_surface_client::{
         SURFACE_SHARE_MACH_SERVICE_ENVIRONMENT_VARIABLE, SurfaceShareMachServiceConnection,
     };
