@@ -22,6 +22,10 @@ python-source = "python"
 module-name = "tatolab.rive._native"
 features = ["pyo3/extension-module"]
 
+# The engine wheel's macOS floor, so this wheel installs wherever that one does.
+[tool.maturin.target.aarch64-apple-darwin]
+macos-deployment-target = "26.0"
+
 [tool.pyright]
 include = ["python", "streams"]
 extraPaths = [

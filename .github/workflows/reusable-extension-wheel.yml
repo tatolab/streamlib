@@ -22,7 +22,7 @@ on:
         required: false
         default: ""
       extension_build_needs_the_shader_compilers:
-        description: "Whether a build script in the extension's closure runs glslangValidator or spirv-opt, which the manylinux image lacks"
+        description: "Whether a build script in the extension's closure runs glslangValidator or spirv-opt, which the manylinux and macOS images lack; on macOS it also installs ninja and the Metal Toolchain rive-runtime's build compiles its Metal shaders with"
         type: boolean
         required: false
         default: false
@@ -140,6 +140,12 @@ jobs:
         run: |
           cmake --version
           cc --version
+
+      - name: The shader compilers the extension's build runs
+        if: runner.os == 'macOS' && inputs.extension_build_needs_the_shader_compilers
+        run: |
+          brew install glslang spirv-tools ninja
+          xcodebuild -downloadComponent MetalToolchain
 
       - name: Install Rust
         if: runner.os == 'macOS'

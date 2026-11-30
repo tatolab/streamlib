@@ -7,13 +7,11 @@ use super::*;
 
 impl ConsumerVulkanDevice {
     /// The loader's `vkGetInstanceProcAddr`, valid while this device lives.
-    #[cfg(target_os = "linux")]
     pub(crate) fn get_instance_proc_addr(&self) -> vk::PFN_vkGetInstanceProcAddr {
         self.get_instance_proc_addr
     }
 
     /// The `VkPhysicalDeviceFeatures` this device was created with.
-    #[cfg(target_os = "linux")]
     pub(crate) fn enabled_physical_device_features(&self) -> &vk::PhysicalDeviceFeatures {
         &self.enabled_physical_device_features
     }

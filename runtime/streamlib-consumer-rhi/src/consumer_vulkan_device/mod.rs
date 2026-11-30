@@ -189,10 +189,8 @@ pub struct ConsumerVulkanDevice {
     queue_mutex: Mutex<()>,
     /// The loader's `vkGetInstanceProcAddr`, valid while [`Self::entry`]
     /// keeps the loader library open.
-    #[cfg(target_os = "linux")]
     get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
     /// The `VkPhysicalDeviceFeatures` the device was created with.
-    #[cfg(target_os = "linux")]
     enabled_physical_device_features: vk::PhysicalDeviceFeatures,
 }
 
@@ -273,13 +271,11 @@ enum ConsumerVulkanDeviceQueues {
     ImportAndVideoCodec(VulkanVideoCodecDirection),
     /// That queue, with the core rasterization features an embedded renderer
     /// draws with enabled wherever the device supports them.
-    #[cfg(target_os = "linux")]
     ExternalRenderer,
 }
 
 /// The core features a device for an embedded renderer enables out of
 /// `supported`: each one a vector renderer's pipelines may use, and none other.
-#[cfg(target_os = "linux")]
 fn physical_device_features_an_external_renderer_draws_with(
     supported: &vk::PhysicalDeviceFeatures,
 ) -> vk::PhysicalDeviceFeatures {

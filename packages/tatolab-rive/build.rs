@@ -10,8 +10,10 @@
 //! A checkout named by `TATOLAB_RIVE_RUNTIME_DIRECTORY` is used as it is;
 //! otherwise the pinned revision is fetched into `OUT_DIR`. The build needs
 //! `git`, `ninja`, `clang`, `make`, `python3`, `glslangValidator`,
-//! `spirv-opt`, `nm` and `objcopy` on `PATH`, and libuuid's headers for
-//! rive-runtime's premake.
+//! `spirv-opt` on `PATH`; on Linux also `nm`, `objcopy` and libuuid's
+//! headers for rive-runtime's premake, and on macOS Xcode's Metal Toolchain
+//! (`xcodebuild -downloadComponent MetalToolchain`), with which rive-runtime's
+//! build compiles its Metal shaders on a Mac.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,6 +39,11 @@ const RIVE_BUILD_ARGUMENTS: [&str; 8] = [
 const RIVE_RENDERER_STATIC_LIBRARY: &str = "librive_pls_renderer.a";
 const RIVE_RENDERER_VMA_SYMBOL_PREFIX: &str = "tatolab_rive_";
 
+/// The system frameworks rive-runtime's libraries call into on macOS: its
+/// text shapes with Core Text and its image decoders read through ImageIO.
+const RIVE_RUNTIME_MACOS_FRAMEWORKS: [&str; 4] =
+    ["CoreFoundation", "CoreGraphics", "CoreText", "ImageIO"];
+
 const BRIDGE_SOURCES: [&str; 3] = [
     "native/premake5.lua",
     "native/tatolab_rive_external_renderer_bridge.cpp",
@@ -45,9 +52,11 @@ const BRIDGE_SOURCES: [&str; 3] = [
 
 fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS");
-    if target_os != "linux" {
-        return;
-    }
+    let target_platform = match target_os.as_str() {
+        "linux" => TargetPlatform::Linux,
+        "macos" => TargetPlatform::MacOs,
+        _ => return,
+    };
     println!("cargo:rerun-if-env-changed={RIVE_RUNTIME_DIRECTORY_ENVIRONMENT_VARIABLE}");
     for bridge_source in BRIDGE_SOURCES {
         println!("cargo:rerun-if-changed={bridge_source}");
@@ -88,8 +97,21 @@ fn main() {
     assert!(status.success(), "rive-runtime's build failed: {status}");
 
     let build_output = bridge_workspace.join(relative_build_output);
-    give_the_rive_renderer_its_own_vma_symbols(&build_output.join(RIVE_RENDERER_STATIC_LIBRARY));
-    link_every_static_library_in(&build_output);
+    // The consumer RHI links VMA only on Linux, so only there can the two meet.
+    if let TargetPlatform::Linux = target_platform {
+        give_the_rive_renderer_its_own_vma_symbols(
+            &build_output.join(RIVE_RENDERER_STATIC_LIBRARY),
+        );
+    }
+    link_every_static_library_in(&build_output, target_platform);
+}
+
+/// The platforms rive-runtime's Vulkan renderer is built for; on macOS it
+/// draws through MoltenVK.
+#[derive(Clone, Copy)]
+enum TargetPlatform {
+    Linux,
+    MacOs,
 }
 
 /// Rename every VMA symbol in the Rive renderer's archive, definitions and
@@ -190,9 +212,10 @@ fn fetch_the_pinned_rive_runtime_revision(checkout: &Path) -> PathBuf {
     checkout.to_path_buf()
 }
 
-/// Link every `lib*.a` the build wrote, as one group so their order does not
-/// matter, then the C++ standard library they need.
-fn link_every_static_library_in(build_output: &Path) {
+/// Link every `lib*.a` the build wrote, in an order that does not matter (as
+/// one group on Linux; macOS's linker resolves across archives on its own),
+/// then the C++ standard library they need.
+fn link_every_static_library_in(build_output: &Path, target_platform: TargetPlatform) {
     let mut static_libraries: Vec<PathBuf> = std::fs::read_dir(build_output)
         .unwrap_or_else(|read_failure| panic!("reading {}: {read_failure}", build_output.display()))
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -212,10 +235,22 @@ fn link_every_static_library_in(build_output: &Path) {
         "rive-runtime's build wrote no bridge library into {}",
         build_output.display()
     );
-    println!("cargo:rustc-link-arg=-Wl,--start-group");
+    if let TargetPlatform::Linux = target_platform {
+        println!("cargo:rustc-link-arg=-Wl,--start-group");
+    }
     for static_library in &static_libraries {
         println!("cargo:rustc-link-arg={}", static_library.display());
     }
-    println!("cargo:rustc-link-arg=-Wl,--end-group");
-    println!("cargo:rustc-link-lib=dylib=stdc++");
+    match target_platform {
+        TargetPlatform::Linux => {
+            println!("cargo:rustc-link-arg=-Wl,--end-group");
+            println!("cargo:rustc-link-lib=dylib=stdc++");
+        }
+        TargetPlatform::MacOs => {
+            println!("cargo:rustc-link-lib=dylib=c++");
+            for framework in RIVE_RUNTIME_MACOS_FRAMEWORKS {
+                println!("cargo:rustc-link-lib=framework={framework}");
+            }
+        }
+    }
 }

@@ -132,8 +132,8 @@ jobs:
       extension_distribution_name: tatolab-camera
       ref: ${{ inputs.tag_name }}
 
-  # Linux only. build.rs fetches rive-runtime with git and builds it with
-  # clang; premake needs libuuid's headers.
+  # build.rs fetches rive-runtime with git and builds it with clang; on Linux
+  # premake needs libuuid's headers, on macOS the Metal Toolchain.
   build-tatolab-rive-distribution:
     permissions:
       contents: read
@@ -144,7 +144,6 @@ jobs:
       ref: ${{ inputs.tag_name }}
       extension_build_needs_the_shader_compilers: true
       extension_build_extra_dnf_packages: clang git libuuid-devel
-      extension_builds_for_macos: false
 
   # Linux only at run time — both of its doors are Linux's — so a manylinux
   # wheel only.
