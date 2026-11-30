@@ -57,6 +57,17 @@ jobs:
           git clean -ffd
           : > "$RUNNER_TEMP/rig.log"
 
+      # The rig's first runs left their example projects in pytest's default base under /tmp.
+      # Only directories holding this suite's own tests are removed; any other pytest run's stay.
+      - name: Remove what this suite's earlier runs left under /tmp
+        run: |
+          for base in /tmp/pytest-of-"$USER"/pytest-*/; do
+            if compgen -G "${base}test_the_example_opens_plays_s*" > /dev/null \
+              || compgen -G "${base}test_every_example_is_listed*" > /dev/null; then
+              rm -rf "$base"
+            fi
+          done
+
       - name: Install the Rust toolchain rust-toolchain.toml pins
         run: rustup toolchain install
 
