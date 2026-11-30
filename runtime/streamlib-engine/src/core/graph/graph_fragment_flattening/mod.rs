@@ -47,15 +47,6 @@ use crate::core::{Error, Result};
 /// runs under.
 pub const GRAPH_FRAGMENT_NODE_PATH_SEPARATOR: char = '/';
 
-/// The running port an Output of a fragment reads, with the fragment's path of names.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RunningPortAnOutputOfAFragmentReads {
-    /// The fragment's path of names from the stream, as its node is drawn.
-    pub fragment_path_of_names: String,
-    /// The port its `GraphOutput` reads, named as the graph the runtime runs names it.
-    pub running_port: LinkPortRefOutput,
-}
-
 /// One fragment as drawn, with what its interface declares, so `graph` renders it back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphFragmentAsDrawn {
@@ -269,7 +260,17 @@ fn flatten_one_level(
             continue;
         }
         let source = match source_fragment {
-            Some(fragment) => fragment.the_running_port_its_output_reads(&link.source.port)?,
+            Some(fragment) => fragment
+                .declared_port(&link.source.port, GraphInterfacePortDirection::Output)?
+                .linked_ports
+                .first()
+                .cloned()
+                .ok_or_else(|| {
+                    Error::GraphError(format!(
+                        "fragment `{}` declares the Output `{}` from no port",
+                        fragment.path_of_names, link.source.port
+                    ))
+                })?,
             None => end_on_this_level(&link.source, &name_on_this_level),
         };
         let targets = match target_fragment {
@@ -390,21 +391,6 @@ impl GraphFragmentAsDrawn {
                 declared.join(", ")
             }
         )))
-    }
-
-    /// The running port its Output `port` reads, named as the graph the runtime runs names it,
-    /// refused naming the Outputs it declares when it declares no Output `port`.
-    fn the_running_port_its_output_reads(&self, port: &str) -> Result<LinkPortRefOutput> {
-        self.declared_port(port, GraphInterfacePortDirection::Output)?
-            .linked_ports
-            .first()
-            .cloned()
-            .ok_or_else(|| {
-                Error::GraphError(format!(
-                    "fragment `{}` declares the Output `{port}` from no port",
-                    self.path_of_names
-                ))
-            })
     }
 
     /// The name each running node of the fragment runs under, cast, at every level inside it.
@@ -628,39 +614,6 @@ impl GraphFragmentAsDrawn {
 }
 
 impl GraphFragmentsAsDrawn {
-    /// The running port the Output `port` of the fragment whose node UUID is `fragment_node_id`
-    /// reads, at any level: the port its `GraphOutput` reads, named as the graph the runtime
-    /// runs names it, which is where each link out of that Output is carried from. `None` when
-    /// no fragment has that UUID; refused naming the Outputs it declares when it declares no
-    /// Output `port`.
-    pub fn the_running_port_an_output_of_a_fragment_reads(
-        &self,
-        fragment_node_id: &str,
-        port: &str,
-    ) -> Option<Result<RunningPortAnOutputOfAFragmentReads>> {
-        fn find_in<'drawn>(
-            fragments: &'drawn [GraphFragmentAsDrawn],
-            fragment_node_id: &str,
-        ) -> Option<&'drawn GraphFragmentAsDrawn> {
-            fragments.iter().find_map(|fragment| {
-                if fragment
-                    .node
-                    .id
-                    .is_some_and(|id| id.to_string() == fragment_node_id)
-                {
-                    return Some(fragment);
-                }
-                find_in(&fragment.fragments_it_holds, fragment_node_id)
-            })
-        }
-        find_in(&self.fragments, fragment_node_id).map(|fragment| {
-            Ok(RunningPortAnOutputOfAFragmentReads {
-                fragment_path_of_names: fragment.path_of_names.clone(),
-                running_port: fragment.the_running_port_its_output_reads(port)?,
-            })
-        })
-    }
-
     /// The path of names of the fragment holding the running node whose cast name is
     /// `node_name_cast`, if a fragment holds it.
     pub fn fragment_holding_the_running_node(&self, node_name_cast: &str) -> Option<&str> {

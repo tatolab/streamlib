@@ -894,14 +894,6 @@ impl InputMailboxes {
         }
     }
 
-    /// Whether a fire set on `port` waits to be read.
-    pub(crate) fn a_trigger_fire_is_queued_on(&self, port: &str) -> bool {
-        match (self.host_inner(), cast_exposed_name_to_url_safe(port)) {
-            (Some(inner), Ok(port)) => inner.a_trigger_fire_is_queued_on(&port),
-            _ => false,
-        }
-    }
-
     /// The current stream facts of the output port feeding `port`, or `None`
     /// when nothing feeds it or that port states none.
     ///
