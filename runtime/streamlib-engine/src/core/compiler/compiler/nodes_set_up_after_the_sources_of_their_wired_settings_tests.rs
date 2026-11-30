@@ -132,15 +132,15 @@ fn a_python_node_whose_value_input_a_promoted_node_feeds_sets_up_after_it() {
         &[counter.clone(), reader.clone()],
     );
 
-    let link = graph
+    let (source, into_port) = graph
         .traversal()
         .e(&into_the_value_input)
         .first()
-        .map(|link| (link.source().clone(), link.to_port().clone()))
+        .map(|wire| (wire.source().clone(), wire.to_port().clone()))
         .unwrap();
     assert!(
         carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input(
-            &graph, &link.0, &link.1
+            &graph, &source, &into_port
         )
     );
     let barrier_handle = || NodeReadyBarrierComponent::new().1;

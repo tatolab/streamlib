@@ -199,14 +199,15 @@ class HostedNode:
         )
         self.instance.start_building()
 
-    def start_building_as_it_sets_up_unless_a_wire_feeds_it(
-        self, *, fed_by_an_island: "Collection[str]"
+    def start_building_as_it_sets_up_unless_it_waits_for_a_wire(
+        self, *, fed_by_an_island: "Collection[str]", waiting_for: "Collection[str]"
     ) -> None:
-        """Start a node function's computed values building as it sets up when no wire feeds
-        any of its value inputs, there being nothing to read first; a node a wire feeds starts
-        once it runs, with `start_building`."""
-        assert self.fields is not None
-        if not self.fields.a_wire_feeds_a_field(fed_by_an_island):
+        """Start a node function's computed values building as it sets up, unless a value input
+        is first to hold what its wire gives once the node runs: an island evaluated here, or a
+        wire into a port of `waiting_for`, whose source writes it as it sets up. Such a node
+        starts once it runs, with `start_building`; a node fed only by other links starts now,
+        each link's value reaching it at its frames."""
+        if not fed_by_an_island and not waiting_for:
             self.instance.start_building()
 
     def hand_back_the_set_value_of(

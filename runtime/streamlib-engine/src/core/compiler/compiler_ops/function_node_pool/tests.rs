@@ -533,7 +533,10 @@ fn a_carry_into_a_python_value_input_is_written_as_the_pool_sets_up() {
 
     let pool = the_function_node_pool_of(&graph).expect("the island goes to the pool");
     let carries = every_carry_of(graph.traversal().v(&pool).first().unwrap());
-    assert_eq!(carries[0]["written_at_setup"], JsonValue::Bool(true));
+    assert_eq!(
+        carries[0][CARRY_WRITTEN_AT_SETUP_KEY],
+        JsonValue::Bool(true)
+    );
     let carried = the_links_carried_through_the_function_node_pool_of(&graph);
     let out_of_the_pool = &carried[0].out_of_the_function_node_pool;
     assert!(

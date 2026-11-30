@@ -44,7 +44,7 @@ fn a_value_written_before_the_scope_starts_is_the_one_its_first_build_reads() {
 /// Mental-revert: a write that took any handle would let one scope's input stand in another's
 /// slot.
 #[test]
-#[should_panic]
+#[should_panic(expected = "the handle belongs to another scope")]
 fn a_handle_of_another_scope_is_refused_before_the_scope_starts() {
     let mut other = ScopeBeingDeclared::new();
     let of_another_scope = other.input(1_u32);

@@ -415,8 +415,9 @@ class HelperProcessLifecycle:
                 "setup", self._hosted.full_access_context
             )
             if self._hosted.a_node_function:
-                self._hosted.start_building_as_it_sets_up_unless_a_wire_feeds_it(
-                    fed_by_an_island=self._input_ports_an_island_feeds()
+                self._hosted.start_building_as_it_sets_up_unless_it_waits_for_a_wire(
+                    fed_by_an_island=self._input_ports_an_island_feeds(),
+                    waiting_for=self._inputs_waited_for_as_it_starts,
                 )
             pin_groups = class_node_pin_groups_of(self._node_class)
             if pin_groups and is_a_node_function(self._node_class):

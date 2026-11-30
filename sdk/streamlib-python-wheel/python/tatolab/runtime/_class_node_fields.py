@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, Optional
 
+from tatolab.stream import log
 from tatolab.stream._class_node_declaration import NO_DEFAULT, ClassNodeMember
 from tatolab.stream._node_context_protocols import LinkInputDataReader, NodeLinkDataAccess
 
@@ -32,7 +33,7 @@ __all__ = ["ClassNodeFields"]
 LONGEST_WAIT_FOR_A_VALUE_WRITTEN_AS_ITS_SOURCE_SET_UP_SECONDS = 2.0
 
 #: How long that wait sleeps between two reads of a wire that gave nothing yet.
-READ_AGAIN_AFTER_SECONDS = 0.001
+READ_A_WIRE_WRITTEN_AS_ITS_SOURCE_SET_UP_AGAIN_AFTER_SECONDS = 0.001
 
 
 class ClassNodeFields:
@@ -142,8 +143,16 @@ class ClassNodeFields:
                 continue
             value = read()
             while value is None and port in waiting_for and time.monotonic() < deadline:
-                time.sleep(READ_AGAIN_AFTER_SECONDS)
+                time.sleep(READ_A_WIRE_WRITTEN_AS_ITS_SOURCE_SET_UP_AGAIN_AFTER_SECONDS)
                 value = read()
+            if value is None and port in waiting_for:
+                log.warn(
+                    "a wire whose source writes it as it sets up gave nothing in time, so the "
+                    "node is first built with the input's own value and again once it arrives",
+                    node=self._node_id,
+                    input_port=port,
+                    waited_seconds=LONGEST_WAIT_FOR_A_VALUE_WRITTEN_AS_ITS_SOURCE_SET_UP_SECONDS,
+                )
             if value is not None:
                 given[port] = value
                 self._each_held_from_its_wire.add(port)
@@ -160,10 +169,6 @@ class ClassNodeFields:
         member = self._fields[port]
         value = self._set_values.get(port, member.default)
         self._assign_field_values(node_instance, {port: value})
-
-    def a_wire_feeds_a_field(self, fed_by_an_island: "Collection[str]" = ()) -> bool:
-        """Whether a wire feeds any field: a link, or an island `fed_by_an_island` names."""
-        return any(self._a_wire_feeds(port, fed_by_an_island) for port in self._read_from_its_wire)
 
     def _a_wire_feeds(self, port: str, fed_by_an_island: "Collection[str]") -> bool:
         return port in fed_by_an_island or bool(self._inputs.inbound_link_names(port))

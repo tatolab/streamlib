@@ -342,6 +342,58 @@ def test_a_node_pacing_itself_takes_a_value_its_wire_gives_at_its_next_tick(stan
     stop_and_tear_down(stand_in_parent, lifecycle_thread)
 
 
+def test_a_node_whose_wire_its_source_writes_as_it_sets_up_is_first_built_with_that_value(
+    stand_in_parent: Any,
+):
+    """Mental-revert: start building as the node sets up, or start at `run` without waiting for
+    the wire, and the first publishing opens with its own 0.5, then again with 0.9."""
+    from node_function_probes import WHAT_THE_LEVEL_PUBLISHING_PROBE_DID
+
+    WHAT_THE_LEVEL_PUBLISHING_PROBE_DID.clear()
+    link_id = f"L-setup-level-{os.getpid()}"
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    lifecycle_thread = drive_lifecycle_on_a_thread(
+        bridge, load_node_class(f"{PROBE_MODULE}:LevelPublishingProbe")
+    )
+    into_the_level = {
+        **the_wiring_of_a_link_into_the_level(link_id, "input"),
+        "written_as_its_source_sets_up": True,
+    }
+    stand_in_parent.send(
+        {
+            "cmd": "setup",
+            "capability": "full",
+            "ports": {"inputs": [into_the_level], "input_values": {"level": 0.5}},
+        }
+    )
+    assert stand_in_parent.receive_answering_each_escalate() == {"rpc": "ready"}
+    assert what_the_publishing_probe_did() == [], "nothing builds before the node runs"
+    source = _engine.open_node_link_data_access_for_helper_process()
+    wire_link_data_access(
+        source, {"outputs": [the_wiring_of_a_link_into_the_level(link_id, "output")]}
+    )
+    source_outputs = link_output_data_writer_of(
+        _engine.open_runtime_context_full_access_for_helper_process(
+            source, "R-helper-test", "source-of-the-level"
+        )
+    )
+    level = array.array("d", [0.9])
+    source_outputs.write_channels_block(
+        "level_to_the_probe",
+        memoryview(level).cast("B").cast("d", [1, 1]),
+        start_sample=0,
+        sample_rate=0,
+    )
+
+    stand_in_parent.send({"cmd": "run", "execution": "manual", "interval_ms": 0})
+    wait_until_the_publishing_probe_did(stand_in_parent, ("opened", 0.9))
+    answer_the_helper_for_a_moment(stand_in_parent)
+
+    assert what_the_publishing_probe_did() == [("opened", 0.9)]
+    stop_and_tear_down(stand_in_parent, lifecycle_thread)
+
+
 def test_a_node_pacing_itself_answers_its_parent_while_a_build_is_held(stand_in_parent: Any):
     """Mental-revert: a tick that waited for the scope to settle would answer no lifecycle
     command while the build of 0.75 is held, so `on_pause` would go unanswered."""

@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use crate::read_refusal::{Refusal, refuse};
 use crate::{Input, ScopeBeingDeclared};
 
 impl ScopeBeingDeclared {
@@ -14,9 +13,7 @@ impl ScopeBeingDeclared {
     /// reading it, as though `input` had been declared holding it. Refused for a handle of
     /// another scope.
     pub fn write_before_it_starts<T: Send + Sync + 'static>(&mut self, input: Input<T>, value: T) {
-        if input.slot.scope_id != self.scope_id {
-            refuse(Refusal::HandleOfAnotherScope);
-        }
-        self.slots[input.slot.slot].value = Some(Arc::new(value));
+        let slot = input.slot.in_scope(self.scope_id);
+        self.slots[slot].value = Some(Arc::new(value));
     }
 }
