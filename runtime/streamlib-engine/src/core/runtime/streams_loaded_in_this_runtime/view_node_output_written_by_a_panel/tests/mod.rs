@@ -95,6 +95,17 @@ fn the_mixer_manifest() -> Value {
     })
 }
 
+const METER_VIEW_TYPE: &str = concat!(acme_dj!(), ":meter");
+
+fn the_meter_manifest() -> Value {
+    json!({
+        "contract": "1.1", "title": "Meter", "entry": "index.html", "placement": "node",
+        "inputs": [{ "name": "cue_in", "pin_type": { "type": "string" } }],
+        "settings": { "type": "object",
+                      "properties": { "gain": { "type": "number", "default": 1 } } }
+    })
+}
+
 /// A stream `a` of the project `acme-dj`, whose `views/` holds `deck` and a `broken` view that
 /// does not open.
 struct AStreamOfAProjectBringingViews {
@@ -121,6 +132,7 @@ impl AStreamOfAProjectBringingViews {
         a_view_in(project_directory.path(), "deck", &the_deck_manifest());
         a_view_in(project_directory.path(), "level", &the_level_manifest());
         a_view_in(project_directory.path(), "mixer", &the_mixer_manifest());
+        a_view_in(project_directory.path(), "meter", &the_meter_manifest());
         a_view_in(project_directory.path(), "pulse", &the_pulse_manifest());
         a_view_in(project_directory.path(), "board", &the_board_manifest());
         a_view_in(

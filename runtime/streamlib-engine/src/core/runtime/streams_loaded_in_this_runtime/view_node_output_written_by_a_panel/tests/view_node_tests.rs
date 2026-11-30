@@ -544,3 +544,61 @@ fn a_null_written_onto_an_output_is_refused_in_its_pin_types_words() {
         "{refusal}"
     );
 }
+
+/// A playing stream holding a view node whose numeric setting no link feeds stops with every
+/// node thread returned once a message reached the node: the node reads the setting as its value
+/// and returns from the run.
+///
+/// Mental-revert: reading each input until it holds nothing spins on the setting, which always
+/// reads as its value, so Stop abandons the node's thread.
+#[test]
+#[serial]
+fn a_stream_holding_a_view_node_with_an_unlinked_setting_stops_with_no_thread_abandoned() {
+    let project = AStreamOfAProjectBringingViews::load();
+    let camera_id = project
+        .add_a_node(
+            MockOutputOnlyNode::node_class_import_path().as_str(),
+            "camera",
+        )
+        .unwrap();
+    let meter_id = project
+        .stream
+        .add_node(
+            NodeSpec::new(
+                NodeClassImportPath::new(METER_VIEW_TYPE).unwrap(),
+                json!({ "gain": 0.5 }),
+            )
+            .with_display_name("meter".to_string()),
+        )
+        .expect("a node of the view is added");
+    project
+        .stream
+        .connect(
+            OutputLinkPortRef::new(camera_id.clone(), "out1"),
+            InputLinkPortRef::new(meter_id, "cue_in"),
+        )
+        .expect("the camera's output links into the view node's input");
+    project.stream.start().expect("the stream plays");
+    project
+        .stream
+        .wait_until_every_node_is_running(Duration::from_secs(30))
+        .expect("every node runs");
+
+    project
+        .the_output_writer_of(&camera_id)
+        .write_bytes_described_by(
+            "out1",
+            &rmp_serde::to_vec_named(&json!({ "value": "outro" })).unwrap(),
+            10,
+            MessageGroupBoundary::StartsGroup,
+            streamlib_ipc_types::DataChannelPayloadDescriptor::records_message(),
+        )
+        .expect("the camera writes");
+    std::thread::sleep(Duration::from_millis(500));
+    project.stream.stop().expect("the stream stops");
+
+    assert_eq!(
+        project.stream.node_threads_abandoned_and_still_running(),
+        []
+    );
+}

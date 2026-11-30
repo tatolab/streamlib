@@ -216,9 +216,9 @@ impl LoadedStreamInThisRuntime {
                 let (node_name, pin_type, viewer_reads, source_side) =
                     compiler.scope(|graph, _tx| -> Result<_> {
                         let (node, running_port) = match &running_port_a_fragments_output_reads {
-                            Some(running_port) => (
-                                node_named_or_refused(graph, &stream_id, &running_port.node)?,
-                                running_port.port.as_str(),
+                            Some(read) => (
+                                node_named_or_refused(graph, &stream_id, &read.running_port.node)?,
+                                read.running_port.port.as_str(),
                             ),
                             None => (
                                 the_node_with_the_id(graph, &stream_id, &node_id)?,
@@ -237,7 +237,10 @@ impl LoadedStreamInThisRuntime {
                             node,
                             running_port,
                         )?;
-                        let node_name = node.display_name.clone();
+                        let node_name = match &running_port_a_fragments_output_reads {
+                            Some(read) => read.fragment_path_of_names.clone(),
+                            None => node.display_name.clone(),
+                        };
                         let pin_type = the_pin_type_of_an_output(graph, node, running_port);
                         let viewer_reads = what_a_viewer_of_the_port_reads(pin_type.as_ref());
                         let source = OutputLinkPortRef::new(node.id.clone(), running_port);

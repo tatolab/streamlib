@@ -47,6 +47,15 @@ use crate::core::{Error, Result};
 /// runs under.
 pub const GRAPH_FRAGMENT_NODE_PATH_SEPARATOR: char = '/';
 
+/// The running port an Output of a fragment reads, with the fragment's path of names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunningPortAnOutputOfAFragmentReads {
+    /// The fragment's path of names from the stream, as its node is drawn.
+    pub fragment_path_of_names: String,
+    /// The port its `GraphOutput` reads, named as the graph the runtime runs names it.
+    pub running_port: LinkPortRefOutput,
+}
+
 /// One fragment as drawn, with what its interface declares, so `graph` renders it back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphFragmentAsDrawn {
@@ -628,7 +637,7 @@ impl GraphFragmentsAsDrawn {
         &self,
         fragment_node_id: &str,
         port: &str,
-    ) -> Option<Result<LinkPortRefOutput>> {
+    ) -> Option<Result<RunningPortAnOutputOfAFragmentReads>> {
         fn find_in<'drawn>(
             fragments: &'drawn [GraphFragmentAsDrawn],
             fragment_node_id: &str,
@@ -644,8 +653,12 @@ impl GraphFragmentsAsDrawn {
                 find_in(&fragment.fragments_it_holds, fragment_node_id)
             })
         }
-        find_in(&self.fragments, fragment_node_id)
-            .map(|fragment| fragment.the_running_port_its_output_reads(port))
+        find_in(&self.fragments, fragment_node_id).map(|fragment| {
+            Ok(RunningPortAnOutputOfAFragmentReads {
+                fragment_path_of_names: fragment.path_of_names.clone(),
+                running_port: fragment.the_running_port_its_output_reads(port)?,
+            })
+        })
     }
 
     /// The path of names of the fragment holding the running node whose cast name is

@@ -517,3 +517,58 @@ fn a_view_node_takes_what_waits_and_returns_while_a_setting_reads_as_its_value()
         "taking what waits returns"
     );
 }
+
+/// A fire set on a view node's unlinked Trigger input is taken in one run, so nothing waits once
+/// the run returns and the node's reactive loop sleeps until the next message.
+///
+/// Mental-revert: reading only the inputs a link feeds leaves the fire queued, and the loop runs
+/// the node again and again while it waits.
+#[test]
+fn a_fire_on_an_unlinked_trigger_input_of_a_view_node_is_taken_in_one_run() {
+    let descriptor = the_node_type_of_a_project_view(&a_view_read_from(
+        "acme-dj:cue",
+        json!({
+            "contract": "1.1", "title": "Cue", "entry": "index.html", "placement": "node",
+            "inputs": [{ "name": "go", "pin_type": { "type": "trigger" } }]
+        }),
+    ))
+    .expect("a node view that opens is a node type");
+    let node = GraphNode::new(
+        descriptor.node_class_import_path.clone(),
+        None,
+        "cue",
+        serde_json::Map::new(),
+        descriptor
+            .inputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+        descriptor
+            .outputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+    );
+    let mut cue = ValueSourceNode::for_the_node(&node, descriptor);
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    cue.set_iceoryx2_resources(
+        None,
+        Some(InputMailboxes::from_inner_arc(Arc::clone(&mailboxes))),
+    )
+    .expect("the mailboxes are installed");
+    mailboxes
+        .queue_a_trigger_fire_now("go")
+        .expect("the fire is queued");
+    mailboxes
+        .queue_a_trigger_fire_now("go")
+        .expect("the fire is queued");
+    assert!(mailboxes.any_port_has_data(), "the fires wait");
+
+    cue.take_every_waiting_input_message()
+        .expect("what waits is taken");
+
+    assert!(
+        !mailboxes.any_port_has_data(),
+        "nothing waits once the run returns"
+    );
+}
