@@ -44,6 +44,21 @@ pub(in crate::control_operations) const LIST_AUDIO_CAPTURE_DEVICES: ControlOpera
         refusal: None,
     };
 
+pub(in crate::control_operations) const LIST_VIDEO_CAPTURE_DEVICES: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({}),
+        answer: Some(|| {
+            json!({
+                "video_backend": "v4l2",
+                "devices": [
+                    { "id": "/dev/video0", "name": "Integrated Camera" },
+                    { "id": "/dev/video2", "name": "USB Webcam" },
+                ],
+            })
+        }),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const LIST_STREAMS: ControlOperationExample =
     ControlOperationExample {
         params: || json!({}),

@@ -48,6 +48,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   list_audio_capture_devices(params?: ControlOperations["list_audio_capture_devices"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_audio_capture_devices"]["result"]>;
   /**
+   * List the machine's cameras, each by the id a Camera Source's `device_id` takes and its name.
+   */
+  list_video_capture_devices(params?: ControlOperations["list_video_capture_devices"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_video_capture_devices"]["result"]>;
+  /**
    * List every stream the runtime holds, by stream id, with its location and state.
    */
   list_streams(params?: ControlOperations["list_streams"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_streams"]["result"]>;

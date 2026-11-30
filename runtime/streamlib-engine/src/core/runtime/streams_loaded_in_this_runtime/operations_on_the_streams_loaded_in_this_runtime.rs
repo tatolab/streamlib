@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, DescribeRuntimeToolResult,
-    ListAudioCaptureDevicesToolResult, ListSamplesToolResult,
+    ListAudioCaptureDevicesToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
+    VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -17,7 +18,8 @@ use crate::core::compiler::compiler_ops::extension_code_checked_against_the_kit:
 };
 use crate::core::context::{
     AudioCaptureDevice, AudioCaptureDeviceKind, AudioDeviceBackend, StreamClockReading,
-    list_audio_capture_devices, probe_audio_device_backend,
+    VideoCaptureDevice, VideoDeviceBackend, list_audio_capture_devices, probe_audio_device_backend,
+    probe_video_device_backend,
 };
 use crate::core::descriptors::PinConversion;
 use crate::core::error::Result;
@@ -50,6 +52,10 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// The audio capture devices this machine's audio backend can open, under
     /// the backend's name, in the order [`list_audio_capture_devices`] lists them.
     fn list_audio_capture_devices(&self) -> Result<ListAudioCaptureDevicesToolResult>;
+
+    /// The cameras this machine's video backend can open, under the backend's name, in the
+    /// order an unset `device_id` picks from.
+    fn list_video_capture_devices(&self) -> Result<ListVideoCaptureDevicesToolResult>;
 
     /// The operations on the loaded stream `stream_id` names. Refused with
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) naming the loaded streams when it is not loaded.
@@ -252,6 +258,10 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn list_audio_capture_devices(&self) -> Result<ListAudioCaptureDevicesToolResult> {
         audio_capture_devices_on_the_wire(probe_audio_device_backend().as_ref())
+    }
+
+    fn list_video_capture_devices(&self) -> Result<ListVideoCaptureDevicesToolResult> {
+        video_capture_devices_on_the_wire(probe_video_device_backend().as_ref())
     }
 
     fn runtime_operations_of_the_stream_a_call_names(
@@ -513,4 +523,19 @@ fn audio_capture_device_on_the_wire(device: AudioCaptureDevice) -> AudioCaptureD
             AudioCaptureDeviceKind::OutputMonitor => AudioCaptureDeviceKindOnTheWire::OutputMonitor,
         },
     }
+}
+
+/// Every camera `backend` can open, in the order its default picks from, under the backend's
+/// name.
+fn video_capture_devices_on_the_wire(
+    backend: &dyn VideoDeviceBackend,
+) -> Result<ListVideoCaptureDevicesToolResult> {
+    Ok(ListVideoCaptureDevicesToolResult {
+        video_backend: backend.backend_name().to_owned(),
+        devices: backend
+            .list_capture_devices()?
+            .into_iter()
+            .map(|VideoCaptureDevice { id, name }| VideoCaptureDeviceOnTheWire { id, name })
+            .collect(),
+    })
 }

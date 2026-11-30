@@ -3,7 +3,8 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeRuntimeToolResult, GraphToolResult, ListAudioCaptureDevicesToolResult,
-    ListStreamsToolResult, LogsToolResult, ProjectTransactionsResourceContents,
+    ListStreamsToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult,
+    ProjectTransactionsResourceContents,
 };
 
 use super::worked_examples;
@@ -15,10 +16,10 @@ use crate::control_operation::{
 };
 use crate::control_operation_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListStreamsRequest, LogsRequest, OneProjectByItsDirectoryRequest,
-    SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
-    SubscribeStreamGraphChangesRequest,
+    ListStreamsRequest, ListVideoCaptureDevicesRequest, LogsRequest,
+    OneProjectByItsDirectoryRequest, SubscribeInputValueChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeStreamActionChangesRequest, SubscribeStreamGraphChangesRequest,
 };
 use crate::control_operation_results::{
     DiscoverResult, SubscribeInputValueChangesResult, SubscribeProjectChangesResult,
@@ -198,6 +199,27 @@ impl ControlOperation for ListAudioCaptureDevices {
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> =
         Some(worked_examples::LIST_AUDIO_CAPTURE_DEVICES);
+}
+
+/// `list_video_capture_devices`: the machine's cameras, by the id a Camera Source's `device_id`
+/// takes.
+pub struct ListVideoCaptureDevices;
+
+impl ControlOperation for ListVideoCaptureDevices {
+    type Request = ListVideoCaptureDevicesRequest;
+    type Result = ListVideoCaptureDevicesToolResult;
+    const METHOD_NAME: &'static str = "list_video_capture_devices";
+    const ONE_LINE_DOC: &'static str = "List the machine's cameras, each by the id a Camera Source's `device_id` takes and its name.";
+    const AGENT_USAGE_NOTE: &'static str = "List each camera this machine's video backend can open, which a Camera Source's `device_id` names: its `id` (a `/dev/videoN` path on V4L2, an AVFoundation unique id on macOS) and the `name` a person reads. They come in the order an unset `device_id` picks from: leaving it unset opens the first. `video_backend` names the backend: `v4l2`, `avfoundation`, or `refusing-null` where the runtime found none, which lists nothing. Names no stream.";
+    const SINCE_CONTRACT_VERSION: u32 = 5;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> =
+        Some(worked_examples::LIST_VIDEO_CAPTURE_DEVICES);
 }
 
 /// `list_streams`: every stream the runtime holds, with its state.

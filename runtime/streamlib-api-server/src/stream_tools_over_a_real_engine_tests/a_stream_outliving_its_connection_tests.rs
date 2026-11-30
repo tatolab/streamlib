@@ -46,6 +46,13 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     >{
         self.engine.list_audio_capture_devices()
     }
+    fn list_video_capture_devices(
+        &self,
+    ) -> Result<
+        streamlib_runtime_client_contract::local_api_wire_contract::ListVideoCaptureDevicesToolResult,
+    >{
+        self.engine.list_video_capture_devices()
+    }
     fn runtime_operations_of_the_stream_a_call_names(
         &self,
         stream_id: &str,

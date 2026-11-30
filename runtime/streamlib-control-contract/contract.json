@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 0
+    "x-contract-revision": 1
   },
   "methods": [
     {
@@ -528,6 +528,94 @@
                   "id": "alsa_output.speakers.analog-stereo.monitor",
                   "name": "Monitor of Speakers",
                   "kind": "output_monitor"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "list_video_capture_devices",
+      "summary": "List the machine's cameras, each by the id a Camera Source's `device_id` takes and its name.",
+      "description": "List each camera this machine's video backend can open, which a Camera Source's `device_id` names: its `id` (a `/dev/videoN` path on V4L2, an AVFoundation unique id on macOS) and the `name` a person reads. They come in the order an unset `device_id` picks from: leaving it unset opens the first. `video_backend` names the backend: `v4l2`, `avfoundation`, or `refusing-null` where the runtime found none, which lists nothing. Names no stream.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListVideoCaptureDevicesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_video_capture_devices_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListVideoCaptureDevicesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 5,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_video_capture_devices_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {}
+            }
+          ],
+          "result": {
+            "name": "list_video_capture_devices_result",
+            "value": {
+              "video_backend": "v4l2",
+              "devices": [
+                {
+                  "id": "/dev/video0",
+                  "name": "Integrated Camera"
+                },
+                {
+                  "id": "/dev/video2",
+                  "name": "USB Webcam"
                 }
               ]
             }
@@ -8213,6 +8301,50 @@
         ],
         "description": "What a listed capture device captures. The set grows: a value a client does not know reads\nas `other`.",
         "x-may-grow": true
+      },
+      "ListVideoCaptureDevicesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "`list_video_capture_devices`' params: none."
+      },
+      "ListVideoCaptureDevicesToolResult": {
+        "type": "object",
+        "properties": {
+          "video_backend": {
+            "type": "string",
+            "description": "The video backend this machine's runtime opens cameras through: `v4l2`, `avfoundation`,\nor `refusing-null` where it found none."
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoCaptureDeviceOnTheWire"
+            },
+            "description": "Each camera the backend can open, the one an unset `device_id` opens first."
+          }
+        },
+        "required": [
+          "video_backend",
+          "devices"
+        ],
+        "description": "The `list_video_capture_devices` operation's result."
+      },
+      "VideoCaptureDeviceOnTheWire": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What a Camera Source's `device_id` names the camera by."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name a person reads, as the camera's driver reports it."
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "description": "One camera a Camera Source's `device_id` names."
       },
       "ListStreamsRequest": {
         "type": "object",
