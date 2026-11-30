@@ -6,9 +6,15 @@
 //! as the texture it was acquired as.
 
 #[cfg(target_os = "linux")]
-pub use linux::*;
+pub use linux::{
+    SurfaceShareConnection, check_out_texture_on_surface_share,
+    connect_to_the_runtimes_surface_share,
+};
 #[cfg(target_os = "macos")]
-pub use macos::*;
+pub use macos::{
+    SurfaceShareConnection, check_out_texture_on_surface_share,
+    connect_to_the_runtimes_surface_share,
+};
 
 #[cfg(target_os = "linux")]
 mod linux {
