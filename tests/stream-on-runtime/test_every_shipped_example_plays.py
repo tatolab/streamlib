@@ -26,16 +26,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp.client.client import Client
-from mcp.client.stdio import StdioServerParameters
-from mcp.types import TextContent
-
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import (
     GRAPH_INTERFACE_COMPONENT_KEY,
     GRAPH_VARIABLE_COMPONENT_KEY,
     call_operation_tool_call,
 )
+from mcp.client.client import Client
+from mcp.client.stdio import StdioServerParameters
+from mcp.types import TextContent
 from runtime_unit_under_test import RuntimeUnitUnderTest
 
 EXAMPLES_DIRECTORY = Path(__file__).resolve().parents[2] / "examples"
@@ -212,8 +211,9 @@ def each_view_shows_frames(
     example: str,
     stream_id: str,
 ) -> None:
-    """As Preview does, over one connection that stays open: open a viewer on the port wired into
-    each view node, hold them all while frames reach each view, then close them."""
+    """As Preview does, over one connection that stays open: open a viewer on each port wired into
+    a view node, once however many views it feeds, hold them all while frames reach each view,
+    then close them."""
     tatolab_mcp = StdioServerParameters(
         command=str(runtime_unit.tatolab_executable),
         args=["mcp"],
@@ -229,7 +229,11 @@ def each_view_shows_frames(
         async with Client(tatolab_mcp) as client:
             graph = answer_of(await client.call_tool("graph", {"stream": stream_id}))
             viewers = []
+            ports_viewed = set()
             for wired in view_inputs_wired(graph):
+                if (wired["node_id"], wired["port"]) in ports_viewed:
+                    continue
+                ports_viewed.add((wired["node_id"], wired["port"]))
                 opened = await client.call_tool(
                     *call_operation_tool_call(
                         "open_viewer",

@@ -103,13 +103,17 @@ jobs:
           export DISPLAY="${DISPLAY:-:0}"
           .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest" test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
-      # The end of what the failed step printed, as an annotation, which the checks API serves to
-      # anyone reading the pull request without the run's log.
+      # The test summary, or else the end of what the failed step printed, as an annotation, which
+      # the checks API serves to anyone reading the pull request without the run's log.
       - name: Annotate the failure with the end of its output
         if: failure()
         run: |
-          tail -n 60 "$RUNNER_TEMP/rig.log" | python3 -I -c '
+          python3 -I - "$RUNNER_TEMP/rig.log" <<'EOF'
           import sys
-          text = sys.stdin.read().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          log = open(sys.argv[1], errors="replace").read()
+          summary_starts = log.rfind("short test summary info")
+          end = log[summary_starts:] if summary_starts >= 0 else "\n".join(log.splitlines()[-60:])
+          text = end[-60000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::error title=End of the failed step::{text}")
-          '
+          EOF
