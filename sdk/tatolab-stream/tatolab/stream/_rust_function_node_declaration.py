@@ -375,6 +375,12 @@ def read_rust_function_node_declaration(native_declaration: Mapping[str, Any]) -
         _a_config_field_named_apart_from_each_input(short_name, config_field, ports_by_cast_name)
         for config_field in reading.record_fields("config_fields")
     )
+    stream_time_parameter = reading.optional_text("stream_time_parameter")
+    state_parameter = reading.optional_text("state_parameter")
+    config_parameter = reading.optional_text("config_parameter")
+    _refuse_a_config_field_named_as_a_parameter(
+        short_name, config_fields, (stream_time_parameter, state_parameter, config_parameter)
+    )
     ports_by_cast_name = {}
     output_ports = tuple(
         RustFunctionNodeOutputPort(
@@ -404,9 +410,9 @@ def read_rust_function_node_declaration(native_declaration: Mapping[str, Any]) -
         output_ports=output_ports,
         config_fields=config_fields,
         state_fields=reading.record_fields("state_fields"),
-        stream_time_parameter=reading.optional_text("stream_time_parameter"),
-        state_parameter=reading.optional_text("state_parameter"),
-        config_parameter=reading.optional_text("config_parameter"),
+        stream_time_parameter=stream_time_parameter,
+        state_parameter=state_parameter,
+        config_parameter=config_parameter,
         evaluate_entry_address=reading.whole_number("evaluate_entry_address"),
         module_host_table_abi_major=reading.whole_number("module_host_table_abi_major"),
         module_host_table_abi_minor=reading.whole_number("module_host_table_abi_minor"),
@@ -571,6 +577,22 @@ def _a_config_field_named_apart_from_each_input(
         )
     ports_by_cast_name[name] = config_field.name
     return dataclasses.replace(config_field, name=name)
+
+
+def _refuse_a_config_field_named_as_a_parameter(
+    short_name: str,
+    config_fields: "tuple[RustFunctionNodeRecordField, ...]",
+    parameters: "tuple[Optional[str], ...]",
+) -> None:
+    """Refuse a config field, an input the node is called with by its name, named as its stream
+    time, state or config parameter, which the call takes by that name too."""
+    for config_field in config_fields:
+        if config_field.name in parameters:
+            raise ValueError(
+                f"{short_name} declares the config field {config_field.name!r}, and a parameter "
+                f"of its function already has that name; each config field is an input, so it "
+                f"needs a name of its own"
+            )
 
 
 def _pop_the_parameter(arguments_by_name: "dict[str, Any]", parameter: Optional[str]) -> Any:

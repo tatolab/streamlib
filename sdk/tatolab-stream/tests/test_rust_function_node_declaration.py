@@ -155,6 +155,16 @@ def test_a_config_field_named_as_an_input_pin_is_refused_by_name():
         )
 
 
+@pytest.mark.parametrize("parameter", ["now", "previous", "config"])
+def test_a_config_field_named_as_a_parameter_of_its_function_is_refused_by_name(parameter: str):
+    with pytest.raises(ValueError, match=f"'{parameter}', and a parameter"):
+        node.rust_function(
+            a_ramp_declaration(
+                config_fields=[{"name": parameter, "value_type": "float", "default": 1.0}]
+            )
+        )
+
+
 def test_a_call_its_evaluate_entry_refuses_raises():
     refusing = node.rust_function(
         a_ramp_declaration(
