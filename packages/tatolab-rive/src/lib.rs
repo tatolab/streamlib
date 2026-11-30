@@ -15,7 +15,7 @@ compile_error!(
 pub mod rive_image_frame;
 pub mod rive_scene_bridge;
 pub mod rive_source_frame_loop;
-pub mod surface_share_texture_check_out;
+pub mod surface_share_connection;
 pub mod view_model_data_message;
 
 use pyo3::create_exception;

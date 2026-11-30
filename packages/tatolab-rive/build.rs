@@ -39,7 +39,8 @@ const RIVE_BUILD_ARGUMENTS: [&str; 8] = [
 const RIVE_RENDERER_STATIC_LIBRARY: &str = "librive_pls_renderer.a";
 const RIVE_RENDERER_VMA_SYMBOL_PREFIX: &str = "tatolab_rive_";
 
-/// The system frameworks rive-runtime's libraries call into on macOS.
+/// The system frameworks rive-runtime's libraries call into on macOS: its
+/// text shapes with Core Text and its image decoders read through ImageIO.
 const RIVE_RUNTIME_MACOS_FRAMEWORKS: [&str; 4] =
     ["CoreFoundation", "CoreGraphics", "CoreText", "ImageIO"];
 
@@ -234,20 +235,22 @@ fn link_every_static_library_in(build_output: &Path, target_platform: TargetPlat
         "rive-runtime's build wrote no bridge library into {}",
         build_output.display()
     );
-    let linux = matches!(target_platform, TargetPlatform::Linux);
-    if linux {
+    if let TargetPlatform::Linux = target_platform {
         println!("cargo:rustc-link-arg=-Wl,--start-group");
     }
     for static_library in &static_libraries {
         println!("cargo:rustc-link-arg={}", static_library.display());
     }
-    if linux {
-        println!("cargo:rustc-link-arg=-Wl,--end-group");
-        println!("cargo:rustc-link-lib=dylib=stdc++");
-    } else {
-        println!("cargo:rustc-link-lib=dylib=c++");
-        for framework in RIVE_RUNTIME_MACOS_FRAMEWORKS {
-            println!("cargo:rustc-link-lib=framework={framework}");
+    match target_platform {
+        TargetPlatform::Linux => {
+            println!("cargo:rustc-link-arg=-Wl,--end-group");
+            println!("cargo:rustc-link-lib=dylib=stdc++");
+        }
+        TargetPlatform::MacOs => {
+            println!("cargo:rustc-link-lib=dylib=c++");
+            for framework in RIVE_RUNTIME_MACOS_FRAMEWORKS {
+                println!("cargo:rustc-link-lib=framework={framework}");
+            }
         }
     }
 }

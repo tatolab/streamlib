@@ -26,7 +26,7 @@ use tatolab_module_sdk::{
 
 use crate::rive_image_frame::image_frame_payload_descriptor_of_a_rendered_frame;
 use crate::rive_scene_bridge::RiveSceneOnExternalRendererDevice;
-use crate::surface_share_texture_check_out::{
+use crate::surface_share_connection::{
     SurfaceShareConnection, connect_to_the_runtimes_surface_share,
 };
 use crate::view_model_data_message::ViewModelDataMessageApplier;
