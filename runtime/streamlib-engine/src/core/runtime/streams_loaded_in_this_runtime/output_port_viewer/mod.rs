@@ -19,8 +19,9 @@ use crate::core::compiler::compiler_ops::{
     open_the_source_side_for_a_reader_on_the_reserved_slot,
 };
 use crate::core::error::{Error, Result, WhyANodeOfAStreamIsNotRunning};
+use crate::core::graph::graph_fragment_flattening::WhatAnOutputOfAFragmentReads;
 use crate::core::graph::{
-    Graph, GraphNode, OutputLinkPortRef, names_listed_for_a_refusal,
+    Graph, GraphNode, OutputLinkPortRef, names_listed_for_a_refusal, node_named_or_refused,
     port_names_listed_for_a_refusal, the_bundle_frame_type_an_output_may_carry,
     the_pin_a_port_resolves_to,
 };
@@ -205,24 +206,65 @@ impl LoadedStreamInThisRuntime {
         let port_name = port_name.to_string();
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_stream_that_has_not_failed_does_not_run();
+        let what_a_fragments_output_reads = self
+            .graph_only_nodes_as_drawn
+            .lock()
+            .fragments_as_drawn
+            .what_an_output_of_a_fragment_reads(&node_id, &port_name)
+            .transpose()?;
+        let running_port_a_fragments_output_reads = match what_a_fragments_output_reads {
+            None => None,
+            Some(WhatAnOutputOfAFragmentReads::TheRunningPort {
+                fragment_path_of_names,
+                running_port,
+            }) => Some((fragment_path_of_names, running_port)),
+            Some(WhatAnOutputOfAFragmentReads::NothingItDeclares {
+                fragment_path_of_names,
+                outputs_it_declares,
+            }) => {
+                return Err(Error::NodeInAStreamHasNoOutputPortNamed {
+                    stream: stream_id,
+                    node: fragment_path_of_names,
+                    port: port_name,
+                    output_ports_the_node_has: port_names_listed_for_a_refusal(
+                        outputs_it_declares.iter().map(String::as_str),
+                    ),
+                });
+            }
+        };
         let viewer_held_open = tokio::task::spawn_blocking(
             crate::core::logging::carrying_this_threads_project_log_route_entry(move || {
                 let (node_name, pin_type, viewer_reads, source_side) =
                     compiler.scope(|graph, _tx| -> Result<_> {
-                        let node = the_running_node_with_its_output_port(
-                            graph,
+                        let (node, running_port) = match &running_port_a_fragments_output_reads {
+                            Some((_, running_port)) => (
+                                node_named_or_refused(graph, &stream_id, &running_port.node)?,
+                                running_port.port.as_str(),
+                            ),
+                            None => (
+                                the_node_with_the_id(graph, &stream_id, &node_id)?,
+                                port_name.as_str(),
+                            ),
+                        };
+                        refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
                             &stream_id,
-                            &node_id,
-                            &port_name,
+                            node,
+                            running_port,
                             why_a_node_that_has_not_failed_does_not_run,
                         )?;
                         refuse_a_viewer_of_a_port_writing_bundle_frames(
-                            graph, &stream_id, node, &port_name,
+                            graph,
+                            &stream_id,
+                            node,
+                            running_port,
                         )?;
-                        let node_name = node.display_name.clone();
-                        let pin_type = the_pin_type_of_an_output(graph, node, &port_name);
+                        let node_name = match &running_port_a_fragments_output_reads {
+                            Some((fragment_path_of_names, _)) => fragment_path_of_names.clone(),
+                            None => node.display_name.clone(),
+                        };
+                        let pin_type = the_pin_type_of_an_output(graph, node, running_port);
                         let viewer_reads = what_a_viewer_of_the_port_reads(pin_type.as_ref());
-                        let source = OutputLinkPortRef::new(node.id.clone(), port_name.as_str());
+                        let source = OutputLinkPortRef::new(node.id.clone(), running_port);
                         let source_side = open_the_source_side_for_a_reader_on_the_reserved_slot(
                             graph,
                             &source,
@@ -297,15 +339,12 @@ impl LoadedStreamInThisRuntime {
     }
 }
 
-/// The node of the stream's graph whose UUID is `node_id`, refused unless it runs and has
-/// output port `port_name`; a node that does not run is refused for its failure, or else for
-/// `why_a_node_that_has_not_failed_does_not_run`.
-fn the_running_node_with_its_output_port<'graph>(
+/// The node of the stream's graph whose UUID is `node_id`, refused listing the nodes it holds
+/// when there is none.
+fn the_node_with_the_id<'graph>(
     graph: &'graph Graph,
     stream_id: &str,
     node_id: &str,
-    port_name: &str,
-    why_a_node_that_has_not_failed_does_not_run: WhyANodeOfAStreamIsNotRunning,
 ) -> Result<&'graph GraphNode> {
     let Some(node) = graph
         .traversal()
@@ -326,6 +365,18 @@ fn the_running_node_with_its_output_port<'graph>(
             )
         )));
     };
+    Ok(node)
+}
+
+/// Refuse a viewer of output `port_name` of `node`, in the stream `stream_id`, when the node
+/// has no such output or does not run; a node that does not run is refused for its failure,
+/// or else for `why_a_node_that_has_not_failed_does_not_run`.
+fn refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
+    stream_id: &str,
+    node: &GraphNode,
+    port_name: &str,
+    why_a_node_that_has_not_failed_does_not_run: WhyANodeOfAStreamIsNotRunning,
+) -> Result<()> {
     if !node.has_output(port_name) {
         return Err(Error::NodeInAStreamHasNoOutputPortNamed {
             stream: stream_id.to_string(),
@@ -341,13 +392,13 @@ fn the_running_node_with_its_output_port<'graph>(
             node,
             why_a_node_that_has_not_failed_does_not_run,
             format!(
-                "node `{node_id}` ({}) of the stream `{stream_id}` is not running, so its port \
+                "node `{}` ({}) of the stream `{stream_id}` is not running, so its port \
                  `{port_name}` writes nothing yet",
-                node.display_name,
+                node.node_uuid, node.display_name,
             ),
         ));
     }
-    Ok(node)
+    Ok(())
 }
 
 /// Refuse a viewer of output `port_name` of `node`, in the stream `stream_id`, when the port

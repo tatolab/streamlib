@@ -1,0 +1,133 @@
+name: Examples on the GPU rig
+
+# Every shipped example, played on the owner's Linux GPU rig the way a person meets it: created
+# from its sample, played, watched through each view node the way Tato Studio's Preview watches
+# it, and stopped (tests/stream-on-runtime/test_every_shipped_example_plays.py). The rig has
+# what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
+# them play here too.
+#
+# The rig is a self-hosted runner labelled `tatolab-gpu-rig`, running as the owner's own user so
+# it has the toolchains, the camera and the audio session. This repository is public, and a pull
+# request runs the workflow files on its own branch, so the job's `if` below only spares a fork's
+# pull request a run; what keeps an outside contributor's code off the owner's machine is the
+# repository's Actions setting requiring approval for every outside contributor's run.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The rig runs one stream suite at a time; a newer push to a pull request replaces its run.
+concurrency:
+  group: examples-on-the-gpu-rig-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  RUST_BACKTRACE: 1
+
+# `bash` runs each step with `-o pipefail`, so a step whose output is copied to the run's log
+# still fails with its command.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  every-example-plays:
+    name: Every example plays (Linux GPU rig)
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
+    timeout-minutes: 120
+    steps:
+      # `clean: false` keeps the ignored `target/` between runs, so the rig rebuilds only what a
+      # change touched; untracked files left by an earlier run are still removed below.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          clean: false
+
+      - name: Remove what an earlier run left untracked, keeping the ignored build
+        run: |
+          git clean -ffd
+          : > "$RUNNER_TEMP/rig.log"
+
+      - name: Install the Rust toolchain rust-toolchain.toml pins
+        run: rustup toolchain install
+
+      - name: Stage the Slang compiler
+        run: bash scripts/stage_slang_compiler_libraries.sh 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # The browser host the lower third's Browser Source leases is staged into the unit only
+      # when `CEF_PATH` names a CEF distribution; kept on the rig, one per pinned CEF version.
+      - name: Fetch the CEF distribution the browser host links
+        run: |
+          cef_directory="$HOME/.cache/tatolab-gpu-rig/cef-${{ hashFiles('packages/tatolab-browser/Cargo.lock') }}"
+          [ -f "$cef_directory/archive.json" ] || python3 -I scripts/fetch_cef_binary_distribution.py "$cef_directory" 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          echo "CEF_PATH=$cef_directory" >> "$GITHUB_ENV"
+
+      # With the machine directories under a test root, which the stream suite requires.
+      - name: Build the runtime unit
+        run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # The runtime syncs each sample's venv, which requires this checkout's `tatolab-stream`.
+      - name: Build this checkout's tatolab-stream
+        run: |
+          rm -rf "$RUNNER_TEMP/tatolab-stream-dist"
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      - name: The suite's venv, from its lockfile
+        working-directory: tests/stream-on-runtime
+        run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # Each example's project and venv go under the runner's own temporary directory, on disk
+      # and emptied after each run, never the rig's size-capped `/tmp`.
+      # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
+      # audio examples and the display for the examples that open a window.
+      - name: Every shipped example plays, shows in each view and stops
+        working-directory: tests/stream-on-runtime
+        env:
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          # The WebRTC example's endpoint, a credential; unset, that example is skipped naming it.
+          STREAMLIB_WHIP_URL: ${{ secrets.STREAMLIB_WHIP_URL }}
+          STREAMLIB_WHIP_BEARER_TOKEN: ${{ secrets.STREAMLIB_WHIP_BEARER_TOKEN }}
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then export WAYLAND_DISPLAY=wayland-0; fi
+          export DISPLAY="${DISPLAY:-:0}"
+          .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest" test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # What the run ended with, as an annotation, which the checks API serves to anyone reading
+      # the pull request without the run's log: each test's outcome and the summary on a pass, the
+      # test summary or else the end of the failed step's output on a failure.
+      - name: Annotate the run with how it ended
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          python3 -I - "$RUNNER_TEMP/rig.log" <<'EOF'
+          import os
+          import re
+          import sys
+
+          log = open(sys.argv[1], errors="replace").read()
+          if os.environ["JOB_STATUS"] == "success":
+              level, title = "notice", "Every example's outcome"
+              outcomes = re.findall(r"^(test_\S+::\S+) (PASSED|FAILED|SKIPPED|ERROR)", log, re.M)
+              lines = [f"{outcome} {test.split('::', 1)[1]}" for test, outcome in outcomes]
+              text = "\n".join(lines + log.strip().splitlines()[-1:])
+          else:
+              level, title = "error", "End of the failed step"
+              summary_starts = log.rfind("short test summary info")
+              text = log[summary_starts:] if summary_starts >= 0 else "\n".join(log.splitlines()[-60:])
+          text = text[-60000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::{level} title={title}::{text}")
+          EOF

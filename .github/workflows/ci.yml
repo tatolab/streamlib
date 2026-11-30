@@ -712,11 +712,15 @@ jobs:
       # checkout's `tatolab-stream`; once `main`'s version is ahead of PyPI's,
       # only this run's build has it. Its core modules are the wheels the unit
       # carries.
+      # Every shipped example is played on the GPU rig, for each pull request, by
+      # examples-on-the-gpu-rig.yml; this lane's software device is not where they are proven.
       - name: Integration suite (all but rig-only)
         working-directory: tests/stream-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
-        run: .venv/bin/pytest -v -m "not rig_only_capability"
+        run: >-
+          .venv/bin/pytest -v -m "not rig_only_capability"
+          --deselect test_every_shipped_example_plays.py::test_the_example_opens_plays_shows_in_each_view_and_stops
 
       # A scaffolded stream's one node imports with no runtime installed, in
       # what a user's `.venv` holds: `tatolab-stream` from its `uv sync`, and
