@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import traceback
-from collections.abc import Collection
 from typing import TYPE_CHECKING, Any, Optional
 
 from tatolab.stream import (
@@ -205,17 +204,14 @@ def construct_hosted_node(
     bridge: ParentProcessBridge,
     stored_input_values: "Optional[dict[str, Any]]" = None,
     slot_counts: "Optional[dict[str, int]]" = None,
-    input_ports_an_island_feeds: "Collection[str]" = (),
 ) -> HostedNode:
     """Build the user's object and the two contexts its hooks receive.
 
     The bridge's escalate round trip is what the GPU surface crosses to the
     parent on — without it, `ctx.gpu_limited_access` refuses by name. A node
     function is built from `stored_input_values`, each value input holding
-    its value, or the value its wire, a link or the island of function nodes
-    `input_ports_an_island_feeds` names its port of, gave already, each pin
-    bound and each pin group holding the slots `slot_counts` says before its
-    body runs.
+    its value, each pin bound and each pin group holding the slots
+    `slot_counts` says before its body runs.
     """
     full_access_context = open_runtime_context_full_access_for_helper_process(
         link_data_access,
@@ -236,7 +232,6 @@ def construct_hosted_node(
             node_run_id=node_run_id,
             stored_input_values=stored_input_values,
             slot_counts=slot_counts or {},
-            input_ports_an_island_feeds=input_ports_an_island_feeds,
         )
     if not is_a_node_the_wheel_builds_itself(node_class):
         raise TypeError(
@@ -260,11 +255,10 @@ def _host_a_node_function(
     node_run_id: str,
     stored_input_values: "Optional[dict[str, Any]]",
     slot_counts: "dict[str, int]",
-    input_ports_an_island_feeds: "Collection[str]",
 ) -> HostedNode:
-    """A node written as one function, each value input holding the value its wire gave already
-    or else its stored value, each pin bound and each pin group holding the slots `slot_counts`
-    says, its body left for `setup` to run."""
+    """A node written as one function, each value input holding its stored value, each pin
+    bound and each pin group holding the slots `slot_counts` says, its body left for `setup` to
+    run."""
     from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
     from tatolab.runtime._class_node_fields import ClassNodeFields
     from tatolab.runtime._node_function_running import NodeFunctionRunning
@@ -302,9 +296,7 @@ def _host_a_node_function(
     )
     running = NodeFunctionRunning(
         node_function,
-        values_to_build_with=fields.values_to_build_with(
-            fed_by_an_island=input_ports_an_island_feeds
-        ),
+        values_to_build_with=fields.values_to_build_with(),
         pins=bind_pins(node_function.members),
         bind_pins=bind_pins,
         slot_counts=slot_counts,

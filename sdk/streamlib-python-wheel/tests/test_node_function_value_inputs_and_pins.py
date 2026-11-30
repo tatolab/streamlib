@@ -107,12 +107,7 @@ class LevelTinterOnARealDataPlane:
     """A `LevelTinter` built and set up as its helper builds it, a source wired into each named
     input and a reader wired from `tinted`."""
 
-    def __init__(
-        self,
-        stored_input_values: "dict[str, Any]",
-        *,
-        given_by_a_wire_before_its_body_runs: "dict[str, float] | None" = None,
-    ) -> None:
+    def __init__(self, stored_input_values: "dict[str, Any]") -> None:
         self.data_plane = _engine.open_node_link_data_access_for_helper_process()
         self.data_plane.declare_ports(
             [port["name"] for port in getattr(LevelTinter, NODE_DECLARATION_INPUT_PORTS_STAMP)],
@@ -139,9 +134,6 @@ class LevelTinterOnARealDataPlane:
         )
         self.link_id_by_input_port: "dict[str, str]" = {}
         self._blocks_written = 0
-        for input_port, value in (given_by_a_wire_before_its_body_runs or {}).items():
-            self.wire_a_source_into(input_port)
-            self.write_control_value(input_port, value)
         inputs = link_input_data_reader_of(self.ctx)
         outputs = link_output_data_writer_of(self.ctx)
 
@@ -259,21 +251,6 @@ def test_a_value_input_holds_its_wires_newest_value_and_its_set_value_again_once
     tinter.unwire_the_source_of("gain")
     tinter.fields.hand_back_the_set_value_of(tinter.node, "gain")
     assert tinter.what_its_inputs_hold()["gain"] == 5.0
-
-
-def test_a_value_input_whose_wire_gave_a_value_before_its_body_ran_is_built_with_it():
-    """A value its wire gave before the node set up, a value the stream's function node pool
-    writes as the pool sets up, is what the body and its computed values first read: take only
-    the set value and a computed value reading the input is built with it, then again with the
-    wire's."""
-    tinter = LevelTinterOnARealDataPlane(
-        {"gain": 2.0}, given_by_a_wire_before_its_body_runs={"gain": 0.5}
-    )
-
-    assert tinter.what_its_inputs_hold()["gain"] == 0.5
-
-    tinter.fields.take_set_values(tinter.node, {"gain": 5.0})
-    assert tinter.what_its_inputs_hold()["gain"] == 0.5, "the wire still feeds the input"
 
 
 def test_a_value_input_an_island_of_function_nodes_feeds_holds_the_value_the_island_evaluates():

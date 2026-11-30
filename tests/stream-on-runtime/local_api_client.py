@@ -276,8 +276,8 @@ class LocalApiClient:
         A node inside a fragment counts under its path of names, `look/soft/sink`; the
         fragment itself runs nothing and has no state. A Running node whose computed value is
         still building its first value runs no frame, so the stream's condition carries none of
-        those. A computed value whose build failed never gets a value until an input it read
-        changes, so one fails the wait at once, naming it. Returns the graph that satisfied it;
+        those. Once every node is Running, a computed value whose build failed fails the wait
+        at once, naming it, since it gets no value until an input it read changes. Returns the graph that satisfied it;
         past the timeout raises naming each node's last state and each computed value still
         building.
         """
