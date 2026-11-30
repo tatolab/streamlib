@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The nodes a compile builds are let set up in waves, so a node whose setting a Value wire
-//! feeds is set up after the node that wire comes from: once the source has set up,
+//! feeds, or whose Python value input a wire its source writes as it sets up feeds, is set up
+//! after the node that wire comes from: once the source has set up,
 //! the value it wrote, or none, is what the node is built with. A node no wire into a setting
 //! waits on is let set up in the first wave, as every node was before.
 
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use parking_lot::RwLock;
 
 use crate::core::compiler::compiler_ops::ReaderOfALinkIntoASettingComponent;
+use crate::core::compiler::compiler_ops::function_node_promotion::carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input;
 use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::deliver_the_unlinked_input_values_of_each_node;
 use crate::core::error::Result;
 use crate::core::graph::{
@@ -103,8 +105,9 @@ pub(super) fn build_each_with_what_the_wires_into_its_settings_carried(
 }
 
 /// Each of `barrier_handles`' nodes that a wire into one of its settings comes
-/// into from another of them, which is to set up first. Only a link into such a setting carries
-/// the engine's reader.
+/// into from another of them, which is to set up first, and each a wire into one of its Python
+/// value inputs comes into from another that writes it as it sets up. Only a link into such a
+/// setting carries the engine's reader.
 fn the_nodes_a_wire_into_a_setting_waits_on_among(
     graph: &Graph,
     barrier_handles: &[(NodeRunId, NodeReadyBarrierHandle)],
@@ -116,7 +119,12 @@ fn the_nodes_a_wire_into_a_setting_waits_on_among(
         .filter(|(node, _)| {
             graph.traversal().v(node).in_e().iter().any(|link| {
                 let source = link.source().node_run_id();
-                link.has::<ReaderOfALinkIntoASettingComponent>()
+                (link.has::<ReaderOfALinkIntoASettingComponent>()
+                    || carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input(
+                        graph,
+                        link.source(),
+                        link.to_port(),
+                    ))
                     && source != node
                     && still_to_set_up.contains(source)
             })

@@ -19,6 +19,7 @@ use crate::iceoryx2::{
     MemberTakenAtTheRead, WhatTheMembersArePutInto, refuse_an_unsettled_match_device_sentinel,
 };
 
+use super::super::function_node_promotion::carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input;
 use super::{
     OpenedSourceSideOfALink, RoomForAWindowedReaderTheSourcesGraphCannotSee,
     audio_windowing_declared_by_input_port_of, delivery_resolution_of_input_port,
@@ -27,6 +28,10 @@ use super::{
     out_of_process_link_wiring_of, publish_loss_counts_on_graph_node,
     refuse_a_second_inbound_link_into_a_windowed_port, subscriber_ring_depth_of_input_port,
 };
+
+/// The key of an input link's wiring entry saying its source writes it as it sets up into a value
+/// input of a Python node, which waits for that value as it sets up to build with it.
+const WRITTEN_AS_ITS_SOURCE_SETS_UP_KEY: &str = "written_as_its_source_sets_up";
 
 /// What the wiring of a link reads off its destination's graph: the input
 /// port, how that port reads, whether its ports live out of process, and the
@@ -406,6 +411,15 @@ pub(super) fn wire_subprocess_dest(
     if let Some(member_put_at_the_read) = &bundle_members_at_the_read.put_into_its_input {
         entry["member_put_at_the_read"] =
             the_member_on_the_wiring_envelope(member_put_at_the_read, dest_port)?;
+    }
+    if graph.traversal().e(link_id).first().is_some_and(|link| {
+        carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input(
+            graph,
+            link.source(),
+            link.to_port(),
+        )
+    }) {
+        entry[WRITTEN_AS_ITS_SOURCE_SETS_UP_KEY] = serde_json::Value::Bool(true);
     }
     let into_a_windowed_port = audio_windowing.is_some();
     match audio_windowing {

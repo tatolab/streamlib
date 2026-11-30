@@ -7,8 +7,9 @@ returned each frame.
 Each value input is an input of the node's scope, holding its set value or its default, each
 pin is bound before the body runs, and each pin group is an input of the scope holding its
 slots. The body declares its computed values into the scope, which builds them on its worker
-from then on; a value set or wired after is written to the scope, and rebuilds only what read
-it. A frame runs once every computed value has its first value; a node that paces itself
+once it starts: at setup, or, in a helper, once the node runs and each input holds what its
+wire gives by then; a value set or wired after is written to the scope, and rebuilds only what
+read it. A frame runs once every computed value has its first value; a node that paces itself
 returns no per-frame function, and its computed values publish on their own. A group's slots
 change while the node plays: a value set on a slot's field, or a slot held or dropped, writes
 the group's input with the slots it holds now. Stopping the node closes the scope, and with it
@@ -95,9 +96,12 @@ class NodeFunctionRunning:
         pins: "Mapping[str, object]",
         bind_pins: "BindPins",
         slot_counts: "Mapping[str, int]",
+        starts_building_at_its_setup: bool = True,
     ) -> None:
         """`bind_pins` binds the pins of each slot a pin group holds, and `slot_counts` says how
-        many slots each group holds at setup, by its name."""
+        many slots each group holds at setup, by its name. A node that does not start building at
+        its setup starts with `start_building`, once each value its wires give is written."""
+        self._starts_building_at_its_setup = starts_building_at_its_setup
         self._node_function = node_function
         self._declaring: Optional[NodeScopeBeingDeclared] = NodeScopeBeingDeclared()
         self._input_of_each_port: "dict[str, NodeScopeInput]" = {}
@@ -129,6 +133,8 @@ class NodeFunctionRunning:
             self._slots_of_each_group[pin_group.name] = slots
             self._input_of_each_group[pin_group.name] = scope_input
             self._arguments[pin_group.attribute] = scope_input
+        self._declared: Optional[NodeScopeBeingDeclared] = None
+        """The scope once the body declared it, before it starts building."""
         self._running: Optional[RunningNodeScope] = None
         self._written_before_the_scope_started: "dict[str, object]" = {}
         self._groups_reshaped_before_the_scope_started: "set[str]" = set()
@@ -139,7 +145,8 @@ class NodeFunctionRunning:
 
     def setup(self, ctx: Any) -> None:
         """Run the body once, with every computed value it declares declared into the node's
-        scope, then start the scope: its worker builds each computed value from here on."""
+        scope, then start the scope, unless the node starts building later: its worker builds
+        each computed value from then on."""
         declaring = self._declaring
         if declaring is None:
             raise NodeFunctionBodyRanAgain(
@@ -168,7 +175,7 @@ class NodeFunctionRunning:
         self._per_frame = returned
         with self._writes_and_reshapes:
             self._declaring = None
-            self._running = declaring.start()
+            self._declared = declaring
             written, self._written_before_the_scope_started = (
                 self._written_before_the_scope_started,
                 {},
@@ -178,6 +185,16 @@ class NodeFunctionRunning:
                 set(),
             )
             self._write(written, groups_changed=reshaped)
+        if self._starts_building_at_its_setup:
+            self.start_building()
+
+    def start_building(self) -> None:
+        """Start the node's scope after its body ran: its worker builds each computed value from
+        here on, first reading what each input holds now. Once; later calls do nothing."""
+        with self._writes_and_reshapes:
+            declared, self._declared = self._declared, None
+            if declared is not None:
+                self._running = declared.start()
 
     def _paces_itself(self) -> bool:
         execution = getattr(self._node_function, NODE_DECLARATION_EXECUTION_STAMP, None)
@@ -218,9 +235,8 @@ class NodeFunctionRunning:
                 f"{self._and_its_groups_slot_fields()}"
             )
         with self._writes_and_reshapes:
-            if self._running is None:
-                if self._declaring is not None:
-                    self._written_before_the_scope_started.update(values)
+            if self._declaring is not None:
+                self._written_before_the_scope_started.update(values)
                 return
             self._write(values, groups_changed=set())
 
@@ -262,15 +278,18 @@ class NodeFunctionRunning:
                 for name, count in count_before_of_each_group.items():
                     self._slots_of_each_group[name].count = count
                 raise
-            if self._running is None:
-                if self._declaring is not None:
-                    self._groups_reshaped_before_the_scope_started.update(reshaped)
+            if self._declaring is not None:
+                self._groups_reshaped_before_the_scope_started.update(reshaped)
                 return
             self._write({}, groups_changed=reshaped)
 
     def _write(self, values: "Mapping[str, object]", *, groups_changed: "set[str]") -> None:
-        running = self._running
-        assert running is not None
+        """Write `values` and the slots of each group of `groups_changed` to the running scope,
+        or, before it starts, to the scope declared, as what its first builds read; nothing once
+        it is closed."""
+        scope = self._running if self._running is not None else self._declared
+        if scope is None:
+            return
         writes: "list[tuple[NodeScopeInput, object]]" = []
         groups = set(groups_changed)
         for port, value in values.items():
@@ -285,7 +304,7 @@ class NodeFunctionRunning:
             for name in sorted(groups)
         )
         if writes:
-            running.write(writes)
+            scope.write(writes)
 
     def _group_holding(self, port: str) -> "Optional[_SlotsOfAPinGroup]":
         """The group whose slot's field `port` names, `layers.3.opacity`, of any slot index."""
@@ -307,6 +326,7 @@ class NodeFunctionRunning:
         return [] if running is None else running.builds_of_each_computed_value()
 
     def _close(self) -> None:
+        self._declared = None
         running, self._running, self._per_frame = self._running, None, None
         if running is not None:
             running.close()

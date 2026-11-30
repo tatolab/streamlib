@@ -7,8 +7,9 @@ use super::*;
 use crate::core::compiler::compiler_ops::function_node_island::tests::{
     a_class_node_feeding_remap_into_a_helper_reader, a_function_node_type,
     a_graph_resolving_these_function_node_types, a_graph_resolving_three_function_node_types,
-    a_helper_reader_before_its_setup, a_helper_reader_before_its_setup_driven_in, add_a_node, link,
-    reader_setup_command_ports, the_refusal_of_a_commit,
+    a_helper_reader_before_its_setup, a_helper_reader_before_its_setup_driven_in,
+    a_python_node_with_a_value_input_in1, add_a_node, link, reader_setup_command_ports,
+    the_refusal_of_a_commit,
 };
 use crate::core::compiler::compiler_ops::function_node_island::{
     HowALinkIsWired, how_a_link_is_wired, the_island_feeding_a_link,
@@ -611,6 +612,65 @@ fn a_stateful_node_is_evaluated_at_setup_only_when_it_feeds_a_setting() {
             "feeds a setting: {feeds_a_setting}"
         );
     }
+}
+
+/// A stateful node is promoted evaluated at its setup when it feeds a value input of a node
+/// written as one function in Python, whose computed values are first built with what that
+/// input holds as the node sets up, so they are built with the stateful node's value.
+///
+/// Mental-revert: promoting it evaluated at setup only when it feeds a setting leaves the
+/// Python node's computed values built with the input's own value first.
+#[test]
+fn a_stateful_node_feeding_a_python_value_input_is_evaluated_at_setup() {
+    let mut graph = a_graph_resolving_two_stateful_function_node_types();
+    let counter = add_a_node(&mut graph, "test_ops:counter", JsonValue::Null);
+    let reader = a_python_node_with_a_value_input_in1(
+        &mut graph,
+        ProcessExecution::Continuous { interval_ms: 10 },
+    );
+    link(&mut graph, (&counter, "result"), (&reader, "in1"));
+    let added = every_node_of(&graph);
+
+    place_each_stateful_function_node_in_a_process_of_its_own(&mut graph, &added);
+
+    assert_eq!(is_evaluated_at_setup(&graph, &counter), Some(true));
+    assert!(graph.is_an_input_its_node_is_first_built_with(&reader, "in1"));
+    assert!(!graph.is_a_setting_whose_wire_the_engine_reads(&reader, "in1"));
+}
+
+/// A function node that crashed the helper of a Python node whose value input it feeds moves
+/// out unevaluated at its setup: evaluating it there is the call that crashed, which no
+/// watchdog guards in a setup, so its own helper's crash or stall is never told apart.
+///
+/// Mental-revert: evaluating every promoted node at setup when it feeds such an input makes the
+/// promoted node's helper crash or stall in its setup, past what the engine names as a crash.
+#[test]
+fn a_function_node_that_crashed_a_python_nodes_helper_is_not_evaluated_at_setup() {
+    let mut graph = a_graph_resolving_three_function_node_types();
+    let remap = add_a_node(&mut graph, "test_ops:remap", JsonValue::Null);
+    let reader = a_python_node_with_a_value_input_in1(
+        &mut graph,
+        ProcessExecution::Continuous { interval_ms: 25 },
+    );
+    let remap_into_the_reader = link(&mut graph, (&remap, "result"), (&reader, "in1"));
+    wire_a_link_from_a_function_node_island_into_its_reader(
+        &mut graph,
+        &remap_into_the_reader,
+        &crate::iceoryx2::Iceoryx2Node::for_this_test_process(),
+    )
+    .unwrap();
+
+    plan_the_promotion_of_a_function_node_out_of_its_readers_islands(
+        &mut graph,
+        &remap,
+        &reader,
+        "function node `remap` crashed its helper process during its call.",
+        &NOTHING_REMOVED,
+    )
+    .unwrap();
+
+    assert_eq!(is_evaluated_at_setup(&graph, &remap), Some(false));
+    assert!(graph.is_an_input_its_node_is_first_built_with(&reader, "in1"));
 }
 
 fn the_ran_compiled_graph_renders_on(graph: &Graph, node_id: &NodeRunId) -> Option<bool> {

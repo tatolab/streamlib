@@ -148,6 +148,50 @@ pub(crate) fn a_helper_reader_before_its_setup_driven_in(
     reader_id
 }
 
+/// The import path of the node type [`a_python_node_with_a_value_input_in1`] registers.
+pub(crate) const A_PYTHON_NODE_WITH_A_VALUE_INPUT: &str = "test_nodes:ReadsALevel";
+
+/// Register on `graph`, once, a node type written as one function in Python, driven as
+/// `execution` says, whose input `in1` is a Float value input taking a wire or a value, and add a
+/// node of it before its setup, its links wired as a helper's are.
+pub(crate) fn a_python_node_with_a_value_input_in1(
+    graph: &mut Graph,
+    execution: ProcessExecution,
+) -> NodeRunId {
+    let import_path = NodeClassImportPath::new(A_PYTHON_NODE_WITH_A_VALUE_INPUT).unwrap();
+    let node_types = graph.node_types_this_stream_resolves();
+    if node_types.descriptor(&import_path).is_none() {
+        let descriptor = NodeDescriptor::new(
+            NodeClassShortName::new("ReadsALevel").unwrap(),
+            import_path,
+            "a node written as one function in Python for a test",
+        )
+        .with_runtime(crate::core::NodeRuntime::Python)
+        .with_input(
+            PortDescriptor::new(
+                "in1",
+                "",
+                true,
+                PinDeclaration::exactly(PinType::Float { exact_size: None }),
+            )
+            .with_input_mode(crate::core::descriptors::NodeInputMode::WireOrValue),
+        );
+        node_types
+            .register_a_described_type_that_runs_no_node_for_a_test(descriptor, Some(execution))
+            .unwrap();
+    }
+    let node_id = add_a_node(graph, A_PYTHON_NODE_WITH_A_VALUE_INPUT, JsonValue::Null);
+    graph
+        .traversal_mut()
+        .v(&node_id)
+        .first_mut()
+        .unwrap()
+        .insert_component_without_rendering_it(OutOfProcessLinkWiringComponent(Arc::new(
+            OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(execution),
+        )));
+    node_id
+}
+
 pub(crate) fn reader_setup_command_ports(graph: &Graph, reader_id: &NodeRunId) -> JsonValue {
     graph
         .traversal()

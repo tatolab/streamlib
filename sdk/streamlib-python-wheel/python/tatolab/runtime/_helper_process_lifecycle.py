@@ -60,6 +60,7 @@ from tatolab.runtime._node_class_description import load_node_class
 from tatolab.runtime._hosted_node import (
     HostedNode,
     construct_hosted_node,
+    the_inputs_their_sources_write_as_they_set_up,
     the_words_a_process_raise_is_shown_in,
     unwire_link_data_access,
     wire_link_data_access,
@@ -126,7 +127,7 @@ class HelperProcessLifecycle:
         self._pause_hook_last_called: "Optional[str]" = None
         self._function_node_islands_it_reads: "Optional[FunctionNodeIslandsFedToTheirPorts]" = None
         self._pin_group_slots_followed: "Optional[NodeFunctionPinGroupSlotsFollowed]" = None
-        self._field_wire_values_last_refused: "Optional[str]" = None
+        self._inputs_waited_for_as_it_starts: "frozenset[str]" = frozenset()
         self._whether_the_parent_last_took_process_as_raising: "Optional[bool]" = False
         self._raises_the_parent_holds_by_function_node: "dict[str, str]" = {}
         self._not_ready_reason_the_parent_last_took: "Optional[str]" = None
@@ -386,6 +387,9 @@ class HelperProcessLifecycle:
                         stream_clock_board_service_name
                     )
             wire_link_data_access(self._link_data_access, port_wiring)
+            self._inputs_waited_for_as_it_starts = the_inputs_their_sources_write_as_they_set_up(
+                port_wiring
+            )
             self._function_node_islands_it_reads = (
                 feed_each_input_port_from_its_function_node_island(
                     self._link_data_access,
@@ -410,6 +414,10 @@ class HelperProcessLifecycle:
             self._hosted.call_hook_letting_failure_propagate(
                 "setup", self._hosted.full_access_context
             )
+            if self._hosted.a_node_function:
+                self._hosted.start_building_as_it_sets_up_unless_a_wire_feeds_it(
+                    fed_by_an_island=self._input_ports_an_island_feeds()
+                )
             pin_groups = class_node_pin_groups_of(self._node_class)
             if pin_groups and is_a_node_function(self._node_class):
                 self._pin_group_slots_followed = NodeFunctionPinGroupSlotsFollowed(
@@ -481,6 +489,11 @@ class HelperProcessLifecycle:
         note_stop_request_from_parent_on_runtime_context(
             self._hosted.full_access_context, False
         )
+        if self._hosted.a_node_function:
+            self._hosted.start_building(
+                fed_by_an_island=self._input_ports_an_island_feeds(),
+                waiting_for=self._inputs_waited_for_as_it_starts,
+            )
         if execution_mode in ("reactive", "continuous"):
             self._run_the_scheduling_loop(execution_mode, int(command.get("interval_ms") or 0))
         elif execution_mode == "manual":
@@ -649,20 +662,10 @@ class HelperProcessLifecycle:
                 raises_the_parent_holds[function_node] = raising_because
 
     def _take_each_new_value_a_wire_gives_a_field(self) -> None:
-        assert self._hosted is not None and self._hosted.fields is not None
-        try:
-            self._hosted.fields.take_each_new_value_a_wire_gives(
-                self._hosted.instance, fed_by_an_island=self._input_ports_an_island_feeds()
-            )
-        except Exception as wire_value_refused:
-            if str(wire_value_refused) != self._field_wire_values_last_refused:
-                self._field_wire_values_last_refused = str(wire_value_refused)
-                log.error(
-                    "this node's fields could not take the values their wires gave",
-                    error=str(wire_value_refused),
-                )
-            return
-        self._field_wire_values_last_refused = None
+        assert self._hosted is not None
+        self._hosted.take_each_new_value_a_wire_gives(
+            fed_by_an_island=self._input_ports_an_island_feeds()
+        )
 
     def _input_ports_an_island_feeds(self) -> "frozenset[str]":
         islands = self._function_node_islands_it_reads
@@ -670,19 +673,9 @@ class HelperProcessLifecycle:
 
     def _hand_back_what_a_link_stopped_driving(self, input_port: str) -> None:
         """Give the field of `input_port` its own value again, now a link stopped feeding it."""
-        if self._hosted is None or self._hosted.fields is None:
-            return
-        try:
-            self._hosted.fields.hand_back_the_set_value_of(
-                self._hosted.instance,
-                input_port,
-                fed_by_an_island=self._input_ports_an_island_feeds(),
-            )
-        except Exception as set_value_refused:
-            log.error(
-                "this node's field could not take its set value again once its wire was gone",
-                input_port=input_port,
-                error=str(set_value_refused),
+        if self._hosted is not None:
+            self._hosted.hand_back_the_set_value_of(
+                input_port, fed_by_an_island=self._input_ports_an_island_feeds()
             )
 
     def take_the_lifecycle_commands_that_woke_the_scheduling_loop(self) -> "tuple[bool, bool]":

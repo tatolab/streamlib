@@ -4,8 +4,8 @@
 use super::*;
 use crate::core::compiler::compiler_ops::function_node_island::tests::{
     a_class_node_feeding, a_function_node_type, a_graph_resolving_these_function_node_types,
-    a_graph_resolving_three_function_node_types, a_helper_reader_before_its_setup, add_a_node,
-    link,
+    a_graph_resolving_three_function_node_types, a_helper_reader_before_its_setup,
+    a_python_node_with_a_value_input_in1, add_a_node, link,
 };
 use crate::core::compiler::compiler_ops::function_node_island::{
     HowALinkIsWired, how_a_link_is_wired, wire_a_link_from_a_function_node_island_into_its_reader,
@@ -506,6 +506,43 @@ fn only_the_island_running_python_into_a_manual_class_goes_to_the_pool() {
         "a compiled island runs inside any read, a native half's included"
     );
     assert!(links_to_add.contains(&compiled_into_the_reader));
+}
+
+/// An island running Python into a value input of a manual node written as one function in
+/// Python goes to the pool, which writes the carry as it sets up: the node's computed values are
+/// first built with what the island works out, as with a setting, and the half out of the pool
+/// says so.
+///
+/// Mental-revert: writing at setup only a carry into a setting builds the node's computed values
+/// with its input's own value first.
+#[test]
+fn a_carry_into_a_python_value_input_is_written_as_the_pool_sets_up() {
+    let mut graph = a_graph_resolving_a_manual_class_and_a_function_node_run_as_python();
+    let tally = add_a_node(&mut graph, "test_ops:tally", JsonValue::Null);
+    let reader = a_python_node_with_a_value_input_in1(&mut graph, ProcessExecution::Manual);
+    let into_the_reader = link(&mut graph, (&tally, "result"), (&reader, "in1"));
+    let mut nodes_to_add = vec![tally, reader];
+    let mut links_to_add = vec![into_the_reader];
+
+    carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
+        &mut graph,
+        &mut nodes_to_add,
+        &mut links_to_add,
+    )
+    .unwrap();
+
+    let pool = the_function_node_pool_of(&graph).expect("the island goes to the pool");
+    let carries = every_carry_of(graph.traversal().v(&pool).first().unwrap());
+    assert_eq!(carries[0]["written_at_setup"], JsonValue::Bool(true));
+    let carried = the_links_carried_through_the_function_node_pool_of(&graph);
+    let out_of_the_pool = &carried[0].out_of_the_function_node_pool;
+    assert!(
+        crate::core::compiler::compiler_ops::function_node_promotion::carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input(
+            &graph,
+            out_of_the_pool.source(),
+            out_of_the_pool.to_port(),
+        )
+    );
 }
 
 /// `test_ops:gate`, whose `result` hands on the message at `value` unread.

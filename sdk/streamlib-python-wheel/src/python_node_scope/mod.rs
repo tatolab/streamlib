@@ -287,6 +287,26 @@ impl PythonNodeScopeBeingDeclared {
         declared.declare(|| body.bind(python).call0().map(Bound::unbind))
     }
 
+    /// Write each `(input, value)` of `writes` before the scope starts, so every computed value
+    /// is first built reading them, as though each input had been declared holding its value.
+    fn write(&mut self, writes: Vec<(PyRef<'_, PythonNodeScopeInput>, Py<PyAny>)>) -> PyResult<()> {
+        let identity = self.on_this_thread.identity;
+        let writes = writes
+            .into_iter()
+            .map(|(input, value)| {
+                if input.declared_in != identity {
+                    return Err(refuse_a_handle_of_another_scope());
+                }
+                Ok((input.input, PythonValueInANodeScope::an_input_value(value)))
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        let declared = self.being_declared()?;
+        for (input, value) in writes {
+            declared.write_before_it_starts(input, value);
+        }
+        Ok(())
+    }
+
     /// Start the scope's worker, which builds every computed value from here on.
     fn start(&mut self, python: Python<'_>) -> PyResult<PythonRunningNodeScope> {
         let declared = self.declared.take().ok_or_else(refuse_a_started_scope)?;

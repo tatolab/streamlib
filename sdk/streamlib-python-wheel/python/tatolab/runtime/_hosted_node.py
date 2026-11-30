@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import traceback
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Any, Optional
 
 from tatolab.stream import (
@@ -87,6 +88,15 @@ def wire_link_data_access(
         )
 
 
+def the_inputs_their_sources_write_as_they_set_up(port_wiring: "dict[str, Any]") -> "frozenset[str]":
+    """Each input port of `port_wiring` whose wire carries what its source wrote as it set up."""
+    return frozenset(
+        input_link["name"]
+        for input_link in port_wiring.get("inputs", [])
+        if input_link.get("written_as_its_source_sets_up")
+    )
+
+
 def unwire_link_data_access(
     link_data_access: NodeLinkDataAccess, command: "dict[str, Any]"
 ) -> None:
@@ -154,6 +164,68 @@ class HostedNode:
         self._declared_hooks = {
             hook for hook in self.LIFECYCLE_HOOKS if hasattr(node_instance, hook)
         }
+        self._field_wire_values_last_refused: "Optional[str]" = None
+
+    def take_each_new_value_a_wire_gives(
+        self, *, fed_by_an_island: "Collection[str]", waiting_for: "Collection[str]" = ()
+    ) -> None:
+        """Give each value input a wire feeds the newest value its wire gave, as
+        `ClassNodeFields.take_each_new_value_a_wire_gives` does, logging a refusal once while it
+        repeats."""
+        assert self.fields is not None
+        try:
+            self.fields.take_each_new_value_a_wire_gives(
+                self.instance, fed_by_an_island=fed_by_an_island, waiting_for=waiting_for
+            )
+        except Exception as wire_value_refused:
+            if str(wire_value_refused) != self._field_wire_values_last_refused:
+                self._field_wire_values_last_refused = str(wire_value_refused)
+                log.error(
+                    "this node's fields could not take the values their wires gave",
+                    error=str(wire_value_refused),
+                )
+            return
+        self._field_wire_values_last_refused = None
+
+    def start_building(
+        self, *, fed_by_an_island: "Collection[str]", waiting_for: "Collection[str]"
+    ) -> None:
+        """Start a node function's computed values building once it runs, each value input
+        first holding what its wire gives by then: an island evaluated here, as at every frame,
+        and the wire into each port of `waiting_for`, whose source wrote it as it set up, waited
+        for. A node that started as it set up keeps building."""
+        self.take_each_new_value_a_wire_gives(
+            fed_by_an_island=fed_by_an_island, waiting_for=waiting_for
+        )
+        self.instance.start_building()
+
+    def start_building_as_it_sets_up_unless_a_wire_feeds_it(
+        self, *, fed_by_an_island: "Collection[str]"
+    ) -> None:
+        """Start a node function's computed values building as it sets up when no wire feeds
+        any of its value inputs, there being nothing to read first; a node a wire feeds starts
+        once it runs, with `start_building`."""
+        assert self.fields is not None
+        if not self.fields.a_wire_feeds_a_field(fed_by_an_island):
+            self.instance.start_building()
+
+    def hand_back_the_set_value_of(
+        self, input_port: str, *, fed_by_an_island: "Collection[str]"
+    ) -> None:
+        """Give the value input of `input_port` its own value again, now a link stopped feeding
+        it; nothing for a node with no value inputs."""
+        if self.fields is None:
+            return
+        try:
+            self.fields.hand_back_the_set_value_of(
+                self.instance, input_port, fed_by_an_island=fed_by_an_island
+            )
+        except Exception as set_value_refused:
+            log.error(
+                "this node's field could not take its set value again once its wire was gone",
+                input_port=input_port,
+                error=str(set_value_refused),
+            )
 
     def call_hook(self, hook_name: str, context: Any) -> "Optional[Exception]":
         """Call `hook_name` if the node defined one, logging and answering what
@@ -258,7 +330,7 @@ def _host_a_node_function(
 ) -> HostedNode:
     """A node written as one function, each value input holding its stored value, each pin
     bound and each pin group holding the slots `slot_counts` says, its body left for `setup` to
-    run."""
+    run and its computed values left to build once it runs, with what its wires give then."""
     from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
     from tatolab.runtime._class_node_fields import ClassNodeFields
     from tatolab.runtime._node_function_running import NodeFunctionRunning
@@ -300,6 +372,7 @@ def _host_a_node_function(
         pins=bind_pins(node_function.members),
         bind_pins=bind_pins,
         slot_counts=slot_counts,
+        starts_building_at_its_setup=False,
     )
     return HostedNode(
         running, full_access_context, limited_access_context, fields, a_node_function=True

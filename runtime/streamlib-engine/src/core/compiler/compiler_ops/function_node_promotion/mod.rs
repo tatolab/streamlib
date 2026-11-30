@@ -12,6 +12,9 @@ use super::function_node_island::{
     is_a_stateful_function_node, runs_inside_the_read_of_each_node_it_feeds,
     the_report_of_how_its_helpers_ran_a_function_node,
 };
+use super::function_node_pool::{
+    is_the_function_node_pool_type, writes_the_carry_out_of_as_it_sets_up,
+};
 use super::open_iceoryx2_service_op::close_iceoryx2_service;
 use crate::core::NodeRunId;
 use crate::core::error::{Error, Result};
@@ -57,18 +60,33 @@ pub(crate) fn place_each_stateful_function_node_in_a_process_of_its_own(
             ProcessExecution::Continuous {
                 interval_ms: STATEFUL_FUNCTION_NODE_INTERVAL_MS,
             },
+            WhyAFunctionNodeIsPromoted::ItCarriesState,
         );
     }
+}
+
+/// Why a function node moves into a helper of its own, which says which readers it is
+/// evaluated as it sets up for.
+#[derive(Clone, Copy)]
+enum WhyAFunctionNodeIsPromoted {
+    /// It carries state: evaluated as it sets up when it feeds an input its reader is first
+    /// built with.
+    ItCarriesState,
+    /// It crashed or stalled its reader's helper: evaluated as it sets up only when it feeds a
+    /// setting, since its evaluation as a node of a Python node's islands is the call that
+    /// crashed or stalled, which no watchdog guards in a setup.
+    ItLostItsReadersHelper,
 }
 
 /// Mark `function_node_id` promoted into a helper of its own driven the way
 /// `process_execution` says, sharing the report `graph` renders as its
 /// `ran_compiled` with that helper, and evaluated as it sets up when an output
-/// of it feeds a setting.
+/// of it feeds an input its reader is first built with, as `why` allows.
 fn mark_a_function_node_promoted_to_its_own_process(
     graph: &mut Graph,
     function_node_id: &NodeRunId,
     process_execution: ProcessExecution,
+    why: WhyAFunctionNodeIsPromoted,
 ) {
     let Some(how_its_own_helper_ran_it) =
         the_report_of_how_its_helpers_ran_a_function_node(graph, function_node_id)
@@ -81,10 +99,15 @@ fn mark_a_function_node_promoted_to_its_own_process(
         .out_e()
         .iter()
         .any(|link| {
-            graph.is_a_setting_whose_wire_the_engine_reads(
-                link.to_port().node_run_id(),
-                link.to_port().port_name(),
-            )
+            let (reader, input) = (link.to_port().node_run_id(), link.to_port().port_name());
+            match why {
+                WhyAFunctionNodeIsPromoted::ItCarriesState => {
+                    graph.is_an_input_its_node_is_first_built_with(reader, input)
+                }
+                WhyAFunctionNodeIsPromoted::ItLostItsReadersHelper => {
+                    graph.is_a_setting_whose_wire_the_engine_reads(reader, input)
+                }
+            }
         });
     if let Some(node) = graph.traversal_mut().v(function_node_id).first_mut() {
         node.insert_component_without_rendering_it(FunctionNodePromotedToItsOwnProcessComponent {
@@ -93,6 +116,31 @@ fn mark_a_function_node_promoted_to_its_own_process(
             evaluated_at_setup,
         });
     }
+}
+
+/// Whether a link from `source` into `to` carries what its source writes as it sets up into a
+/// value input of a Python node, which is set up after that source and, as it sets up, waits
+/// for that value to build its computed values with: the output of a function node promoted
+/// evaluated at its setup, or a carry out of the function node pool written at setup.
+pub(crate) fn carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input(
+    graph: &Graph,
+    source: &crate::core::graph::OutputLinkPortRef,
+    to: &crate::core::graph::InputLinkPortRef,
+) -> bool {
+    if !graph.is_a_value_input_of_a_python_node(to.node_run_id(), to.port_name()) {
+        return false;
+    }
+    let Some(source_node) = graph.traversal().v(source.node_run_id()).first() else {
+        return false;
+    };
+    if source_node
+        .get::<FunctionNodePromotedToItsOwnProcessComponent>()
+        .is_some_and(|promotion| promotion.evaluated_at_setup)
+    {
+        return true;
+    }
+    is_the_function_node_pool_type(&source_node.node_type)
+        && writes_the_carry_out_of_as_it_sets_up(source_node, source.port_name())
 }
 
 /// What a promotion adds to the compile that carries it.
@@ -211,7 +259,12 @@ pub(crate) fn plan_the_promotion_of_a_function_node_out_of_its_readers_islands(
 
     let mut planned = FunctionNodePromotionPlanned::default();
     for promoted_id in the_promoted_nodes_in_a_stable_order(&promoted) {
-        mark_a_function_node_promoted_to_its_own_process(graph, &promoted_id, process_execution);
+        mark_a_function_node_promoted_to_its_own_process(
+            graph,
+            &promoted_id,
+            process_execution,
+            WhyAFunctionNodeIsPromoted::ItLostItsReadersHelper,
+        );
         planned.promotion_of_each_node.push((
             promoted_id.clone(),
             FunctionNodePromotionOutOfItsReadersIslands {
