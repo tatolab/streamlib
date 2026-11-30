@@ -482,15 +482,18 @@ impl ValueSourceNode {
         Ok(read_by_an_input_alone)
     }
 
+    /// Take what waits on each input a link feeds, which the node itself never reads: one read
+    /// of a port delivering the newest message skips past every older one. An input read as
+    /// its value while unlinked answers every read, so it is not read, and no input is read
+    /// until nothing answers, which never comes on such an input or one an island feeds.
     fn take_every_waiting_input_message(&self) -> Result<()> {
         let Some(input_mailboxes) = self.input_mailboxes.as_ref() else {
             return Ok(());
         };
         for input in &self.descriptor.inputs {
-            if !input_mailboxes.has_port(&input.name) {
-                continue;
+            if input_mailboxes.is_fed_by_a_link(&input.name) {
+                input_mailboxes.read_raw(&input.name)?;
             }
-            while input_mailboxes.read_raw(&input.name)?.is_some() {}
         }
         Ok(())
     }

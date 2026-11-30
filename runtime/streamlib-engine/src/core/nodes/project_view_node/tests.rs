@@ -465,3 +465,55 @@ fn a_record_a_panel_writes_onto_a_bundle_output_is_one_records_map_of_its_member
         "a bundle of numbers carries no text"
     );
 }
+
+/// Taking what waits on a view node's inputs returns while an unlinked setting is read as its
+/// value, as every run of a view node in a playing stream does, so its thread hears Stop.
+///
+/// Mental-revert: reading each input until nothing answers never returns on the setting, which
+/// answers every read with its value, and the view node's thread spins until Stop abandons it.
+#[test]
+fn a_view_node_takes_what_waits_and_returns_while_a_setting_reads_as_its_value() {
+    let descriptor =
+        the_node_type_of_a_project_view(&a_view_read_from("acme-dj:deck", the_deck_manifest()))
+            .expect("a node view that opens is a node type");
+    let node = GraphNode::new(
+        descriptor.node_class_import_path.clone(),
+        None,
+        "deck",
+        serde_json::Map::new(),
+        descriptor
+            .inputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+        descriptor
+            .outputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+    );
+    let mut deck = ValueSourceNode::for_the_node(&node, descriptor);
+    deck.set_iceoryx2_resources(
+        None,
+        Some(InputMailboxes::from_inner_arc(Arc::new(
+            InputMailboxesInner::new(),
+        ))),
+    )
+    .expect("the mailboxes are installed");
+    deck.set_unlinked_input_values(json!({ "bpm": 128 }).as_object().unwrap())
+        .expect("the setting is landed");
+    assert!(
+        deck.input_mailboxes
+            .as_ref()
+            .is_some_and(|mailboxes| mailboxes.has_port("bpm")),
+        "the setting reads as its value while unlinked"
+    );
+
+    let (taken, taken_here) = std::sync::mpsc::channel();
+    std::thread::spawn(move || taken.send(deck.take_every_waiting_input_message().is_ok()));
+    assert_eq!(
+        taken_here.recv_timeout(std::time::Duration::from_secs(5)),
+        Ok(true),
+        "taking what waits returns"
+    );
+}
