@@ -36,6 +36,7 @@ use sync::{Mutex, MutexGuard, Thread};
 mod builds_of_computed_values;
 mod call_refused_in_a_frame;
 mod read_refusal;
+mod written_before_the_scope_starts;
 
 use builds_of_computed_values::BuildsReported;
 pub use builds_of_computed_values::{

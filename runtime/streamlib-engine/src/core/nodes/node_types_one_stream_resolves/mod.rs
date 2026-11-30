@@ -668,6 +668,17 @@ impl NodeTypesOneStreamResolves {
         })
     }
 
+    /// Whether a node of `node_type` runs as Python: a type this stream's interpreter described
+    /// whose descriptor says so; never a native type.
+    pub(crate) fn runs_as_python(&self, node_type: &NodeClassImportPath) -> bool {
+        !NODE_REGISTRY.is_registered(node_type)
+            && self
+                .project_the_type_this_streams_interpreter_described(node_type, |described| {
+                    described.descriptor.runtime == crate::core::NodeRuntime::Python
+                })
+                .unwrap_or(false)
+    }
+
     /// The class's short name — what an instance's display name defaults to — of a type the
     /// registry builds, this stream's interpreter described, or the graph resolves itself.
     pub(crate) fn default_display_name(&self, node_type: &NodeClassImportPath) -> Option<String> {

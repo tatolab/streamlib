@@ -152,6 +152,8 @@ class NodeScopeBeingDeclared:
         """An input holding `value` until it is written."""
     def declare(self, body: Callable[[], Any]) -> Any:
         """Call the node's body once, with every `computed` it calls declared into this scope, and answer what it returned."""
+    def write(self, writes: Sequence[tuple[NodeScopeInput, Any]]) -> None:
+        """Write each `(input, value)` of `writes` before the scope starts, so every computed value is first built reading them, as though each input had been declared holding its value."""
     def start(self) -> RunningNodeScope:
         """Start the scope's worker, which builds every computed value from here on."""
 

@@ -250,6 +250,39 @@ impl Graph {
             .is_some_and(|port| port.is_handed_to_its_node())
     }
 
+    /// Whether input `input` of the node `node_run_id` is one its node is first built with as it
+    /// sets up, so the node is built with what a wire into it carries once its source wrote as
+    /// it set up: a setting whose wire the engine reads, or a value input of a node written as one
+    /// function in Python, whose computed values are first built with what its inputs hold as the
+    /// node sets up; `false` when this graph holds no such node or input.
+    pub(crate) fn is_an_input_its_node_is_first_built_with(
+        &self,
+        node_run_id: &NodeRunId,
+        input: &str,
+    ) -> bool {
+        self.is_a_setting_whose_wire_the_engine_reads(node_run_id, input)
+            || self.is_a_value_input_of_a_python_node(node_run_id, input)
+    }
+
+    /// Whether input `input` of the node `node_run_id` is a value input of a node written as one
+    /// function in Python: an input taking a wire or a value on a node of a Python type that runs
+    /// as a node, which reads the wire into it itself.
+    pub(crate) fn is_a_value_input_of_a_python_node(
+        &self,
+        node_run_id: &NodeRunId,
+        input: &str,
+    ) -> bool {
+        self.traversal().v(node_run_id).first().is_some_and(|node| {
+            node.node_kind() == Some(crate::core::descriptors::NodeKind::Process)
+                && node.input_port(input).is_some_and(|port| {
+                    port.input_mode == Some(crate::core::descriptors::NodeInputMode::WireOrValue)
+                })
+                && self
+                    .node_types_this_stream_resolves()
+                    .runs_as_python(&node.node_type)
+        })
+    }
+
     /// Each `GraphInput` of this graph, each at its stream's top level.
     pub fn every_graph_input(&self) -> impl Iterator<Item = &GraphNode> {
         self.digraph
