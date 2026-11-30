@@ -585,5 +585,4 @@ fn normalized_distribution_name(name: &str) -> String {
 }
 
 #[cfg(all(test, feature = "history"))]
-#[path = "project_pyproject_import_sources_tests.rs"]
 mod tests;
