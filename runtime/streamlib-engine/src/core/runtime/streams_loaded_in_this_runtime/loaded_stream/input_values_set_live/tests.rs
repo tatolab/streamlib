@@ -464,53 +464,6 @@ fn a_function_node_read_inside_an_island_hands_its_reader_the_live_value_then_th
         "{committed:?}"
     );
 }
-
-/// A setting its type's config schema lists, set on a function node read inside an island,
-/// hands its reader the island carrying it under the node's `config`, which the island's
-/// evaluation of the node reads.
-///
-/// Mental-revert: drawing the island's `config` from anything but the node's input values hands
-/// the reader the gain the node held before the set.
-#[test]
-fn a_setting_set_on_a_function_node_read_inside_an_island_hands_its_reader_the_island_holding_it() {
-    let delivery = RecordingOutOfProcessFarSideLinkDelivery::default();
-    let mut graph = crate::core::compiler::compiler_ops::function_node_island::tests::a_graph_resolving_these_function_node_types([
-        crate::core::compiler::compiler_ops::function_node_island::tests::a_function_node_type(
-            "test_ops:scaled",
-            &["x"],
-            &["result"],
-        )
-        .with_config_schema(json!({
-            "type": "object",
-            "properties": {"gain": {"type": "number", "default": 1.0}},
-        })),
-    ]);
-    let scaled = add_a_node(&mut graph, "test_ops:scaled", json!({ "gain": 2.0 }));
-    let reader = a_helper_reader_before_its_setup(&mut graph);
-    the_link_wiring_of(&graph, &reader)
-        .send_the_setup_command_then_hand_every_later_link_over(|_| Ok(()), delivery.clone())
-        .unwrap();
-    let into_the_reader = link(&mut graph, (&scaled, "result"), (&reader, "in1"));
-    wire_a_link_from_a_function_node_island_into_its_reader(
-        &mut graph,
-        &into_the_reader,
-        &Iceoryx2Node::for_this_test_process(),
-    )
-    .unwrap();
-    let graph = RwLock::new(graph);
-
-    set_the_saved_value_and_hand_it_over(&graph, &scaled, "gain", None, Some(json!(5.0)))
-        .expect("the setting is set");
-
-    let handed = delivery
-        .late_fed_function_node_islands
-        .lock()
-        .last()
-        .cloned()
-        .expect("the reader is handed the island again");
-    assert_eq!(handed["nodes"][0]["config"], json!({ "gain": 5.0 }));
-}
-
 /// A function node read inside an island, reading `remap`'s `x`, whose reader past its setup
 /// hands what it is handed to the delivery answered.
 fn a_function_node_read_inside_an_island()

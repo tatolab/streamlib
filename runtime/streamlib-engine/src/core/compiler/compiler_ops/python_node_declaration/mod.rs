@@ -10,14 +10,12 @@ use crate::core::descriptors::{
     refuse_audio_window_beside_a_skipping_delivery_profile,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution, ThreadPriority};
-use crate::core::nodes::EmptyConfig;
 use crate::iceoryx2::MAX_INPUT_PORT_BORROW_QUOTA;
 use ports_typed_by_a_signature::{
     declare_each_typed_port, ports_a_function_node_signature_types,
     ports_a_shader_node_program_types,
 };
 use streamlib_ipc_types::STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS;
-use streamlib_node_schema::NodeConfigJsonSchema;
 
 const DESCRIBED_IMPORT_PATH_KEY: &str = "import_path";
 const DESCRIBED_SHORT_NAME_KEY: &str = "short_name";
@@ -29,7 +27,6 @@ const DESCRIBED_RUNS_AS_PYTHON_KEY: &str = "runs_as_python";
 const DESCRIBED_EXECUTION_KEY: &str = "execution";
 const DESCRIBED_SCHEDULING_PRIORITY_KEY: &str = "scheduling_priority";
 const DESCRIBED_PACED_BY_REAL_TIME_KEY: &str = "paced_by_real_time";
-const DESCRIBED_CONFIG_SCHEMA_KEY: &str = "config_schema";
 const DESCRIBED_INPUT_PORTS_KEY: &str = "input_ports";
 const DESCRIBED_OUTPUT_PORTS_KEY: &str = "output_ports";
 const DESCRIBED_STATE_FIELDS_KEY: &str = "state_fields";
@@ -87,8 +84,7 @@ impl PythonNodeDeclaration {
             read_string(described_node_type, DESCRIBED_DESCRIPTION_KEY)?,
         )
         .with_runtime(NodeRuntime::Python)
-        .with_entrypoint(requested_import_path.as_str())
-        .with_config_schema(read_config_schema_document(described_node_type)?);
+        .with_entrypoint(requested_import_path.as_str());
         if let Some(category) = read_category(described_node_type)? {
             descriptor = descriptor.with_category(category);
         }
@@ -270,27 +266,6 @@ fn read_described_node_kind(
              function under bare `@node` is one, and a Slang function under `@node.shader`"
         )),
     }
-}
-
-/// The JSON Schema of the node's config: the one a Rust function node's declaration derived,
-/// carried across as the document the catalog serves, or the empty config's when the node
-/// describes none, as a node that takes each value as an input does.
-///
-/// The engine never re-derives the document and never inspects it.
-fn read_config_schema_document(
-    described_node_type: &serde_json::Value,
-) -> std::result::Result<serde_json::Value, String> {
-    let Some(document) = described_node_type.get(DESCRIBED_CONFIG_SCHEMA_KEY) else {
-        return Ok(EmptyConfig::node_config_schema_document());
-    };
-    if !document.is_object() {
-        return Err(format!(
-            "{DESCRIBED_CONFIG_SCHEMA_KEY} must be a JSON object, got {} — the declaration \
-             derives this document, so a node reaching here was stamped by hand",
-            json_kind_name(document)
-        ));
-    }
-    Ok(document.clone())
 }
 
 fn read_execution_config(

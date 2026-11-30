@@ -95,8 +95,8 @@ pub struct GraphSnapshotWithFragmentsFlattened {
 
 impl GraphSnapshot {
     /// Flatten this graph's fragments into it, refusing by name a link to a port a fragment's
-    /// interface does not declare. An inner node's config is renamed only at the keys its type's
-    /// config schema, as `node_types` resolves it, marks as node references.
+    /// interface does not declare. An inner node's values are renamed only at the inputs its
+    /// type, as `node_types` resolves it, declares as node references.
     pub fn with_graph_fragments_flattened(
         &self,
         node_types: &NodeTypesOneStreamResolves,

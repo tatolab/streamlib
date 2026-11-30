@@ -18,14 +18,13 @@ fn refusal_of(descriptor: Value) -> String {
         .to_string()
 }
 
-/// A built-in taking no config whose every port states one pin type, as the runtime describes
+/// A built-in whose every port states one pin type, as the runtime describes
 /// it: a Stream input, two inputs taking no wire, one read at setup and a Menu read each run,
 /// and an output.
 fn texture_tinter_descriptor_with_settings() -> Value {
     json!({
         "type": "tatolab.stream:TextureTinter",
         "description": "Tints textures",
-        "config_schema": null,
         "inputs": [
             {
                 "name": "image", "description": "The textures to tint",
@@ -247,24 +246,6 @@ fn a_port_typed_by_a_setting_renders_as_a_pin_typed_by_that_setting() {
     assert!(
         rendered.contains("from ._pin_type_choice import PinTypeChoice, PinTypeFromInput\n"),
         "{rendered}"
-    );
-}
-
-/// A built-in taking a config is refused by name, since nothing renders a config any more.
-///
-/// Mental-revert: rendering it untyped puts a class with no fields or pins in the module, and
-/// `stream_builder.add` checks none of the values it is given.
-#[test]
-fn a_built_in_that_takes_a_config_is_refused_by_name() {
-    let mut descriptor = texture_tinter_descriptor_with_settings();
-    descriptor["config_schema"] = json!({
-        "type": "object",
-        "properties": {"path": {"description": "The file.", "type": "string", "default": "out"}}
-    });
-    let refusal = refusal_of(descriptor);
-    assert!(
-        refusal.contains("built-in `TextureTinter` takes a config of `path`"),
-        "{refusal}"
     );
 }
 

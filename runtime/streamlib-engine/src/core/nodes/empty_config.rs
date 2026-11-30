@@ -47,16 +47,3 @@ impl<'de> serde::de::Visitor<'de> for EmptyConfigVisitor {
         Ok(EmptyConfig)
     }
 }
-
-impl schemars::JsonSchema for EmptyConfig {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "EmptyConfig".into()
-    }
-
-    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        crate::core::descriptors::schema_carrying_the_declared_description(
-            schemars::json_schema!({ "type": "object", "additionalProperties": false }),
-            "This node declares no configuration.",
-        )
-    }
-}

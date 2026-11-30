@@ -195,8 +195,6 @@ pub struct NodeDescriptor {
     #[serde(default)]
     pub entrypoint: Option<String>,
     #[serde(default)]
-    pub config_schema: Option<serde_json::Value>,
-    #[serde(default)]
     pub scheduling: NodeScheduling,
     #[serde(default)]
     pub paced_by_real_time: bool,
@@ -240,7 +238,6 @@ impl NodeDescriptor {
             node_kind: NodeKind::default(),
             runtime: NodeRuntime::default(),
             entrypoint: None,
-            config_schema: None,
             scheduling: NodeScheduling::default(),
             paced_by_real_time: false,
             function_node_state_fields: Vec::new(),
@@ -272,11 +269,6 @@ impl NodeDescriptor {
     /// Declare the palette category an editor files the node type under.
     pub fn with_category(mut self, category: impl Into<String>) -> Self {
         self.category = Some(category.into());
-        self
-    }
-
-    pub fn with_config_schema(mut self, config_schema: serde_json::Value) -> Self {
-        self.config_schema = Some(config_schema);
         self
     }
 

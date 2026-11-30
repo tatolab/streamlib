@@ -90,7 +90,6 @@ fn the_reference_a_set_variable_holds_is_found_through_its_node_reference_input(
             .collect::<Vec<_>>(),
         ["node_reference"]
     );
-    assert!(!keys[0].takes_a_value_other_than_a_node_reference);
     assert!(
         config_keys_of_a_node_type_holding_a_node_reference(
             &NodeTypesOneStreamResolves::new(),

@@ -247,33 +247,22 @@ pub(super) async fn add_node_impl(
         if config_references_of_the_added_node
             == ConfigReferencesOfTheAddedNode::CheckedAgainstTheGraphItJoins
         {
-            let Some((name_of_the_added_node, type_of_the_added_node, input_values_of_the_added_node)) =
-                graph.traversal().v(&node_id).first().map(|node| {
-                    (
-                        node.display_name.clone(),
-                        node.node_type.clone(),
-                        node.input_values.clone(),
-                    )
-                })
+            let Some(input_values_of_the_added_node) = graph
+                .traversal()
+                .v(&node_id)
+                .first()
+                .map(|node| node.input_values.clone())
             else {
                 return Err(Error::GraphError("Could not create node".into()));
             };
             let node_types = node_interpreter_launch_record.node_types_this_stream_resolves();
             if let Err(refusal) =
-                crate::core::graph::input_values::refuse_input_values_the_config_schema_of_its_type_refuses(
+                crate::core::graph::refuse_input_values_naming_a_node_the_graph_does_not_hold(
+                    graph,
                     node_types,
-                    &name_of_the_added_node,
-                    &type_of_the_added_node,
+                    &node_id,
                     &input_values_of_the_added_node,
                 )
-                .and_then(|()| {
-                    crate::core::graph::refuse_input_values_naming_a_node_the_graph_does_not_hold(
-                        graph,
-                        node_types,
-                        &node_id,
-                        &input_values_of_the_added_node,
-                    )
-                })
             {
                 if !graph.drop_the_node(&node_id, WhyTheNodeLeaves::Removed) {
                     tracing::warn!("`{node_id}`, whose add was refused, was not dropped");
@@ -733,10 +722,6 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
 
     fn to_json_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
         Box::pin(async move { LoadedStreamInThisRuntime::to_json(self) })
-    }
-
-    fn the_graph_as_answered_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
-        Box::pin(async move { LoadedStreamInThisRuntime::the_graph_as_answered(self) })
     }
 
     fn open_a_viewer_of_an_output_port(

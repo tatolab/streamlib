@@ -99,9 +99,6 @@ impl RuntimeOperations for ControlPlaneMcpDispatchStubRuntime {
         let exported_graph = self.exported_graph.lock().clone();
         Box::pin(async move { Ok(exported_graph) })
     }
-    fn the_graph_as_answered_async(&self) -> BoxFuture<'_, Result<Value>> {
-        self.to_json_async()
-    }
     crate::control_plane_stub_support::every_reserved_slot_reader_is_unreachable!("tool");
     crate::control_plane_stub_support::graph_mutation_ops_record_the_call!();
     fn to_json(&self) -> Result<Value> {

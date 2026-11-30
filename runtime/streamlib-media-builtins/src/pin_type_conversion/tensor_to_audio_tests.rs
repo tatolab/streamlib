@@ -92,14 +92,6 @@ fn the_catalog_lists_its_value_inputs_as_inputs_taking_no_wire_after_its_port() 
         rendered.get("exposable_config_fields").is_none(),
         "a natively compiled type exposes no config field: {rendered}"
     );
-    assert!(
-        descriptor
-            .config_schema
-            .as_ref()
-            .and_then(|config_schema| config_schema.get("properties"))
-            .is_none(),
-        "it takes no config: {rendered}"
-    );
 }
 
 #[test]

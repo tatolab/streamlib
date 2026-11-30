@@ -164,12 +164,18 @@ fn a_variable_holding_a_gateway_reference_renders_a_reference_edge_and_loads_bac
             track_import_path.clone(),
             "graph variable test",
         )
-        .with_config_schema(serde_json::json!({
-            "type": "object",
-            "properties": {
-                "gateway": {streamlib::sdk::descriptors::NODE_REFERENCE_SCHEMA_KEYWORD: {}}
-            }
-        })),
+        .with_input(
+            PortDescriptor::new(
+                "gateway",
+                "",
+                false,
+                PinDeclaration::exactly(PinType::NodeReference {
+                    referenced_node_type: None,
+                    one_referrer_per_referenced_node: false,
+                }),
+            )
+            .with_input_mode(streamlib::sdk::descriptors::NodeInputMode::HandedToItsNode),
+        ),
     );
     let graph = serde_json::json!({
         "stream": "gateway-variable",

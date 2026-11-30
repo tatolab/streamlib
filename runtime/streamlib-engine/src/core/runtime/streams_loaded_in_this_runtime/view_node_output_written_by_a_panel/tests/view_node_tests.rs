@@ -169,7 +169,6 @@ fn a_view_nodes_setting_its_views_settings_do_not_declare_or_type_is_refused() {
         .to_string();
     assert!(refusal.contains("`gain`"), "{refusal}");
     assert!(refusal.contains("\"loud\""), "{refusal}");
-    assert!(refusal.contains(LEVEL_VIEW_TYPE), "{refusal}");
     let refusal = stream
         .stream
         .set_pin_value(&level_id, "colour", None, Some(json!(3)))
@@ -189,36 +188,6 @@ fn a_view_nodes_setting_its_views_settings_do_not_declare_or_type_is_refused() {
         .expect_err("a view that declares no settings takes none")
         .to_string();
     assert!(refusal.contains("bpm"), "{refusal}");
-}
-
-/// Mental-revert: checking each setting on its own takes a node missing `gain`, which the
-/// mixer's settings require.
-#[test]
-#[serial]
-fn a_view_node_whose_settings_leave_out_one_they_require_is_refused() {
-    let stream = AStreamOfAProjectBringingViews::load();
-    let add_a_mixer_holding = |input_values: Value| {
-        stream.stream.add_node(
-            NodeSpec::new(
-                NodeClassImportPath::new(MIXER_VIEW_TYPE).unwrap(),
-                input_values,
-            )
-            .with_display_name("mixer".to_string()),
-        )
-    };
-
-    let refusal = add_a_mixer_holding(json!({ "trim": 0.5 }))
-        .expect_err("a mixer missing the gain its settings require is refused")
-        .to_string();
-    assert!(refusal.contains("gain"), "{refusal}");
-    let mixer_id =
-        add_a_mixer_holding(json!({ "gain": 1 })).expect("a mixer holding its gain is added");
-    let refusal = stream
-        .stream
-        .set_pin_value(&mixer_id, "gain", None, None)
-        .expect_err("taking off the gain its settings require is refused")
-        .to_string();
-    assert!(refusal.contains("gain"), "{refusal}");
 }
 
 /// Mental-revert: setting each value as it comes keeps `trim` set though `gain` is refused.

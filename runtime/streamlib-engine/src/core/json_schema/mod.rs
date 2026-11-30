@@ -11,9 +11,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::core::descriptors::{DeclaredPinType, NodeInputMode, PinAnnotations, PinLinkVerdict};
+use crate::core::descriptors::{NodeInputMode, PinAnnotations, PinLinkVerdict};
 use crate::core::graph::{GraphEdgeWithComponents, GraphNodeWithComponents};
-use crate::core::nodes::{ConfigFieldDescribedAsASetting, the_config_fields_described_as_settings};
 
 use crate::core::compiler::compiler_ops::function_node_pool::LinkCarriedThroughTheFunctionNodePool;
 
@@ -234,16 +233,11 @@ pub struct NodeDescriptorOutput {
     /// Entrypoint for non-Rust runtimes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entrypoint: Option<String>,
-    /// The config type's JSON Schema (draft 2020-12) of a node type not yet
-    /// typed; each field it lists is also under `inputs` as a setting.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub config_schema: Option<serde_json::Value>,
     /// Whether the node paces itself on real time, as a live device does: in a
     /// stepped stream it stands outside the step barrier.
     #[serde(default)]
     pub paced_by_real_time: bool,
-    /// Every input: each input port, then each setting, an input that takes
-    /// no wire, which `set_node_input_value` sets by its name.
+    /// Every input, which `set_node_input_value` sets by its name.
     pub inputs: Vec<PortDescriptorOutput>,
     /// Output port descriptors.
     pub outputs: Vec<PortDescriptorOutput>,
@@ -299,29 +293,6 @@ pub struct PortDescriptorOutput {
     /// picked from. Absent on one that states nothing.
     #[serde(default, skip_serializing_if = "PinAnnotations::is_empty")]
     pub annotations: PinAnnotations,
-}
-
-impl PortDescriptorOutput {
-    /// The input a config field of a node type not yet typed is: a setting read
-    /// when the node is set up, which takes no wire until its type is typed.
-    fn of_a_config_field(setting: ConfigFieldDescribedAsASetting) -> Self {
-        Self {
-            name: setting.name,
-            description: setting.description,
-            required: false,
-            delivery_profile: None,
-            borrow_quota: None,
-            audio_window: None,
-            values_checked: None,
-            pin: setting.pin_type.map(|pin_type| PortDeclaredPinOutput {
-                flow: pin_type.default_flow(),
-                pin_type: DeclaredPinType::Is { pin_type },
-            }),
-            input_mode: Some(NodeInputMode::HandedToItsNode),
-            default_value: setting.default_value,
-            annotations: setting.annotations,
-        }
-    }
 }
 
 /// The pin type a catalog port declares, and its flow.
@@ -747,18 +718,8 @@ impl From<&crate::core::NodeDescriptor> for NodeDescriptorOutput {
             repository: desc.repository.clone(),
             runtime: NodeRuntimeOutput::from(&desc.runtime),
             entrypoint: desc.entrypoint.clone(),
-            config_schema: desc.config_schema.clone(),
             paced_by_real_time: desc.paced_by_real_time,
-            inputs: desc
-                .inputs
-                .iter()
-                .map(PortDescriptorOutput::from)
-                .chain(
-                    the_config_fields_described_as_settings(desc)
-                        .into_iter()
-                        .map(PortDescriptorOutput::of_a_config_field),
-                )
-                .collect(),
+            inputs: desc.inputs.iter().map(PortDescriptorOutput::from).collect(),
             outputs: desc
                 .outputs
                 .iter()
@@ -848,4 +809,4 @@ mod pin_type_rendering_tests;
 mod graph_response_top_level_key_rendering_tests;
 
 #[cfg(test)]
-mod config_schema_rendering_tests;
+mod node_descriptor_rendering_tests;

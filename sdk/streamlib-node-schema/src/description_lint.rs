@@ -20,8 +20,6 @@ pub enum DescribedDeclaration {
     InputPort(String),
     /// One output port, by name.
     OutputPort(String),
-    /// One top-level key of the config, by name.
-    ConfigKey(String),
 }
 
 impl fmt::Display for DescribedDeclaration {
@@ -30,7 +28,6 @@ impl fmt::Display for DescribedDeclaration {
             DescribedDeclaration::NodeType => formatter.write_str("the node type"),
             DescribedDeclaration::InputPort(name) => write!(formatter, "input port `{name}`"),
             DescribedDeclaration::OutputPort(name) => write!(formatter, "output port `{name}`"),
-            DescribedDeclaration::ConfigKey(name) => write!(formatter, "config key `{name}`"),
         }
     }
 }
@@ -68,8 +65,7 @@ impl fmt::Display for DescriptionLintFinding {
     }
 }
 
-/// Every finding on `descriptor`: its own description, each port's, and each
-/// top-level config key's.
+/// Every finding on `descriptor`: its own description and each port's.
 pub fn lint_the_descriptions_of_a_node_type(
     descriptor: &NodeDescriptor,
 ) -> Vec<DescriptionLintFinding> {
@@ -97,19 +93,6 @@ pub fn lint_the_descriptions_of_a_node_type(
     }
     for (name, description) in described_ports(&descriptor.outputs) {
         lint(DescribedDeclaration::OutputPort(name), Some(&description));
-    }
-    let config_properties = descriptor
-        .config_schema
-        .as_ref()
-        .and_then(|document| document.get("properties"))
-        .and_then(serde_json::Value::as_object);
-    for (config_key, key_schema) in config_properties.into_iter().flatten() {
-        lint(
-            DescribedDeclaration::ConfigKey(config_key.clone()),
-            key_schema
-                .get("description")
-                .and_then(serde_json::Value::as_str),
-        );
     }
     findings
 }
@@ -218,13 +201,6 @@ mod tests {
         .with_input(port("video_in", "Frames to blur."))
         .with_input(port("mask", ""))
         .with_output(port("video", "<b>Blurred</b> frames."))
-        .with_config_schema(serde_json::json!({
-            "type": "object",
-            "properties": {
-                "radius": {"type": "integer", "description": "In pixels."},
-                "sigma": {"type": "number"},
-            }
-        }))
     }
 
     #[test]
@@ -238,7 +214,6 @@ mod tests {
                 "input port `mask` has no description",
                 "output port `video`'s description writes raw HTML, which a description's \
                  CommonMark does not allow",
-                "config key `sigma` has no description",
             ]
         );
     }

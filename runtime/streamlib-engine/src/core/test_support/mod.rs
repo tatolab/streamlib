@@ -133,58 +133,63 @@ pub(crate) fn mock_device_matched_audio_consumer_node()
 )]
 pub(crate) fn mock_node_with_a_camel_case_output_port() {}
 
-/// The one setting [`MockSourceTakingOneSetting`] takes.
-#[derive(
-    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MockSourceTakingOneSettingConfig {
-    #[serde(default)]
-    pub frame_width: Option<u32>,
-}
-
-/// Mock source whose config takes `frame_width` and refuses every other key.
+/// Mock source taking a `frame_width` Integer, set as a value or wired.
 #[crate::node(
     execution = manual,
+    input("frame_width", pin_type = Integer, takes_a_value = true),
     output("video", pin_type = Texture, formats = ["rgba8_unorm"]),
 )]
 pub(crate) fn mock_source_taking_one_setting() {}
 
-/// The two settings [`MockSourceTakingAFrameSize`] takes.
-#[derive(
-    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MockSourceTakingAFrameSizeConfig {
-    #[serde(default)]
-    pub frame_width: Option<u32>,
-    #[serde(default)]
-    pub frame_height: Option<u32>,
-}
-
-/// Mock source whose config takes `frame_width` and `frame_height`.
+/// Mock source taking a `frame_width` and a `frame_height` Integer, each set as a value or
+/// wired.
 #[crate::node(
     execution = manual,
+    input("frame_width", pin_type = Integer, takes_a_value = true),
+    input("frame_height", pin_type = Integer, takes_a_value = true),
     output("video", pin_type = Texture, formats = ["rgba8_unorm"]),
 )]
 pub(crate) fn mock_source_taking_a_frame_size() {}
 
-/// The one setting [`MockSourceReadingAnImageAsset`] takes: the image, by asset reference.
-#[derive(
-    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MockSourceReadingAnImageAssetConfig {
-    #[serde(default)]
-    pub image: Option<serde_json::Value>,
-}
-
-/// Mock source whose config names an image asset `{"asset": "<uuid>"}`.
+/// Mock source whose `image` input, an Asset of an image registered beside the ports its
+/// declaration states, names an image asset `{"asset": "<uuid>"}`.
 #[crate::node(
     execution = manual,
     output("video", pin_type = Texture, formats = ["rgba8_unorm"]),
 )]
 pub(crate) fn mock_source_reading_an_image_asset() {}
+
+/// Register [`MockSourceReadingAnImageAsset`] with its `image` input, an Asset of an image set
+/// as a value or wired, which a node's declaration states no pin type of.
+fn register_the_mock_source_reading_an_image_asset() {
+    use crate::core::descriptors::{
+        NodeInputMode, PinDeclaration, PinType, PortDescriptor, ProjectAssetMedia,
+    };
+    use crate::core::nodes::GeneratedNode;
+    let mut descriptor = <MockSourceReadingAnImageAsset::Node as GeneratedNode>::descriptor()
+        .expect("a #[node] type has a descriptor");
+    descriptor.inputs.push(
+        PortDescriptor::new(
+            "image",
+            "The image, by asset reference.",
+            false,
+            PinDeclaration::exactly(PinType::Asset {
+                media: vec![ProjectAssetMedia::Image],
+            }),
+        )
+        .with_input_mode(NodeInputMode::WireOrValue),
+    );
+    NODE_REGISTRY
+        .register_with_a_constructor_for_a_test(
+            descriptor,
+            Box::new(|_node| {
+                Ok(Box::new(MockSourceReadingAnImageAsset::Node::from_config(
+                    Default::default(),
+                )?))
+            }),
+        )
+        .expect("the mock registers");
+}
 
 /// Mock source whose body refuses, as a capture device does, when its
 /// stream may not ask the user for an access nobody has answered.
@@ -224,9 +229,9 @@ pub(crate) fn ensure_test_mocks_registered() {
         NODE_REGISTRY.register::<MockOrderedInputOnlyNode::Node>();
         NODE_REGISTRY.register::<MockReactiveInputOnlyNode::Node>();
         NODE_REGISTRY.register::<MockNodeWithACamelCaseOutputPort::Node>();
-        NODE_REGISTRY.register_with_a_config_schema_for_a_test::<MockSourceTakingOneSetting::Node, MockSourceTakingOneSettingConfig>();
-        NODE_REGISTRY.register_with_a_config_schema_for_a_test::<MockSourceTakingAFrameSize::Node, MockSourceTakingAFrameSizeConfig>();
-        NODE_REGISTRY.register_with_a_config_schema_for_a_test::<MockSourceReadingAnImageAsset::Node, MockSourceReadingAnImageAssetConfig>();
+        NODE_REGISTRY.register::<MockSourceTakingOneSetting::Node>();
+        NODE_REGISTRY.register::<MockSourceTakingAFrameSize::Node>();
+        register_the_mock_source_reading_an_image_asset();
         NODE_REGISTRY.register::<MockSourceRefusingAnAccessNobodyAskedFor::Node>();
     });
 }

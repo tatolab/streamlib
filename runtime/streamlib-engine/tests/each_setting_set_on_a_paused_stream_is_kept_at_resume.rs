@@ -8,26 +8,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use serial_test::serial;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
 use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner, RuntimeOperations};
-use streamlib::sdk::schemars::JsonSchema;
 use streamlib_project_repository::StreamGraphOperation;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[schemars(crate = "streamlib::sdk::schemars")]
-pub struct FrameSizeTakingTestNodeConfig {
-    #[serde(default)]
-    pub frame_width: u32,
-    #[serde(default)]
-    pub frame_height: u32,
-}
-
 #[streamlib::sdk::node(
     execution = manual,
+    input("frame_width", pin_type = Integer, takes_a_value = true),
+    input("frame_height", pin_type = Integer, takes_a_value = true),
 )]
 pub fn frame_size_taking_test_node() {}
 
@@ -37,7 +28,7 @@ fn a_running_stream_with_a_frame_size_taking_node() -> (
     Arc<LoadedStreamInThisRuntime>,
     Uuid,
 ) {
-    NODE_REGISTRY.register_with_a_config_schema_for_a_test::<FrameSizeTakingTestNode::Node, FrameSizeTakingTestNodeConfig>();
+    NODE_REGISTRY.register::<FrameSizeTakingTestNode::Node>();
     let project_directory = tempfile::tempdir().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner

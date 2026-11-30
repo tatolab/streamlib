@@ -12,17 +12,15 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 use crate::core::descriptors::{
-    NodeDescriptor, NodeInputMode, NodeKind, NodeValueLifetime, PinDeclaration, PinGroupSlotCount,
-    PortDescriptor,
+    NodeDescriptor, NodeInputMode, NodeKind, PinDeclaration, PinGroupSlotCount, PortDescriptor,
 };
 use crate::core::graph::PortInfo;
 use crate::core::graph::input_values::the_input_port_takes_a_value;
-use crate::core::nodes::{ConfigFieldDescribedAsASetting, the_config_fields_described_as_settings};
 
 /// A registered node type's inputs and outputs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeTypePortsDescribedOnTheWire {
-    /// Each input port, then each setting.
+    /// Each input port.
     pub inputs: Vec<NodeTypeInputDescribed>,
     /// Each output port.
     pub outputs: Vec<NodeTypePortDescribed>,
@@ -38,11 +36,6 @@ impl NodeTypePortsDescribedOnTheWire {
                 .the_inputs_with_slots(&vec![0; descriptor.pin_groups.len()])
                 .iter()
                 .map(|port| an_input_port_described(descriptor, port))
-                .chain(
-                    the_config_fields_described_as_settings(descriptor)
-                        .into_iter()
-                        .map(a_setting_described),
-                )
                 .collect(),
             outputs: descriptor.outputs.iter().map(a_port_described).collect(),
             pin_groups: descriptor
@@ -138,34 +131,5 @@ fn the_mode_of_an_input_declaring_none(
         NodeInputMode::WireOrValue
     } else {
         NodeInputMode::WireOnly
-    }
-}
-
-/// A config field of a node type not yet typed, as an input that takes a value and no wire: the
-/// schema of a value it takes is its pin type's where its schema states one
-/// exactly, else the field's own.
-fn a_setting_described(setting: ConfigFieldDescribedAsASetting) -> NodeTypeInputDescribed {
-    let declared = setting.pin_type.map(|pin_type| PinDeclaration {
-        annotations: setting.annotations.clone(),
-        ..PinDeclaration::exactly(pin_type)
-    });
-    NodeTypeInputDescribed {
-        port: NodeTypePortDescribed {
-            name: setting.name,
-            documentation: setting.description,
-            pin: declared.as_ref().map(|declared| NodeTypePortPin {
-                pin_type: declared.pin_type.clone(),
-                flow: declared.flow,
-            }),
-            annotations: setting.annotations,
-        },
-        mode: Some(NodeTypeInputMode::WireOrValue),
-        takes_a_wire: false,
-        default_value: setting.default_value,
-        lifetime: Some(NodeValueLifetime::Kept),
-        value_json_schema: declared
-            .as_ref()
-            .and_then(PinDeclaration::value_json_schema)
-            .or(Some(setting.field_value_json_schema)),
     }
 }

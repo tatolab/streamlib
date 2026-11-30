@@ -595,8 +595,7 @@ impl GraphSnapshot {
 mod tests;
 
 /// Each value and each link end of one level's `nodes` and `links`, and of every fragment level
-/// they hold, held under a name a port had moved to the port's current name. A value under a
-/// field the node type's config schema lists stays under its own name, and a link held under
+/// they hold, held under a name a port had moved to the port's current name. A link held under
 /// several names its ports had is held once. A node of a type that takes no config exposes no
 /// config field: each it exposed, saved before its type was typed, is now an input of its own
 /// or was merged into one, so it is dropped.
@@ -618,13 +617,8 @@ fn each_port_of_one_level_under_its_current_name(
             continue;
         };
         node.exposed_config_fields.clear();
-        let config_fields = node_types.the_settings_its_config_schema_lists(&node.node_type);
-        let (config_values, input_values): (serde_json::Map<_, _>, serde_json::Map<_, _>) =
-            std::mem::take(&mut node.input_values)
-                .into_iter()
-                .partition(|(name, _)| config_fields.contains(name));
-        node.input_values = ports.input_values_under_the_current_names(input_values);
-        node.input_values.extend(config_values);
+        node.input_values =
+            ports.input_values_under_the_current_names(std::mem::take(&mut node.input_values));
         if let Ok(cast) = cast_exposed_name_to_url_safe(&node.name) {
             ports_of_each_node.insert(cast.into_owned(), ports);
         }
