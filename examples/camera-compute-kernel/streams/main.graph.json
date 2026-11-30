@@ -10,6 +10,16 @@
         "node": "f9ec8b3e-69d8-4027-a8b5-d884c75ac64b",
         "port": "camera_frame_from_upstream"
       }
+    },
+    {
+      "source": {
+        "node": "f9ec8b3e-69d8-4027-a8b5-d884c75ac64b",
+        "port": "grayscale_frame_to_downstream"
+      },
+      "target": {
+        "node": "99532f4b-a2af-56a8-abb1-f64b30e3cd8a",
+        "port": "video"
+      }
     }
   ],
   "nodes": [
@@ -29,6 +39,11 @@
       },
       "name": "grayscalecompute",
       "type": "nodes.grayscale_compute:GrayscaleCompute"
+    },
+    {
+      "id": "99532f4b-a2af-56a8-abb1-f64b30e3cd8a",
+      "name": "audio-video-preview",
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
     }
   ]
 }

@@ -529,6 +529,15 @@ pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
     let mut command = run_command().map_err(|refusal| refuse(refusal.to_string()))?;
     let mut child =
         spawn_outside_every_iceoryx2_listener_bind(&mut command).map_err(|spawn_failure| {
+            if std::fs::symlink_metadata(&stream_environment.interpreter).is_err()
+                && stream_environment.project_directory.is_dir()
+            {
+                return refuse(format!(
+                    "the project's Python environment was not made: there is no interpreter at \
+                     `{interpreter}`. A failed `uv sync` of the project keeps it from being made, \
+                     and the stream's failure quotes that sync's error when it ran"
+                ));
+            }
             refuse(format!(
                 "the stream's interpreter `{interpreter}` could not be started in `{}`: \
                  {spawn_failure}",

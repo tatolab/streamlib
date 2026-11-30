@@ -210,6 +210,42 @@ fn a_run_whose_venv_uv_cannot_make_holds_each_stream_stopped_from_its_document_f
 
 #[test]
 #[serial]
+fn a_stream_naming_python_node_types_whose_venv_uv_cannot_make_is_listed_failed_in_uvs_words() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::with_no_venv();
+    project.write_the_graph_document(the_graph_of_a_stream_naming_a_type_not_described("camera"));
+    let stub_uv = StubRuntimeUnitUv::failing_writing(UV_RESOLUTION_FAILURE);
+    stub_uv.handed_to(&runner);
+
+    let run = runner
+        .load_the_project_off_its_queue(project.run_request())
+        .unwrap();
+
+    let (stream, failed_because) = the_one_failed_stream_of(&run);
+    assert!(
+        failed_because.contains(UV_RESOLUTION_FAILURE),
+        "{failed_because}"
+    );
+    let listed = runner
+        .list_streams()
+        .into_iter()
+        .find(|listed| listed.stream_id == stream.stream_id)
+        .unwrap();
+    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.failed_because.as_deref(), Some(failed_because));
+    assert!(
+        listed
+            .condition
+            .diagnostics
+            .first()
+            .is_some_and(|diagnostic| diagnostic.words.contains(UV_RESOLUTION_FAILURE)),
+        "{listed:?}"
+    );
+}
+
+#[test]
+#[serial]
 fn a_run_whose_venv_uv_cannot_make_writes_uvs_lines_to_the_projects_log_under_no_stream() {
     let state_directory = tempfile::tempdir().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Component, Path};
 
-use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
+use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
 use crate::project_file::ProjectImport;
@@ -18,8 +18,11 @@ pub const PYPROJECT_FILE_NAME: &str = "pyproject.toml";
 /// source into `imports/` that no import holds now taken out with its requirement. Each source
 /// is written `{ path = "imports/<folder>", package = false }`: uv installs the module's
 /// requirements and never builds the module, so no import's code reaches the project's shared
-/// import path. A manifest with no `[project]` table has no requirements to name an import in,
-/// so it is left as it is.
+/// import path. A distribution an import requires and sources from files it ships, such as a
+/// module's wheels, is the import's to bring: the project's own source for it is taken out, since
+/// uv refuses two sources for one distribution, and so is its requirement, which with no source
+/// left would send uv to an index for it on every platform the import's wheels leave out. A manifest with no `[project]` table
+/// has no requirements to name an import in, so it is left as it is.
 pub fn pyproject_with_each_import_as_a_uv_path_source(
     pyproject_text: &str,
     project_directory: &Path,
@@ -38,12 +41,16 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
         return Ok(pyproject_text.to_owned());
     }
     let mut source_path_of_each_requirement = BTreeMap::new();
+    let mut distributions_the_imports_bring = Vec::new();
     for import in imports {
         let import_folder = project_directory
             .join(PROJECT_IMPORTS_DIRECTORY)
             .join(&import.folder);
-        if let Some(distribution_name) = the_distribution_name_the_folder_declares(&import_folder)?
-        {
+        let Some(declared) = what_the_folder_declares(&import_folder)? else {
+            continue;
+        };
+        distributions_the_imports_bring.extend(declared.distributions_it_brings);
+        if let Some(distribution_name) = declared.distribution_name {
             let source_path = format!("{PROJECT_IMPORTS_DIRECTORY}/{}", import.folder);
             if let Some(first_source_path) =
                 source_path_of_each_requirement.insert(distribution_name.clone(), source_path)
@@ -75,7 +82,9 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
         .iter()
         .map(|(name, _)| name.to_owned())
         .filter(|name| {
-            source_path_of_each_requirement.contains_key(&normalized_distribution_name(name))
+            let name = normalized_distribution_name(name);
+            source_path_of_each_requirement.contains_key(&name)
+                || distributions_the_imports_bring.contains(&name)
         })
         .collect();
     for name in requirements_no_import_holds
@@ -98,6 +107,12 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
     let names_taken_out: Vec<String> = requirements_no_import_holds
         .iter()
         .map(|name| normalized_distribution_name(name))
+        .chain(
+            distributions_the_imports_bring
+                .iter()
+                .filter(|name| !source_path_of_each_requirement.contains_key(*name))
+                .cloned(),
+        )
         .collect();
     requirements.retain(|requirement| {
         requirement
@@ -361,11 +376,19 @@ fn is_a_source_into_the_first_party_module_links_folder(source: &Item) -> bool {
         })
 }
 
-/// The distribution name `folder`'s own `pyproject.toml` declares, normalized; `None` when the
-/// folder holds no `pyproject.toml` or it names no `[project].name`.
-fn the_distribution_name_the_folder_declares(
+/// What an import folder's `pyproject.toml` declares, read by [`what_the_folder_declares`].
+struct WhatAnImportFolderDeclares {
+    /// Its `[project].name`, normalized; `None` when it names none.
+    distribution_name: Option<String>,
+    /// Each distribution it brings, normalized: one its `[project].dependencies` requires and its
+    /// `[tool.uv.sources]` takes only from files it ships, such as a module's wheels.
+    distributions_it_brings: Vec<String>,
+}
+
+/// What the `pyproject.toml` in `folder` declares; `None` when it holds none.
+fn what_the_folder_declares(
     folder: &Path,
-) -> Result<Option<String>, ProjectRepositoryRefusal> {
+) -> Result<Option<WhatAnImportFolderDeclares>, ProjectRepositoryRefusal> {
     let path = folder.join(PYPROJECT_FILE_NAME);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -378,11 +401,86 @@ fn the_distribution_name_the_folder_declares(
             why: not_toml.to_string(),
         }
     })?;
-    Ok(pyproject
+    let distribution_name = pyproject
         .get("project")
         .and_then(|project| project.get("name"))
         .and_then(Item::as_str)
-        .map(normalized_distribution_name))
+        .map(normalized_distribution_name);
+    let names_it_requires: Vec<String> = pyproject
+        .get("project")
+        .and_then(|project| project.get("dependencies"))
+        .and_then(Item::as_array)
+        .map(|requirements| {
+            requirements
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|requirement| {
+                    normalized_distribution_name(the_name_a_requirement_names(requirement))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let distributions_it_brings = pyproject
+        .get("tool")
+        .and_then(|tool| tool.get("uv"))
+        .and_then(|uv| uv.get("sources"))
+        .and_then(Item::as_table_like)
+        .map(|sources| {
+            sources
+                .iter()
+                .filter(|(_, source)| every_path_of_the_source_is_a_file_the_folder_ships(source))
+                .map(|(name, _)| normalized_distribution_name(name))
+                .filter(|name| names_it_requires.contains(name))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Some(WhatAnImportFolderDeclares {
+        distribution_name,
+        distributions_it_brings,
+    }))
+}
+
+/// Whether `source`, one uv source or an array of them split by marker, takes its distribution
+/// only from files the folder declaring it ships: relative paths that stay inside it, outside its
+/// `.tatolab/` (the first-party module links the runtime writes into every project, which name the
+/// same wheels as the importing project's own) and its own `imports/`.
+fn every_path_of_the_source_is_a_file_the_folder_ships(source: &Item) -> bool {
+    let is_a_file_the_folder_ships = |path: &str| {
+        let path = Path::new(path);
+        let first_part = path.components().find_map(|component| match component {
+            Component::Normal(part) => Some(part),
+            _ => None,
+        });
+        path.is_relative()
+            && path
+                .components()
+                .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
+            && first_part.is_some_and(|first_part| {
+                first_part != ".tatolab" && first_part != PROJECT_IMPORTS_DIRECTORY
+            })
+    };
+    let path_of = |one_source: &dyn TableLike| {
+        one_source
+            .get("path")
+            .and_then(Item::as_str)
+            .map(str::to_owned)
+    };
+    let paths: Vec<Option<String>> = match source {
+        Item::Value(Value::Array(sources)) => sources
+            .iter()
+            .map(|one_source| {
+                one_source
+                    .as_inline_table()
+                    .and_then(|table| path_of(table))
+            })
+            .collect(),
+        Item::ArrayOfTables(sources) => sources.iter().map(|table| path_of(table)).collect(),
+        _ => vec![source.as_table_like().and_then(path_of)],
+    };
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|path| path.as_deref().is_some_and(is_a_file_the_folder_ships))
 }
 
 fn is_a_source_into_the_imports_folder(source: &Item) -> bool {
@@ -487,444 +585,4 @@ fn normalized_distribution_name(name: &str) -> String {
 }
 
 #[cfg(all(test, feature = "history"))]
-mod tests {
-    use super::*;
-
-    fn an_import_named(project_directory: &Path, folder: &str, name: &str) -> ProjectImport {
-        let import_folder = project_directory.join("imports").join(folder);
-        std::fs::create_dir_all(&import_folder).unwrap();
-        std::fs::write(
-            import_folder.join(PYPROJECT_FILE_NAME),
-            format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),
-        )
-        .unwrap();
-        ProjectImport {
-            project: uuid::Uuid::new_v4(),
-            folder: folder.to_owned(),
-            source: "/elsewhere".to_owned(),
-            version: "0".repeat(64),
-            copied_files: BTreeMap::new(),
-        }
-    }
-
-    const SCAFFOLDED_PYPROJECT: &str = "[project]\nname = \"cell\"\nversion = \"0.1.0\"\n\
-        dependencies = [\"tatolab-stream>=0.68\", \"numpy>=2.1\"]\n\n\
-        [[tool.uv.index]]\nname = \"tatolab\"\nurl = \"https://get.tatolab.com/simple/\"\n";
-
-    #[test]
-    fn an_import_becomes_a_requirement_and_a_path_source_that_never_builds_it() {
-        let project = tempfile::tempdir().unwrap();
-        let arm = an_import_named(project.path(), "robot-arm", "Robot_Arm");
-
-        let written = pyproject_with_each_import_as_a_uv_path_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            &[arm],
-        )
-        .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&written).unwrap();
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "robot-arm"]).unwrap()
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["sources"]["robot-arm"],
-            toml::from_str::<toml::Value>("path = \"imports/robot-arm\"\npackage = false").unwrap()
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["index"][0]["name"].as_str(),
-            Some("tatolab")
-        );
-        assert!(written.contains("[tool.uv.sources]"), "{written}");
-    }
-
-    #[test]
-    fn a_removed_import_takes_its_requirement_and_source_out_and_leaves_the_rest() {
-        let project = tempfile::tempdir().unwrap();
-        let arm = an_import_named(project.path(), "robot-arm", "robot-arm");
-        let with_the_arm = pyproject_with_each_import_as_a_uv_path_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            &[arm],
-        )
-        .unwrap();
-
-        let without =
-            pyproject_with_each_import_as_a_uv_path_source(&with_the_arm, project.path(), &[])
-                .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&without).unwrap();
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1"]).unwrap()
-        );
-        assert!(
-            pyproject["tool"]["uv"].get("sources").is_none(),
-            "{without}"
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["index"][0]["name"].as_str(),
-            Some("tatolab")
-        );
-    }
-
-    #[test]
-    fn an_import_holding_no_pyproject_is_no_requirement() {
-        let project = tempfile::tempdir().unwrap();
-        let import = ProjectImport {
-            project: uuid::Uuid::new_v4(),
-            folder: "media-only".to_owned(),
-            source: "/elsewhere".to_owned(),
-            version: "0".repeat(64),
-            copied_files: BTreeMap::new(),
-        };
-
-        let written = pyproject_with_each_import_as_a_uv_path_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            &[import],
-        )
-        .unwrap();
-
-        assert_eq!(written, SCAFFOLDED_PYPROJECT);
-    }
-
-    #[test]
-    fn two_imports_declaring_one_distribution_are_refused() {
-        let project = tempfile::tempdir().unwrap();
-        let arm = an_import_named(project.path(), "robot-arm", "robot-arm");
-        let other_arm = an_import_named(project.path(), "other-arm", "Robot_Arm");
-
-        let refusal = pyproject_with_each_import_as_a_uv_path_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            &[arm, other_arm],
-        )
-        .unwrap_err();
-
-        assert!(
-            matches!(
-                refusal,
-                ProjectRepositoryRefusal::ImportsDeclareOneDistribution { .. }
-            ),
-            "{refusal}"
-        );
-    }
-
-    #[test]
-    fn an_inline_sources_table_and_a_source_spelled_another_way_are_rewritten_once() {
-        let project = tempfile::tempdir().unwrap();
-        let arm = an_import_named(project.path(), "robot-arm", "robot-arm");
-        let pyproject = "[project]\nname = \"cell\"\ndependencies = [\"Robot_Arm\"]\n\n\
-            [tool.uv]\nsources = { Robot_Arm = { path = \"elsewhere\" }, torch = { index = \"pytorch\" } }\n";
-
-        let written =
-            pyproject_with_each_import_as_a_uv_path_source(pyproject, project.path(), &[arm])
-                .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&written).unwrap();
-        let sources = pyproject["tool"]["uv"]["sources"].as_table().unwrap();
-        assert_eq!(
-            sources.keys().collect::<Vec<_>>(),
-            ["robot-arm", "torch"],
-            "{written}"
-        );
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["Robot_Arm"]).unwrap()
-        );
-    }
-
-    #[test]
-    fn a_requirement_already_naming_an_import_is_kept_as_written() {
-        let project = tempfile::tempdir().unwrap();
-        let arm = an_import_named(project.path(), "robot-arm", "robot-arm");
-        let pyproject = "[project]\nname = \"cell\"\ndependencies = [\"robot-arm[vision]>=2\"]\n";
-
-        let written =
-            pyproject_with_each_import_as_a_uv_path_source(pyproject, project.path(), &[arm])
-                .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&written).unwrap();
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["robot-arm[vision]>=2"]).unwrap()
-        );
-    }
-
-    #[test]
-    fn a_manifest_with_no_project_table_is_left_as_it_is() {
-        let project = tempfile::tempdir().unwrap();
-        let arm = an_import_named(project.path(), "robot-arm", "robot-arm");
-        let pyproject = "[dependency-groups]\ndev = [\"pytest\"]\n";
-
-        let written =
-            pyproject_with_each_import_as_a_uv_path_source(pyproject, project.path(), &[arm])
-                .unwrap();
-
-        assert_eq!(written, pyproject);
-    }
-
-    fn tatolab_compositor_as_a_first_party_module() -> FirstPartyModuleDeclaredByAProject {
-        FirstPartyModuleDeclaredByAProject {
-            distribution_name: "tatolab-compositor".to_owned(),
-            link_file_name: "tatolab_compositor-0.68.51-py3-none-any.whl".to_owned(),
-        }
-    }
-
-    #[test]
-    fn a_first_party_module_becomes_a_requirement_and_a_path_source_through_its_link() {
-        let project = tempfile::tempdir().unwrap();
-
-        let written = pyproject_with_each_first_party_module_as_a_uv_path_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            &[tatolab_compositor_as_a_first_party_module()],
-        )
-        .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&written).unwrap();
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "tatolab-compositor"])
-                .unwrap()
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["sources"]["tatolab-compositor"],
-            toml::from_str::<toml::Value>(
-                "path = \".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl\""
-            )
-            .unwrap()
-        );
-        assert_eq!(
-            pyproject_with_each_first_party_module_as_a_uv_path_source(
-                &written,
-                project.path(),
-                &[tatolab_compositor_as_a_first_party_module()],
-            )
-            .unwrap(),
-            written,
-            "a project that declares it already is left as it is"
-        );
-    }
-
-    #[test]
-    fn the_stream_package_the_runtime_carries_keeps_the_scaffolds_floor_and_gains_a_link_source() {
-        let project = tempfile::tempdir().unwrap();
-        let tatolab_stream_as_a_first_party_package = FirstPartyModuleDeclaredByAProject {
-            distribution_name: "tatolab-stream".to_owned(),
-            link_file_name: "tatolab_stream-0.68.56-py3-none-any.whl".to_owned(),
-        };
-
-        let written = pyproject_with_each_first_party_module_as_a_uv_path_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            &[
-                tatolab_stream_as_a_first_party_package,
-                tatolab_compositor_as_a_first_party_module(),
-            ],
-        )
-        .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&written).unwrap();
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "tatolab-compositor"])
-                .unwrap()
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["sources"]["tatolab-stream"]["path"].as_str(),
-            Some(".tatolab/first-party-imports/tatolab_stream-0.68.56-py3-none-any.whl")
-        );
-    }
-
-    #[test]
-    fn the_carried_wheels_link_is_named_once_as_find_links_and_taken_out_with_the_wheels() {
-        let project = tempfile::tempdir().unwrap();
-        let with_a_find_links_of_its_own =
-            format!("{SCAFFOLDED_PYPROJECT}\n[tool.uv]\nfind-links = [\"../wheels\"]\n");
-
-        let declared = pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
-            &with_a_find_links_of_its_own,
-            project.path(),
-            true,
-        )
-        .unwrap();
-        let pyproject: toml::Value = toml::from_str(&declared).unwrap();
-        assert_eq!(
-            pyproject["tool"]["uv"]["find-links"],
-            toml::Value::try_from(["../wheels", ".tatolab/carried-wheels"]).unwrap()
-        );
-        assert_eq!(
-            pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
-                &declared,
-                project.path(),
-                true
-            )
-            .unwrap(),
-            declared,
-            "a project that names it already is left as it is"
-        );
-
-        let taken_out = pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
-            &declared,
-            project.path(),
-            false,
-        )
-        .unwrap();
-        let pyproject: toml::Value = toml::from_str(&taken_out).unwrap();
-        assert_eq!(
-            pyproject["tool"]["uv"]["find-links"],
-            toml::Value::try_from(["../wheels"]).unwrap()
-        );
-    }
-
-    #[test]
-    fn a_scaffolded_project_gains_a_find_links_table_and_loses_it_with_the_wheels() {
-        let project = tempfile::tempdir().unwrap();
-        let declared = pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            true,
-        )
-        .unwrap();
-        let pyproject: toml::Value = toml::from_str(&declared).unwrap();
-        assert_eq!(
-            pyproject["tool"]["uv"]["find-links"],
-            toml::Value::try_from([".tatolab/carried-wheels"]).unwrap()
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["index"][0]["name"].as_str(),
-            Some("tatolab")
-        );
-
-        let taken_out = pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
-            &declared,
-            project.path(),
-            false,
-        )
-        .unwrap();
-        let pyproject: toml::Value = toml::from_str(&taken_out).unwrap();
-        assert!(
-            pyproject["tool"]["uv"].get("find-links").is_none(),
-            "{taken_out}"
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["index"][0]["name"].as_str(),
-            Some("tatolab")
-        );
-    }
-
-    #[test]
-    fn a_link_source_to_an_earlier_wheel_is_written_again_to_the_wheel_carried_now() {
-        let project = tempfile::tempdir().unwrap();
-        let pyproject = "[project]\nname = \"suite\"\ndependencies = [\"tatolab-compositor\"]\n\n\
-            [tool.uv.sources]\n\
-            tatolab-compositor = { path = \".tatolab/first-party-imports/tatolab-compositor\" }\n";
-
-        let written = pyproject_with_each_first_party_module_as_a_uv_path_source(
-            pyproject,
-            project.path(),
-            &[tatolab_compositor_as_a_first_party_module()],
-        )
-        .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&written).unwrap();
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-compositor"]).unwrap()
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["sources"]["tatolab-compositor"]["path"].as_str(),
-            Some(".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl")
-        );
-    }
-
-    #[test]
-    fn a_source_the_project_holds_for_a_first_party_module_is_kept_as_written() {
-        let project = tempfile::tempdir().unwrap();
-        let pyproject = "[project]\nname = \"suite\"\ndependencies = [\"tatolab-compositor\"]\n\n\
-            [tool.uv.sources]\ntatolab-compositor = { path = \"../../packages/tatolab-compositor\" }\n";
-
-        let written = pyproject_with_each_first_party_module_as_a_uv_path_source(
-            pyproject,
-            project.path(),
-            &[tatolab_compositor_as_a_first_party_module()],
-        )
-        .unwrap();
-
-        assert_eq!(written, pyproject);
-    }
-
-    #[test]
-    fn a_first_party_module_the_runtime_no_longer_carries_is_taken_out_and_imports_are_left() {
-        let project = tempfile::tempdir().unwrap();
-        let arm = an_import_named(project.path(), "robot-arm", "robot-arm");
-        let with_the_arm = pyproject_with_each_import_as_a_uv_path_source(
-            SCAFFOLDED_PYPROJECT,
-            project.path(),
-            &[arm],
-        )
-        .unwrap();
-        let with_both = pyproject_with_each_first_party_module_as_a_uv_path_source(
-            &with_the_arm,
-            project.path(),
-            &[tatolab_compositor_as_a_first_party_module()],
-        )
-        .unwrap();
-
-        let without_ops = pyproject_with_each_first_party_module_as_a_uv_path_source(
-            &with_both,
-            project.path(),
-            &[],
-        )
-        .unwrap();
-
-        let pyproject: toml::Value = toml::from_str(&without_ops).unwrap();
-        assert_eq!(
-            pyproject["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "robot-arm"]).unwrap()
-        );
-        assert_eq!(
-            pyproject["tool"]["uv"]["sources"]
-                .as_table()
-                .unwrap()
-                .keys()
-                .collect::<Vec<_>>(),
-            ["robot-arm"]
-        );
-    }
-
-    #[test]
-    fn the_first_party_module_links_a_pyproject_names_are_each_one_file_in_the_links_folder() {
-        let named = first_party_module_links_a_pyproject_names(
-            "[project]\nname = \"lib\"\n\n[tool.uv.sources]\n\
-             tatolab-stream = { path = \".tatolab/first-party-imports/tatolab_stream-0.68.59-py3-none-any.whl\" }\n\
-             tatolab-compositor = { path = \".tatolab/first-party-imports/tatolab-compositor/inner\" }\n\
-             robot-arm = { path = \"imports/robot-arm\", package = false }\n",
-            Path::new("/lib"),
-        )
-        .unwrap();
-
-        assert_eq!(
-            named,
-            [FirstPartyModuleDeclaredByAProject {
-                distribution_name: "tatolab-stream".to_owned(),
-                link_file_name: "tatolab_stream-0.68.59-py3-none-any.whl".to_owned(),
-            }]
-        );
-        assert!(
-            first_party_module_links_a_pyproject_names(
-                "[project]\nname = \"lib\"\n",
-                Path::new("/lib")
-            )
-            .unwrap()
-            .is_empty()
-        );
-        assert!(distribution_names_are_one(
-            "tatolab_stream",
-            "Tatolab-Stream"
-        ));
-    }
-}
+mod tests;
