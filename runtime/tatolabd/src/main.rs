@@ -36,6 +36,7 @@ use crate::tatolabd_command_line::TatolabdCommandLine;
 fn main() -> ExitCode {
     let TatolabdCommandLine {
         ends_with_its_standard_input,
+        closes_every_project_at_its_start,
     } = TatolabdCommandLine::parse();
 
     let node_interpreter_lend_directory = match runtime_unit_lend::the_lend_beside_this_executable()
@@ -104,6 +105,7 @@ fn main() -> ExitCode {
             runtime_run_in_progress_record,
             &how_the_previous_run_ended,
             loopback_http_listener_bound_by_the_machine_runtime_lock,
+            closes_every_project_at_its_start,
         )
     }));
     match hosted {

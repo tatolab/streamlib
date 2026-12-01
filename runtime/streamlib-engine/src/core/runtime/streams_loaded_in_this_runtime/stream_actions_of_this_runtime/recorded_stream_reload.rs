@@ -13,6 +13,43 @@ impl Runner {
         }
     }
 
+    /// Record closed every stream an earlier run left open, in place of re-loading its
+    /// project, as a runtime an app runs as its child does at its start: the app opens each
+    /// project again as one of its windows shows it. Answers the ids of the streams recorded
+    /// closed; a record an earlier runtime wrote, one that cannot be read and one that cannot
+    /// be written are logged and left in place.
+    pub fn close_every_stream_left_open_at_the_start(&self) -> Vec<String> {
+        let Some(stream_records) = self.stream_records() else {
+            return Vec::new();
+        };
+        let mut closed = Vec::new();
+        for read in stream_records.read_every() {
+            let record = match read {
+                Ok(StreamRecordAsRead::Current(record)) if !record.closed => record,
+                Ok(_) => continue,
+                Err(unreadable) => {
+                    tracing::error!("{unreadable}; it is skipped and left in place");
+                    continue;
+                }
+            };
+            match stream_records.change_the_record(&record.stream_id, StreamRecord::mark_closed) {
+                Ok(_) => {
+                    tracing::info!(
+                        "the stream `{}` is recorded closed with its project, as the runtime \
+                         starts for an app that opens it",
+                        record.stream_id
+                    );
+                    closed.push(record.stream_id);
+                }
+                Err(not_written) => tracing::error!(
+                    "the stream `{}` was not recorded closed, so it stays open: {not_written}",
+                    record.stream_id
+                ),
+            }
+        }
+        closed
+    }
+
     /// Queue one re-load per project holding a record not closed, as a runtime does at its
     /// start, and answer the actions. Each loads only those records of its project, a failed
     /// one held stopped from its document; a record failed for crashing the runtime, one an

@@ -4,7 +4,8 @@
 //! `tatolabd` names no stream at its start: streams are loaded into it over its
 //! local API.
 
-/// `tatolabd`, with `--help`, `--version` and `--ends-with-its-standard-input`.
+/// `tatolabd`, with `--help`, `--version`, `--ends-with-its-standard-input` and
+/// `--closes-every-project-at-its-start`.
 #[derive(Debug, clap::Parser)]
 #[command(
     name = "tatolabd",
@@ -18,4 +19,8 @@ pub(crate) struct TatolabdCommandLine {
     /// its child holds the write end, so the runtime never outlives the app.
     #[arg(long)]
     pub(crate) ends_with_its_standard_input: bool,
+    /// Record closed every project an earlier run left open, in place of re-loading it at the
+    /// start: an app running the runtime as its child opens each project as its window shows it.
+    #[arg(long)]
+    pub(crate) closes_every_project_at_its_start: bool,
 }
