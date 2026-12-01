@@ -124,7 +124,8 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     // MARK: The source stream, the camera applications see.
 
     func startSourceStream() {
-        queue.async {
+        queue.async { [weak self] in
+            guard let self else { return }
             self.sourceTimer?.cancel()
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(
@@ -229,7 +230,8 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     // MARK: The sink stream, fed by VirtualCameraSink.
 
     func startSinkStream(client: CMIOExtensionClient) {
-        queue.async {
+        queue.async { [weak self] in
+            guard let self else { return }
             self.sinkClient = client
             self.sinkTimer?.cancel()
             let timer = DispatchSource.makeTimerSource(queue: self.queue)

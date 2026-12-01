@@ -26,7 +26,7 @@ use objc2_core_video::{
 
 /// The device UID Tato Studio Camera registers, `tatoStudioCameraDeviceUUID`
 /// in `runtime/tatolab-camera-extension/main.swift`.
-pub const TATO_STUDIO_CAMERA_DEVICE_UID: &str = "5A1C3E0B-7D2F-4B8E-9C61-3F0A2B7E4D19";
+pub(crate) const TATO_STUDIO_CAMERA_DEVICE_UID: &str = "5A1C3E0B-7D2F-4B8E-9C61-3F0A2B7E4D19";
 
 /// The camera's name in every picker.
 pub const TATO_STUDIO_CAMERA_NAME: &str = "Tato Studio Camera";
@@ -291,7 +291,7 @@ impl CoreMediaIoCameraSink {
         height: u32,
         frames_per_second: Option<u32>,
     ) -> Result<()> {
-        if width == 0 || height == 0 || width % 2 != 0 {
+        if width == 0 || height == 0 || !width.is_multiple_of(2) {
             return Err(CoreMediaIoCameraRefusal::FrameRefused(format!(
                 "a {width}x{height} extent cannot be a YUY2 picture: the width must be even and \
                  both dimensions non-zero"
