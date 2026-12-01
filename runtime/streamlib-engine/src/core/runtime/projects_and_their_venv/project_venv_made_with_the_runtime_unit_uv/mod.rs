@@ -111,6 +111,22 @@ fn refuse_a_project_directory_not_named_by_its_absolute_path(
     Ok(())
 }
 
+/// Refuse `project_directory` as one no `.venv` is made in: one not named by its absolute
+/// path, or one that does not exist.
+pub(crate) fn refuse_a_project_directory_no_venv_is_made_in(
+    project_directory: &Path,
+) -> Result<(), ProjectVenvNotMade> {
+    refuse_a_project_directory_not_named_by_its_absolute_path(project_directory)
+        .map_err(ProjectVenvNotMade::Refused)?;
+    if !project_directory.is_dir() {
+        return Err(ProjectVenvNotMade::Refused(Error::Configuration(format!(
+            "the project directory {} does not exist",
+            project_directory.display()
+        ))));
+    }
+    Ok(())
+}
+
 /// How long `.venv/bin/python -I -c ""` may take to show that the venv's
 /// interpreter runs.
 pub(crate) const PROJECT_VENV_INTERPRETER_PROBE_BOUND: Duration = Duration::from_secs(10);
@@ -169,25 +185,39 @@ pub(crate) fn make_the_projects_venv_current_with_the_runtime_unit_uv(
     is_interrupted_by_the_host: &dyn Fn() -> bool,
     report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
+    refuse_a_project_directory_no_venv_is_made_in(project_directory)?;
+    declare_what_the_runtime_unit_carries_in_the_project(
+        project_directory,
+        packages_the_runtime_unit_carries,
+    )?;
+    make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
+        project_directory,
+        runtime_unit_uv,
+        packages_the_runtime_unit_carries,
+        is_interrupted_by_the_host,
+        report_of_the_venv_sync,
+    )
+}
+
+/// [`make_the_projects_venv_current_with_the_runtime_unit_uv`] for a project directory its
+/// caller has refused as [`refuse_a_project_directory_no_venv_is_made_in`] does and declared
+/// what the runtime unit carries in, as
+/// [`declare_what_the_runtime_unit_carries_in_the_project`] does.
+pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
+    project_directory: &Path,
+    runtime_unit_uv: Option<&Path>,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+    is_interrupted_by_the_host: &dyn Fn() -> bool,
+    report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
+) -> Result<(), ProjectVenvNotMade> {
     let first_party_module_wheels = &packages_the_runtime_unit_carries.first_party_module_wheels;
     let project = project_directory.display();
-    refuse_a_project_directory_not_named_by_its_absolute_path(project_directory)
-        .map_err(ProjectVenvNotMade::Refused)?;
-    if !project_directory.is_dir() {
-        return Err(ProjectVenvNotMade::Refused(Error::Configuration(format!(
-            "the project directory {project} does not exist"
-        ))));
-    }
     let an_interrupt_refusal = || {
         ProjectVenvNotMade::Refused(Error::Runtime(format!(
             "the .venv of {project} was not made: {}",
             what_interrupted_a_load()
         )))
     };
-    declare_what_the_runtime_unit_carries_in_the_project(
-        project_directory,
-        packages_the_runtime_unit_carries,
-    )?;
     let interpreter = the_projects_venv_interpreter(project_directory);
     let venv = project_directory.join(".venv");
     let why_the_interpreter_does_not_run = match probe_the_venv_interpreter(
@@ -292,9 +322,10 @@ pub(crate) fn declare_what_the_runtime_unit_carries_in_the_project(
 
 /// Make the `.venv` of the project in `project_directory` again from nothing with
 /// `runtime_unit_uv`: what stands at `.venv` is removed, whether or not its interpreter runs,
-/// and [`make_the_projects_venv_current_with_the_runtime_unit_uv`] makes it. A runtime given
-/// no uv removes nothing and fails saying so.
-pub(crate) fn make_the_projects_venv_from_scratch_with_the_runtime_unit_uv(
+/// and [`make_the_declared_projects_venv_current_with_the_runtime_unit_uv`] makes it, so its
+/// caller has refused and declared as that function asks. A runtime given no uv removes
+/// nothing and fails saying so.
+pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv(
     project_directory: &Path,
     runtime_unit_uv: Option<&Path>,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
@@ -310,7 +341,7 @@ pub(crate) fn make_the_projects_venv_from_scratch_with_the_runtime_unit_uv(
         });
     }
     remove_what_stands_at(&project_directory.join(".venv"))?;
-    make_the_projects_venv_current_with_the_runtime_unit_uv(
+    make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         project_directory,
         runtime_unit_uv,
         packages_the_runtime_unit_carries,

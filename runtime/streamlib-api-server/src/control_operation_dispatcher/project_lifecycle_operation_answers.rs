@@ -57,18 +57,18 @@ impl ControlOperationDispatcher {
             from_scratch,
             remove_unrecorded_import_folders,
         } = request;
-        let removes_unrecorded_import_folders = remove_unrecorded_import_folders.unwrap_or(false);
-        let from_scratch = from_scratch
-            .unwrap_or(false)
-            .then_some(ProjectLoadedFromScratch {
-                removes_unrecorded_import_folders,
-            });
-        if removes_unrecorded_import_folders && from_scratch.is_none() {
+        if remove_unrecorded_import_folders == Some(true) && from_scratch != Some(true) {
             return Err(ControlOperationRefusal::failed(
                 "`remove_unrecorded_import_folders` removes folders only as part of a \
                  from-scratch load; send `from_scratch` with it",
             ));
         }
+        let from_scratch = from_scratch
+            .unwrap_or(false)
+            .then_some(ProjectLoadedFromScratch {
+                removes_unrecorded_import_folders: remove_unrecorded_import_folders
+                    .unwrap_or(false),
+            });
         self.a_project_stream_action_queued_by(
             project_directory,
             move |operations_on_the_loaded_streams, project_directory| {

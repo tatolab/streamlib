@@ -61,19 +61,20 @@ impl Runner {
         is_interrupted: &dyn Fn() -> bool,
         report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
     ) -> std::result::Result<(), ProjectVenvNotMade> {
+        refuse_a_project_directory_no_venv_is_made_in(project_directory)?;
         let packages_this_runtime_unit_carries = self.packages_this_runtime_unit_carries();
         if from_scratch.is_some_and(|from_scratch| from_scratch.removes_unrecorded_import_folders) {
             remove_the_unrecorded_import_folders_of_the_project_in(project_directory)?;
         }
+        declare_what_the_runtime_unit_carries_in_the_project(
+            project_directory,
+            &packages_this_runtime_unit_carries,
+        )?;
         let runtime_unit_uv = self
             .engine_resources_shared_by_every_stream
             .runtime_unit_uv_executable
             .get();
         if let Some(runtime_unit_uv) = runtime_unit_uv.filter(|uv| uv.is_file()) {
-            declare_what_the_runtime_unit_carries_in_the_project(
-                project_directory,
-                &packages_this_runtime_unit_carries,
-            )?;
             let history = self
                 .engine_resources_shared_by_every_stream
                 .project_history_recording_first_party_package_moves
@@ -82,41 +83,40 @@ impl Runner {
             move_the_projects_first_party_packages_to_the_runtime_version(
                 project_directory,
                 runtime_unit_uv,
-                env!("CARGO_PKG_VERSION"),
-                match from_scratch {
-                    Some(_) => FirstPartyPackageMove::AgainFromScratch,
-                    None => FirstPartyPackageMove::OncePerRuntimeVersion,
-                },
+                THIS_RUNTIME_VERSION,
+                FirstPartyPackageMove::of_a_load_from_scratch(from_scratch.is_some()),
                 history.as_deref(),
                 is_interrupted,
             )?;
         }
-        if from_scratch.is_none() {
-            return make_the_projects_venv_current_with_the_runtime_unit_uv(
+        match from_scratch {
+            None => make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
                 project_directory,
                 runtime_unit_uv,
                 &packages_this_runtime_unit_carries,
                 is_interrupted,
                 report_of_the_venv_sync,
-            );
-        }
-        make_the_projects_venv_from_scratch_with_the_runtime_unit_uv(
-            project_directory,
-            runtime_unit_uv,
-            &packages_this_runtime_unit_carries,
-            is_interrupted,
-            report_of_the_venv_sync,
-        )?;
-        record_the_project_updated_with_this_runtime(project_directory).map_err(|not_recorded| {
-            ProjectVenvNotMade::Failed {
-                failed_because: format!(
-                    "{} was brought to this runtime, and that was not recorded in its `{}`, so \
-                     it still reads as updated with an earlier one: {not_recorded}",
-                    project_directory.display(),
-                    PROJECT_RUNTIME_DIRECTORY
-                ),
+            ),
+            Some(_) => {
+                make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv(
+                    project_directory,
+                    runtime_unit_uv,
+                    &packages_this_runtime_unit_carries,
+                    is_interrupted,
+                    report_of_the_venv_sync,
+                )?;
+                record_the_project_updated_with_this_runtime(project_directory).map_err(
+                    |not_recorded| ProjectVenvNotMade::Failed {
+                        failed_because: format!(
+                            "{} was brought to this runtime, and that was not recorded in its \
+                             `{PROJECT_RUNTIME_DIRECTORY}`, so it still reads as updated with \
+                             an earlier one: {not_recorded}",
+                            project_directory.display()
+                        ),
+                    },
+                )
             }
-        })
+        }
     }
 
     /// Queue the making current of the `.venv` of the project in `project_directory` on its

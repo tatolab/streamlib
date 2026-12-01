@@ -63,6 +63,49 @@ pub(crate) enum FirstPartyPackageMove {
     AgainFromScratch,
 }
 
+impl FirstPartyPackageMove {
+    /// The move a load makes: the from-scratch one when the load is from scratch.
+    pub(crate) fn of_a_load_from_scratch(is_from_scratch: bool) -> Self {
+        if is_from_scratch {
+            Self::AgainFromScratch
+        } else {
+            Self::OncePerRuntimeVersion
+        }
+    }
+
+    /// The idempotency key this move to `runtime_version` is recorded under: the runtime
+    /// version's own, or one no earlier move holds, so the history applies it.
+    fn key_to(self, runtime_version: &str) -> String {
+        let key_of_the_runtime_version = the_first_party_package_move_key_to(runtime_version);
+        match self {
+            Self::OncePerRuntimeVersion => key_of_the_runtime_version,
+            Self::AgainFromScratch => format!(
+                "{key_of_the_runtime_version}-from-scratch-{}",
+                uuid::Uuid::new_v4()
+            ),
+        }
+    }
+
+    /// Whether a move the project's history already holds is left unmade.
+    fn is_made_once(self) -> bool {
+        self == Self::OncePerRuntimeVersion
+    }
+
+    /// What a move that was not made, for `why`, answers: logged with the load going on, or
+    /// the load failed.
+    fn not_moved(self, why: String) -> Result<(), ProjectVenvNotMade> {
+        match self {
+            Self::OncePerRuntimeVersion => {
+                tracing::warn!("{why}");
+                Ok(())
+            }
+            Self::AgainFromScratch => Err(ProjectVenvNotMade::Failed {
+                failed_because: why,
+            }),
+        }
+    }
+}
+
 /// The `uv.lock` beside a project's `pyproject.toml`.
 const PROJECT_UV_LOCK_FILE_NAME: &str = "uv.lock";
 
@@ -169,27 +212,10 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
         return Ok(());
     }
     let project = project_directory.display();
-    let move_key = match which_move {
-        FirstPartyPackageMove::OncePerRuntimeVersion => {
-            the_first_party_package_move_key_to(runtime_version)
-        }
-        FirstPartyPackageMove::AgainFromScratch => format!(
-            "{}-from-scratch-{}",
-            the_first_party_package_move_key_to(runtime_version),
-            uuid::Uuid::new_v4()
-        ),
-    };
-    let not_moved = |why: String| match which_move {
-        FirstPartyPackageMove::OncePerRuntimeVersion => {
-            tracing::warn!("{why}");
-            Ok(())
-        }
-        FirstPartyPackageMove::AgainFromScratch => Err(ProjectVenvNotMade::Failed {
-            failed_because: why,
-        }),
-    };
+    let move_key = which_move.key_to(runtime_version);
+    let not_moved = |why: String| which_move.not_moved(why);
     if let Some(history) = history
-        && which_move == FirstPartyPackageMove::OncePerRuntimeVersion
+        && which_move.is_made_once()
     {
         match history.holds_a_move_recorded_under(project_directory, &move_key) {
             Ok(true) => {
