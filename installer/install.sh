@@ -19,7 +19,13 @@
 # which removes the installed files and never the state directory, where the
 # runtime keeps its streams and logs.
 #
-# TATOLAB_INSTALL_VERSION installs that release rather than the newest one.
+# --channel dev|nightly|stable installs the version that release channel serves:
+# stable (the default) is the tested release, nightly the newest once a day, and
+# dev every change as it merges.
+#
+#   curl -fsSL https://get.tatolab.com/install.sh | sh -s -- --channel nightly
+#
+# TATOLAB_INSTALL_VERSION installs that release rather than a channel's.
 # TATOLAB_INSTALL_BASE_URL serves the releases from somewhere else, which is
 # how the installer's own tests run it against a release they made.
 
@@ -48,8 +54,19 @@ refuse() {
 }
 
 usage_line() {
-	say "usage: install.sh [--uninstall]"
+	say "usage: install.sh [--channel dev|nightly|stable] | --uninstall"
 }
+
+# The file on the release server naming the version a channel serves; stable's is `latest`.
+channel_pointer_name() {
+	case "$1" in
+	stable) printf 'latest' ;;
+	dev | nightly) printf '%s' "$1" ;;
+	*) refuse "no release channel named \`$1\`; the channels are dev, nightly and stable" ;;
+	esac
+}
+
+release_channel="stable"
 
 require_command() {
 	command -v "$1" >/dev/null 2>&1 || refuse "needs \`$1\`, which is not on PATH"
@@ -172,8 +189,9 @@ release_version_to_install() {
 	if [ -n "${TATOLAB_INSTALL_VERSION:-}" ]; then
 		release_version="${TATOLAB_INSTALL_VERSION#v}"
 	else
-		download "$TATOLAB_INSTALL_BASE_URL/latest" "$download_directory/latest"
-		release_version="$(tr -d ' \t\r\n' <"$download_directory/latest")"
+		channel_pointer="$(channel_pointer_name "$release_channel")"
+		download "$TATOLAB_INSTALL_BASE_URL/$channel_pointer" "$download_directory/$channel_pointer"
+		release_version="$(tr -d ' \t\r\n' <"$download_directory/$channel_pointer")"
 	fi
 	is_a_version "$release_version" || refuse "\`$release_version\` is not a release version"
 	printf '%s' "$release_version"
@@ -302,6 +320,12 @@ uninstall_tatolab() {
 
 case "${1:-}" in
 '') install_tatolab ;;
+--channel)
+	[ "$#" -eq 2 ] || refuse "\`--channel\` takes one channel and nothing after it; $(usage_line)"
+	channel_pointer_name "$2" >/dev/null
+	release_channel="$2"
+	install_tatolab
+	;;
 --uninstall) uninstall_tatolab ;;
 -h | --help) usage_line ;;
 *) refuse "unknown argument \`$1\`; $(usage_line)" ;;
