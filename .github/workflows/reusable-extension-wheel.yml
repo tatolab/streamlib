@@ -65,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.ref }}
           persist-credentials: false
 

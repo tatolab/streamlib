@@ -1,7 +1,7 @@
 name: Distributions
 
-# The release channel: release.yml tags every merge to main, and this publishes
-# the core of it at that tag's version — the runtime, `tatolab-stream` to
+# The release channel: tatolab/release tags every release with cut-the-release.yml
+# and calls this to publish the core of it at that tag's version — the runtime, `tatolab-stream` to
 # PyPI and the core modules the runtime unit carries to Tatolab's own package
 # index, https://get.tatolab.com/simple/. Every other first-party module
 # publishes after it, from reusable-module-distributions.yml, and a module that
@@ -27,7 +27,7 @@ name: Distributions
 # skip a file they hold byte for byte, and the Linux runtime overwrites a partial
 # upload.
 #
-# Only a run whose `dry_run` is false uploads. release.yml's call passes
+# Only a run whose `dry_run` is false uploads. tatolab/release's call passes
 # false; every other run is a dry run unless dispatched with `dry_run` unticked,
 # which is how a release whose distributions were never built or uploaded is
 # published by hand. A partially failed upload is recovered by re-running the
@@ -73,6 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
@@ -111,6 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
@@ -143,6 +145,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
@@ -288,6 +291,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
           sparse-checkout: scripts

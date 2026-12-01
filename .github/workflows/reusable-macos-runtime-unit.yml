@@ -35,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.ref }}
           # Builds and runs PR-authored code; a persisted token would be
           # readable by it.

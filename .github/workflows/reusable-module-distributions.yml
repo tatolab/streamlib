@@ -52,6 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
@@ -220,6 +221,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: tatolab/streamlib
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
           sparse-checkout: |
