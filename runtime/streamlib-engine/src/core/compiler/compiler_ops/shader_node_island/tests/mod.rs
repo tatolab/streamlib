@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod shader_node_viewers;
+
 use super::super::function_node_island::tests::{a_function_node_type, add_a_node, link};
 use super::super::function_node_island::{HowALinkIsWired, how_a_link_is_wired};
 use super::super::shader_node_island_program::tests::shader_program;
@@ -469,6 +471,7 @@ fn a_shader_node_added_inside_a_running_group_is_handed_to_its_host_restarting_n
         std::slice::from_ref(&vignette),
         &[],
         &[tint_into_blur, tint_into_vignette, vignette_into_blur],
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -541,6 +544,7 @@ fn a_shader_node_removed_from_a_running_group_is_handed_out_of_its_host_restarti
         &[],
         std::slice::from_ref(&stream.blur),
         std::slice::from_ref(&tint_into_tint_again),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -588,6 +592,7 @@ fn a_second_reader_of_a_fused_node_splits_the_running_group_restarting_no_host()
         std::slice::from_ref(&second_sink),
         &[],
         std::slice::from_ref(&into_a_fused_node_output),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -637,6 +642,7 @@ fn a_link_fusing_two_running_groups_hands_both_to_the_host_restarting_it_not() {
         &[],
         &[],
         std::slice::from_ref(&mix_into_kaleidoscope),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -673,6 +679,7 @@ fn a_link_into_a_running_group_from_outside_it_places_nothing_anew() {
         std::slice::from_ref(&lfo),
         &[],
         &[into_the_host, into_a_fused_node],
+        &[],
     )
     .unwrap();
     assert_eq!(placed_anew, ShaderNodeIslandsALiveEditPlacesAnew::default());
@@ -694,6 +701,7 @@ fn a_teardown_places_nothing_anew() {
         &[],
         &every_node,
         &stream.links,
+        &[],
     )
     .unwrap();
     assert_eq!(placed_anew, ShaderNodeIslandsALiveEditPlacesAnew::default());
@@ -730,6 +738,7 @@ fn a_group_that_does_not_build_refuses_the_edit_and_leaves_the_running_group_as_
         std::slice::from_ref(&programless),
         &[],
         &[[blur_into_tint_again].as_slice(), &added].concat(),
+        &[],
     )
     .unwrap_err();
     match &refusal {

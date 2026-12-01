@@ -379,6 +379,7 @@ fn a_running_carry_into_a_fused_shader_node_is_wired_anew_when_that_node_becomes
         std::slice::from_ref(&second_reader),
         &[],
         std::slice::from_ref(&a_second_read),
+        &[],
     )
     .unwrap();
     assert_eq!(

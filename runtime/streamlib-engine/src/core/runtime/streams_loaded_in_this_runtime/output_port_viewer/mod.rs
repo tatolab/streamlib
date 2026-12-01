@@ -26,8 +26,11 @@ use crate::core::graph::{
     the_pin_a_port_resolves_to,
 };
 use crate::core::nodes::{OutOfProcessLinkWireOutcome, OutOfProcessLinkWireReply};
-use crate::core::runtime::LoadedStreamInThisRuntime;
 use crate::core::runtime::streams_loaded_in_this_runtime::node_of_a_stream_not_running::the_refusal_of_a_reach_for_a_node_not_running;
+use crate::core::runtime::{LoadedStreamInThisRuntime, RuntimeStatus};
+
+mod shader_node_image_read_by_a_viewer;
+use shader_node_image_read_by_a_viewer::ShaderNodeImageReadByAViewer;
 
 /// How long an open waits for a helper process to open the port it runs.
 const A_HELPER_SOURCE_OPENS_ITS_PORT_WITHIN: Duration = Duration::from_secs(10);
@@ -149,11 +152,14 @@ impl SurfaceShareAccessOfAViewer {
 }
 
 /// A viewer's read of one output port, held open by the runtime: the port's
-/// channel and its source's side stay open until this drops.
+/// channel and its source's side stay open until this drops, and a shader node it reads stays
+/// out of any other node's island until then.
 pub struct OutputPortViewerHeldOpen {
     hand_off: OutputPortViewerChannelHandOff,
     source_side: SourceSideHeldOpenForAReaderOnTheReservedSlot,
     _surface_share_access_of_the_viewer: SurfaceShareAccessOfAViewer,
+    /// Dropped after the channel closes, so the node fuses again only once nothing reads it.
+    _shader_node_image_read_by_this_viewer: Option<ShaderNodeImageReadByAViewer>,
 }
 
 impl std::fmt::Debug for OutputPortViewerHeldOpen {
@@ -183,8 +189,9 @@ impl LoadedStreamInThisRuntime {
     /// Hold output port `port_name` of the node whose UUID is `node_id`, as the stream's graph
     /// lists it under `id`, open for a viewer and
     /// say how to subscribe to its channel's reserved slot. The graph is not
-    /// changed. Answers once the port's source has opened its end of the
-    /// channel, and refused while the node does not run or when its helper
+    /// changed, save that a shader node fused into another's island leaves it while the viewer
+    /// stays open, so it writes its Image. Answers once the port's source has opened its end of
+    /// the channel, and refused while the node does not run or when its helper
     /// process could not open the port. On macOS, process
     /// `process_id_of_the_viewer` may open new connections to the
     /// surface-sharing service while the viewer stays open, and is refused
@@ -206,6 +213,12 @@ impl LoadedStreamInThisRuntime {
         let port_name = port_name.to_string();
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_stream_that_has_not_failed_does_not_run();
+        let runtime_ctx_while_it_plays = if *self.status.lock() == RuntimeStatus::Started {
+            self.runtime_context.lock().clone()
+        } else {
+            None
+        };
+        let stream_identity = self.loaded_stream_identity().clone();
         let what_a_fragments_output_reads = self
             .graph_only_nodes_as_drawn
             .lock()
@@ -234,6 +247,26 @@ impl LoadedStreamInThisRuntime {
         };
         let viewer_held_open = tokio::task::spawn_blocking(
             crate::core::logging::carrying_this_threads_project_log_route_entry(move || {
+                let shader_node_image_read_by_this_viewer = match &runtime_ctx_while_it_plays {
+                    Some(runtime_ctx) => {
+                        let running_node_id = compiler.scope_reading(|graph| {
+                            match &running_port_a_fragments_output_reads {
+                                Some((_, running_port)) => {
+                                    node_named_or_refused(graph, &stream_id, &running_port.node)
+                                }
+                                None => the_node_with_the_id(graph, &stream_id, &node_id),
+                            }
+                            .map(|node| node.id.clone())
+                        })?;
+                        ShaderNodeImageReadByAViewer::began(
+                            &compiler,
+                            &stream_identity,
+                            runtime_ctx,
+                            &running_node_id,
+                        )?
+                    }
+                    None => None,
+                };
                 let (node_name, pin_type, viewer_reads, source_side) =
                     compiler.scope(|graph, _tx| -> Result<_> {
                         let (node, running_port) = match &running_port_a_fragments_output_reads {
@@ -289,6 +322,7 @@ impl LoadedStreamInThisRuntime {
                     },
                     source_side,
                     _surface_share_access_of_the_viewer: surface_share_access_of_the_viewer,
+                    _shader_node_image_read_by_this_viewer: shader_node_image_read_by_this_viewer,
                 })
             }),
         )
