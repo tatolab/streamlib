@@ -1,9 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The table's virtual camera verbs: PipeWire camera nodes the engine's camera
-//! door registers in this helper for one node's native code, each fed YUY2
-//! rows the module already converted.
+//! The table's virtual camera verbs: the camera the engine's door opens in this
+//! helper for one node's native code — a PipeWire camera node on Linux, Tato
+//! Studio Camera's sink stream on macOS — each fed YUY2 rows the module
+//! already converted.
 
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
@@ -18,14 +19,19 @@ use tatolab_module_sdk::module_host_table_abi::{
 use super::audio_capture_streams::locked;
 use super::{node_host_of, refuse, refused_while_a_frame_runs};
 
+#[cfg(target_os = "macos")]
+use streamlib::sdk::engine::apple_coremediaio_camera::{
+    CoreMediaIoCameraFramePresentation, CoreMediaIoCameraSink, TATO_STUDIO_CAMERA_NAME,
+};
 #[cfg(target_os = "linux")]
 use streamlib::sdk::engine::linux_pipewire_camera::{
     PipeWireCameraFramePresentation, PipeWireCameraNode,
 };
 #[cfg(target_os = "linux")]
+use tatolab_module_sdk::module_host_table_abi::MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_NO_CONSUMER_IS_WATCHING;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_EVERY_BUFFER_IS_HELD_BY_THE_CONSUMER,
-    MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_NO_CONSUMER_IS_WATCHING,
     MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_PUBLISHED,
 };
 
@@ -40,6 +46,8 @@ pub(super) struct VirtualCameraStreamsOpenedForOneNode {
 pub(super) struct VirtualCameraOpenedForAModule {
     #[cfg(target_os = "linux")]
     pipewire_camera_node: Mutex<PipeWireCameraNode>,
+    #[cfg(target_os = "macos")]
+    coremediaio_camera_sink: Mutex<CoreMediaIoCameraSink>,
 }
 
 impl VirtualCameraStreamsOpenedForOneNode {
@@ -65,14 +73,43 @@ impl VirtualCameraStreamsOpenedForOneNode {
         })
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    fn open(
+        &self,
+        node_id: &str,
+        camera_name: &str,
+    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, String> {
+        let mut opened_cameras = locked(&self.opened_cameras);
+        // The extension has one sink stream, so a second feed would interleave.
+        if opened_cameras.iter().any(Option::is_some) {
+            return Err(format!(
+                "VirtualCameraSink \"{camera_name}\": this node already feeds \
+                 {TATO_STUDIO_CAMERA_NAME}, the one camera on macOS"
+            ));
+        }
+        let coremediaio_camera_sink =
+            CoreMediaIoCameraSink::open().map_err(|refusal| refusal.to_string())?;
+        tracing::info!(
+            node_id,
+            camera_name,
+            "a module opened {TATO_STUDIO_CAMERA_NAME}'s sink stream"
+        );
+        opened_cameras.push(Some(Arc::new(VirtualCameraOpenedForAModule {
+            coremediaio_camera_sink: Mutex::new(coremediaio_camera_sink),
+        })));
+        Ok(ModuleHostTableVirtualCameraStreamHandle {
+            value: opened_cameras.len() as u64,
+        })
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn open(
         &self,
         _node_id: &str,
         camera_name: &str,
     ) -> Result<ModuleHostTableVirtualCameraStreamHandle, String> {
         Err(format!(
-            "VirtualCameraSink \"{camera_name}\": the PipeWire camera door is Linux only, and \
+            "VirtualCameraSink \"{camera_name}\": a virtual camera is Linux's and macOS's, and \
              this is {}",
             std::env::consts::OS
         ))
@@ -147,17 +184,53 @@ impl VirtualCameraOpenedForAModule {
         locked(&self.pipewire_camera_node).failure()
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    fn offer_extent(&self, width: u32, height: u32, frames_per_second: u32) -> Result<(), String> {
+        locked(&self.coremediaio_camera_sink)
+            .offer_extent(
+                width,
+                height,
+                Some(frames_per_second).filter(|&rate| rate > 0),
+            )
+            .map_err(|refusal| refusal.to_string())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn write_yuyv_frame(
+        &self,
+        yuyv_rows: &[u8],
+        stride_bytes: u32,
+        timestamp_ns: i64,
+    ) -> Result<u32, String> {
+        let presentation = locked(&self.coremediaio_camera_sink)
+            .write_yuyv_frame(yuyv_rows, stride_bytes as usize, timestamp_ns)
+            .map_err(|refusal| refusal.to_string())?;
+        Ok(match presentation {
+            CoreMediaIoCameraFramePresentation::Published => {
+                MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_PUBLISHED
+            }
+            CoreMediaIoCameraFramePresentation::EveryBufferIsHeldByTheExtension => {
+                MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_EVERY_BUFFER_IS_HELD_BY_THE_CONSUMER
+            }
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn failure_that_ended_the_camera(&self) -> Option<String> {
+        locked(&self.coremediaio_camera_sink).failure()
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn offer_extent(&self, _: u32, _: u32, _: u32) -> Result<(), String> {
-        Err("the PipeWire camera door is Linux only".to_string())
+        Err("a virtual camera is Linux's and macOS's".to_string())
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn write_yuyv_frame(&self, _: &[u8], _: u32, _: i64) -> Result<u32, String> {
-        Err("the PipeWire camera door is Linux only".to_string())
+        Err("a virtual camera is Linux's and macOS's".to_string())
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn failure_that_ended_the_camera(&self) -> Option<String> {
         None
     }

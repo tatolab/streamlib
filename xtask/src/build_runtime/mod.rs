@@ -3,6 +3,7 @@
 
 use crate::check_no_tatolab_namespace_package_init::ensure_lend_directory_keeps_tatolab_a_namespace;
 use crate::stage_browser_host::stage_the_browser_host;
+use crate::stage_camera_extension::stage_the_camera_extension;
 use crate::stage_core_projects::stage_the_core_nodes_project;
 use crate::stage_first_party_modules::stage_the_first_party_modules;
 use crate::stage_runtime_client_package::stage_the_runtime_client_package;
@@ -27,9 +28,11 @@ pub(crate) use runtime_unit_layout::{
     BROWSER_HOST_EXECUTABLE_FILE_NAME, BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME,
 };
 pub(crate) use runtime_unit_layout::{
-    browser_host_directory_beside_the_lend, carried_python_downloads_directory_beside_the_lend,
-    carried_python_downloads_metadata_file_in, carried_wheels_directory_beside_the_lend,
-    core_nodes_project_directory_beside_the_lend, first_party_modules_directory_beside_the_lend,
+    CAMERA_EXTENSION_BUNDLE_DIRECTORY_NAME, CAMERA_EXTENSION_BUNDLE_IDENTIFIER,
+    browser_host_directory_beside_the_lend, camera_extension_directory_beside_the_lend,
+    carried_python_downloads_directory_beside_the_lend, carried_python_downloads_metadata_file_in,
+    carried_wheels_directory_beside_the_lend, core_nodes_project_directory_beside_the_lend,
+    first_party_modules_directory_beside_the_lend,
     runtime_client_package_directory_beside_the_lend, sample_projects_directory_beside_the_lend,
 };
 use std::path::{Path, PathBuf};
@@ -240,6 +243,7 @@ pub fn run(
     );
 
     stage_the_browser_host(workspace_root)?;
+    stage_the_camera_extension(workspace_root, macos_deployment_target.as_deref())?;
     stage_the_first_party_modules(workspace_root)?;
     stage_the_core_nodes_project(workspace_root)?;
     stage_the_sample_projects(

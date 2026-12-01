@@ -148,6 +148,10 @@ pub(crate) fn host_the_machines_streams_until_a_machine_shutdown(
         }
     };
     log_the_open_descriptor_soft_limit_raise(&raise_the_open_descriptor_soft_limit_to_its_ceiling());
+    // Once logging is up, so macOS's answer is logged; a runtime outside the app's
+    // helper bundle carries no extension and asks nothing.
+    #[cfg(target_os = "macos")]
+    streamlib::sdk::engine::apple_coremediaio_camera::activate_the_carried_camera_extension();
     let lend_directory = node_interpreter_lend_directory.clone();
     if let Err(lend_directory_refusal) =
         engine.set_node_interpreter_lend_directory(node_interpreter_lend_directory)

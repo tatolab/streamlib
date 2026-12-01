@@ -21,6 +21,7 @@ from tatolab.stream._node_declaration import (
 from tatolab.virtualcamera import (
     VirtualCameraSink,
     copy_rows_between,
+    door_refusal_for_the_platform_or_none,
     loopback_door_refusal_or_none,
     neither_door_opens_refusal,
     virtual_camera_door_taken,
@@ -99,7 +100,7 @@ def test_its_value_inputs_are_the_camera_name_and_the_door():
     assert settings["door"].default == "auto"
     assert settings["door"].pin_declaration["pin_type"] == {
         "kind": "is",
-        "pin_type": {"type": "menu", "option_names": ["auto", "v4l2loopback", "pipewire"]},
+        "pin_type": {"type": "menu", "option_names": ["auto", "v4l2loopback", "pipewire", "coremediaio"]},
     }
 
 
@@ -122,12 +123,13 @@ def test_no_permission_refuses_naming_the_camera_the_node_and_the_verb(access):
 @pytest.mark.parametrize("access", list(ControlNodeAccess))
 @pytest.mark.parametrize("door", ["v4l2loopback", "pipewire"])
 def test_a_named_door_is_taken_whatever_the_control_node_says(door, access):
-    assert virtual_camera_door_taken(door, access) == door
+    assert virtual_camera_door_taken(door, access, "linux") == door
 
 
 def test_auto_takes_the_loopback_door_where_it_is_permitted():
     assert (
-        virtual_camera_door_taken("auto", ControlNodeAccess.WRITABLE) == "v4l2loopback"
+        virtual_camera_door_taken("auto", ControlNodeAccess.WRITABLE, "linux")
+        == "v4l2loopback"
     )
 
 
@@ -135,7 +137,41 @@ def test_auto_takes_the_loopback_door_where_it_is_permitted():
     "access", [ControlNodeAccess.ABSENT, ControlNodeAccess.NOT_WRITABLE]
 )
 def test_auto_takes_the_pipewire_door_where_the_loopback_door_is_not_permitted(access):
-    assert virtual_camera_door_taken("auto", access) == "pipewire"
+    assert virtual_camera_door_taken("auto", access, "linux") == "pipewire"
+
+
+@pytest.mark.parametrize("access", list(ControlNodeAccess))
+def test_auto_on_macos_takes_tato_studio_camera(access):
+    assert virtual_camera_door_taken("auto", access, "darwin") == "coremediaio"
+
+
+def test_each_platform_opens_its_own_doors():
+    for door in ("v4l2loopback", "pipewire"):
+        assert door_refusal_for_the_platform_or_none("Desk cam", door, "linux") is None
+    assert door_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "darwin") is None
+
+
+@pytest.mark.parametrize("door", ["v4l2loopback", "pipewire"])
+def test_a_linux_door_on_macos_is_refused_naming_the_macos_one(door):
+    refusal = door_refusal_for_the_platform_or_none("Desk cam", door, "darwin")
+
+    assert refusal is not None
+    assert '"Desk cam"' in refusal
+    assert "`coremediaio`" in refusal
+
+
+def test_the_macos_door_on_linux_is_refused_naming_the_linux_ones():
+    refusal = door_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "linux")
+
+    assert refusal is not None
+    assert "`v4l2loopback`" in refusal
+
+
+def test_any_other_platform_is_refused():
+    refusal = door_refusal_for_the_platform_or_none("Desk cam", "pipewire", "win32")
+
+    assert refusal is not None
+    assert "win32" in refusal
 
 
 def test_auto_with_neither_door_names_both_refusals_and_the_verb():

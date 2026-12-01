@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Tato Studio Camera</string>
+  <key>CFBundleExecutable</key>
+  <string>com.tatolab.runtime.camera</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.tatolab.runtime.camera</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Tato Studio Camera</string>
+  <key>CFBundlePackageType</key>
+  <string>SYSX</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@RUNTIME_VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@RUNTIME_VERSION@</string>
+  <key>CMIOExtension</key>
+  <dict>
+    <!-- Prefixed by the application group the extension is entitled to, as macOS requires. -->
+    <key>CMIOExtensionMachServiceName</key>
+    <string>QV2N7EDV53.com.tatolab.runtime.camera</string>
+  </dict>
+  <key>LSMinimumSystemVersion</key>
+  <string>26.0</string>
+  <key>NSSystemExtensionUsageDescription</key>
+  <string>Shows a Tato Studio stream as a camera in any app.</string>
+</dict>
+</plist>

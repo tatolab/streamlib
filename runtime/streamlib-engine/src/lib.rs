@@ -191,6 +191,17 @@ pub mod linux_pipewire_camera {
     };
 }
 
+/// The virtual camera's macOS door: Tato Studio Camera's sink stream, fed YUY2
+/// frames, and the request that activates the Camera Extension behind it.
+#[cfg(target_os = "macos")]
+pub mod apple_coremediaio_camera {
+    pub use crate::apple::camera_extension_activation::activate_the_carried_camera_extension;
+    pub use crate::apple::coremediaio_virtual_camera::{
+        CoreMediaIoCameraFramePresentation, CoreMediaIoCameraRefusal, CoreMediaIoCameraSink,
+        TATO_STUDIO_CAMERA_NAME,
+    };
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod host_rhi;
 

@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The PipeWire door's per-frame path: each frame converted to YUYV on the GPU, then copied once into the buffer PipeWire hands the camera."""
+"""The host-opened door's per-frame path: each frame converted to YUYV on the GPU, then copied once into the buffer the camera the engine opened takes — a PipeWire node's on Linux, Tato Studio Camera's sink on macOS."""
 
 from __future__ import annotations
 
@@ -9,19 +9,19 @@ from typing import Literal
 
 from tatolab.stream import GpuSurfaceHandle, RuntimeContextLimitedAccess, Texture
 
-from ._native import PipeWireCameraDoor
+from ._native import HostCameraDoor
 from .v4l2_color_fields import yuyv_picture_color_of
 
-PipeWireCameraFramePresentation = Literal[
+HostCameraFramePresentation = Literal[
     "published", "no_consumer_is_watching", "every_buffer_is_held_by_the_consumer"
 ]
 
 
-class PipeWireCameraPresentation:
-    """One PipeWire camera's offered extent and the YUYV pixel buffer each frame is converted into."""
+class HostCameraPresentation:
+    """One host-opened camera's offered extent and the YUYV pixel buffer each frame is converted into."""
 
-    def __init__(self, pipewire_camera_door: PipeWireCameraDoor) -> None:
-        self._pipewire_camera_door = pipewire_camera_door
+    def __init__(self, host_camera_door: HostCameraDoor) -> None:
+        self._host_camera_door = host_camera_door
         self._offered_extent: "tuple[int, int] | None" = None
         self._yuyv_pixel_buffer: "GpuSurfaceHandle | None" = None
 
@@ -31,8 +31,8 @@ class PipeWireCameraPresentation:
         return self._offered_extent
 
     def failure_that_ended_the_camera(self) -> "str | None":
-        """Why PipeWire dropped the camera node, or `None` while it lives."""
-        return self._pipewire_camera_door.failure_that_ended_the_camera
+        """Why the camera went away, or `None` while it lives."""
+        return self._host_camera_door.failure_that_ended_the_camera
 
     def offer_the_extent_of(
         self, ctx: RuntimeContextLimitedAccess, frame: Texture
@@ -43,7 +43,7 @@ class PipeWireCameraPresentation:
             return False
         self._close_the_yuyv_pixel_buffer()
         self._offered_extent = None
-        self._pipewire_camera_door.offer_extent(frame.width, frame.height)
+        self._host_camera_door.offer_extent(frame.width, frame.height)
         self._yuyv_pixel_buffer = ctx.gpu_limited_access.acquire_pixel_buffer(
             frame.width, frame.height, "yuyv"
         )
@@ -52,7 +52,7 @@ class PipeWireCameraPresentation:
 
     def present(
         self, ctx: RuntimeContextLimitedAccess, frame: Texture
-    ) -> PipeWireCameraFramePresentation:
+    ) -> HostCameraFramePresentation:
         """Convert the frame into the held YUYV pixel buffer and hand its rows to the camera."""
         yuyv_pixel_buffer = self._yuyv_pixel_buffer
         if yuyv_pixel_buffer is None:
@@ -66,7 +66,7 @@ class PipeWireCameraPresentation:
             if pixel_buffer_address is None:
                 raise RuntimeError("the YUYV pixel buffer opened no host mapping")
             bytes_per_row = yuyv_pixel_buffer.bytes_per_row
-            return self._pipewire_camera_door.write_yuyv_frame(
+            return self._host_camera_door.write_yuyv_frame(
                 pixel_buffer_address,
                 bytes_per_row * frame.height,
                 bytes_per_row,
@@ -76,9 +76,9 @@ class PipeWireCameraPresentation:
             yuyv_pixel_buffer.unlock()
 
     def close(self) -> None:
-        """Release the pixel buffer and remove the camera node."""
+        """Release the pixel buffer and close the camera."""
         self._close_the_yuyv_pixel_buffer()
-        self._pipewire_camera_door.close()
+        self._host_camera_door.close()
 
     def _close_the_yuyv_pixel_buffer(self) -> None:
         if self._yuyv_pixel_buffer is not None:

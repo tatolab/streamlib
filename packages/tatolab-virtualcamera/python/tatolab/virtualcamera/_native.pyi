@@ -8,16 +8,17 @@ Hand-written and gated against the compiled module by stubtest.
 
 from typing import Literal, final
 
-__all__ = ["PipeWireCameraDoor"]
+__all__ = ["HostCameraDoor"]
 
 @final
-class PipeWireCameraDoor:
-    """One node's PipeWire camera: a `Video/Source` node named for the camera,
-    alive until it is closed."""
+class HostCameraDoor:
+    """One node's camera opened by the engine in its helper: a PipeWire
+    `Video/Source` node named for the camera on Linux, Tato Studio Camera's
+    sink stream on macOS, alive until it is closed."""
 
     def __new__(
         cls, module_host_table: object, camera_name: str
-    ) -> PipeWireCameraDoor: ...
+    ) -> HostCameraDoor: ...
     @property
     def camera_name(self) -> str: ...
     @property

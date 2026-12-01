@@ -151,6 +151,29 @@ pub fn browser_host_directory_beside_the_lend(lend_directory: &Path) -> Option<P
     Some(lend_directory.parent()?.join(BROWSER_HOST_DIRECTORY_NAME))
 }
 
+/// The directory beside the lend that holds the macOS Camera Extension behind
+/// the virtual camera; the app moves it into its runtime helper's
+/// `Contents/Library/SystemExtensions/`, the one place macOS activates it from.
+pub const CAMERA_EXTENSION_DIRECTORY_NAME: &str = "camera-extension";
+
+/// The Camera Extension's bundle identifier, prefixed by the runtime helper's
+/// `com.tatolab.runtime` as macOS requires of a system extension.
+pub const CAMERA_EXTENSION_BUNDLE_IDENTIFIER: &str = "com.tatolab.runtime.camera";
+
+/// The Camera Extension's bundle in its directory.
+pub const CAMERA_EXTENSION_BUNDLE_DIRECTORY_NAME: &str =
+    "com.tatolab.runtime.camera.systemextension";
+
+/// The Camera Extension's directory beside the lend at `lend_directory`, or
+/// `None` for a lend at the filesystem root.
+pub fn camera_extension_directory_beside_the_lend(lend_directory: &Path) -> Option<PathBuf> {
+    Some(
+        lend_directory
+            .parent()?
+            .join(CAMERA_EXTENSION_DIRECTORY_NAME),
+    )
+}
+
 /// The directory beside the lend that holds the first-party packages the
 /// runtime unit carries, `tatolab-stream` and the core modules, one wheel
 /// each, installed into every project's `.venv`.
