@@ -433,7 +433,7 @@ jobs:
       GET_TATOLAB_COM_URL: https://get.tatolab.com
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
