@@ -334,13 +334,12 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
     private(set) var stream: CMIOExtensionStream!
     let formats: [CMIOExtensionStreamFormat]
     private unowned let deviceSource: TatoStudioCameraDeviceSource
-    // One client feeds the camera at a time: another is refused until the
-    // feeding client stops, so a second VirtualCameraSink cannot cut off the
-    // first one's picture. Guarded by `ownershipLock`, since CoreMediaIO calls
-    // in on its own queue.
+    // One client feeds the camera at a time: the first client authorized owns
+    // the sink until the stream stops, and any other is refused meanwhile, so
+    // a second VirtualCameraSink cannot cut off the first one's picture.
+    // Guarded by `ownershipLock`, since CoreMediaIO calls in on its own queue.
     private let ownershipLock = NSLock()
-    private var authorizedClient: CMIOExtensionClient?
-    private var feedingClient: CMIOExtensionClient?
+    private var owningClient: CMIOExtensionClient?
 
     init(
         localizedName: String, streamID: UUID, format: CMIOExtensionStreamFormat,
@@ -386,26 +385,24 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
     func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool {
         ownershipLock.lock()
         defer { ownershipLock.unlock() }
-        if let feeding = feedingClient, feeding.clientID != client.clientID {
-            return false
+        if let owner = owningClient {
+            return owner.clientID == client.clientID
         }
-        authorizedClient = client
+        owningClient = client
         return true
     }
 
     func startStream() throws {
         ownershipLock.lock()
-        let client = feedingClient ?? authorizedClient
-        feedingClient = client
+        let owner = owningClient
         ownershipLock.unlock()
-        guard let client else { return }
-        deviceSource.startSinkStream(client: client)
+        guard let owner else { return }
+        deviceSource.startSinkStream(client: owner)
     }
 
     func stopStream() throws {
         ownershipLock.lock()
-        feedingClient = nil
-        authorizedClient = nil
+        owningClient = nil
         ownershipLock.unlock()
         deviceSource.stopSinkStream()
     }
