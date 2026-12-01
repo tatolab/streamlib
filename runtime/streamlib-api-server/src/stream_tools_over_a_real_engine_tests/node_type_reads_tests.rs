@@ -73,7 +73,8 @@ pub(super) fn the_project_source() -> Value {
         ],
         "graph_generators": [{
             "generator": "graphs:two_cameras", "description": "Two cameras side by side.",
-            "promoted_inputs": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
+            "promoted_inputs": [{ "name": "spacing", "annotation": "float",
+                                  "pin_type": { "type": "float" }, "default": 2.0 }],
             "path": "graphs.py", "line": 12,
         }],
         "unreadable_modules": [],
@@ -343,7 +344,8 @@ async fn a_projects_node_types_are_listed_by_source_with_the_runtimes_own_last()
         sources[0]["graph_generators"],
         json!([{
             "generator": "graphs:two_cameras", "description": "Two cameras side by side.",
-            "promoted_inputs": [{ "name": "spacing", "annotation": "float", "default": 2.0 }],
+            "promoted_inputs": [{ "name": "spacing", "annotation": "float",
+                                  "pin_type": { "type": "float" }, "default": 2.0 }],
             "path": "graphs.py", "line": 12,
         }])
     );

@@ -117,7 +117,15 @@ import tatolab.stream as ts
 
 
 @ts.graph_generator
-def arm_rig(stream_builder, joints: int = 6, *, label: str = "arm", gain=compute_gain()) -> None:
+def arm_rig(
+    stream_builder,
+    joints: int = 6,
+    *,
+    label: str = "arm",
+    reach: Annotated[float, ts.Description("How far the arm reaches.")] = 1.5,
+    pose: Pose = Pose(),
+    gain=compute_gain(),
+) -> None:
     """Six joints and a solver."""
 '''
     + RAISES_AT_IMPORT
@@ -313,9 +321,16 @@ def test_a_plain_projects_node_types_are_read_with_their_ports_and_nothing_runs(
             "generator": "generators.arm:arm_rig",
             "description": "Six joints and a solver.",
             "promoted_inputs": [
-                {"name": "joints", "annotation": "int", "default": 6},
-                {"name": "label", "annotation": "str", "default": "arm"},
-                {"name": "gain", "annotation": None, "default_as_written": "compute_gain()"},
+                {"name": "joints", "annotation": "int", "pin_type": {"type": "integer"}, "default": 6},
+                {"name": "label", "annotation": "str", "pin_type": {"type": "string"}, "default": "arm"},
+                {
+                    "name": "reach",
+                    "annotation": "Annotated[float, ts.Description('How far the arm reaches.')]",
+                    "pin_type": {"type": "float"},
+                    "default": 1.5,
+                },
+                {"name": "pose", "annotation": "Pose", "pin_type": None, "default_as_written": "Pose()"},
+                {"name": "gain", "annotation": None, "pin_type": None, "default_as_written": "compute_gain()"},
             ],
             "path": "generators/arm.py",
             "line": 6,

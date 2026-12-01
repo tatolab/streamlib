@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 1
+    "x-contract-revision": 2
   },
   "methods": [
     {
@@ -5627,7 +5627,7 @@
     {
       "name": "list_node_types",
       "summary": "List the node types and graph generators a project offers, by the source each comes from.",
-      "description": "List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the inputs it promotes as `promoted_inputs`. A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.",
+      "description": "List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the inputs it promotes as `promoted_inputs`, each with its `annotation` as written and the `pin_type` it states where that is `bool`, `int`, `float` or `str` (null for any other type). A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -18142,6 +18142,18 @@
               "null"
             ],
             "description": "Its annotation as written."
+          },
+          "pin_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PinType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pin type its annotation states, inside any `Annotated[...]`, where that is `bool`,\n`int`, `float` or `str`; `None` for any other, which only running the generator types.",
+            "default": null
           },
           "default": {
             "description": "Its default, where it is a literal."
