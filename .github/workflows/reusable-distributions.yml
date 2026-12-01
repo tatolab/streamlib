@@ -11,8 +11,10 @@ name: Distributions
 # interpreter borrows the runtime from the runtime unit's lend, so no stream's
 # venv installs it.
 #
-# The runtime itself ships as the Linux runtime tarball, served with install.sh
-# from get.tatolab.com.
+# The runtime itself ships as the Linux runtime tarball, served from
+# get.tatolab.com under releases/<version>/. This workflow never writes `latest`
+# or install.sh: tatolab/release moves both, with Tato Studio's update feed, once
+# the app of the same version has shipped.
 #
 # Every distribution carries the repository's one version and releases on its
 # one tag, and both uploads wait for every core distribution, for the Linux
@@ -415,8 +417,8 @@ jobs:
             fi
           done
 
-  # Versioned files first and `latest` last, so an install that reads `latest`
-  # always finds the tarball it names.
+  # Only the versioned files: tatolab/release points `latest` at them once Tato
+  # Studio of the same version has shipped.
   publish-linux-runtime:
     name: Publish the Linux runtime
     if: ${{ !cancelled() && !failure() }}
@@ -433,13 +435,6 @@ jobs:
       GET_TATOLAB_COM_URL: https://get.tatolab.com
 
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.tag_name }}
-          persist-credentials: false
-          sparse-checkout: installer
-          sparse-checkout-cone-mode: false
-
       - name: Collect the tarball this run built
         uses: actions/download-artifact@v7
         with:
@@ -477,12 +472,11 @@ jobs:
           TARBALL_VERSION: ${{ steps.tarball.outputs.version }}
         run: |
           echo "s3://$GET_TATOLAB_COM_BUCKET/releases/$TARBALL_VERSION/: $TARBALL_NAME, $TARBALL_NAME.sha256"
-          echo "s3://$GET_TATOLAB_COM_BUCKET/: install.sh, latest = $TARBALL_VERSION"
 
       # R2 through its S3 API, with a token scoped to this one bucket. The
       # checksum settings are the ones Cloudflare's R2 docs give for the AWS CLI,
       # whose default checksums R2 does not accept.
-      - name: Serve the tarball, install.sh and latest from get.tatolab.com
+      - name: Serve the tarball from get.tatolab.com
         if: ${{ !inputs.dry_run }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_GET_TATOLAB_COM_ACCESS_KEY_ID }}
@@ -504,16 +498,6 @@ jobs:
             "releases/$TARBALL_VERSION/$TARBALL_NAME" application/gzip "public, max-age=31536000, immutable"
           put_object "linux-runtime-tarball/$TARBALL_NAME.sha256" \
             "releases/$TARBALL_VERSION/$TARBALL_NAME.sha256" "text/plain; charset=utf-8" "public, max-age=31536000, immutable"
-          # Publishing an older release again keeps the newer `latest` and its install.sh.
-          published_latest_version="$(aws s3 cp --endpoint-url "$r2_endpoint" --only-show-errors "s3://$GET_TATOLAB_COM_BUCKET/latest" - 2>/dev/null | tr -d '[:space:]' || true)"
-          if [ -n "$published_latest_version" ] && [ "$published_latest_version" != "$TARBALL_VERSION" ] \
-            && [ "$(printf '%s\n%s\n' "$published_latest_version" "$TARBALL_VERSION" | sort -V | tail -1)" = "$published_latest_version" ]; then
-            echo "get.tatolab.com names $published_latest_version as latest, newer than $TARBALL_VERSION: latest and install.sh stay"
-            exit 0
-          fi
-          put_object installer/install.sh install.sh "text/plain; charset=utf-8" "public, max-age=300"
-          printf '%s\n' "$TARBALL_VERSION" > latest
-          put_object latest latest "text/plain; charset=utf-8" "public, max-age=300"
 
       - name: get.tatolab.com serves the release
         if: ${{ !inputs.dry_run }}
@@ -528,4 +512,3 @@ jobs:
             echo "::error::$GET_TATOLAB_COM_URL serves a $TARBALL_NAME whose sha256 is $served_sha256, not the $built_sha256 built"
             exit 1
           fi
-          curl -fsSL "$GET_TATOLAB_COM_URL/install.sh" | cmp - installer/install.sh
