@@ -712,6 +712,49 @@ fn a_viewer_of_a_fused_node_splits_the_running_group_until_it_closes() {
     }
 }
 
+/// A close made before a node's viewers were counted anew never confirms a close made after: the
+/// later close's confirmation ran first and ended the count, then a viewer opened and closed again.
+///
+/// Mental-revert: naming each close by a count kept on the node names the new close as the first,
+/// so the late confirmation of the first close takes the cooldown off the new one.
+#[test]
+fn a_close_before_the_viewers_were_counted_anew_confirms_none_after() {
+    let mut stream = the_chain_placed_and_running();
+    assert!(a_viewer_began_reading_the_image_of(
+        &mut stream.graph,
+        &stream.blur
+    ));
+    let first_close = a_viewer_stopped_reading_the_image_of(&mut stream.graph, &stream.blur)
+        .expect("the last viewer closed");
+    assert!(a_viewer_began_reading_the_image_of(
+        &mut stream.graph,
+        &stream.blur
+    ));
+    let second_close = a_viewer_stopped_reading_the_image_of(&mut stream.graph, &stream.blur)
+        .expect("the last viewer closed again");
+    assert!(the_last_viewer_closed_for_good(
+        &mut stream.graph,
+        &stream.blur,
+        second_close
+    ));
+    assert!(a_viewer_began_reading_the_image_of(
+        &mut stream.graph,
+        &stream.blur
+    ));
+    let newest_close = a_viewer_stopped_reading_the_image_of(&mut stream.graph, &stream.blur)
+        .expect("a viewer opened and closed after the count ended");
+    assert!(!the_last_viewer_closed_for_good(
+        &mut stream.graph,
+        &stream.blur,
+        first_close
+    ));
+    assert!(the_last_viewer_closed_for_good(
+        &mut stream.graph,
+        &stream.blur,
+        newest_close
+    ));
+}
+
 /// A link fusing two running groups hands the group to the host of the island it reads into,
 /// and the other host, now fused, stops evaluating; the links into it are read at the host it
 /// is fused into from then on.

@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 
@@ -65,13 +66,17 @@ pub(crate) struct ShaderNodeFusedIntoTheIslandOfAnotherComponent;
 /// that opens again soon after finds the node still writing its Image.
 pub(crate) struct ShaderNodeImageReadByViewersComponent {
     viewers: usize,
-    /// How many times the last viewer has closed, which names each such close.
-    last_viewer_closes: u64,
+    /// The latest close of the last viewer, if one closed since the node was last read.
+    last_viewer_closed: Option<TheLastViewerClosed>,
 }
 
-/// One close of the last viewer reading a shader node's Image, named by how many came before it.
+/// One close of the last viewer reading a shader node's Image, named uniquely in this runtime, so
+/// a close made before the node's viewers were counted anew never matches one made after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TheLastViewerClosed(u64);
+
+/// The name the next close of a last viewer takes.
+static NEXT_LAST_VIEWER_CLOSED: AtomicU64 = AtomicU64::new(0);
 
 /// Whether a viewer reads the Image of `node_id`, or read it and has not closed for good.
 fn a_viewer_reads_the_image_of(graph: &Graph, node_id: &NodeRunId) -> bool {
@@ -94,7 +99,7 @@ pub(crate) fn a_viewer_began_reading_the_image_of(graph: &mut Graph, node_id: &N
     }
     node.insert_component_without_rendering_it(ShaderNodeImageReadByViewersComponent {
         viewers: 1,
-        last_viewer_closes: 0,
+        last_viewer_closed: None,
     });
     true
 }
@@ -114,8 +119,9 @@ pub(crate) fn a_viewer_stopped_reading_the_image_of(
     if read_by_viewers.viewers > 0 {
         return None;
     }
-    read_by_viewers.last_viewer_closes += 1;
-    Some(TheLastViewerClosed(read_by_viewers.last_viewer_closes))
+    let closed = TheLastViewerClosed(NEXT_LAST_VIEWER_CLOSED.fetch_add(1, Ordering::Relaxed));
+    read_by_viewers.last_viewer_closed = Some(closed);
+    Some(closed)
 }
 
 /// Whether `closed` was the last close of a viewer of `node_id`'s Image, with no viewer opened
@@ -132,8 +138,7 @@ pub(crate) fn the_last_viewer_closed_for_good(
     let closed_for_good = node
         .get::<ShaderNodeImageReadByViewersComponent>()
         .is_some_and(|read_by_viewers| {
-            read_by_viewers.viewers == 0
-                && TheLastViewerClosed(read_by_viewers.last_viewer_closes) == closed
+            read_by_viewers.viewers == 0 && read_by_viewers.last_viewer_closed == Some(closed)
         });
     if closed_for_good {
         node.remove::<ShaderNodeImageReadByViewersComponent>();
