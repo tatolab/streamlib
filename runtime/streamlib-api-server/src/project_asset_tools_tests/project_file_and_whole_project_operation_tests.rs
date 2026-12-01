@@ -303,6 +303,57 @@ async fn list_assets_names_each_unrecorded_import_folder_and_the_runtime_the_pro
     assert_eq!(listed["project_runtime_version_last_updated_with"], "0.1.2");
 }
 
+/// A from-scratch open copies each recorded import again from its source before the open is
+/// queued, and leaves one edited since its copy as it is.
+#[tokio::test]
+async fn a_from_scratch_open_copies_each_recorded_import_again_and_leaves_an_edited_one() {
+    let served = AssetToolsServedOverAProject::over_a_new_project().await;
+    let source = served.project_parent_directory.path().join("robot-arm");
+    ProjectRepository::create(
+        &source,
+        "robot-arm",
+        &ProjectTransactionAuthor::the_runtime(),
+    )
+    .unwrap();
+    served
+        .answered("add_dependency", json!({ "source": source }))
+        .await;
+    let import_folder = served.project_directory().join("imports/robot-arm");
+    assert!(import_folder.is_dir());
+    std::fs::create_dir_all(source.join("nodes")).unwrap();
+    std::fs::write(source.join("nodes/tint.py"), "class Tint: pass\n").unwrap();
+
+    served
+        .tool_call("open_project", json!({ "from_scratch": true }))
+        .await;
+
+    assert_eq!(
+        std::fs::read_to_string(import_folder.join("nodes/tint.py")).unwrap(),
+        "class Tint: pass\n"
+    );
+    assert_eq!(
+        served.history_subjects_newest_first().len(),
+        3,
+        "the copy is one more transaction: {:?}",
+        served.history_subjects_newest_first()
+    );
+
+    std::fs::write(
+        import_folder.join("nodes/tint.py"),
+        "edited in the import\n",
+    )
+    .unwrap();
+    std::fs::write(source.join("nodes/tint.py"), "class Tint: ...\n").unwrap();
+    served
+        .tool_call("open_project", json!({ "from_scratch": true }))
+        .await;
+
+    assert_eq!(
+        std::fs::read_to_string(import_folder.join("nodes/tint.py")).unwrap(),
+        "edited in the import\n"
+    );
+}
+
 #[tokio::test]
 async fn a_project_is_renamed_described_and_covered_and_list_assets_serves_each() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;

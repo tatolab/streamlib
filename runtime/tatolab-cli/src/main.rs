@@ -191,10 +191,11 @@ enum TatolabVerb {
                       the stream again under the same id, retrying a failed one. The project \
                       keeps its playback: playing, paused or stopped. A hard reload is `tatolab close` \
                       then `tatolab open`. With --from-scratch the project is first brought to \
-                      this runtime from nothing: its first-party packages are locked at this \
-                      runtime's version, its .venv is removed and made again, and every stream \
-                      is loaded again; --remove-unrecorded-imports also removes each folder \
-                      under imports/ that tatolab-project.json records no import in. Refused \
+                      this runtime from nothing: each import it records is copied again from its \
+                      source, its first-party packages are locked at this runtime's version, \
+                      its .venv is removed and made again, and every stream is loaded again; \
+                      --remove-unrecorded-imports also moves each folder under imports/ that \
+                      tatolab-project.json records no import in to the Trash. Refused \
                       when the project is not open (`tatolab open` opens it). Prints `<action> queued: load of <project>` and how to follow \
                       it with `tatolab logs -f`."
     )]
@@ -205,7 +206,7 @@ enum TatolabVerb {
         /// Lock the project's first-party packages at this runtime's version and make its .venv again.
         #[arg(long = "from-scratch")]
         from_scratch: bool,
-        /// Remove each folder under imports/ the project file records no import in.
+        /// Move each folder under imports/ the project file records no import in to the Trash.
         #[arg(long = "remove-unrecorded-imports", requires = "from_scratch")]
         remove_unrecorded_imports: bool,
     },

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::core_project_import::every_import_a_project_resolves;
+use crate::core_project_import::{CORE_PROJECT_IMPORT_FOLDER, every_import_a_project_resolves};
 use crate::project_asset::{PROJECT_IMPORTS_DIRECTORY, read_every_asset_sidecar};
 use crate::project_file::TatolabProjectFile;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
@@ -96,4 +96,32 @@ pub fn the_file_of_an_imported_asset(
         asset,
         import_folder: nearest_folder.clone(),
     })
+}
+
+/// Each folder under the `imports/` of the project at `project_directory` that `project_file`
+/// records no import in, in name order: what an import leaves behind once the project file
+/// stops recording it. The core project's link is never one, and neither is a file or a link.
+pub fn every_unrecorded_import_folder_in(
+    project_directory: &Path,
+    project_file: &TatolabProjectFile,
+) -> Vec<String> {
+    let Ok(imports_directory) =
+        std::fs::read_dir(project_directory.join(PROJECT_IMPORTS_DIRECTORY))
+    else {
+        return Vec::new();
+    };
+    let mut unrecorded_folders: Vec<String> = imports_directory
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|file_type| file_type.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|folder| {
+            folder != CORE_PROJECT_IMPORT_FOLDER
+                && !project_file
+                    .dependencies
+                    .iter()
+                    .any(|import| &import.folder == folder)
+        })
+        .collect();
+    unrecorded_folders.sort();
+    unrecorded_folders
 }

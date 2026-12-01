@@ -277,7 +277,7 @@ pub struct ListAssetsToolResult {
     /// it; `null` for a project that records neither.
     pub project_runtime_version_last_updated_with: Option<String>,
     /// Each folder under the project's `imports/` that its `tatolab-project.json` records no
-    /// import in, in name order: what `remove_unrecorded_import_folders` removes.
+    /// import in, in name order: what `remove_unrecorded_import_folders` moves to the Trash.
     pub project_unrecorded_import_folders: Vec<String>,
     /// The assets, narrowed to one kind when the call named one, each with the media facts
     /// already read and no file read for the listing.

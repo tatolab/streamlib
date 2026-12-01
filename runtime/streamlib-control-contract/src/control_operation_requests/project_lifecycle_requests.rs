@@ -22,12 +22,12 @@ pub struct OpenOrReloadProjectRequest {
     pub project_directory: PathBuf,
     /// Bring the project to this runtime from nothing before its streams load.
     #[schemars(
-        description = "Bring the project to this runtime from nothing before its streams load: its first-party packages are locked at this runtime's version, its `.venv` is removed and made again, every stream is loaded afresh, and the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. Without it, the load makes current only what changed."
+        description = "Bring the project to this runtime from nothing before its streams load: each import it records is copied again from where it was copied from, one edited since its copy or whose source is gone left as it is, its first-party packages are locked at this runtime's version, its `.venv` is removed and made again, every stream is loaded afresh, and the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. Without it, the load makes current only what changed."
     )]
     pub from_scratch: Option<bool>,
-    /// Remove each folder under `imports/` the project file records no import in.
+    /// Move each folder under `imports/` the project file records no import in to the Trash.
     #[schemars(
-        description = "With `from_scratch`, first remove each folder under the project's `imports/` that its `tatolab-project.json` records no import in, the ones `list_assets` answers as `project_unrecorded_import_folders`, whatever they hold. Refused without `from_scratch`."
+        description = "With `from_scratch`, first move each folder under the project's `imports/` that its `tatolab-project.json` records no import in, the ones `list_assets` answers as `project_unrecorded_import_folders`, to this machine's Trash, where its owner can put it back. Refused without `from_scratch`."
     )]
     pub remove_unrecorded_import_folders: Option<bool>,
 }

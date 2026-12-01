@@ -140,6 +140,32 @@ fn a_reload_from_scratch_asks_the_runtime_for_one_and_for_the_unrecorded_imports
 }
 
 #[test]
+fn a_reload_asked_to_remove_the_unrecorded_imports_without_from_scratch_is_refused_unsent() {
+    let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
+        "reload_project",
+        StubToolAnswer::tool_result(&open_or_reload_project_tool_result_text(
+            "Rabc-1",
+            Path::new("/srv/cam"),
+        )),
+    );
+
+    let finished = isolated_machine_directories.run_tatolab(&[
+        "reload",
+        "--remove-unrecorded-imports",
+        "--dir",
+        "/srv/cam",
+    ]);
+
+    assert_eq!(finished.status.code(), Some(2));
+    assert!(
+        standard_error_text(&finished).contains("--from-scratch"),
+        "{}",
+        standard_error_text(&finished)
+    );
+    assert_eq!(stub_local_api_server.recorded_tool_calls(), []);
+}
+
+#[test]
 fn open_reload_close_and_play_queue_their_action_print_it_and_how_to_follow_it_and_return() {
     for (verb, start_or_reload_tool_name, stream_action_kind) in [
         ("open", "open_project", "open"),

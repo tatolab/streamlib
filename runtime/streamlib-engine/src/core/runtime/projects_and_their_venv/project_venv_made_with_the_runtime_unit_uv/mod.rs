@@ -177,7 +177,10 @@ impl From<ProjectVenvNotMade> for Error {
 /// installs it.
 /// A sync is unbounded — uv's own network timeouts end a stalled download —
 /// cut short whenever `is_interrupted_by_the_host` reports true, and reported
-/// line by line to `report_of_the_venv_sync` when one is given.
+/// line by line to `report_of_the_venv_sync` when one is given. A load makes these three
+/// steps itself, its move of the project's first-party packages between the second and the
+/// third.
+#[cfg(test)]
 pub(crate) fn make_the_projects_venv_current_with_the_runtime_unit_uv(
     project_directory: &Path,
     runtime_unit_uv: Option<&Path>,
@@ -320,11 +323,28 @@ pub(crate) fn declare_what_the_runtime_unit_carries_in_the_project(
     )
 }
 
+/// Fail a from-scratch making of the `.venv` of the project in `project_directory` by a
+/// runtime given no uv, before anything of the project is removed.
+pub(crate) fn fail_a_from_scratch_making_by_a_runtime_given_no_uv(
+    project_directory: &Path,
+    runtime_unit_uv: Option<&Path>,
+) -> Result<(), ProjectVenvNotMade> {
+    if runtime_unit_uv.is_some_and(Path::is_file) {
+        return Ok(());
+    }
+    Err(ProjectVenvNotMade::Failed {
+        failed_because: format!(
+            "{} was not brought to this runtime from scratch: {THE_RUNTIME_UNIT_CARRIES_NO_UV}",
+            project_directory.display()
+        ),
+    })
+}
+
 /// Make the `.venv` of the project in `project_directory` again from nothing with
 /// `runtime_unit_uv`: what stands at `.venv` is removed, whether or not its interpreter runs,
 /// and [`make_the_declared_projects_venv_current_with_the_runtime_unit_uv`] makes it, so its
-/// caller has refused and declared as that function asks. A runtime given no uv removes
-/// nothing and fails saying so.
+/// caller has refused and declared as that function asks, and failed a runtime given no uv as
+/// [`fail_a_from_scratch_making_by_a_runtime_given_no_uv`] does.
 pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv(
     project_directory: &Path,
     runtime_unit_uv: Option<&Path>,
@@ -332,14 +352,6 @@ pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit
     is_interrupted_by_the_host: &dyn Fn() -> bool,
     report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
-    if !runtime_unit_uv.is_some_and(Path::is_file) {
-        return Err(ProjectVenvNotMade::Failed {
-            failed_because: format!(
-                "the .venv of {} was not made again: {THE_RUNTIME_UNIT_CARRIES_NO_UV}",
-                project_directory.display()
-            ),
-        });
-    }
     remove_what_stands_at(&project_directory.join(".venv"))?;
     make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         project_directory,

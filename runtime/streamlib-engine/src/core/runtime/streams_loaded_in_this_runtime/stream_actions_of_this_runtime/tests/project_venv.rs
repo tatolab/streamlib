@@ -394,6 +394,8 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
         .expect("an open of a project is queued");
     the_stream_action_once_finished(&runner, &opened.action_id);
     assert_eq!(stub_uv.runs(), ["sync"]);
+    let camera = project.stream_id_of("camera");
+    let stream_the_open_loaded = runner.loaded_stream_of_the_id(&camera).unwrap();
     let updated_with_before = the_runtime_version_last_updated_with(&project);
     let marker_in_the_venv_the_open_made = project.path().join(".venv").join("made-by-the-open");
     std::fs::write(&marker_in_the_venv_the_open_made, "").unwrap();
@@ -428,12 +430,23 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
         unrecorded_import_folder.is_dir(),
         "an unrecorded import folder stays unless its removal was asked for"
     );
+    assert!(
+        !Arc::ptr_eq(
+            &stream_the_open_loaded,
+            &runner.loaded_stream_of_the_id(&camera).unwrap()
+        ),
+        "the stream is loaded again though its node code is as it was"
+    );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[serial]
-fn a_from_scratch_open_asked_to_removes_each_unrecorded_import_folder() {
+fn a_from_scratch_open_asked_to_moves_each_unrecorded_import_folder_to_the_trash() {
     let state_directory = tempfile::tempdir().unwrap();
+    let data_home = tempfile::tempdir().unwrap();
+    // SAFETY: the test is serial, so no other thread reads the environment meanwhile.
+    unsafe { std::env::set_var("XDG_DATA_HOME", data_home.path()) };
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
@@ -444,12 +457,91 @@ fn a_from_scratch_open_asked_to_removes_each_unrecorded_import_folder() {
         .open_project(a_from_scratch_request_of(project.path(), true))
         .expect("a from-scratch open is queued");
     let opened = the_stream_action_once_finished(&runner, &queued.action_id);
+    unsafe { std::env::remove_var("XDG_DATA_HOME") };
 
     assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
     assert!(!unrecorded_import_folder.exists());
+    assert!(
+        data_home
+            .path()
+            .join("Trash/files/left-behind/node.py")
+            .is_file(),
+        "its owner can put the folder back"
+    );
     assert_eq!(
         the_runtime_version_last_updated_with(&project).as_deref(),
         Some(env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+#[serial]
+fn a_from_scratch_open_on_a_runtime_given_no_uv_fails_with_nothing_of_the_project_removed() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let marker_in_the_venv = project.path().join(".venv").join("made-before");
+    std::fs::write(&marker_in_the_venv, "").unwrap();
+    let unrecorded_import_folder = an_unrecorded_import_folder_in(&project);
+
+    let queued = runner
+        .open_project(a_from_scratch_request_of(project.path(), true))
+        .expect("a from-scratch open is queued");
+    the_stream_action_once_finished(&runner, &queued.action_id);
+
+    assert!(unrecorded_import_folder.is_dir());
+    assert!(marker_in_the_venv.is_file());
+    let listed = runner.list_streams();
+    assert!(
+        listed.iter().all(|listing| listing
+            .failed_because
+            .as_deref()
+            .is_some_and(|why| why.contains("the runtime unit carries no uv"))),
+        "{listed:?}"
+    );
+}
+
+#[test]
+#[serial]
+fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_the_project_not_updated()
+ {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    std::fs::write(
+        project.path().join("uv.lock"),
+        "version = 1\nrequires-python = \">=3.12\"\n\n[[package]]\nname = \"tatolab-stream\"\n\
+         version = \"0.0.1\"\nsource = { registry = \"https://get.tatolab.com/simple/\" }\n",
+    )
+    .unwrap();
+    let stub_uv = StubRuntimeUnitUv::failing_writing("error: no version of tatolab-stream");
+    stub_uv.handed_to(&runner);
+    let updated_with_before = the_runtime_version_last_updated_with(&project);
+
+    let queued = runner
+        .open_project(a_from_scratch_request_of(project.path(), false))
+        .expect("a from-scratch open is queued");
+    the_stream_action_once_finished(&runner, &queued.action_id);
+
+    assert_eq!(
+        stub_uv.runs(),
+        [format!(
+            "lock --upgrade-package tatolab-stream=={}",
+            env!("CARGO_PKG_VERSION")
+        )],
+        "the move fails before any sync"
+    );
+    assert_eq!(
+        the_runtime_version_last_updated_with(&project),
+        updated_with_before
+    );
+    let listed = runner.list_streams();
+    assert!(
+        listed.iter().all(|listing| listing
+            .failed_because
+            .as_deref()
+            .is_some_and(|why| why.contains("no version of tatolab-stream"))),
+        "each stream is failed in uv's words: {listed:?}"
     );
 }
 

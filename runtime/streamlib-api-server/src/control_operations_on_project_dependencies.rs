@@ -18,7 +18,7 @@ use streamlib_project_repository::{
     AppliedProjectTransaction, PYPROJECT_FILE_NAME, ProjectActionApplyOutcome, ProjectImport,
     ProjectImportOperation, ProjectOperation, ProjectRepositoriesOpenInThisRuntime,
     ProjectRepository, ProjectRepositoryOneWriterAtATime, ProjectRepositoryRefusal,
-    StreamGraphAction,
+    ProjectTransactionAuthor, StreamGraphAction,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DependencyTransactionToolResult, ListDependenciesToolResult, ListedProjectDependencyOnTheWire,
@@ -178,6 +178,54 @@ impl ControlOperationDispatcher {
         let (answered, venv_to_make_current) = answered;
         self.make_the_venv_current_and_announce_it(venv_to_make_current);
         Ok(answered)
+    }
+
+    /// Copy each import the project in `project_directory` records again from the source it
+    /// was copied from, each as one transaction by the runtime, as a load from scratch asks
+    /// before it is queued. An import edited since its copy, or one whose source does not
+    /// copy, is left as it is and named in the log, and a directory holding no project is left
+    /// for the load to fail.
+    pub(crate) async fn copy_each_recorded_import_of_the_project_again(
+        &self,
+        project_directory: PathBuf,
+    ) {
+        let project_repositories = Arc::clone(&self.project_repositories);
+        let copied = tokio::task::spawn_blocking(move || {
+            let Ok(project_repository) =
+                the_project_repository_open_at(&project_repositories, &project_directory)
+            else {
+                return;
+            };
+            let mut project_repository_held = project_repository.lock();
+            let author = ProjectTransactionAuthor::the_runtime();
+            for import in project_repository_held.project_file().dependencies.clone() {
+                match project_repository_held.update_dependency(
+                    &author,
+                    None,
+                    import.project,
+                    None,
+                    false,
+                ) {
+                    Ok(outcome) => project_repositories.announce_the_transaction_if_applied_now(
+                        &project_repository_held,
+                        &outcome,
+                    ),
+                    Err(not_copied) => tracing::warn!(
+                        project_directory = %project_directory.display(),
+                        import_folder = %import.folder,
+                        %not_copied,
+                        "an import was not copied again for the project's load from scratch"
+                    ),
+                }
+            }
+        })
+        .await;
+        if let Err(not_finished) = copied {
+            tracing::warn!(
+                %not_finished,
+                "the imports were not copied again for a project's load from scratch"
+            );
+        }
     }
 
     pub(crate) async fn list_dependencies(
