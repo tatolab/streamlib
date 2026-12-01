@@ -222,6 +222,9 @@ class VirtualCamera:
         access: ControlNodeAccess,
         loopback_refusal: "str | None",
     ) -> None:
+        if door_taken == MACOS_DOOR:
+            # macOS shows the Camera Extension's one fixed name, whatever was asked.
+            self._camera_name = TATO_STUDIO_CAMERA_NAME
         try:
             host_camera_door = HostCameraDoor(module_host_table, self._camera_name)
         except RuntimeError as host_refusal:
@@ -235,8 +238,6 @@ class VirtualCamera:
             self._refuse_to_open(str(host_refusal), access)
         self._host_camera = HostCameraPresentation(host_camera_door)
         self._host_door_taken = door_taken
-        if door_taken == MACOS_DOOR:
-            self._camera_name = TATO_STUDIO_CAMERA_NAME
         if door_taken == MACOS_DOOR:
             reason = f"{MACOS_DOOR} is macOS's one door; the camera is Tato Studio Camera"
         elif self._door == door_taken:

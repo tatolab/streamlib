@@ -334,7 +334,13 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
     private(set) var stream: CMIOExtensionStream!
     let formats: [CMIOExtensionStreamFormat]
     private unowned let deviceSource: TatoStudioCameraDeviceSource
+    // One client feeds the camera at a time: another is refused until the
+    // feeding client stops, so a second VirtualCameraSink cannot cut off the
+    // first one's picture. Guarded by `ownershipLock`, since CoreMediaIO calls
+    // in on its own queue.
+    private let ownershipLock = NSLock()
     private var authorizedClient: CMIOExtensionClient?
+    private var feedingClient: CMIOExtensionClient?
 
     init(
         localizedName: String, streamID: UUID, format: CMIOExtensionStreamFormat,
@@ -378,16 +384,31 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
     func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {}
 
     func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool {
+        ownershipLock.lock()
+        defer { ownershipLock.unlock() }
+        if let feeding = feedingClient, feeding.clientID != client.clientID {
+            return false
+        }
         authorizedClient = client
         return true
     }
 
     func startStream() throws {
-        guard let client = authorizedClient else { return }
+        ownershipLock.lock()
+        let client = feedingClient ?? authorizedClient
+        feedingClient = client
+        ownershipLock.unlock()
+        guard let client else { return }
         deviceSource.startSinkStream(client: client)
     }
 
-    func stopStream() throws { deviceSource.stopSinkStream() }
+    func stopStream() throws {
+        ownershipLock.lock()
+        feedingClient = nil
+        authorizedClient = nil
+        ownershipLock.unlock()
+        deviceSource.stopSinkStream()
+    }
 }
 
 final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSource {
