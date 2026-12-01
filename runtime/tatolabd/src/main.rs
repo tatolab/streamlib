@@ -16,6 +16,7 @@ mod numbered_message_writer_test_node;
 #[cfg(feature = "machine-directories-under-a-test-root")]
 mod paired_group_writer_test_node;
 mod refusal_on_standard_error;
+mod runtime_ended_with_its_standard_input;
 mod runtime_unit_executable_beside_tatolabd;
 mod runtime_unit_lend;
 mod tatolabd_command_line;
@@ -33,7 +34,9 @@ use crate::refusal_on_standard_error::write_refusal_to_standard_error;
 use crate::tatolabd_command_line::TatolabdCommandLine;
 
 fn main() -> ExitCode {
-    let TatolabdCommandLine {} = TatolabdCommandLine::parse();
+    let TatolabdCommandLine {
+        ends_with_its_standard_input,
+    } = TatolabdCommandLine::parse();
 
     let node_interpreter_lend_directory = match runtime_unit_lend::the_lend_beside_this_executable()
     {
@@ -80,6 +83,19 @@ fn main() -> ExitCode {
             Ok(begun) => begun,
             Err(refusal) => return write_refusal_to_standard_error(&refusal.to_string()),
         };
+
+    // After the machine runtime lock, so a runtime refused for another one already running ends
+    // with that refusal, not a shutdown.
+    if ends_with_its_standard_input
+        && let Err(not_watched) =
+            runtime_ended_with_its_standard_input::end_the_runtime_once_its_standard_input_closes(
+                std::io::stdin(),
+            )
+    {
+        return write_refusal_to_standard_error(&format!(
+            "its standard input could not be watched: {not_watched}"
+        ));
+    }
 
     let hosted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         machine_stream_hosting::host_the_machines_streams_until_a_machine_shutdown(
