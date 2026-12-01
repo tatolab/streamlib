@@ -4,5 +4,12 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = ["tatolab-stream>=0.68.82", "numpy>=2.1", "tatolab-speaker"]
 
-[tool.uv.sources]
+# Each `tatolab-*` module comes from Tatolab's index, as it does for a person's project, so this
+# example opened with any installed Tato Studio runs the modules of that runtime's release. A unit
+# built under a test root swaps in this checkout's packages from the table below.
+[[tool.uv.index]]
+name = "tatolab"
+url = "https://get.tatolab.com/simple/"
+
+[tool.tatolab.workspace-sources]
 tatolab-speaker = { path = "../../packages/tatolab-speaker", editable = true }

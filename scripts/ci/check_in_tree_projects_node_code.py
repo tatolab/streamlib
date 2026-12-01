@@ -5,8 +5,10 @@
 
 Every project in `examples/` and `packages/` is checked: each directory holding a
 `tatolab-project.json`, and each first-party module that ships without one, checked in a
-scratch project holding a copy of its package. A project whose own code holds no Python is
-listed and not checked. Each project's `.venv` is made with `uv sync`, as the runtime makes a
+scratch project holding a copy of its package. An example names its `tatolab-*` modules from
+Tatolab's index, as a person's project does, and this checkout's packages under
+`[tool.tatolab.workspace-sources]`: it is checked in a scratch copy that builds them from this
+checkout. A project whose own code holds no Python is listed and not checked. Each project's `.venv` is made with `uv sync`, as the runtime makes a
 project's, with `tatolab-stream` held at this checkout's version, so `UV_FIND_LINKS` reaches the
 one built from this checkout even while PyPI holds a later release, or this version built from
 older code.
@@ -58,7 +60,7 @@ DIRECTORY_NAMES_NEVER_READ = frozenset({".venv", "__pycache__", "node_modules", 
 DIRECTORY_NAME_OF_TESTS = "tests"
 """The folder whose modules' findings are left out: a project's tests ship in no module or sample."""
 
-DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT = (".venv", "__pycache__", "node_modules", "target", "tests")
+DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT = (".venv", ".tatolab", "__pycache__", "node_modules", "target", "tests")
 """What a module's scratch project does not copy from its package."""
 
 PASSED_EXIT_CODE = 0
@@ -70,6 +72,9 @@ RUNTIME_ANSWER_WAIT_SECONDS = 60.0
 
 VENV_SYNC_TIMEOUT_SECONDS = 1800.0
 """The longest one project's `uv sync` may take, native builds and large wheels included."""
+
+WORKSPACE_SOURCES_TABLE_PATH = ("tool", "tatolab", "workspace-sources")
+"""Where an example's `pyproject.toml` names the checkout's packages it builds its modules from."""
 
 TATOLAB_STREAM_PYPROJECT = Path("sdk") / "tatolab-stream" / "pyproject.toml"
 """Where, under the repository's root, this checkout's `tatolab-stream` states its version."""
@@ -246,10 +251,53 @@ class RuntimeUnit:
                 process.kill()
 
 
+def the_workspace_sources_of(directory: Path) -> dict[str, dict[str, Any]]:
+    """The `[tool.tatolab.workspace-sources]` of the project in `directory`, empty when it names none."""
+    pyproject = directory / "pyproject.toml"
+    if not pyproject.is_file():
+        return {}
+    table: Any = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    for key in WORKSPACE_SOURCES_TABLE_PATH:
+        table = table.get(key, {}) if isinstance(table, dict) else {}
+    return table
+
+
+def a_toml_value(value: object) -> str:
+    """`value`, a string or a boolean as a workspace source holds, written as TOML."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return json.dumps(value)
+    raise ValueError(f"a workspace source holds {value!r}, which is neither a string nor a boolean")
+
+
+def the_uv_sources_table_of(workspace_sources: dict[str, dict[str, Any]], directory: Path) -> str:
+    """A `[tool.uv.sources]` table of `workspace_sources`, each path made absolute from `directory`."""
+    lines = ["", "[tool.uv.sources]"]
+    for distribution, source in workspace_sources.items():
+        fields = dict(source)
+        if "path" in fields:
+            fields["path"] = str((directory / fields["path"]).resolve())
+        written = ", ".join(f"{key} = {a_toml_value(value)}" for key, value in fields.items())
+        lines.append(f"{distribution} = {{ {written} }}")
+    return "\n".join(lines) + "\n"
+
+
 def the_directory_to_check(project: InTreeProject, scratch_directory: Path) -> Path:
-    """The project's own directory, or for a module without a project file a scratch project holding a copy of its package."""
+    """The project's own directory; for an example naming workspace sources, a scratch copy that builds
+    them from this checkout; and for a module without a project file a scratch project holding a copy
+    of its package."""
     if project.has_a_project_file:
-        return project.directory
+        workspace_sources = the_workspace_sources_of(project.directory)
+        if not workspace_sources:
+            return project.directory
+        scratch_copy = scratch_directory / project.name
+        shutil.copytree(
+            project.directory, scratch_copy, ignore=shutil.ignore_patterns(*DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT)
+        )
+        with (scratch_copy / "pyproject.toml").open("a", encoding="utf-8") as pyproject:
+            pyproject.write(the_uv_sources_table_of(workspace_sources, project.directory))
+        return scratch_copy
     scratch_project = scratch_directory / project.directory.name
     shutil.copytree(
         project.directory, scratch_project, ignore=shutil.ignore_patterns(*DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT)
