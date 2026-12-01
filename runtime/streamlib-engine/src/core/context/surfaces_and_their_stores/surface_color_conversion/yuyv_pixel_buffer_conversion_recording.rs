@@ -1,7 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Recording the conversion of an RGBA texture into a `yuyv` pixel buffer (Linux).
+//! Recording the conversion of an RGBA texture into a `yuyv` pixel buffer: the virtual camera's
+//! frames, on Linux for PipeWire and on macOS for Tato Studio Camera.
 
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
 use crate::core::context::{GpuContext, TextureRegistration};
@@ -16,7 +17,7 @@ impl SurfaceColorConversionSession {
     /// kept the first time a conversion names it. A source this session
     /// already reads as YCbCr, or a pooled frame, never asks the surface
     /// store.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn converts_into_a_yuyv_pixel_buffer(
         &mut self,
         gpu: &GpuContext,
@@ -54,7 +55,7 @@ impl SurfaceColorConversionSession {
     /// `ycbcr_side_color`'s matrix and range, and return once the buffer's
     /// CPU readers see it — with the source's registration, whose layout the
     /// conversion settled.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn convert_an_rgba_texture_into_a_yuyv_pixel_buffer(
         &mut self,
         gpu: &GpuContext,
