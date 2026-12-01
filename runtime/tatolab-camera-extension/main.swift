@@ -14,6 +14,7 @@ import CoreVideo
 import Foundation
 import IOKit.audio
 import VideoToolbox
+import os
 
 /// The device and stream identities a client finds the camera by; the engine's
 /// `coremediaio_virtual_camera` matches the device by this UID.
@@ -22,6 +23,9 @@ let tatoStudioCameraSourceStreamUUID = UUID(uuidString: "0E6D2B71-4C93-4F58-A2D4
 let tatoStudioCameraSinkStreamUUID = UUID(uuidString: "C4F81A26-93B5-4E07-8D1C-6A2E95B0F713")!
 
 let tatoStudioCameraName = "Tato Studio Camera"
+
+/// Read with `log stream --predicate 'subsystem == "com.tatolab.runtime.camera"'`.
+let cameraLog = Logger(subsystem: "com.tatolab.runtime.camera", category: "camera")
 
 /// A sink frame older than this is no longer shown, and the camera turns black.
 let sinkFrameShownForNanoseconds: UInt64 = 1_000_000_000
@@ -124,6 +128,7 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     // MARK: The source stream, the camera applications see.
 
     func startSourceStream() {
+        cameraLog.info("an application starts watching the camera")
         queue.async { [weak self] in
             guard let self else { return }
             self.sourceTimer?.cancel()
@@ -229,7 +234,13 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
 
     // MARK: The sink stream, fed by VirtualCameraSink.
 
+    /// A client that quit without stopping its sink stream no longer owns it.
+    func clientDisconnected(_ client: CMIOExtensionClient) {
+        if sinkStreamSource.releaseOwnership(heldBy: client) { stopSinkStream() }
+    }
+
     func startSinkStream(client: CMIOExtensionClient) {
+        cameraLog.info("the sink stream starts for client \(client.clientID, privacy: .public) (pid \(client.pid))")
         queue.async { [weak self] in
             guard let self else { return }
             self.sinkClient = client
@@ -255,8 +266,11 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
         guard let client = sinkClient, !sinkConsumeInFlight else { return }
         sinkConsumeInFlight = true
         sinkStreamSource.stream.consumeSampleBuffer(from: client) {
-            [weak self] sampleBuffer, sequenceNumber, _, hasMoreSampleBuffers, _ in
+            [weak self] sampleBuffer, sequenceNumber, _, hasMoreSampleBuffers, error in
             guard let self else { return }
+            if let error {
+                cameraLog.error("a sink frame could not be taken: \(error.localizedDescription, privacy: .public)")
+            }
             self.queue.async {
                 self.sinkConsumeInFlight = false
                 if let sampleBuffer, let sinkPicture = CMSampleBufferGetImageBuffer(sampleBuffer) {
@@ -386,7 +400,11 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
         ownershipLock.lock()
         defer { ownershipLock.unlock() }
         if let owner = owningClient {
-            return owner.clientID == client.clientID
+            if owner.clientID != client.clientID {
+                cameraLog.notice("refused client \(client.clientID, privacy: .public) (pid \(client.pid)): pid \(owner.pid) feeds the camera")
+                return false
+            }
+            return true
         }
         owningClient = client
         return true
@@ -398,6 +416,15 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
         ownershipLock.unlock()
         guard let owner else { return }
         deviceSource.startSinkStream(client: owner)
+    }
+
+    /// Release the sink if `client` owns it; `true` when it did.
+    func releaseOwnership(heldBy client: CMIOExtensionClient) -> Bool {
+        ownershipLock.lock()
+        defer { ownershipLock.unlock() }
+        guard owningClient?.clientID == client.clientID else { return false }
+        owningClient = nil
+        return true
     }
 
     func stopStream() throws {
@@ -425,7 +452,9 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
 
     func connect(to client: CMIOExtensionClient) throws {}
 
-    func disconnect(from client: CMIOExtensionClient) {}
+    func disconnect(from client: CMIOExtensionClient) {
+        deviceSource.clientDisconnected(client)
+    }
 
     var availableProperties: Set<CMIOExtensionProperty> { [.providerManufacturer] }
 
