@@ -5,9 +5,11 @@
 //! package the project's `uv.lock` takes from an index — `tatolab-stream` or a `tatolab-*`
 //! module — at a release below the runtime's is locked again at exactly the runtime's version,
 //! and nothing else is let move, so a person's other dependencies change only where the new
-//! packages require it. The new `uv.lock` is one transaction by the runtime on the project's
-//! history, under a key naming the runtime's version, so an undo of it holds until a later
-//! runtime.
+//! packages require it. One the `uv.lock` still takes from a path or a directory that the
+//! project's `pyproject.toml` no longer names as its source comes from an index at the next
+//! lock, so it moves too: without the move uv would keep its old version. The new `uv.lock` is
+//! one transaction by the runtime on the project's history, under a key naming the runtime's
+//! version, so an undo of it holds until a later runtime.
 
 use std::path::Path;
 use std::time::Duration;
@@ -109,6 +111,13 @@ impl FirstPartyPackageMove {
 /// The `uv.lock` beside a project's `pyproject.toml`.
 const PROJECT_UV_LOCK_FILE_NAME: &str = "uv.lock";
 
+/// The manifest whose `[tool.uv.sources]` says where each package comes from.
+const PROJECT_PYPROJECT_FILE_NAME: &str = "pyproject.toml";
+
+/// Where the runtime links the first-party modules it carries; a lock source there moves with
+/// the runtime's own wheel, never with an index.
+const FIRST_PARTY_MODULE_LINKS_FOLDER: &str = ".tatolab/first-party-imports";
+
 /// What a move's `uv lock` standard-error lines are logged under.
 const FIRST_PARTY_PACKAGE_MOVE_STANDARD_ERROR_LOG_LABEL: &str = "project-first-party-package-move";
 
@@ -151,11 +160,67 @@ fn is_a_release_below(version: &[u64], runtime_version: &[u64]) -> bool {
     padded(version) < padded(runtime_version)
 }
 
+/// A distribution name as `uv.lock` spells it: lowercase, each run of `-`, `_` and `.` one `-`.
+fn normalized_distribution_name(name: &str) -> String {
+    let mut normalized = String::with_capacity(name.len());
+    for character in name.chars() {
+        if matches!(character, '-' | '_' | '.') {
+            if !normalized.ends_with('-') {
+                normalized.push('-');
+            }
+        } else {
+            normalized.push(character.to_ascii_lowercase());
+        }
+    }
+    normalized
+}
+
+/// The normalized name of each package `pyproject`'s `[tool.uv.sources]` names; none when it
+/// does not parse or names none.
+fn packages_given_a_source_by(pyproject: &str) -> Vec<String> {
+    let Ok(manifest) = pyproject.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    manifest
+        .get("tool")
+        .and_then(|tool| tool.get("uv"))
+        .and_then(|uv| uv.get("sources"))
+        .and_then(toml::Value::as_table)
+        .map(|sources| {
+            sources
+                .keys()
+                .map(|name| normalized_distribution_name(name))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether a lock `source` takes its package from an index at the next lock: it names a
+/// registry, or it names a path or a directory outside the runtime's links folder that
+/// `pyproject` no longer gives `name` as its source, as when an example's modules moved from
+/// the checkout's packages to Tatolab's index.
+fn locks_from_an_index_next(source: &toml::Value, name: &str, sources_named: &[String]) -> bool {
+    if source.get("registry").is_some() {
+        return true;
+    }
+    let Some(local) = ["path", "directory"]
+        .iter()
+        .find_map(|kind| source.get(kind).and_then(toml::Value::as_str))
+    else {
+        return false;
+    };
+    !local.starts_with(FIRST_PARTY_MODULE_LINKS_FOLDER)
+        && !sources_named.contains(&normalized_distribution_name(name))
+}
+
 /// Each first-party package `uv_lock` takes from an index at a release below
-/// `runtime_version`, in the order it lists them. A package from a path, a directory, Git or
-/// the project itself is never one: it moves with its source, not with an index.
+/// `runtime_version`, in the order it lists them, `pyproject` saying which local sources the
+/// project still names. A package from Git, a virtual or editable source, the runtime's links
+/// folder, or a path or directory `pyproject` still names is never one: it moves with its
+/// source, not with an index.
 pub(crate) fn first_party_packages_locked_below(
     uv_lock: &str,
+    pyproject: &str,
     runtime_version: &str,
 ) -> Vec<FirstPartyPackageLockedBelowTheRuntimeVersion> {
     let Some(runtime_release) = release_numbers_of(runtime_version) else {
@@ -167,12 +232,14 @@ pub(crate) fn first_party_packages_locked_below(
     let Some(packages) = lock.get("package").and_then(toml::Value::as_array) else {
         return Vec::new();
     };
+    let sources_named = packages_given_a_source_by(pyproject);
     packages
         .iter()
         .filter_map(|package| {
             let name = package.get("name")?.as_str()?;
             let locked_version = package.get("version")?.as_str()?;
-            let from_an_index = package.get("source")?.get("registry").is_some();
+            let from_an_index =
+                locks_from_an_index_next(package.get("source")?, name, &sources_named);
             let below = is_a_release_below(&release_numbers_of(locked_version)?, &runtime_release);
             (from_an_index && below && is_a_first_party_package_name(name)).then(|| {
                 FirstPartyPackageLockedBelowTheRuntimeVersion {
@@ -204,8 +271,11 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     let Ok(uv_lock_as_it_was) = std::fs::read(&uv_lock_path) else {
         return Ok(());
     };
+    let pyproject = std::fs::read_to_string(project_directory.join(PROJECT_PYPROJECT_FILE_NAME))
+        .unwrap_or_default();
     let packages_below = first_party_packages_locked_below(
         &String::from_utf8_lossy(&uv_lock_as_it_was),
+        &pyproject,
         runtime_version,
     );
     if packages_below.is_empty() {
@@ -379,7 +449,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            first_party_packages_locked_below(&uv_lock, RUNTIME_VERSION),
+            first_party_packages_locked_below(&uv_lock, "", RUNTIME_VERSION),
             vec![
                 FirstPartyPackageLockedBelowTheRuntimeVersion {
                     name: "tatolab-stream".to_owned(),
@@ -405,7 +475,50 @@ mod tests {
             a_locked_package("tatolab-desk", "0.1.0", "{ virtual = \"imports/desk\" }"),
         ]);
 
-        assert!(first_party_packages_locked_below(&uv_lock, RUNTIME_VERSION).is_empty());
+        assert!(first_party_packages_locked_below(&uv_lock, "", RUNTIME_VERSION).is_empty());
+    }
+
+    #[test]
+    fn a_first_party_package_locked_from_a_source_the_pyproject_no_longer_names_is_found() {
+        let uv_lock = a_uv_lock_of(&[
+            a_locked_package(
+                "tatolab-rive",
+                "0.68.27",
+                "{ directory = \"../../packages/tatolab-rive\" }",
+            ),
+            a_locked_package(
+                "tatolab-browser",
+                "0.68.27",
+                "{ path = \"../../packages/tatolab-browser\" }",
+            ),
+            a_locked_package(
+                "tatolab-camera",
+                "0.68.27",
+                "{ directory = \"../../packages/tatolab-camera\" }",
+            ),
+        ]);
+        let pyproject = "[project]\nname = \"lower-third\"\n\n[tool.uv.sources]\n\
+                         tatolab_camera = { path = \"../../packages/tatolab-camera\" }\n";
+
+        assert_eq!(
+            the_names_of(first_party_packages_locked_below(
+                &uv_lock,
+                pyproject,
+                RUNTIME_VERSION
+            )),
+            vec!["tatolab-rive", "tatolab-browser"]
+        );
+    }
+
+    #[test]
+    fn a_first_party_package_locked_from_the_runtimes_links_folder_is_never_moved() {
+        let uv_lock = a_uv_lock_of(&[a_locked_package(
+            "tatolab-stream",
+            "0.68.27",
+            "{ path = \".tatolab/first-party-imports/tatolab_stream-0.68.27-py3-none-any.whl\" }",
+        )]);
+
+        assert!(first_party_packages_locked_below(&uv_lock, "", RUNTIME_VERSION).is_empty());
     }
 
     #[test]
@@ -416,7 +529,7 @@ mod tests {
             a_locked_package("tatolab-h265", "0.68.29.post1", FROM_AN_INDEX),
         ]);
 
-        assert!(first_party_packages_locked_below(&uv_lock, RUNTIME_VERSION).is_empty());
+        assert!(first_party_packages_locked_below(&uv_lock, "", RUNTIME_VERSION).is_empty());
     }
 
     #[test]
@@ -428,14 +541,18 @@ mod tests {
         ]);
 
         assert_eq!(
-            the_names_of(first_party_packages_locked_below(&uv_lock, RUNTIME_VERSION)),
+            the_names_of(first_party_packages_locked_below(
+                &uv_lock,
+                "",
+                RUNTIME_VERSION
+            )),
             vec!["tatolab-stream", "tatolab-opus"]
         );
     }
 
     #[test]
     fn a_uv_lock_that_does_not_parse_holds_nothing_to_move() {
-        assert!(first_party_packages_locked_below("[[package", RUNTIME_VERSION).is_empty());
+        assert!(first_party_packages_locked_below("[[package", "", RUNTIME_VERSION).is_empty());
     }
 
     /// A project holding `uv_lock`, and a stub uv that writes its arguments to `uv-runs` and
