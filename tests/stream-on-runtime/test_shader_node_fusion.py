@@ -62,8 +62,13 @@ def blurred_chain_pixel_at_column(column: int) -> "list[int]":
         return [round(channel * TINT_AMOUNT) for channel in (red, green, blue)]
 
     left, right = tinted(column - 1), tinted(column + 1)
-    blurred = [(left_channel + right_channel) / 2 for left_channel, right_channel in zip(left, right)]
-    return [round(255 - channel) for channel in blurred] + [known_pixel_at_column(column)[3]]
+    blurred = [
+        (left_channel + right_channel) / 2
+        for left_channel, right_channel in zip(left, right)
+    ]
+    return [round(255 - channel) for channel in blurred] + [
+        known_pixel_at_column(column)[3]
+    ]
 
 
 def run_the_stream_until_the_sink_reports(
@@ -109,7 +114,9 @@ def test_a_point_wise_chain_runs_as_one_kernel_in_one_submission_per_frame(
     )
 
     for column in SAMPLED_COLUMNS:
-        assert report["pixels_by_column"][str(column)] == point_wise_chain_pixel_at_column(column)
+        assert report["pixels_by_column"][
+            str(column)
+        ] == point_wise_chain_pixel_at_column(column)
     fused_group = fused_group_of(graph, "swap_red_and_blue")
     assert fused_group["evaluated_by"] == "swap_red_and_blue"
     assert fused_group["members"] == POINT_WISE_CHAIN_NODE_NAMES
@@ -120,7 +127,9 @@ def test_a_point_wise_chain_runs_as_one_kernel_in_one_submission_per_frame(
         assert fused_group_of(graph, member) == fused_group
     assert len(helper_process_ids_started_in(stderr_text)) == (
         HELPER_PROCESSES_OF_THE_PYTHON_SOURCE_AND_SINK
-    ), "the chain runs in the runtime, so only the Python source and sink start a helper"
+    ), (
+        "the chain runs in the runtime, so only the Python source and sink start a helper"
+    )
 
 
 def test_the_unfused_chain_writes_the_same_pixels_one_submission_per_node(
@@ -132,7 +141,9 @@ def test_the_unfused_chain_writes_the_same_pixels_one_submission_per_node(
     )
 
     for column in SAMPLED_COLUMNS:
-        assert report["pixels_by_column"][str(column)] == point_wise_chain_pixel_at_column(column)
+        assert report["pixels_by_column"][
+            str(column)
+        ] == point_wise_chain_pixel_at_column(column)
     for member in POINT_WISE_CHAIN_NODE_NAMES:
         fused_group = fused_group_of(graph, member)
         assert fused_group["members"] == [member], fused_group
@@ -143,7 +154,8 @@ def test_a_blur_in_the_middle_splits_the_chain_into_two_kernels_of_one_submissio
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     report, graph, _ = run_the_stream_until_the_sink_reports(
-        start_tatolabd_running_stream, shader_node_streams.chain_with_a_blur_in_the_middle
+        start_tatolabd_running_stream,
+        shader_node_streams.chain_with_a_blur_in_the_middle,
     )
 
     assert_the_sink_read(report, blurred_chain_pixel_at_column)
@@ -156,6 +168,9 @@ def test_a_blur_in_the_middle_splits_the_chain_into_two_kernels_of_one_submissio
 
 #: How long a live edit of a running island may take to reach the sink's next frame.
 LIVE_EDIT_REACHES_THE_SINK_TIMEOUT_SECONDS = 30.0
+# How long a shader node no viewer reads stays out of its group before it fuses again, as the
+# engine's `A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER` says.
+A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER_SECONDS = 2.0
 
 
 def inverted_pixel_at_column(column: int) -> "list[int]":
@@ -167,7 +182,9 @@ def inverted_pixel_at_column(column: int) -> "list[int]":
 def tinted_then_inverted_pixel_at_column(column: int) -> "list[int]":
     """What tint, then invert writes at `column`: exact in 8 bits."""
     red, green, blue, alpha = known_pixel_at_column(column)
-    return [255 - round(channel * TINT_AMOUNT) for channel in (red, green, blue)] + [alpha]
+    return [255 - round(channel * TINT_AMOUNT) for channel in (red, green, blue)] + [
+        alpha
+    ]
 
 
 def tinted_then_swapped_then_inverted_pixel_at_column(column: int) -> "list[int]":
@@ -223,7 +240,9 @@ def await_a_report_after(
     while time.monotonic() < deadline:
         if any(
             "failure" not in report and does_the_sink_read(report, pixel_at_column)
-            for report in tatolabd.marker_payloads("PROBE_RESULT")[reports_before_the_edit:]
+            for report in tatolabd.marker_payloads("PROBE_RESULT")[
+                reports_before_the_edit:
+            ]
         ):
             return True
         time.sleep(0.05)
@@ -239,7 +258,9 @@ def test_a_live_edit_splitting_a_running_island_hands_its_host_the_new_group_wit
     stream_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
-    assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), first_report
+    assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), (
+        first_report
+    )
     local_api = tatolabd.local_api_client()
     graph = local_api.graph(stream=stream_id)
     assert fused_group_of(graph, "invert")["members"] == ["tint", "invert"]
@@ -271,7 +292,9 @@ def test_a_live_edit_splitting_a_running_island_hands_its_host_the_new_group_wit
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
-    assert invert_alone_reached_the_sink, f"the sink never read invert alone:\n{stderr_text}"
+    assert invert_alone_reached_the_sink, (
+        f"the sink never read invert alone:\n{stderr_text}"
+    )
     assert fused_group_of(graph, "invert")["members"] == ["invert"]
     assert fused_group_of(graph, "tint")["members"] == ["tint"]
     assert node_ids_by_name(graph) == node_id_of
@@ -344,11 +367,15 @@ def test_a_shader_node_added_inside_a_playing_group_reaches_the_next_frames_keep
     stream_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
-    assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), first_report
+    assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), (
+        first_report
+    )
     local_api = tatolabd.local_api_client()
     graph = local_api.graph(stream=stream_id)
     node_id_of = node_ids_by_name(graph)
-    type_of_tint = next(node["type"] for node in graph["nodes"] if node["name"] == "tint")
+    type_of_tint = next(
+        node["type"] for node in graph["nodes"] if node["name"] == "tint"
+    )
     type_of_swap_red_and_blue = type_of_tint.rpartition(":")[0] + ":swap_red_and_blue"
 
     reports_before_the_edit = len(tatolabd.marker_payloads("PROBE_RESULT"))
@@ -389,7 +416,9 @@ def test_a_shader_node_added_inside_a_playing_group_reaches_the_next_frames_keep
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
-    assert the_added_node_reached_the_sink, f"the sink never read the added node:\n{stderr_text}"
+    assert the_added_node_reached_the_sink, (
+        f"the sink never read the added node:\n{stderr_text}"
+    )
     assert fused_group_of(graph, "invert")["members"] == [
         "tint",
         "swap_red_and_blue",
@@ -410,9 +439,9 @@ def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keepi
     stream_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
-    assert does_the_sink_read(first_report, tinted_then_swapped_then_inverted_pixel_at_column), (
-        first_report
-    )
+    assert does_the_sink_read(
+        first_report, tinted_then_swapped_then_inverted_pixel_at_column
+    ), first_report
     local_api = tatolabd.local_api_client()
     graph = local_api.graph(stream=stream_id)
     assert fused_group_of(graph, "invert")["members"] == [
@@ -447,7 +476,9 @@ def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keepi
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
-    assert the_removal_reached_the_sink, f"the sink never read the group without it:\n{stderr_text}"
+    assert the_removal_reached_the_sink, (
+        f"the sink never read the group without it:\n{stderr_text}"
+    )
     assert fused_group_of(graph, "invert")["members"] == ["tint", "invert"]
     del node_id_of["swap_red_and_blue"]
     assert node_ids_by_name(graph) == node_id_of
@@ -483,7 +514,8 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     """A fused node writes no Image of its own, so a viewer of it takes it out of its group: it
-    evaluates on its own while the viewer stays open, and fuses again once it closes. The sink
+    evaluates on its own while the viewer stays open, stays out while a viewer opens again soon
+    after, and fuses again once none has read it for a moment. The sink
     reads the chain's pixels throughout, and every node keeps its id."""
     tatolabd = start_tatolabd_running_stream(
         shader_node_streams.tint_into_invert_fused_publishing_until_stopped
@@ -511,20 +543,56 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
             opened = await client.call_tool(
                 *call_operation_tool_call(
                     "open_viewer",
-                    {"stream": stream_id, "node_id": node_id_of["tint"], "port": "result"},
+                    {
+                        "stream": stream_id,
+                        "node_id": node_id_of["tint"],
+                        "port": "result",
+                    },
                 )
             )
             assert opened.is_error is False, opened.content
             await_the_fused_group(local_api, stream_id, "tint", ["tint"])
-            assert fused_group_of(local_api.graph(stream=stream_id), "invert")["members"] == [
-                "invert"
-            ]
+            assert fused_group_of(local_api.graph(stream=stream_id), "invert")[
+                "members"
+            ] == ["invert"]
             reports_while_viewed = len(tatolabd.marker_payloads("PROBE_RESULT"))
             assert await_a_report_after(
                 tatolabd, reports_while_viewed, tinted_then_inverted_pixel_at_column
             ), "the sink stopped reading the chain while tint was viewed"
             await client.call_tool(
-                *call_operation_tool_call("close_viewer", {"viewer": answer_of(opened)["viewer"]})
+                *call_operation_tool_call(
+                    "close_viewer", {"viewer": answer_of(opened)["viewer"]}
+                )
+            )
+            # A viewer opened again soon after, as the studio's does once the node it restarted
+            # runs, finds tint still out of the group: it neither fuses nor splits again.
+            opened_again = await client.call_tool(
+                *call_operation_tool_call(
+                    "open_viewer",
+                    {
+                        "stream": stream_id,
+                        "node_id": node_id_of["tint"],
+                        "port": "result",
+                    },
+                )
+            )
+            assert opened_again.is_error is False, opened_again.content
+            watched_until = (
+                time.monotonic()
+                + A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER_SECONDS
+                + 1.0
+            )
+            while time.monotonic() < watched_until:
+                assert fused_group_of(local_api.graph(stream=stream_id), "tint")[
+                    "members"
+                ] == ["tint"], (
+                    "tint fused again while a viewer opened soon after read it"
+                )
+                await asyncio.sleep(0.05)
+            await client.call_tool(
+                *call_operation_tool_call(
+                    "close_viewer", {"viewer": answer_of(opened_again)["viewer"]}
+                )
             )
 
     asyncio.run(a_viewer_held_then_closed())
@@ -536,5 +604,7 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
-    assert the_fused_chain_reached_the_sink, f"the sink stopped reading the chain:\n{stderr_text}"
+    assert the_fused_chain_reached_the_sink, (
+        f"the sink stopped reading the chain:\n{stderr_text}"
+    )
     assert node_ids_by_name(graph) == node_id_of

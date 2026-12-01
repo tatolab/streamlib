@@ -3,10 +3,11 @@
 
 //! A viewer's read of a shader node fused into another node's island: a fused node writes no
 //! Image of its own, so while a viewer reads it the node leaves the island and writes its Image,
-//! and it fuses again once no viewer does. The stream plays on through both, as it does through
-//! a link that splits or joins a fused group.
+//! and it fuses again once no viewer has read it for a moment. The stream plays on through both,
+//! as it does through a link that splits or joins a fused group.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::core::compiler::compiler_ops::shader_node_island::{
     a_viewer_began_reading_the_image_of, a_viewer_stopped_reading_the_image_of, is_a_shader_node,
@@ -18,8 +19,15 @@ use crate::core::error::Result;
 use crate::core::graph::NodeRunId;
 use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
 
+/// How long a shader node no viewer reads stays out of its group before it fuses again. Leaving
+/// the group restarts the node, and a client that closes its viewer while the node starts and
+/// opens it again once it runs, as the studio's does, would otherwise fuse and split the node
+/// again on every open, restarting it each time.
+const A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER: Duration = Duration::from_secs(2);
+
 /// One viewer reading a shader node's Image, counted on the node while it stays open; dropped,
-/// the count falls, and the node fuses again once it reaches none.
+/// the count falls, and once it has stayed at none for
+/// [`A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER`] the node fuses again.
 pub(super) struct ShaderNodeImageReadByAViewer {
     compiler: Arc<Compiler>,
     stream: LoadedStreamIdentity,
@@ -69,21 +77,44 @@ impl ShaderNodeImageReadByAViewer {
 
 impl Drop for ShaderNodeImageReadByAViewer {
     fn drop(&mut self) {
-        let fuses_again = self.compiler.scope(|graph, tx| {
-            let fuses_again = a_viewer_stopped_reading_the_image_of(graph, &self.node_run_id)
-                && is_fused_into_the_shader_node_island_of_another(graph, &self.node_run_id);
+        let was_the_last_viewer = self
+            .compiler
+            .scope(|graph, _tx| a_viewer_stopped_reading_the_image_of(graph, &self.node_run_id));
+        if !was_the_last_viewer {
+            return;
+        }
+        let compiler = Arc::clone(&self.compiler);
+        let stream = self.stream.clone();
+        let node_run_id = self.node_run_id.clone();
+        let fuse_again_unless_read_again = move || {
+            std::thread::sleep(A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER);
+            // A viewer that opened since keeps the node out of its group, and the node would
+            // fuse into no island; so would a node the stream no longer holds.
+            let fuses_again = compiler.scope(|graph, tx| {
+                let fuses_again =
+                    is_fused_into_the_shader_node_island_of_another(graph, &node_run_id)
+                        && !was_placed_fused_into_the_island_of_another(graph, &node_run_id);
+                if fuses_again {
+                    tx.log(
+                        PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
+                            node_run_id.clone(),
+                        ),
+                    );
+                }
+                fuses_again
+            });
             if fuses_again {
-                tx.log(
-                    PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
-                        self.node_run_id.clone(),
-                    ),
-                );
+                stream.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
             }
-            fuses_again
-        });
-        if fuses_again {
-            self.stream
-                .publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
+        };
+        if let Err(spawn_failure) = std::thread::Builder::new()
+            .name("shader-node-fuses-again".to_string())
+            .spawn(fuse_again_unless_read_again)
+        {
+            tracing::warn!(
+                "a shader node no viewer reads stays out of its group: its fuse could not be \
+                 waited on: {spawn_failure}"
+            );
         }
     }
 }
