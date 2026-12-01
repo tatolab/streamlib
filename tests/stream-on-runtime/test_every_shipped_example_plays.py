@@ -40,23 +40,28 @@ from runtime_unit_under_test import RuntimeUnitUnderTest
 
 EXAMPLES_DIRECTORY = Path(__file__).resolve().parents[2] / "examples"
 
-#: What each example needs that a CI runner cannot give, from the closed list, or `None` for one
-#: that plays on the bundled software device.
-RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, str | None] = {
-    "audio-mixer-demo": "an audio device",
-    "camera-compute-kernel": "a camera",
-    "camera-display": "a camera",
-    "camera-halftone": "a camera",
-    "camera-python-effects": "a camera",
-    "camera-virtual-camera": "a camera",
-    "camera-webrtc-publish": "a camera",
+#: The marks of an example that needs what a CI runner cannot give, each reason spelled as one
+#: literal from the closed list the platform-marker check holds it to.
+NEEDS_A_CAMERA = pytest.mark.rig_only_capability(reason="a camera")
+NEEDS_AN_AUDIO_DEVICE = pytest.mark.rig_only_capability(reason="an audio device")
+
+#: What each example needs that a CI runner cannot give, or `None` for one that plays on the
+#: bundled software device.
+RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, pytest.MarkDecorator | None] = {
+    "audio-mixer-demo": NEEDS_AN_AUDIO_DEVICE,
+    "camera-compute-kernel": NEEDS_A_CAMERA,
+    "camera-display": NEEDS_A_CAMERA,
+    "camera-halftone": NEEDS_A_CAMERA,
+    "camera-python-effects": NEEDS_A_CAMERA,
+    "camera-virtual-camera": NEEDS_A_CAMERA,
+    "camera-webrtc-publish": NEEDS_A_CAMERA,
     "every-pin-kind": None,
-    "fisheye-object-detection": "a camera",
+    "fisheye-object-detection": NEEDS_A_CAMERA,
     "gulf-stream-neon": None,
-    "lower-third": "a camera",
-    "microphone-reverb-speaker": "an audio device",
+    "lower-third": NEEDS_A_CAMERA,
+    "microphone-reverb-speaker": NEEDS_AN_AUDIO_DEVICE,
     "paint-pulse": None,
-    "pulse-stage": "an audio device",
+    "pulse-stage": NEEDS_AN_AUDIO_DEVICE,
     "raytracing-showcase": None,
     "test-pattern-halftone-lens": None,
 }
@@ -93,9 +98,11 @@ def each_example_with_what_it_needs() -> list[Any]:
         pytest.param(
             example,
             id=example,
-            marks=[pytest.mark.rig_only_capability(reason=reason)] if reason else [],
+            marks=[rig_only_capability] if rig_only_capability else [],
         )
-        for example, reason in sorted(RIG_ONLY_CAPABILITY_BY_EXAMPLE.items())
+        for example, rig_only_capability in sorted(
+            RIG_ONLY_CAPABILITY_BY_EXAMPLE.items()
+        )
     ]
 
 
