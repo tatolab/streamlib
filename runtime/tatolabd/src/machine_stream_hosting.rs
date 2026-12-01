@@ -134,6 +134,7 @@ pub(crate) fn host_the_machines_streams_until_a_machine_shutdown(
     mut runtime_run_in_progress_record: RuntimeRunInProgressRecord,
     how_the_previous_run_ended: &HowThePreviousRuntimeRunEnded,
     loopback_http_listener_bound_by_the_machine_runtime_lock: Option<std::net::TcpListener>,
+    closes_every_project_at_its_start: bool,
 ) -> ExitCode {
     let engine = match Runner::new_with_construction_options(RunnerConstructionOptions {
         pretty_log_mirror_stream: PrettyLogMirrorStandardStream::StandardError,
@@ -234,6 +235,14 @@ pub(crate) fn host_the_machines_streams_until_a_machine_shutdown(
         how_the_previous_run_ended,
     );
     runtime_run_in_progress_record.mark_the_previous_runs_end_counted();
+    // Before the local API serves, so no open a call asks for is recorded closed after it.
+    if closes_every_project_at_its_start {
+        let closed = engine.close_every_stream_left_open_at_the_start();
+        tracing::info!(
+            "{} streams an earlier run left open are recorded closed, for the app that opens them",
+            closed.len()
+        );
+    }
 
     let mut streams_loaded_at_or_after_the_machine_shutdown_request = Vec::new();
     let mut local_api_served_for_the_engine = None;
@@ -247,9 +256,11 @@ pub(crate) fn host_the_machines_streams_until_a_machine_shutdown(
                 loopback_http_listener_bound_by_the_machine_runtime_lock,
             );
             local_api_served_for_the_engine = Some(local_api_served);
-            log_the_reloads_queued_at_the_start(
-                &engine.queue_the_reload_of_every_project_at_the_start(),
-            );
+            log_the_reloads_queued_at_the_start(&if closes_every_project_at_its_start {
+                Vec::new()
+            } else {
+                engine.queue_the_reload_of_every_project_at_the_start()
+            });
             engine.wait_until_a_machine_shutdown_is_requested();
 
             streams_loaded_at_or_after_the_machine_shutdown_request = engine.every_loaded_stream();

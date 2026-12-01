@@ -341,6 +341,87 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     runtime.interrupt_and_expect_a_clean_exit();
 }
 
+/// Started with `--closes-every-project-at-its-start`, as an app runs it, the runtime
+/// re-loads nothing: a stream an earlier run left playing and one it left stopped are
+/// recorded closed and listed closed, unloaded, and a later start leaves them closed.
+#[test]
+fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open() {
+    let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
+    let machine_root = TatolabTestMachineRoot::new();
+    let stream_records = machine_root.stream_records();
+    let playing = a_stream_record(
+        "playing",
+        a_native_only_stream_graph("playing"),
+        &machine_root.project_directory(),
+        &an_executable_standing_in_for_the_interpreter(),
+        false,
+    );
+    let stopped = a_stream_record(
+        "stopped",
+        a_native_only_stream_graph("stopped"),
+        &machine_root.project_directory(),
+        &an_executable_standing_in_for_the_interpreter(),
+        true,
+    );
+    for record in [&playing, &stopped] {
+        stream_records.write(record).unwrap();
+    }
+
+    let mut tatolabd_command =
+        machine_root.tatolabd_command_with_no_vulkan_driver(&runtime_unit.tatolabd);
+    tatolabd_command.arg("--closes-every-project-at-its-start");
+    let mut runtime = SpawnedTatolabd::spawn_and_wait_until_serving(tatolabd_command);
+
+    let standard_error = runtime.standard_error();
+    assert!(
+        the_reloads_queued_at_the_start(&standard_error).is_empty(),
+        "{standard_error}"
+    );
+    assert!(
+        standard_error.contains("2 streams an earlier run left open are recorded closed"),
+        "{standard_error}"
+    );
+    assert!(
+        !standard_error.contains("Starting the stream"),
+        "{standard_error}"
+    );
+    let listed = call_a_tool_over_the_local_api(
+        &machine_root.local_api_socket_path(),
+        "list_streams",
+        serde_json::json!({}),
+    )
+    .json();
+    let listed_streams = listed["streams"].as_array().unwrap();
+    assert_eq!(listed_streams.len(), 2, "{listed}");
+    for listing in listed_streams {
+        assert_eq!(listing["state"], "closed", "{listed}");
+        assert_eq!(listing["condition"]["load"], "not_loaded", "{listed}");
+    }
+    for record in [&playing, &stopped] {
+        assert!(
+            machine_root
+                .current_stream_record_of(&record.stream_id)
+                .is_some_and(|record| record.closed),
+            "the record of `{}` is closed",
+            record.stream_id
+        );
+    }
+    runtime.interrupt_and_expect_a_clean_exit();
+
+    let mut second_runtime = SpawnedTatolabd::spawn_and_wait_until_serving(
+        machine_root.tatolabd_command_with_no_vulkan_driver(&runtime_unit.tatolabd),
+    );
+    let standard_error = second_runtime.standard_error();
+    assert!(
+        standard_error.contains(&format!(
+            "the stream `{}` is closed with its project, so it is not re-loaded",
+            playing.stream_id
+        )),
+        "{standard_error}"
+    );
+    second_runtime.interrupt_and_expect_a_clean_exit();
+}
+
 /// A project's run log is written under its `.tatolab/logs/`, `logs` reads it
 /// back, and nothing the runtime keeps for the project lands in a `.streamlib/`.
 #[test]
