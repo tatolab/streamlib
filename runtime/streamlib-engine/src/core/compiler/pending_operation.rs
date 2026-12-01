@@ -22,6 +22,11 @@ pub(crate) enum PendingOperation {
     /// an island has no channel to close: it is marked, and runs on until the stream starts again.
     JudgeTheLinksTheTypeChoicesOfTheNodeReach(NodeRunId),
 
+    /// Place anew the island of a shader node whose first viewer opened or last viewer closed:
+    /// a viewer reads its Image, so it leaves the island it was fused into while one does, and
+    /// fuses again once none does. Only the islands it reaches change; nothing else restarts.
+    PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(NodeRunId),
+
     /// Move a function node whose call crashed or stalled its reader's helper,
     /// and every function node downstream of it, out of that reader's islands
     /// into a helper process of its own.
@@ -42,6 +47,12 @@ impl std::fmt::Display for PendingOperation {
             PendingOperation::RemoveLink(id) => write!(f, "RemoveLink({})", id),
             PendingOperation::JudgeTheLinksTheTypeChoicesOfTheNodeReach(id) => {
                 write!(f, "JudgeTheLinksTheTypeChoicesOfTheNodeReach({id})")
+            }
+            PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(id) => {
+                write!(
+                    f,
+                    "PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged({id})"
+                )
             }
             PendingOperation::PromoteAFunctionNodeOutOfTheIslandsOfTheReaderItCrashed {
                 function_node_id,

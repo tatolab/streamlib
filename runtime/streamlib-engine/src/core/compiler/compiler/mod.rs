@@ -273,6 +273,7 @@ impl Compiler {
                 &plan.nodes_to_add,
                 &node_ids_to_remove,
                 &links_changed,
+                &plan.shader_nodes_whose_viewers_changed,
             )?;
             let nodes_restarted = shader_node_islands_placed_anew
                 .the_nodes_and_links_built_again_in_their_new_place();
@@ -783,6 +784,14 @@ fn the_plan_these_operations_make(
                 {
                     plan.nodes_whose_type_choices_are_judged_again
                         .push(node_run_id);
+                }
+            }
+            PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(node_run_id) => {
+                if !plan
+                    .shader_nodes_whose_viewers_changed
+                    .contains(&node_run_id)
+                {
+                    plan.shader_nodes_whose_viewers_changed.push(node_run_id);
                 }
             }
             PendingOperation::PromoteAFunctionNodeOutOfTheIslandsOfTheReaderItCrashed {
