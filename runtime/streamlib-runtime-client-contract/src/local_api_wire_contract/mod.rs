@@ -21,6 +21,7 @@ mod runtime_health_wire_types;
 mod stream_clock_spec;
 mod stream_condition_wire_types;
 mod stream_wire_types;
+mod video_capture_device_wire_types;
 
 pub use audio_capture_device_wire_types::{
     AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, DEFAULT_OUTPUT_MONITOR_DEVICE_ID,
@@ -119,6 +120,9 @@ pub use stream_wire_types::{
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire, ResumePlaybackToolResult,
     SetStreamClockScaleToolResult, StreamActionKindOnTheWire, StreamActionStateOnTheWire,
     StreamActionStepOnTheWire, StreamActionsUnderWayResourceContents, StreamLocationOnTheWire,
+};
+pub use video_capture_device_wire_types::{
+    ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,
 };
 
 /// The route MCP's Streamable HTTP transport is served on.

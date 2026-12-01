@@ -469,6 +469,40 @@ export interface AudioCaptureDeviceOnTheWire {
 export type AudioCaptureDeviceKindOnTheWire = "input" | "output_monitor" | "other";
 
 /**
+ * `list_video_capture_devices`' params: none.
+ */
+export type ListVideoCaptureDevicesRequest = Record<string, never>;
+
+/**
+ * The `list_video_capture_devices` operation's result.
+ */
+export interface ListVideoCaptureDevicesToolResult {
+  /**
+   * The video backend this machine's runtime opens cameras through: `v4l2`, `avfoundation`,
+   * or `refusing-null` where it found none.
+   */
+  video_backend: string;
+  /**
+   * Each camera the backend can open, the one an unset `device_id` opens first.
+   */
+  devices: Array<VideoCaptureDeviceOnTheWire>;
+}
+
+/**
+ * One camera a Camera Source's `device_id` names.
+ */
+export interface VideoCaptureDeviceOnTheWire {
+  /**
+   * What a Camera Source's `device_id` names the camera by.
+   */
+  id: string;
+  /**
+   * The name a person reads, as the camera's driver reports it.
+   */
+  name: string;
+}
+
+/**
  * `list_streams`'s params: none.
  */
 export type ListStreamsRequest = Record<string, never>;
@@ -6411,6 +6445,9 @@ export interface ControlContractComponents {
   ListAudioCaptureDevicesToolResult: ListAudioCaptureDevicesToolResult;
   AudioCaptureDeviceOnTheWire: AudioCaptureDeviceOnTheWire;
   AudioCaptureDeviceKindOnTheWire: AudioCaptureDeviceKindOnTheWire;
+  ListVideoCaptureDevicesRequest: ListVideoCaptureDevicesRequest;
+  ListVideoCaptureDevicesToolResult: ListVideoCaptureDevicesToolResult;
+  VideoCaptureDeviceOnTheWire: VideoCaptureDeviceOnTheWire;
   ListStreamsRequest: ListStreamsRequest;
   ListStreamsToolResult: ListStreamsToolResult;
   ListStreamsToolResultStream: ListStreamsToolResultStream;
@@ -6799,6 +6836,17 @@ export interface ControlOperations {
   list_audio_capture_devices: {
     params: ListAudioCaptureDevicesRequest;
     result: ListAudioCaptureDevicesToolResult;
+  };
+  /**
+   * List the machine's cameras, each by the id a Camera Source's `device_id` takes and its name.
+   *
+   * List each camera this machine's video backend can open, which a Camera Source's `device_id` names: its `id` (a `/dev/videoN` path on V4L2, an AVFoundation unique id on macOS) and the `name` a person reads. They come in the order an unset `device_id` picks from: leaving it unset opens the first. `video_backend` names the backend: `v4l2`, `avfoundation`, or `refusing-null` where the runtime found none, which lists nothing. Names no stream.
+   *
+   * Since contract version 5, experimental.
+   */
+  list_video_capture_devices: {
+    params: ListVideoCaptureDevicesRequest;
+    result: ListVideoCaptureDevicesToolResult;
   };
   /**
    * List every stream the runtime holds, by stream id, with its location and state.
@@ -7669,7 +7717,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 5;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 0;
+export declare const CONTROL_CONTRACT_REVISION: 1;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

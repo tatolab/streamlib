@@ -313,6 +313,26 @@ pub(crate) fn the_stub_runtimes_description()
     }
 }
 
+/// The cameras a stub runtime lists: a built-in camera and a USB one, on a backend named
+/// `stub-video`.
+pub(crate) fn the_stub_machines_video_capture_devices()
+-> ::streamlib_runtime_client_contract::local_api_wire_contract::ListVideoCaptureDevicesToolResult {
+    use ::streamlib_runtime_client_contract::local_api_wire_contract::{
+        ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,
+    };
+    let a_camera = |id: &str, name: &str| VideoCaptureDeviceOnTheWire {
+        id: id.to_owned(),
+        name: name.to_owned(),
+    };
+    ListVideoCaptureDevicesToolResult {
+        video_backend: "stub-video".to_owned(),
+        devices: vec![
+            a_camera("stub-built-in-camera", "Stub Built-in Camera"),
+            a_camera("stub-usb-camera", "Stub USB Camera"),
+        ],
+    }
+}
+
 /// The audio capture devices a stub runtime lists: a microphone, the default output's monitor
 /// and that output's own monitor, on a backend named `stub-audio`.
 pub(crate) fn the_stub_machines_audio_capture_devices()
@@ -429,6 +449,13 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 ::streamlib_runtime_client_contract::local_api_wire_contract::ListAudioCaptureDevicesToolResult,
             > {
                 Ok($crate::control_plane_stub_support::the_stub_machines_audio_capture_devices())
+            }
+            fn list_video_capture_devices(
+                &self,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::ListVideoCaptureDevicesToolResult,
+            > {
+                Ok($crate::control_plane_stub_support::the_stub_machines_video_capture_devices())
             }
             fn runtime_operations_of_the_stream_a_call_names(
                 &self,

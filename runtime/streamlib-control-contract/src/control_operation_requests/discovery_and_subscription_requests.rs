@@ -24,6 +24,11 @@ pub struct DescribeRuntimeRequest {}
 #[serde(deny_unknown_fields)]
 pub struct ListAudioCaptureDevicesRequest {}
 
+/// `list_video_capture_devices`' params: none.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListVideoCaptureDevicesRequest {}
+
 /// `list_streams`'s params: none.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -234,6 +234,7 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
     let calls = [
         ("describe_runtime", json!({})),
         ("list_audio_capture_devices", json!({})),
+        ("list_video_capture_devices", json!({})),
         ("list_streams", json!({})),
         ("graph", json!({})),
         ("transact", json!({ "operations": [], "mode": "live" })),

@@ -110,6 +110,7 @@ async fn each_operation_answers_over_rest_what_it_answers_over_control() {
     let calls = [
         ("describe_runtime", json!({})),
         ("list_audio_capture_devices", json!({})),
+        ("list_video_capture_devices", json!({})),
         (
             "discover",
             json!({ "contract_version": CONTROL_CONTRACT_VERSION }),
