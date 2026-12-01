@@ -527,7 +527,7 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
     assert_eq!(
         stub_uv.runs(),
         [format!(
-            "lock --upgrade-package tatolab-stream=={}",
+            "lock --upgrade-package tatolab-stream<={}",
             env!("CARGO_PKG_VERSION")
         )],
         "the move fails before any sync"

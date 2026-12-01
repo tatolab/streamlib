@@ -3,13 +3,14 @@
 
 //! Moving a project's first-party packages up to this runtime's version before it loads. A
 //! package the project's `uv.lock` takes from an index — `tatolab-stream` or a `tatolab-*`
-//! module — at a release below the runtime's is locked again at exactly the runtime's version,
-//! and nothing else is let move, so a person's other dependencies change only where the new
-//! packages require it. One the `uv.lock` still takes from a path or a directory that the
-//! project's `pyproject.toml` no longer names as its source comes from an index at the next
-//! lock, so it moves too: without the move uv would keep its old version. The new `uv.lock` is
-//! one transaction by the runtime on the project's history, under a key naming the runtime's
-//! version, so an undo of it holds until a later runtime.
+//! module — at a release below the runtime's is locked again at the newest release the index
+//! serves up to the runtime's version, since a module is not republished at every runtime
+//! release, and nothing else is let move, so a person's other dependencies change only where the
+//! new packages require it. One the `uv.lock` still takes from a path, a directory or an
+//! editable checkout that the project's `pyproject.toml` no longer names as its source comes
+//! from an index at the next lock, so it moves too: without the move uv would keep its old
+//! version. The new `uv.lock` is one transaction by the runtime on the project's history, under
+//! a key naming the runtime's version, so an undo of it holds until a later runtime.
 
 use std::path::Path;
 use std::time::Duration;
@@ -196,28 +197,30 @@ fn packages_given_a_source_by(pyproject: &str) -> Vec<String> {
 }
 
 /// Whether a lock `source` takes its package from an index at the next lock: it names a
-/// registry, or it names a path or a directory outside the runtime's links folder that
-/// `pyproject` no longer gives `name` as its source, as when an example's modules moved from
-/// the checkout's packages to Tatolab's index.
+/// registry, or it names a path, a directory or an editable checkout outside the runtime's
+/// links folder that `pyproject` no longer gives `name` as its source, as when an example's
+/// modules moved from the checkout's packages to Tatolab's index. The project itself, editable
+/// at `.`, never does.
 fn locks_from_an_index_next(source: &toml::Value, name: &str, sources_named: &[String]) -> bool {
     if source.get("registry").is_some() {
         return true;
     }
-    let Some(local) = ["path", "directory"]
+    let Some(local) = ["path", "directory", "editable"]
         .iter()
         .find_map(|kind| source.get(kind).and_then(toml::Value::as_str))
     else {
         return false;
     };
-    !local.starts_with(FIRST_PARTY_MODULE_LINKS_FOLDER)
+    local != "."
+        && !local.starts_with(FIRST_PARTY_MODULE_LINKS_FOLDER)
         && !sources_named.contains(&normalized_distribution_name(name))
 }
 
 /// Each first-party package `uv_lock` takes from an index at a release below
 /// `runtime_version`, in the order it lists them, `pyproject` saying which local sources the
-/// project still names. A package from Git, a virtual or editable source, the runtime's links
-/// folder, or a path or directory `pyproject` still names is never one: it moves with its
-/// source, not with an index.
+/// project still names. A package from Git, a virtual source, the project itself, the runtime's
+/// links folder, or a path, directory or editable checkout `pyproject` still names is never one:
+/// it moves with its source, not with an index.
 pub(crate) fn first_party_packages_locked_below(
     uv_lock: &str,
     pyproject: &str,
@@ -324,7 +327,7 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     for package in &packages_below {
         command
             .arg("--upgrade-package")
-            .arg(format!("{}=={runtime_version}", package.name));
+            .arg(format!("{}<={runtime_version}", package.name));
     }
     let run = match run_a_child_process_to_its_exit_within(
         &mut command,
@@ -497,6 +500,11 @@ mod tests {
                 "0.68.27",
                 "{ directory = \"../../packages/tatolab-camera\" }",
             ),
+            a_locked_package(
+                "tatolab-compositor",
+                "0.68.27",
+                "{ editable = \"../../packages/tatolab-compositor\" }",
+            ),
         ]);
         let pyproject = "[project]\nname = \"lower-third\"\n\n[tool.uv.sources]\n\
                          tatolab_camera = { path = \"../../packages/tatolab-camera\" }\n";
@@ -507,7 +515,7 @@ mod tests {
                 pyproject,
                 RUNTIME_VERSION
             )),
-            vec!["tatolab-rive", "tatolab-browser"]
+            vec!["tatolab-rive", "tatolab-browser", "tatolab-compositor"]
         );
     }
 
@@ -682,8 +690,8 @@ mod tests {
 
         assert_eq!(
             project.uv_runs(),
-            "lock --upgrade-package tatolab-stream==0.68.29 \
-             --upgrade-package tatolab-testpattern==0.68.29\n"
+            "lock --upgrade-package tatolab-stream<=0.68.29 \
+             --upgrade-package tatolab-testpattern<=0.68.29\n"
         );
         assert_eq!(project.uv_lock(), "the moved lock\n");
     }
