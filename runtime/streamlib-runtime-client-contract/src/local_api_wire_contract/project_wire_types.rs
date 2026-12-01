@@ -892,6 +892,10 @@ pub struct GraphGeneratorPromotedInputReadFromSource {
     pub name: String,
     /// Its annotation as written.
     pub annotation: Option<String>,
+    /// The pin type its annotation states, inside any `Annotated[...]`, where that is `bool`,
+    /// `int`, `float` or `str`; `None` for any other, which only running the generator types.
+    #[serde(default)]
+    pub pin_type: Option<PinType>,
     /// Its default, where it is a literal.
     #[serde(
         default,
