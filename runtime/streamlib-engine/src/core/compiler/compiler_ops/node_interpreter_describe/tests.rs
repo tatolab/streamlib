@@ -102,7 +102,6 @@ fn a_described_good_type() -> serde_json::Value {
         "execution": {"mode": "reactive"},
         "scheduling_priority": null,
         "paced_by_real_time": false,
-        "config_schema": {"type": "object"},
         "input_ports": [{"name": "video", "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "string"}}, "flow": "stream"}, "description": "", "delivery_profile": "newest"}],
         "output_ports": [{"name": "blurred", "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "string"}}, "flow": "stream"}, "description": ""}],
     })
@@ -317,6 +316,28 @@ fn an_interpreter_that_printed_no_document_refuses_every_type_naming_the_interpr
         refusal.contains("cannot load the lent runtime: PyPy 3.9"),
         "{refusal}"
     );
+}
+
+#[test]
+#[serial]
+fn an_interpreter_that_does_not_exist_refuses_every_type_saying_the_projects_venv_was_not_made() {
+    let mut stub = StubNodeInterpreter::running("exit 0");
+    stub.stream_environment.interpreter = stub
+        .project_directory
+        .path()
+        .join(".venv")
+        .join("bin")
+        .join("python");
+
+    let (node_types, refusal) = stub.refusal_of(&[GOOD_TYPE]);
+
+    assert_eq!(node_types, [import_path(GOOD_TYPE)]);
+    assert!(
+        refusal.contains("the project's Python environment was not made"),
+        "{refusal}"
+    );
+    assert!(refusal.contains("`uv sync`"), "{refusal}");
+    assert!(!refusal.contains("os error"), "{refusal}");
 }
 
 /// A site hook that prints before the bootstrap reserves standard output

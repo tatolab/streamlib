@@ -32,8 +32,8 @@ pub use dependency_requests::{
 };
 pub use discovery_and_subscription_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GRAPH_STREAM_ARGUMENT_DESCRIPTION, GraphRequest,
-    ListAudioCaptureDevicesRequest, ListStreamsRequest, LogsRequest,
-    SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
+    ListAudioCaptureDevicesRequest, ListStreamsRequest, ListVideoCaptureDevicesRequest,
+    LogsRequest, SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
     SubscribeStreamGraphChangesRequest,
 };

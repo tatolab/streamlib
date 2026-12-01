@@ -144,7 +144,7 @@ pub(crate) type SavedValueCastOfAFunctionNodeConversion =
 
 /// A node type a stream's graph document names and its node code did not describe, held as a
 /// placeholder so the stream's graph stays readable and editable: ports drawn from the
-/// document, no config schema, and nothing a node of it runs.
+/// document, and nothing a node of it runs.
 #[derive(Debug, Clone)]
 pub struct PlaceholderOfANodeTypeNotDescribed {
     /// Why its node code did not describe it, in the runtime's words.
@@ -592,8 +592,6 @@ impl NodeTypesOneStreamResolves {
                     config_fields_its_nodes_expose: Vec::new(),
                 }
             });
-            let fields_its_config_schema_lists =
-                self.the_settings_its_config_schema_lists(node_type);
             let ports = &mut placeholder.input_and_output_port_info;
             // A name a held port had finds that port, so it adds no port of its own.
             let add_once =
@@ -633,10 +631,11 @@ impl NodeTypesOneStreamResolves {
                 .iter()
                 .filter(|node| &node.node_type == node_type)
             {
-                for input in node.input_values.keys().filter(|input| {
-                    !fields_its_config_schema_lists.contains(*input)
-                        && !node.exposed_config_fields.contains(*input)
-                }) {
+                for input in node
+                    .input_values
+                    .keys()
+                    .filter(|input| !node.exposed_config_fields.contains(*input))
+                {
                     add_once(ports, PortDirection::Input, a_port(input, None, true));
                 }
                 for exposed in &node.exposed_config_fields {
@@ -667,6 +666,17 @@ impl NodeTypesOneStreamResolves {
                 described.descriptor.node_kind
             })
         })
+    }
+
+    /// Whether a node of `node_type` runs as Python: a type this stream's interpreter described
+    /// whose descriptor says so; never a native type.
+    pub(crate) fn runs_as_python(&self, node_type: &NodeClassImportPath) -> bool {
+        !NODE_REGISTRY.is_registered(node_type)
+            && self
+                .project_the_type_this_streams_interpreter_described(node_type, |described| {
+                    described.descriptor.runtime == crate::core::NodeRuntime::Python
+                })
+                .unwrap_or(false)
     }
 
     /// The class's short name — what an instance's display name defaults to — of a type the
@@ -727,8 +737,7 @@ impl NodeTypesOneStreamResolves {
     }
 
     /// Refuse a node this stream cannot add before anything is added: a built-in that moved to a
-    /// module, or a value `input_values` sets on a name a native type does not take or on a
-    /// setting of a native type whose config schema refuses it. A type its
+    /// module, or a value `input_values` sets on a name a native type does not take. A type its
     /// node code describes is checked where the node runs.
     pub fn refuse_a_node_this_stream_cannot_add(
         &self,
@@ -743,13 +752,18 @@ impl NodeTypesOneStreamResolves {
             return Ok(());
         }
         NODE_REGISTRY.refuse_a_node_this_runtime_cannot_add(node_name, node_type, input_values)?;
-        if !NODE_REGISTRY.can_create(node_type) {
+        if NODE_REGISTRY.can_create(node_type)
+            || !self.is_a_view_type_of_this_streams_project(node_type)
+        {
             return Ok(());
         }
-        crate::core::graph::input_values::refuse_input_values_the_config_schema_of_its_type_refuses(
-            self,
+        let Some(ports) = self.port_info(node_type) else {
+            return Ok(());
+        };
+        crate::core::nodes::node_instance_factory::refuse_an_input_value_no_input_takes(
             node_name,
             node_type,
+            &ports,
             input_values,
         )
     }
@@ -966,7 +980,6 @@ impl NodeTypesOneStreamResolves {
 }
 
 mod bundles_its_node_types_declare;
-mod settings_its_node_types_state;
 
 pub(crate) use bundles_its_node_types_declare::chooses_among_the_bundles_its_stream_declares;
 

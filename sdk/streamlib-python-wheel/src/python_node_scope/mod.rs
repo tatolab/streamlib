@@ -73,6 +73,23 @@ fn refuse_a_handle_of_another_scope() -> PyErr {
     NodeScopeHandleOfAnotherScope::new_err("the handle belongs to another node's scope")
 }
 
+/// Each `(input, value)` of `writes` as the scope `identity` takes it; refused when an input was
+/// declared in another scope.
+fn the_writes_declared_in(
+    identity: NodeScopeIdentity,
+    writes: Vec<(PyRef<'_, PythonNodeScopeInput>, Py<PyAny>)>,
+) -> PyResult<Vec<(Input<PythonValueInANodeScope>, PythonValueInANodeScope)>> {
+    writes
+        .into_iter()
+        .map(|(input, value)| {
+            if input.declared_in != identity {
+                return Err(refuse_a_handle_of_another_scope());
+            }
+            Ok((input.input, PythonValueInANodeScope::an_input_value(value)))
+        })
+        .collect()
+}
+
 fn refuse_a_started_scope() -> PyErr {
     PyRuntimeError::new_err("the node's scope has already started")
 }
@@ -285,6 +302,17 @@ impl PythonNodeScopeBeingDeclared {
         let _declaring =
             DeclaringOnThisThread(NODE_SCOPE_DECLARED_ON_THIS_THREAD.replace(Some(on_this_thread)));
         declared.declare(|| body.bind(python).call0().map(Bound::unbind))
+    }
+
+    /// Write each `(input, value)` of `writes` before the scope starts, so every computed value
+    /// is first built reading them, as though each input had been declared holding its value.
+    fn write(&mut self, writes: Vec<(PyRef<'_, PythonNodeScopeInput>, Py<PyAny>)>) -> PyResult<()> {
+        let writes = the_writes_declared_in(self.on_this_thread.identity, writes)?;
+        let declared = self.being_declared()?;
+        for (input, value) in writes {
+            declared.write_before_it_starts(input, value);
+        }
+        Ok(())
     }
 
     /// Start the scope's worker, which builds every computed value from here on.
@@ -503,13 +531,7 @@ impl PythonRunningNodeScope {
         python: Python<'_>,
         writes: Vec<(PyRef<'_, PythonNodeScopeInput>, Py<PyAny>)>,
     ) -> PyResult<()> {
-        let writes = writes
-            .into_iter()
-            .map(|(input, value)| {
-                self.refuse_a_handle_declared_elsewhere(input.declared_in)?;
-                Ok((input.input, PythonValueInANodeScope::an_input_value(value)))
-            })
-            .collect::<PyResult<Vec<_>>>()?;
+        let writes = the_writes_declared_in(self.0.identity, writes)?;
         self.with_the_scope_detached(python, |scope| {
             scope.write(|written| {
                 for (input, value) in writes {

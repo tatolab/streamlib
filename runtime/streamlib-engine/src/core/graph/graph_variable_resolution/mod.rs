@@ -37,6 +37,7 @@ use graph_levels::GraphLevelsOfFlattenedFragments;
 use streamlib_runtime_client_contract::local_api_wire_contract::GraphVariableOnTheWire;
 
 mod graph_levels;
+mod inputs_naming_a_get_drawn_again;
 
 pub use streamlib_project_repository::{
     GET_VARIABLE_NODE_TYPE, GET_VARIABLE_SET_VARIABLE_CONFIG_KEY, GRAPH_VARIABLE_NAME_CONFIG_KEY,
@@ -214,6 +215,10 @@ impl GraphVariablesAsDrawn {
             if resolved_settings == running_settings {
                 redraw_a_node_over_the_values_its_inputs_hold(node, &config_naming_a_get.as_drawn);
             }
+            inputs_naming_a_get_drawn_again::redraw_each_input_naming_a_get_the_node_still_holds_resolved(
+                node,
+                config_naming_a_get,
+            );
         }
         for (variable_node, drawn_position) in self
             .variable_nodes
@@ -686,10 +691,18 @@ impl GraphSnapshot {
                 node_types,
                 &node.node_type,
             );
-            for (input, value) in resolved_input_values
-                .iter_mut()
-                .filter(|(input, _)| inputs_and_settings.is_a_settings_value(input))
-            {
+            let inputs_holding_a_node_reference: std::collections::HashSet<String> =
+                crate::core::graph::config_keys_of_a_node_type_holding_a_node_reference(
+                    node_types,
+                    &node.node_type,
+                )
+                .into_iter()
+                .map(|key| key.config_key)
+                .collect();
+            for (input, value) in resolved_input_values.iter_mut().filter(|(input, _)| {
+                inputs_and_settings.is_a_settings_value(input)
+                    || inputs_holding_a_node_reference.contains(*input)
+            }) {
                 resolve_each_config_value_naming_a_get(
                     value,
                     &format!("config[{input:?}]"),

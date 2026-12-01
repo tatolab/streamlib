@@ -6,13 +6,14 @@ use std::sync::Arc;
 use serde_json::Value;
 use streamlib_control_contract::{
     CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, ControlOperation,
-    DiscoverResult, ListAudioCaptureDevices, SubscribeInputValueChangesResult,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
-    SubscribeStreamActionChangesResult, SubscribeStreamGraphChangesResult,
+    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices,
+    SubscribeInputValueChangesResult, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsResult, SubscribeStreamActionChangesResult,
+    SubscribeStreamGraphChangesResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CONTROL_JSON_RPC_WEBSOCKET_REQUEST_TARGET, ListAudioCaptureDevicesToolResult,
-    ListStreamsToolResult, ListStreamsToolResultStream,
+    ListStreamsToolResult, ListStreamsToolResultStream, ListVideoCaptureDevicesToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::project_log_cursor_at_its_end;
 use uuid::Uuid;
@@ -67,6 +68,27 @@ impl ControlOperationDispatcher {
         .map_err(|refusal| {
             ControlOperationRefusal::of_an_engine_error(
                 ListAudioCaptureDevices::METHOD_NAME,
+                &refusal,
+            )
+        })
+    }
+
+    /// The machine's cameras, read off the async runtime: the backend opens each device node to
+    /// ask what it captures.
+    pub(super) async fn list_video_capture_devices(
+        &self,
+    ) -> Result<ListVideoCaptureDevicesToolResult, ControlOperationRefusal> {
+        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        tokio::task::spawn_blocking(move || {
+            operations_on_the_loaded_streams.list_video_capture_devices()
+        })
+        .await
+        .map_err(ControlOperationRefusal::the_task_did_not_finish(
+            "listing the video capture devices",
+        ))?
+        .map_err(|refusal| {
+            ControlOperationRefusal::of_an_engine_error(
+                ListVideoCaptureDevices::METHOD_NAME,
                 &refusal,
             )
         })
@@ -129,7 +151,7 @@ impl ControlOperationDispatcher {
                     let mut stream_graph = streams
                         .runtime_operations_of(&stream)
                         .and_then(|stream_operations| {
-                            async_runtime.block_on(stream_operations.the_graph_as_answered_async())
+                            async_runtime.block_on(stream_operations.to_json_async())
                         })
                         .map_err(|refusal| {
                             ControlOperationRefusal::of_an_engine_error("graph export", &refusal)

@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolabd` takes no arguments: streams are loaded into it over its local
-//! API, never named at its start.
+//! `tatolabd` names no stream at its start: streams are loaded into it over its
+//! local API.
 
-/// `tatolabd`, with only `--help` and `--version`.
+/// `tatolabd`, with `--help`, `--version` and `--ends-with-its-standard-input`.
 #[derive(Debug, clap::Parser)]
 #[command(
     name = "tatolabd",
@@ -13,4 +13,9 @@
              re-loads the recorded ones at its start. Runs in the foreground until it is stopped by a \
              signal."
 )]
-pub(crate) struct TatolabdCommandLine {}
+pub(crate) struct TatolabdCommandLine {
+    /// End, as a first SIGTERM ends it, once standard input closes: an app running the runtime as
+    /// its child holds the write end, so the runtime never outlives the app.
+    #[arg(long)]
+    pub(crate) ends_with_its_standard_input: bool,
+}

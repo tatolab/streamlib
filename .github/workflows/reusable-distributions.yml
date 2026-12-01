@@ -11,8 +11,10 @@ name: Distributions
 # interpreter borrows the runtime from the runtime unit's lend, so no stream's
 # venv installs it.
 #
-# The runtime itself ships as the Linux runtime tarball, served with install.sh
-# from get.tatolab.com.
+# The runtime itself ships as the Linux runtime tarball, served from
+# get.tatolab.com under releases/<version>/. This workflow never writes `latest`
+# or install.sh: tatolab/release moves both, with Tato Studio's update feed, once
+# the app of the same version has shipped.
 #
 # Every distribution carries the repository's one version and releases on its
 # one tag, and both uploads wait for every core distribution, for the Linux
@@ -63,20 +65,21 @@ env:
 jobs:
   build-tatolab-stream-distribution:
     name: tatolab-stream wheel and sdist
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       # Pure Python, so this one wheel serves every platform a stream runs on.
@@ -88,7 +91,7 @@ jobs:
       # `release-distribution-tatolab-stream` is what publish-to-pypi uploads;
       # every other `release-distribution-*` artifact goes to Tatolab's index.
       - name: Keep the distributions for the upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-distribution-tatolab-stream
           path: |
@@ -100,27 +103,28 @@ jobs:
   # extension: an sdist would archive LICENSE as the symlink it is here.
   build-tatolab-compositor-distribution:
     name: tatolab-compositor wheel
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Build the tatolab-compositor wheel
         run: uv build --wheel --out-dir packages/tatolab-compositor/dist packages/tatolab-compositor
 
       - name: Keep the wheel for the upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-distribution-tatolab-compositor
           path: packages/tatolab-compositor/dist/*.whl
@@ -131,27 +135,28 @@ jobs:
   # extension: an sdist would archive LICENSE as the symlink it is here.
   build-tatolab-testpattern-distribution:
     name: tatolab-testpattern wheel
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Build the tatolab-testpattern wheel
         run: uv build --wheel --out-dir packages/tatolab-testpattern/dist packages/tatolab-testpattern
 
       - name: Keep the wheel for the upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-distribution-tatolab-testpattern
           path: packages/tatolab-testpattern/dist/*.whl
@@ -169,7 +174,7 @@ jobs:
   check-the-linux-runtime-can-be-published:
     name: The Linux runtime's upload credentials reach this repository
     if: ${{ !inputs.dry_run }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -198,20 +203,20 @@ jobs:
       - build-tatolab-compositor-distribution
       - build-linux-runtime-tarball
       - check-the-linux-runtime-can-be-published
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions: {}
 
     steps:
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.PINNED_UV_VERSION }}
           # No checkout and nothing to resolve, so nothing to cache.
           enable-cache: false
 
       - name: Collect the tatolab-stream this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-distribution-tatolab-stream
           path: dist
@@ -272,7 +277,7 @@ jobs:
     concurrency:
       group: get-tatolab-com-package-index
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -281,20 +286,20 @@ jobs:
       GET_TATOLAB_COM_URL: https://get.tatolab.com
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
           sparse-checkout: scripts
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.PINNED_UV_VERSION }}
           enable-cache: false
 
       - name: Collect every core module wheel this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: release-distribution-*
           path: dist
@@ -415,8 +420,8 @@ jobs:
             fi
           done
 
-  # Versioned files first and `latest` last, so an install that reads `latest`
-  # always finds the tarball it names.
+  # Only the versioned files: tatolab/release points `latest` at them once Tato
+  # Studio of the same version has shipped.
   publish-linux-runtime:
     name: Publish the Linux runtime
     if: ${{ !cancelled() && !failure() }}
@@ -424,7 +429,7 @@ jobs:
       - publish-to-pypi
       - publish-to-the-tatolab-package-index
       - build-linux-runtime-tarball
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -433,15 +438,8 @@ jobs:
       GET_TATOLAB_COM_URL: https://get.tatolab.com
 
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.tag_name }}
-          persist-credentials: false
-          sparse-checkout: installer
-          sparse-checkout-cone-mode: false
-
       - name: Collect the tarball this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: linux-runtime-tarball
           path: linux-runtime-tarball
@@ -477,12 +475,11 @@ jobs:
           TARBALL_VERSION: ${{ steps.tarball.outputs.version }}
         run: |
           echo "s3://$GET_TATOLAB_COM_BUCKET/releases/$TARBALL_VERSION/: $TARBALL_NAME, $TARBALL_NAME.sha256"
-          echo "s3://$GET_TATOLAB_COM_BUCKET/: install.sh, latest = $TARBALL_VERSION"
 
       # R2 through its S3 API, with a token scoped to this one bucket. The
       # checksum settings are the ones Cloudflare's R2 docs give for the AWS CLI,
       # whose default checksums R2 does not accept.
-      - name: Serve the tarball, install.sh and latest from get.tatolab.com
+      - name: Serve the tarball from get.tatolab.com
         if: ${{ !inputs.dry_run }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_GET_TATOLAB_COM_ACCESS_KEY_ID }}
@@ -504,16 +501,6 @@ jobs:
             "releases/$TARBALL_VERSION/$TARBALL_NAME" application/gzip "public, max-age=31536000, immutable"
           put_object "linux-runtime-tarball/$TARBALL_NAME.sha256" \
             "releases/$TARBALL_VERSION/$TARBALL_NAME.sha256" "text/plain; charset=utf-8" "public, max-age=31536000, immutable"
-          # Publishing an older release again keeps the newer `latest` and its install.sh.
-          published_latest_version="$(aws s3 cp --endpoint-url "$r2_endpoint" --only-show-errors "s3://$GET_TATOLAB_COM_BUCKET/latest" - 2>/dev/null | tr -d '[:space:]' || true)"
-          if [ -n "$published_latest_version" ] && [ "$published_latest_version" != "$TARBALL_VERSION" ] \
-            && [ "$(printf '%s\n%s\n' "$published_latest_version" "$TARBALL_VERSION" | sort -V | tail -1)" = "$published_latest_version" ]; then
-            echo "get.tatolab.com names $published_latest_version as latest, newer than $TARBALL_VERSION: latest and install.sh stay"
-            exit 0
-          fi
-          put_object installer/install.sh install.sh "text/plain; charset=utf-8" "public, max-age=300"
-          printf '%s\n' "$TARBALL_VERSION" > latest
-          put_object latest latest "text/plain; charset=utf-8" "public, max-age=300"
 
       - name: get.tatolab.com serves the release
         if: ${{ !inputs.dry_run }}
@@ -528,4 +515,3 @@ jobs:
             echo "::error::$GET_TATOLAB_COM_URL serves a $TARBALL_NAME whose sha256 is $served_sha256, not the $built_sha256 built"
             exit 1
           fi
-          curl -fsSL "$GET_TATOLAB_COM_URL/install.sh" | cmp - installer/install.sh

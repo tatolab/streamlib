@@ -106,7 +106,7 @@ class FunctionNodeIslandsFedToTheirPorts:
             node_id = island_node["node"]
             prepared = prepared_by_node_id[node_id]
             called_through, config_values, config_value_indices = how_one_function_node_is_called(
-                prepared, node_id, island_node.get("config")
+                prepared, node_id, _the_config_of_an_island_node(prepared, island_node)
             )
             how_each_node_carries_its_values.append(
                 {
@@ -202,6 +202,24 @@ def _refuse_a_stateful_node_in_an_island(
                 f"`{input_port}`, and an island evaluates only stateless function nodes: the "
                 f"runtime runs each stateful one in a helper process of its own"
             )
+
+
+def _the_config_of_an_island_node(
+    prepared: FunctionNodeReadyToEvaluate, island_node: "dict[str, Any]"
+) -> Any:
+    """The config `island_node` is called with: its `config`, and each pin value set on a config
+    field of a compiled node, an input of the node that the runtime hands under `pins`."""
+    config = island_node.get("config")
+    if not isinstance(prepared, FunctionNodeCompiledToItsEvaluateEntry):
+        return config
+    pins_on_a_config_field = {
+        input_name: value
+        for input_name, value in (island_node.get("pins") or {}).items()
+        if input_name in prepared.config_fields and input_name not in prepared.input_ports
+    }
+    if not pins_on_a_config_field:
+        return config
+    return {**(config or {}), **pins_on_a_config_field}
 
 
 def _the_island_node_inputs_no_value_reaches(

@@ -27,6 +27,8 @@
 //! bootstrap name, and validates each sender by the audit token the kernel
 //! appends.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod check_out_answer;
 mod gpu_pool_claim_table_hand_over;
 mod published_frame_id_grammar;
 mod viewed_frame;
@@ -61,6 +63,9 @@ pub fn resource_type_of_a_check_out(response: &serde_json::Value) -> &str {
         .unwrap_or("pixel_buffer")
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use check_out_answer::SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT;
+
 #[cfg(target_os = "linux")]
 mod linux;
 
@@ -77,10 +82,10 @@ mod linux_surface_check_out;
 #[cfg(target_os = "linux")]
 pub use linux_surface_check_out::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
-    CheckedOutTextureMemory, SURFACE_SHARE_PIXEL_PLANE_STRIDES_FIELD,
-    SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT, SurfaceShareCheckOutFds,
-    check_out_surface_on_surface_share, device_uuid_of_its_hex_spelling,
-    publish_image_layout_on_surface_share, release_check_out_on_surface_share,
+    CheckedOutTextureMemory, SURFACE_SHARE_PIXEL_PLANE_STRIDES_FIELD, SurfaceShareCheckOutFds,
+    check_out_surface_on_surface_share, check_out_texture_on_surface_share,
+    device_uuid_of_its_hex_spelling, publish_image_layout_on_surface_share,
+    release_check_out_on_surface_share,
 };
 
 #[cfg(target_os = "macos")]
@@ -98,6 +103,15 @@ pub use macos::{
     SurfaceShareMachSenderAuditIdentity, SurfaceShareMachServiceConnection,
     check_in_surface_share_mach_service, receive_surface_share_mach_traffic,
     request_dead_name_notification, send_surface_share_mach_message,
+};
+
+#[cfg(target_os = "macos")]
+mod macos_surface_check_out;
+
+#[cfg(target_os = "macos")]
+pub use macos_surface_check_out::{
+    CheckedOutTexture, check_out_texture_on_surface_share, publish_image_layout_on_surface_share,
+    release_check_out_on_surface_share,
 };
 
 #[cfg(target_os = "macos")]

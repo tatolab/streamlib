@@ -22,7 +22,6 @@ from ._function_node_declaration import (
     NODE_DECLARATION_FUNCTION_SIGNATURE_STAMP,
     NODE_DECLARATION_FUNCTION_STATE_FIELDS_STAMP,
     NODE_DECLARATION_LANGUAGE_STAMP,
-    NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP,
     UNREAD_MESSAGE_VALUE_TYPE,
     FunctionNode,
 )
@@ -32,10 +31,6 @@ __all__ = ["RustFunctionNode", "RustFunctionNodeDeclaration"]
 RUST_FUNCTION_NODE_LANGUAGE = "rust"
 
 
-# The value types an evaluate entry carries, each as one f64, and the JSON
-# Schema type a config field of each is.
-_JSON_SCHEMA_TYPE_BY_VALUE_TYPE = {"float": "number", "int": "integer", "bool": "boolean"}
-
 # The pin type of each value type an evaluate entry carries as one f64.
 _PIN_TYPE_OF_EACH_NUMBER_VALUE_TYPE: "dict[str, dict[str, Any]]" = {
     "float": {"type": "float"},
@@ -44,7 +39,7 @@ _PIN_TYPE_OF_EACH_NUMBER_VALUE_TYPE: "dict[str, dict[str, Any]]" = {
 }
 
 # The value types a pin or an output port carries: the scalars, and a message handed on unread as a token.
-_PORT_VALUE_TYPES = (*_JSON_SCHEMA_TYPE_BY_VALUE_TYPE, UNREAD_MESSAGE_VALUE_TYPE)
+_PORT_VALUE_TYPES = (*_PIN_TYPE_OF_EACH_NUMBER_VALUE_TYPE, UNREAD_MESSAGE_VALUE_TYPE)
 
 #: The token an `UnreadMessage` pin holding no message carries: inputs are numbered from 1.
 _NOTHING_AS_AN_UNREAD_MESSAGE_TOKEN = 0.0
@@ -118,7 +113,8 @@ class RustFunctionNode(FunctionNode[..., Any]):
     """A `#[function_node]` Rust function: called through its evaluate entry, added to a stream as a node.
 
     Called with its input pins positionally or by port, its stream time,
-    state and config by its Rust parameters' names. It answers its output (a
+    state and config by its Rust parameters' names, and each config field,
+    an input of the node, by its own name too. It answers its output (a
     dict by port when it has several), and when stateful the output and the
     state its next call takes, as a dict. An output that hands out nothing
     answers `None`, and an `UnreadMessage` output the very object its input
@@ -163,7 +159,7 @@ class RustFunctionNode(FunctionNode[..., Any]):
         config_f64s = _record_values(
             self.__name__,
             declaration.config_fields,
-            _pop_the_parameter(arguments_by_name, declaration.config_parameter),
+            self._the_config_values(arguments_by_name),
         )
         state_f64s = _record_values(
             self.__name__,
@@ -238,6 +234,19 @@ class RustFunctionNode(FunctionNode[..., Any]):
             )
         return input_values_by_index[named_input_index]
 
+    def _the_config_values(self, arguments_by_name: "dict[str, Any]") -> "dict[str, Any]":
+        """The config record's values, each taken off `arguments_by_name`: from the record handed whole
+        by its Rust parameter's name, and from each field handed as the input it is."""
+        declaration = self.rust_function_node_declaration
+        config_values = dict(_pop_the_parameter(arguments_by_name, declaration.config_parameter) or {})
+        for config_field in declaration.config_fields:
+            if config_field.name not in arguments_by_name:
+                continue
+            if config_field.name in config_values:
+                raise TypeError(f"{self.__name__} was handed `{config_field.name}` twice")
+            config_values[config_field.name] = arguments_by_name.pop(config_field.name)
+        return config_values
+
     def __repr__(self) -> str:
         return f"<rust function node {self.__module__}:{self.__qualname__}>"
 
@@ -274,12 +283,31 @@ def declare_rust_function_node(
             input_port["pin_default"] = signature_input["default"]
         input_ports.append(input_port)
         signature_inputs.append(signature_input)
+    for config_field in declaration.config_fields:
+        default = _from_f64(config_field.default, config_field.value_type)
+        input_ports.append(
+            {
+                "name": config_field.name,
+                "description": "",
+                "delivery_profile": "newest",
+                "pin_declaration": _the_pin_declaration_of_an_input(config_field.value_type),
+                "pin_default": default,
+            }
+        )
+        signature_inputs.append(
+            {
+                "parameter": config_field.name,
+                "port": config_field.name,
+                "value_type": config_field.value_type,
+                "optional": False,
+                "default": default,
+            }
+        )
     several_outputs = [output_port.name for output_port in declaration.output_ports] != ["result"]
     stamps: "dict[str, Any]" = {
         declaration_stamps["declared"]: True,
         declaration_stamps["kind"]: FUNCTION_NODE_KIND,
         NODE_DECLARATION_LANGUAGE_STAMP: RUST_FUNCTION_NODE_LANGUAGE,
-        NODE_DECLARATION_RUST_CONFIG_SCHEMA_STAMP: _config_schema(declaration.config_fields),
         declaration_stamps["description"]: declaration.description,
         declaration_stamps["category"]: declaration.category,
         declaration_stamps["conversion"]: False,
@@ -343,6 +371,16 @@ def read_rust_function_node_declaration(native_declaration: Mapping[str, Any]) -
         )
         for input_pin in reading.entries("input_pins")
     )
+    config_fields = tuple(
+        _a_config_field_named_apart_from_each_input(short_name, config_field, ports_by_cast_name)
+        for config_field in reading.record_fields("config_fields")
+    )
+    stream_time_parameter = reading.optional_text("stream_time_parameter")
+    state_parameter = reading.optional_text("state_parameter")
+    config_parameter = reading.optional_text("config_parameter")
+    _refuse_a_config_field_named_as_a_parameter(
+        short_name, config_fields, (stream_time_parameter, state_parameter, config_parameter)
+    )
     ports_by_cast_name = {}
     output_ports = tuple(
         RustFunctionNodeOutputPort(
@@ -370,11 +408,11 @@ def read_rust_function_node_declaration(native_declaration: Mapping[str, Any]) -
         category=reading.text_absent_as_none("category"),
         input_pins=input_pins,
         output_ports=output_ports,
-        config_fields=reading.record_fields("config_fields"),
+        config_fields=config_fields,
         state_fields=reading.record_fields("state_fields"),
-        stream_time_parameter=reading.optional_text("stream_time_parameter"),
-        state_parameter=reading.optional_text("state_parameter"),
-        config_parameter=reading.optional_text("config_parameter"),
+        stream_time_parameter=stream_time_parameter,
+        state_parameter=state_parameter,
+        config_parameter=config_parameter,
         evaluate_entry_address=reading.whole_number("evaluate_entry_address"),
         module_host_table_abi_major=reading.whole_number("module_host_table_abi_major"),
         module_host_table_abi_minor=reading.whole_number("module_host_table_abi_minor"),
@@ -431,7 +469,7 @@ class _NativeDeclarationReading:
             raise ValueError(f"a Rust function node's `{key}` is {value!r}, not a bool")
         return value
 
-    def value_type(self, value_types: "tuple[str, ...]" = tuple(_JSON_SCHEMA_TYPE_BY_VALUE_TYPE)) -> str:
+    def value_type(self, value_types: "tuple[str, ...]" = tuple(_PIN_TYPE_OF_EACH_NUMBER_VALUE_TYPE)) -> str:
         value_type = self.text("value_type")
         if value_type not in value_types:
             raise ValueError(
@@ -524,24 +562,37 @@ def _a_port_name(short_name: str, spelling: str, ports_by_cast_name: "dict[str, 
     return port_name
 
 
-def _config_schema(config_fields: "tuple[RustFunctionNodeRecordField, ...]") -> "dict[str, Any]":
-    if not config_fields:
-        return {
-            "type": "object",
-            "description": "This node declares no configuration.",
-            "additionalProperties": False,
-        }
-    return {
-        "type": "object",
-        "properties": {
-            config_field.name: {
-                "type": _JSON_SCHEMA_TYPE_BY_VALUE_TYPE[config_field.value_type],
-                "default": _from_f64(config_field.default, config_field.value_type),
-            }
-            for config_field in config_fields
-        },
-        "additionalProperties": False,
-    }
+def _a_config_field_named_apart_from_each_input(
+    short_name: str,
+    config_field: RustFunctionNodeRecordField,
+    ports_by_cast_name: "dict[str, str]",
+) -> RustFunctionNodeRecordField:
+    """`config_field`, an input of the node, named by its cast name; refused when an input pin or
+    another config field already has that name."""
+    name = _a_port_name(short_name, config_field.name, {})
+    if name in ports_by_cast_name:
+        raise ValueError(
+            f"{short_name} declares the config field {config_field.name!r}, and an input already "
+            f"has that name; each config field is an input, so it needs a name of its own"
+        )
+    ports_by_cast_name[name] = config_field.name
+    return dataclasses.replace(config_field, name=name)
+
+
+def _refuse_a_config_field_named_as_a_parameter(
+    short_name: str,
+    config_fields: "tuple[RustFunctionNodeRecordField, ...]",
+    parameters: "tuple[Optional[str], ...]",
+) -> None:
+    """Refuse a config field, an input the node is called with by its name, named as its stream
+    time, state or config parameter, which the call takes by that name too."""
+    for config_field in config_fields:
+        if config_field.name in parameters:
+            raise ValueError(
+                f"{short_name} declares the config field {config_field.name!r}, and a parameter "
+                f"of its function already has that name; each config field is an input, so it "
+                f"needs a name of its own"
+            )
 
 
 def _pop_the_parameter(arguments_by_name: "dict[str, Any]", parameter: Optional[str]) -> Any:

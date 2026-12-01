@@ -14,6 +14,7 @@ from __future__ import annotations
 import array
 import itertools
 import os
+import threading
 import time
 from typing import Any
 
@@ -26,7 +27,7 @@ from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
 from tatolab.runtime._class_node_fields import ClassNodeFields
 from tatolab.runtime._node_function_running import NodeFunctionRunning
 from tatolab.runtime._node_interpreter_bootstrap import ParentProcessBridge, load_node_class
-from tatolab.stream import Audio, Color, Input, node
+from tatolab.stream import Audio, Color, Input, computed, node
 from tatolab.stream._class_node_pins import InputPin, OutputPin
 from tatolab.stream._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
@@ -251,6 +252,109 @@ def test_a_value_input_holds_its_wires_newest_value_and_its_set_value_again_once
     tinter.unwire_the_source_of("gain")
     tinter.fields.hand_back_the_set_value_of(tinter.node, "gain")
     assert tinter.what_its_inputs_hold()["gain"] == 5.0
+
+
+class ReportsEachLevelItIsBuiltWith:
+    """A value built from one `level`, noting each build."""
+
+    built_with: "list[float]" = []
+
+    def __init__(self, level: float) -> None:
+        ReportsEachLevelItIsBuiltWith.built_with.append(level)
+
+
+@node(execution="continuous", interval_ms=5)
+def BuildsFromItsGain(*, gain: Input[float] = Input(1.0)) -> Any:
+    """Builds a value from its gain."""
+
+    built = computed(lambda: ReportsEachLevelItIsBuiltWith(gain.get()))
+
+    def each_frame(ctx: Any) -> None:
+        built.get()
+
+    return each_frame
+
+
+def a_builder_of_its_gain_on_a_real_data_plane() -> "tuple[Any, ClassNodeFields, NodeFunctionRunning, Any]":
+    """`BuildsFromItsGain` built as its helper builds it, set up but not building, and the source
+    of a wire into its `gain`, a link already wired."""
+    data_plane = _engine.open_node_link_data_access_for_helper_process()
+    data_plane.declare_ports(["gain"], [])
+    ctx = _engine.open_runtime_context_full_access_for_helper_process(
+        data_plane, "runtime-under-test", "builder-1"
+    )
+    source = _engine.open_node_link_data_access_for_helper_process()
+    link_id = f"L-into-gain-{next(_links_opened)}"
+    node_interpreter_bootstrap.wire_link_data_access(
+        data_plane, {"inputs": [_wiring_of_one_link_end("input", "gain", link_id)]}
+    )
+    node_interpreter_bootstrap.wire_link_data_access(
+        source, {"outputs": [_wiring_of_one_link_end("output", "gain_to_the_node", link_id)]}
+    )
+    source_outputs = link_output_data_writer_of(
+        _engine.open_runtime_context_full_access_for_helper_process(
+            source, "runtime-under-test", "source-1"
+        )
+    )
+    fields = ClassNodeFields(
+        BuildsFromItsGain.members,
+        link_data_access=data_plane,
+        inputs=link_input_data_reader_of(ctx),
+        node_id="builder-1",
+        stored_input_values={"gain": 2.0},
+        assign_field_values=NodeFunctionRunning.write_inputs,
+    )
+    node = NodeFunctionRunning(
+        BuildsFromItsGain,
+        values_to_build_with=fields.values_to_build_with(),
+        pins={},
+        bind_pins=lambda members: {},
+        slot_counts={},
+        starts_building_at_its_setup=False,
+    )
+    node.setup(ctx)
+    return ctx, fields, node, source_outputs
+
+
+def write_a_gain(source_outputs: Any, gain: float) -> None:
+    flat = array.array("d", [gain])
+    source_outputs.write_channels_block(
+        "gain_to_the_node",
+        memoryview(flat).cast("B").cast("d", [1, 1]),
+        start_sample=0,
+        sample_rate=0,
+    )
+
+
+@pytest.mark.parametrize("written_as_its_source_sets_up", [True, False])
+def test_a_node_function_is_first_built_with_what_its_wire_gives_as_it_starts(
+    written_as_its_source_sets_up: bool,
+):
+    """A node function's computed values first build once it starts, with what each wire gives
+    by then: a wire its source wrote as it set up is waited for, so the value is built once, with
+    the wire's 3.0; any other wire that gave nothing yet leaves the input its own 2.0.
+
+    Fail-without-fix: a scope started at setup builds with 2.0 before the wire is read, and
+    reading without waiting builds with 2.0 too.
+    """
+    ReportsEachLevelItIsBuiltWith.built_with = []
+    ctx, fields, node, source_outputs = a_builder_of_its_gain_on_a_real_data_plane()
+    threading.Timer(0.05, lambda: write_a_gain(source_outputs, 3.0)).start()
+    assert node.builds_of_each_computed_value() == [], "nothing builds before the node starts"
+
+    fields.take_each_new_value_a_wire_gives(
+        node, waiting_for={"gain"} if written_as_its_source_sets_up else ()
+    )
+    node.start_building()
+    deadline = time.monotonic() + 5.0
+    while not ReportsEachLevelItIsBuiltWith.built_with and time.monotonic() < deadline:
+        node.process(ctx)
+    time.sleep(0.1)
+    node.stop(ctx)
+
+    assert ReportsEachLevelItIsBuiltWith.built_with == (
+        [3.0] if written_as_its_source_sets_up else [2.0]
+    )
 
 
 def test_a_value_input_an_island_of_function_nodes_feeds_holds_the_value_the_island_evaluates():

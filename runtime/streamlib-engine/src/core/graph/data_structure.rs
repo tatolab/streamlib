@@ -237,9 +237,7 @@ impl Graph {
 
     /// Whether input `input` of the node `node_run_id` is a setting, whose wire the engine reads
     /// in its node's place and whose values it hands the node as it hands a value set on it: one
-    /// its port says is, read at setup or each run, or one its type's config schema lists of a
-    /// function node that runs as a node of its own; `false` when this graph holds no such node
-    /// or input.
+    /// its port says is; `false` when this graph holds no such node or input.
     pub(crate) fn is_a_setting_whose_wire_the_engine_reads(
         &self,
         node_run_id: &NodeRunId,
@@ -248,34 +246,41 @@ impl Graph {
         self.traversal()
             .v(node_run_id)
             .first()
-            .is_some_and(|node| match node.input_port(input) {
-                Some(port) => port.is_handed_to_its_node(),
-                None => self.is_a_schema_setting_of_a_function_node_run_on_its_own(
-                    node,
-                    node_run_id,
-                    input,
-                ),
-            })
+            .and_then(|node| node.input_port(input))
+            .is_some_and(|port| port.is_handed_to_its_node())
     }
 
-    /// Whether `input` of `node`, the node `node_run_id`, is a setting its type's config schema
-    /// lists of a function node that runs as a node of its own, not inside the read of each node
-    /// it feeds.
-    fn is_a_schema_setting_of_a_function_node_run_on_its_own(
+    /// Whether input `input` of the node `node_run_id` is one its node is first built with as it
+    /// sets up, so the node is built with what a wire into it carries once its source wrote as
+    /// it set up: a setting whose wire the engine reads, or a value input of a node written as one
+    /// function in Python, whose computed values are first built with what its inputs hold as the
+    /// node sets up; `false` when this graph holds no such node or input.
+    pub(crate) fn is_an_input_its_node_is_first_built_with(
         &self,
-        node: &GraphNode,
         node_run_id: &NodeRunId,
         input: &str,
     ) -> bool {
-        matches!(
-            node.node_kind(),
-            Some(crate::core::descriptors::NodeKind::Function { .. })
-        ) && !crate::core::compiler::compiler_ops::function_node_island::runs_inside_the_read_of_each_node_it_feeds(
-            self,
-            node_run_id,
-        ) && self
-            .node_types_this_stream_resolves()
-            .its_config_schema_lists_the_setting(&node.node_type, input)
+        self.is_a_setting_whose_wire_the_engine_reads(node_run_id, input)
+            || self.is_a_value_input_of_a_python_node(node_run_id, input)
+    }
+
+    /// Whether input `input` of the node `node_run_id` is a value input of a node written as one
+    /// function in Python: an input taking a wire or a value on a node of a Python type that runs
+    /// as a node, which reads the wire into it itself.
+    pub(crate) fn is_a_value_input_of_a_python_node(
+        &self,
+        node_run_id: &NodeRunId,
+        input: &str,
+    ) -> bool {
+        self.traversal().v(node_run_id).first().is_some_and(|node| {
+            node.node_kind() == Some(crate::core::descriptors::NodeKind::Process)
+                && node.input_port(input).is_some_and(|port| {
+                    port.input_mode == Some(crate::core::descriptors::NodeInputMode::WireOrValue)
+                })
+                && self
+                    .node_types_this_stream_resolves()
+                    .runs_as_python(&node.node_type)
+        })
     }
 
     /// Each `GraphInput` of this graph, each at its stream's top level.

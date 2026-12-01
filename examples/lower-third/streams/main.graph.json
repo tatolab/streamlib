@@ -40,6 +40,16 @@
         "node": "0490bf78-9f52-4959-ad93-c02afbc3e661",
         "port": "layers.2.picture"
       }
+    },
+    {
+      "source": {
+        "node": "0490bf78-9f52-4959-ad93-c02afbc3e661",
+        "port": "video"
+      },
+      "target": {
+        "node": "d216bd99-b548-5ae5-9bbc-9e0c968b2940",
+        "port": "video"
+      }
     }
   ],
   "nodes": [
@@ -92,6 +102,11 @@
       },
       "name": "alphaovercompositor",
       "type": "tatolab.compositor.alpha_over_compositor:AlphaOverCompositor"
+    },
+    {
+      "id": "d216bd99-b548-5ae5-9bbc-9e0c968b2940",
+      "name": "audio-video-preview",
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
     }
   ]
 }

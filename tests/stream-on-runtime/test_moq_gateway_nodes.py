@@ -119,16 +119,28 @@ def set_input_values_while_playing(
     )
 
 
+#: How long a stream may show a node's computed value building its first value, which a
+#: gateway dialing its relay or a receive opening its track does for a moment after the stream
+#: loads, before it runs healthy.
+FIRST_BUILDS_SETTLE_BUDGET_SECONDS = 10.0
+
+
 def assert_the_stream_still_runs_on_its_first_helpers(
     tatolabd: TatolabdUnderTest, local_api: LocalApiClient, stream_id: str, helpers: "list[int]"
 ) -> None:
     """Fail when a helper started since `helpers`, which a node rebuilt starts, or the stream no
-    longer runs healthy."""
+    longer runs, or does not run healthy once the first builds of its nodes' computed values
+    have settled."""
     assert helper_process_ids_started_in(tatolabd.stderr_text) == helpers, (
         f"no node was rebuilt, so no helper started:\n{tatolabd.recent_stderr()}"
     )
-    (listed,) = [listed for listed in local_api.list_streams() if listed["stream"] == stream_id]
-    assert listed["state"] == "running", listed
+    deadline = time.monotonic() + FIRST_BUILDS_SETTLE_BUDGET_SECONDS
+    while True:
+        (listed,) = [listed for listed in local_api.list_streams() if listed["stream"] == stream_id]
+        assert listed["state"] == "running", listed
+        if listed["condition"]["health"] == "healthy" or time.monotonic() >= deadline:
+            break
+        time.sleep(0.2)
     assert listed["condition"]["health"] == "healthy", listed
 
 

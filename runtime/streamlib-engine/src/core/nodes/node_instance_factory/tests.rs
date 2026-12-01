@@ -372,56 +372,6 @@ fn an_output_that_may_be_unset_is_refused_by_name() {
     });
 }
 
-/// A config field named as an input port would make one value both the config's and the
-/// input's, so either registration refuses the type, naming the name.
-///
-/// Mental-revert: without the refusal both registrations accept the type.
-#[test]
-fn a_descriptor_whose_config_field_is_named_as_an_input_port_is_refused_by_name() {
-    let path = "my_app.filters:BlurNode";
-    assert_refused_by_either_registration(
-        descriptor_for(path)
-            .with_input(port_named("strength"))
-            .with_config_schema(serde_json::json!({
-                "type": "object",
-                "properties": {"radius": {"type": "number"}, "strength": {"type": "number"}},
-            })),
-        |refusal| {
-            matches!(
-                refusal,
-                Error::Configuration(words)
-                    if words.contains(path) && words.contains("config field `strength`")
-                        && words.contains("input port `strength`")
-            )
-        },
-    );
-}
-
-/// A config field named as a name an input had would take a value saved under that name as
-/// both the config's and the input's, so either registration refuses the type, naming both.
-///
-/// Mental-revert: checking only each input's current name accepts the type.
-#[test]
-fn a_config_field_named_as_a_name_an_input_had_is_refused_by_name() {
-    let path = "my_app.filters:MixNode";
-    assert_refused_by_either_registration(
-        descriptor_for(path)
-            .with_input(a_float_port_once_named("gain", &["level"]))
-            .with_config_schema(serde_json::json!({
-                "type": "object",
-                "properties": {"level": {"type": "number"}},
-            })),
-        |refusal| {
-            matches!(
-                refusal,
-                Error::Configuration(words)
-                    if words.contains(path) && words.contains("config field `level`")
-                        && words.contains("input port `gain` lists `level`")
-            )
-        },
-    );
-}
-
 /// The port marker names the port in the author's spelling and resolves to
 /// the cast the descriptor registered.
 #[test]
@@ -450,12 +400,9 @@ fn a_rust_node_declaring_a_camel_case_port_registers_its_cast() {
 #[test]
 fn a_registered_type_refuses_an_input_value_naming_none_of_its_inputs_and_a_python_class_takes_any()
 {
-    use crate::core::test_support::{MockSourceTakingOneSetting, MockSourceTakingOneSettingConfig};
+    use crate::core::test_support::MockSourceTakingOneSetting;
     let factory = NodeInstanceFactory::new();
-    factory.register_with_a_config_schema_for_a_test::<
-        MockSourceTakingOneSetting::Node,
-        MockSourceTakingOneSettingConfig,
-    >();
+    factory.register::<MockSourceTakingOneSetting::Node>();
     let python_class = class_import_path("my_app.nodes:Blur");
     factory
         .register_descriptor_only(descriptor_for(python_class.as_str()))

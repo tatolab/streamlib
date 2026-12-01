@@ -469,6 +469,40 @@ export interface AudioCaptureDeviceOnTheWire {
 export type AudioCaptureDeviceKindOnTheWire = "input" | "output_monitor" | "other";
 
 /**
+ * `list_video_capture_devices`' params: none.
+ */
+export type ListVideoCaptureDevicesRequest = Record<string, never>;
+
+/**
+ * The `list_video_capture_devices` operation's result.
+ */
+export interface ListVideoCaptureDevicesToolResult {
+  /**
+   * The video backend this machine's runtime opens cameras through: `v4l2`, `avfoundation`,
+   * or `refusing-null` where it found none.
+   */
+  video_backend: string;
+  /**
+   * Each camera the backend can open, the one an unset `device_id` opens first.
+   */
+  devices: Array<VideoCaptureDeviceOnTheWire>;
+}
+
+/**
+ * One camera a Camera Source's `device_id` names.
+ */
+export interface VideoCaptureDeviceOnTheWire {
+  /**
+   * What a Camera Source's `device_id` names the camera by.
+   */
+  id: string;
+  /**
+   * The name a person reads, as the camera's driver reports it.
+   */
+  name: string;
+}
+
+/**
  * `list_streams`'s params: none.
  */
 export type ListStreamsRequest = Record<string, never>;
@@ -4993,6 +5027,11 @@ export interface GraphGeneratorPromotedInputReadFromSource {
    */
   annotation?: string | null;
   /**
+   * The pin type its annotation states, inside any `Annotated[...]`, where that is `bool`,
+   * `int`, `float` or `str`; `None` for any other, which only running the generator types.
+   */
+  pin_type?: PinType | null;
+  /**
    * Its default, where it is a literal.
    */
   default?: unknown;
@@ -6411,6 +6450,9 @@ export interface ControlContractComponents {
   ListAudioCaptureDevicesToolResult: ListAudioCaptureDevicesToolResult;
   AudioCaptureDeviceOnTheWire: AudioCaptureDeviceOnTheWire;
   AudioCaptureDeviceKindOnTheWire: AudioCaptureDeviceKindOnTheWire;
+  ListVideoCaptureDevicesRequest: ListVideoCaptureDevicesRequest;
+  ListVideoCaptureDevicesToolResult: ListVideoCaptureDevicesToolResult;
+  VideoCaptureDeviceOnTheWire: VideoCaptureDeviceOnTheWire;
   ListStreamsRequest: ListStreamsRequest;
   ListStreamsToolResult: ListStreamsToolResult;
   ListStreamsToolResultStream: ListStreamsToolResultStream;
@@ -6799,6 +6841,17 @@ export interface ControlOperations {
   list_audio_capture_devices: {
     params: ListAudioCaptureDevicesRequest;
     result: ListAudioCaptureDevicesToolResult;
+  };
+  /**
+   * List the machine's cameras, each by the id a Camera Source's `device_id` takes and its name.
+   *
+   * List each camera this machine's video backend can open, which a Camera Source's `device_id` names: its `id` (a `/dev/videoN` path on V4L2, an AVFoundation unique id on macOS) and the `name` a person reads. They come in the order an unset `device_id` picks from: leaving it unset opens the first. `video_backend` names the backend: `v4l2`, `avfoundation`, or `refusing-null` where the runtime found none, which lists nothing. Names no stream.
+   *
+   * Since contract version 5, experimental.
+   */
+  list_video_capture_devices: {
+    params: ListVideoCaptureDevicesRequest;
+    result: ListVideoCaptureDevicesToolResult;
   };
   /**
    * List every stream the runtime holds, by stream id, with its location and state.
@@ -7461,7 +7514,7 @@ export interface ControlOperations {
   /**
    * List the node types and graph generators a project offers, by the source each comes from.
    *
-   * List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the inputs it promotes as `promoted_inputs`. A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.
+   * List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the inputs it promotes as `promoted_inputs`, each with its `annotation` as written and the `pin_type` it states where that is `bool`, `int`, `float` or `str` (null for any other type). A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.
    *
    * Since contract version 3, stable.
    */
@@ -7669,7 +7722,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 5;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 0;
+export declare const CONTROL_CONTRACT_REVISION: 2;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

@@ -9,7 +9,6 @@ mod stated_lists;
 mod thread_priority;
 
 pub mod audio_window_contract;
-pub mod config_schema_document;
 pub mod description_lint;
 pub mod descriptors;
 pub mod error;
@@ -39,7 +38,6 @@ pub use audio_window_contract::{
     AudioWindowContract, AudioWindowContractDeclaredValues,
     refuse_audio_window_beside_a_skipping_delivery_profile, render_declaration_values,
 };
-pub use config_schema_document::NodeConfigJsonSchema;
 pub use error::{SchemaError, SchemaResult};
 pub use exposed_name_cast::{
     EXPOSED_NAME_MAXIMUM_LENGTH, ExposedNameCastsToNothingError, cast_exposed_name_to_url_safe,
@@ -53,9 +51,8 @@ pub use node_class_import_path::{
 pub use node_class_short_name::NodeClassShortName;
 pub use node_kind::{FunctionNodeLanguage, NodeKind};
 pub use node_reference_in_config::{
-    ConfigKeyHoldingANodeReference, NODE_REFERENCE_NODE_KEY, NODE_REFERENCE_SCHEMA_KEYWORD,
-    NodeReferenceInConfig, config_keys_holding_a_node_reference, inputs_holding_a_node_reference,
-    node_name_a_config_value_references,
+    ConfigKeyHoldingANodeReference, NODE_REFERENCE_NODE_KEY, NodeReferenceInConfig,
+    inputs_holding_a_node_reference, node_name_a_config_value_references,
 };
 pub use node_schema::{
     DEFAULT_INPUT_PORT_BORROW_QUOTA, DELIVERY_PROFILE_DECLARATION_VALUES,

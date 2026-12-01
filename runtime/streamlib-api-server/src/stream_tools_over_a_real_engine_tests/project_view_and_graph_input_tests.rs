@@ -192,7 +192,6 @@ async fn a_graph_document_holding_a_view_node_loads_it_with_the_views_ports() {
     let mut graph = the_graph_of_a_stream_named("main");
     graph["nodes"].as_array_mut().unwrap().push(json!({
         "id": DECK_NODE_UUID, "name": "deck", "type": format!("{TEST_PROJECT_NAME}:deck"),
-        "input_values": { "bpm": 128 },
     }));
     let project = ProjectWithGraphDocuments::holding(graph);
     a_view_folder_in(
@@ -226,15 +225,16 @@ async fn a_graph_document_holding_a_view_node_loads_it_with_the_views_ports() {
     assert_eq!(project.the_graph_document_of("main"), document_before);
 }
 
-/// A view node renders each setting its manifest declares as an input before its ports, taking
-/// no wire and reading its config: `bpm` and `label` typed, as their schemas state a type
-/// exactly, and `curve`, free-form, of no pin type. The input values `graph` serves keep their
-/// keys, an untyped setting is still checked against its schema, and the graph document on disk is
-/// unchanged by the load.
+/// A view node renders each setting its manifest declares as an input after its ports: `bpm` and
+/// `label` typed, as their schemas state a type exactly, taking a wire or a value as every other
+/// node's inputs do, and `curve`, free-form, of no pin type, taking any value. The
+/// input values `graph` serves keep their keys, a typed setting refuses a value its pin type does
+/// not take, a free-form one takes an object, and the graph document on disk is unchanged by the
+/// load.
 ///
 /// Mental-revert: rendering the view node's declared ports alone leaves `bpm` out of its inputs.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_view_node_renders_its_manifest_settings_as_inputs_reading_its_config() {
+async fn a_view_node_renders_its_manifest_settings_as_inputs_of_its_node() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     register_the_stream_tools_test_source_once();
     let mut graph = the_graph_of_a_stream_named("main");
@@ -272,10 +272,10 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_reading_its_config(
         .iter()
         .map(|input| input["name"].as_str().expect("a name"))
         .collect();
-    assert_eq!(input_names, ["bpm", "label", "curve", "waveform"], "{deck}");
+    assert_eq!(input_names, ["waveform", "bpm", "label", "curve"], "{deck}");
     let bpm = super::input_value_set_tests::the_input_named(&deck, "bpm");
     assert_eq!(bpm["pin_type"], json!({ "type": "float" }), "{bpm}");
-    assert_eq!(bpm["takes_a_wire"], false, "{bpm}");
+    assert_eq!(bpm["takes_a_wire"], true, "{bpm}");
     assert_eq!(bpm["description"], "Beats a minute.", "{bpm}");
     assert_eq!(bpm["value"], 128, "{bpm}");
     assert_eq!(bpm["value_comes_from"], "saved", "{bpm}");
@@ -285,7 +285,7 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_reading_its_config(
     assert_eq!(label["value_comes_from"], "default", "{label}");
     let curve = super::input_value_set_tests::the_input_named(&deck, "curve");
     assert!(curve.get("pin_type").is_none(), "{curve}");
-    assert_eq!(curve["takes_a_wire"], false, "{curve}");
+    assert_eq!(curve["takes_a_wire"], true, "{curve}");
     assert_eq!(curve["value"], json!({ "ease": "in" }), "{curve}");
     assert_eq!(
         deck["input_values"],
@@ -297,20 +297,27 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_reading_its_config(
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
             json!({ "stream": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
-                    "input": "curve", "value": 5 }),
+                    "input": "bpm", "value": "fast" }),
         )
         .await
-        .expect_err("`curve` takes only an object, as its schema states");
+        .expect_err("`bpm` takes only a number, as its schema states");
     assert_eq!(
         refusal.refusal_code,
         ControlOperationRefusalCode::InputValueNotValid
     );
     assert!(
-        refusal.runtime_words.contains("config schema")
-            && refusal.runtime_words.contains("not of type \"object\""),
+        refusal.runtime_words.contains("`bpm`"),
         "{}",
         refusal.runtime_words
     );
+    engine
+        .the_answer_or_the_refusal_of(
+            "set_node_input_value",
+            json!({ "stream": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
+                    "input": "curve", "value": { "ease": "out" } }),
+        )
+        .await
+        .expect("`curve` takes any value");
 }
 
 /// A native reader of Strings on its input `cue`, which does nothing with them.

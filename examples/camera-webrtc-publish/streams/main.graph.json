@@ -40,6 +40,16 @@
         "node": "5d28baeb-ea3f-46a0-92a6-44d13e2b4c19",
         "port": "tracks"
       }
+    },
+    {
+      "source": {
+        "node": "f4dbf39b-121f-456a-ad2f-17ff9b628a92",
+        "port": "video"
+      },
+      "target": {
+        "node": "6b495f97-d62b-5751-bb0a-cb8f543c3940",
+        "port": "video"
+      }
     }
   ],
   "nodes": [
@@ -67,6 +77,11 @@
       "id": "5d28baeb-ea3f-46a0-92a6-44d13e2b4c19",
       "name": "whippublisher",
       "type": "nodes.whip_publisher_to_the_runtime_environments_endpoint:WhipPublisherToTheRuntimeEnvironmentsEndpoint"
+    },
+    {
+      "id": "6b495f97-d62b-5751-bb0a-cb8f543c3940",
+      "name": "audio-video-preview",
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
     }
   ]
 }

@@ -70,7 +70,7 @@ mod runtime_vulkan_device_named_at_spawn;
 mod consumer_vulkan_buffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_device;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_device_for_external_renderer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_sync;
@@ -119,7 +119,7 @@ pub use consumer_vulkan_device::{
     ConsumerVulkanDevice, ConsumerVulkanVideoCodecQueue, VulkanVideoCodecDirection,
     vulkan_device_uuid_of_the_first_device_the_loader_enumerates,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_device_for_external_renderer::{
     ConsumerVulkanDeviceForExternalRenderer, ExternalRendererEnabledVulkanFeatures,
     ExternalRendererFrame, ExternalRendererFrameRawVulkanHandles, ExternalRendererRawVulkanHandles,

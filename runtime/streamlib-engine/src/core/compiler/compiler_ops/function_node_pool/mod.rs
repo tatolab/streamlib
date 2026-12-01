@@ -58,6 +58,25 @@ pub(crate) fn every_carry_of(pool: &crate::core::graph::GraphNode) -> Vec<JsonVa
         .unwrap_or_default()
 }
 
+/// Whether `pool` writes the carry out of its output `output_port` as it sets up, a carry into
+/// an input its reader is first built with.
+pub(crate) fn writes_the_carry_out_of_as_it_sets_up(
+    pool: &crate::core::graph::GraphNode,
+    output_port: &str,
+) -> bool {
+    every_carry_of(pool).iter().any(|carry| {
+        carry.get(CARRY_OUTPUT_PORT_KEY).and_then(JsonValue::as_str) == Some(output_port)
+            && carry.get(CARRY_WRITTEN_AT_SETUP_KEY) == Some(&JsonValue::Bool(true))
+    })
+}
+
+/// The key of a carry naming the pool output it writes.
+const CARRY_OUTPUT_PORT_KEY: &str = "output_port";
+
+/// The key of a carry its pool writes as it sets up, a carry into an input its reader is first
+/// built with.
+const CARRY_WRITTEN_AT_SETUP_KEY: &str = "written_at_setup";
+
 /// How often the pool evaluates every island it carries.
 pub(crate) const FUNCTION_NODE_POOL_INTERVAL_MS: u32 = 10;
 
@@ -278,7 +297,7 @@ pub(crate) fn carry_each_island_its_reader_cannot_evaluate_through_the_function_
 
 /// Replace `link_id` with a link from its island into a new input of the pool
 /// and a link from the matching new output of the pool into its reader. A
-/// carry into a setting is written as the pool sets up too, so
+/// carry into an input its reader is first built with is written as the pool sets up too, so
 /// its reader, set up after the pool, is built with what the island computes.
 fn carry_one_link_through_the_pool(
     graph: &mut Graph,
@@ -304,10 +323,11 @@ fn carry_one_link_through_the_pool(
                 .find(|port| port.name == source.port_name())
         })
         .is_some_and(|port| the_input_an_output_takes_the_type_of(port).is_some());
-    let feeds_a_setting = graph.is_a_setting_whose_wire_the_engine_reads(
-        destination.node_run_id(),
-        destination.port_name(),
-    );
+    let feeds_an_input_its_reader_is_first_built_with = graph
+        .is_an_input_its_node_is_first_built_with(
+            destination.node_run_id(),
+            destination.port_name(),
+        );
     let pin =
         the_pin_a_link_out_of_an_output_carries(graph, source.node_run_id(), source.port_name());
     let written_as = if !hands_a_message_on_unread
@@ -354,7 +374,7 @@ fn carry_one_link_through_the_pool(
             JsonValue::String(pool_input_port.clone()),
         ),
         (
-            "output_port".to_owned(),
+            CARRY_OUTPUT_PORT_KEY.to_owned(),
             JsonValue::String(pool_output_port.clone()),
         ),
     ]);
@@ -362,8 +382,8 @@ fn carry_one_link_through_the_pool(
         CARRY_WRITTEN_AS_KEY.to_owned(),
         JsonValue::String(written_as.to_owned()),
     );
-    if feeds_a_setting {
-        carry.insert("written_at_setup".to_owned(), JsonValue::Bool(true));
+    if feeds_an_input_its_reader_is_first_built_with {
+        carry.insert(CARRY_WRITTEN_AT_SETUP_KEY.to_owned(), JsonValue::Bool(true));
     }
     let mut every_carry = every_carry_of(pool);
     every_carry.push(JsonValue::Object(carry));

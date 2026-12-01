@@ -274,7 +274,12 @@ async fn a_live_input_value_on_a_stopped_stream_reaches_its_node_and_is_not_save
         .await
         .expect("the live setting is set");
     let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
-    assert_eq!(mixer["input_values"]["frame_width"], json!(320), "{mixer}");
+    let frame_width = the_input_named(&mixer, "frame_width");
+    assert_eq!(
+        (&frame_width["value"], &frame_width["value_comes_from"]),
+        (&json!(320), &json!("live")),
+        "{frame_width}"
+    );
 
     engine
         .the_answer_or_the_refusal_of(
@@ -693,7 +698,12 @@ async fn a_value_held_live_alone_is_kept_by_a_refused_transaction() {
         (&json!(0.25), &json!("live")),
         "the reversal sets the live value live again: {gain}"
     );
-    assert_eq!(mixer["input_values"]["frame_width"], json!(800), "{mixer}");
+    let frame_width = the_input_named(&mixer, "frame_width");
+    assert_eq!(
+        (&frame_width["value"], &frame_width["value_comes_from"]),
+        (&json!(800), &json!("live")),
+        "{frame_width}"
+    );
 }
 
 /// An undo that would set again a value the input does not take is refused with

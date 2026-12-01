@@ -66,7 +66,7 @@ fn a_name_that_is_no_input_and_no_setting_is_refused_as_not_found() {
         "frame_height",
         Some(json!(480)),
     )
-    .expect_err("the config schema lists no `frame_height`");
+    .expect_err("the node has no input `frame_height`");
     assert_eq!(refusal.code, InputValueRefusalCode::PortNotFound);
     assert!(refusal.words.contains("`frame_width`"), "{refusal}");
 }
@@ -84,7 +84,7 @@ fn an_untyped_input_that_is_no_channels_input_takes_no_value() {
 }
 
 #[test]
-fn a_setting_is_checked_against_its_node_types_config_schema() {
+fn a_value_set_on_an_input_is_checked_against_its_pin_type() {
     let node_type = MockSourceTakingOneSetting::node_class_import_path();
     assert_eq!(
         the_refusal_of(&node_type, "frame_width", Some(json!(640))),

@@ -36,7 +36,7 @@ permissions:
 jobs:
   cut-the-release:
     name: Cut the release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       tag_name: ${{ steps.tag.outputs.tag_name }}
@@ -60,7 +60,7 @@ jobs:
           echo "::error::a release is cut only from main, not $GITHUB_REF"
           exit 1
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           fetch-depth: 0
@@ -103,7 +103,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: xtask
+          shared-key: ubuntu-26.04-xtask
 
       # `cargo` resolves the whole workspace before it builds any member, so the
       # pin-sync tool is built before the version moves: a minor bump leaves every
@@ -197,7 +197,7 @@ jobs:
   release-tato-studio:
     name: Start Tato Studio's release
     needs: [cut-the-release, publish-the-release]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:

@@ -36,6 +36,7 @@ from ._node_type_source_records import (
     imported_names_by_local_name,
     named_tuples_called_by_name,
 )
+from ._pin_types import pin_type_spelling_written_as
 from ._retired_declarations import (
     RETIRED_DECLARATIONS,
     RETIRED_IMPORTS_BY_NAME,
@@ -768,14 +769,36 @@ def _named_parameters_with_defaults(
     ]
 
 
+_PROMOTED_INPUT_TYPES_READ_FROM_SOURCE = ("bool", "int", "float", "str")
+"""The types a promoted input's pin type is read from source for: those a generator's parameter
+names by a built-in name, whose pin type needs nothing more than its spelling."""
+
+
 def _promoted_setting(parameter: ast.arg, default: Optional[ast.expr]) -> dict[str, Any]:
     setting: dict[str, Any] = {
         "name": parameter.arg,
         "annotation": None if parameter.annotation is None else ast.unparse(parameter.annotation),
+        "pin_type": _pin_type_a_promoted_input_states(parameter.annotation),
     }
     if default is not None:
         setting.update(_default_as_listed(default, literal_key="default"))
     return setting
+
+
+def _pin_type_a_promoted_input_states(annotation: Optional[ast.expr]) -> Optional[dict[str, str]]:
+    """The pin type of a promoted input whose annotation, inside any `Annotated[...]`, is `bool`,
+    `int`, `float` or `str`; `None` for any other, which only running the generator could type."""
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        try:
+            annotation = ast.parse(annotation.value, mode="eval").body
+        except SyntaxError:
+            return None
+    if isinstance(annotation, ast.Subscript) and _annotated_type_name(annotation) == _ANNOTATED_ANNOTATION:
+        arguments = _subscript_arguments(annotation)
+        annotation = arguments[0] if arguments else None
+    if not isinstance(annotation, ast.Name) or annotation.id not in _PROMOTED_INPUT_TYPES_READ_FROM_SOURCE:
+        return None
+    return {"type": pin_type_spelling_written_as(annotation.id).pin_type_name}
 
 
 def _default_as_listed(default: ast.expr, literal_key: str) -> dict[str, Any]:

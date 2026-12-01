@@ -44,27 +44,28 @@ jobs:
   # ref, built here; this one is never uploaded.
   build-the-tatolab-stream-the-catalog-describes-with:
     name: tatolab-stream wheel the catalog describes with
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Build the tatolab-stream wheel
         run: uv build --wheel --out-dir sdk/tatolab-stream/dist sdk/tatolab-stream
 
       - name: Keep the wheel for the catalog
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: catalog-tatolab-stream
           path: sdk/tatolab-stream/dist/*.whl
@@ -132,8 +133,8 @@ jobs:
       extension_distribution_name: tatolab-camera
       ref: ${{ inputs.tag_name }}
 
-  # Linux only. build.rs fetches rive-runtime with git and builds it with
-  # clang; premake needs libuuid's headers.
+  # build.rs fetches rive-runtime with git and builds it with clang; on Linux
+  # premake needs libuuid's headers, on macOS the Metal Toolchain.
   build-tatolab-rive-distribution:
     permissions:
       contents: read
@@ -144,7 +145,6 @@ jobs:
       ref: ${{ inputs.tag_name }}
       extension_build_needs_the_shader_compilers: true
       extension_build_extra_dnf_packages: clang git libuuid-devel
-      extension_builds_for_macos: false
 
   # Linux only at run time — both of its doors are Linux's — so a manylinux
   # wheel only.
@@ -209,7 +209,7 @@ jobs:
     concurrency:
       group: get-tatolab-com-package-index
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -218,7 +218,7 @@ jobs:
       GET_TATOLAB_COM_URL: https://get.tatolab.com
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
@@ -228,29 +228,39 @@ jobs:
             sdk/tatolab-stream
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Collect every module wheel this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: module-distribution-*
           path: dist
           merge-multiple: true
 
-      - name: Name each module that did not build
+      # A module one of whose wheels failed to build is left out whole: the
+      # catalog refuses a module the listing's Linux x86-64 venv cannot install,
+      # so a wheel the other platform built would fail every module's publish.
+      - name: Leave out each module that did not build on every platform
         env:
           MODULE_BUILD_RESULTS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          echo "$MODULE_BUILD_RESULTS" | python3 -c "
-          import json, sys
-          for job_name, job in json.load(sys.stdin).items():
-              if job['result'] != 'success':
-                  print('::warning::' + job_name + ' ended ' + job['result'] + '; its module is left out of this publish')
-          "
           mkdir -p dist
+          echo "$MODULE_BUILD_RESULTS" | python3 -c "
+          import glob, json, os, sys
+          for job_name, job in json.load(sys.stdin).items():
+              if job['result'] == 'success':
+                  continue
+              print('::warning::' + job_name + ' ended ' + job['result'] + '; its module is left out of this publish')
+              if job_name.startswith('build-') and job_name.endswith('-distribution'):
+                  wheel_name = job_name[len('build-'):-len('-distribution')].replace('-', '_')
+                  for wheel_path in glob.glob('dist/' + wheel_name + '-*.whl'):
+                      print('leaving out ' + wheel_path)
+                      os.remove(wheel_path)
+          "
           ls -l dist
 
       # The index never takes a file name twice, so a wheel uploaded at the wrong
@@ -358,7 +368,7 @@ jobs:
           done
 
       - name: Collect the tatolab-stream whose listing describes each module
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: catalog-tatolab-stream
           path: /tmp/catalog-tatolab-stream

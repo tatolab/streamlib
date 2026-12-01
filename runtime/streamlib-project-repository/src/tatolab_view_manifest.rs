@@ -542,6 +542,20 @@ fn every_issue_of_a_manifest(manifest: &TatolabViewManifest) -> Vec<TatolabViewM
         };
         issue(format!("outputs[{index}].name"), &why, Some(name));
     }
+    if manifest.placement == TatolabViewPlacement::Node {
+        for name in &setting_names {
+            let why = if !is_a_port_name(name) {
+                "a setting of a view placed on a node is an input of its node, and an input name \
+                 is lower-case letters, digits and underscores"
+                    .to_owned()
+            } else if input_names.contains(name) {
+                format!("`{name}` names an input too, and an input is named once")
+            } else {
+                continue;
+            };
+            issue(format!("settings.properties.{name}"), &why, Some(name));
+        }
+    }
     for (index, extension) in manifest.accepts.files.iter().enumerate() {
         if !is_a_file_extension(extension) {
             issue(

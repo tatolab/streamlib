@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """`tatolabd` keeps the machine's streams: past the `tatolab` that loaded them,
-and across its own restarts.
+and across its own restarts; and how one an app started as its child ends with that app.
 
 Each test drives the runtime unit's own `tatolabd` and `tatolab` under the
 test's machine root, as a user at a terminal does: `tatolab open --play` from two
@@ -517,3 +517,48 @@ def test_a_stop_or_rm_made_while_tatolabd_re_loads_its_recorded_streams_holds(
         ]
     )
     stop_tatolabd_cleanly(tatolabd)
+
+
+def test_a_tatolabd_started_as_an_apps_child_ends_once_the_app_is_gone(
+    start_tatolabd: "Callable[..., TatolabdUnderTest]",
+):
+    """Tato Studio holds the runtime's standard input; however the app ends, the kernel closes it,
+    and the runtime ends as a Ctrl-C ends it, freeing the machine for the next copy's runtime."""
+    tatolabd = start_tatolabd(ends_with_its_standard_input=True)
+    assert tatolabd.process.stdin is not None
+    tatolabd.process.stdin.close()
+    assert tatolabd.await_exit(timeout=TATOLABD_EXIT_TIMEOUT_SECONDS) == 0, tatolabd.recent_stderr()
+    assert "the app that started it is gone" in tatolabd.stderr_text, tatolabd.recent_stderr()
+    stop_tatolabd_cleanly(start_tatolabd())
+
+
+@pytest.mark.requires_gpu
+def test_a_stream_an_apps_runtime_played_comes_back_on_the_runtime_of_the_apps_next_copy(
+    make_tatolab_project: "Callable[..., Path]",
+    run_tatolab: "Callable[..., subprocess.CompletedProcess[str]]",
+    start_tatolabd: "Callable[..., TatolabdUnderTest]",
+):
+    """An app that quits for an update, crashes or is killed takes its runtime with it, playing
+    stream and all, and the runtime the app's next copy starts brings the stream back running."""
+    project = make_project_running_a_pattern_stream(make_tatolab_project, ALPHA_STREAM_FUNCTION)
+    stream_id = stream_id_of_the_pattern_project(project, ALPHA_STREAM_FUNCTION)
+    tatolabd = start_tatolabd(ends_with_its_standard_input=True)
+    follow_every_action_the_verb_queued(
+        tatolabd, assert_tatolab_succeeded(run_tatolab("open", "--play", working_directory=project))
+    )
+    tatolabd.local_api_client().await_every_node_running(
+        stream=stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS
+    )
+
+    assert tatolabd.process.stdin is not None
+    tatolabd.process.stdin.close()
+    assert tatolabd.await_exit(timeout=TATOLABD_EXIT_TIMEOUT_SECONDS) == 0, tatolabd.recent_stderr()
+
+    next_copys_tatolabd = start_tatolabd(ends_with_its_standard_input=True)
+    await_the_reloads_queued_at_the_start(next_copys_tatolabd, 1)
+    local_api = next_copys_tatolabd.local_api_client()
+    local_api.await_every_node_running(stream=stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
+    assert listed_streams_by_id(local_api) == {
+        stream_id: listing_of(stream_id, ALPHA_STREAM_FUNCTION, "running", project, PROJECT_STREAM_NODE_COUNT)
+    }
+    stop_tatolabd_cleanly(next_copys_tatolabd)

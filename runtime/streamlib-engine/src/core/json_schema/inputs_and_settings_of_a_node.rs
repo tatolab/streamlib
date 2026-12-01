@@ -7,12 +7,13 @@ use crate::core::nodes::NodeTypesOneStreamResolves;
 
 use super::{GraphNodeOutput, NodeClassImportPath};
 
-/// Which of a node's input values name one of its type's inputs, and which a setting its type's
-/// config schema lists. A node holds one map of input values; this is how that map is read,
-/// never how the node takes it.
+/// Which of a node's input values name one of its type's inputs, and which a setting: a value
+/// naming none of them, or a config field a node of a type its node code did not describe
+/// exposes. A node holds one map of input values; this is how that map is read, never how the
+/// node takes it.
 pub(crate) struct InputsAndSettingsOfANodeType {
-    /// The name of each input the type declares, each name one of them had, less each setting
-    /// its config schema lists.
+    /// The name of each input the type declares, each name one of them had, less each config
+    /// field a node of a type not described exposes.
     inputs: std::collections::HashSet<String>,
 }
 
@@ -22,11 +23,10 @@ impl InputsAndSettingsOfANodeType {
         node_types: &NodeTypesOneStreamResolves,
         node_type: &NodeClassImportPath,
     ) -> Self {
-        let mut settings = node_types.the_settings_its_config_schema_lists(node_type);
-        if let Some(placeholder) = node_types.placeholder_of_the_node_type_not_described(node_type)
-        {
-            settings.extend(placeholder.config_fields_its_nodes_expose());
-        }
+        let settings: std::collections::HashSet<String> = node_types
+            .placeholder_of_the_node_type_not_described(node_type)
+            .map(|placeholder| placeholder.config_fields_its_nodes_expose().collect())
+            .unwrap_or_default();
         Self {
             inputs: node_types
                 .port_info(node_type)

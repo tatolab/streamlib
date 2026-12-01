@@ -32,6 +32,13 @@ const TATOLAB_PACKAGE_INDEX_URL: &str = "https://get.tatolab.com/simple/";
 /// The prefix every first-party distribution's name starts with.
 const FIRST_PARTY_DISTRIBUTION_NAME_PREFIX: &str = "tatolab-";
 
+/// The `[tool]` table an example keeps Tatolab's own settings in.
+const EXAMPLE_TOOL_TABLE: &str = "tatolab";
+
+/// The table under [`EXAMPLE_TOOL_TABLE`] naming each module's path source into the workspace's
+/// `packages/`, which only a unit proven under a test root takes.
+const WORKSPACE_SOURCES_TABLE: &str = "workspace-sources";
+
 /// Folders a sample never carries from its example.
 const FOLDERS_A_SAMPLE_NEVER_CARRIES: [&str; 2] = ["__pycache__", "node_modules"];
 
@@ -185,8 +192,9 @@ fn every_file_a_sample_carries_from(example: &Path) -> Result<Vec<PathBuf>> {
 
 /// `pyproject_text`, read from the folder `example`, as a sample carries it: every `tatolab-*`
 /// requirement floored at `runtime_version`, and Tatolab's index named, so the sample resolves
-/// anywhere as a project the runtime created would. Every uv path source into the workspace is
-/// taken out when `modules_from` is Tatolab's index, and otherwise kept with its path made
+/// anywhere as a project the runtime created would. Every uv path source into the workspace, in
+/// `[tool.uv.sources]` or the example's `[tool.tatolab.workspace-sources]`, is taken out when
+/// `modules_from` is Tatolab's index, and otherwise kept with its path made
 /// absolute against `example`, so the sample's copy, wherever it stands, reaches the same package.
 pub fn pyproject_of_a_sample_standing_on_its_own(
     pyproject_text: &str,
@@ -214,16 +222,28 @@ pub fn pyproject_of_a_sample_standing_on_its_own(
         *requirement.decor_mut() = decor;
     }
 
-    let uv = pyproject
+    let tool = pyproject
         .entry("tool")
         .or_insert(toml_edit::table())
         .as_table_mut()
-        .context("pyproject.toml's [tool] is not a table")?
+        .context("pyproject.toml's [tool] is not a table")?;
+    let workspace_sources = take_the_workspace_sources_out_of(tool)?;
+    let uv = tool
         .entry("uv")
         .or_insert(toml_edit::table())
         .as_table_mut()
         .context("pyproject.toml's [tool.uv] is not a table")?;
     uv.set_implicit(true);
+    if !workspace_sources.is_empty() {
+        let sources = uv
+            .entry("sources")
+            .or_insert(toml_edit::table())
+            .as_table_like_mut()
+            .context("pyproject.toml's [tool.uv.sources] is not a table")?;
+        for (distribution_name, source) in workspace_sources {
+            sources.insert(&distribution_name, source);
+        }
+    }
     let mut kept_workspace_packages = Vec::new();
     if let Some(sources) = uv
         .get_mut("sources")
@@ -298,6 +318,34 @@ pub fn pyproject_of_a_sample_standing_on_its_own(
         indexes.push(tatolab_index);
     }
     Ok(pyproject.to_string())
+}
+
+/// Take `[tool.tatolab.workspace-sources]` out of `tool`, dropping `[tool.tatolab]` when nothing
+/// else is left in it: the uv path source of each module into this checkout's `packages/`, which
+/// an example names apart from `[tool.uv.sources]` so uv, opening the example itself, takes every
+/// module from Tatolab's index at the installed runtime's release.
+fn take_the_workspace_sources_out_of(
+    tool: &mut toml_edit::Table,
+) -> Result<Vec<(String, toml_edit::Item)>> {
+    let Some(tatolab) = tool.get_mut(EXAMPLE_TOOL_TABLE) else {
+        return Ok(Vec::new());
+    };
+    let tatolab = tatolab
+        .as_table_like_mut()
+        .context("pyproject.toml's [tool.tatolab] is not a table")?;
+    let Some(workspace_sources) = tatolab.remove(WORKSPACE_SOURCES_TABLE) else {
+        return Ok(Vec::new());
+    };
+    let workspace_sources = workspace_sources
+        .as_table_like()
+        .context("pyproject.toml's [tool.tatolab.workspace-sources] is not a table")?
+        .iter()
+        .map(|(distribution_name, source)| (distribution_name.to_owned(), source.clone()))
+        .collect();
+    if tatolab.is_empty() {
+        tool.remove(EXAMPLE_TOOL_TABLE);
+    }
+    Ok(workspace_sources)
 }
 
 /// `path` with each `..` taken as a step up from the folder before it, and each `.` dropped.
@@ -380,8 +428,9 @@ mod tests {
         let staged = pyproject_of_a_sample_standing_on_its_own(
             "[project]\nname = \"lens\"\ndependencies = [\"tatolab-stream>=0.54.3\", \
              \"tatolab-camera\"]\n\n\
-             [tool.uv.sources]\ntatolab-camera = { path = \"../../packages/tatolab-camera\", \
-             editable = true }\ntorch = { index = \"pytorch\" }\n",
+             [tool.uv.sources]\ntorch = { index = \"pytorch\" }\n\n\
+             [tool.tatolab.workspace-sources]\ntatolab-camera = { path = \
+             \"../../packages/tatolab-camera\", editable = true }\n",
             "0.70.1",
             WhereASamplesFirstPartyModulesComeFrom::TheWorkspacesPackages,
             Path::new("/checkout/examples/lens"),
@@ -406,6 +455,87 @@ mod tests {
             toml::Value::try_from(["tatolab-camera"]).unwrap(),
             "a kept package is rebuilt at every sync, its Rust read afresh: {staged}"
         );
+        assert!(
+            staged_pyproject["tool"].get("tatolab").is_none(),
+            "{staged}"
+        );
+    }
+
+    #[test]
+    fn a_sample_of_a_released_unit_takes_no_workspace_source_an_example_names() {
+        let staged = pyproject_of_a_sample_standing_on_its_own(
+            "[project]\nname = \"lens\"\ndependencies = [\"tatolab-camera\"]\n\n\
+             [tool.tatolab.workspace-sources]\ntatolab-camera = { path = \
+             \"../../packages/tatolab-camera\", editable = true }\n",
+            "0.70.1",
+            WhereASamplesFirstPartyModulesComeFrom::TatolabsIndex,
+            Path::new("/checkout/examples/lens"),
+        )
+        .unwrap();
+
+        let staged_pyproject: toml::Table = staged.parse().unwrap();
+        assert!(
+            staged_pyproject["tool"].get("tatolab").is_none(),
+            "{staged}"
+        );
+        assert!(
+            staged_pyproject["tool"]["uv"].get("sources").is_none(),
+            "{staged}"
+        );
+    }
+
+    /// An example opened from this checkout with an installed Tato Studio resolves its modules as
+    /// that runtime's own samples do, never from the checkout's `packages/`, which may be older or
+    /// newer than the release the runtime carries.
+    #[test]
+    fn every_example_takes_its_modules_from_the_tatolab_index_not_this_checkouts_packages() {
+        for example in every_converted_example_in_the_workspace(the_workspace_root()).unwrap() {
+            let example_name = example.file_name().unwrap().to_string_lossy().into_owned();
+            let pyproject: toml::Table = std::fs::read_to_string(example.join("pyproject.toml"))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let uv = pyproject
+                .get("tool")
+                .and_then(|tool| tool.get("uv"))
+                .and_then(toml::Value::as_table);
+            let path_sources: Vec<&String> = uv
+                .and_then(|uv| uv.get("sources"))
+                .and_then(toml::Value::as_table)
+                .map(|sources| {
+                    sources
+                        .iter()
+                        .filter(|(_, source)| source.get("path").is_some())
+                        .map(|(name, _)| name)
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert!(
+                path_sources.is_empty(),
+                "{example_name} takes {path_sources:?} from a path in [tool.uv.sources]; name \
+                 it in [tool.tatolab.{WORKSPACE_SOURCES_TABLE}], which only a unit built under \
+                 a test root takes"
+            );
+            let requires_a_module = pyproject["project"]["dependencies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .any(|requirement| requirement.starts_with(FIRST_PARTY_DISTRIBUTION_NAME_PREFIX));
+            let names_the_tatolab_index = uv
+                .and_then(|uv| uv.get("index"))
+                .and_then(toml::Value::as_array)
+                .is_some_and(|indexes| {
+                    indexes.iter().any(|index| {
+                        index.get("url").and_then(toml::Value::as_str)
+                            == Some(TATOLAB_PACKAGE_INDEX_URL)
+                    })
+                });
+            assert!(
+                !requires_a_module || names_the_tatolab_index,
+                "{example_name} requires a tatolab module but names no {TATOLAB_PACKAGE_INDEX_URL}"
+            );
+        }
     }
 
     #[test]
@@ -446,6 +576,46 @@ mod tests {
             "the sample the Studio's recordings are made from, declaring each kind of pin, \
              ships: {converted_examples:?}"
         );
+    }
+
+    #[test]
+    fn every_example_staged_for_a_test_root_unit_builds_its_modules_from_this_checkout() {
+        let samples_directory = tempfile::tempdir().unwrap();
+        for example in every_converted_example_in_the_workspace(the_workspace_root()).unwrap() {
+            let sample_name = example.file_name().unwrap().to_string_lossy().into_owned();
+            let sample_directory = samples_directory.path().join(&sample_name);
+            stage_one_sample_project(
+                &example,
+                &sample_directory,
+                "0.70.1",
+                WhereASamplesFirstPartyModulesComeFrom::TheWorkspacesPackages,
+            )
+            .unwrap();
+            let staged_pyproject: toml::Table =
+                std::fs::read_to_string(sample_directory.join("pyproject.toml"))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+            assert!(
+                staged_pyproject["tool"].get("tatolab").is_none(),
+                "{sample_name}"
+            );
+            for (distribution_name, source) in staged_pyproject["tool"]["uv"]
+                .get("sources")
+                .and_then(toml::Value::as_table)
+                .into_iter()
+                .flatten()
+            {
+                let Some(path) = source.get("path").and_then(toml::Value::as_str) else {
+                    continue;
+                };
+                assert!(
+                    Path::new(path).is_absolute() && Path::new(path).is_dir(),
+                    "{sample_name} takes {distribution_name} from {path}, not a folder of this \
+                     checkout"
+                );
+            }
+        }
     }
 
     #[test]

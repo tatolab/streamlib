@@ -164,13 +164,6 @@ fn generate_descriptor_from_schema(
         })
         .collect();
 
-    let config_schema = quote! {
-        .with_config_schema(
-            <__streamlib_sdk::nodes::EmptyConfig as __streamlib_sdk::descriptors::NodeConfigJsonSchema>
-                ::node_config_schema_document()
-        )
-    };
-
     let scheduling = schema.scheduling.as_ref().map(|s| {
         let priority_tokens = thread_priority_tokens(s.priority);
         quote! {
@@ -205,7 +198,6 @@ fn generate_descriptor_from_schema(
                     #description,
                 )
                     .with_repository(#repository)
-                    #config_schema
                     #scheduling
                     #paced_by_real_time
                     #category

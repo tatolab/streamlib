@@ -30,6 +30,16 @@
         "node": "6ebff331-7290-4aae-bd52-b24ef7135967",
         "port": "video"
       }
+    },
+    {
+      "source": {
+        "node": "95fbd17b-011a-41fd-9e08-7764f6eb76a7",
+        "port": "video_to_downstream"
+      },
+      "target": {
+        "node": "504ffcc4-fbf5-5520-9766-454bf10e2201",
+        "port": "video"
+      }
     }
   ],
   "nodes": [
@@ -60,6 +70,11 @@
       },
       "name": "inverted-virtual-camera",
       "type": "tatolab.virtualcamera:VirtualCameraSink"
+    },
+    {
+      "id": "504ffcc4-fbf5-5520-9766-454bf10e2201",
+      "name": "audio-video-preview",
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
     }
   ]
 }

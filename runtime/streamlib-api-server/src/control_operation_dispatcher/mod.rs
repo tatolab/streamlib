@@ -13,13 +13,13 @@ use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, StreamA
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
     DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListStreamsRequest, OneProjectByItsDirectoryRequest, ProjectTransactionAuthorArgument,
-    ProjectTransactionAuthorKindArgument, SubscribeInputValueChangesRequest,
-    SubscribeInputValueChangesResult, SubscribeProjectChangesRequest,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsRequest,
-    SubscribeProjectLogRecordsResult, SubscribeStreamActionChangesRequest,
-    SubscribeStreamActionChangesResult, SubscribeStreamGraphChangesRequest,
-    SubscribeStreamGraphChangesResult,
+    ListStreamsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
+    ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
+    SubscribeInputValueChangesRequest, SubscribeInputValueChangesResult,
+    SubscribeProjectChangesRequest, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsRequest, SubscribeProjectLogRecordsResult,
+    SubscribeStreamActionChangesRequest, SubscribeStreamActionChangesResult,
+    SubscribeStreamGraphChangesRequest, SubscribeStreamGraphChangesResult,
 };
 use streamlib_project_repository::{
     GraphEditStream, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
@@ -36,12 +36,13 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
     ListDependenciesToolResult, ListNodeTypesToolResult, ListPinTypesToolResult,
     ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
-    ListSamplesToolResult, ListStreamsToolResult, LogsToolResult, OpenViewerToolResult,
-    PausePlaybackToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
-    ProjectSettingsTransactionToolResult, ProjectStreamActionQueuedToolResult,
-    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, RemoveProjectToolResult, ResumePlaybackToolResult,
-    SetNodeTypeGroupToolResult, SetStreamClockScaleToolResult, UpdateDependencyToolResult,
+    ListSamplesToolResult, ListStreamsToolResult, ListVideoCaptureDevicesToolResult,
+    LogsToolResult, OpenViewerToolResult, PausePlaybackToolResult, ProjectCodeCheckResult,
+    ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
+    ProjectStreamActionQueuedToolResult, ProjectTransactionOnTheWire,
+    ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
+    RemoveProjectToolResult, ResumePlaybackToolResult, SetNodeTypeGroupToolResult,
+    SetStreamClockScaleToolResult, UpdateDependencyToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -109,6 +110,8 @@ pub(crate) enum ControlOperationAnswer {
     DescribeRuntime(DescribeRuntimeToolResult),
     /// `list_audio_capture_devices`'.
     ListAudioCaptureDevices(ListAudioCaptureDevicesToolResult),
+    /// `list_video_capture_devices`'.
+    ListVideoCaptureDevices(ListVideoCaptureDevicesToolResult),
     /// `list_streams`'s.
     ListStreams(ListStreamsToolResult),
     /// `graph`'s: one stream's graph, or every loaded stream's.
@@ -443,6 +446,11 @@ impl ControlOperationDispatcher {
                 self.list_audio_capture_devices()
                     .await
                     .map(ControlOperationAnswer::ListAudioCaptureDevices)
+            }
+            ControlOperationCall::ListVideoCaptureDevices(ListVideoCaptureDevicesRequest {}) => {
+                self.list_video_capture_devices()
+                    .await
+                    .map(ControlOperationAnswer::ListVideoCaptureDevices)
             }
             ControlOperationCall::ListStreams(ListStreamsRequest {}) => self
                 .list_streams()

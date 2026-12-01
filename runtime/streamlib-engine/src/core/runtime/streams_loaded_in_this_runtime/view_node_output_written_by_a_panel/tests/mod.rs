@@ -95,6 +95,17 @@ fn the_mixer_manifest() -> Value {
     })
 }
 
+const METER_VIEW_TYPE: &str = concat!(acme_dj!(), ":meter");
+
+fn the_meter_manifest() -> Value {
+    json!({
+        "contract": "1.1", "title": "Meter", "entry": "index.html", "placement": "node",
+        "inputs": [{ "name": "cue_in", "pin_type": { "type": "string" } }],
+        "settings": { "type": "object",
+                      "properties": { "gain": { "type": "number", "default": 1 } } }
+    })
+}
+
 /// A stream `a` of the project `acme-dj`, whose `views/` holds `deck` and a `broken` view that
 /// does not open.
 struct AStreamOfAProjectBringingViews {
@@ -121,6 +132,7 @@ impl AStreamOfAProjectBringingViews {
         a_view_in(project_directory.path(), "deck", &the_deck_manifest());
         a_view_in(project_directory.path(), "level", &the_level_manifest());
         a_view_in(project_directory.path(), "mixer", &the_mixer_manifest());
+        a_view_in(project_directory.path(), "meter", &the_meter_manifest());
         a_view_in(project_directory.path(), "pulse", &the_pulse_manifest());
         a_view_in(project_directory.path(), "board", &the_board_manifest());
         a_view_in(
@@ -178,6 +190,39 @@ impl AStreamOfAProjectBringingViews {
                 .iceoryx2_output_writer_inner()
                 .unwrap()
         })
+    }
+
+    /// Wait, at most `budget`, until the node `node_id` has taken a message off one of its inbound
+    /// links.
+    fn wait_until_the_node_has_taken_a_message(&self, node_id: &NodeRunId, budget: Duration) {
+        let deadline = Instant::now() + budget;
+        loop {
+            let taken: u64 = self.stream.compiler.scope(|graph, _tx| {
+                graph
+                    .traversal()
+                    .v(node_id)
+                    .first()
+                    .unwrap()
+                    .get::<crate::core::graph::NodeMetrics>()
+                    .map(|metrics| {
+                        metrics
+                            .loss_counts
+                            .loss_count_snapshot()
+                            .taken_bags_by_inbound_link
+                            .values()
+                            .sum()
+                    })
+                    .unwrap_or(0)
+            });
+            if taken > 0 {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the node took no message within {budget:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn a_reader_of(&self, node_uuid: &str, port: &str) -> OutputPortViewerHeldOpenAndRead {

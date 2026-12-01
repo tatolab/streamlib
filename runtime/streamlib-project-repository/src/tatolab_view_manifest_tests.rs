@@ -224,6 +224,40 @@ fn an_output_a_panel_writes_named_after_one_of_its_settings_is_refused_by_name()
     );
 }
 
+/// A setting of a view placed on a node is an input of its node, so one named outside port-name
+/// form, or after one of its inputs, is refused by name; an area view's setting is no input and
+/// keeps any name.
+///
+/// Mental-revert: checking only the ports' names opens a node view whose node type then refuses
+/// the setting as a port no node takes, naming no setting.
+#[test]
+fn a_node_views_setting_named_outside_port_name_form_or_after_an_input_is_refused_by_name() {
+    for (setting, refused) in [
+        (
+            "pictureFit",
+            "a setting of a view placed on a node is an input of its node",
+        ),
+        ("waveform", "`waveform` names an input too"),
+    ] {
+        let mut manifest = a_node_view_manifest();
+        manifest["settings"] = json!({
+            "type": "object",
+            "properties": { setting: { "type": "string", "default": "" } }
+        });
+        let refusal = read_tatolab_view_manifest(&manifest)
+            .expect_err("a setting is an input of the view's node");
+        assert!(
+            refusal.starts_with(&format!("`settings.properties.{setting}`: {refused}")),
+            "{refusal}"
+        );
+    }
+    let area_view = json!({
+        "contract": "1.1", "title": "Library", "entry": "index.html", "placement": "area",
+        "settings": { "type": "object", "properties": { "pictureFit": { "type": "string", "default": "" } } },
+    });
+    read_tatolab_view_manifest(&area_view).expect("an area view's setting is no input");
+}
+
 #[test]
 fn an_image_or_packets_output_named_after_one_of_its_inputs_is_refused_by_name() {
     let mut manifest = a_node_view_manifest();

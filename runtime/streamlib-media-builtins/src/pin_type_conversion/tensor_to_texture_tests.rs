@@ -273,14 +273,6 @@ fn the_catalog_lists_its_format_as_a_menu_read_each_run() {
         format["input_mode"],
         serde_json::json!({"mode": "handed_to_its_node"})
     );
-    assert!(
-        descriptor
-            .config_schema
-            .as_ref()
-            .and_then(|config_schema| config_schema.get("properties"))
-            .is_none(),
-        "it takes no config: {rendered}"
-    );
 }
 
 /// The formats `image` states are those one `[h, w, c]` tensor holds, each a `format` the node

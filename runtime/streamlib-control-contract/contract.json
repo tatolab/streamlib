@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 0
+    "x-contract-revision": 2
   },
   "methods": [
     {
@@ -528,6 +528,94 @@
                   "id": "alsa_output.speakers.analog-stereo.monitor",
                   "name": "Monitor of Speakers",
                   "kind": "output_monitor"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "list_video_capture_devices",
+      "summary": "List the machine's cameras, each by the id a Camera Source's `device_id` takes and its name.",
+      "description": "List each camera this machine's video backend can open, which a Camera Source's `device_id` names: its `id` (a `/dev/videoN` path on V4L2, an AVFoundation unique id on macOS) and the `name` a person reads. They come in the order an unset `device_id` picks from: leaving it unset opens the first. `video_backend` names the backend: `v4l2`, `avfoundation`, or `refusing-null` where the runtime found none, which lists nothing. Names no stream.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListVideoCaptureDevicesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_video_capture_devices_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListVideoCaptureDevicesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 5,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_video_capture_devices_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {}
+            }
+          ],
+          "result": {
+            "name": "list_video_capture_devices_result",
+            "value": {
+              "video_backend": "v4l2",
+              "devices": [
+                {
+                  "id": "/dev/video0",
+                  "name": "Integrated Camera"
+                },
+                {
+                  "id": "/dev/video2",
+                  "name": "USB Webcam"
                 }
               ]
             }
@@ -5539,7 +5627,7 @@
     {
       "name": "list_node_types",
       "summary": "List the node types and graph generators a project offers, by the source each comes from.",
-      "description": "List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the inputs it promotes as `promoted_inputs`. A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.",
+      "description": "List the node types and graph generators a project offers, each under `sources` by `source`: the project's own node code outside `imports/` (`project`), each import as its folder holds it now (`dependency`, with its `project`, `folder`, `version` and `project_name`), each installed distribution that declares `tatolab.nodes` entry points (`installed_distribution`, with its `distribution` and `distribution_version`), then the node types the runtime brings itself (`built_in`), ending with the graph's own `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` in the `Graph` category, which no node code runs and so have no `kind`. Project code is read from source without running it. Each node type has its `node_type` (what `add_node` and `describe_node_types` take), the first line of its description as `documentation`, its `category`, its `kind` (`process`, `function` or `shader`) and `described_from`, where the runtime's description of it comes from: `built_in`, `source`, or `interpreter` when a loaded stream of the project described it in its own interpreter. `describe_node_types` answers each one's inputs and outputs. A graph generator has its `generator` (what `import_graph_generator` takes), its docstring as `description`, where it is declared, and the inputs it promotes as `promoted_inputs`, each with its `annotation` as written and the `pin_type` it states where that is `bool`, `int`, `float` or `str` (null for any other type). A module that does not parse is listed under its source's `unreadable_modules` with why and where; the rest still lists.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8213,6 +8301,50 @@
         ],
         "description": "What a listed capture device captures. The set grows: a value a client does not know reads\nas `other`.",
         "x-may-grow": true
+      },
+      "ListVideoCaptureDevicesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "`list_video_capture_devices`' params: none."
+      },
+      "ListVideoCaptureDevicesToolResult": {
+        "type": "object",
+        "properties": {
+          "video_backend": {
+            "type": "string",
+            "description": "The video backend this machine's runtime opens cameras through: `v4l2`, `avfoundation`,\nor `refusing-null` where it found none."
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoCaptureDeviceOnTheWire"
+            },
+            "description": "Each camera the backend can open, the one an unset `device_id` opens first."
+          }
+        },
+        "required": [
+          "video_backend",
+          "devices"
+        ],
+        "description": "The `list_video_capture_devices` operation's result."
+      },
+      "VideoCaptureDeviceOnTheWire": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What a Camera Source's `device_id` names the camera by."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name a person reads, as the camera's driver reports it."
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "description": "One camera a Camera Source's `device_id` names."
       },
       "ListStreamsRequest": {
         "type": "object",
@@ -18010,6 +18142,18 @@
               "null"
             ],
             "description": "Its annotation as written."
+          },
+          "pin_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PinType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pin type its annotation states, inside any `Annotated[...]`, where that is `bool`,\n`int`, `float` or `str`; `None` for any other, which only running the generator types.",
+            "default": null
           },
           "default": {
             "description": "Its default, where it is a literal."

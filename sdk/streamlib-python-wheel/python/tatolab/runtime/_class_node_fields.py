@@ -12,9 +12,11 @@ form, a `Color` for a Color, an `Asset` for an Asset.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, Optional
 
+from tatolab.stream import log
 from tatolab.stream._class_node_declaration import NO_DEFAULT, ClassNodeMember
 from tatolab.stream._node_context_protocols import LinkInputDataReader, NodeLinkDataAccess
 
@@ -25,6 +27,13 @@ from tatolab.runtime._class_node_bound_pins import (
 from tatolab.runtime._function_node_stored_values import the_value_a_body_takes
 
 __all__ = ["ClassNodeFields"]
+
+#: How long a node function, as it starts, waits for the first value of each wire whose source
+#: wrote it as that source set up, which reaches the wire once the source runs again.
+LONGEST_WAIT_FOR_A_VALUE_WRITTEN_AS_ITS_SOURCE_SET_UP_SECONDS = 2.0
+
+#: How long that wait sleeps between two reads of a wire that gave nothing yet.
+READ_A_WIRE_WRITTEN_AS_ITS_SOURCE_SET_UP_AGAIN_AFTER_SECONDS = 0.001
 
 
 class ClassNodeFields:
@@ -113,18 +122,37 @@ class ClassNodeFields:
         )
 
     def take_each_new_value_a_wire_gives(
-        self, node_instance: object, *, fed_by_an_island: "Collection[str]" = ()
+        self,
+        node_instance: object,
+        *,
+        fed_by_an_island: "Collection[str]" = (),
+        waiting_for: "Collection[str]" = (),
     ) -> None:
         """Assign each field a wire feeds the newest value its wire gave, before the node's next `process`.
 
         A wire is a link, or the island of function nodes that `fed_by_an_island` names its
-        port of, which is evaluated where the field is read.
+        port of, which is evaluated where the field is read. The wire into each port of
+        `waiting_for` that gave nothing yet is waited for, up to
+        `LONGEST_WAIT_FOR_A_VALUE_WRITTEN_AS_ITS_SOURCE_SET_UP_SECONDS`: a node starting to build
+        waits so for a wire whose source wrote it as that source set up.
         """
+        deadline = time.monotonic() + LONGEST_WAIT_FOR_A_VALUE_WRITTEN_AS_ITS_SOURCE_SET_UP_SECONDS
         given: "dict[str, Any]" = {}
         for port, read in self._read_from_its_wire.items():
             if not self._a_wire_feeds(port, fed_by_an_island):
                 continue
             value = read()
+            while value is None and port in waiting_for and time.monotonic() < deadline:
+                time.sleep(READ_A_WIRE_WRITTEN_AS_ITS_SOURCE_SET_UP_AGAIN_AFTER_SECONDS)
+                value = read()
+            if value is None and port in waiting_for:
+                log.warn(
+                    "a wire whose source writes it as it sets up gave nothing in time, so the "
+                    "node is first built with the input's own value and again once it arrives",
+                    node=self._node_id,
+                    input_port=port,
+                    waited_seconds=LONGEST_WAIT_FOR_A_VALUE_WRITTEN_AS_ITS_SOURCE_SET_UP_SECONDS,
+                )
             if value is not None:
                 given[port] = value
                 self._each_held_from_its_wire.add(port)

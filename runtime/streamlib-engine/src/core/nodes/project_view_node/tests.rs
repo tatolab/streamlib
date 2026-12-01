@@ -41,26 +41,56 @@ fn the_deck_manifest() -> JsonValue {
     })
 }
 
+/// A view's settings are ordinary inputs of its node, declared as every other node's inputs
+/// are, each holding its default: one of the pin type its schema states takes a wire or a value,
+/// and a free-form one, of no pin type, is handed to its node, taking any value.
+///
+/// Mental-revert: describing the settings by a config schema leaves them out of the node's
+/// inputs, so a value set on one never reaches the running view.
 #[test]
-fn a_view_node_takes_only_the_settings_its_view_declares_unless_the_view_opens_them() {
-    let config_schema_of = |manifest: JsonValue| {
-        the_node_type_of_a_project_view(&a_view_read_from("acme-dj:deck", manifest))
-            .expect("a node view that opens is a node type")
-            .config_schema
-            .expect("a view node publishes a config schema")
-    };
-    let mut no_settings = the_deck_manifest();
-    no_settings.as_object_mut().unwrap().remove("settings");
+fn each_setting_a_view_declares_is_an_input_of_its_node_taking_a_wire_or_a_value() {
+    let mut manifest = the_deck_manifest();
+    manifest["settings"]["properties"]["fit"] =
+        json!({ "type": "string", "enum": ["fit", "actual_size"], "default": "fit" });
+    manifest["settings"]["properties"]["curve"] = json!({ "type": "object", "default": {} });
+    let descriptor = the_node_type_of_a_project_view(&a_view_read_from("acme-dj:deck", manifest))
+        .expect("a node view that opens is a node type");
+
+    let bpm = descriptor
+        .inputs
+        .iter()
+        .find(|input| input.name == "bpm")
+        .expect("the setting is an input");
+    assert_eq!(bpm.input_mode, Some(NodeInputMode::WireOrValue));
+    assert_eq!(bpm.pin_default, Some(json!(120)));
     assert_eq!(
-        config_schema_of(no_settings),
-        json!({ "type": "object", "properties": {}, "additionalProperties": false })
+        bpm.pin_declaration.as_ref().map(|pin| pin.pin_type.clone()),
+        Some(DeclaredPinType::Is {
+            pin_type: PinType::Float { exact_size: None }
+        })
     );
-    let mut open_settings = the_deck_manifest();
-    open_settings["settings"]["additionalProperties"] = json!(true);
+    let fit = descriptor
+        .inputs
+        .iter()
+        .find(|input| input.name == "fit")
+        .expect("the setting is an input");
     assert_eq!(
-        config_schema_of(open_settings)["additionalProperties"],
-        json!(true)
+        fit.pin_declaration.as_ref().map(|pin| pin.pin_type.clone()),
+        Some(DeclaredPinType::Is {
+            pin_type: PinType::Menu {
+                option_names: vec!["fit".into(), "actual_size".into()]
+            }
+        })
     );
+    assert_eq!(fit.delivery_profile.as_deref(), Some("newest"));
+    let curve = descriptor
+        .inputs
+        .iter()
+        .find(|input| input.name == "curve")
+        .expect("the setting is an input");
+    assert_eq!(curve.pin_declaration, None);
+    assert_eq!(curve.input_mode, Some(NodeInputMode::HandedToItsNode));
+    assert_eq!(curve.pin_default, Some(json!({})));
 }
 
 #[test]
@@ -72,12 +102,6 @@ fn a_node_view_is_a_node_type_of_its_declared_ports_description_and_settings() {
     assert_eq!(descriptor.node_class_import_path.as_str(), "acme-dj:deck");
     assert_eq!(descriptor.node_class_short_name.as_str(), "DJ Deck");
     assert_eq!(descriptor.description, "Two turntables and a crossfader.");
-    assert_eq!(
-        descriptor.config_schema,
-        Some(json!({ "type": "object",
-                     "properties": { "bpm": { "type": "number", "default": 120 } },
-                     "additionalProperties": false }))
-    );
     let ports = |ports: &[PortDescriptor]| -> Vec<(String, String, Option<DeclaredPinType>, bool)> {
         ports
             .iter()
@@ -101,6 +125,14 @@ fn a_node_view_is_a_node_type_of_its_declared_ports_description_and_settings() {
                 "What plays.".to_string(),
                 Some(DeclaredPinType::Is {
                     pin_type: PinType::Audio {}
+                }),
+                false
+            ),
+            (
+                "bpm".to_string(),
+                String::new(),
+                Some(DeclaredPinType::Is {
+                    pin_type: PinType::Float { exact_size: None }
                 }),
                 false
             ),
@@ -144,8 +176,8 @@ fn each_output_a_panel_writes_is_a_value_publishing_its_same_named_setting_read_
     )
     .expect("an output takes the name of the setting whose value it publishes")
     .descriptor;
-    let [_waveform, setting] = descriptor.inputs.as_slice() else {
-        panic!("the deck takes its declared input and one input of its output's name");
+    let [_waveform, _bpm, setting] = descriptor.inputs.as_slice() else {
+        panic!("the deck takes its declared input, its setting and one input of its output's name");
     };
 
     assert_eq!(
@@ -210,7 +242,7 @@ fn an_image_or_packets_output_has_no_input_of_its_name_and_is_no_value() {
             .iter()
             .map(|port| port.name.as_str())
             .collect::<Vec<_>>(),
-        ["waveform", "crossfader"],
+        ["waveform", "bpm", "crossfader"],
         "no panel writes an Image output, so it has no input of its name"
     );
     assert!(!descriptor.outputs[0].flows_as_a_value());
@@ -431,5 +463,232 @@ fn a_record_a_panel_writes_onto_a_bundle_output_is_one_records_map_of_its_member
             .the_message_to_publish("camera", &json!({ "yaw": "left" }))
             .is_err(),
         "a bundle of numbers carries no text"
+    );
+}
+
+/// Taking what waits on a view node's inputs returns while an unlinked setting is read as its
+/// value, as every run of a view node in a playing stream does, so its thread hears Stop.
+///
+/// Mental-revert: reading each input until nothing answers never returns on the setting, which
+/// answers every read with its value, and the view node's thread spins until Stop abandons it.
+#[test]
+fn a_view_node_takes_what_waits_and_returns_while_a_setting_reads_as_its_value() {
+    let descriptor =
+        the_node_type_of_a_project_view(&a_view_read_from("acme-dj:deck", the_deck_manifest()))
+            .expect("a node view that opens is a node type");
+    let node = GraphNode::new(
+        descriptor.node_class_import_path.clone(),
+        None,
+        "deck",
+        serde_json::Map::new(),
+        descriptor
+            .inputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+        descriptor
+            .outputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+    );
+    let mut deck = ValueSourceNode::for_the_node(&node, descriptor);
+    deck.set_iceoryx2_resources(
+        None,
+        Some(InputMailboxes::from_inner_arc(Arc::new(
+            InputMailboxesInner::new(),
+        ))),
+    )
+    .expect("the mailboxes are installed");
+    deck.set_unlinked_input_values(json!({ "bpm": 128 }).as_object().unwrap())
+        .expect("the setting is landed");
+    assert!(
+        deck.input_mailboxes
+            .as_ref()
+            .is_some_and(|mailboxes| mailboxes.has_port("bpm")),
+        "the setting reads as its value while unlinked"
+    );
+
+    let (taken, taken_here) = std::sync::mpsc::channel();
+    std::thread::spawn(move || taken.send(deck.take_every_waiting_input_message().is_ok()));
+    assert_eq!(
+        taken_here.recv_timeout(std::time::Duration::from_secs(5)),
+        Ok(true),
+        "taking what waits returns"
+    );
+}
+
+/// A fire set on a view node's unlinked Trigger input is taken in one run, so nothing waits once
+/// the run returns and the node's reactive loop sleeps until the next message.
+///
+/// Mental-revert: reading only the inputs a link feeds leaves the fire queued, and the loop runs
+/// the node again and again while it waits.
+#[test]
+fn a_fire_on_an_unlinked_trigger_input_of_a_view_node_is_taken_in_one_run() {
+    let descriptor = the_node_type_of_a_project_view(&a_view_read_from(
+        "acme-dj:cue",
+        json!({
+            "contract": "1.1", "title": "Cue", "entry": "index.html", "placement": "node",
+            "inputs": [{ "name": "go", "pin_type": { "type": "trigger" } }]
+        }),
+    ))
+    .expect("a node view that opens is a node type");
+    let node = GraphNode::new(
+        descriptor.node_class_import_path.clone(),
+        None,
+        "cue",
+        serde_json::Map::new(),
+        descriptor
+            .inputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+        descriptor
+            .outputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+    );
+    let mut cue = ValueSourceNode::for_the_node(&node, descriptor);
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    cue.set_iceoryx2_resources(
+        None,
+        Some(InputMailboxes::from_inner_arc(Arc::clone(&mailboxes))),
+    )
+    .expect("the mailboxes are installed");
+    mailboxes
+        .queue_a_trigger_fire_now("go")
+        .expect("the fire is queued");
+    mailboxes
+        .queue_a_trigger_fire_now("go")
+        .expect("the fire is queued");
+    assert!(mailboxes.any_port_has_data(), "the fires wait");
+
+    cue.take_every_waiting_input_message()
+        .expect("what waits is taken");
+
+    assert!(
+        !mailboxes.any_port_has_data(),
+        "nothing waits once the run returns"
+    );
+}
+
+const ISLAND_READER_INPUT_PORT: &str = "function_node_island_input_l-level";
+
+/// An island handing on unread the newest message a link from outside it brings, the way a Gate
+/// left open does.
+struct IslandHandingOnTheNewestMessageFromOutsideIt {
+    reader_input_ports: Vec<String>,
+    mailboxes_it_reads: std::sync::Weak<InputMailboxesInner>,
+}
+
+impl crate::iceoryx2::FunctionNodeIslandEvaluatedAtEachRead
+    for IslandHandingOnTheNewestMessageFromOutsideIt
+{
+    fn evaluate_the_island_output_for_this_read(
+        &self,
+    ) -> Result<crate::iceoryx2::FunctionNodeIslandOutputForOneRead> {
+        let mailboxes = self
+            .mailboxes_it_reads
+            .upgrade()
+            .expect("the mailboxes live");
+        let mut newest_message = None;
+        while let Some(message) = mailboxes.read_raw(ISLAND_READER_INPUT_PORT)? {
+            newest_message = Some(message);
+        }
+        Ok(crate::iceoryx2::FunctionNodeIslandOutputForOneRead {
+            value: match newest_message {
+                Some(message) => crate::iceoryx2::FunctionNodeIslandOutputValue::MessageHandedOnUnread(
+                    crate::iceoryx2::MessageAFunctionNodeIslandHandsOnUnread::read_off_its_channel(
+                        &message,
+                    ),
+                ),
+                None => crate::iceoryx2::FunctionNodeIslandOutputValue::Nothing,
+            },
+            evaluated_at_ns: 0,
+        })
+    }
+
+    fn the_first_function_node_it_runs_as_python(&self) -> Option<&str> {
+        None
+    }
+
+    fn the_reader_input_ports_its_links_from_outside_it_arrive_at(&self) -> &[String] {
+        &self.reader_input_ports
+    }
+}
+
+/// A message a function node island feeding a view node's input hands on is taken in one run,
+/// so nothing waits once the run returns and the node's reactive loop sleeps until the next one.
+///
+/// Mental-revert: reading only the inputs a link feeds leaves the message the island hands on
+/// waiting, and the loop runs the node again and again while it waits.
+#[test]
+fn a_message_an_island_feeding_a_view_node_input_hands_on_is_taken_in_one_run() {
+    let descriptor = the_node_type_of_a_project_view(&a_view_read_from(
+        "acme-dj:meter",
+        json!({
+            "contract": "1.1", "title": "Meter", "entry": "index.html", "placement": "node",
+            "inputs": [{ "name": "level", "pin_type": { "type": "string" } }]
+        }),
+    ))
+    .expect("a node view that opens is a node type");
+    let node = GraphNode::new(
+        descriptor.node_class_import_path.clone(),
+        None,
+        "meter",
+        serde_json::Map::new(),
+        descriptor
+            .inputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+        descriptor
+            .outputs
+            .iter()
+            .map(crate::core::graph::PortInfo::from)
+            .collect(),
+    );
+    let mut meter = ValueSourceNode::for_the_node(&node, descriptor);
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    meter
+        .set_iceoryx2_resources(
+            None,
+            Some(InputMailboxes::from_inner_arc(Arc::clone(&mailboxes))),
+        )
+        .expect("the mailboxes are installed");
+    mailboxes.add_port(
+        ISLAND_READER_INPUT_PORT,
+        8,
+        crate::iceoryx2::ReadMode::ReadNextInOrder,
+    );
+    let link_from_outside_the_island =
+        crate::iceoryx2::channel_sample_test_support::TestLinkIntoAnInputPort::bound_into(
+            &mailboxes,
+            ISLAND_READER_INPUT_PORT,
+            16,
+        );
+    mailboxes.feed_an_input_port_from_a_function_node_island(
+        "level",
+        Arc::new(IslandHandingOnTheNewestMessageFromOutsideIt {
+            reader_input_ports: vec![ISLAND_READER_INPUT_PORT.to_string()],
+            mailboxes_it_reads: Arc::downgrade(&mailboxes),
+        }),
+    );
+    link_from_outside_the_island.send(
+        &crate::iceoryx2::channel_sample_test_support::TestChannelSample::carrying(0, b"loud"),
+    );
+    assert!(
+        mailboxes.any_port_has_data(),
+        "the message the island hands on waits"
+    );
+
+    meter
+        .take_every_waiting_input_message()
+        .expect("what waits is taken");
+
+    assert!(
+        !mailboxes.any_port_has_data(),
+        "nothing waits once the run returns"
     );
 }

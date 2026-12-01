@@ -79,14 +79,17 @@ def start_tatolabd(
     """Start `tatolabd` under this test's machine root, in a session of its own.
 
     `start_tatolabd(*, extra_environment=None, working_directory=None,
-    wait_until_serving=True) -> TatolabdUnderTest`:
+    wait_until_serving=True, ends_with_its_standard_input=False) -> TatolabdUnderTest`:
     - `extra_environment` is laid over the test's environment, a `None` value
       unsetting that variable; every stream's node interpreters inherit it;
     - `working_directory` defaults to a fresh directory of the test's own;
     - with `wait_until_serving`, returns once the local API answers, and a
       `tatolabd` that exits first fails the test. A second `tatolabd` while one
       runs is refused by the machine lock — pass `wait_until_serving=False` to
-      observe that refusal.
+      observe that refusal;
+    - with `ends_with_its_standard_input`, it is started as Tato Studio starts the
+      runtime it carries: `--ends-with-its-standard-input`, its standard input a
+      pipe the test holds, as the app does, and closes as the app's end closes it.
     """
     start_count = 0
 
@@ -95,6 +98,7 @@ def start_tatolabd(
         extra_environment: "dict[str, str | None] | None" = None,
         working_directory: "Path | None" = None,
         wait_until_serving: bool = True,
+        ends_with_its_standard_input: bool = False,
     ) -> TatolabdUnderTest:
         nonlocal start_count
         start_count += 1
@@ -102,8 +106,11 @@ def start_tatolabd(
             working_directory = tmp_path / f"tatolabd-working-directory-{start_count}"
             working_directory.mkdir()
         process = subprocess.Popen(
-            [str(runtime_unit.tatolabd_executable)],
-            stdin=subprocess.DEVNULL,
+            [
+                str(runtime_unit.tatolabd_executable),
+                *(["--ends-with-its-standard-input"] if ends_with_its_standard_input else []),
+            ],
+            stdin=subprocess.PIPE if ends_with_its_standard_input else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

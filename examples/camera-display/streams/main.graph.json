@@ -1,11 +1,27 @@
 {
   "asset": "e435a180-e15a-4eeb-bcc3-b1ef94f489ef",
-  "links": [],
+  "links": [
+    {
+      "source": {
+        "node": "311f0800-4440-4ede-8b76-c3e5b221f58a",
+        "port": "video"
+      },
+      "target": {
+        "node": "93b95110-8a89-5e0a-abae-49baf48d2fa8",
+        "port": "video"
+      }
+    }
+  ],
   "nodes": [
     {
       "id": "311f0800-4440-4ede-8b76-c3e5b221f58a",
       "name": "camerasource",
       "type": "tatolab.camera.camera_source:CameraSource"
+    },
+    {
+      "id": "93b95110-8a89-5e0a-abae-49baf48d2fa8",
+      "name": "audio-video-preview",
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
     }
   ]
 }

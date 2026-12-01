@@ -22,6 +22,7 @@ from tatolab.stream import (
     Input,
     NumberRange,
     OutputPin,
+    PinControl,
     RuntimeContextFullAccess,
     Texture,
     TexturePixelFormats,
@@ -74,9 +75,11 @@ def CameraSource(
     device_id: Input[
         Annotated[
             str | None,
+            PinControl("video_capture_device"),
             Description(
-                "A V4L2 node such as `/dev/video0` on Linux, an AVFoundation camera's unique ID "
-                "on macOS; the first camera found when unset, on macOS the built-in one first."
+                "A camera as the runtime's `list_video_capture_devices` lists it: a V4L2 node "
+                "such as `/dev/video0` on Linux, an AVFoundation camera's unique ID on macOS. "
+                "Unset or empty: the first camera found, on macOS the built-in one first."
             ),
         ]
     ] = Input(None),

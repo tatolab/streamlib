@@ -127,14 +127,12 @@ SHADER_NODE_KIND = "shader"
 
 #: Each key of a described node type of any kind, filled from a stamp not every node carries,
 #: and left out when the node carries none: the engine reads an absent key as undeclared. An
-#: older `tatolab-stream` writes no category, conversion or pin groups, and only a Rust function
-#: node writes a config schema. Spelled here, not imported, because the `tatolab-stream` in a
+#: older `tatolab-stream` writes no category, conversion or pin groups. Spelled here, not imported, because the `tatolab-stream` in a
 #: project's venv may predate the stamp, and its attribute name is the wire contract both sides hold.
 DESCRIBED_NODE_TYPE_KEYS_AND_THE_STAMPS_NOT_EVERY_NODE_CARRIES = (
     ("category", "__tatolab_node_category__"),
     ("conversion", "__tatolab_node_conversion__"),
     ("pin_groups", "__tatolab_node_pin_groups__"),
-    ("config_schema", "__tatolab_node_config_schema__"),
 )
 
 

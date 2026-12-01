@@ -6,8 +6,6 @@
 //! created, and an Image frame in its slot is published. No frame is copied.
 
 use std::collections::HashMap;
-use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -18,8 +16,8 @@ use streamlib_consumer_rhi::{
     runtime_vulkan_device_uuid_named_at_spawn,
 };
 use streamlib_surface_client::{
-    CheckedOutSurface, check_out_surface_on_surface_share, connect_to_surface_share_socket,
-    publish_image_layout_on_surface_share, release_check_out_on_surface_share,
+    check_out_texture_on_surface_share, publish_image_layout_on_surface_share,
+    release_check_out_on_surface_share,
 };
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostInputPort, ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest,
@@ -28,9 +26,10 @@ use tatolab_module_sdk::{
 
 use crate::rive_image_frame::image_frame_payload_descriptor_of_a_rendered_frame;
 use crate::rive_scene_bridge::RiveSceneOnExternalRendererDevice;
+use crate::surface_share_connection::{
+    SurfaceShareConnection, connect_to_the_runtimes_surface_share,
+};
 use crate::view_model_data_message::ViewModelDataMessageApplier;
-
-const SURFACE_SHARE_SOCKET_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_SURFACE_SOCKET";
 
 const RENDERED_FRAME_POOL_KEY: &str = "rive_rendered_frames";
 const RENDERED_FRAME_TEXTURE_FORMAT: &str = "rgba8_unorm";
@@ -233,7 +232,7 @@ struct RiveSourceFrameLoop {
     render_targets_by_pool_slot: HashMap<String, ExternalRendererRenderTarget>,
     scene: RiveSceneOnExternalRendererDevice,
     device: ConsumerVulkanDeviceForExternalRenderer,
-    surface_share_connection: UnixStream,
+    surface_share_connection: SurfaceShareConnection,
     module_host: ModuleHost,
     video_output_port: ModuleHostOutputPort,
     data_input_port: ModuleHostInputPort,
@@ -259,21 +258,10 @@ impl RiveSourceFrameLoop {
                 "RiveSource: the external-renderer device was refused: {refusal}"
             ))
         })?;
-        let surface_share_socket_path = std::env::var_os(SURFACE_SHARE_SOCKET_ENVIRONMENT_VARIABLE)
-            .ok_or_else(|| {
-                RiveSceneRefused::SurfaceShareUnreachable(format!(
-                    "RiveSource: {SURFACE_SHARE_SOCKET_ENVIRONMENT_VARIABLE} is not set, so no \
-                     output texture can be checked out"
-                ))
+        let surface_share_connection =
+            connect_to_the_runtimes_surface_share().map_err(|unreachable| {
+                RiveSceneRefused::SurfaceShareUnreachable(format!("RiveSource: {unreachable}"))
             })?;
-        let surface_share_connection = connect_to_surface_share_socket(Path::new(
-            &surface_share_socket_path,
-        ))
-        .map_err(|connect_failure| {
-            RiveSceneRefused::SurfaceShareUnreachable(format!(
-                "RiveSource: the surface-share socket refused a connection: {connect_failure}"
-            ))
-        })?;
         let scene = RiveSceneOnExternalRendererDevice::create(
             &device.raw_vulkan_handles_for_the_external_renderer(),
             riv_bytes,
@@ -446,18 +434,9 @@ impl RiveSourceFrameLoop {
             })
             .map_err(|refusal| refusal.to_string())?;
         let surface_id = output_texture.surface_id().to_owned();
-        let drawn = match check_out_surface_on_surface_share(
-            &self.surface_share_connection,
-            &surface_id,
-        )? {
-            CheckedOutSurface::Texture(checked_out) => {
-                self.draw_into_checked_out_texture(&surface_id, checked_out, elapsed_seconds)
-            }
-            CheckedOutSurface::PixelBuffer(_) => Err(format!(
-                "output pool surface {surface_id:?} checked out as a pixel buffer, not the \
-                 texture it was acquired as"
-            )),
-        };
+        let checked_out =
+            check_out_texture_on_surface_share(&self.surface_share_connection, &surface_id)?;
+        let drawn = self.draw_into_checked_out_texture(&surface_id, checked_out, elapsed_seconds);
         let released =
             release_check_out_on_surface_share(&self.surface_share_connection, &surface_id);
         drawn?;
