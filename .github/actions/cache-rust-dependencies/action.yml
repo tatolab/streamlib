@@ -61,7 +61,7 @@ runs:
     - name: Ask whether main already saved a cache for this crate set
       if: github.ref == 'refs/heads/main'
       id: saved-for-this-crate-set
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ${{ steps.external-crate-set.outputs.marker-directory }}
         key: ${{ steps.external-crate-set.outputs.marker-key }}
@@ -98,7 +98,7 @@ runs:
 
     - name: Save the record
       if: steps.save-decision.outputs.save == 'true' && steps.saved-for-this-crate-set.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ steps.external-crate-set.outputs.marker-directory }}
         key: ${{ steps.external-crate-set.outputs.marker-key }}

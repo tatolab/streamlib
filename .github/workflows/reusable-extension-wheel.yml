@@ -47,7 +47,7 @@ jobs:
     name: ${{ matrix.platform }} wheel (${{ inputs.extension_distribution_name }})
     # macos-26 is pinned for the reason reusable-macos-runtime-unit.yml pins it:
     # the image decides the SDK the wheel links against.
-    runs-on: ${{ matrix.platform == 'manylinux' && 'ubuntu-latest' || 'macos-26' }}
+    runs-on: ${{ matrix.platform == 'manylinux' && 'ubuntu-26.04' || 'macos-26' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -63,7 +63,7 @@ jobs:
           - platform: ${{ !inputs.extension_builds_for_macos && 'aarch64-apple-darwin' || 'no-platform-excluded' }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -77,7 +77,7 @@ jobs:
       # mounts, where the build script opens it.
       - name: Cache the Slang compiler build
         if: runner.os == 'Linux' && inputs.extension_build_needs_the_slang_compiler
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/slang_compiler_cache
           key: slang-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/stage_slang_compiler_libraries.sh', 'scripts/manylinux_2_28_image.sh') }}
@@ -153,13 +153,15 @@ jobs:
 
       - name: Install Python
         if: runner.os == 'macOS'
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Install uv
         if: runner.os == 'macOS'
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       # abi3-py312 at the engine wheel's macOS 26.0 floor. maturin writes
       # `macos-deployment-target` into the wheel's tag but does not hand it to
@@ -185,7 +187,7 @@ jobs:
 
       # reusable-module-distributions.yml uploads every `module-distribution-*` artifact of the run.
       - name: Keep the wheel for the upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: module-distribution-${{ inputs.extension_distribution_name }}-${{ matrix.platform }}
           path: ${{ inputs.extension_package_directory }}/dist/*.whl

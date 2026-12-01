@@ -49,7 +49,7 @@ jobs:
     steps:
       # `clean: false` keeps the ignored `target/` between runs, so the rig rebuilds only what a
       # change touched; untracked files left by an earlier run are still removed below.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           clean: false

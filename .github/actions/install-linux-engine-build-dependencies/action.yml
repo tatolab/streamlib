@@ -52,7 +52,7 @@ runs:
     - name: Restore the .debs main last downloaded for this package set
       if: steps.deb-cache.outputs.missing-packages != ''
       id: restore-debs
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       # actions/cache waits 10 minutes on a stalled download by default, which
       # would spend the caller's whole ceiling before apt ever ran.
       env:
@@ -76,7 +76,7 @@ runs:
         steps.deb-cache.outputs.missing-packages != ''
         && steps.restore-debs.outputs.cache-hit != 'true'
         && github.ref == 'refs/heads/main'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ steps.deb-cache.outputs.directory }}/*.deb
         key: ${{ steps.deb-cache.outputs.key }}

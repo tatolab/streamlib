@@ -87,13 +87,13 @@ jobs:
     if: needs.changes-on-the-pull-request.outputs.paths_ci_checks_changed == 'true'
     # Pinned, as the macOS jobs are: the Rust cache restored under `shared-key` was
     # built on this image, and cargo cannot see which libpython a cached artifact links.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -120,12 +120,12 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: lint
+          shared-key: ubuntu-26.04-lint
 
       # Slang takes minutes to build in manylinux; the staging script reuses a
       # build whose key matches, and these two files are the key.
       - name: Cache the Slang compiler build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/slang_compiler_cache
           key: slang-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/stage_slang_compiler_libraries.sh', 'scripts/manylinux_2_28_image.sh') }}
@@ -213,7 +213,9 @@ jobs:
         run: node --test 'sdk/tatolab-runtime-client/client_tests/*.test.mjs'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       - name: Prepare the environment pyright resolves against
         working-directory: sdk/streamlib-python-wheel
@@ -240,13 +242,13 @@ jobs:
   # build; every other path does. Every non-pull-request event calls for all.
   changes-on-the-pull-request:
     name: Changes on the pull request
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       paths_ci_checks_changed: ${{ steps.classify.outputs.paths_ci_checks_changed }}
       workspace_rust_build_affected: ${{ steps.classify.outputs.workspace_rust_build_affected }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
@@ -297,7 +299,7 @@ jobs:
     if: needs.changes-on-the-pull-request.outputs.workspace_rust_build_affected == 'true'
     # Pinned, as the macOS jobs are: the Rust cache restored under `shared-key` was
     # built on this image, and cargo cannot see which libpython a cached artifact links.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -308,7 +310,7 @@ jobs:
       HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
       HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -341,10 +343,10 @@ jobs:
         id: cache-rust-dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: linux
+          shared-key: ubuntu-26.04
 
       - name: Cache the Linux bundled Vulkan driver build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/linux_bundled_vulkan_driver_cache
           key: linux-bundled-vulkan-driver-${{ hashFiles('scripts/stage_linux_bundled_vulkan_driver.sh', 'scripts/manylinux_2_28_image.sh', 'scripts/stage_macos_bundled_vulkan_driver.sh') }}
@@ -382,7 +384,7 @@ jobs:
       # Slang takes minutes to build in manylinux; the staging script reuses a
       # build whose key matches, and these two files are the key.
       - name: Cache the Slang compiler build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/slang_compiler_cache
           key: slang-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/stage_slang_compiler_libraries.sh', 'scripts/manylinux_2_28_image.sh') }}
@@ -488,13 +490,13 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # Pinned, as the macOS jobs are: the Rust cache restored under `shared-key` was
     # built on this image, and cargo cannot see which libpython a cached artifact links.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -510,7 +512,7 @@ jobs:
       # built.
       - name: Restore the runtime unit
         id: restore
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ runner.temp }}/tatolab-runtime-unit.tar.gz
@@ -535,13 +537,15 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: linux-runtime
+          shared-key: ubuntu-26.04-runtime
           workspaces: |
             . -> target
             packages/streamlib-h264 -> target
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       # The stream package with its test group and nothing of the runtime, so a
       # stream test that reaches for the runtime fails to import; built and
@@ -559,13 +563,13 @@ jobs:
 
       - name: Cache the Linux bundled Vulkan driver build
         if: steps.restore.outputs.cache-hit != 'true'
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/linux_bundled_vulkan_driver_cache
           key: linux-bundled-vulkan-driver-${{ hashFiles('scripts/stage_linux_bundled_vulkan_driver.sh', 'scripts/manylinux_2_28_image.sh', 'scripts/stage_macos_bundled_vulkan_driver.sh') }}
 
       - name: Cache the Slang compiler build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/slang_compiler_cache
           key: slang-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/stage_slang_compiler_libraries.sh', 'scripts/manylinux_2_28_image.sh') }}
@@ -592,7 +596,7 @@ jobs:
 
       - name: Save the runtime unit
         if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ runner.temp }}/tatolab-runtime-unit.tar.gz
@@ -602,7 +606,7 @@ jobs:
       # The node code of every in-tree project is checked on this unit in a job
       # of its own, which builds each module's native half from source.
       - name: Hand the runtime unit to the in-tree project check
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: runtime-unit-linux
           path: ${{ runner.temp }}/tatolab-runtime-unit.tar.gz
@@ -694,7 +698,7 @@ jobs:
       # The `moq-relay` the gateway-node tests dial, at the version `tatolab-moq`
       # tests against, in the install root the suite and the fixture drivers read.
       - name: Cache the fixture relay
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/fixture-relay
           key: fixture-relay-moq-relay-0.17.7-noq-${{ runner.os }}-${{ runner.arch }}
@@ -767,12 +771,12 @@ jobs:
     name: Node code of every in-tree project (Linux)
     needs: integration-test-linux
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 150
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -802,7 +806,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: linux-in-tree-project-modules
+          shared-key: ubuntu-26.04-in-tree-project-modules
           workspaces: |
             packages/streamlib-h264 -> target
             packages/streamlib-h265 -> target
@@ -817,7 +821,7 @@ jobs:
             packages/tatolab-virtualcamera -> target
 
       - name: Cache the Slang compiler build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/slang_compiler_cache
           key: slang-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/stage_slang_compiler_libraries.sh', 'scripts/manylinux_2_28_image.sh') }}
@@ -828,7 +832,9 @@ jobs:
         run: bash scripts/stage_slang_compiler_libraries.sh
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       # Each project's venv requires this checkout's `tatolab-stream`, which
       # only this run's build has once `main`'s version is ahead of PyPI's.
@@ -836,7 +842,7 @@ jobs:
         run: uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream
 
       - name: Fetch the runtime unit the integration suite ran on
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: runtime-unit-linux
           path: ${{ runner.temp }}
@@ -911,7 +917,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -929,12 +935,12 @@ jobs:
           shared-key: macos-26
 
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Cache the Slang compiler release
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: target/slang_compiler_cache
           key: slang-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/stage_slang_compiler_libraries.sh', 'scripts/manylinux_2_28_image.sh') }}
@@ -1093,7 +1099,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -1105,12 +1111,14 @@ jobs:
       # floor accepts.
       - name: Install Python
         id: setup-python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       - name: Digest of everything the unit is built from
         id: digest
@@ -1121,7 +1129,7 @@ jobs:
       # built.
       - name: Restore the runtime unit
         id: restore
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ runner.temp }}/tatolab-runtime-unit.tar.gz
@@ -1159,7 +1167,7 @@ jobs:
 
       - name: Save the runtime unit
         if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ runner.temp }}/tatolab-runtime-unit.tar.gz
@@ -1365,9 +1373,9 @@ jobs:
     name: Report a failed nightly integration run
     needs: [integration-test-linux, node-code-of-in-tree-projects-linux, integration-test-macos]
     if: failure() && github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: scripts/ci
       - env:

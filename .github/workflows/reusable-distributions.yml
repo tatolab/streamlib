@@ -65,20 +65,21 @@ env:
 jobs:
   build-tatolab-stream-distribution:
     name: tatolab-stream wheel and sdist
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       # Pure Python, so this one wheel serves every platform a stream runs on.
@@ -90,7 +91,7 @@ jobs:
       # `release-distribution-tatolab-stream` is what publish-to-pypi uploads;
       # every other `release-distribution-*` artifact goes to Tatolab's index.
       - name: Keep the distributions for the upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-distribution-tatolab-stream
           path: |
@@ -102,27 +103,28 @@ jobs:
   # extension: an sdist would archive LICENSE as the symlink it is here.
   build-tatolab-compositor-distribution:
     name: tatolab-compositor wheel
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Build the tatolab-compositor wheel
         run: uv build --wheel --out-dir packages/tatolab-compositor/dist packages/tatolab-compositor
 
       - name: Keep the wheel for the upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-distribution-tatolab-compositor
           path: packages/tatolab-compositor/dist/*.whl
@@ -133,27 +135,28 @@ jobs:
   # extension: an sdist would archive LICENSE as the symlink it is here.
   build-tatolab-testpattern-distribution:
     name: tatolab-testpattern wheel
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Build the tatolab-testpattern wheel
         run: uv build --wheel --out-dir packages/tatolab-testpattern/dist packages/tatolab-testpattern
 
       - name: Keep the wheel for the upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-distribution-tatolab-testpattern
           path: packages/tatolab-testpattern/dist/*.whl
@@ -171,7 +174,7 @@ jobs:
   check-the-linux-runtime-can-be-published:
     name: The Linux runtime's upload credentials reach this repository
     if: ${{ !inputs.dry_run }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -200,20 +203,20 @@ jobs:
       - build-tatolab-compositor-distribution
       - build-linux-runtime-tarball
       - check-the-linux-runtime-can-be-published
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions: {}
 
     steps:
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.PINNED_UV_VERSION }}
           # No checkout and nothing to resolve, so nothing to cache.
           enable-cache: false
 
       - name: Collect the tatolab-stream this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-distribution-tatolab-stream
           path: dist
@@ -274,7 +277,7 @@ jobs:
     concurrency:
       group: get-tatolab-com-package-index
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -283,20 +286,20 @@ jobs:
       GET_TATOLAB_COM_URL: https://get.tatolab.com
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
           sparse-checkout: scripts
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.PINNED_UV_VERSION }}
           enable-cache: false
 
       - name: Collect every core module wheel this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: release-distribution-*
           path: dist
@@ -426,7 +429,7 @@ jobs:
       - publish-to-pypi
       - publish-to-the-tatolab-package-index
       - build-linux-runtime-tarball
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -436,7 +439,7 @@ jobs:
 
     steps:
       - name: Collect the tarball this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: linux-runtime-tarball
           path: linux-runtime-tarball
