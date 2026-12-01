@@ -3,8 +3,8 @@ name: Cut the release
 # Cuts streamlib's next release: the next version, a commit off main that writes it into every
 # manifest release-version-files.json lists and moves the in-tree pins and lockfiles with it, and a
 # `v<version>` tag on that commit, which is the only thing pushed. main itself is never written to,
-# so no release pull request rides the merge queue. The tagged commit's parent is main's head, so
-# the tag contains every commit main held. tatolab/release calls this, then builds and publishes
+# so no release pull request rides the merge queue. The tagged commit's parent is the commit the
+# caller names, a commit on main, so the tag contains every commit main held there. tatolab/release calls this, then builds and publishes
 # the tag with reusable-distributions.yml and reusable-module-distributions.yml, and ships it with
 # Tato Studio of the same version; nothing in this repository releases on its own.
 #
@@ -15,6 +15,10 @@ name: Cut the release
 on:
   workflow_call:
     inputs:
+      commit:
+        description: "The commit on main the release is cut from"
+        type: string
+        required: true
       bump:
         description: "Which part of the version this release moves: patch, minor or major"
         type: string
@@ -23,6 +27,9 @@ on:
       tag_name:
         description: "The tag this run pushed, v<version>"
         value: ${{ jobs.cut-the-release.outputs.tag_name }}
+      release_version:
+        description: "The version this run released, X.Y.Z"
+        value: ${{ jobs.cut-the-release.outputs.release_version }}
     secrets:
       RELEASE_PLEASE_TOKEN:
         required: true
@@ -37,6 +44,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       tag_name: ${{ steps.tag.outputs.tag_name }}
+      release_version: ${{ steps.version.outputs.release_version }}
     steps:
       # RELEASE_PLEASE_TOKEN is a fine-grained token for tatolab/streamlib (contents read and
       # write) that Infisical syncs to the caller's secrets; the tag it pushes is what the
@@ -53,7 +61,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: tatolab/streamlib
-          ref: main
+          ref: ${{ inputs.commit }}
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           fetch-depth: 0
           fetch-tags: true
