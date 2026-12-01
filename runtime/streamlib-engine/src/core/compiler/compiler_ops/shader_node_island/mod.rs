@@ -59,6 +59,57 @@ impl ShaderNodeIslandHandedToItsEvaluator {
 /// On a shader node fused into the island another node evaluates.
 pub(crate) struct ShaderNodeFusedIntoTheIslandOfAnotherComponent;
 
+/// On a shader node whose Image a viewer reads, with how many viewers read it: a viewer is a
+/// reader of its own, so the node is fused into no other node's island and writes its Image.
+pub(crate) struct ShaderNodeImageReadByViewersComponent {
+    pub(crate) viewers: usize,
+}
+
+/// Whether a viewer reads the Image of `node_id`.
+fn a_viewer_reads_the_image_of(graph: &Graph, node_id: &NodeRunId) -> bool {
+    graph
+        .traversal()
+        .v(node_id)
+        .first()
+        .is_some_and(|node| node.has::<ShaderNodeImageReadByViewersComponent>())
+}
+
+/// Count one more viewer reading the Image of shader node `node_id`; answers whether it is the
+/// first, which takes the node out of the island it was fused into once compiled.
+pub(crate) fn a_viewer_began_reading_the_image_of(graph: &mut Graph, node_id: &NodeRunId) -> bool {
+    let Some(node) = graph.traversal_mut().v(node_id).first_mut() else {
+        return false;
+    };
+    if let Some(read_by_viewers) = node.get_mut::<ShaderNodeImageReadByViewersComponent>() {
+        read_by_viewers.viewers += 1;
+        return false;
+    }
+    node.insert_component_without_rendering_it(ShaderNodeImageReadByViewersComponent {
+        viewers: 1,
+    });
+    true
+}
+
+/// Count one viewer fewer reading the Image of shader node `node_id`; answers whether it was the
+/// last, which lets the node fuse into its reader's island again once compiled.
+pub(crate) fn a_viewer_stopped_reading_the_image_of(
+    graph: &mut Graph,
+    node_id: &NodeRunId,
+) -> bool {
+    let Some(node) = graph.traversal_mut().v(node_id).first_mut() else {
+        return false;
+    };
+    let Some(read_by_viewers) = node.get_mut::<ShaderNodeImageReadByViewersComponent>() else {
+        return false;
+    };
+    if read_by_viewers.viewers > 1 {
+        read_by_viewers.viewers -= 1;
+        return false;
+    }
+    node.remove::<ShaderNodeImageReadByViewersComponent>();
+    true
+}
+
 /// Whether `node_id` is a shader node.
 pub(crate) fn is_a_shader_node(graph: &Graph, node_id: &NodeRunId) -> bool {
     graph
@@ -69,12 +120,12 @@ pub(crate) fn is_a_shader_node(graph: &Graph, node_id: &NodeRunId) -> bool {
 }
 
 /// The shader node `node_id` is fused into: the one shader node reading its
-/// Image, when nothing else reads it.
+/// Image, when nothing else reads it, a viewer included.
 fn the_shader_node_a_shader_node_is_fused_into(
     graph: &Graph,
     node_id: &NodeRunId,
 ) -> Option<NodeRunId> {
-    if !is_a_shader_node(graph, node_id) {
+    if !is_a_shader_node(graph, node_id) || a_viewer_reads_the_image_of(graph, node_id) {
         return None;
     }
     let links_out: Vec<&Link> = the_links_out_of_that_stand(graph, node_id);
@@ -139,7 +190,10 @@ pub(crate) fn is_wired_as_a_call_inside_a_shader_node_island(graph: &Graph, link
 }
 
 /// Whether `node_id` was placed fused into the island another node evaluates.
-fn was_placed_fused_into_the_island_of_another(graph: &Graph, node_id: &NodeRunId) -> bool {
+pub(crate) fn was_placed_fused_into_the_island_of_another(
+    graph: &Graph,
+    node_id: &NodeRunId,
+) -> bool {
     graph
         .traversal()
         .v(node_id)
@@ -544,7 +598,8 @@ fn how_a_link_of_a_shader_node_island_is_wired_once_placed_anew(
 
 /// The running shader node islands a live edit places anew: every running shader node linked,
 /// through shader nodes, to a shader node whose Image a link added or removed changes the
-/// readers of, or to a node the edit removes. Each fused group the edit leaves, of those and of
+/// readers of, to one whose first viewer opened or last viewer closed, or to a node the edit
+/// removes. Each fused group the edit leaves, of those and of
 /// the shader nodes it adds, is built first, so one that does not build refuses the edit with
 /// [`Error::ShaderNodeFusedGroupNotBuilt`] before anything changes.
 ///
@@ -555,9 +610,15 @@ pub(crate) fn the_shader_node_islands_a_live_edit_places_anew(
     nodes_to_add: &[NodeRunId],
     nodes_to_remove: &[NodeRunId],
     links_changed: &[LinkUniqueId],
+    shader_nodes_whose_viewers_changed: &[NodeRunId],
 ) -> Result<ShaderNodeIslandsALiveEditPlacesAnew> {
-    let shader_nodes_reached =
-        the_shader_nodes_an_edit_reaches(graph, nodes_to_add, nodes_to_remove, links_changed);
+    let shader_nodes_reached = the_shader_nodes_an_edit_reaches(
+        graph,
+        nodes_to_add,
+        nodes_to_remove,
+        links_changed,
+        shader_nodes_whose_viewers_changed,
+    );
     let place_of: Vec<(&NodeRunId, ShaderNodePlaceOnceEdited)> = shader_nodes_reached
         .iter()
         .map(|node_id| (node_id, the_place_once_edited_of(graph, node_id)))
@@ -617,13 +678,15 @@ fn the_place_once_edited_of(graph: &Graph, node_id: &NodeRunId) -> ShaderNodePla
 }
 
 /// Every shader node, sorted, linked through shader nodes to a shader node whose Image a link
-/// in `links_changed` changes the readers of, to a node in `nodes_to_remove`, or to a shader
-/// node in `nodes_to_add`; the nodes removed are left out.
+/// in `links_changed` changes the readers of, to one of `shader_nodes_whose_viewers_changed`, to
+/// a node in `nodes_to_remove`, or to a shader node in `nodes_to_add`; the nodes removed are left
+/// out.
 fn the_shader_nodes_an_edit_reaches(
     graph: &Graph,
     nodes_to_add: &[NodeRunId],
     nodes_to_remove: &[NodeRunId],
     links_changed: &[LinkUniqueId],
+    shader_nodes_whose_viewers_changed: &[NodeRunId],
 ) -> Vec<NodeRunId> {
     let mut shader_nodes_to_visit: Vec<NodeRunId> = Vec::new();
     for link in links_changed
@@ -646,6 +709,7 @@ fn the_shader_nodes_an_edit_reaches(
     shader_nodes_to_visit.extend(
         nodes_to_add
             .iter()
+            .chain(shader_nodes_whose_viewers_changed)
             .filter(|node_id| is_a_shader_node(graph, node_id))
             .cloned(),
     );

@@ -16,6 +16,9 @@ pub(super) struct CompilationPlan {
     pub(super) links_to_remove: Vec<LinkUniqueId>,
     /// Each node whose type choices are judged again against the links they reach, once.
     pub(super) nodes_whose_type_choices_are_judged_again: Vec<NodeRunId>,
+    /// Each shader node whose first viewer opened or last viewer closed, once, whose island is
+    /// placed anew.
+    pub(super) shader_nodes_whose_viewers_changed: Vec<NodeRunId>,
     /// What judging again the links those type choices reach found, marked on the graph only
     /// once the compile begins changing what runs.
     pub(super) links_judged_again: crate::core::graph::LinksATypeChoiceJudgedAgain,
@@ -51,6 +54,7 @@ impl CompilationPlan {
             && self.links_to_hold_unwired.is_empty()
             && self.links_judged_again.differing.is_empty()
             && self.function_node_promotions.is_empty()
+            && self.shader_nodes_whose_viewers_changed.is_empty()
     }
 
     /// Queue a node to leave the graph. A node queued twice leaves once, and removed when either

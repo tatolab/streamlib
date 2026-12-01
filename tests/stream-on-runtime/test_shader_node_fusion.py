@@ -10,15 +10,22 @@ Image; both write the pixels the chain computes, exactly. The live graph's
 `fused_group` counts the submissions and dispatches each evaluation recorded.
 """
 
+import asyncio
+import json
 import time
 from collections.abc import Callable
 from typing import Any
 
 import pytest
+from mcp.client.client import Client
+from mcp.client.stdio import StdioServerParameters
+from mcp.types import TextContent
 
 import shader_node_streams
-from conftest import TatolabdUnderTest
+from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from helper_process_observation import helper_process_ids_started_in
+from local_api_client import call_operation_tool_call
+from runtime_unit_under_test import RuntimeUnitUnderTest
 from shader_node_probes import (
     FRAME_HEIGHT,
     FRAME_WIDTH,
@@ -446,3 +453,88 @@ def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keepi
     assert node_ids_by_name(graph) == node_id_of
     assert RUNNING_HOST_HANDED_ITS_NEW_GROUP_LOG_LINE in stderr_text, stderr_text
     assert RUNNING_NODES_RESTARTED_LOG_LINE not in stderr_text, stderr_text
+
+
+def await_the_fused_group(
+    local_api, stream_id: str, name: str, members: "list[str]"
+) -> "dict[str, Any]":
+    """The live graph once the node named `name` is a member of a fused group of `members`, whose
+    host has evaluated it since."""
+    deadline = time.monotonic() + LIVE_EDIT_REACHES_THE_SINK_TIMEOUT_SECONDS
+    submissions_when_it_formed = None
+    while True:
+        graph = local_api.graph(stream=stream_id)
+        fused_group = fused_group_of(graph, name)
+        if fused_group["members"] != members:
+            submissions_when_it_formed = None
+        elif submissions_when_it_formed is None:
+            submissions_when_it_formed = fused_group["submissions"]
+        elif fused_group["submissions"] > submissions_when_it_formed:
+            return graph
+        assert time.monotonic() < deadline, (
+            f"{name} is in the group {fused_group['members']}, and {members} never ran"
+        )
+        time.sleep(0.05)
+
+
+def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_while_the_stream_plays(
+    runtime_unit: RuntimeUnitUnderTest,
+    private_machine_directories: PrivateMachineDirectories,
+    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+):
+    """A fused node writes no Image of its own, so a viewer of it takes it out of its group: it
+    evaluates on its own while the viewer stays open, and fuses again once it closes. The sink
+    reads the chain's pixels throughout, and every node keeps its id."""
+    tatolabd = start_tatolabd_running_stream(
+        shader_node_streams.tint_into_invert_fused_publishing_until_stopped
+    )
+    stream_id = tatolabd.await_the_latest_stream_loaded()
+    first_report = tatolabd.await_marker("PROBE_RESULT")
+    assert "failure" not in first_report, first_report.get("failure")
+    local_api = tatolabd.local_api_client()
+    graph = local_api.graph(stream=stream_id)
+    assert fused_group_of(graph, "invert")["members"] == ["tint", "invert"]
+    node_id_of = node_ids_by_name(graph)
+    tatolab_mcp = StdioServerParameters(
+        command=str(runtime_unit.tatolab_executable),
+        args=["mcp"],
+        env=private_machine_directories.environment,
+    )
+
+    def answer_of(result: Any) -> Any:
+        stated = result.content[0]
+        assert isinstance(stated, TextContent), result.content
+        return json.loads(stated.text)
+
+    async def a_viewer_held_then_closed() -> None:
+        async with Client(tatolab_mcp) as client:
+            opened = await client.call_tool(
+                *call_operation_tool_call(
+                    "open_viewer",
+                    {"stream": stream_id, "node_id": node_id_of["tint"], "port": "result"},
+                )
+            )
+            assert opened.is_error is False, opened.content
+            await_the_fused_group(local_api, stream_id, "tint", ["tint"])
+            assert fused_group_of(local_api.graph(stream=stream_id), "invert")["members"] == [
+                "invert"
+            ]
+            reports_while_viewed = len(tatolabd.marker_payloads("PROBE_RESULT"))
+            assert await_a_report_after(
+                tatolabd, reports_while_viewed, tinted_then_inverted_pixel_at_column
+            ), "the sink stopped reading the chain while tint was viewed"
+            await client.call_tool(
+                *call_operation_tool_call("close_viewer", {"viewer": answer_of(opened)["viewer"]})
+            )
+
+    asyncio.run(a_viewer_held_then_closed())
+    graph = await_the_fused_group(local_api, stream_id, "invert", ["tint", "invert"])
+    reports_once_closed = len(tatolabd.marker_payloads("PROBE_RESULT"))
+    the_fused_chain_reached_the_sink = await_a_report_after(
+        tatolabd, reports_once_closed, tinted_then_inverted_pixel_at_column
+    )
+    stderr_text = tatolabd.stderr_text
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+    assert the_fused_chain_reached_the_sink, f"the sink stopped reading the chain:\n{stderr_text}"
+    assert node_ids_by_name(graph) == node_id_of

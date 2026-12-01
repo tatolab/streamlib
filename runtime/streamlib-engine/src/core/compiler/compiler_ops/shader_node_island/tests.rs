@@ -469,6 +469,7 @@ fn a_shader_node_added_inside_a_running_group_is_handed_to_its_host_restarting_n
         std::slice::from_ref(&vignette),
         &[],
         &[tint_into_blur, tint_into_vignette, vignette_into_blur],
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -541,6 +542,7 @@ fn a_shader_node_removed_from_a_running_group_is_handed_out_of_its_host_restarti
         &[],
         std::slice::from_ref(&stream.blur),
         std::slice::from_ref(&tint_into_tint_again),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -588,6 +590,7 @@ fn a_second_reader_of_a_fused_node_splits_the_running_group_restarting_no_host()
         std::slice::from_ref(&second_sink),
         &[],
         std::slice::from_ref(&into_a_fused_node_output),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -599,6 +602,86 @@ fn a_second_reader_of_a_fused_node_splits_the_running_group_restarting_no_host()
             links_wired_anew: sorted(&stream.links[0..3]),
         }
     );
+}
+
+/// A viewer reading a fused node's Image splits the running group as a second reader does: the
+/// node evaluates an island of its own while the viewer stays open, writing its Image, and fuses
+/// into its reader's group again once the viewer closes; the group's host keeps running.
+///
+/// Mental-revert: leaving a viewer out of the fusion rule keeps `blur` fused, writing nothing.
+#[test]
+fn a_viewer_of_a_fused_node_splits_the_running_group_until_it_closes() {
+    let mut stream = the_chain_placed_and_running();
+    assert!(a_viewer_began_reading_the_image_of(
+        &mut stream.graph,
+        &stream.blur
+    ));
+    assert!(!a_viewer_began_reading_the_image_of(
+        &mut stream.graph,
+        &stream.blur
+    ));
+    let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
+        &stream.graph,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&stream.blur),
+    )
+    .unwrap();
+    assert_eq!(
+        placed_anew,
+        ShaderNodeIslandsALiveEditPlacesAnew {
+            hosts_handed_their_island_anew: vec![stream.tint_again.clone()],
+            fused_nodes_placed_anew: vec![stream.tint.clone()],
+            nodes_whose_place_changes: vec![stream.blur.clone()],
+            links_wired_anew: sorted(&stream.links[0..3]),
+        }
+    );
+    compile_the_placement(&mut stream.graph, &placed_anew, &[]);
+    assert_eq!(
+        the_host_of_the_shader_node_island_of(&stream.graph, &stream.tint),
+        stream.blur
+    );
+    assert!(!was_placed_fused_into_the_island_of_another(
+        &stream.graph,
+        &stream.blur
+    ));
+
+    assert!(!a_viewer_stopped_reading_the_image_of(
+        &mut stream.graph,
+        &stream.blur
+    ));
+    assert!(a_viewer_stopped_reading_the_image_of(
+        &mut stream.graph,
+        &stream.blur
+    ));
+    let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
+        &stream.graph,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&stream.blur),
+    )
+    .unwrap();
+    assert_eq!(
+        placed_anew.hosts_handed_their_island_anew,
+        vec![stream.tint_again.clone()]
+    );
+    assert_eq!(
+        placed_anew.nodes_whose_place_changes,
+        vec![stream.blur.clone()]
+    );
+    compile_the_placement(&mut stream.graph, &placed_anew, &[]);
+    for member in [&stream.tint, &stream.blur] {
+        assert!(was_placed_fused_into_the_island_of_another(
+            &stream.graph,
+            member
+        ));
+        assert_eq!(
+            the_host_of_the_shader_node_island_of(&stream.graph, member),
+            stream.tint_again
+        );
+    }
 }
 
 /// A link fusing two running groups hands the group to the host of the island it reads into,
@@ -637,6 +720,7 @@ fn a_link_fusing_two_running_groups_hands_both_to_the_host_restarting_it_not() {
         &[],
         &[],
         std::slice::from_ref(&mix_into_kaleidoscope),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -673,6 +757,7 @@ fn a_link_into_a_running_group_from_outside_it_places_nothing_anew() {
         std::slice::from_ref(&lfo),
         &[],
         &[into_the_host, into_a_fused_node],
+        &[],
     )
     .unwrap();
     assert_eq!(placed_anew, ShaderNodeIslandsALiveEditPlacesAnew::default());
@@ -694,6 +779,7 @@ fn a_teardown_places_nothing_anew() {
         &[],
         &every_node,
         &stream.links,
+        &[],
     )
     .unwrap();
     assert_eq!(placed_anew, ShaderNodeIslandsALiveEditPlacesAnew::default());
@@ -730,6 +816,7 @@ fn a_group_that_does_not_build_refuses_the_edit_and_leaves_the_running_group_as_
         std::slice::from_ref(&programless),
         &[],
         &[[blur_into_tint_again].as_slice(), &added].concat(),
+        &[],
     )
     .unwrap_err();
     match &refusal {
