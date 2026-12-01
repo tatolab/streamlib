@@ -103,7 +103,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: xtask
+          shared-key: ubuntu-26.04-xtask
 
       # `cargo` resolves the whole workspace before it builds any member, so the
       # pin-sync tool is built before the version moves: a minor bump leaves every

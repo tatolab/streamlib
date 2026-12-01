@@ -120,7 +120,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: lint
+          shared-key: ubuntu-26.04-lint
 
       # Slang takes minutes to build in manylinux; the staging script reuses a
       # build whose key matches, and these two files are the key.
@@ -341,7 +341,7 @@ jobs:
         id: cache-rust-dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: linux
+          shared-key: ubuntu-26.04
 
       - name: Cache the Linux bundled Vulkan driver build
         uses: actions/cache@v6
@@ -535,7 +535,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: linux-runtime
+          shared-key: ubuntu-26.04-runtime
           workspaces: |
             . -> target
             packages/streamlib-h264 -> target
@@ -802,7 +802,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
         with:
-          shared-key: linux-in-tree-project-modules
+          shared-key: ubuntu-26.04-in-tree-project-modules
           workspaces: |
             packages/streamlib-h264 -> target
             packages/streamlib-h265 -> target
