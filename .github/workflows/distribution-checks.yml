@@ -1,7 +1,7 @@
 name: Distribution Checks
 
 # The checks over what a release ships, run nightly on `main` and on a manual
-# dispatch against the same builds release.yml publishes, so the release itself
+# dispatch against the same builds tatolab/release publishes, so the release itself
 # only builds and publishes. Each distribution is built from this run's ref and
 # nothing is uploaded:
 #
@@ -50,7 +50,7 @@ jobs:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
-      - name: Build the core module distributions as release.yml builds them
+      - name: Build the core module distributions as the release builds them
         run: |
           set -euo pipefail
           uv build --out-dir sdk/tatolab-stream/dist sdk/tatolab-stream
