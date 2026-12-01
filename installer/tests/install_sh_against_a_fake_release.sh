@@ -289,6 +289,25 @@ done
 rm -f "$test_user_home/.config/systemd/user/tatolabd.service"
 pass "a fourth install keeps the build before, removes the rest, and names an earlier install's unit"
 
+# --- --channel installs the version that channel serves ------------------------
+
+commit_f="$(commit_named f)"
+make_release 1.0.5 "$commit_f"
+printf '1.0.5\n' >"$release_server_root/dev"
+run_the_installer --channel dev >/dev/null
+[ "$(current_build)" = "1.0.5-$commit_f" ] || fail "--channel dev did not install dev's 1.0.5: $(current_build)"
+run_the_installer --channel stable >/dev/null
+[ "$(current_build)" = "1.0.4-$commit_e" ] || fail "--channel stable did not install latest's 1.0.4: $(current_build)"
+if channel_refusal="$(run_the_installer --channel beta 2>&1)"; then
+	fail "--channel beta was not refused"
+fi
+case "$channel_refusal" in
+*"no release channel named \`beta\`; the channels are dev, nightly and stable"*) ;;
+*) fail "the --channel refusal does not name the channels: $channel_refusal" ;;
+esac
+[ "$(current_build)" = "1.0.4-$commit_e" ] || fail "a refused --channel moved current"
+pass "--channel installs the version its channel serves, stable from latest, and refuses an unknown channel"
+
 # --- macOS is pointed at Tato Studio -------------------------------------------
 
 macos_uname_directory="$(mktemp -d)"
