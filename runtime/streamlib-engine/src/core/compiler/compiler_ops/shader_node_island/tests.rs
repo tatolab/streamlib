@@ -647,13 +647,41 @@ fn a_viewer_of_a_fused_node_splits_the_running_group_until_it_closes() {
         &stream.blur
     ));
 
-    assert!(!a_viewer_stopped_reading_the_image_of(
+    assert_eq!(
+        a_viewer_stopped_reading_the_image_of(&mut stream.graph, &stream.blur),
+        None
+    );
+    let first_close = a_viewer_stopped_reading_the_image_of(&mut stream.graph, &stream.blur)
+        .expect("the last viewer closed");
+    // A viewer that opens again soon after finds blur out of its group, needing no placement,
+    // and the close before it is no close for good.
+    assert!(a_viewer_began_reading_the_image_of(
         &mut stream.graph,
         &stream.blur
     ));
-    assert!(a_viewer_stopped_reading_the_image_of(
-        &mut stream.graph,
+    assert!(!was_placed_fused_into_the_island_of_another(
+        &stream.graph,
         &stream.blur
+    ));
+    assert!(!is_fused_into_the_shader_node_island_of_another(
+        &stream.graph,
+        &stream.blur
+    ));
+    let last_close = a_viewer_stopped_reading_the_image_of(&mut stream.graph, &stream.blur)
+        .expect("the last viewer closed again");
+    assert!(!the_last_viewer_closed_for_good(
+        &mut stream.graph,
+        &stream.blur,
+        first_close
+    ));
+    assert!(!is_fused_into_the_shader_node_island_of_another(
+        &stream.graph,
+        &stream.blur
+    ));
+    assert!(the_last_viewer_closed_for_good(
+        &mut stream.graph,
+        &stream.blur,
+        last_close
     ));
     let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
         &stream.graph,

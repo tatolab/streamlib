@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use crate::core::compiler::compiler_ops::shader_node_island::{
     a_viewer_began_reading_the_image_of, a_viewer_stopped_reading_the_image_of, is_a_shader_node,
-    is_fused_into_the_shader_node_island_of_another, was_placed_fused_into_the_island_of_another,
+    is_fused_into_the_shader_node_island_of_another, the_last_viewer_closed_for_good,
+    was_placed_fused_into_the_island_of_another,
 };
 use crate::core::compiler::{Compiler, PendingOperation};
 use crate::core::context::RuntimeContext;
@@ -77,23 +78,23 @@ impl ShaderNodeImageReadByAViewer {
 
 impl Drop for ShaderNodeImageReadByAViewer {
     fn drop(&mut self) {
-        let was_the_last_viewer = self
+        let Some(closed) = self
             .compiler
-            .scope(|graph, _tx| a_viewer_stopped_reading_the_image_of(graph, &self.node_run_id));
-        if !was_the_last_viewer {
+            .scope(|graph, _tx| a_viewer_stopped_reading_the_image_of(graph, &self.node_run_id))
+        else {
             return;
-        }
+        };
         let compiler = Arc::clone(&self.compiler);
         let stream = self.stream.clone();
         let node_run_id = self.node_run_id.clone();
         let fuse_again_unless_read_again = move || {
             std::thread::sleep(A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER);
-            // A viewer that opened since keeps the node out of its group, and the node would
-            // fuse into no island; so would a node the stream no longer holds.
+            // A viewer opened since, or a later close, keeps the node out of its group for now;
+            // a node the stream no longer holds, or one that would fuse into no island, stays.
             let fuses_again = compiler.scope(|graph, tx| {
-                let fuses_again =
-                    is_fused_into_the_shader_node_island_of_another(graph, &node_run_id)
-                        && !was_placed_fused_into_the_island_of_another(graph, &node_run_id);
+                let fuses_again = the_last_viewer_closed_for_good(graph, &node_run_id, closed)
+                    && is_fused_into_the_shader_node_island_of_another(graph, &node_run_id)
+                    && !was_placed_fused_into_the_island_of_another(graph, &node_run_id);
                 if fuses_again {
                     tx.log(
                         PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(

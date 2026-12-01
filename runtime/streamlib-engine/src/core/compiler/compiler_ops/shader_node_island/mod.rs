@@ -59,13 +59,21 @@ impl ShaderNodeIslandHandedToItsEvaluator {
 /// On a shader node fused into the island another node evaluates.
 pub(crate) struct ShaderNodeFusedIntoTheIslandOfAnotherComponent;
 
-/// On a shader node whose Image a viewer reads, with how many viewers read it: a viewer is a
-/// reader of its own, so the node is fused into no other node's island and writes its Image.
+/// On a shader node whose Image a viewer reads, or read moments ago: a viewer is a reader of its
+/// own, so the node is fused into no other node's island and writes its Image. With no viewer
+/// left, it stays until the last viewer to close is known to have closed for good, so a viewer
+/// that opens again soon after finds the node still writing its Image.
 pub(crate) struct ShaderNodeImageReadByViewersComponent {
-    pub(crate) viewers: usize,
+    viewers: usize,
+    /// How many times the last viewer has closed, which names each such close.
+    last_viewer_closes: u64,
 }
 
-/// Whether a viewer reads the Image of `node_id`.
+/// One close of the last viewer reading a shader node's Image, named by how many came before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TheLastViewerClosed(u64);
+
+/// Whether a viewer reads the Image of `node_id`, or read it and has not closed for good.
 fn a_viewer_reads_the_image_of(graph: &Graph, node_id: &NodeRunId) -> bool {
     graph
         .traversal()
@@ -74,40 +82,63 @@ fn a_viewer_reads_the_image_of(graph: &Graph, node_id: &NodeRunId) -> bool {
         .is_some_and(|node| node.has::<ShaderNodeImageReadByViewersComponent>())
 }
 
-/// Count one more viewer reading the Image of shader node `node_id`; answers whether it is the
-/// first, which takes the node out of the island it was fused into once compiled.
+/// Count one more viewer reading the Image of shader node `node_id`; answers whether none read it
+/// until now, which takes the node out of the island it was fused into once compiled.
 pub(crate) fn a_viewer_began_reading_the_image_of(graph: &mut Graph, node_id: &NodeRunId) -> bool {
     let Some(node) = graph.traversal_mut().v(node_id).first_mut() else {
         return false;
     };
     if let Some(read_by_viewers) = node.get_mut::<ShaderNodeImageReadByViewersComponent>() {
         read_by_viewers.viewers += 1;
-        return false;
+        return read_by_viewers.viewers == 1;
     }
     node.insert_component_without_rendering_it(ShaderNodeImageReadByViewersComponent {
         viewers: 1,
+        last_viewer_closes: 0,
     });
     true
 }
 
-/// Count one viewer fewer reading the Image of shader node `node_id`; answers whether it was the
-/// last, which lets the node fuse into its reader's island again once compiled.
+/// Count one viewer fewer reading the Image of shader node `node_id`; answers the close when it
+/// was the last, which [`the_last_viewer_closed_for_good`] later confirms or finds superseded.
 pub(crate) fn a_viewer_stopped_reading_the_image_of(
     graph: &mut Graph,
     node_id: &NodeRunId,
+) -> Option<TheLastViewerClosed> {
+    let read_by_viewers = graph
+        .traversal_mut()
+        .v(node_id)
+        .first_mut()?
+        .get_mut::<ShaderNodeImageReadByViewersComponent>()?;
+    read_by_viewers.viewers = read_by_viewers.viewers.checked_sub(1)?;
+    if read_by_viewers.viewers > 0 {
+        return None;
+    }
+    read_by_viewers.last_viewer_closes += 1;
+    Some(TheLastViewerClosed(read_by_viewers.last_viewer_closes))
+}
+
+/// Whether `closed` was the last close of a viewer of `node_id`'s Image, with no viewer opened
+/// since; if so the node holds no viewer from now on and may fuse into its reader's island again
+/// once compiled.
+pub(crate) fn the_last_viewer_closed_for_good(
+    graph: &mut Graph,
+    node_id: &NodeRunId,
+    closed: TheLastViewerClosed,
 ) -> bool {
     let Some(node) = graph.traversal_mut().v(node_id).first_mut() else {
         return false;
     };
-    let Some(read_by_viewers) = node.get_mut::<ShaderNodeImageReadByViewersComponent>() else {
-        return false;
-    };
-    if read_by_viewers.viewers > 1 {
-        read_by_viewers.viewers -= 1;
-        return false;
+    let closed_for_good = node
+        .get::<ShaderNodeImageReadByViewersComponent>()
+        .is_some_and(|read_by_viewers| {
+            read_by_viewers.viewers == 0
+                && TheLastViewerClosed(read_by_viewers.last_viewer_closes) == closed
+        });
+    if closed_for_good {
+        node.remove::<ShaderNodeImageReadByViewersComponent>();
     }
-    node.remove::<ShaderNodeImageReadByViewersComponent>();
-    true
+    closed_for_good
 }
 
 /// Whether `node_id` is a shader node.
