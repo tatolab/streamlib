@@ -231,6 +231,16 @@ fn tato_studio_camera_sink_stream() -> Result<Option<(CmioObjectId, CmioObjectId
     Ok(sink_stream.map(|sink_stream| (device, sink_stream)))
 }
 
+/// CoreMediaIO hands a sink queue only to a client that names a callback for
+/// its changes; the sink learns a full queue from the queue itself, so this
+/// one does nothing.
+unsafe extern "C" fn sink_queue_altered(
+    _stream: CmioObjectId,
+    _token: *mut c_void,
+    _refcon: *mut c_void,
+) {
+}
+
 /// One node's feed into Tato Studio Camera's sink stream, stopped when it drops.
 #[derive(Debug)]
 pub struct CoreMediaIoCameraSink {
@@ -255,9 +265,14 @@ impl CoreMediaIoCameraSink {
         let (device, sink_stream) =
             tato_studio_camera_sink_stream()?.ok_or(CoreMediaIoCameraRefusal::CameraNotSetUp)?;
         let mut sink_queue: *mut CMSimpleQueue = std::ptr::null_mut();
-        // SAFETY: the out slot is a live local; no altered callback is asked for.
+        // SAFETY: the out slot is a live local; the callback lives for the process.
         checked("CMIOStreamCopyBufferQueue", unsafe {
-            CMIOStreamCopyBufferQueue(sink_stream, None, std::ptr::null_mut(), &mut sink_queue)
+            CMIOStreamCopyBufferQueue(
+                sink_stream,
+                Some(sink_queue_altered),
+                std::ptr::null_mut(),
+                &mut sink_queue,
+            )
         })?;
         // SAFETY: a successful copy returns a +1 queue this side now owns.
         let sink_queue = unsafe {
