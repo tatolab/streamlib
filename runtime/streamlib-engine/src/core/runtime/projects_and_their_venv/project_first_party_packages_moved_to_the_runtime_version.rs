@@ -393,10 +393,11 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
                  recorded in its history, so it is written without an undo: {not_recorded}"
             );
             if let Err(not_written) = std::fs::write(&uv_lock_path, &uv_lock_moved) {
-                tracing::warn!(
-                    "the moved {} was not written: {not_written}",
+                return not_moved(format!(
+                    "the first-party packages of {project} were not moved: the moved {} was not \
+                     written: {not_written}",
                     uv_lock_path.display()
-                );
+                ));
             }
         }
     }

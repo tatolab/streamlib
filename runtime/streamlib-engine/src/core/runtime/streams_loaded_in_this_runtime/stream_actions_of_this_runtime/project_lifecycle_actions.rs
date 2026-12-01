@@ -65,6 +65,17 @@ impl Runner {
         }
     }
 
+    /// [`Self::the_project_is_open_once_its_queued_actions_run`] for the project a caller names
+    /// by `project_directory`, resolved as an open and a reload resolve it.
+    pub(in crate::core::runtime::streams_loaded_in_this_runtime) fn the_project_named_by_its_directory_is_open_once_its_queued_actions_run(
+        &self,
+        project_directory: &Path,
+    ) -> bool {
+        the_absolute_project_directory_resolved(project_directory).is_ok_and(|project_directory| {
+            self.the_project_is_open_once_its_queued_actions_run(&project_directory)
+        })
+    }
+
     /// Queue the opening of the project in `request`'s directory on its stream action queue,
     /// answering the action's id at once: it reads every stream asset's graph document, makes
     /// the project's `.venv`, and holds each stream loaded and stopped, its graph there to read

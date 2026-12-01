@@ -493,10 +493,11 @@ fn a_from_scratch_open_on_a_runtime_given_no_uv_fails_with_nothing_of_the_projec
     assert!(marker_in_the_venv.is_file());
     let listed = runner.list_streams();
     assert!(
-        listed.iter().all(|listing| listing
-            .failed_because
-            .as_deref()
-            .is_some_and(|why| why.contains("the runtime unit carries no uv"))),
+        !listed.is_empty()
+            && listed.iter().all(|listing| listing
+                .failed_because
+                .as_deref()
+                .is_some_and(|why| why.contains("the runtime unit carries no uv"))),
         "{listed:?}"
     );
 }
@@ -537,10 +538,11 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
     );
     let listed = runner.list_streams();
     assert!(
-        listed.iter().all(|listing| listing
-            .failed_because
-            .as_deref()
-            .is_some_and(|why| why.contains("no version of tatolab-stream"))),
+        !listed.is_empty()
+            && listed.iter().all(|listing| listing
+                .failed_because
+                .as_deref()
+                .is_some_and(|why| why.contains("no version of tatolab-stream"))),
         "each stream is failed in uv's words: {listed:?}"
     );
 }
@@ -566,10 +568,11 @@ fn a_from_scratch_open_whose_venv_is_not_made_leaves_the_project_not_updated() {
     );
     let listed = runner.list_streams();
     assert!(
-        listed.iter().all(|listing| listing
-            .failed_because
-            .as_deref()
-            .is_some_and(|why| why.contains("No solution found"))),
+        !listed.is_empty()
+            && listed.iter().all(|listing| listing
+                .failed_because
+                .as_deref()
+                .is_some_and(|why| why.contains("No solution found"))),
         "each stream is failed in uv's words: {listed:?}"
     );
 }

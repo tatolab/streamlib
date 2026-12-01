@@ -19,6 +19,7 @@ impl ControlOperationDispatcher {
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         self.answer_an_open_or_a_reload_of_a_project(
             open_project_request,
+            false,
             |operations_on_the_loaded_streams, request| {
                 operations_on_the_loaded_streams.open_project(request)
             },
@@ -32,6 +33,7 @@ impl ControlOperationDispatcher {
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         self.answer_an_open_or_a_reload_of_a_project(
             reload_project_request,
+            true,
             |operations_on_the_loaded_streams, request| {
                 operations_on_the_loaded_streams.reload_project(request)
             },
@@ -41,11 +43,13 @@ impl ControlOperationDispatcher {
 
     /// Queue the open or the reload `queue_it` makes of the project `request` names, from
     /// scratch when `request` says so, each import the project records copied again before
-    /// that load is queued, and answer the action it queued. Refused for
+    /// that load is queued unless the project is not open as `the_load_is_of_an_open_project`
+    /// says, which `queue_it` refuses, and answer the action it queued. Refused for
     /// `remove_unrecorded_import_folders` without `from_scratch`.
     async fn answer_an_open_or_a_reload_of_a_project(
         &self,
         request: OpenOrReloadProjectRequest,
+        the_load_is_of_an_open_project: bool,
         queue_it: impl FnOnce(
             &dyn OperationsOnTheStreamsLoadedInThisRuntime,
             ProjectOpenOrReloadRequest,
@@ -71,8 +75,11 @@ impl ControlOperationDispatcher {
                     .unwrap_or(false),
             });
         if from_scratch.is_some() && project_directory.is_absolute() {
-            self.copy_each_recorded_import_of_the_project_again(project_directory.clone())
-                .await;
+            self.copy_each_recorded_import_of_the_project_again(
+                project_directory.clone(),
+                the_load_is_of_an_open_project,
+            )
+            .await;
         }
         self.a_project_stream_action_queued_by(
             project_directory,

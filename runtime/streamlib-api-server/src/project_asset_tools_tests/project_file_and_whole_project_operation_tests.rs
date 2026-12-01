@@ -304,9 +304,11 @@ async fn list_assets_names_each_unrecorded_import_folder_and_the_runtime_the_pro
 }
 
 /// A from-scratch open copies each recorded import again from its source before the open is
-/// queued, and leaves one edited since its copy as it is.
+/// queued and leaves one edited since its copy as it is, and a from-scratch reload of a
+/// project that is not open, which is refused, copies nothing.
 #[tokio::test]
-async fn a_from_scratch_open_copies_each_recorded_import_again_and_leaves_an_edited_one() {
+async fn a_from_scratch_load_copies_each_recorded_import_again_unless_refused_and_leaves_an_edited_one()
+ {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let source = served.project_parent_directory.path().join("robot-arm");
     ProjectRepository::create(
@@ -338,12 +340,32 @@ async fn a_from_scratch_open_copies_each_recorded_import_again_and_leaves_an_edi
         served.history_subjects_newest_first()
     );
 
+    std::fs::write(source.join("nodes/tint.py"), "class Tint: ...\n").unwrap();
+    served
+        .tool_call("reload_project", json!({ "from_scratch": true }))
+        .await;
+
+    assert_eq!(
+        std::fs::read_to_string(import_folder.join("nodes/tint.py")).unwrap(),
+        "class Tint: pass\n",
+        "a reload refused for a project that is not open copies nothing"
+    );
+
+    served
+        .tool_call("open_project", json!({ "from_scratch": true }))
+        .await;
+
+    assert_eq!(
+        std::fs::read_to_string(import_folder.join("nodes/tint.py")).unwrap(),
+        "class Tint: ...\n"
+    );
+
     std::fs::write(
         import_folder.join("nodes/tint.py"),
         "edited in the import\n",
     )
     .unwrap();
-    std::fs::write(source.join("nodes/tint.py"), "class Tint: ...\n").unwrap();
+    std::fs::write(source.join("nodes/tint.py"), "class Tint: pass\n").unwrap();
     served
         .tool_call("open_project", json!({ "from_scratch": true }))
         .await;
