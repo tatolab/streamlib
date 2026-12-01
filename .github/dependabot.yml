@@ -1,0 +1,15 @@
+# Opens one pull request a week that moves every action this repository's workflows
+# use to its newest release, so a version GitHub deprecates is replaced before it breaks.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

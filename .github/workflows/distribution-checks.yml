@@ -34,18 +34,18 @@ env:
 jobs:
   check-the-core-module-distributions:
     name: Core module distributions
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.PINNED_UV_VERSION }}
 
@@ -187,7 +187,7 @@ jobs:
           fi
 
       - name: Keep the tatolab-stream the module wheel checks install beside
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: checked-tatolab-stream
           path: sdk/tatolab-stream/dist/*.whl
@@ -201,18 +201,18 @@ jobs:
   check-the-linux-runtime-tarball:
     name: Linux runtime tarball
     needs: build-linux-runtime-tarball
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Collect the tarball this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: linux-runtime-tarball
           path: ${{ runner.temp }}/linux-runtime-tarball
@@ -260,7 +260,7 @@ jobs:
       matrix:
         include:
           - wheel_platform: manylinux
-            runs-on: ubuntu-latest
+            runs-on: ubuntu-26.04
             wheel_glob: '*manylinux*.whl'
           # The macOS wheel is off while GitHub cannot allocate macos-26 runners.
     runs-on: ${{ matrix.runs-on }}
@@ -270,19 +270,19 @@ jobs:
 
     steps:
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Collect every module wheel this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: module-distribution-*
           path: ${{ runner.temp }}/module-wheels
           merge-multiple: true
 
       - name: Collect the tatolab-stream this run checked
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: checked-tatolab-stream
           path: ${{ runner.temp }}/checked-tatolab-stream
@@ -356,9 +356,9 @@ jobs:
       - build-the-module-distributions
       - check-the-module-wheels
     if: failure() && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: scripts/ci
       - env:

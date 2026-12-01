@@ -10,7 +10,7 @@ name is never built or published at all.
 
 Stdlib on purpose: this runs on a runner with no test dependencies installed.
 `tomllib` is stdlib from 3.11, and the job that runs this file is on
-`ubuntu-latest`, whose `python3` is well past that.
+`ubuntu-26.04`, whose `python3` is well past that.
 """
 
 import json

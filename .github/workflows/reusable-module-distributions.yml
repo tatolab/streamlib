@@ -44,19 +44,19 @@ jobs:
   # ref, built here; this one is never uploaded.
   build-the-tatolab-stream-the-catalog-describes-with:
     name: tatolab-stream wheel the catalog describes with
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.PINNED_UV_VERSION }}
 
@@ -64,7 +64,7 @@ jobs:
         run: uv build --wheel --out-dir sdk/tatolab-stream/dist sdk/tatolab-stream
 
       - name: Keep the wheel for the catalog
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: catalog-tatolab-stream
           path: sdk/tatolab-stream/dist/*.whl
@@ -208,7 +208,7 @@ jobs:
     concurrency:
       group: get-tatolab-com-package-index
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -217,7 +217,7 @@ jobs:
       GET_TATOLAB_COM_URL: https://get.tatolab.com
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag_name }}
           persist-credentials: false
@@ -227,12 +227,12 @@ jobs:
             sdk/tatolab-stream
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Collect every module wheel this run built
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: module-distribution-*
           path: dist
@@ -366,7 +366,7 @@ jobs:
           done
 
       - name: Collect the tatolab-stream whose listing describes each module
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: catalog-tatolab-stream
           path: /tmp/catalog-tatolab-stream
