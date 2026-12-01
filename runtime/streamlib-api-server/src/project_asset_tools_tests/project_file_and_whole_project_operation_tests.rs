@@ -281,12 +281,44 @@ async fn a_node_file_created_from_the_template_names_its_node_type_and_undoes() 
 }
 
 #[tokio::test]
+async fn list_assets_names_each_unrecorded_import_folder_and_the_runtime_the_project_was_updated_with()
+ {
+    let served = AssetToolsServedOverAProject::over_a_new_project().await;
+    let imports = served.project_directory().join("imports");
+    std::fs::create_dir_all(imports.join("left-behind")).unwrap();
+    let project_runtime_directory = served.project_directory().join(".tatolab");
+    std::fs::create_dir_all(&project_runtime_directory).unwrap();
+    std::fs::write(
+        project_runtime_directory.join("runtime-version-last-updated-with"),
+        "0.1.2\n",
+    )
+    .unwrap();
+
+    let listed = served.answered("list_assets", json!({})).await;
+
+    assert_eq!(
+        listed["project_unrecorded_import_folders"],
+        json!(["left-behind"])
+    );
+    assert_eq!(listed["project_runtime_version_last_updated_with"], "0.1.2");
+}
+
+#[tokio::test]
 async fn a_project_is_renamed_described_and_covered_and_list_assets_serves_each() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let listed_before = served.answered("list_assets", json!({})).await;
     assert_eq!(listed_before["project_description"], Value::Null);
     assert_eq!(listed_before["project_cover"], Value::Null);
     let created_at = listed_before["project_last_edited_at"].as_i64().unwrap();
+    assert_eq!(
+        listed_before["project_runtime_version_last_updated_with"],
+        env!("CARGO_PKG_VERSION"),
+        "a project this runtime created was last updated with it"
+    );
+    assert_eq!(
+        listed_before["project_unrecorded_import_folders"],
+        json!([])
+    );
 
     let renamed = served
         .answered("rename_project", json!({ "name": "Arm control" }))

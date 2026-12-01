@@ -70,7 +70,7 @@ pub use control_operation_requests::{
     ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListSamplesRequest,
     ListStreamsRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
     OneNodeGraphEditRequest, OneProjectByItsDirectoryRequest, OneStreamActionRequest,
-    OpenViewerRequest, PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION,
+    OpenOrReloadProjectRequest, OpenViewerRequest, PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION,
     PROJECT_FILE_PATH_ARGUMENT_DESCRIPTION, ProjectAssetKindArgument,
     ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
     ReadAssetPreviewRequest, ReadProjectFileRequest, RefreshFragmentsRequest, RelocateAssetRequest,

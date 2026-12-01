@@ -19,7 +19,8 @@ use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectActionIdempotencyKey, ProjectAsset, ProjectAssetAction,
     ProjectAssetImportSource, ProjectAssetKind, ProjectAssetOperation, ProjectOperation,
     ProjectRepositoryRefusal, ProjectStreamDocumentOperation, ProjectTransaction,
-    ProjectTransactionAuthor,
+    ProjectTransactionAuthor, every_unrecorded_import_folder_in,
+    the_runtime_version_the_project_was_last_updated_with,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AssetTransactionToolResult, DescribeAssetToolResult, ListAssetsToolResult,
@@ -112,6 +113,15 @@ impl ControlOperationDispatcher {
                             .cover
                             .map(|cover| cover.to_string()),
                         project_last_edited_at: project_repository.last_edited_at_unix_seconds()?,
+                        project_runtime_version_last_updated_with:
+                            the_runtime_version_the_project_was_last_updated_with(
+                                project_repository.project_directory(),
+                                project_repository.project_file(),
+                            ),
+                        project_unrecorded_import_folders: every_unrecorded_import_folder_in(
+                            project_repository.project_directory(),
+                            project_repository.project_file(),
+                        ),
                         assets,
                         transactions_resource_uri: project_transactions_resource_uri(
                             project_repository.project_file().project,

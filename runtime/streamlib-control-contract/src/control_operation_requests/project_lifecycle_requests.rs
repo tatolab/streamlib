@@ -13,6 +13,25 @@ use super::{
     PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION, ProjectTransactionAuthorArgument,
 };
 
+/// `open_project`'s and `reload_project`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpenOrReloadProjectRequest {
+    /// The project's directory.
+    #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
+    pub project_directory: PathBuf,
+    /// Bring the project to this runtime from nothing before its streams load.
+    #[schemars(
+        description = "Bring the project to this runtime from nothing before its streams load: its first-party packages are locked at this runtime's version, its `.venv` is removed and made again, every stream is loaded afresh, and the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. Without it, the load makes current only what changed."
+    )]
+    pub from_scratch: Option<bool>,
+    /// Remove each folder under `imports/` the project file records no import in.
+    #[schemars(
+        description = "With `from_scratch`, first remove each folder under the project's `imports/` that its `tatolab-project.json` records no import in, the ones `list_assets` answers as `project_unrecorded_import_folders`, whatever they hold. Refused without `from_scratch`."
+    )]
+    pub remove_unrecorded_import_folders: Option<bool>,
+}
+
 /// `rename_project`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

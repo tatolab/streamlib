@@ -272,6 +272,13 @@ pub struct ListAssetsToolResult {
     /// When the project's history last changed, in whole seconds since the Unix epoch, for
     /// display only; `null` before its first commit.
     pub project_last_edited_at: Option<i64>,
+    /// The runtime version the project was last updated with: the one an `open_project` or a
+    /// `reload_project` given `from_scratch` recorded, or, before any, the one that created
+    /// it; `null` for a project that records neither.
+    pub project_runtime_version_last_updated_with: Option<String>,
+    /// Each folder under the project's `imports/` that its `tatolab-project.json` records no
+    /// import in, in name order: what `remove_unrecorded_import_folders` removes.
+    pub project_unrecorded_import_folders: Vec<String>,
     /// The assets, narrowed to one kind when the call named one, each with the media facts
     /// already read and no file read for the listing.
     pub assets: Vec<ProjectAssetWithItsMediaFactsOnTheWire>,

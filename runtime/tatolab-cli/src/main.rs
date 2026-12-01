@@ -190,14 +190,24 @@ enum TatolabVerb {
                       brings that stream's graph to its document in place, and otherwise loads \
                       the stream again under the same id, retrying a failed one. The project \
                       keeps its playback: playing, paused or stopped. A hard reload is `tatolab close` \
-                      then `tatolab open`. Refused when the project is not open (`tatolab open` \
-                      opens it). Prints `<action> queued: load of <project>` and how to follow \
+                      then `tatolab open`. With --from-scratch the project is first brought to \
+                      this runtime from nothing: its first-party packages are locked at this \
+                      runtime's version, its .venv is removed and made again, and every stream \
+                      is loaded again; --remove-unrecorded-imports also removes each folder \
+                      under imports/ that tatolab-project.json records no import in. Refused \
+                      when the project is not open (`tatolab open` opens it). Prints `<action> queued: load of <project>` and how to follow \
                       it with `tatolab logs -f`."
     )]
     Reload {
         /// The project's directory (default: the working directory).
         #[arg(long = "dir", value_name = "DIR")]
         project_directory: Option<PathBuf>,
+        /// Lock the project's first-party packages at this runtime's version and make its .venv again.
+        #[arg(long = "from-scratch")]
+        from_scratch: bool,
+        /// Remove each folder under imports/ the project file records no import in.
+        #[arg(long = "remove-unrecorded-imports", requires = "from_scratch")]
+        remove_unrecorded_imports: bool,
     },
     /// Queue a load of this project, follow its log, and queue another on every saved edit.
     #[command(
@@ -495,16 +505,18 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
                 )
             })
         }
-        TatolabVerb::Reload { project_directory } => {
-            caller_working_directory().and_then(|caller_working_directory| {
-                stream_actions_on_the_runtime::queue_a_project_stream_action(
-                    StreamActionTool::ReloadProject,
-                    "load",
-                    &caller_working_directory,
-                    project_directory.as_deref(),
-                )
-            })
-        }
+        TatolabVerb::Reload {
+            project_directory,
+            from_scratch,
+            remove_unrecorded_imports,
+        } => caller_working_directory().and_then(|caller_working_directory| {
+            stream_actions_on_the_runtime::reload_project(
+                &caller_working_directory,
+                project_directory.as_deref(),
+                from_scratch,
+                remove_unrecorded_imports,
+            )
+        }),
         TatolabVerb::Dev { project_directory } => {
             caller_working_directory().and_then(|caller_working_directory| {
                 stream_followed_and_reloaded_on_every_save::follow_the_project_log_and_load_the_project_on_every_save(

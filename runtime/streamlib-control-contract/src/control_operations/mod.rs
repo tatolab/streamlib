@@ -22,16 +22,16 @@ use crate::control_operation_requests::{
     ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListSamplesRequest,
     ListStreamsRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
     OneNodeGraphEditRequest, OneProjectByItsDirectoryRequest, OneStreamActionRequest,
-    OpenViewerRequest, ReadAssetPreviewRequest, ReadProjectFileRequest, RefreshFragmentsRequest,
-    RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest, RemoveNoteRequest,
-    RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest, SetAssetSettingsRequest,
-    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
-    SetProjectCoverRequest, SetProjectDescriptionRequest, SetStreamClockScaleRequest,
-    SetStreamDisplayNameRequest, SetStudioFieldsRequest, SubscribeInputValueChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeStreamActionChangesRequest, SubscribeStreamGraphChangesRequest, TransactRequest,
-    UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyStreamRequest,
-    WriteProjectFileRequest,
+    OpenOrReloadProjectRequest, OpenViewerRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
+    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
+    RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
+    SetAssetSettingsRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
+    SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectCoverRequest,
+    SetProjectDescriptionRequest, SetStreamClockScaleRequest, SetStreamDisplayNameRequest,
+    SetStudioFieldsRequest, SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
+    SubscribeStreamGraphChangesRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
+    UpdateDependencyRequest, UseDependencyStreamRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_streams;
@@ -83,7 +83,7 @@ pub use project_lifecycle::{
 pub const CONTROL_CONTRACT_VERSION: u32 = 5;
 
 /// The contract's revision: raised by an addition, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 2;
+pub const CONTROL_CONTRACT_REVISION: u32 = 3;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -249,9 +249,9 @@ pub enum ControlOperationCall {
     /// A `remove_group` call.
     RemoveGroup(RemoveGroupRequest),
     /// An `open_project` call.
-    OpenProject(OneProjectByItsDirectoryRequest),
+    OpenProject(OpenOrReloadProjectRequest),
     /// A `reload_project` call.
-    ReloadProject(OneProjectByItsDirectoryRequest),
+    ReloadProject(OpenOrReloadProjectRequest),
     /// A `close_project` call.
     CloseProject(OneProjectByItsDirectoryRequest),
     /// A `remove_project` call.
