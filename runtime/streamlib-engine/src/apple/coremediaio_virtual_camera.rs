@@ -54,8 +54,10 @@ const K_CMIO_OBJECT_PROPERTY_ELEMENT_MAIN: u32 = 0;
 const K_CMIO_DEVICE_PROPERTY_DEVICE_UID: u32 = four_character_code(b"uid ");
 const K_CMIO_DEVICE_PROPERTY_STREAMS: u32 = four_character_code(b"stm#");
 const K_CMIO_STREAM_PROPERTY_DIRECTION: u32 = four_character_code(b"sdir");
-/// A stream whose direction is this takes frames in: the extension's sink.
-const CMIO_STREAM_DIRECTION_INPUT: u32 = 1;
+/// The direction of a stream applications send frames out to: the extension's
+/// sink. CoreMediaIO counts direction from the application's side, so the
+/// camera's source stream, which applications take frames in from, is 1.
+const CMIO_STREAM_DIRECTION_OUTPUT: u32 = 0;
 
 #[repr(C)]
 struct CmioObjectPropertyAddress {
@@ -227,7 +229,7 @@ fn tato_studio_camera_sink_stream() -> Result<Option<(CmioObjectId, CmioObjectId
     };
     let sink_stream = object_ids_of(device, K_CMIO_DEVICE_PROPERTY_STREAMS)?
         .into_iter()
-        .find(|&stream| stream_direction_of(stream) == Some(CMIO_STREAM_DIRECTION_INPUT));
+        .find(|&stream| stream_direction_of(stream) == Some(CMIO_STREAM_DIRECTION_OUTPUT));
     Ok(sink_stream.map(|sink_stream| (device, sink_stream)))
 }
 
