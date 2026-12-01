@@ -160,6 +160,8 @@ jobs:
       - name: Install uv
         if: runner.os == 'macOS'
         uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       # abi3-py312 at the engine wheel's macOS 26.0 floor. maturin writes
       # `macos-deployment-target` into the wheel's tag but does not hand it to

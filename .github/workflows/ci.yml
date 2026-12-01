@@ -214,6 +214,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       - name: Prepare the environment pyright resolves against
         working-directory: sdk/streamlib-python-wheel
@@ -542,6 +544,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       # The stream package with its test group and nothing of the runtime, so a
       # stream test that reaches for the runtime fails to import; built and
@@ -829,6 +833,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       # Each project's venv requires this checkout's `tatolab-stream`, which
       # only this run's build has once `main`'s version is ahead of PyPI's.
@@ -1111,6 +1117,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
 
       - name: Digest of everything the unit is built from
         id: digest

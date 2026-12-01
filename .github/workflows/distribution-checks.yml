@@ -47,6 +47,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
         with:
+          prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
       - name: Build the core module distributions as release.yml builds them
