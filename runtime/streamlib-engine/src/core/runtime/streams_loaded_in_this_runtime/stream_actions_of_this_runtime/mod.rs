@@ -14,9 +14,12 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use streamlib_consumer_rhi::runtime_unit_layout::sample_projects_directory_beside_the_lend;
 use streamlib_project_repository::{
-    PROJECT_FILE_NAME, ProjectStreamDocument, StreamDocumentsAnEditStaged, TatolabProjectFile,
+    PROJECT_FILE_NAME, PROJECT_IMPORTS_DIRECTORY, PROJECT_RUNTIME_DIRECTORY, ProjectStreamDocument,
+    StreamDocumentsAnEditStaged, THIS_RUNTIME_VERSION, TatolabProjectFile,
     assets_a_nodes_input_values_reference, every_asset_uuid_the_project_holds,
-    every_sample_project_in, graph_document_as_its_project_reads_it, project_stream_documents,
+    every_sample_project_in, every_unrecorded_import_folder_in,
+    graph_document_as_its_project_reads_it, project_stream_documents,
+    record_the_project_updated_with_this_runtime,
     stream_assets_another_stream_of_the_project_places, the_sample_project_named,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -28,8 +31,8 @@ use uuid::Uuid;
 
 use crate::core::runtime::projects_and_their_venv::new_project_name_drawing::draw_new_project_directory_under_the_streams_root;
 use crate::core::runtime::projects_and_their_venv::new_project_scaffold::{NewProjectScaffold, write_the_new_project_scaffold_into};
-use crate::core::runtime::projects_and_their_venv::project_first_party_packages_moved_to_the_runtime_version::move_the_projects_first_party_packages_to_the_runtime_version;
-use crate::core::runtime::projects_and_their_venv::project_folder_moved_to_the_trash::move_the_project_folder_to_the_trash;
+use crate::core::runtime::projects_and_their_venv::project_first_party_packages_moved_to_the_runtime_version::{FirstPartyPackageMove, move_the_projects_first_party_packages_to_the_runtime_version};
+use crate::core::runtime::projects_and_their_venv::project_folder_moved_to_the_trash::{move_a_folder_to_the_trash, move_the_project_folder_to_the_trash};
 use crate::core::runtime::projects_and_their_venv::project_node_code_a_load_describes::ProjectNodeCodeContentHash;
 use crate::core::runtime::streams_loaded_in_this_runtime::project_stream_action_queue::{
     StreamAction, StreamActionCancelOutcome, StreamActionKind, StreamActionProgress,
@@ -39,8 +42,12 @@ use crate::core::runtime::streams_loaded_in_this_runtime::project_stream_action_
 };
 use crate::core::runtime::projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::{
     PackagesTheRuntimeUnitCarries, ProjectVenvNotMade,
+    declare_what_the_runtime_unit_carries_in_the_project,
     lock_the_projects_python_requirements_with_the_runtime_unit_uv,
-    make_the_projects_venv_current_with_the_runtime_unit_uv, the_projects_venv_interpreter,
+    fail_a_from_scratch_making_by_a_runtime_given_no_uv,
+    make_the_declared_projects_venv_current_with_the_runtime_unit_uv,
+    make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv,
+    refuse_a_project_directory_no_venv_is_made_in, the_projects_venv_interpreter,
 };
 use crate::core::runtime::runtime::{
     a_stream_id_already_loaded_refusal, request_a_streams_shutdown_and_wait_until_it_has_ended,
@@ -95,6 +102,20 @@ impl std::fmt::Display for LoadedStreamHolding {
 pub struct ProjectOpenOrReloadRequest {
     /// The project whose every stream asset is loaded, by absolute path.
     pub project_directory: PathBuf,
+    /// How the load brings the project to this runtime from nothing; `None` for a load that
+    /// makes current only what changed.
+    pub from_scratch: Option<ProjectLoadedFromScratch>,
+}
+
+/// A load that brings a project to this runtime from nothing: its first-party packages are
+/// moved to this runtime's version whatever its history holds, its `.venv` is removed and made
+/// again, every stream is loaded afresh, and the project is recorded updated with this
+/// runtime's version. A runtime given no uv fails it with nothing of the project removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectLoadedFromScratch {
+    /// Whether each folder under the project's `imports/` that its project file records no
+    /// import in is moved to this machine's Trash first.
+    pub removes_unrecorded_import_folders: bool,
 }
 
 /// The project [`Runner::create_project`] creates and queues a load of.
@@ -131,6 +152,8 @@ struct ProjectStreamsToReadAndLoad {
     /// document while the project's node code is as it was at the stream's load, rather than
     /// replaced.
     keeps_each_loaded_stream_whose_node_code_is_unchanged: bool,
+    /// How the load brings the project to this runtime from nothing, when it does.
+    from_scratch: Option<ProjectLoadedFromScratch>,
 }
 
 /// Whether the streams a load of a project loads start playing or are held stopped.

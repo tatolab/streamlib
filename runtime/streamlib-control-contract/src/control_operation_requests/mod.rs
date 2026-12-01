@@ -60,7 +60,8 @@ pub use project_file_and_view_requests::{
 };
 pub use project_lifecycle_requests::{
     CreateProjectRequest, DuplicateProjectRequest, ImportProjectRequest, ListSamplesRequest,
-    RenameProjectRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
+    OpenOrReloadProjectRequest, RenameProjectRequest, SetProjectCoverRequest,
+    SetProjectDescriptionRequest,
 };
 
 /// What a graph edit's `mode` argument says.

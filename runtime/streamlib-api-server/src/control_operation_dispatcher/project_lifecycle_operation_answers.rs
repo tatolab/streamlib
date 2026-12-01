@@ -1,8 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use streamlib::sdk::runtime::ProjectOpenOrReloadRequest;
-use streamlib_control_contract::OneProjectByItsDirectoryRequest;
+use streamlib::sdk::runtime::{
+    OperationsOnTheStreamsLoadedInThisRuntime, ProjectLoadedFromScratch,
+    ProjectOpenOrReloadRequest, StreamActionQueued,
+};
+use streamlib_control_contract::{OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectStreamActionQueuedToolResult, RemoveProjectToolResult,
 };
@@ -12,35 +15,82 @@ use super::{ControlOperationAnswer, ControlOperationDispatcher, ControlOperation
 impl ControlOperationDispatcher {
     pub(super) async fn answer_open_project(
         &self,
-        open_project_request: OneProjectByItsDirectoryRequest,
+        open_project_request: OpenOrReloadProjectRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
-        let OneProjectByItsDirectoryRequest { project_directory } = open_project_request;
-        self.a_project_stream_action_queued_by(
-            project_directory,
-            |operations_on_the_loaded_streams, project_directory| {
-                operations_on_the_loaded_streams
-                    .open_project(ProjectOpenOrReloadRequest { project_directory })
+        self.answer_an_open_or_a_reload_of_a_project(
+            open_project_request,
+            false,
+            |operations_on_the_loaded_streams, request| {
+                operations_on_the_loaded_streams.open_project(request)
             },
         )
         .await
-        .map(|queued| {
-            ControlOperationAnswer::ProjectStreamActionQueued(ProjectStreamActionQueuedToolResult {
-                action: queued.action_id,
-                project_directory: queued.project_directory,
-            })
-        })
     }
 
     pub(super) async fn answer_reload_project(
         &self,
-        reload_project_request: OneProjectByItsDirectoryRequest,
+        reload_project_request: OpenOrReloadProjectRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
-        let OneProjectByItsDirectoryRequest { project_directory } = reload_project_request;
+        self.answer_an_open_or_a_reload_of_a_project(
+            reload_project_request,
+            true,
+            |operations_on_the_loaded_streams, request| {
+                operations_on_the_loaded_streams.reload_project(request)
+            },
+        )
+        .await
+    }
+
+    /// Queue the open or the reload `queue_it` makes of the project `request` names, from
+    /// scratch when `request` says so, each import the project records copied again before
+    /// that load is queued unless the project is not open as `the_load_is_of_an_open_project`
+    /// says, which `queue_it` refuses, and answer the action it queued. Refused for
+    /// `remove_unrecorded_import_folders` without `from_scratch`.
+    async fn answer_an_open_or_a_reload_of_a_project(
+        &self,
+        request: OpenOrReloadProjectRequest,
+        the_load_is_of_an_open_project: bool,
+        queue_it: impl FnOnce(
+            &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+            ProjectOpenOrReloadRequest,
+        ) -> streamlib::sdk::error::Result<StreamActionQueued>
+        + Send
+        + 'static,
+    ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
+        let OpenOrReloadProjectRequest {
+            project_directory,
+            from_scratch,
+            remove_unrecorded_import_folders,
+        } = request;
+        if remove_unrecorded_import_folders == Some(true) && from_scratch != Some(true) {
+            return Err(ControlOperationRefusal::failed(
+                "`remove_unrecorded_import_folders` removes folders only as part of a \
+                 from-scratch load; send `from_scratch` with it",
+            ));
+        }
+        let from_scratch = from_scratch
+            .unwrap_or(false)
+            .then_some(ProjectLoadedFromScratch {
+                removes_unrecorded_import_folders: remove_unrecorded_import_folders
+                    .unwrap_or(false),
+            });
+        if from_scratch.is_some() && project_directory.is_absolute() {
+            self.copy_each_recorded_import_of_the_project_again(
+                project_directory.clone(),
+                the_load_is_of_an_open_project,
+            )
+            .await;
+        }
         self.a_project_stream_action_queued_by(
             project_directory,
-            |operations_on_the_loaded_streams, project_directory| {
-                operations_on_the_loaded_streams
-                    .reload_project(ProjectOpenOrReloadRequest { project_directory })
+            move |operations_on_the_loaded_streams, project_directory| {
+                queue_it(
+                    operations_on_the_loaded_streams,
+                    ProjectOpenOrReloadRequest {
+                        project_directory,
+                        from_scratch,
+                    },
+                )
             },
         )
         .await

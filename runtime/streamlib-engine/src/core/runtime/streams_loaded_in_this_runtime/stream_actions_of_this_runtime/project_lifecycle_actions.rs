@@ -65,11 +65,23 @@ impl Runner {
         }
     }
 
+    /// [`Self::the_project_is_open_once_its_queued_actions_run`] for the project a caller names
+    /// by `project_directory`, resolved as an open and a reload resolve it.
+    pub(in crate::core::runtime::streams_loaded_in_this_runtime) fn the_project_named_by_its_directory_is_open_once_its_queued_actions_run(
+        &self,
+        project_directory: &Path,
+    ) -> bool {
+        the_absolute_project_directory_resolved(project_directory).is_ok_and(|project_directory| {
+            self.the_project_is_open_once_its_queued_actions_run(&project_directory)
+        })
+    }
+
     /// Queue the opening of the project in `request`'s directory on its stream action queue,
     /// answering the action's id at once: it reads every stream asset's graph document, makes
     /// the project's `.venv`, and holds each stream loaded and stopped, its graph there to read
     /// and edit, nothing running and nothing claimed; a stream whose document gives no graph or
-    /// whose load is refused is recorded failed. The project stays open across the runtime's
+    /// whose load is refused is recorded failed. A `request` from scratch brings the project to
+    /// this runtime from nothing first, as [`ProjectLoadedFromScratch`] says. The project stays open across the runtime's
     /// restarts until a `close_project`. Refused, with nothing queued, for a directory not named
     /// by its absolute path and for a project already open once its queued actions run, naming
     /// [`Self::reload_project`].
@@ -88,6 +100,7 @@ impl Runner {
             None,
             ProjectPlaybackAfterItsLoad::HeldStopped,
             StreamActionKind::Open,
+            request.from_scratch,
         ))
     }
 
@@ -95,7 +108,8 @@ impl Runner {
     /// queue, answering the action's id at once: [`Self::queue_the_load_of_the_stream_assets_of_the_project`]'s load, which
     /// re-reads every stream asset's graph document and replaces each stream under its id,
     /// keeping the project's playback as it is — playing, paused or stopped — and retries its
-    /// failed streams. Refused, with nothing queued, for a directory not named by its absolute
+    /// failed streams. A `request` from scratch brings the project to this runtime from nothing
+    /// first, as [`ProjectLoadedFromScratch`] says, and loads every stream afresh. Refused, with nothing queued, for a directory not named by its absolute
     /// path and for a project that is not open, naming [`Self::open_project`].
     pub fn reload_project(
         &self,
@@ -117,6 +131,7 @@ impl Runner {
             None,
             playback_after_the_load,
             StreamActionKind::Load,
+            request.from_scratch,
         ))
     }
 
@@ -309,8 +324,10 @@ impl Runner {
         only_the_stream_assets: Option<BTreeSet<Uuid>>,
         playback_after_the_load: ProjectPlaybackAfterItsLoad,
         kind: StreamActionKind,
+        from_scratch: Option<ProjectLoadedFromScratch>,
     ) -> StreamActionQueued {
-        let keeps_each_loaded_stream_whose_node_code_is_unchanged = kind == StreamActionKind::Load;
+        let keeps_each_loaded_stream_whose_node_code_is_unchanged =
+            kind == StreamActionKind::Load && from_scratch.is_none();
         let queue_of_each_project = &self.stream_actions.stream_action_queue_of_each_project;
         let action_id = queue_of_each_project.next_action_id(
             self.engine_resources_shared_by_every_stream
@@ -332,10 +349,13 @@ impl Runner {
             Box::new(move |runner: &Runner| {
                 runner.load_the_project_for_its_stream_action(
                     &action_id,
-                    project_directory,
-                    only_the_stream_assets,
-                    playback_after_the_load,
-                    keeps_each_loaded_stream_whose_node_code_is_unchanged,
+                    ProjectStreamsToReadAndLoad {
+                        project_directory,
+                        only_the_stream_assets,
+                        playback_after_the_load,
+                        keeps_each_loaded_stream_whose_node_code_is_unchanged,
+                        from_scratch,
+                    },
                 );
             }),
             &self.tokio_handle(),
@@ -489,28 +509,15 @@ impl Runner {
             .and_then(sample_projects_directory_beside_the_lend)
     }
 
-    /// Run the load the stream action `action_id` queued of the project in
-    /// `project_directory`, reporting its steps, and finish the action done,
-    /// failed, or cancelled once it saw its cancel.
+    /// Run the load `request` the stream action `action_id` queued, reporting its steps, and
+    /// finish the action done, failed, or cancelled once it saw its cancel.
     pub(super) fn load_the_project_for_its_stream_action(
         &self,
         action_id: &str,
-        project_directory: PathBuf,
-        only_the_stream_assets: Option<BTreeSet<Uuid>>,
-        playback_after_the_load: ProjectPlaybackAfterItsLoad,
-        keeps_each_loaded_stream_whose_node_code_is_unchanged: bool,
+        request: ProjectStreamsToReadAndLoad,
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        self.load_the_project_reporting_to(
-            action_id,
-            &progress,
-            ProjectStreamsToReadAndLoad {
-                project_directory,
-                only_the_stream_assets,
-                playback_after_the_load,
-                keeps_each_loaded_stream_whose_node_code_is_unchanged,
-            },
-        );
+        self.load_the_project_reporting_to(action_id, &progress, request);
     }
 
     /// Run the load of the project in `project_directory` for the stream
@@ -577,6 +584,7 @@ impl Runner {
                 only_the_stream_assets: None,
                 playback_after_the_load: ProjectPlaybackAfterItsLoad::HeldStopped,
                 keeps_each_loaded_stream_whose_node_code_is_unchanged: false,
+                from_scratch: None,
             },
         );
     }

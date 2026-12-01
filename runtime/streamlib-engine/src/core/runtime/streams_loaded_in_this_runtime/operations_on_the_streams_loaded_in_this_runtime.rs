@@ -207,6 +207,10 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// [`Runner::list_streams`].
     fn list_streams(&self) -> Vec<StreamListing>;
 
+    /// Whether the project in `project_directory` is open once the actions queued on it have
+    /// run, which is when `reload_project` is queued for it and `open_project` refused.
+    fn the_project_is_open_once_its_queued_actions_run(&self, project_directory: &Path) -> bool;
+
     /// [`Runner::the_streams_to_read_or_edit`].
     fn the_streams_to_read_or_edit(&self, stream_ids: &[String])
     -> Result<StreamsToReadOrEdit<'_>>;
@@ -455,6 +459,13 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn list_streams(&self) -> Vec<StreamListing> {
         Runner::list_streams(self)
+    }
+
+    fn the_project_is_open_once_its_queued_actions_run(&self, project_directory: &Path) -> bool {
+        Runner::the_project_named_by_its_directory_is_open_once_its_queued_actions_run(
+            self,
+            project_directory,
+        )
     }
 
     fn set_stream_clock_scale(&self, stream_id: &str, scale: f64) -> Result<StreamClockReading> {

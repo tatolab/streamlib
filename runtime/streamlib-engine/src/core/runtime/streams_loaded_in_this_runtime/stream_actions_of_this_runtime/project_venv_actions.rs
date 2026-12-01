@@ -46,17 +46,40 @@ impl Runner {
 
     /// Make the `.venv` of the project in `project_directory` current with the
     /// uv this runtime was handed and the first-party modules beside its lend,
-    /// its sync reported to `report_of_the_venv_sync` when one is given.
+    /// its sync reported to `report_of_the_venv_sync` when one is given. What the runtime unit
+    /// carries is declared in the project before its first-party packages are moved to this
+    /// runtime's version, so the move locks against this runtime's wheels and never the last
+    /// one's. Given `from_scratch`, the project is brought to this runtime from nothing: its
+    /// unrecorded import folders are moved to the Trash when `from_scratch` says so, its first-party
+    /// packages are moved whatever its history holds, a move that fails failing the making, its
+    /// `.venv` is removed and made again, and the project is recorded updated with this
+    /// runtime's version.
     pub(super) fn make_the_projects_venv(
         &self,
         project_directory: &Path,
+        from_scratch: Option<ProjectLoadedFromScratch>,
         is_interrupted: &dyn Fn() -> bool,
         report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
     ) -> std::result::Result<(), ProjectVenvNotMade> {
+        refuse_a_project_directory_no_venv_is_made_in(project_directory)?;
+        let packages_this_runtime_unit_carries = self.packages_this_runtime_unit_carries();
         let runtime_unit_uv = self
             .engine_resources_shared_by_every_stream
             .runtime_unit_uv_executable
             .get();
+        if let Some(from_scratch) = from_scratch {
+            fail_a_from_scratch_making_by_a_runtime_given_no_uv(
+                project_directory,
+                runtime_unit_uv,
+            )?;
+            if from_scratch.removes_unrecorded_import_folders {
+                move_the_unrecorded_import_folders_of_the_project_to_the_trash(project_directory)?;
+            }
+        }
+        declare_what_the_runtime_unit_carries_in_the_project(
+            project_directory,
+            &packages_this_runtime_unit_carries,
+        )?;
         if let Some(runtime_unit_uv) = runtime_unit_uv.filter(|uv| uv.is_file()) {
             let history = self
                 .engine_resources_shared_by_every_stream
@@ -66,18 +89,41 @@ impl Runner {
             move_the_projects_first_party_packages_to_the_runtime_version(
                 project_directory,
                 runtime_unit_uv,
-                env!("CARGO_PKG_VERSION"),
+                THIS_RUNTIME_VERSION,
+                FirstPartyPackageMove::of_a_load_from_scratch(from_scratch.is_some()),
                 history.as_deref(),
                 is_interrupted,
             )?;
         }
-        make_the_projects_venv_current_with_the_runtime_unit_uv(
-            project_directory,
-            runtime_unit_uv,
-            &self.packages_this_runtime_unit_carries(),
-            is_interrupted,
-            report_of_the_venv_sync,
-        )
+        match from_scratch {
+            None => make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
+                project_directory,
+                runtime_unit_uv,
+                &packages_this_runtime_unit_carries,
+                is_interrupted,
+                report_of_the_venv_sync,
+            ),
+            Some(_) => {
+                make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv(
+                    project_directory,
+                    runtime_unit_uv,
+                    &packages_this_runtime_unit_carries,
+                    is_interrupted,
+                    report_of_the_venv_sync,
+                )?;
+                if let Err(not_recorded) =
+                    record_the_project_updated_with_this_runtime(project_directory)
+                {
+                    tracing::warn!(
+                        "{} was brought to this runtime, and that was not recorded in its \
+                         `{PROJECT_RUNTIME_DIRECTORY}`, so it still reads as updated with an \
+                         earlier one: {not_recorded}",
+                        project_directory.display()
+                    );
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Queue the making current of the `.venv` of the project in `project_directory` on its
@@ -129,6 +175,7 @@ impl Runner {
         progress.is_on(StreamActionStep::MakingTheVenv);
         let made = self.make_the_projects_venv(
             project_directory,
+            None,
             &|| progress.is_interrupted(),
             Some(progress.report_of_the_next_venv_sync()),
         );
@@ -138,4 +185,35 @@ impl Runner {
             Err(ProjectVenvNotMade::Failed { failed_because }) => Err(failed_because),
         });
     }
+}
+
+/// Move each folder under the `imports/` of the project in `project_directory` that its
+/// project file records no import in to this machine's Trash, so its owner can put it back,
+/// each named in the log. A directory holding no project is left for the load to refuse.
+fn move_the_unrecorded_import_folders_of_the_project_to_the_trash(
+    project_directory: &Path,
+) -> std::result::Result<(), ProjectVenvNotMade> {
+    let Ok(project_file) = TatolabProjectFile::read_from_project_directory(project_directory)
+    else {
+        return Ok(());
+    };
+    for folder in every_unrecorded_import_folder_in(project_directory, &project_file) {
+        let unrecorded_import_folder = project_directory
+            .join(PROJECT_IMPORTS_DIRECTORY)
+            .join(&folder);
+        move_a_folder_to_the_trash(&unrecorded_import_folder).map_err(|not_moved| {
+            ProjectVenvNotMade::Failed {
+                failed_because: format!(
+                    "{}, which the project file records no import in, was not moved to the \
+                     Trash: {not_moved}",
+                    unrecorded_import_folder.display()
+                ),
+            }
+        })?;
+        tracing::info!(
+            "moved {} to the Trash: the project file records no import there",
+            unrecorded_import_folder.display()
+        );
+    }
+    Ok(())
 }

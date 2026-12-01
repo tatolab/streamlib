@@ -141,6 +141,23 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action(
             json!({ "project_directory": "projects/camera" }),
             "absolute",
         ),
+        (
+            "open_project",
+            json!({
+                "project_directory": absolute_project_directory,
+                "remove_unrecorded_import_folders": true,
+            }),
+            "send `from_scratch` with it",
+        ),
+        (
+            "reload_project",
+            json!({
+                "project_directory": absolute_project_directory,
+                "from_scratch": false,
+                "remove_unrecorded_import_folders": true,
+            }),
+            "send `from_scratch` with it",
+        ),
         ("reload_project", json!({}), "project_directory"),
         (
             "reload_project",

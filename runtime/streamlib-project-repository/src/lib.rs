@@ -22,6 +22,8 @@ mod project_history_repository;
 #[cfg(feature = "history")]
 mod project_import_copy;
 mod project_import_folders;
+#[cfg(test)]
+mod project_import_folders_tests;
 mod project_node_ui_elements;
 mod project_pyproject_import_sources;
 #[cfg(feature = "history")]
@@ -29,6 +31,7 @@ mod project_repositories_open_in_this_runtime;
 #[cfg(feature = "history")]
 mod project_repository;
 mod project_repository_refusal;
+mod project_runtime_version_last_updated_with;
 #[cfg(feature = "store")]
 mod project_store;
 mod project_stream_document;
@@ -87,7 +90,9 @@ pub use project_history_repository::{
     PROJECT_HISTORY_BRANCH, PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER,
     ProjectHistoryCommit, ProjectHistoryCommitWritten, ProjectHistoryRepository,
 };
-pub use project_import_folders::{the_file_of_an_imported_asset, the_folder_of_an_import};
+pub use project_import_folders::{
+    every_unrecorded_import_folder_in, the_file_of_an_imported_asset, the_folder_of_an_import,
+};
 pub use project_node_ui_elements::{
     NodeUiManifestFileRead, ProjectNodeUiElementsListed, ProjectNodeUiManifestRead,
     every_node_ui_element_a_project_and_its_imports_bring, the_node_ui_manifest_file_read,
@@ -111,6 +116,10 @@ pub use project_repository::{
     ProjectRepository,
 };
 pub use project_repository_refusal::ProjectRepositoryRefusal;
+pub use project_runtime_version_last_updated_with::{
+    record_the_project_updated_with_this_runtime,
+    the_runtime_version_the_project_was_last_updated_with,
+};
 #[cfg(feature = "store")]
 pub use project_store::{
     PROJECT_STORE_FILE_NAME, PROJECT_STORE_WRITE_DEBOUNCE_WINDOW, ProjectStore,

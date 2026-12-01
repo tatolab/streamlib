@@ -277,6 +277,15 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     fn list_streams(&self) -> Vec<StreamListing> {
         OperationsOnTheStreamsLoadedInThisRuntime::list_streams(self.engine.as_ref())
     }
+    fn the_project_is_open_once_its_queued_actions_run(
+        &self,
+        project_directory: &std::path::Path,
+    ) -> bool {
+        OperationsOnTheStreamsLoadedInThisRuntime::the_project_is_open_once_its_queued_actions_run(
+            self.engine.as_ref(),
+            project_directory,
+        )
+    }
     fn set_stream_clock_scale(
         &self,
         stream_id: &str,

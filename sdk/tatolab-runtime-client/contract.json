@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 2
+    "x-contract-revision": 3
   },
   "methods": [
     {
@@ -2585,14 +2585,14 @@
     {
       "name": "open_project",
       "summary": "Queue the open of a project: its streams are loaded and held with their playback stopped.",
-      "description": "Open the project in `project_directory`: queue its open on its own stream action queue and answer at once with the action's id as `action`. The open reads its `tatolab-project.json` and each stream asset's graph document, makes the project's `.venv` with the uv the runtime carries when its `.venv/bin/python` does not run — however long uv takes — then loads each stream under its stream id, `<project>-<stream>-<hash>`, the hash over the project's UUID and the stream asset's UUID, and holds it with its playback stopped, recording each stream stopped or failed: a graph document that does not load, or a load that is refused, with its reason, and a `.venv` uv cannot make — uv's own words — failing every stream of the project. It starts no node. Once it is done, `graph`, every graph edit and the node catalog answer for each stream, and `start_playback` plays the project. The project stays open, held stopped or playing, across the runtime's restarts until `close_project`. It opens a project that was never opened, one `close_project` closed, and one whose every stream failed, retrying them. One project's actions run one at a time, in the order they were queued; different projects' run side by side. Follow the action with `describe_stream_action`, its streams with `list_streams` — `preparing`, with the action and its `step`, until it ends — and its records with `logs` given `action`. A directory that does not exist or holds no `tatolab-project.json` fails the action, never the call. Refused, with nothing queued: a `project_directory` that is not absolute, and a project open once its queued actions run, which `reload_project` refreshes.",
+      "description": "Open the project in `project_directory`: queue its open on its own stream action queue and answer at once with the action's id as `action`. The open reads its `tatolab-project.json` and each stream asset's graph document, makes the project's `.venv` with the uv the runtime carries when its `.venv/bin/python` does not run — however long uv takes — then loads each stream under its stream id, `<project>-<stream>-<hash>`, the hash over the project's UUID and the stream asset's UUID, and holds it with its playback stopped, recording each stream stopped or failed: a graph document that does not load, or a load that is refused, with its reason, and a `.venv` uv cannot make — uv's own words — failing every stream of the project. It starts no node. Once it is done, `graph`, every graph edit and the node catalog answer for each stream, and `start_playback` plays the project. The project stays open, held stopped or playing, across the runtime's restarts until `close_project`. It opens a project that was never opened, one `close_project` closed, and one whose every stream failed, retrying them. Given `from_scratch`, it first brings the project to this runtime from nothing: each import the project records is copied again from where it was copied from before the open is queued, as `update_dependency` copies it and by the runtime as its author, one edited since its copy or whose source is gone left as it is; with `remove_unrecorded_import_folders`, each folder under `imports/` the project file records no import in is moved to this machine's Trash; its first-party packages are locked at this runtime's version, whatever an earlier move or its undo left; its `.venv` is removed and made again; and once that is done the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. A step of it that fails fails every stream of the project in its own words and leaves that record as it was; a record that cannot be written is only warned of in the runtime's log. One project's actions run one at a time, in the order they were queued; different projects' run side by side. Follow the action with `describe_stream_action`, its streams with `list_streams` — `preparing`, with the action and its `step`, until it ends — and its records with `logs` given `action`. A directory that does not exist or holds no `tatolab-project.json` fails the action, never the call. Refused, with nothing queued: a `project_directory` that is not absolute, and a project open once its queued actions run, which `reload_project` refreshes, and `remove_unrecorded_import_folders` without `from_scratch`.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "params",
           "required": true,
           "schema": {
-            "$ref": "#/components/schemas/OneProjectByItsDirectoryRequest"
+            "$ref": "#/components/schemas/OpenOrReloadProjectRequest"
           }
         }
       ],
@@ -2659,14 +2659,14 @@
     {
       "name": "reload_project",
       "summary": "Queue a soft reload of an open project from disk, keeping its playback.",
-      "description": "Softly reload the open project in `project_directory` from disk: queue the load on its stream action queue and answer at once with the action's id as `action`. It re-reads every stream asset's graph document. While the project's node code — its `.py` files, `pyproject.toml`, `uv.lock` and views' `tatolab_view.json` — is as it was at a stream's load, the stream stays loaded and its graph is brought to its document in place, each node matched by its UUID, so only the nodes and links that changed change; otherwise the stream is loaded again under its same id, keeping its display name. A stream whose graph document is gone is unloaded and forgotten, a failed stream is loaded again, and the project's `.venv` is synced only when its dependency files changed or its `.venv/bin/python` does not run. The project keeps its playback: a playing project's streams start playing, a paused one's start paused, and a stopped one's are held stopped. `tatolab dev` asks for it on each save. A hard reload is `close_project` then `open_project`. Follow it as `open_project`'s open. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open, which `open_project` opens.",
+      "description": "Softly reload the open project in `project_directory` from disk: queue the load on its stream action queue and answer at once with the action's id as `action`. It re-reads every stream asset's graph document. While the project's node code — its `.py` files, `pyproject.toml`, `uv.lock` and views' `tatolab_view.json` — is as it was at a stream's load, the stream stays loaded and its graph is brought to its document in place, each node matched by its UUID, so only the nodes and links that changed change; otherwise the stream is loaded again under its same id, keeping its display name. A stream whose graph document is gone is unloaded and forgotten, a failed stream is loaded again, and the project's `.venv` is synced only when its dependency files changed or its `.venv/bin/python` does not run. The project keeps its playback: a playing project's streams start playing, a paused one's start paused, and a stopped one's are held stopped. Given `from_scratch`, it brings the project to this runtime from nothing first, as `open_project` given it does, and loads every stream again whatever its node code. `tatolab dev` asks for it on each save. A hard reload is `close_project` then `open_project`. Follow it as `open_project`'s open. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open, which `open_project` opens, and `remove_unrecorded_import_folders` without `from_scratch`.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "params",
           "required": true,
           "schema": {
-            "$ref": "#/components/schemas/OneProjectByItsDirectoryRequest"
+            "$ref": "#/components/schemas/OpenOrReloadProjectRequest"
           }
         }
       ],
@@ -3699,7 +3699,7 @@
     {
       "name": "list_assets",
       "summary": "List a project's assets, ordered by path.",
-      "description": "List a project's assets, ordered by path: each by its `asset` UUID, its `kind` (`stream`, `media`, `scene` or `data`), its `path` in the project, the SHA-256 and size of its bytes, its `import_settings`, and what the runtime has read from its bytes — `media_facts_state` (`read`, `reading`, `unreadable` with `media_facts_unreadable_because`, or `null` for a stream), `media_facts` and `preview`, as `describe_asset` answers them, each from what is already read, an asset not yet read queued for a read — with the project's UUID, `project_name`, `project_description`, `project_cover` — the UUID of the image asset it is shown by — and `project_last_edited_at`, when its history last changed in seconds since the Unix epoch, each `null` when it has none, and `transactions_resource_uri`, its change feed. `kind` narrows to one kind. Refused for a folder with no `tatolab-project.json`.",
+      "description": "List a project's assets, ordered by path: each by its `asset` UUID, its `kind` (`stream`, `media`, `scene` or `data`), its `path` in the project, the SHA-256 and size of its bytes, its `import_settings`, and what the runtime has read from its bytes — `media_facts_state` (`read`, `reading`, `unreadable` with `media_facts_unreadable_because`, or `null` for a stream), `media_facts` and `preview`, as `describe_asset` answers them, each from what is already read, an asset not yet read queued for a read — with the project's UUID, `project_name`, `project_description`, `project_cover` — the UUID of the image asset it is shown by — and `project_last_edited_at`, when its history last changed in seconds since the Unix epoch, each `null` when it has none, `project_runtime_version_last_updated_with`, the runtime version an `open_project` or a `reload_project` given `from_scratch` last brought it to, or before any the one that created it, `null` when it records neither, `project_unrecorded_import_folders`, each folder under its `imports/` its `tatolab-project.json` records no import in, and `transactions_resource_uri`, its change feed. `kind` narrows to one kind. Refused for a folder with no `tatolab-project.json`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -14471,19 +14471,33 @@
         ],
         "description": "`remove_group`'s params."
       },
-      "OneProjectByItsDirectoryRequest": {
+      "OpenOrReloadProjectRequest": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "project_directory": {
             "type": "string",
             "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its stream assets' graph documents."
+          },
+          "from_scratch": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Bring the project to this runtime from nothing before its streams load: each import it records is copied again from where it was copied from, one edited since its copy or whose source is gone left as it is, its first-party packages are locked at this runtime's version, its `.venv` is removed and made again, every stream is loaded afresh, and the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. Without it, the load makes current only what changed."
+          },
+          "remove_unrecorded_import_folders": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "With `from_scratch`, first move each folder under the project's `imports/` that its `tatolab-project.json` records no import in, the ones `list_assets` answers as `project_unrecorded_import_folders`, to this machine's Trash, where its owner can put it back. Refused without `from_scratch`."
           }
         },
         "required": [
           "project_directory"
         ],
-        "description": "The params of an operation on one project, named by its directory."
+        "description": "`open_project`'s and `reload_project`'s params."
       },
       "ProjectStreamActionQueuedToolResult": {
         "type": "object",
@@ -14502,6 +14516,20 @@
           "project_directory"
         ],
         "description": "The result of `open_project`, `reload_project`, `start_playback`, `stop_playback` and\n`close_project`: the stream action each queued on the project's queue."
+      },
+      "OneProjectByItsDirectoryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its stream assets' graph documents."
+          }
+        },
+        "required": [
+          "project_directory"
+        ],
+        "description": "The params of an operation on one project, named by its directory."
       },
       "RemoveProjectToolResult": {
         "type": "object",
@@ -15270,6 +15298,20 @@
             "format": "int64",
             "description": "When the project's history last changed, in whole seconds since the Unix epoch, for\ndisplay only; `null` before its first commit."
           },
+          "project_runtime_version_last_updated_with": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The runtime version the project was last updated with: the one an `open_project` or a\n`reload_project` given `from_scratch` recorded, or, before any, the one that created\nit; `null` for a project that records neither."
+          },
+          "project_unrecorded_import_folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each folder under the project's `imports/` that its `tatolab-project.json` records no\nimport in, in name order: what `remove_unrecorded_import_folders` moves to the Trash."
+          },
           "assets": {
             "type": "array",
             "items": {
@@ -15286,6 +15328,7 @@
           "project_directory",
           "project",
           "project_name",
+          "project_unrecorded_import_folders",
           "assets",
           "transactions_resource_uri"
         ],

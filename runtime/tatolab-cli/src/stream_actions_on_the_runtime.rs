@@ -198,15 +198,58 @@ pub(crate) fn queue_a_project_stream_action(
     caller_working_directory: &Path,
     requested_project_directory: Option<&Path>,
 ) -> Result<u8, TatolabCommandFailure> {
+    queue_a_project_stream_action_given(
+        project_action_tool,
+        stream_action_kind,
+        caller_working_directory,
+        requested_project_directory,
+        serde_json::Map::new(),
+    )
+}
+
+/// `tatolab reload [--dir DIR] [--from-scratch [--remove-unrecorded-imports]]`: queue the
+/// reload of the project, from scratch when `from_scratch` says so, as
+/// [`queue_a_project_stream_action`] queues an action.
+pub(crate) fn reload_project(
+    caller_working_directory: &Path,
+    requested_project_directory: Option<&Path>,
+    from_scratch: bool,
+    remove_unrecorded_imports: bool,
+) -> Result<u8, TatolabCommandFailure> {
+    let mut from_scratch_arguments = serde_json::Map::new();
+    if from_scratch {
+        from_scratch_arguments.insert("from_scratch".to_owned(), true.into());
+    }
+    if remove_unrecorded_imports {
+        from_scratch_arguments.insert("remove_unrecorded_import_folders".to_owned(), true.into());
+    }
+    queue_a_project_stream_action_given(
+        StreamActionTool::ReloadProject,
+        "load",
+        caller_working_directory,
+        requested_project_directory,
+        from_scratch_arguments,
+    )
+}
+
+/// Queue the action `project_action_tool` names on the project, its arguments the project's
+/// directory and `arguments_beside_the_project`, and print it as
+/// [`queue_a_project_stream_action`] says.
+fn queue_a_project_stream_action_given(
+    project_action_tool: StreamActionTool,
+    stream_action_kind: &str,
+    caller_working_directory: &Path,
+    requested_project_directory: Option<&Path>,
+    arguments_beside_the_project: serde_json::Map<String, serde_json::Value>,
+) -> Result<u8, TatolabCommandFailure> {
     let project_load_request = ProjectLoadRequest::of_the_project_a_verb_names(
         caller_working_directory,
         requested_project_directory,
     )?;
+    let mut tool_arguments = project_load_request.project_tool_arguments();
+    tool_arguments.extend(arguments_beside_the_project);
     let project_stream_action_queued: ProjectStreamActionQueuedToolResult =
-        call_one_stream_action_tool(
-            project_action_tool,
-            project_load_request.project_tool_arguments(),
-        )?;
+        call_one_stream_action_tool(project_action_tool, tool_arguments)?;
     write_verb_standard_output(&rendered_project_stream_action_queued_lines(
         &project_stream_action_queued,
         stream_action_kind,

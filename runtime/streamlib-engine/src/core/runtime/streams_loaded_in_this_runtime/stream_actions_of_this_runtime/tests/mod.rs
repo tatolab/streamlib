@@ -382,6 +382,7 @@ impl ProjectWithGraphDocuments {
             only_the_stream_assets: None,
             playback_after_the_load: ProjectPlaybackAfterItsLoad::Playing,
             keeps_each_loaded_stream_whose_node_code_is_unchanged: false,
+            from_scratch: None,
         }
     }
 }
@@ -673,6 +674,7 @@ fn the_stream_action_once_finished(runner: &Runner, action_id: &str) -> StreamAc
 fn project_open_or_reload_request_of(project_directory: &Path) -> ProjectOpenOrReloadRequest {
     ProjectOpenOrReloadRequest {
         project_directory: project_directory.to_path_buf(),
+        from_scratch: None,
     }
 }
 
