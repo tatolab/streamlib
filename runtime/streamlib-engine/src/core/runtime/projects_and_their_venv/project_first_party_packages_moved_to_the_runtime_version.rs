@@ -52,6 +52,17 @@ pub(crate) struct FirstPartyPackageLockedBelowTheRuntimeVersion {
     pub(crate) locked_version: String,
 }
 
+/// Which move of a project's first-party packages is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FirstPartyPackageMove {
+    /// The move a load makes once for a runtime version: one the project's history already
+    /// holds is not made again, and one that fails is logged and the load goes on.
+    OncePerRuntimeVersion,
+    /// The move a from-scratch load makes: made whatever the project's history holds, and one
+    /// that fails fails the load.
+    AgainFromScratch,
+}
+
 /// The `uv.lock` beside a project's `pyproject.toml`.
 const PROJECT_UV_LOCK_FILE_NAME: &str = "uv.lock";
 
@@ -132,14 +143,17 @@ pub(crate) fn first_party_packages_locked_below(
 
 /// Move each first-party package the `uv.lock` of the project in `project_directory` takes
 /// below `runtime_version` up to it with `runtime_unit_uv`, recorded in `history` when the host
-/// handed one. A move `history` already holds under its key, undone since or not, is not made
-/// again. A move that fails leaves `uv.lock` as it was and is logged in uv's own words: the load
-/// goes on with the packages the project holds. Refused only when `is_interrupted_by_the_host`
-/// cut it short.
+/// handed one. A [`FirstPartyPackageMove::OncePerRuntimeVersion`] move `history` already
+/// holds under its key, undone since or not, is not made again, and one that fails leaves
+/// `uv.lock` as it was and is logged in uv's own words: the load goes on with the packages the
+/// project holds. A [`FirstPartyPackageMove::AgainFromScratch`] move is made whatever `history`
+/// holds, recorded under a key of its own, and one that fails leaves `uv.lock` as it was and
+/// fails in uv's own words. Refused when `is_interrupted_by_the_host` cut it short.
 pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     project_directory: &Path,
     runtime_unit_uv: &Path,
     runtime_version: &str,
+    which_move: FirstPartyPackageMove,
     history: Option<&dyn ProjectHistoryRecordingFirstPartyPackageMoves>,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
 ) -> Result<(), ProjectVenvNotMade> {
@@ -155,8 +169,28 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
         return Ok(());
     }
     let project = project_directory.display();
-    let move_key = the_first_party_package_move_key_to(runtime_version);
-    if let Some(history) = history {
+    let move_key = match which_move {
+        FirstPartyPackageMove::OncePerRuntimeVersion => {
+            the_first_party_package_move_key_to(runtime_version)
+        }
+        FirstPartyPackageMove::AgainFromScratch => format!(
+            "{}-from-scratch-{}",
+            the_first_party_package_move_key_to(runtime_version),
+            uuid::Uuid::new_v4()
+        ),
+    };
+    let not_moved = |why: String| match which_move {
+        FirstPartyPackageMove::OncePerRuntimeVersion => {
+            tracing::warn!("{why}");
+            Ok(())
+        }
+        FirstPartyPackageMove::AgainFromScratch => Err(ProjectVenvNotMade::Failed {
+            failed_because: why,
+        }),
+    };
+    if let Some(history) = history
+        && which_move == FirstPartyPackageMove::OncePerRuntimeVersion
+    {
         match history.holds_a_move_recorded_under(project_directory, &move_key) {
             Ok(true) => {
                 tracing::info!(
@@ -204,12 +238,11 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     ) {
         Ok(run) => run,
         Err(not_started) => {
-            tracing::warn!(
+            return not_moved(format!(
                 "the first-party packages of {project} were not moved to {runtime_version}: `{} \
                  lock` could not be started: {not_started}",
                 runtime_unit_uv.display()
-            );
-            return Ok(());
+            ));
         }
     };
     if matches!(
@@ -224,24 +257,22 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     }
     if !run.exited_successfully() {
         put_the_uv_lock_back();
-        tracing::warn!(
+        return not_moved(format!(
             "the first-party packages of {project} were not moved to {runtime_version}: `uv lock` \
              exited with {}. {}",
             run.exit_status_rendered(),
             run.standard_error_as_a_refusal_quotes_it()
-        );
-        return Ok(());
+        ));
     }
     let uv_lock_moved = match std::fs::read(&uv_lock_path) {
         Ok(uv_lock_moved) => uv_lock_moved,
         Err(unread) => {
             put_the_uv_lock_back();
-            tracing::warn!(
+            return not_moved(format!(
                 "the first-party packages of {project} were not moved: the new {} was not read: \
                  {unread}",
                 uv_lock_path.display()
-            );
-            return Ok(());
+            ));
         }
     };
     if uv_lock_moved == uv_lock_as_it_was {
@@ -418,10 +449,26 @@ mod tests {
             &self,
             history: Option<&dyn ProjectHistoryRecordingFirstPartyPackageMoves>,
         ) -> Result<(), ProjectVenvNotMade> {
+            self.make_the_move(FirstPartyPackageMove::OncePerRuntimeVersion, history)
+        }
+
+        fn move_from_scratch_with(
+            &self,
+            history: Option<&dyn ProjectHistoryRecordingFirstPartyPackageMoves>,
+        ) -> Result<(), ProjectVenvNotMade> {
+            self.make_the_move(FirstPartyPackageMove::AgainFromScratch, history)
+        }
+
+        fn make_the_move(
+            &self,
+            which_move: FirstPartyPackageMove,
+            history: Option<&dyn ProjectHistoryRecordingFirstPartyPackageMoves>,
+        ) -> Result<(), ProjectVenvNotMade> {
             move_the_projects_first_party_packages_to_the_runtime_version(
                 &self.project_directory,
                 &self.stub_uv,
                 RUNTIME_VERSION,
+                which_move,
                 history,
                 &|| false,
             )
@@ -563,6 +610,51 @@ mod tests {
     }
 
     #[test]
+    fn a_from_scratch_move_is_made_though_the_history_holds_the_runtime_versions_move() {
+        let project = a_project_locking_tatolab_stream_at_0_68_27(WRITES_THE_MOVED_LOCK);
+        let key_of_the_runtime_versions_move = the_first_party_package_move_key_to(RUNTIME_VERSION);
+        let history = HistoryRecordingInMemory {
+            moves_recorded_before: vec![key_of_the_runtime_versions_move.clone()],
+            ..HistoryRecordingInMemory::default()
+        };
+
+        project
+            .move_from_scratch_with(Some(&history))
+            .expect("the move");
+
+        let recorded = history.recorded.lock();
+        let [(key_recorded_under, uv_lock_recorded)] = recorded.as_slice() else {
+            panic!("one move is recorded, got {recorded:?}");
+        };
+        assert_eq!(uv_lock_recorded, "the moved lock\n");
+        assert!(
+            key_recorded_under
+                .starts_with(&format!("{key_of_the_runtime_versions_move}-from-scratch-")),
+            "a key of its own, so the history applies it: {key_recorded_under}"
+        );
+    }
+
+    #[test]
+    fn a_from_scratch_move_that_fails_fails_in_uvs_words_with_the_uv_lock_as_it_was() {
+        let project = a_project_locking_tatolab_stream_at_0_68_27(
+            "echo 'half written' > uv.lock\necho 'error: no version of tatolab-stream==0.68.29' >&2\nexit 1",
+        );
+        let lock_as_it_was = project.uv_lock();
+
+        let failed = project.move_from_scratch_with(None);
+
+        let Err(ProjectVenvNotMade::Failed { failed_because }) = failed else {
+            panic!("the move fails the load, got {failed:?}");
+        };
+        assert!(
+            failed_because.contains("were not moved to 0.68.29")
+                && failed_because.contains("no version of tatolab-stream==0.68.29"),
+            "{failed_because}"
+        );
+        assert_eq!(project.uv_lock(), lock_as_it_was);
+    }
+
+    #[test]
     fn a_project_whose_first_party_packages_are_current_runs_no_uv() {
         let project = ProjectLockingWithAStubUv::holding(
             &a_uv_lock_of(&[a_locked_package("tatolab-stream", "0.68.29", FROM_AN_INDEX)]),
@@ -584,6 +676,7 @@ mod tests {
             &project.project_directory,
             &project.stub_uv,
             RUNTIME_VERSION,
+            FirstPartyPackageMove::OncePerRuntimeVersion,
             None,
             &|| project.uv_runs.exists(),
         );

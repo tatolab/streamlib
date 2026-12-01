@@ -13,6 +13,7 @@ mod node_ui_manifest_check;
 mod project_asset;
 #[cfg(feature = "history")]
 mod project_asset_file_bytes;
+mod project_brought_to_this_runtime;
 mod project_file;
 mod project_file_access;
 #[cfg(feature = "history")]
@@ -76,6 +77,11 @@ pub use project_asset::{
 };
 #[cfg(feature = "history")]
 pub use project_asset_file_bytes::{PROJECT_UPLOADS_DIRECTORY, the_upload_file_of};
+pub use project_brought_to_this_runtime::{
+    every_unrecorded_import_folder_in, record_the_project_updated_with_this_runtime,
+    remove_every_unrecorded_import_folder_in,
+    the_runtime_version_the_project_was_last_updated_with,
+};
 pub use project_file::{
     PROJECT_FILE_NAME, ProjectImport, THIS_RUNTIME_VERSION, TatolabProjectFile,
 };

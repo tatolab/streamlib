@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_project_repository::the_runtime_version_the_project_was_last_updated_with;
 
 #[test]
 #[serial]
@@ -351,4 +352,132 @@ fn a_runtime_handed_its_uv_twice_refuses_the_second() {
     let refusal = refusal_of(runner.set_runtime_unit_uv_executable(PathBuf::from("/elsewhere/uv")));
 
     assert!(refusal.contains("/opt/tatolab/bin/uv"), "{refusal}");
+}
+
+fn a_from_scratch_request_of(
+    project_directory: &Path,
+    removes_unrecorded_import_folders: bool,
+) -> ProjectOpenOrReloadRequest {
+    ProjectOpenOrReloadRequest {
+        project_directory: project_directory.to_path_buf(),
+        from_scratch: Some(ProjectLoadedFromScratch {
+            removes_unrecorded_import_folders,
+        }),
+    }
+}
+
+fn the_runtime_version_last_updated_with(project: &ProjectWithGraphDocuments) -> Option<String> {
+    the_runtime_version_the_project_was_last_updated_with(
+        project.path(),
+        &TatolabProjectFile::read_from_project_directory(project.path()).expect("the project"),
+    )
+}
+
+/// `project` given a folder under its `imports/` that its project file records no import in.
+fn an_unrecorded_import_folder_in(project: &ProjectWithGraphDocuments) -> PathBuf {
+    let folder = project.path().join("imports").join("left-behind");
+    std::fs::create_dir_all(&folder).expect("the unrecorded import folder");
+    std::fs::write(folder.join("node.py"), "").expect("a file in it");
+    folder
+}
+
+#[test]
+#[serial]
+fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_with_this_runtime() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
+    stub_uv.handed_to(&runner);
+    let opened = runner
+        .open_project(project_open_or_reload_request_of(project.path()))
+        .expect("an open of a project is queued");
+    the_stream_action_once_finished(&runner, &opened.action_id);
+    assert_eq!(stub_uv.runs(), ["sync"]);
+    let updated_with_before = the_runtime_version_last_updated_with(&project);
+    let marker_in_the_venv_the_open_made = project.path().join(".venv").join("made-by-the-open");
+    std::fs::write(&marker_in_the_venv_the_open_made, "").unwrap();
+    let unrecorded_import_folder = an_unrecorded_import_folder_in(&project);
+
+    let queued = runner
+        .reload_project(a_from_scratch_request_of(project.path(), false))
+        .expect("a from-scratch reload of an open project is queued");
+    let reloaded = the_stream_action_once_finished(&runner, &queued.action_id);
+
+    assert_eq!(reloaded.state, StreamActionState::Done, "{reloaded:?}");
+    assert_eq!(
+        stub_uv.runs(),
+        ["sync", "sync"],
+        "a venv whose interpreter runs is made again all the same"
+    );
+    assert!(project.interpreter().is_file());
+    assert!(
+        !marker_in_the_venv_the_open_made.exists(),
+        "the venv the open made is removed, not synced over"
+    );
+    assert_ne!(
+        updated_with_before.as_deref(),
+        Some(env!("CARGO_PKG_VERSION")),
+        "the fixture's project was not yet updated with this runtime"
+    );
+    assert_eq!(
+        the_runtime_version_last_updated_with(&project).as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert!(
+        unrecorded_import_folder.is_dir(),
+        "an unrecorded import folder stays unless its removal was asked for"
+    );
+}
+
+#[test]
+#[serial]
+fn a_from_scratch_open_asked_to_removes_each_unrecorded_import_folder() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
+    stub_uv.handed_to(&runner);
+    let unrecorded_import_folder = an_unrecorded_import_folder_in(&project);
+
+    let queued = runner
+        .open_project(a_from_scratch_request_of(project.path(), true))
+        .expect("a from-scratch open is queued");
+    let opened = the_stream_action_once_finished(&runner, &queued.action_id);
+
+    assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
+    assert!(!unrecorded_import_folder.exists());
+    assert_eq!(
+        the_runtime_version_last_updated_with(&project).as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+#[serial]
+fn a_from_scratch_open_whose_venv_is_not_made_leaves_the_project_not_updated() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let stub_uv = StubRuntimeUnitUv::failing_writing(UV_RESOLUTION_FAILURE);
+    stub_uv.handed_to(&runner);
+    let updated_with_before = the_runtime_version_last_updated_with(&project);
+
+    let queued = runner
+        .open_project(a_from_scratch_request_of(project.path(), false))
+        .expect("a from-scratch open is queued");
+    the_stream_action_once_finished(&runner, &queued.action_id);
+
+    assert_eq!(
+        the_runtime_version_last_updated_with(&project),
+        updated_with_before
+    );
+    let listed = runner.list_streams();
+    assert!(
+        listed.iter().all(|listing| listing
+            .failed_because
+            .as_deref()
+            .is_some_and(|why| why.contains("No solution found"))),
+        "each stream is failed in uv's words: {listed:?}"
+    );
 }

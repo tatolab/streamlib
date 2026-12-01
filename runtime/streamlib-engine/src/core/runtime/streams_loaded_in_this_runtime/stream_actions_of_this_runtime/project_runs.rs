@@ -104,6 +104,7 @@ impl Runner {
             only_the_stream_assets,
             playback_after_the_load,
             keeps_each_loaded_stream_whose_node_code_is_unchanged,
+            from_scratch,
         } = request;
         let Some(stream_records) = self.stream_records() else {
             return Err(Error::Configuration(format!(
@@ -171,6 +172,7 @@ impl Runner {
         let mut why_the_projects_venv_was_not_made = None;
         match self.make_the_projects_venv(
             &project.project_directory,
+            from_scratch,
             is_interrupted,
             progress.map(StreamActionProgress::report_of_the_next_venv_sync),
         ) {
@@ -392,6 +394,7 @@ impl Runner {
             Some(BTreeSet::from([stream_asset])),
             playback_after_the_load,
             StreamActionKind::Load,
+            None,
         ))
     }
 
@@ -450,6 +453,7 @@ impl Runner {
             Some(stream_assets_to_load),
             playback_after_the_load,
             StreamActionKind::Load,
+            None,
         ))
     }
 

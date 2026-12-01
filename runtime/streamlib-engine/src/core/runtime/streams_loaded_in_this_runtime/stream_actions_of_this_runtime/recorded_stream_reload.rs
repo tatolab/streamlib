@@ -620,7 +620,7 @@ impl Runner {
         else {
             return Ok(());
         };
-        Ok(self.make_the_projects_venv(&project_directory, is_interrupted, None)?)
+        Ok(self.make_the_projects_venv(&project_directory, None, is_interrupted, None)?)
     }
 
     /// Load a recorded stream from `record` and the graph `graph` its document holds, started

@@ -184,18 +184,9 @@ pub(crate) fn make_the_projects_venv_current_with_the_runtime_unit_uv(
             what_interrupted_a_load()
         )))
     };
-    declare_each_first_party_module_in_the_project(project_directory, first_party_module_wheels)?;
-    declare_the_core_nodes_project_in_the_project(
+    declare_what_the_runtime_unit_carries_in_the_project(
         project_directory,
-        packages_the_runtime_unit_carries
-            .core_nodes_project_directory
-            .as_deref(),
-    )?;
-    declare_the_carried_wheels_in_the_project(
-        project_directory,
-        packages_the_runtime_unit_carries
-            .carried_wheels_directory
-            .as_deref(),
+        packages_the_runtime_unit_carries,
     )?;
     let interpreter = the_projects_venv_interpreter(project_directory);
     let venv = project_directory.join(".venv");
@@ -274,6 +265,60 @@ pub(crate) fn make_the_projects_venv_current_with_the_runtime_unit_uv(
     )
 }
 
+/// Declare each package of `packages_the_runtime_unit_carries` in the project at
+/// `project_directory`: its first-party modules, the Core Nodes project and its carried wheels,
+/// each linked into the project and named in its `pyproject.toml`.
+pub(crate) fn declare_what_the_runtime_unit_carries_in_the_project(
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Result<(), ProjectVenvNotMade> {
+    declare_each_first_party_module_in_the_project(
+        project_directory,
+        &packages_the_runtime_unit_carries.first_party_module_wheels,
+    )?;
+    declare_the_core_nodes_project_in_the_project(
+        project_directory,
+        packages_the_runtime_unit_carries
+            .core_nodes_project_directory
+            .as_deref(),
+    )?;
+    declare_the_carried_wheels_in_the_project(
+        project_directory,
+        packages_the_runtime_unit_carries
+            .carried_wheels_directory
+            .as_deref(),
+    )
+}
+
+/// Make the `.venv` of the project in `project_directory` again from nothing with
+/// `runtime_unit_uv`: what stands at `.venv` is removed, whether or not its interpreter runs,
+/// and [`make_the_projects_venv_current_with_the_runtime_unit_uv`] makes it. A runtime given
+/// no uv removes nothing and fails saying so.
+pub(crate) fn make_the_projects_venv_from_scratch_with_the_runtime_unit_uv(
+    project_directory: &Path,
+    runtime_unit_uv: Option<&Path>,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+    is_interrupted_by_the_host: &dyn Fn() -> bool,
+    report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
+) -> Result<(), ProjectVenvNotMade> {
+    if !runtime_unit_uv.is_some_and(Path::is_file) {
+        return Err(ProjectVenvNotMade::Failed {
+            failed_because: format!(
+                "the .venv of {} was not made again: {THE_RUNTIME_UNIT_CARRIES_NO_UV}",
+                project_directory.display()
+            ),
+        });
+    }
+    remove_what_stands_at(&project_directory.join(".venv"))?;
+    make_the_projects_venv_current_with_the_runtime_unit_uv(
+        project_directory,
+        runtime_unit_uv,
+        packages_the_runtime_unit_carries,
+        is_interrupted_by_the_host,
+        report_of_the_venv_sync,
+    )
+}
+
 /// `<runtime_unit_uv> lock` in `project_directory`, each package the unit carries declared in
 /// the project first, offline first when the unit carries wheels; refused in uv's own words
 /// when the requirements its `pyproject.toml` declares cannot be resolved.
@@ -282,23 +327,9 @@ pub(crate) fn lock_the_projects_python_requirements_with_the_runtime_unit_uv(
     runtime_unit_uv: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
 ) -> Result<(), String> {
-    declare_each_first_party_module_in_the_project(
+    declare_what_the_runtime_unit_carries_in_the_project(
         project_directory,
-        &packages_the_runtime_unit_carries.first_party_module_wheels,
-    )
-    .map_err(|not_declared| Error::from(not_declared).to_string())?;
-    declare_the_core_nodes_project_in_the_project(
-        project_directory,
-        packages_the_runtime_unit_carries
-            .core_nodes_project_directory
-            .as_deref(),
-    )
-    .map_err(|not_declared| Error::from(not_declared).to_string())?;
-    declare_the_carried_wheels_in_the_project(
-        project_directory,
-        packages_the_runtime_unit_carries
-            .carried_wheels_directory
-            .as_deref(),
+        packages_the_runtime_unit_carries,
     )
     .map_err(|not_declared| Error::from(not_declared).to_string())?;
     let runs = the_uv_runs_tried_in_turn(

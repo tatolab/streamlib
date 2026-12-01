@@ -46,18 +46,34 @@ impl Runner {
 
     /// Make the `.venv` of the project in `project_directory` current with the
     /// uv this runtime was handed and the first-party modules beside its lend,
-    /// its sync reported to `report_of_the_venv_sync` when one is given.
+    /// its sync reported to `report_of_the_venv_sync` when one is given. What the runtime unit
+    /// carries is declared in the project before its first-party packages are moved to this
+    /// runtime's version, so the move locks against this runtime's wheels and never the last
+    /// one's. Given `from_scratch`, the project is brought to this runtime from nothing: its
+    /// unrecorded import folders are removed when `from_scratch` says so, its first-party
+    /// packages are moved whatever its history holds, a move that fails failing the making, its
+    /// `.venv` is removed and made again, and the project is recorded updated with this
+    /// runtime's version.
     pub(super) fn make_the_projects_venv(
         &self,
         project_directory: &Path,
+        from_scratch: Option<ProjectLoadedFromScratch>,
         is_interrupted: &dyn Fn() -> bool,
         report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
     ) -> std::result::Result<(), ProjectVenvNotMade> {
+        let packages_this_runtime_unit_carries = self.packages_this_runtime_unit_carries();
+        if from_scratch.is_some_and(|from_scratch| from_scratch.removes_unrecorded_import_folders) {
+            remove_the_unrecorded_import_folders_of_the_project_in(project_directory)?;
+        }
         let runtime_unit_uv = self
             .engine_resources_shared_by_every_stream
             .runtime_unit_uv_executable
             .get();
         if let Some(runtime_unit_uv) = runtime_unit_uv.filter(|uv| uv.is_file()) {
+            declare_what_the_runtime_unit_carries_in_the_project(
+                project_directory,
+                &packages_this_runtime_unit_carries,
+            )?;
             let history = self
                 .engine_resources_shared_by_every_stream
                 .project_history_recording_first_party_package_moves
@@ -67,17 +83,40 @@ impl Runner {
                 project_directory,
                 runtime_unit_uv,
                 env!("CARGO_PKG_VERSION"),
+                match from_scratch {
+                    Some(_) => FirstPartyPackageMove::AgainFromScratch,
+                    None => FirstPartyPackageMove::OncePerRuntimeVersion,
+                },
                 history.as_deref(),
                 is_interrupted,
             )?;
         }
-        make_the_projects_venv_current_with_the_runtime_unit_uv(
+        if from_scratch.is_none() {
+            return make_the_projects_venv_current_with_the_runtime_unit_uv(
+                project_directory,
+                runtime_unit_uv,
+                &packages_this_runtime_unit_carries,
+                is_interrupted,
+                report_of_the_venv_sync,
+            );
+        }
+        make_the_projects_venv_from_scratch_with_the_runtime_unit_uv(
             project_directory,
             runtime_unit_uv,
-            &self.packages_this_runtime_unit_carries(),
+            &packages_this_runtime_unit_carries,
             is_interrupted,
             report_of_the_venv_sync,
-        )
+        )?;
+        record_the_project_updated_with_this_runtime(project_directory).map_err(|not_recorded| {
+            ProjectVenvNotMade::Failed {
+                failed_because: format!(
+                    "{} was brought to this runtime, and that was not recorded in its `{}`, so \
+                     it still reads as updated with an earlier one: {not_recorded}",
+                    project_directory.display(),
+                    PROJECT_RUNTIME_DIRECTORY
+                ),
+            }
+        })
     }
 
     /// Queue the making current of the `.venv` of the project in `project_directory` on its
@@ -129,6 +168,7 @@ impl Runner {
         progress.is_on(StreamActionStep::MakingTheVenv);
         let made = self.make_the_projects_venv(
             project_directory,
+            None,
             &|| progress.is_interrupted(),
             Some(progress.report_of_the_next_venv_sync()),
         );
@@ -138,4 +178,31 @@ impl Runner {
             Err(ProjectVenvNotMade::Failed { failed_because }) => Err(failed_because),
         });
     }
+}
+
+/// Remove each folder under the `imports/` of the project in `project_directory` that its
+/// project file records no import in, each named in the log. A directory holding no project
+/// is left for the load to refuse.
+fn remove_the_unrecorded_import_folders_of_the_project_in(
+    project_directory: &Path,
+) -> std::result::Result<(), ProjectVenvNotMade> {
+    let Ok(project_file) = TatolabProjectFile::read_from_project_directory(project_directory)
+    else {
+        return Ok(());
+    };
+    let removed = remove_every_unrecorded_import_folder_in(project_directory, &project_file)
+        .map_err(|not_removed| ProjectVenvNotMade::Failed {
+            failed_because: format!(
+                "a folder under the `imports/` of {} that its project file does not record \
+                 could not be removed: {not_removed}",
+                project_directory.display()
+            ),
+        })?;
+    for folder in removed {
+        tracing::info!(
+            "removed `imports/{folder}` from {}: its project file records no import there",
+            project_directory.display()
+        );
+    }
+    Ok(())
 }
