@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import tomllib
 from check_in_tree_projects_node_code import (
     FAILED_EXIT_CODE,
     NOT_FULLY_CHECKED_EXIT_CODE,
@@ -115,6 +116,44 @@ class InTreeProjectsTest(unittest.TestCase):
             self.assertFalse((checked / "tests").exists())
             self.assertEqual(json.loads((checked / "tatolab-project.json").read_text())["name"], "tatolab-compositor")
             self.assertFalse((package / "tatolab-project.json").exists())
+
+    def test_an_example_naming_workspace_sources_is_checked_in_a_copy_that_builds_this_checkouts_packages(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            repository = Path(scratch) / "repository"
+            example = repository / "examples/camera-display"
+            pyproject_text = (
+                '[project]\nname = "camera-display"\ndependencies = ["tatolab-camera"]\n\n'
+                '[[tool.uv.index]]\nname = "tatolab"\nurl = "https://get.tatolab.com/simple/"\n\n'
+                "[tool.tatolab.workspace-sources]\n"
+                'tatolab-camera = { path = "../../packages/tatolab-camera", editable = false }\n'
+            )
+            write(example / "pyproject.toml", pyproject_text)
+            write(example / "tatolab-project.json", "{}")
+            write(example / "nodes/a.py")
+            (repository / "packages/tatolab-camera").mkdir(parents=True)
+            scratch_projects = Path(scratch) / "scratch"
+            scratch_projects.mkdir()
+
+            checked = the_directory_to_check(InTreeProject("examples/camera-display", example, True), scratch_projects)
+
+            self.assertEqual(checked, scratch_projects / "examples/camera-display")
+            self.assertTrue((checked / "nodes/a.py").is_file())
+            pyproject = tomllib.loads((checked / "pyproject.toml").read_text(encoding="utf-8"))
+            self.assertEqual(
+                pyproject["tool"]["uv"]["sources"],
+                {"tatolab-camera": {"path": str((repository / "packages/tatolab-camera").resolve()), "editable": False}},
+            )
+            self.assertEqual((example / "pyproject.toml").read_text(encoding="utf-8"), pyproject_text)
+
+    def test_a_project_naming_no_workspace_source_is_checked_where_it_is(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            example = Path(scratch) / "examples/plain"
+            write(example / "pyproject.toml", '[project]\nname = "plain"\n')
+            write(example / "tatolab-project.json", "{}")
+
+            self.assertEqual(the_directory_to_check(InTreeProject("examples/plain", example, True), Path(scratch)), example)
 
 
 class JudgeACheckAnswerTest(unittest.TestCase):

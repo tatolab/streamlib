@@ -3,3 +3,9 @@ name = "raytracing-showcase"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = ["tatolab-stream>=0.54.3"]
+
+# Each `tatolab-*` package comes from Tatolab's index, as it does for a person's project, so this
+# example opened with any installed Tato Studio runs the packages of that runtime's release.
+[[tool.uv.index]]
+name = "tatolab"
+url = "https://get.tatolab.com/simple/"
