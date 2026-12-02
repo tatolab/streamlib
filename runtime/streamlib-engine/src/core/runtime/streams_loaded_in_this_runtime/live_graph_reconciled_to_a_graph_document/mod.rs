@@ -20,8 +20,9 @@ use crate::core::graph::graph_snapshot::{
     LinkSetAside,
 };
 use crate::core::graph::{
-    ALinkConnected, Graph, LinkUniqueId, NodeRunId, TheEndsALinkIsJudgedBy,
-    a_link_made_now_would_be_refused, cast_exposed_name_to_url_safe, the_ends_a_link_is_judged_by,
+    ALinkConnected, Graph, GraphNodeWithComponents, LinkUniqueId, NodeRunId, StateComponent,
+    TheEndsALinkIsJudgedBy, a_link_made_now_would_be_refused, cast_exposed_name_to_url_safe,
+    the_ends_a_link_is_judged_by,
 };
 use crate::core::logging::carrying_this_threads_project_log_route_entry;
 use crate::core::nodes::NodeSpec;
@@ -493,15 +494,32 @@ impl LoadedStreamInThisRuntime {
         saved_values_handed_over
     }
 
-    /// Log that the next commit makes each of `kept_live_nodes` anew in place when it is failed,
-    /// which the commit judges, so a reload that keeps a failed node tries it again from what the
-    /// document and the node code hold now.
+    /// Log that the next commit makes each of `kept_live_nodes` that is failed for a cause an
+    /// edit makes anew anew in place, so a reload that keeps a failed node tries it again from
+    /// what the document and the node code hold now.
     fn make_anew_each_failed_node_of(&self, kept_live_nodes: &[LiveNodeAsTheGraphHoldsIt]) {
-        self.compiler.log_that_each_failed_node_is_made_anew(
+        let failed: Vec<NodeRunId> = self.compiler.scope_reading(|graph| {
             kept_live_nodes
                 .iter()
-                .map(|live_node| &live_node.node_run_id),
-        );
+                .filter(|live_node| {
+                    graph
+                        .traversal()
+                        .v(&live_node.node_run_id)
+                        .first()
+                        .and_then(|node| node.get::<StateComponent>())
+                        .is_some_and(|state| {
+                            state
+                                .clone_inner()
+                                .is_failed_for_a_cause_an_edit_makes_anew()
+                        })
+                })
+                .map(|live_node| live_node.node_run_id.clone())
+                .collect()
+        });
+        if !failed.is_empty() {
+            self.compiler
+                .log_that_each_failed_node_is_made_anew(&failed);
+        }
     }
 
     /// Describe each type `graph_whose_every_node_holds_a_uuid` names into this stream, then

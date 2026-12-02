@@ -30,11 +30,12 @@ pub struct ObservableNodeState {
     changed: Condvar,
     /// Why the node failed, while it stays failed.
     failure: Mutex<Option<NodeFailure>>,
-    /// How many times the node failed since it was added, so a retry the runtime planned after
-    /// one failure is dropped once the node was made anew or failed again since.
-    failures_so_far: AtomicU64,
+    /// How many times the node was made anew in place since it was added, so a retry the
+    /// runtime planned after a failure is dropped once the node was made anew since; a node
+    /// failed again while still failed keeps its retry.
+    made_anew_so_far: AtomicU64,
     /// The waits before the runtime makes the node anew after a failure whose cause lies outside
-    /// the graph, and when it was last made anew.
+    /// the graph, and since when it has run.
     retries_by_the_runtime: Mutex<RetriesByTheRuntime>,
     helper_process_restarts: Mutex<HelperProcessRestartRecord>,
     process_raising_because: Mutex<Option<String>>,
@@ -58,7 +59,10 @@ struct NodeStateChangesPublishedOnItsStreamsTopic {
 #[derive(Debug, Default)]
 struct RetriesByTheRuntime {
     wait: DoublingWait,
-    made_anew_at: Option<Instant>,
+    /// Whether the node was ever made anew in place.
+    made_anew: bool,
+    /// Since when the node has run, once it reached `Running` after it was last made anew.
+    running_since: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -75,7 +79,7 @@ impl ObservableNodeState {
             current: Mutex::new(initial),
             changed: Condvar::new(),
             failure: Mutex::new(None),
-            failures_so_far: AtomicU64::new(0),
+            made_anew_so_far: AtomicU64::new(0),
             retries_by_the_runtime: Mutex::new(RetriesByTheRuntime::default()),
             helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
             process_raising_because: Mutex::new(None),
@@ -112,6 +116,12 @@ impl ObservableNodeState {
         if old_state == new_state {
             return;
         }
+        if new_state == NodeState::Running {
+            self.retries_by_the_runtime
+                .lock()
+                .running_since
+                .get_or_insert_with(Instant::now);
+        }
         if let Some(published_as) = &*self.state_changes_published_as.lock() {
             published_as
                 .stream
@@ -145,7 +155,6 @@ impl ObservableNodeState {
             cause,
             words: words.into(),
         });
-        self.failures_so_far.fetch_add(1, Ordering::Relaxed);
         self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
     }
 
@@ -154,14 +163,17 @@ impl ObservableNodeState {
     pub fn forget_its_failure_to_be_built_anew(&self) {
         let mut current = self.current.lock();
         if self.failure.lock().take().is_some() {
-            self.retries_by_the_runtime.lock().made_anew_at = Some(Instant::now());
+            let mut retries = self.retries_by_the_runtime.lock();
+            retries.made_anew = true;
+            retries.running_since = None;
+            self.made_anew_so_far.fetch_add(1, Ordering::Relaxed);
         }
         self.write_the_state_and_publish_the_change(&mut current, NodeState::Pending);
     }
 
-    /// How many times the node failed since it was added.
-    pub fn failures_so_far(&self) -> u64 {
-        self.failures_so_far.load(Ordering::Relaxed)
+    /// How many times the node was made anew in place since it was added.
+    pub fn made_anew_so_far(&self) -> u64 {
+        self.made_anew_so_far.load(Ordering::Relaxed)
     }
 
     /// The wait before the runtime makes the node anew after the failure it has now: the first
@@ -169,9 +181,10 @@ impl ObservableNodeState {
     /// last one otherwise, up to the longest wait.
     pub fn take_the_wait_before_the_runtime_makes_it_anew(&self) -> Duration {
         let mut retries = self.retries_by_the_runtime.lock();
-        let ran_a_healthy_run = retries.made_anew_at.is_none_or(|made_anew_at| {
-            made_anew_at.elapsed() >= CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF
-        });
+        let ran_a_healthy_run = !retries.made_anew
+            || retries.running_since.is_some_and(|running_since| {
+                running_since.elapsed() >= CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF
+            });
         if ran_a_healthy_run {
             retries.wait = DoublingWait::new();
         }

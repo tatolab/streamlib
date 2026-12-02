@@ -346,9 +346,10 @@ pub enum DiagnosticRecoveryOnTheWire {
     /// it, or fix its code: the runtime makes that node anew in place from the change, while the
     /// rest of its stream runs.
     ChangeAnInput,
-    /// Nothing: the cause lies outside the graph, and the runtime makes the failed node the place
-    /// names anew in place by itself, waiting twice as long after each failure, while the rest of
-    /// its stream runs. A change of an input or a link of the node makes it anew at once.
+    /// Nothing: the cause lies outside the graph, and the runtime tries again by itself, waiting
+    /// twice as long after each failure, while the rest of its stream runs: it makes the failed
+    /// node the place names anew in place, or builds again the computed value of it a device
+    /// refused. A change of an input or a link of the node tries again at once.
     WaitWhileTheRuntimeRetries,
     /// Close the project with `close_project` and open it again with `open_project`: an open
     /// asks the machine's person for the capture device's access, which a stream re-loaded on

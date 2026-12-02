@@ -47,8 +47,8 @@ impl GraphChangeListener {
     }
 
     /// Make the node `node_run_id` anew once its cause may have passed, when it failed for a
-    /// cause the runtime retries: after the wait its failures so far earn, unless it was made
-    /// anew or failed again meanwhile.
+    /// cause the runtime retries while the stream is started: after the wait its failures so far
+    /// earn, unless it was made anew meanwhile.
     fn make_anew_after_a_wait_when_the_runtime_retries(&self, node_run_id: &NodeRunId) {
         let Some(state) = self
             .compiler
@@ -59,13 +59,13 @@ impl GraphChangeListener {
         let Some(cause) = state.failure_cause() else {
             return;
         };
-        if !cause.is_retried_by_the_runtime() {
+        if !cause.is_retried_by_the_runtime() || *self.status.lock() != RuntimeStatus::Started {
             return;
         }
         let Some(runtime_context) = self.runtime_context.lock().clone() else {
             return;
         };
-        let failures_when_planned = state.failures_so_far();
+        let made_anew_when_planned = state.made_anew_so_far();
         let wait = state.take_the_wait_before_the_runtime_makes_it_anew();
         tracing::info!(
             "[{node_run_id}] failed for a cause outside the graph ({:?}); the runtime makes it \
@@ -79,7 +79,7 @@ impl GraphChangeListener {
         runtime_context.tokio_handle().spawn(async move {
             tokio::time::sleep(wait).await;
             let still_the_same_failure = state.current() == NodeState::Error
-                && state.failures_so_far() == failures_when_planned;
+                && state.made_anew_so_far() == made_anew_when_planned;
             if !still_the_same_failure || *status.lock() != RuntimeStatus::Started {
                 return;
             }
@@ -167,8 +167,25 @@ impl EventListener for GraphChangeListener {
         Ok(())
     }
 
-    /// A lost event may have been a `GraphDidChange`, so the graph is compiled as if it was.
+    /// A lost event may have been a `GraphDidChange`, so the graph is compiled as if it was, or
+    /// a node's failure, so each failed node the runtime retries is planned again; a retry
+    /// planned twice makes it anew once, as the later finds it made anew.
     fn on_events_lost(&mut self, _lost_event_count: u64) -> Result<()> {
+        let failed_nodes: Vec<NodeRunId> = self.compiler.scope_reading(|graph| {
+            graph
+                .traversal()
+                .v(())
+                .iter()
+                .filter(|node| {
+                    node.get::<StateComponent>()
+                        .is_some_and(|state| state.clone_inner().current() == NodeState::Error)
+                })
+                .map(|node| node.id.clone())
+                .collect()
+        });
+        for node_run_id in &failed_nodes {
+            self.make_anew_after_a_wait_when_the_runtime_retries(node_run_id);
+        }
         self.commit_the_graph_once_started();
         Ok(())
     }
