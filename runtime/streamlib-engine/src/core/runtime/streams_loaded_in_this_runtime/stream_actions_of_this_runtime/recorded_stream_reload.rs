@@ -301,9 +301,8 @@ impl Runner {
             } else {
                 record
             };
-            let failed_for_more_than_a_refused_start = record.is_held_stopped_by_its_failure();
-            let playback_after_the_load = if record.stopped || failed_for_more_than_a_refused_start
-            {
+            let held_by_its_failure = record.is_held_stopped_by_its_failure();
+            let playback_after_the_load = if record.stopped || held_by_its_failure {
                 ProjectPlaybackAfterItsLoad::HeldStopped
             } else {
                 ProjectPlaybackAfterItsLoad::Playing
@@ -342,13 +341,10 @@ impl Runner {
             });
             match reloaded {
                 Ok((stream, Some(start_refusal))) => {
-                    let ended = stream.has_ended();
+                    let (ended, kind) = (stream.has_ended(), start_refusal.kind);
                     let then = if ended {
                         "ending it"
-                    } else if start_refusal
-                        .kind
-                        .is_a_refused_start_the_runtime_makes_again()
-                    {
+                    } else if kind.is_a_refused_start_the_runtime_makes_again() {
                         "holding it loaded and starting it again by itself"
                     } else {
                         "holding it stopped"
@@ -390,7 +386,7 @@ impl Runner {
                         })
                         .or_else(|| stream.why_its_graph_as_held_keeps_this_stream_from_playing());
                     if let Some(why_it_cannot_play) = why_it_cannot_play
-                        && !failed_for_more_than_a_refused_start
+                        && !held_by_its_failure
                     {
                         tracing::error!(
                             "the stream `{stream_id}` re-loaded held stopped from its document, \
@@ -408,15 +404,13 @@ impl Runner {
                         reloads.push(StreamReloadAtTheStart::HeldStopped { stream_id });
                         continue;
                     }
-                    if record.starts_again_by_itself()
-                        && playback_after_the_load == ProjectPlaybackAfterItsLoad::Playing
-                    {
+                    if record.starts_again_by_itself() {
                         if let Err(not_written) = stream_records
                             .change_the_record(&stream_id, StreamRecord::forget_its_refused_start)
                         {
                             tracing::error!(
-                                "the stream `{stream_id}` started at the runtime's start, and its \
-                                 refused start was not forgotten on its record: {not_written}"
+                                "the stream `{stream_id}` started, its refused start not forgotten \
+                                 on its record: {not_written}"
                             );
                         }
                     } else if let Some(failed_because) = &record.failed_because {
