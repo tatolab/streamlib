@@ -338,14 +338,16 @@ impl Runner {
                 )
             });
             match reloaded {
-                Ok((_, Some(start_refusal @ Error::EngineResourceRefusedAtAStreamsStart(_)))) => {
+                Ok((_, Some(start_refusal)))
+                    if start_refusal.kind == StreamFailureKind::GpuContextNotMade =>
+                {
                     tracing::error!(
                         "the stream `{stream_id}` is held stopped, its start refused, and is \
                          started again at the runtime's next start: {start_refusal}"
                     );
                     reloads.push(StreamReloadAtTheStart::NotReloaded {
                         stream_id,
-                        refusal: start_refusal,
+                        refusal: start_refusal.into(),
                     });
                 }
                 Ok((_, Some(start_refusal))) => {
@@ -357,7 +359,7 @@ impl Runner {
                     if let Err(not_written) =
                         stream_records.change_the_record(&stream_id, |recorded| {
                             recorded.mark_open_with_its_playback_stopped();
-                            recorded.fail_as(StreamFailureKind::StartRefused, failed_because);
+                            recorded.fail_as(start_refusal.kind, failed_because);
                         })
                     {
                         tracing::error!(
@@ -642,8 +644,8 @@ impl Runner {
             return record_a_refused_load_failed(
                 stream_records,
                 stream_record,
-                StreamFailureKind::StartRefused,
-                start_refusal,
+                start_refusal.kind,
+                start_refusal.refusal,
             );
         }
         Ok(StreamStateAfterItsRun::Running {
@@ -679,7 +681,7 @@ impl Runner {
         capture_device_access_prompting: CaptureDeviceAccessPrompting,
         playback_after_the_load: ProjectPlaybackAfterItsLoad,
         is_interrupted: &dyn Fn() -> bool,
-    ) -> Result<(Arc<LoadedStreamInThisRuntime>, Option<Error>)> {
+    ) -> Result<(Arc<LoadedStreamInThisRuntime>, Option<StreamStartRefusal>)> {
         let stream_to_load = OneStreamAStreamActionLoads::recorded_by(record, display_name, graph)
             .with_capture_device_access_prompting(capture_device_access_prompting)
             .reading_none_of_its_node_code(
@@ -696,7 +698,7 @@ impl Runner {
         );
         stream.log_route().write_every_record_it_emitted_and_sync();
         match start_refusal {
-            Some(start_refusal) if stream.has_ended() => Err(start_refusal),
+            Some(start_refusal) if stream.has_ended() => Err(start_refusal.into()),
             start_refusal => Ok((stream, start_refusal)),
         }
     }
@@ -708,7 +710,7 @@ impl Runner {
         &self,
         stream: &Arc<LoadedStreamInThisRuntime>,
         playback_after_the_load: ProjectPlaybackAfterItsLoad,
-    ) -> Option<Error> {
+    ) -> Option<StreamStartRefusal> {
         let held_from_its_document = stream
             .why_its_graph_as_held_keeps_this_stream_from_playing()
             .is_some();

@@ -22,7 +22,7 @@ use crate::core::execution::node_scheduling_loop::{
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
-use crate::core::graph::{NodeRunId, ObservableNodeState, StepProgressOfOneNode};
+use crate::core::graph::{NodeFailureCause, NodeRunId, ObservableNodeState, StepProgressOfOneNode};
 use crate::core::nodes::{NodeInstance, NodeState};
 
 mod links_an_end_refused_wired_again;
@@ -281,7 +281,14 @@ fn run_manual_mode(
             id,
             isolation_tier.as_str(),
         );
-        state.transition_to(NodeState::Error);
+        state.fail_as(
+            NodeFailureCause::IsolationTierUntrusted,
+            format!(
+                "refused: untrusted isolation tier {} — privileged start() belongs behind the \
+                 subprocess sandbox",
+                isolation_tier.as_str()
+            ),
+        );
         return;
     };
     tracing::info!("[{}] Invoking start()...", id);
@@ -292,7 +299,10 @@ fn run_manual_mode(
             Ok(()) => tracing::info!("[{}] start() completed successfully", id),
             Err(e) => {
                 tracing::error!("[{}] start() failed: {}", id, e);
-                state.fail_with(format!("start() failed: {e}"));
+                state.fail_as(
+                    NodeFailureCause::StartFailed,
+                    format!("start() failed: {e}"),
+                );
                 return;
             }
         }
@@ -381,7 +391,7 @@ fn run_manual_mode(
                                 id,
                                 reason_the_node_gave
                             );
-                            state.fail_with(reason_the_node_gave);
+                            state.fail_as(NodeFailureCause::FailedItself, reason_the_node_gave);
                             already_reported_failure = true;
                         } else {
                             next_helper_process_restart_at = after_a_helper_process_death(
@@ -435,7 +445,7 @@ fn run_manual_mode(
                 // its helper exits after saying so.
                 (Some(reason_the_node_gave), _, _) => {
                     tracing::error!("[{}] the node failed itself: {}", id, reason_the_node_gave);
-                    state.fail_with(reason_the_node_gave);
+                    state.fail_as(NodeFailureCause::FailedItself, reason_the_node_gave);
                     already_reported_failure = true;
                 }
                 (None, _, Some(exit_reason)) => {
@@ -459,7 +469,10 @@ fn run_manual_mode(
                         >= GRACE_FOR_A_HELPER_PROCESS_TO_EXIT_AFTER_ITS_ESCALATE_SOCKET_CLOSED
                     {
                         tracing::error!("[{}] Node failed unrecoverably", id);
-                        state.fail_with("its helper process stopped answering the engine");
+                        state.fail_as(
+                            NodeFailureCause::HelperProcessStoppedAnswering,
+                            "its helper process stopped answering the engine",
+                        );
                         already_reported_failure = true;
                     }
                 }
@@ -545,11 +558,14 @@ fn after_a_helper_process_death(
              {}s of starting; giving up on it: {exit_reason}",
             CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF.as_secs(),
         );
-        state.fail_with(format!(
-            "its helper process died {deaths_in_a_row} times in a row, each within {}s of \
-             starting; the last time: {exit_reason}",
-            CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF.as_secs(),
-        ));
+        state.fail_as(
+            NodeFailureCause::HelperProcessKeepsDying,
+            format!(
+                "its helper process died {deaths_in_a_row} times in a row, each within {}s of \
+                 starting; the last time: {exit_reason}",
+                CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF.as_secs(),
+            ),
+        );
         return None;
     }
     tracing::warn!(

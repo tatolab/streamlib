@@ -28,6 +28,7 @@ mod operations;
 mod operations_runtime;
 pub(crate) use operations_runtime::mark_this_thread_as_a_node_execution_thread;
 pub(crate) use projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::the_projects_venv_interpreter;
+pub(crate) use streams_loaded_in_this_runtime::loaded_stream::what_a_panic_said;
 mod machine_state_and_process_end;
 mod node_interpreters;
 mod projects_and_their_venv;

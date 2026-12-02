@@ -168,4 +168,6 @@ pub const CONTROL_CONTRACT_REVISION_HEADER_NAME: &str = "tatolab-control-contrac
 pub const CONTROL_CLIENT_NAME_HEADER_NAME: &str = "tatolab-control-client-name";
 
 #[cfg(test)]
+mod diagnostic_kind_tests;
+#[cfg(test)]
 mod tests;

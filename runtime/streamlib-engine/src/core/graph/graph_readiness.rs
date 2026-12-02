@@ -78,7 +78,8 @@ mod tests {
     fn a_failed_nodes_reason_rides_the_readiness_error() {
         let running = Arc::new(ObservableNodeState::new(NodeState::Running));
         let refused = Arc::new(ObservableNodeState::new(NodeState::Pending));
-        refused.fail_with(
+        refused.fail_as(
+            crate::core::graph::NodeFailureCause::SetupRefused,
             "setup failed: VirtualCameraSink \"Desk cam\": no permission to create a \
              v4l2loopback camera",
         );

@@ -19,12 +19,13 @@ use crate::core::descriptors::NodeRuntime;
 use crate::core::error::{Error, Result};
 use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
-    Graph, GraphNodeWithComponents, NodeInstanceWithItsOutOfProcessLinkWiring, NodeLossCounts,
-    NodePauseGateComponent, NodeReadyBarrierComponent, NodeRunId, ObservableNodeState,
-    ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
+    Graph, GraphNodeWithComponents, NodeFailureCause, NodeInstanceWithItsOutOfProcessLinkWiring,
+    NodeLossCounts, NodePauseGateComponent, NodeReadyBarrierComponent, NodeRunId,
+    ObservableNodeState, ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
     ThreadHandleComponent,
 };
 use crate::core::nodes::NodeState;
+use crate::core::runtime::what_a_panic_said;
 
 #[tracing::instrument(name = "compiler.spawn_node", skip(graph_arc, runtime_ctx), fields(node_run_id = node_run_id.as_ref()))]
 pub(crate) fn spawn_node(
@@ -384,105 +385,117 @@ fn spawn_dedicated_thread(
                 )
             }; // Lock released here
 
-            if execution_the_node_runs_in == ProcessExecution::Manual
-                && !step_progress.stands_outside_the_step_barrier()
-            {
-                let admitted = runtime_ctx_clone
-                    .stream_clock
-                    .admit_unless_it_steps(|| step_progress.note_it_paces_its_own_callbacks());
-                if !admitted {
-                    let refusal = format!(
-                        "the node `{node_display_name}` paces itself (execution = manual), \
-                         so it cannot run in a stream whose clock steps (stepped, or scaled \
-                         above 1×), whose steps every node runs on"
+            let its_state_failed_on_a_panic = Arc::clone(&state_arc);
+            fail_the_node_as_panicked_when_its_thread_panics(
+                &its_state_failed_on_a_panic,
+                move || {
+                    if execution_the_node_runs_in == ProcessExecution::Manual
+                        && !step_progress.stands_outside_the_step_barrier()
+                    {
+                        let admitted = runtime_ctx_clone.stream_clock.admit_unless_it_steps(|| {
+                            step_progress.note_it_paces_its_own_callbacks()
+                        });
+                        if !admitted {
+                            let refusal = format!(
+                                "the node `{node_display_name}` paces itself (execution = manual), \
+                             so it cannot run in a stream whose clock steps (stepped, or scaled \
+                             above 1×), whose steps every node runs on"
+                            );
+                            tracing::error!("[{}] {refusal}", proc_id_clone);
+                            state_arc
+                                .fail_as(NodeFailureCause::PacesItselfInASteppedClock, refusal);
+                            return;
+                        }
+                    }
+
+                    if matches!(
+                        execution_the_node_runs_in,
+                        ProcessExecution::Continuous { .. }
+                    ) && !step_progress.stands_outside_the_step_barrier()
+                    {
+                        step_progress.note_it_finishes_every_step();
+                    }
+
+                    let node_context = runtime_ctx_clone
+                        .with_node_run_id(proc_id_clone.clone())
+                        .with_node_display_name(node_display_name)
+                        .with_node_uuid(node_uuid)
+                        .with_pause_gate(pause_gate_inner.clone())
+                        .with_node_state(Arc::clone(&state_arc));
+                    {
+                        let tokio_handle = runtime_ctx_clone.tokio_handle();
+                        let Some(full_access_grant) = full_access_grant_or_mark_untrusted_error(
+                            isolation_tier,
+                            &state_arc,
+                            &proc_id_clone,
+                        ) else {
+                            return;
+                        };
+                        let full_ctx =
+                            RuntimeContextFullAccess::new(&node_context, full_access_grant);
+                        let mut guard = node_arc_clone.lock();
+
+                        tracing::info!(
+                            "[{}] Calling setup (thread id={:?}, runtime={:?})",
+                            proc_id_clone,
+                            thread_id,
+                            runtime,
+                        );
+                        let setup_result = run_setup_phase(runtime, &runtime_ctx_clone.gpu, || {
+                            let _ = &tokio_handle;
+                            guard.setup(&full_ctx)
+                        });
+                        if let Err(e) = setup_result {
+                            tracing::error!("[{}] Setup failed: {}", proc_id_clone, e);
+                            state_arc.fail_with_the_setup_refusal(&e);
+                            return;
+                        }
+
+                        if let Err(e) = refuse_a_port_setup_left_awaiting_its_device_stream_format(
+                            &guard, &node_type,
+                        ) {
+                            tracing::error!("[{}] Setup failed: {}", proc_id_clone, e);
+                            state_arc.fail_as(
+                                NodeFailureCause::DeviceStreamFormatNeverSettled,
+                                format!("setup failed: {e}"),
+                            );
+                            return;
+                        }
+
+                        tracing::info!("[{}] Setup completed successfully", proc_id_clone);
+                    }
+
+                    {
+                        let _no_pause_or_resume_between_the_gate_and_the_state =
+                            graph_arc_clone.read();
+                        state_arc.transition_to(
+                            if pause_gate_inner.load(std::sync::atomic::Ordering::Acquire) {
+                                NodeState::Paused
+                            } else {
+                                NodeState::Running
+                            },
+                        );
+                    }
+
+                    // === PHASE 5: Process loop ===
+                    tracing::trace!(
+                        "[{}] Entering process loop (thread id={:?})",
+                        proc_id_clone,
+                        thread_id
                     );
-                    tracing::error!("[{}] {refusal}", proc_id_clone);
-                    state_arc.fail_with(refusal);
-                    return;
-                }
-            }
-
-            if matches!(
-                execution_the_node_runs_in,
-                ProcessExecution::Continuous { .. }
-            ) && !step_progress.stands_outside_the_step_barrier()
-            {
-                step_progress.note_it_finishes_every_step();
-            }
-
-            let node_context = runtime_ctx_clone
-                .with_node_run_id(proc_id_clone.clone())
-                .with_node_display_name(node_display_name)
-                .with_node_uuid(node_uuid)
-                .with_pause_gate(pause_gate_inner.clone())
-                .with_node_state(Arc::clone(&state_arc));
-            {
-                let tokio_handle = runtime_ctx_clone.tokio_handle();
-                let Some(full_access_grant) = full_access_grant_or_mark_untrusted_error(
-                    isolation_tier,
-                    &state_arc,
-                    &proc_id_clone,
-                ) else {
-                    return;
-                };
-                let full_ctx = RuntimeContextFullAccess::new(&node_context, full_access_grant);
-                let mut guard = node_arc_clone.lock();
-
-                tracing::info!(
-                    "[{}] Calling setup (thread id={:?}, runtime={:?})",
-                    proc_id_clone,
-                    thread_id,
-                    runtime,
-                );
-                let setup_result = run_setup_phase(runtime, &runtime_ctx_clone.gpu, || {
-                    let _ = &tokio_handle;
-                    guard.setup(&full_ctx)
-                });
-                if let Err(e) = setup_result {
-                    tracing::error!("[{}] Setup failed: {}", proc_id_clone, e);
-                    state_arc.fail_with_the_setup_refusal(&e);
-                    return;
-                }
-
-                if let Err(e) =
-                    refuse_a_port_setup_left_awaiting_its_device_stream_format(&guard, &node_type)
-                {
-                    tracing::error!("[{}] Setup failed: {}", proc_id_clone, e);
-                    state_arc.fail_with(format!("setup failed: {e}"));
-                    return;
-                }
-
-                tracing::info!("[{}] Setup completed successfully", proc_id_clone);
-            }
-
-            {
-                let _no_pause_or_resume_between_the_gate_and_the_state = graph_arc_clone.read();
-                state_arc.transition_to(
-                    if pause_gate_inner.load(std::sync::atomic::Ordering::Acquire) {
-                        NodeState::Paused
-                    } else {
-                        NodeState::Running
-                    },
-                );
-            }
-
-            // === PHASE 5: Process loop ===
-            tracing::trace!(
-                "[{}] Entering process loop (thread id={:?})",
-                proc_id_clone,
-                thread_id
-            );
-            run_node_loop(
-                proc_id_clone,
-                node_arc_clone,
-                shutdown_rx,
-                shutdown_wake_fd,
-                state_arc,
-                pause_gate_inner,
-                step_progress,
-                exec_config,
-                node_context,
-                isolation_tier,
+                    run_node_loop(
+                        proc_id_clone,
+                        node_arc_clone,
+                        shutdown_rx,
+                        shutdown_wake_fd,
+                        state_arc,
+                        pause_gate_inner,
+                        step_progress,
+                        exec_config,
+                        node_context,
+                        isolation_tier,
+                    );
+                },
             );
         })
         .map_err(|e| Error::Runtime(format!("Failed to spawn thread: {}", e)))?;
@@ -523,6 +536,25 @@ fn refuse_a_port_setup_left_awaiting_its_device_stream_format(
     ))
 }
 
+/// Run `the_nodes_thread`, the node's setup and loop, and fail the node for good as panicked
+/// when it panics, so a node whose thread ended in a panic never reads as running.
+fn fail_the_node_as_panicked_when_its_thread_panics(
+    state: &ObservableNodeState,
+    the_nodes_thread: impl FnOnce(),
+) {
+    let Err(panic_payload) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(the_nodes_thread))
+    else {
+        return;
+    };
+    let what_it_said = what_a_panic_said(panic_payload.as_ref());
+    tracing::error!("the node's thread panicked: {what_it_said}");
+    state.fail_as(
+        NodeFailureCause::Panicked,
+        format!("its thread panicked: {what_it_said}"),
+    );
+}
+
 fn full_access_grant_or_mark_untrusted_error(
     isolation_tier: IsolationTier,
     state_arc: &Arc<ObservableNodeState>,
@@ -538,11 +570,14 @@ fn full_access_grant_or_mark_untrusted_error(
                 node_run_id,
                 isolation_tier.as_str(),
             );
-            state_arc.fail_with(format!(
-                "refused: untrusted isolation tier {} — privileged setup() belongs behind the \
-                 subprocess sandbox",
-                isolation_tier.as_str()
-            ));
+            state_arc.fail_as(
+                NodeFailureCause::IsolationTierUntrusted,
+                format!(
+                    "refused: untrusted isolation tier {} — privileged setup() belongs behind \
+                     the subprocess sandbox",
+                    isolation_tier.as_str()
+                ),
+            );
             None
         }
     }
@@ -593,6 +628,7 @@ mod tests {
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;
+    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
     #[test]
     fn a_setup_that_settled_no_match_device_contract_is_refused_naming_the_port() {
@@ -711,6 +747,38 @@ mod tests {
             NodeState::Error,
             "the refused untrusted setup must mark the node Error"
         );
+        assert_eq!(
+            state.failure().map(|failure| failure.cause.on_the_wire()),
+            Some(DiagnosticKindOnTheWire::NodeIsolationTierUntrusted)
+        );
+    }
+
+    /// A node whose thread panics, in its setup or a frame, fails for good as panicked, with
+    /// what the panic said; a thread that ends without one leaves the node's state alone.
+    ///
+    /// Mental-revert: without the catch the panic ends the thread and the node reads as
+    /// running forever.
+    #[test]
+    fn a_node_whose_thread_panics_fails_as_panicked() {
+        let state = ObservableNodeState::new(NodeState::Running);
+        fail_the_node_as_panicked_when_its_thread_panics(&state, || {
+            panic!("index out of bounds: the len is 3 but the index is 7")
+        });
+        assert_eq!(state.current(), NodeState::Error);
+        let failure = state.failure().expect("the panic is the failure");
+        assert_eq!(
+            failure.cause.on_the_wire(),
+            DiagnosticKindOnTheWire::NodePanicked
+        );
+        assert_eq!(
+            failure.words,
+            "its thread panicked: index out of bounds: the len is 3 but the index is 7"
+        );
+
+        let ended_cleanly = ObservableNodeState::new(NodeState::Running);
+        fail_the_node_as_panicked_when_its_thread_panics(&ended_cleanly, || {});
+        assert_eq!(ended_cleanly.current(), NodeState::Running);
+        assert_eq!(ended_cleanly.failure(), None);
     }
 
     #[test]

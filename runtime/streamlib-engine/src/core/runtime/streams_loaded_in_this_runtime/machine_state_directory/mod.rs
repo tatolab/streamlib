@@ -39,8 +39,23 @@ pub enum StreamFailureKind {
     ProjectVenvNotMade,
     /// Its code gave no graph, or its load was refused.
     LoadRefused,
-    /// It loaded, and its start was refused.
+    /// It loaded, and its start was refused, as a record written before each cause of a
+    /// refused start had a kind of its own says; never written now.
     StartRefused,
+    /// Its start was refused: its shutdown had been requested.
+    StreamShuttingDown,
+    /// Its start was refused: its caller held graph edits of it open.
+    GraphEditsHeldOpen,
+    /// Its start was refused: the engine could not give it its GPU context.
+    GpuContextNotMade,
+    /// Its start was refused: it names a clock this runtime does not run.
+    StreamClockNotRunnable,
+    /// Its start was refused: the board it publishes its clock on could not be made.
+    StreamClockBoardNotMade,
+    /// Its start was refused: the commit compiling its graph failed.
+    GraphCompileFailed,
+    /// Its start was refused: the coordinator stepping its clock did not start.
+    StepCoordinatorNotStarted,
     /// A node of a type its node code did not describe is held as a placeholder.
     NodeTypeNotDescribed,
     /// A link its graph's validation refused is held as drawn.
@@ -56,6 +71,13 @@ impl StreamFailureKind {
             Self::ProjectVenvNotMade => DiagnosticKindOnTheWire::ProjectVenvNotMade,
             Self::LoadRefused => DiagnosticKindOnTheWire::LoadRefused,
             Self::StartRefused => DiagnosticKindOnTheWire::StartRefused,
+            Self::StreamShuttingDown => DiagnosticKindOnTheWire::StreamShuttingDown,
+            Self::GraphEditsHeldOpen => DiagnosticKindOnTheWire::GraphEditsHeldOpen,
+            Self::GpuContextNotMade => DiagnosticKindOnTheWire::GpuContextNotMade,
+            Self::StreamClockNotRunnable => DiagnosticKindOnTheWire::StreamClockNotRunnable,
+            Self::StreamClockBoardNotMade => DiagnosticKindOnTheWire::StreamClockBoardNotMade,
+            Self::GraphCompileFailed => DiagnosticKindOnTheWire::GraphCompileFailed,
+            Self::StepCoordinatorNotStarted => DiagnosticKindOnTheWire::StepCoordinatorNotStarted,
             Self::NodeTypeNotDescribed => DiagnosticKindOnTheWire::NodeTypeNotDescribed,
             Self::LinkRefused => DiagnosticKindOnTheWire::LinkRefused,
             Self::KeepsCrashingTheRuntime => DiagnosticKindOnTheWire::KeepsCrashingTheRuntime,

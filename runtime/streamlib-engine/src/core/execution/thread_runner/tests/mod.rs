@@ -12,6 +12,7 @@ use iceoryx2::prelude::*;
 use std::os::fd::AsRawFd;
 use std::os::fd::OwnedFd;
 use std::time::Instant;
+use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
 fn unique_suffix(tag: &str) -> String {
     format!(
@@ -679,6 +680,11 @@ fn a_helper_dying_soon_after_each_start_is_restarted_four_times_then_fails() {
 
     assert!(fifth.is_none());
     assert_eq!(state.current(), NodeState::Error);
+    assert_eq!(
+        state.failure().map(|failure| failure.cause.on_the_wire()),
+        Some(DiagnosticKindOnTheWire::HelperProcessKeepsDying),
+        "a helper given up on fails its node as one that keeps dying"
+    );
     let failure_reason = state.failure_reason().expect("the failure is explained");
     assert!(
         failure_reason.contains("died 5 times in a row")

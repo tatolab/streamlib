@@ -141,6 +141,13 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
         StreamFailureKind::ProjectVenvNotMade,
         StreamFailureKind::LoadRefused,
         StreamFailureKind::StartRefused,
+        StreamFailureKind::StreamShuttingDown,
+        StreamFailureKind::GraphEditsHeldOpen,
+        StreamFailureKind::GpuContextNotMade,
+        StreamFailureKind::StreamClockNotRunnable,
+        StreamFailureKind::StreamClockBoardNotMade,
+        StreamFailureKind::GraphCompileFailed,
+        StreamFailureKind::StepCoordinatorNotStarted,
         StreamFailureKind::NodeTypeNotDescribed,
         StreamFailureKind::LinkRefused,
         StreamFailureKind::KeepsCrashingTheRuntime,
@@ -180,7 +187,7 @@ fn a_record_answers_its_playback_paused_stopped_or_playing_and_stopped_while_fai
     record.paused = true;
     assert_eq!(record.playback(), StreamPlaybackOnTheWire::Paused);
     record.paused = false;
-    record.fail_as(StreamFailureKind::StartRefused, "refused".to_owned());
+    record.fail_as(StreamFailureKind::GpuContextNotMade, "refused".to_owned());
     assert_eq!(record.playback(), StreamPlaybackOnTheWire::Stopped);
     record.paused = true;
     assert_eq!(

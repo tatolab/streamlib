@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use parking_lot::{Condvar, Mutex};
@@ -15,6 +14,7 @@ use super::GraphRenders;
 use super::computed_value_build_diagnostics::{
     BuildsOfItsComputedValues, the_diagnostics_of_the_builds_of,
 };
+use super::node_failure::{NodeFailure, NodeFailureCause};
 use crate::core::error::{Error, PrivacyGatedCaptureDevice};
 use crate::core::graph::NodeRunId;
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
@@ -24,10 +24,8 @@ use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
 pub struct ObservableNodeState {
     current: Mutex<NodeState>,
     changed: Condvar,
-    failure_reason: Mutex<Option<String>>,
-    /// Whether the node is held as its document writes it, its type not described by its
-    /// project's node code, so it runs nothing.
-    held_as_a_placeholder: AtomicBool,
+    /// Why the node failed for good, once it did.
+    failure: Mutex<Option<NodeFailure>>,
     /// The capture device whose access was never asked for, when that is why
     /// `setup()` refused.
     capture_device_access_never_asked_for: Mutex<Option<PrivacyGatedCaptureDevice>>,
@@ -61,8 +59,7 @@ impl ObservableNodeState {
         Self {
             current: Mutex::new(initial),
             changed: Condvar::new(),
-            failure_reason: Mutex::new(None),
-            held_as_a_placeholder: AtomicBool::new(false),
+            failure: Mutex::new(None),
             capture_device_access_never_asked_for: Mutex::new(None),
             helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
             process_raising_because: Mutex::new(None),
@@ -118,15 +115,21 @@ impl ObservableNodeState {
         self.write_the_state_and_publish_the_change(&mut self.current.lock(), state);
     }
 
-    pub fn fail_with(&self, reason: impl Into<String>) {
-        self.fail_with_reason_and_capture_device(reason.into(), None);
+    /// Fail the node for good for `cause`, in the runtime's `words`.
+    pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
+        self.fail_with_its_failure_and_capture_device(
+            NodeFailure {
+                cause,
+                words: words.into(),
+            },
+            None,
+        );
     }
 
     /// Fail the node for good as a placeholder, its type not described by its project's node
     /// code, for `reason`.
     pub fn hold_as_a_placeholder(&self, reason: impl Into<String>) {
-        self.held_as_a_placeholder.store(true, Ordering::Release);
-        self.fail_with(reason);
+        self.fail_as(NodeFailureCause::TypeNotDescribed, reason);
     }
 
     /// Read how the builds of the computed values its body declared stand from `builds`, in
@@ -156,15 +159,14 @@ impl ObservableNodeState {
             .why_the_node_is_not_ready()
             .map(|words| diagnostic(DiagnosticKindOnTheWire::NodeNotReady, words));
         if self.current() == NodeState::Error {
-            let kind = if self.held_as_a_placeholder.load(Ordering::Acquire) {
-                DiagnosticKindOnTheWire::NodeTypeNotDescribed
-            } else {
-                DiagnosticKindOnTheWire::NodeFailed
-            };
-            let words = self
-                .failure_reason()
-                .unwrap_or_else(|| "it failed, and gave no reason".to_owned());
-            return (NodeHealthOnTheWire::Failed, vec![diagnostic(kind, words)]);
+            // Every way the runtime fails a node names its cause, and a node moves to `Error`
+            // only through one of them.
+            let diagnostics = self
+                .failure()
+                .map(|failure| diagnostic(failure.cause.on_the_wire(), failure.words))
+                .into_iter()
+                .collect();
+            return (NodeHealthOnTheWire::Failed, diagnostics);
         }
         // Read only while the node may report itself not ready, as its own report is: a node
         // stopping keeps its scope until its teardown, and reports neither.
@@ -202,30 +204,43 @@ impl ObservableNodeState {
         (health, diagnostics)
     }
 
+    /// Fail the node for good for `setup_refusal`, its `setup()`'s error.
     pub fn fail_with_the_setup_refusal(&self, setup_refusal: &Error) {
         let capture_device_access_never_asked_for = match setup_refusal {
             Error::CaptureDeviceAccessNeverAskedFor { device, .. } => Some(*device),
             _ => None,
         };
-        self.fail_with_reason_and_capture_device(
-            format!("setup failed: {setup_refusal}"),
+        self.fail_with_its_failure_and_capture_device(
+            NodeFailure {
+                cause: NodeFailureCause::of_the_setup_refusal(setup_refusal),
+                words: format!("setup failed: {setup_refusal}"),
+            },
             capture_device_access_never_asked_for,
         );
     }
 
-    fn fail_with_reason_and_capture_device(
+    fn fail_with_its_failure_and_capture_device(
         &self,
-        reason: String,
+        failure: NodeFailure,
         capture_device_access_never_asked_for: Option<PrivacyGatedCaptureDevice>,
     ) {
         let mut current = self.current.lock();
-        *self.failure_reason.lock() = Some(reason);
+        *self.failure.lock() = Some(failure);
         *self.capture_device_access_never_asked_for.lock() = capture_device_access_never_asked_for;
         self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
     }
 
+    /// Why the node failed for good, once it did.
+    pub fn failure(&self) -> Option<NodeFailure> {
+        self.failure.lock().clone()
+    }
+
+    /// The runtime's words for why the node failed for good, once it did.
     pub fn failure_reason(&self) -> Option<String> {
-        self.failure_reason.lock().clone()
+        self.failure
+            .lock()
+            .as_ref()
+            .map(|failure| failure.words.clone())
     }
 
     pub fn capture_device_access_never_asked_for(&self) -> Option<PrivacyGatedCaptureDevice> {
@@ -330,8 +345,9 @@ impl StateComponent {
         self.0.transition_to(state);
     }
 
-    pub fn fail_with(&self, reason: impl Into<String>) {
-        self.0.fail_with(reason);
+    /// [`ObservableNodeState::fail_as`].
+    pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
+        self.0.fail_as(cause, words);
     }
 
     /// [`ObservableNodeState::hold_as_a_placeholder`].
@@ -508,13 +524,13 @@ mod tests {
         );
 
         let failed = ObservableNodeState::new(NodeState::Running);
-        failed.fail_with("setup failed: no camera");
+        failed.fail_as(NodeFailureCause::SetupRefused, "setup failed: no camera");
         assert_eq!(
             failed.the_health_of_the_node(&place),
             (
                 NodeHealthOnTheWire::Failed,
                 vec![diagnostic(
-                    DiagnosticKindOnTheWire::NodeFailed,
+                    DiagnosticKindOnTheWire::NodeSetupRefused,
                     "setup failed: no camera"
                 )]
             )
@@ -597,7 +613,10 @@ mod tests {
         let state = ObservableNodeState::new(NodeState::Pending);
         assert_eq!(state.failure_reason(), None);
 
-        state.fail_with("setup failed: no permission to create a camera");
+        state.fail_as(
+            NodeFailureCause::SetupRefused,
+            "setup failed: no permission to create a camera",
+        );
         state.transition_to_unless_already_failed(NodeState::Stopped);
 
         assert_eq!(state.current(), NodeState::Error);
@@ -683,12 +702,61 @@ mod tests {
             refused_otherwise.capture_device_access_never_asked_for(),
             None
         );
+        let place = DiagnosticPlaceOnTheWire::Stream;
+        assert_eq!(
+            [&waiting_for_the_camera, &refused_otherwise]
+                .map(|state| state.the_health_of_the_node(&place).1[0].kind),
+            [
+                DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor,
+                DiagnosticKindOnTheWire::NodeSetupRefused
+            ],
+            "a capture device never asked for and any other setup refusal are told apart"
+        );
+    }
+
+    /// Each cause that fails a node for good is answered as a kind of its own, in the words the
+    /// runtime gave, and none as the catch-all `node_failed`.
+    ///
+    /// Mental-revert: a failure that kept one kind for every cause would answer every node
+    /// failed alike, and the kinds would not all differ.
+    #[test]
+    fn each_cause_that_fails_a_node_reads_as_a_kind_of_its_own() {
+        let place = DiagnosticPlaceOnTheWire::Node {
+            node_id: "n-1".to_owned(),
+            node_name: "camera".to_owned(),
+        };
+        let mut kinds_read = std::collections::HashSet::new();
+        for cause in NodeFailureCause::EVERY {
+            let state = ObservableNodeState::new(NodeState::Running);
+            let words = format!("failed as {cause:?}");
+            state.fail_as(cause, words.clone());
+            let (health, diagnostics) = state.the_health_of_the_node(&place);
+            assert_eq!(health, NodeHealthOnTheWire::Failed, "{cause:?}");
+            assert_eq!(
+                diagnostics,
+                vec![DiagnosticOnTheWire::of(
+                    cause.on_the_wire(),
+                    place.clone(),
+                    words
+                )],
+                "{cause:?}"
+            );
+            assert_ne!(
+                cause.on_the_wire(),
+                DiagnosticKindOnTheWire::NodeFailed,
+                "{cause:?}"
+            );
+            assert!(
+                kinds_read.insert(cause.on_the_wire()),
+                "{cause:?} reads as a kind another cause reads as too"
+            );
+        }
     }
 
     #[test]
     fn stopping_a_node_does_not_bury_why_it_stopped() {
         let failed = ObservableNodeState::new(NodeState::Running);
-        failed.transition_to(NodeState::Error);
+        failed.fail_as(NodeFailureCause::FailedItself, "it failed");
         failed.transition_to_unless_already_failed(NodeState::Stopped);
         assert_eq!(failed.current(), NodeState::Error);
 
@@ -771,7 +839,10 @@ mod tests {
         let rendered = NodeFailureReasonComponent(Arc::clone(&state));
         assert_eq!(the_rendering_of(&rendered), JsonValue::Null);
 
-        state.fail_with("start() raised: no such file \"lower_third.riv\"");
+        state.fail_as(
+            NodeFailureCause::StartFailed,
+            "start() raised: no such file \"lower_third.riv\"",
+        );
         state.transition_to_unless_already_failed(NodeState::Stopped);
 
         assert_eq!(
@@ -866,7 +937,7 @@ mod tests {
         assert!(state.transition_to_only_from(NodeState::Idle, NodeState::Running));
         assert!(!state.transition_to_only_from(NodeState::Idle, NodeState::Stopped));
         state.transition_to_unless_already_failed(NodeState::Paused);
-        state.fail_with("the camera went away");
+        state.fail_as(NodeFailureCause::FailedItself, "the camera went away");
         state.transition_to_unless_already_failed(NodeState::Stopped);
 
         let every_change: Vec<_> = (0..4)

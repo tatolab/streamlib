@@ -414,6 +414,17 @@ fn a_play_whose_start_is_refused_keeps_the_stream_held_stopped_and_records_it_fa
         .find(|listed| listed.stream_id == camera)
         .unwrap();
     assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(
+        listed
+            .condition
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.kind)
+            .collect::<Vec<_>>(),
+        [DiagnosticKindOnTheWire::StreamClockNotRunnable],
+        "a clock this runtime does not run is listed as the cause of the refused start: \
+         {listed:?}"
+    );
 }
 
 /// A function node with an input no link, pin or default gives a value plays: the stream starts,
@@ -862,6 +873,17 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_plays() {
             "{failed:?}"
         );
     }
+    let failed_node_kinds: Vec<DiagnosticKindOnTheWire> = held
+        .diagnostics_of_its_nodes()
+        .into_iter()
+        .map(|diagnostic| diagnostic.kind)
+        .filter(|kind| *kind == DiagnosticKindOnTheWire::ShaderNodeInACycle)
+        .collect();
+    assert_eq!(
+        failed_node_kinds.len(),
+        2,
+        "each shader node of the cycle is answered as failed in a cycle: {failed:?}"
+    );
     assert_eq!(
         failed.iter().filter(|(_, why)| why.is_null()).count(),
         2,

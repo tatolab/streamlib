@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 3
+    "x-contract-revision": 4
   },
   "methods": [
     {
@@ -8672,7 +8672,7 @@
           {
             "type": "string",
             "const": "start_refused",
-            "description": "The stream loaded, and its start was refused."
+            "description": "The stream loaded, and its start was refused. The runtime no longer sends it: each cause\nof a refused start has a kind of its own."
           },
           {
             "type": "string",
@@ -8697,7 +8697,7 @@
           {
             "type": "string",
             "const": "node_failed",
-            "description": "A node failed."
+            "description": "A node failed. The runtime no longer sends it: each cause of a node's failure has a kind\nof its own."
           },
           {
             "type": "string",
@@ -8738,6 +8738,96 @@
             "type": "string",
             "const": "computed_value_comparison_panicked",
             "description": "A computed value built, and comparing it with the value it would replace panicked in the\nvalue's `PartialEq`, so the node runs on its previous value, or no frame without one."
+          },
+          {
+            "type": "string",
+            "const": "node_start_failed",
+            "description": "A node that runs its own callbacks failed for good: its `start()` returned an error,\nwhich the words carry."
+          },
+          {
+            "type": "string",
+            "const": "node_failed_itself",
+            "description": "A node failed for good, saying so itself, in the words it gave."
+          },
+          {
+            "type": "string",
+            "const": "helper_process_stopped_answering",
+            "description": "A node failed for good: its helper process stopped answering the engine and did not\nexit."
+          },
+          {
+            "type": "string",
+            "const": "helper_process_keeps_dying",
+            "description": "A node failed for good: its helper process died too many times in a row, each soon after\nit started. The words name how often, and why it last died."
+          },
+          {
+            "type": "string",
+            "const": "node_paces_itself_in_a_stepped_clock",
+            "description": "A node failed for good: it paces its own callbacks, and its stream's clock steps, whose\nsteps every node runs on."
+          },
+          {
+            "type": "string",
+            "const": "node_setup_refused",
+            "description": "A node failed for good: its `setup()` returned an error, which the words carry."
+          },
+          {
+            "type": "string",
+            "const": "capture_device_access_never_asked_for",
+            "description": "A node failed for good: its `setup()` needs a capture device whose access the machine's\nperson was never asked for. The words name the device."
+          },
+          {
+            "type": "string",
+            "const": "device_stream_format_never_settled",
+            "description": "A node failed for good: an input port that takes its format from its device's stream\nwas left with no format once its setup ended. The words name the port."
+          },
+          {
+            "type": "string",
+            "const": "node_isolation_tier_untrusted",
+            "description": "A node failed for good: it was placed in an isolation tier that gives no full access,\nwhich its in-process setup or start needs."
+          },
+          {
+            "type": "string",
+            "const": "shader_node_in_a_cycle",
+            "description": "A shader node failed for good: it reads its own output back through the shader nodes it\nfeeds, so no node evaluates their island."
+          },
+          {
+            "type": "string",
+            "const": "node_panicked",
+            "description": "A node failed for good: its thread panicked, in its setup, its start or a frame. The\nwords carry what the panic said."
+          },
+          {
+            "type": "string",
+            "const": "stream_shutting_down",
+            "description": "A start was refused: the stream's shutdown had been requested."
+          },
+          {
+            "type": "string",
+            "const": "graph_edits_held_open",
+            "description": "A start was refused: its caller held graph edits of the stream open."
+          },
+          {
+            "type": "string",
+            "const": "gpu_context_not_made",
+            "description": "A start was refused: the engine could not give the stream its GPU context."
+          },
+          {
+            "type": "string",
+            "const": "stream_clock_not_runnable",
+            "description": "A start was refused: the stream names a clock this runtime does not run. The words say\nwhich value of it."
+          },
+          {
+            "type": "string",
+            "const": "stream_clock_board_not_made",
+            "description": "A start was refused: the board the stream publishes its clock on to its helpers could\nnot be made."
+          },
+          {
+            "type": "string",
+            "const": "graph_compile_failed",
+            "description": "A start was refused: the commit compiling the stream's graph failed."
+          },
+          {
+            "type": "string",
+            "const": "step_coordinator_not_started",
+            "description": "A start was refused: the coordinator that steps the stream's clock did not start."
           },
           {
             "type": "string",

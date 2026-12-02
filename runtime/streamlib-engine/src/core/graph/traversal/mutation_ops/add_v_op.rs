@@ -112,6 +112,12 @@ impl<'a> TraversalSourceMut<'a> {
                      nothing: {}",
                     node_mut.node_type, placeholder.why_its_node_code_did_not_describe_it
                 ));
+            } else if registry_miss {
+                state.hold_as_a_placeholder(format!(
+                    "its type `{}` is not one its stream's node types know, so the node is held \
+                     as written and runs nothing",
+                    node_mut.node_type
+                ));
             }
             node_mut.insert(NodeFailureReasonComponent(state.clone_inner()));
             node_mut.insert(ProcessRaisingBecauseComponent(state.clone_inner()));

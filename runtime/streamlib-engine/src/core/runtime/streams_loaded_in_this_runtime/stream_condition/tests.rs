@@ -112,6 +112,34 @@ fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
             DiagnosticKindOnTheWire::StartRefused,
         ),
         (
+            StreamFailureKind::StreamShuttingDown,
+            DiagnosticKindOnTheWire::StreamShuttingDown,
+        ),
+        (
+            StreamFailureKind::GraphEditsHeldOpen,
+            DiagnosticKindOnTheWire::GraphEditsHeldOpen,
+        ),
+        (
+            StreamFailureKind::GpuContextNotMade,
+            DiagnosticKindOnTheWire::GpuContextNotMade,
+        ),
+        (
+            StreamFailureKind::StreamClockNotRunnable,
+            DiagnosticKindOnTheWire::StreamClockNotRunnable,
+        ),
+        (
+            StreamFailureKind::StreamClockBoardNotMade,
+            DiagnosticKindOnTheWire::StreamClockBoardNotMade,
+        ),
+        (
+            StreamFailureKind::GraphCompileFailed,
+            DiagnosticKindOnTheWire::GraphCompileFailed,
+        ),
+        (
+            StreamFailureKind::StepCoordinatorNotStarted,
+            DiagnosticKindOnTheWire::StepCoordinatorNotStarted,
+        ),
+        (
             StreamFailureKind::NodeTypeNotDescribed,
             DiagnosticKindOnTheWire::NodeTypeNotDescribed,
         ),
@@ -134,8 +162,11 @@ fn an_action_that_loads_starts_or_unloads_a_stream_shows_its_change_and_clears_i
         StreamLoadOnTheWire::Loaded,
         StreamPlaybackOnTheWire::Stopped,
         Some(
-            StreamFailure::of_the_stream(StreamFailureKind::StartRefused, "refused".to_owned())
-                .diagnostic(),
+            StreamFailure::of_the_stream(
+                StreamFailureKind::GpuContextNotMade,
+                "refused".to_owned(),
+            )
+            .diagnostic(),
         ),
         Vec::new(),
     );
