@@ -47,9 +47,9 @@ fn counters_with(
 #[test]
 fn a_page_silent_past_the_grace_is_warned_about_once_naming_every_wired_audio_input() {
     let mut watch = watch_over(&[
-        ("audio_in_0", PageInputTrackKind::Audio),
-        ("video_in_0", PageInputTrackKind::Video),
-        ("audio_in_2", PageInputTrackKind::Audio),
+        ("audio_in.0.audio", PageInputTrackKind::Audio),
+        ("video_in.0.video", PageInputTrackKind::Video),
+        ("audio_in.2.audio", PageInputTrackKind::Audio),
     ]);
     assert_eq!(
         watch.warning_due(FIRST_SEEN_AT_NS, &counters_with(1, 0)),
@@ -59,13 +59,16 @@ fn a_page_silent_past_the_grace_is_warned_about_once_naming_every_wired_audio_in
     let warning = watch
         .warning_due(FIRST_SEEN_AT_NS + grace_ns(), &counters_with(250, 0))
         .expect("a page silent for the whole grace is warned about");
-    assert!(warning.contains("(audio_in_0, audio_in_2)"), "{warning}");
+    assert!(
+        warning.contains("(audio_in.0.audio, audio_in.2.audio)"),
+        "{warning}"
+    );
     assert!(
         warning.contains("published no audio in the 5 s"),
         "{warning}"
     );
     assert!(
-        warning.contains("window.tatolab.inputTrack(\"audio_in_0\")"),
+        warning.contains("window.tatolab.inputTrack(\"audio_in\", 0)"),
         "{warning}"
     );
 
@@ -77,7 +80,7 @@ fn a_page_silent_past_the_grace_is_warned_about_once_naming_every_wired_audio_in
 
 #[test]
 fn the_grace_runs_from_when_an_input_block_is_first_seen_to_reach_the_page() {
-    let mut watch = watch_over(&[("audio_in_0", PageInputTrackKind::Audio)]);
+    let mut watch = watch_over(&[("audio_in.0.audio", PageInputTrackKind::Audio)]);
     assert_eq!(
         watch.warning_due(FIRST_SEEN_AT_NS, &counters_with(0, 0)),
         None
@@ -105,7 +108,7 @@ fn the_grace_runs_from_when_an_input_block_is_first_seen_to_reach_the_page() {
 
 #[test]
 fn a_page_that_publishes_audio_is_never_warned_about() {
-    let mut watch = watch_over(&[("audio_in_0", PageInputTrackKind::Audio)]);
+    let mut watch = watch_over(&[("audio_in.0.audio", PageInputTrackKind::Audio)]);
     assert_eq!(
         watch.warning_due(FIRST_SEEN_AT_NS, &counters_with(1, 1)),
         None
@@ -119,7 +122,7 @@ fn a_page_that_publishes_audio_is_never_warned_about() {
 
 #[test]
 fn a_page_with_no_wired_audio_input_is_never_warned_about() {
-    let mut watch = watch_over(&[("video_in_0", PageInputTrackKind::Video)]);
+    let mut watch = watch_over(&[("video_in.0.video", PageInputTrackKind::Video)]);
     assert_eq!(
         watch.warning_due(FIRST_SEEN_AT_NS, &counters_with(1, 0)),
         None
@@ -134,8 +137,8 @@ fn a_page_with_no_wired_audio_input_is_never_warned_about() {
 #[test]
 fn inputs_that_carried_only_digital_silence_are_named_as_the_silent_source() {
     let mut watch = watch_over(&[
-        ("audio_in_0", PageInputTrackKind::Audio),
-        ("audio_in_1", PageInputTrackKind::Audio),
+        ("audio_in.0.audio", PageInputTrackKind::Audio),
+        ("audio_in.1.audio", PageInputTrackKind::Audio),
     ]);
     let only_silence_delivered = BrowserPageCounters::default();
     only_silence_delivered
@@ -152,7 +155,10 @@ fn inputs_that_carried_only_digital_silence_are_named_as_the_silent_source() {
     let warning = watch
         .warning_due(FIRST_SEEN_AT_NS + grace_ns(), &only_silence_delivered)
         .expect("a page handed only silence for the whole grace is warned about");
-    assert!(warning.contains("(audio_in_0, audio_in_1)"), "{warning}");
+    assert!(
+        warning.contains("(audio_in.0.audio, audio_in.1.audio)"),
+        "{warning}"
+    );
     assert!(warning.contains("digital silence"), "{warning}");
     assert!(warning.contains("check the source"), "{warning}");
     assert!(!warning.contains("inputTrack"), "{warning}");
@@ -160,7 +166,7 @@ fn inputs_that_carried_only_digital_silence_are_named_as_the_silent_source() {
 
 #[test]
 fn one_block_with_sound_makes_it_the_page_that_is_warned_about() {
-    let mut watch = watch_over(&[("audio_in_0", PageInputTrackKind::Audio)]);
+    let mut watch = watch_over(&[("audio_in.0.audio", PageInputTrackKind::Audio)]);
     let one_block_with_sound = BrowserPageCounters::default();
     one_block_with_sound
         .page_input_audio_blocks_delivered

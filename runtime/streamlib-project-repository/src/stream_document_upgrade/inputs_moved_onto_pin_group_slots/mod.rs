@@ -3,8 +3,10 @@
 
 //! Numbered inputs of one node type that became the slots of a pin group: `layer_0` to
 //! `layer_7` and the `layers` list that placed them became the group `layers`, slot `n` holding
-//! `layers.<n>.picture` and the values entry `n` held. A saved document opens with each wire into
-//! a numbered input on its slot's member, and each list entry's values on its slot's members.
+//! `layers.<n>.picture` and the values entry `n` held, and `video_in_0` to `video_in_3` became
+//! the group `video_in`, slot `n` holding `video_in.<n>.video`. A saved document opens with each
+//! wire into a numbered input on its slot's member, and each list entry's values on its slot's
+//! members. A node type whose numbered inputs became several groups has one row for each.
 
 use serde_json::{Map, Value};
 
@@ -28,13 +30,26 @@ pub(super) struct InputsMovedOntoPinGroupSlots {
 }
 
 /// Each node type whose numbered inputs became the slots of a pin group.
-pub(super) const INPUTS_MOVED_ONTO_PIN_GROUP_SLOTS: &[InputsMovedOntoPinGroupSlots] =
-    &[InputsMovedOntoPinGroupSlots {
+pub(super) const INPUTS_MOVED_ONTO_PIN_GROUP_SLOTS: &[InputsMovedOntoPinGroupSlots] = &[
+    InputsMovedOntoPinGroupSlots {
         node_type: "tatolab.compositor.alpha_over_compositor:AlphaOverCompositor",
         group: "layers",
         numbered_inputs: &[("layer_", "picture")],
         list_input: Some("layers"),
-    }];
+    },
+    InputsMovedOntoPinGroupSlots {
+        node_type: "tatolab.browser.browser_source:BrowserSource",
+        group: "video_in",
+        numbered_inputs: &[("video_in_", "video")],
+        list_input: None,
+    },
+    InputsMovedOntoPinGroupSlots {
+        node_type: "tatolab.browser.browser_source:BrowserSource",
+        group: "audio_in",
+        numbered_inputs: &[("audio_in_", "audio")],
+        list_input: None,
+    },
+];
 
 /// Move the numbered inputs of each node of one level that `rows` name onto their slots, in
 /// place, each wire in `links` into one retargeted; whether any moved.
@@ -62,18 +77,18 @@ pub(super) fn the_inputs_of_a_node_moved_onto_their_slots(
     let Some(node_type) = node.get("type").and_then(Value::as_str) else {
         return false;
     };
-    let Some(row) = rows.iter().find(|row| row.node_type == node_type) else {
-        return false;
-    };
+    let node_type = node_type.to_owned();
     let names_of_the_node: Vec<String> = ["id", "name"]
         .into_iter()
         .filter_map(|key| node.get(key).and_then(Value::as_str).map(str::to_owned))
         .collect();
     let mut any_moved = false;
-    for link in links.iter_mut() {
-        any_moved |= the_link_retargeted_onto_its_slot(link, &names_of_the_node, row);
+    for row in rows.iter().filter(|row| row.node_type == node_type) {
+        for link in links.iter_mut() {
+            any_moved |= the_link_retargeted_onto_its_slot(link, &names_of_the_node, row);
+        }
+        any_moved |= the_list_moved_onto_its_slots(node, row);
     }
-    any_moved |= the_list_moved_onto_its_slots(node, row);
     any_moved
 }
 

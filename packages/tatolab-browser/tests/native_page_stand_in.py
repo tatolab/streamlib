@@ -36,8 +36,8 @@ class PageRecordingItsOpenAndClose:
         events_output_port: str,
         audio_output_port: str,
         data_input_port: str,
-        video_input_ports: "list[str]",
-        audio_input_ports: "list[str]",
+        video_input_ports: "list[tuple[object, str]]",
+        audio_input_ports: "list[tuple[object, str]]",
         url: str,
         width: int,
         height: int,
@@ -48,7 +48,12 @@ class PageRecordingItsOpenAndClose:
     ) -> None:
         if url == URL_THE_HOST_REFUSES:
             raise BrowserPageRefusedByTheBrowserHost(f"the browser host refused the page: {url}")
-        self.opened = (url, width, height, (*video_input_ports, *audio_input_ports))
+        self.opened = (
+            url,
+            width,
+            height,
+            tuple(port for _, port in (*video_input_ports, *audio_input_ports)),
+        )
         WHAT_THE_TABS_DID.append(("opened", *self.opened))
 
     def close(self) -> None:

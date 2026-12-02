@@ -44,12 +44,25 @@ pub enum PageInputTrackKind {
     Audio,
 }
 
-/// One wired input the page reaches as
-/// `window.tatolab.inputTrack(input_port_name)`.
+/// One wired input: element `index` of the node's input array `group`, its
+/// port `group.index.member`, which the page reaches as
+/// `window.tatolab.inputTrack(group, index)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageInputTrack {
     pub input_port_name: String,
     pub kind: PageInputTrackKind,
+}
+
+impl PageInputTrack {
+    /// The array and the index of the element this input is, `("audio_in", 0)`
+    /// for `audio_in.0.audio`; `None` for a port no element of an array names.
+    pub fn array_element(&self) -> Option<(&str, usize)> {
+        let mut parts = self.input_port_name.splitn(3, '.');
+        let group = parts.next()?;
+        let index = parts.next()?.parse().ok()?;
+        parts.next()?;
+        Some((group, index))
+    }
 }
 
 /// The most inputs one page may be handed.
@@ -304,6 +317,21 @@ pub fn refusal_of_another_tab_protocol_version(node_tab_protocol_version: u32) -
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_page_input_names_the_array_element_its_port_is() {
+        let track = |input_port_name: &str| PageInputTrack {
+            input_port_name: input_port_name.to_string(),
+            kind: PageInputTrackKind::Audio,
+        };
+        assert_eq!(
+            track("audio_in.2.audio").array_element(),
+            Some(("audio_in", 2))
+        );
+        assert_eq!(track("audio_in_2").array_element(), None);
+        assert_eq!(track("audio_in.two.audio").array_element(), None);
+        assert_eq!(track("audio_in.2").array_element(), None);
+    }
+
     fn tab_request() -> BrowserHostTabRequest {
         BrowserHostTabRequest {
             tenant_stream_id: "lower-third".to_string(),
@@ -318,11 +346,11 @@ mod tests {
             painted_iosurface_mach_service_name: Some("com.tatolab.browser.paint.1.1".into()),
             page_input_tracks: vec![
                 PageInputTrack {
-                    input_port_name: "video_in_0".into(),
+                    input_port_name: "video_in.0.video".into(),
                     kind: PageInputTrackKind::Video,
                 },
                 PageInputTrack {
-                    input_port_name: "audio_in_0".into(),
+                    input_port_name: "audio_in.0.audio".into(),
                     kind: PageInputTrackKind::Audio,
                 },
             ],
@@ -344,14 +372,14 @@ mod tests {
                 painted_texture_number: 7,
             },
             TabProtocolMessageFromNode::DeliverPageInputVideoFrame {
-                input_port_name: "video_in_0".to_string(),
+                input_port_name: "video_in.0.video".to_string(),
                 width: 2,
                 height: 1,
                 timestamp_ns: 9,
                 rgba_pixels: vec![1, 2, 3, 4, 5, 6, 7, 8],
             },
             TabProtocolMessageFromNode::DeliverPageInputAudioBlock {
-                input_port_name: "audio_in_0".to_string(),
+                input_port_name: "audio_in.0.audio".to_string(),
                 sample_rate: 48_000,
                 channel_count: 1,
                 first_sample_timestamp_ns: 10,
@@ -538,7 +566,7 @@ mod tests {
                 BrowserHostTabRequest {
                     page_input_tracks: vec![
                         PageInputTrack {
-                            input_port_name: "video_in_0".into(),
+                            input_port_name: "video_in.0.video".into(),
                             kind: PageInputTrackKind::Video,
                         };
                         2

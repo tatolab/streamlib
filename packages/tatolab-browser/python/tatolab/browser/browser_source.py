@@ -11,10 +11,13 @@ paints is written from host memory into a texture from the node's output pool
 and published as an Image frame; the page's audio is published on `audio` as
 planar f32 Channels blocks;
 every `data` message reaches the page as a `tatolab:data` DOM event, and every
-`window.tatolab.publish(object)` call is written to `events`. Each wired
-`video_in_N` and `audio_in_N` reaches the page as a `MediaStreamTrack`,
-`window.tatolab.inputTrack("video_in_0")`, which a page draws or plays like any
-camera or microphone track; an unwired one is `null`. When the host
+`window.tatolab.publish(object)` call is written to `events`. `video_in` and
+`audio_in` are arrays of inputs, pin groups that grow by one element as their
+last one is wired and shrink as it is unwired. Each wired element reaches the
+page as a `MediaStreamTrack`, `window.tatolab.inputTrack("video_in", 0)`, which
+a page draws or plays like any camera or microphone track; an unwired one is
+`null`, and `window.tatolab.inputTracks("audio_in")` gives every element's
+track in order. When the host
 ends, the runtime starts it again and the page opens again in it, receiving the
 latest `data` messages that arrived meanwhile, up to 256 of them and 64 MiB.
 A page the host can no longer render, or a host the runtime gives up on, fails
@@ -24,12 +27,15 @@ Changing any input while the stream plays opens a new tab off the frame thread,
 while the page before keeps publishing; the new one is taken at the node's next
 tick and the tab before is closed. A size change publishes into slots of the
 new size, and the output pool releases the old ones once nothing holds them. A
-page that fails to open leaves the one before publishing. Which `video_in_N` and
-`audio_in_N` are wired is read as each tab opens.
+page that fails to open leaves the one before publishing. An element added to
+or taken off either array opens a new tab the same way, and which elements are
+wired is read as each tab opens.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -41,6 +47,7 @@ from tatolab.stream import (
     InputPin,
     NumberRange,
     OutputPin,
+    PinGroup,
     RuntimeContextFullAccess,
     StreamDelivery,
     Texture,
@@ -57,9 +64,61 @@ VIDEO_OUTPUT_PORT = "video"
 EVENTS_OUTPUT_PORT = "events"
 AUDIO_OUTPUT_PORT = "audio"
 DATA_INPUT_PORT = "data"
-VIDEO_INPUT_PORTS = ("video_in_0", "video_in_1", "video_in_2", "video_in_3")
-AUDIO_INPUT_PORTS = ("audio_in_0", "audio_in_1", "audio_in_2", "audio_in_3")
+VIDEO_INPUT_GROUP = "video_in"
+AUDIO_INPUT_GROUP = "audio_in"
 PAINTED_PAGE_TEXTURE_FORMAT = "rgba8_unorm"
+
+
+@dataclass(frozen=True)
+class PageVideoInput:
+    """One element of `video_in`: a video the page takes as a track."""
+
+    video: InputPin[
+        Annotated[
+            Texture,
+            StreamDelivery("newest"),
+            Description(
+                'A video the page takes as `window.tatolab.inputTrack("video_in", index)`'
+            ),
+        ]
+    ]
+
+
+@dataclass(frozen=True)
+class PageAudioInput:
+    """One element of `audio_in`: audio the page takes as a track."""
+
+    audio: InputPin[
+        Annotated[
+            Audio,
+            StreamDelivery("ordered"),
+            Description('Audio the page takes as `window.tatolab.inputTrack("audio_in", index)`'),
+        ]
+    ]
+
+
+def page_input_port(group: str, index: int, member: str) -> str:
+    """The port of element `index` of the array `group`, `video_in.0.video`."""
+    return f"{group}.{index}.{member}"
+
+
+class PageInputPortsLent:
+    """The page input ports lent to this wheel's Rust, each lent once, the first time a tab
+    takes it, in a module host table of its own, since an array's elements are declared as it
+    grows while the stream plays."""
+
+    def __init__(self, ctx: RuntimeContextFullAccess) -> None:
+        self._ctx = ctx
+        self._table_of_each_port: "dict[str, object]" = {}
+
+    def tables_and_ports(self, ports: "Sequence[str]") -> "list[tuple[object, str]]":
+        """Each of `ports` with the table it is lent in, lending each not lent yet."""
+        for port in ports:
+            if port not in self._table_of_each_port:
+                self._table_of_each_port[port] = self._ctx.open_module_host_table(
+                    output_ports=[], input_ports=[port]
+                )
+        return [(self._table_of_each_port[port], port) for port in ports]
 
 
 class BrowserPageFileMissing(FileNotFoundError):
@@ -168,62 +227,8 @@ def BrowserSource(
             Description("Each message is dispatched to the page as a `tatolab:data` event"),
         ]
     ],
-    video_in_0: InputPin[
-        Annotated[
-            Texture,
-            StreamDelivery("newest"),
-            Description('A video the page takes as `window.tatolab.inputTrack("video_in_0")`'),
-        ]
-    ],
-    video_in_1: InputPin[
-        Annotated[
-            Texture,
-            StreamDelivery("newest"),
-            Description('A video the page takes as `window.tatolab.inputTrack("video_in_1")`'),
-        ]
-    ],
-    video_in_2: InputPin[
-        Annotated[
-            Texture,
-            StreamDelivery("newest"),
-            Description('A video the page takes as `window.tatolab.inputTrack("video_in_2")`'),
-        ]
-    ],
-    video_in_3: InputPin[
-        Annotated[
-            Texture,
-            StreamDelivery("newest"),
-            Description('A video the page takes as `window.tatolab.inputTrack("video_in_3")`'),
-        ]
-    ],
-    audio_in_0: InputPin[
-        Annotated[
-            Audio,
-            StreamDelivery("ordered"),
-            Description('Audio the page takes as `window.tatolab.inputTrack("audio_in_0")`'),
-        ]
-    ],
-    audio_in_1: InputPin[
-        Annotated[
-            Audio,
-            StreamDelivery("ordered"),
-            Description('Audio the page takes as `window.tatolab.inputTrack("audio_in_1")`'),
-        ]
-    ],
-    audio_in_2: InputPin[
-        Annotated[
-            Audio,
-            StreamDelivery("ordered"),
-            Description('Audio the page takes as `window.tatolab.inputTrack("audio_in_2")`'),
-        ]
-    ],
-    audio_in_3: InputPin[
-        Annotated[
-            Audio,
-            StreamDelivery("ordered"),
-            Description('Audio the page takes as `window.tatolab.inputTrack("audio_in_3")`'),
-        ]
-    ],
+    video_in: PinGroup[PageVideoInput],
+    audio_in: PinGroup[PageAudioInput],
     video: OutputPin[
         Annotated[
             Texture,
@@ -246,28 +251,24 @@ def BrowserSource(
     ctx: RuntimeContextFullAccess,
 ) -> None:
     """A web page, published as RGBA pictures, audio and the objects it publishes."""
-    page_input_pins = {
-        "video_in_0": video_in_0,
-        "video_in_1": video_in_1,
-        "video_in_2": video_in_2,
-        "video_in_3": video_in_3,
-        "audio_in_0": audio_in_0,
-        "audio_in_1": audio_in_1,
-        "audio_in_2": audio_in_2,
-        "audio_in_3": audio_in_3,
-    }
     module_host_table = ctx.open_module_host_table(
         output_ports=[VIDEO_OUTPUT_PORT, EVENTS_OUTPUT_PORT, AUDIO_OUTPUT_PORT],
-        input_ports=[DATA_INPUT_PORT, *VIDEO_INPUT_PORTS, *AUDIO_INPUT_PORTS],
+        input_ports=[DATA_INPUT_PORT],
     )
-
-    def the_wired(ports: "tuple[str, ...]") -> "list[str]":
-        return [port for port in ports if page_input_pins[port].inbound_link_names()]
+    page_input_ports_lent = PageInputPortsLent(ctx)
 
     def open_the_page() -> PageOpenInTheBrowserHost:
         page_url = page_url_of(url.get())
-        wired_video_input_ports = the_wired(VIDEO_INPUT_PORTS)
-        wired_audio_input_ports = the_wired(AUDIO_INPUT_PORTS)
+        wired_video_input_ports = [
+            page_input_port(VIDEO_INPUT_GROUP, index, "video")
+            for index, element in enumerate(video_in.get())
+            if element.video.inbound_link_names()
+        ]
+        wired_audio_input_ports = [
+            page_input_port(AUDIO_INPUT_GROUP, index, "audio")
+            for index, element in enumerate(audio_in.get())
+            if element.audio.inbound_link_names()
+        ]
         log.info(
             f"BrowserSource: opening {page_url} at {width.get()}x{height.get()}, "
             f"up to {frame_rate.get()} fps, audio at {audio_sample_rate.get()} Hz, "
@@ -279,8 +280,8 @@ def BrowserSource(
             EVENTS_OUTPUT_PORT,
             AUDIO_OUTPUT_PORT,
             DATA_INPUT_PORT,
-            wired_video_input_ports,
-            wired_audio_input_ports,
+            page_input_ports_lent.tables_and_ports(wired_video_input_ports),
+            page_input_ports_lent.tables_and_ports(wired_audio_input_ports),
             page_url,
             width.get(),
             height.get(),

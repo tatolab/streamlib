@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::stream_document_upgrade::upgrade_stream_document_in_place;
 
 const COMPOSITOR: &str = "tatolab.compositor.alpha_over_compositor:AlphaOverCompositor";
+const BROWSER_SOURCE: &str = "tatolab.browser.browser_source:BrowserSource";
 
 fn upgraded(mut document: Value) -> Value {
     assert!(upgrade_stream_document_in_place(&mut document));
@@ -131,6 +132,39 @@ fn a_compositor_inside_a_fragment_moves_onto_its_slots_and_a_second_upgrade_find
     assert_eq!(
         fragment["links"][0]["target"]["port"],
         json!("layers.9.picture")
+    );
+    assert!(!upgrade_stream_document_in_place(&mut upgraded));
+}
+
+#[test]
+fn each_wire_into_a_numbered_browser_input_lands_on_its_element_of_video_in_or_audio_in() {
+    let document = json!({
+        "nodes": [
+            {"id": "browser-uuid", "name": "browsersource", "type": BROWSER_SOURCE},
+            {"id": "camera-uuid", "name": "camera", "type": "tatolab.camera:CameraSource"},
+        ],
+        "links": [
+            a_link("camera-uuid", "browser-uuid", "video_in_0"),
+            a_link("camera-uuid", "browsersource", "audio_in_3"),
+            a_link("camera-uuid", "browser-uuid", "data"),
+        ],
+    });
+
+    let mut upgraded = upgraded(document);
+
+    let ports: Vec<&Value> = upgraded["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| &link["target"]["port"])
+        .collect();
+    assert_eq!(
+        ports,
+        [
+            &json!("video_in.0.video"),
+            &json!("audio_in.3.audio"),
+            &json!("data")
+        ]
     );
     assert!(!upgrade_stream_document_in_place(&mut upgraded));
 }

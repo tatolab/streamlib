@@ -8,7 +8,7 @@
       },
       "target": {
         "node": "69f34481-fe29-4237-9ae0-79457734e242",
-        "port": "video_in_0"
+        "port": "video_in.0.video"
       }
     },
     {
@@ -18,7 +18,7 @@
       },
       "target": {
         "node": "69f34481-fe29-4237-9ae0-79457734e242",
-        "port": "audio_in_0"
+        "port": "audio_in.0.audio"
       }
     },
     {

@@ -605,7 +605,7 @@ mod tests {
                 paint_into_shared_textures: false,
                 painted_iosurface_mach_service_name: None,
                 page_input_tracks: vec![PageInputTrack {
-                    input_port_name: "video_in_0".to_string(),
+                    input_port_name: "video_in.0.video".to_string(),
                     kind: PageInputTrackKind::Video,
                 }],
             },
@@ -619,12 +619,12 @@ mod tests {
     fn a_video_input_queues_two_frames_and_an_input_the_tab_was_not_opened_with_none() {
         let (tab, _reader) = tab_with_slots(1);
 
-        assert!(tab.page_input_chunk_queued("video_in_0"));
-        assert!(tab.page_input_chunk_queued("video_in_0"));
-        assert!(!tab.page_input_chunk_queued("video_in_0"));
-        tab.page_input_chunk_dequeued("video_in_0");
-        assert!(tab.page_input_chunk_queued("video_in_0"));
-        assert!(!tab.page_input_chunk_queued("audio_in_0"));
+        assert!(tab.page_input_chunk_queued("video_in.0.video"));
+        assert!(tab.page_input_chunk_queued("video_in.0.video"));
+        assert!(!tab.page_input_chunk_queued("video_in.0.video"));
+        tab.page_input_chunk_dequeued("video_in.0.video");
+        assert!(tab.page_input_chunk_queued("video_in.0.video"));
+        assert!(!tab.page_input_chunk_queued("audio_in.0.audio"));
         assert_eq!(tab.page_input_chunks_dropped.load(Ordering::Relaxed), 2);
     }
 
