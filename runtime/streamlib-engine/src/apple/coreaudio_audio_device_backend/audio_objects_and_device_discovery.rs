@@ -190,9 +190,7 @@ fn audio_object_property_words(
             NonNull::from(&mut byte_count),
         )
     };
-    if status != NO_ERR {
-        return Err(status);
-    }
+    osstatus_as_result(status)?;
     let mut words = vec![0u64; (byte_count as usize).div_ceil(8).max(1)];
     // SAFETY: `words` holds at least `byte_count` writable bytes.
     let status = unsafe {
@@ -205,10 +203,7 @@ fn audio_object_property_words(
             NonNull::from(words.as_mut_slice()).cast(),
         )
     };
-    if status != NO_ERR {
-        return Err(status);
-    }
-    Ok((words, byte_count as usize))
+    osstatus_as_result(status).map(|()| (words, byte_count as usize))
 }
 
 /// A list of `AudioObjectID`s — devices, or a device's streams; refused with the `OSStatus` of
@@ -299,12 +294,11 @@ pub(super) fn describe_device(object_id: AudioObjectID) -> CoreAudioDevice {
 pub(super) fn devices_carrying(
     direction: CoreAudioStreamDirection,
 ) -> Result<Vec<CoreAudioDevice>> {
-    let system_devices = audio_object_id_list_property(
+    let system_devices = the_system_devices_as_read(audio_object_id_list_property(
         kAudioObjectSystemObject as AudioObjectID,
         kAudioHardwarePropertyDevices,
         kAudioObjectPropertyScopeGlobal,
-    )
-    .map_err(|status| Error::Runtime(refusal_of_a_failed_device_list_read(status)))?;
+    ))?;
     Ok(system_devices
         .into_iter()
         .filter(|&object_id| channel_count_of(object_id, direction) > 0)
@@ -312,13 +306,17 @@ pub(super) fn devices_carrying(
         .collect())
 }
 
-/// The refusal of a read of this Mac's device list that CoreAudio failed with `status`: its own
-/// refusal, never a device missing, since nothing was listed.
-fn refusal_of_a_failed_device_list_read(status: i32) -> String {
-    format!(
-        "CoreAudio could not list this Mac's audio devices ({}), so no device can be looked up",
-        osstatus_text(status)
-    )
+/// This Mac's devices as a read of their list came back: a read CoreAudio failed is its own
+/// refusal, naming the status, never a device missing, since nothing was listed.
+pub(super) fn the_system_devices_as_read(
+    read: std::result::Result<Vec<AudioObjectID>, i32>,
+) -> Result<Vec<AudioObjectID>> {
+    read.map_err(|status| {
+        Error::Runtime(format!(
+            "CoreAudio could not list this Mac's audio devices ({}), so no device can be looked up",
+            osstatus_text(status)
+        ))
+    })
 }
 
 /// `devices` as the capture devices a stream opens by UID, the one whose object is
@@ -405,18 +403,16 @@ pub(super) fn resolve_requested_device(
                 .into()
             });
     };
-    the_named_device_among(device_id, direction, devices_carrying(direction))
+    the_named_device_among(device_id, direction, &devices_carrying(direction)?)
 }
 
-/// The device `device_id` names among `attached`, the devices carrying `direction` as a listing
-/// of them came back: missing only once a listing worked and holds no device by that id, and a
-/// listing that failed refused as itself.
+/// The device `device_id` names among `attached`, the devices carrying `direction` a listing
+/// that worked holds: missing when none has that id.
 pub(super) fn the_named_device_among(
     device_id: &str,
     direction: CoreAudioStreamDirection,
-    attached: Result<Vec<CoreAudioDevice>>,
+    attached: &[CoreAudioDevice],
 ) -> Result<CoreAudioDevice> {
-    let attached = attached?;
     attached
         .iter()
         .find(|device| device.uid == device_id)
@@ -425,7 +421,7 @@ pub(super) fn the_named_device_among(
             DeviceRefusal::new(
                 WhyTheDeviceRefused::Missing,
                 refusal_for_a_named_audio_device_that_is_not_attached(
-                    device_id, direction, &attached,
+                    device_id, direction, attached,
                 ),
             )
             .into()

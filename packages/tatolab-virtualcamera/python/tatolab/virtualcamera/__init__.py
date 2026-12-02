@@ -34,6 +34,7 @@ from typing import Annotated, Callable, Literal, NoReturn
 from tatolab.stream import (
     Description,
     DeviceRefused,
+    WhyTheDeviceRefused,
     GpuSurfaceHandle,
     Texture,
     Input,
@@ -143,10 +144,16 @@ def loopback_door_refusal_or_none(
     control node missing while the module is not loaded, or not permitted to this user."""
     if access is ControlNodeAccess.WRITABLE:
         return None
+    if access is ControlNodeAccess.ABSENT:
+        why: WhyTheDeviceRefused = "missing"
+        refused = "the v4l2loopback module is not loaded"
+    else:
+        why = "not_permitted"
+        refused = "no permission to create a v4l2loopback camera"
     return DeviceRefused(
-        "missing" if access is ControlNodeAccess.ABSENT else "not_permitted",
-        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": no permission to create a '
-        f"v4l2loopback camera: {V4L2LOOPBACK_CONTROL_NODE_PATH} is {access.value}. Run "
+        why,
+        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": {refused}: '
+        f"{V4L2LOOPBACK_CONTROL_NODE_PATH} is {access.value}. Run "
         f"`{ENABLE_VIRTUAL_CAMERA_VERB}` once (it asks for your password), then re-run.",
     )
 

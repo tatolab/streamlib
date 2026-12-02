@@ -390,7 +390,7 @@ pub(super) enum CaptureStreamRefusal {
 impl CaptureStreamRefusal {
     /// The refusal a start of the stream is answered with: the device's where the person
     /// refused the microphone, so the node shows it not permitted.
-    fn refusal_of_a_start(&self) -> Error {
+    pub(super) fn refusal_of_a_start(&self) -> Error {
         match self {
             Self::MicrophoneNotPermitted(refusal) => Error::DeviceRefused(refusal.clone()),
             Self::UnitNotBound(why) => Error::Configuration(why.clone()),

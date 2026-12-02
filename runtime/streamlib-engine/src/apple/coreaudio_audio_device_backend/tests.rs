@@ -15,7 +15,9 @@ use super::audio_objects_and_device_discovery::{
     CoreAudioDevice, CoreAudioStreamDirection, capture_devices_default_first,
     duration_of_frames_in_ns, first_sample_timestamp_ns, interleaved_f32_description_of,
     osstatus_text, refusal_for_a_named_audio_device_that_is_not_attached, the_named_device_among,
+    the_system_devices_as_read,
 };
+use super::capture_stream::CaptureStreamRefusal;
 use super::capture_stream::CoreAudioCaptureDelivery;
 use super::hal_output_unit::CoreAudioStreamFormatBridge;
 use super::input_cycle_render_and_capture_format_conversion::{
@@ -174,19 +176,15 @@ fn a_named_device_with_nothing_attached_says_no_device_carries_that_direction() 
     );
 }
 
-/// A named device is missing only once a listing worked and holds none by that id; a listing
-/// CoreAudio failed is refused as itself and never as a missing device.
+/// A named device is missing among the devices a listing that worked holds when none has its
+/// id, and is the one with its id otherwise.
 ///
-/// Mental revert: read a failed listing as an empty one, and a named microphone is reported
-/// missing without anything having been listed.
+/// Mental revert: look the device up anywhere but the listing, and an attached microphone is
+/// reported missing.
 #[test]
-fn a_named_device_is_missing_only_after_a_listing_that_worked() {
-    let missing = the_named_device_among(
-        "NoSuchDeviceUID",
-        CoreAudioStreamDirection::Capture,
-        Ok(Vec::new()),
-    )
-    .expect_err("nothing is attached");
+fn a_named_device_is_missing_only_when_the_listing_holds_none_by_its_id() {
+    let missing = the_named_device_among("NoSuchDeviceUID", CoreAudioStreamDirection::Capture, &[])
+        .expect_err("nothing is attached");
     assert!(
         matches!(
             missing,
@@ -198,14 +196,6 @@ fn a_named_device_is_missing_only_after_a_listing_that_worked() {
         "{missing:?}"
     );
 
-    let unlisted = the_named_device_among(
-        "NoSuchDeviceUID",
-        CoreAudioStreamDirection::Capture,
-        Err(Error::Runtime("CoreAudio could not list".to_owned())),
-    )
-    .expect_err("the listing failed");
-    assert!(matches!(unlisted, Error::Runtime(_)), "{unlisted:?}");
-
     let attached = CoreAudioDevice {
         object_id: 42,
         uid: "BuiltInMicrophoneDevice".into(),
@@ -215,12 +205,61 @@ fn a_named_device_is_missing_only_after_a_listing_that_worked() {
         the_named_device_among(
             "BuiltInMicrophoneDevice",
             CoreAudioStreamDirection::Capture,
-            Ok(vec![attached.clone()]),
+            &[attached],
         )
         .expect("the device is attached")
         .object_id,
         42
     );
+}
+
+/// A read of the device list CoreAudio failed is refused as itself, naming the status, and
+/// never as a device missing; a read that worked passes its devices on.
+///
+/// Mental revert: read a failed list as an empty one, and a named microphone is reported missing
+/// without anything having been listed.
+#[test]
+fn a_device_list_coreaudio_could_not_read_is_its_own_refusal() {
+    let refusal = the_system_devices_as_read(Err(-1)).expect_err("the read failed");
+    let Error::Runtime(words) = &refusal else {
+        panic!("its own refusal, not {refusal:?}");
+    };
+    assert!(
+        words.contains("could not list") && words.contains(&osstatus_text(-1)),
+        "{words}"
+    );
+    assert_eq!(
+        the_system_devices_as_read(Ok(vec![7, 9])).unwrap(),
+        vec![7, 9]
+    );
+}
+
+/// A microphone the person refused at the prompt starts as the device's refusal, not
+/// permitted; a unit the device would not bind stays a configuration refusal.
+///
+/// Mental revert: refuse every start of a refused stream as a configuration error, and a
+/// microphone the person must allow in System Settings reads as a value of the node to change.
+#[test]
+fn a_start_of_a_stream_the_person_refused_is_not_permitted() {
+    let not_permitted = CaptureStreamRefusal::MicrophoneNotPermitted(DeviceRefusal::new(
+        WhyTheDeviceRefused::NotPermitted,
+        "allow the Microphone",
+    ))
+    .refusal_of_a_start();
+    assert!(
+        matches!(
+            not_permitted,
+            Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::NotPermitted,
+                ..
+            })
+        ),
+        "{not_permitted:?}"
+    );
+    assert!(matches!(
+        CaptureStreamRefusal::UnitNotBound("no unit".to_owned()).refusal_of_a_start(),
+        Error::Configuration(_)
+    ));
 }
 
 const A_FAILED_RENDER: i32 = -10863;

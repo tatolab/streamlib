@@ -18,7 +18,7 @@ pub enum WhyTheDeviceRefused {
 }
 
 impl WhyTheDeviceRefused {
-    /// Every reason, for the tests that read each one.
+    /// Every reason.
     pub const EVERY: [Self; 3] = [Self::Missing, Self::Busy, Self::NotPermitted];
 
     /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy` or
@@ -70,21 +70,4 @@ impl fmt::Display for DeviceRefusal {
 impl std::error::Error for DeviceRefusal {}
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Each reason reads back from its Python spelling, and a spelling of no reason reads as none.
-    #[test]
-    fn each_reason_reads_back_from_its_python_spelling() {
-        for why in WhyTheDeviceRefused::EVERY {
-            assert_eq!(
-                WhyTheDeviceRefused::of_the_python_spelling(why.as_python_spells_it()),
-                Some(why)
-            );
-        }
-        assert_eq!(
-            WhyTheDeviceRefused::of_the_python_spelling("unplugged"),
-            None
-        );
-    }
-}
+mod tests;

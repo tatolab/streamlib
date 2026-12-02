@@ -130,6 +130,11 @@ def test_no_permission_refuses_as_the_device_naming_the_camera_the_node_and_the_
 
     assert isinstance(refusal, DeviceRefused)
     assert refusal.why == why
+    assert (
+        "the v4l2loopback module is not loaded"
+        if why == "missing"
+        else "no permission to create a v4l2loopback camera"
+    ) in refusal.words
     assert '"Desk cam"' in refusal.words
     assert f"/dev/v4l2loopback is {access.value}" in refusal.words
     assert "`tatolab enable-virtual-camera`" in refusal.words

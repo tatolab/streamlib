@@ -659,28 +659,38 @@ fn list_v4l2_capture_nodes() -> V4l2CaptureNodeListing {
     nodes.sort_by_key(|(node_index, _)| *node_index);
     let mut listing = V4l2CaptureNodeListing::default();
     for (_, path) in nodes {
-        let device = match v4l::Device::with_path(&path) {
-            Ok(device) => device,
+        let probed = v4l::Device::with_path(&path).map(|device| {
+            device
+                .query_caps()
+                .ok()
+                .filter(|capabilities| {
+                    capabilities
+                        .capabilities
+                        .contains(v4l::capability::Flags::VIDEO_CAPTURE)
+                })
+                .map(|capabilities| capabilities.card)
+        });
+        listing.note(path, probed);
+    }
+    listing
+}
+
+impl V4l2CaptureNodeListing {
+    /// Note the node at `path` as `probed`: its card name where it reports video capture, nothing
+    /// where it does not, or the failure to open it, kept when it refused this user.
+    fn note(&mut self, path: String, probed: std::io::Result<Option<String>>) {
+        match probed {
+            Ok(Some(card_name)) => self.capture_devices.push((path, card_name)),
+            Ok(None) => {}
             Err(open_failure) => {
                 if why_the_camera_refused(&open_failure)
                     == Some(ModuleHostWhyTheDeviceRefused::NotPermitted)
                 {
-                    listing.nodes_not_permitted.push(path);
+                    self.nodes_not_permitted.push(path);
                 }
-                continue;
             }
-        };
-        let Ok(capabilities) = device.query_caps() else {
-            continue;
-        };
-        if capabilities
-            .capabilities
-            .contains(v4l::capability::Flags::VIDEO_CAPTURE)
-        {
-            listing.capture_devices.push((path, capabilities.card));
         }
     }
-    listing
 }
 
 /// Every `/dev/video*` node that reports video capture, as `(path, card name)`, by node index.
@@ -869,12 +879,43 @@ mod tests {
         );
     }
 
+    /// A node that refused this user is kept as not permitted, a capture node is listed by its
+    /// card, and a node that is missing or reports no capture is left out.
+    ///
+    /// Mental revert: drop every node that fails to open, and a user outside the `video` group
+    /// is told no camera is attached.
+    #[test]
+    fn a_node_that_refused_this_user_is_kept_and_a_capture_node_listed() {
+        let mut listing = V4l2CaptureNodeListing::default();
+        listing.note(
+            "/dev/video0".to_owned(),
+            Err(std::io::Error::from_raw_os_error(libc::EACCES)),
+        );
+        listing.note(
+            "/dev/video1".to_owned(),
+            Err(std::io::Error::from_raw_os_error(libc::EPERM)),
+        );
+        listing.note(
+            "/dev/video2".to_owned(),
+            Err(std::io::Error::from_raw_os_error(libc::ENOENT)),
+        );
+        listing.note("/dev/video3".to_owned(), Ok(None));
+        listing.note("/dev/video4".to_owned(), Ok(Some("Desk cam".to_owned())));
+        assert_eq!(
+            listing,
+            V4l2CaptureNodeListing {
+                capture_devices: vec![("/dev/video4".to_owned(), "Desk cam".to_owned())],
+                nodes_not_permitted: vec!["/dev/video0".to_owned(), "/dev/video1".to_owned()],
+            }
+        );
+    }
+
     /// With no capture device listed, a node that refused this user makes the camera not
     /// permitted rather than missing; with none refused it is missing, and a listed device is
     /// the one taken.
     ///
-    /// Mental revert: drop the nodes that refused this user, and a user outside the `video`
-    /// group is told no camera is attached.
+    /// Mental revert: decide missing whatever refused, and a user outside the `video` group is
+    /// told no camera is attached.
     #[test]
     fn no_camera_this_user_may_open_is_not_permitted_and_no_camera_at_all_is_missing() {
         let not_permitted = the_first_capture_device_of(V4l2CaptureNodeListing {

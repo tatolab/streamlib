@@ -9,21 +9,11 @@
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use tatolab_module_sdk::{
-    ModuleHost, ModuleHostCallTooSlowForAFrame, ModuleHostError, ModuleHostVirtualCameraStream,
+    ModuleHost, ModuleHostCallTooSlowForAFrame, ModuleHostVirtualCameraStream,
 };
 
 fn refused(refusal: impl std::fmt::Display) -> PyErr {
     PyRuntimeError::new_err(refusal.to_string())
-}
-
-/// What the camera's open, refused with `refusal`, raises in Python: a device's refusal as
-/// `tatolab.stream.DeviceRefused`, so the node shows its device's kind, and any other as the
-/// door's own error.
-fn refused_opening_the_camera(refusal: ModuleHostError) -> PyErr {
-    match refusal {
-        ModuleHostError::DeviceRefused { .. } => PyErr::from(refusal),
-        refusal => refused(refusal),
-    }
 }
 
 /// One node's camera opened by the engine in its helper, alive until it is
@@ -56,9 +46,7 @@ impl HostCameraDoor {
             ModuleHostCallTooSlowForAFrame::OpensADevice,
             "HostCameraDoor",
         )?;
-        let virtual_camera_stream = module_host
-            .open_virtual_camera_stream(&camera_name)
-            .map_err(refused_opening_the_camera)?;
+        let virtual_camera_stream = module_host.open_virtual_camera_stream(&camera_name)?;
         Ok(Self {
             camera_name,
             virtual_camera_stream: Some(virtual_camera_stream),

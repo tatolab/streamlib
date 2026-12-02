@@ -410,9 +410,13 @@ def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime
     )
     words = refusal["words"]
     assert "VirtualCameraSink" in words, refusal
-    assert "no permission to create a v4l2loopback camera" in words, refusal
+    assert (
+        "no permission to create a v4l2loopback camera" in words
+        or "the v4l2loopback module is not loaded" in words
+    ), refusal
     assert "/dev/v4l2loopback is absent" in words or "not writable by this user" in words, refusal
     assert "tatolab enable-virtual-camera" in words, "the refusal names the one-time verb"
+    assert refusal["recovery"] == "restart_the_playback", refusal
 
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

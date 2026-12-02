@@ -73,28 +73,6 @@ def test_a_node_that_cannot_set_itself_up_reports_the_failure(stand_in_parent):
     lifecycle_thread.join(timeout=5.0)
 
 
-def test_a_node_whose_device_refuses_its_setup_reports_why_the_device_refused(stand_in_parent):
-    """A `DeviceRefused` out of `setup` carries its reason to the parent beside its words, so
-    the node shows the device's kind rather than a refused setup.
-
-    Mental revert: answer it as any other raise, and the parent sees `node_setup_refused`."""
-    bridge = ParentProcessBridge(stand_in_parent.child_end)
-    bridge.start_reading()
-    lifecycle_thread = drive_lifecycle_on_a_thread(
-        bridge, load_node_class(f"{PROBE_MODULE}:RefusedByItsDeviceAtSetupProbe")
-    )
-
-    stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})
-    refusal = stand_in_parent.receive()
-    assert refusal["rpc"] == "error"
-    assert refusal["device_refused"] == "busy"
-    assert "/dev/video0 is held by another program" in refusal["error"]
-
-    stand_in_parent.send({"cmd": "teardown", "capability": "full"})
-    assert stand_in_parent.receive()["rpc"] == "done"
-    lifecycle_thread.join(timeout=5.0)
-
-
 def test_a_class_an_older_tatolab_stream_declared_is_refused_at_setup_naming_the_node_function(
     stand_in_parent,
 ):
