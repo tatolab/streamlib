@@ -10,6 +10,7 @@ integration suite's `tests/stream-on-runtime/test_virtual_camera_sink.py`.
 import ctypes
 import errno
 import importlib.metadata
+import sys
 
 import pytest
 from tatolab.stream import (
@@ -24,7 +25,9 @@ from tatolab.stream._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )
+import tatolab.virtualcamera as virtualcamera
 from tatolab.virtualcamera import (
+    VirtualCamera,
     VirtualCameraSink,
     copy_rows_between,
     door_refusal_for_the_platform_or_none,
@@ -565,3 +568,48 @@ def test_the_distribution_lists_the_sink_in_the_node_catalog_entry_point_group()
     )
 
     assert virtual_camera_entry_point.load() is VirtualCameraSink
+
+
+class RecordsNowhere:
+    def error(self, message: str, **fields: object) -> None:
+        pass
+
+
+class AbsentControlNode(FakeControlNode):
+    def access(self) -> ControlNodeAccess:
+        return ControlNodeAccess.ABSENT
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="auto falls back to PipeWire on Linux")
+def test_auto_folds_only_a_device_refusal_of_the_pipewire_door_into_the_loopback_doors(
+    monkeypatch,
+):
+    """Mental revert: fold any failure of the PipeWire door into the loopback door's refusal,
+    and a table the node was never lent reads as the v4l2loopback module not loaded."""
+    named_for = TheNodeAVirtualCameraIsNamedFor("/project", "stream", "camera")
+    monkeypatch.setattr(virtualcamera, "log", RecordsNowhere())
+
+    def refused_by(raised: Exception):
+        def open_the_door(module_host_table: object, camera_name: str) -> None:
+            raise raised
+
+        return open_the_door
+
+    monkeypatch.setattr(
+        virtualcamera,
+        "HostCameraDoor",
+        refused_by(DeviceRefused("missing", "the PipeWire camera door is not available")),
+    )
+    with pytest.raises(DeviceRefused) as neither:
+        VirtualCamera("Desk cam", "auto", named_for, object(), AbsentControlNode({}))
+    assert neither.value.why == "missing"
+    assert "the v4l2loopback module is not loaded" in neither.value.words
+    assert "the PipeWire camera door is not available" in neither.value.words
+
+    monkeypatch.setattr(
+        virtualcamera, "HostCameraDoor", refused_by(RuntimeError("not a module host table"))
+    )
+    with pytest.raises(RuntimeError) as failed:
+        VirtualCamera("Desk cam", "auto", named_for, object(), AbsentControlNode({}))
+    assert type(failed.value) is RuntimeError
+    assert str(failed.value) == "not a module host table"
