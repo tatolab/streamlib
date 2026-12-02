@@ -362,13 +362,18 @@ impl Runner {
                         "its start at the runtime's start was refused, {then}: {start_refusal}"
                     );
                     tracing::error!("the stream `{stream_id}` is failed: {failed_because}");
-                    if let Err(not_written) =
-                        stream_records.change_the_record(&stream_id, |recorded| {
-                            if !ended {
-                                recorded.mark_open_with_its_playback_stopped();
-                            }
-                            recorded.fail_as(start_refusal.kind, failed_because);
-                        })
+                    // A start an interruption refused, ending the stream, leaves its record
+                    // as it was, and an ended stream already failed keeps its failure.
+                    if !(ended && is_interrupted())
+                        && let Err(not_written) =
+                            stream_records.change_the_record(&stream_id, |recorded| {
+                                if !ended {
+                                    recorded.mark_open_with_its_playback_stopped();
+                                } else if recorded.is_failed() {
+                                    return;
+                                }
+                                recorded.fail_as(start_refusal.kind, failed_because);
+                            })
                     {
                         tracing::error!(
                             "the stream `{stream_id}` was not recorded failed: {not_written}"

@@ -73,7 +73,7 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::StreamShuttingDown,
             "stream_shutting_down",
-            "restart_the_playback",
+            "retry_the_load",
         ),
         (
             DiagnosticKindOnTheWire::GraphEditsHeldOpen,
@@ -88,7 +88,7 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::StreamClockNotRunnable,
             "stream_clock_not_runnable",
-            "restart_the_playback",
+            "fix_the_code",
         ),
         (
             DiagnosticKindOnTheWire::StreamClockBoardNotMade,

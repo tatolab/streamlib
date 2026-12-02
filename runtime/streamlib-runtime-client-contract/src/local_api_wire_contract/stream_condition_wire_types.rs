@@ -205,11 +205,12 @@ pub enum DiagnosticKindOnTheWire {
     /// A node failed for good: its helper process stopped answering the engine and did not
     /// exit.
     HelperProcessStoppedAnswering,
-    /// A node failed for good: its helper process died too many times in a row, each soon after
-    /// it started. The words name how often, and why it last died.
+    /// A node failed for good: its helper process ended too many times in a row, each soon after
+    /// it started, and the last time it died. The words name how often, and why it last died.
     HelperProcessKeepsDying,
-    /// A node failed for good: its helper process died, and too many times in a row the engine
-    /// could not start a new one. The words name how often, and the last refusal.
+    /// A node failed for good: its helper process ended too many times in a row, each soon after
+    /// it started, and the last time the engine could not start a new one. The words name how
+    /// often, and the last refusal.
     HelperProcessNotRestarted,
     /// A node failed for good: it paces its own callbacks, and its stream's clock steps, whose
     /// steps every node runs on.
@@ -228,8 +229,8 @@ pub enum DiagnosticKindOnTheWire {
     /// A shader node failed for good: it reads its own output back through the shader nodes it
     /// feeds, so no node evaluates their island.
     ShaderNodeInACycle,
-    /// A node failed for good: its thread panicked, in its setup, its start or a frame. The
-    /// words carry what the panic said.
+    /// A node failed for good: the thread the engine runs it on panicked, in its setup, its
+    /// start or a frame run on that thread. The words carry what the panic said.
     NodePanicked,
     /// A start was refused: the stream's shutdown had been requested.
     StreamShuttingDown,
@@ -264,7 +265,8 @@ impl DiagnosticKindOnTheWire {
             | Self::NodeRaising
             | Self::ComputedValueBuildPanicked
             | Self::ComputedValueComparisonPanicked
-            | Self::NodePanicked => DiagnosticRecoveryOnTheWire::FixTheCode,
+            | Self::NodePanicked
+            | Self::StreamClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
             Self::StartRefused
             | Self::NodeFailed
             | Self::NodeStartFailed
@@ -277,10 +279,8 @@ impl DiagnosticKindOnTheWire {
             | Self::CaptureDeviceAccessNeverAskedFor
             | Self::DeviceStreamFormatNeverSettled
             | Self::NodeIsolationTierUntrusted
-            | Self::StreamShuttingDown
             | Self::GraphEditsHeldOpen
             | Self::GpuContextNotMade
-            | Self::StreamClockNotRunnable
             | Self::StreamClockBoardNotMade
             | Self::GraphCompileFailed
             | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::RestartThePlayback,
@@ -288,7 +288,7 @@ impl DiagnosticKindOnTheWire {
             | Self::LinkNotWired
             | Self::LinkPinTypesDiffer
             | Self::ShaderNodeInACycle => DiagnosticRecoveryOnTheWire::FixTheLink,
-            Self::KeepsCrashingTheRuntime | Self::Other => {
+            Self::KeepsCrashingTheRuntime | Self::StreamShuttingDown | Self::Other => {
                 DiagnosticRecoveryOnTheWire::RetryTheLoad
             }
             Self::RecordedByAnEarlierRuntime => DiagnosticRecoveryOnTheWire::RemoveTheStream,

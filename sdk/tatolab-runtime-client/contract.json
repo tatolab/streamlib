@@ -8757,12 +8757,12 @@
           {
             "type": "string",
             "const": "helper_process_keeps_dying",
-            "description": "A node failed for good: its helper process died too many times in a row, each soon after\nit started. The words name how often, and why it last died."
+            "description": "A node failed for good: its helper process ended too many times in a row, each soon after\nit started, and the last time it died. The words name how often, and why it last died."
           },
           {
             "type": "string",
             "const": "helper_process_not_restarted",
-            "description": "A node failed for good: its helper process died, and too many times in a row the engine\ncould not start a new one. The words name how often, and the last refusal."
+            "description": "A node failed for good: its helper process ended too many times in a row, each soon after\nit started, and the last time the engine could not start a new one. The words name how\noften, and the last refusal."
           },
           {
             "type": "string",
@@ -8797,7 +8797,7 @@
           {
             "type": "string",
             "const": "node_panicked",
-            "description": "A node failed for good: its thread panicked, in its setup, its start or a frame. The\nwords carry what the panic said."
+            "description": "A node failed for good: the thread the engine runs it on panicked, in its setup, its\nstart or a frame run on that thread. The words carry what the panic said."
           },
           {
             "type": "string",
