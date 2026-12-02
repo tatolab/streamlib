@@ -27,6 +27,11 @@ pub(crate) enum PendingOperation {
     /// fuses again once none does. Only the islands it reaches change; nothing else restarts.
     PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(NodeRunId),
 
+    /// Make a failed node anew in place: stop it, unwire its links and forget its build, then
+    /// build and wire it again, while every other node keeps running. A node that is not failed,
+    /// or failed for a cause no edit makes anew, is left as it is.
+    MakeAFailedNodeAnew(NodeRunId),
+
     /// Move a function node whose call crashed or stalled its reader's helper,
     /// and every function node downstream of it, out of that reader's islands
     /// into a helper process of its own.
@@ -54,6 +59,7 @@ impl std::fmt::Display for PendingOperation {
                     "PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged({id})"
                 )
             }
+            PendingOperation::MakeAFailedNodeAnew(id) => write!(f, "MakeAFailedNodeAnew({id})"),
             PendingOperation::PromoteAFunctionNodeOutOfTheIslandsOfTheReaderItCrashed {
                 function_node_id,
                 reader_id,

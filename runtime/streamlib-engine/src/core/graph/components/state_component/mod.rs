@@ -1,0 +1,516 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use parking_lot::{Condvar, Mutex};
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
+    HelperProcessRestartsOnTheWire, NodeHealthOnTheWire,
+};
+
+use super::GraphRenders;
+use super::computed_value_build_diagnostics::{
+    BuildsOfItsComputedValues, the_diagnostics_of_the_builds_of,
+};
+use super::node_failure::{NodeFailure, NodeFailureCause};
+use crate::core::child_process_restart_backoff::{
+    CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, DoublingWait,
+};
+use crate::core::error::{Error, PrivacyGatedCaptureDevice};
+use crate::core::graph::NodeRunId;
+use crate::core::json_schema::GraphNodeComponentsOnTheWire;
+use crate::core::nodes::NodeState;
+use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
+
+pub struct ObservableNodeState {
+    current: Mutex<NodeState>,
+    changed: Condvar,
+    /// Why the node failed, while it stays failed.
+    failure: Mutex<Option<NodeFailure>>,
+    /// How many times the node was made anew in place since it was added, so a retry the
+    /// runtime planned after a failure is dropped once the node was made anew since; a node
+    /// failed again while still failed keeps its retry.
+    made_anew_so_far: AtomicU64,
+    /// The waits before the runtime makes the node anew after a failure whose cause lies outside
+    /// the graph, and since when it has run.
+    retries_by_the_runtime: Mutex<RetriesByTheRuntime>,
+    helper_process_restarts: Mutex<HelperProcessRestartRecord>,
+    process_raising_because: Mutex<Option<String>>,
+    /// Why the node, running, is not ready, in its own words, while it says
+    /// so; the runtime keeps its outputs flowing meanwhile.
+    not_ready_because: Mutex<Option<String>>,
+    /// How the builds of the computed values of the node's body stand, for a node written as one
+    /// function whose body ran, here or in its helper; read whenever its health is, so it shows
+    /// with no frame run.
+    builds_of_its_computed_values: Mutex<Option<BuildsOfItsComputedValues>>,
+    state_changes_published_as: Mutex<Option<NodeStateChangesPublishedOnItsStreamsTopic>>,
+}
+
+struct NodeStateChangesPublishedOnItsStreamsTopic {
+    node_run_id: NodeRunId,
+    stream: LoadedStreamIdentity,
+}
+
+/// The waits before the runtime makes a failed node anew: doubling with each failure, and back
+/// to the first once the node ran a healthy run since it was last made anew.
+#[derive(Debug, Default)]
+struct RetriesByTheRuntime {
+    wait: DoublingWait,
+    /// Whether the node was ever made anew in place.
+    made_anew: bool,
+    /// Since when the node has run, once it reached `Running` after it was last made anew.
+    running_since: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HelperProcessRestartRecord {
+    /// New helper processes started since the stream loaded.
+    pub restart_count: u32,
+    /// The last death's exit and the end of its standard error.
+    pub last_exit_reason: Option<String>,
+}
+
+impl ObservableNodeState {
+    pub fn new(initial: NodeState) -> Self {
+        Self {
+            current: Mutex::new(initial),
+            changed: Condvar::new(),
+            failure: Mutex::new(None),
+            made_anew_so_far: AtomicU64::new(0),
+            retries_by_the_runtime: Mutex::new(RetriesByTheRuntime::default()),
+            helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
+            process_raising_because: Mutex::new(None),
+            not_ready_because: Mutex::new(None),
+            builds_of_its_computed_values: Mutex::new(None),
+            state_changes_published_as: Mutex::new(None),
+        }
+    }
+
+    pub fn publish_each_change_as_a_node_of(
+        &self,
+        node_run_id: NodeRunId,
+        stream: LoadedStreamIdentity,
+    ) {
+        *self.state_changes_published_as.lock() =
+            Some(NodeStateChangesPublishedOnItsStreamsTopic {
+                node_run_id,
+                stream,
+            });
+    }
+
+    /// Write `new_state` over `current`, which the caller holds locked, wake every waiter, and
+    /// publish the change under that lock so the changes publish in the order they were made.
+    fn write_the_state_and_publish_the_change(
+        &self,
+        current: &mut NodeState,
+        new_state: NodeState,
+    ) {
+        let old_state = std::mem::replace(current, new_state);
+        if !new_state.holds_a_not_ready_report() {
+            *self.not_ready_because.lock() = None;
+        }
+        self.changed.notify_all();
+        if old_state == new_state {
+            return;
+        }
+        if new_state == NodeState::Running {
+            self.retries_by_the_runtime
+                .lock()
+                .running_since
+                .get_or_insert_with(Instant::now);
+        }
+        if let Some(published_as) = &*self.state_changes_published_as.lock() {
+            published_as
+                .stream
+                .publish_on_this_streams_topic(RuntimeEvent::NodeStateDidChange {
+                    node_run_id: published_as.node_run_id.clone(),
+                    old_state,
+                    new_state,
+                });
+        }
+    }
+
+    pub fn current(&self) -> NodeState {
+        *self.current.lock()
+    }
+
+    /// Move the node to `state`, any state but `Error`: a node fails only through
+    /// [`Self::fail_as`] or [`Self::fail_with_the_setup_refusal`], which name its cause, so a
+    /// move to `Error` is refused and the node stays as it was.
+    pub fn transition_to(&self, state: NodeState) {
+        if refuse_a_failure_without_its_cause(state) {
+            return;
+        }
+        self.write_the_state_and_publish_the_change(&mut self.current.lock(), state);
+    }
+
+    /// Fail the node for `cause`, in the runtime's `words`; a node that fails again keeps the
+    /// newest cause and words.
+    pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
+        let mut current = self.current.lock();
+        *self.failure.lock() = Some(NodeFailure {
+            cause,
+            words: words.into(),
+        });
+        self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
+    }
+
+    /// Forget why the node failed, if it did, and hold it `Pending`, for a compile that builds it
+    /// anew in place.
+    pub fn forget_its_failure_to_be_built_anew(&self) {
+        let mut current = self.current.lock();
+        if self.failure.lock().take().is_some() {
+            let mut retries = self.retries_by_the_runtime.lock();
+            retries.made_anew = true;
+            retries.running_since = None;
+            self.made_anew_so_far.fetch_add(1, Ordering::Relaxed);
+        }
+        self.write_the_state_and_publish_the_change(&mut current, NodeState::Pending);
+    }
+
+    /// How many times the node was made anew in place since it was added.
+    pub fn made_anew_so_far(&self) -> u64 {
+        self.made_anew_so_far.load(Ordering::Relaxed)
+    }
+
+    /// The wait before the runtime makes the node anew after the failure it has now: the first
+    /// wait once it ran for a healthy run since it was last made anew, or never was, and twice the
+    /// last one otherwise, up to the longest wait.
+    pub fn take_the_wait_before_the_runtime_makes_it_anew(&self) -> Duration {
+        let mut retries = self.retries_by_the_runtime.lock();
+        let ran_a_healthy_run = !retries.made_anew
+            || retries.running_since.is_some_and(|running_since| {
+                running_since.elapsed() >= CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF
+            });
+        if ran_a_healthy_run {
+            retries.wait = DoublingWait::new();
+        }
+        retries.wait.take()
+    }
+
+    /// Fail the node as a placeholder, its type not described by its project's node
+    /// code, for `reason`.
+    pub fn hold_as_a_placeholder(&self, reason: impl Into<String>) {
+        self.fail_as(NodeFailureCause::TypeNotDescribed, reason);
+    }
+
+    /// Read how the builds of the computed values its body declared stand from `builds`, in
+    /// place of the body that ran before.
+    pub(crate) fn read_the_builds_of_its_computed_values_from(
+        &self,
+        builds: BuildsOfItsComputedValues,
+    ) {
+        *self.builds_of_its_computed_values.lock() = Some(builds);
+    }
+
+    /// The node's health, read from its state and why, and each diagnostic behind it, placed
+    /// at `place`: failed while its state is `Error`, as a placeholder or for its failure;
+    /// otherwise raising while its `process()` keeps raising or a build of a computed value
+    /// failed, and not ready while it says so or a computed value has no first value yet.
+    pub fn the_health_of_the_node(
+        &self,
+        place: &DiagnosticPlaceOnTheWire,
+    ) -> (NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>) {
+        let diagnostic = |kind, words: String| DiagnosticOnTheWire::of(kind, place.clone(), words);
+        // The reasons are read before the state: a failure clears them as it moves the node to
+        // `Error`, so a failure landing between the reads is seen as `Error`, never as healthy.
+        let raising = self
+            .why_process_is_raising()
+            .map(|words| diagnostic(DiagnosticKindOnTheWire::NodeRaising, words));
+        let not_ready = self
+            .why_the_node_is_not_ready()
+            .map(|words| diagnostic(DiagnosticKindOnTheWire::NodeNotReady, words));
+        if self.current() == NodeState::Error {
+            let diagnostics = self
+                .failure()
+                .map(|failure| diagnostic(failure.cause.on_the_wire(), failure.words))
+                .into_iter()
+                .collect();
+            return (NodeHealthOnTheWire::Failed, diagnostics);
+        }
+        // Read only while the node may report itself not ready, as its own report is: a node
+        // stopping keeps its scope until its teardown, and reports neither.
+        let builds = self
+            .builds_of_its_computed_values
+            .lock()
+            .clone()
+            .filter(|_| self.current().holds_a_not_ready_report());
+        let (builds_failed, builds_pending): (Vec<_>, Vec<_>) = the_diagnostics_of_the_builds_of(
+            &builds
+                .map(|builds| builds.of_each_computed_value())
+                .unwrap_or_default(),
+        )
+        .into_iter()
+        .partition(|(health, _)| *health == NodeHealthOnTheWire::Raising);
+        let [builds_failed, builds_pending] = [builds_failed, builds_pending].map(|builds| {
+            builds
+                .into_iter()
+                .map(|(_, (kind, words))| diagnostic(kind, words))
+                .collect::<Vec<_>>()
+        });
+        let health = if raising.is_some() || !builds_failed.is_empty() {
+            NodeHealthOnTheWire::Raising
+        } else if not_ready.is_some() || !builds_pending.is_empty() {
+            NodeHealthOnTheWire::NotReady
+        } else {
+            NodeHealthOnTheWire::Healthy
+        };
+        let diagnostics = raising
+            .into_iter()
+            .chain(builds_failed)
+            .chain(not_ready)
+            .chain(builds_pending)
+            .collect();
+        (health, diagnostics)
+    }
+
+    /// Fail the node for `setup_refusal`, its `setup()`'s error.
+    pub fn fail_with_the_setup_refusal(&self, setup_refusal: &Error) {
+        self.fail_as(
+            NodeFailureCause::of_the_setup_refusal(setup_refusal),
+            format!("setup failed: {setup_refusal}"),
+        );
+    }
+
+    /// Why the node failed, while it stays failed.
+    pub fn failure(&self) -> Option<NodeFailure> {
+        self.failure.lock().clone()
+    }
+
+    /// What failed the node, while it stays failed.
+    pub fn failure_cause(&self) -> Option<NodeFailureCause> {
+        self.failure.lock().as_ref().map(|failure| failure.cause)
+    }
+
+    /// Whether the node is failed for a cause a change of an input or a link of it, or a reload
+    /// keeping it, makes anew in place.
+    pub fn is_failed_for_a_cause_an_edit_makes_anew(&self) -> bool {
+        self.current() == NodeState::Error
+            && self
+                .failure_cause()
+                .is_some_and(NodeFailureCause::is_made_anew_by_an_edit)
+    }
+
+    /// The runtime's words for why the node failed, while it stays failed.
+    pub fn failure_reason(&self) -> Option<String> {
+        self.failure
+            .lock()
+            .as_ref()
+            .map(|failure| failure.words.clone())
+    }
+
+    /// The capture device whose access was never asked for, when that is why the node failed.
+    pub fn capture_device_access_never_asked_for(&self) -> Option<PrivacyGatedCaptureDevice> {
+        match self.failure()?.cause {
+            NodeFailureCause::CaptureDeviceAccessNeverAskedFor(device) => Some(device),
+            _ => None,
+        }
+    }
+
+    pub fn note_a_helper_process_death(&self, exit_reason: String) {
+        self.helper_process_restarts.lock().last_exit_reason = Some(exit_reason);
+    }
+
+    /// Note that a new helper process was started in place of one that died.
+    pub fn note_a_helper_process_restart(&self) {
+        self.helper_process_restarts.lock().restart_count += 1;
+    }
+
+    /// How often the helper process was restarted, and why it last died.
+    pub fn helper_process_restart_record(&self) -> HelperProcessRestartRecord {
+        self.helper_process_restarts.lock().clone()
+    }
+
+    pub fn note_why_process_is_raising(&self, raising_because: Option<String>) {
+        *self.process_raising_because.lock() = raising_because;
+    }
+
+    /// Note that `process()` raised, keeping the words of the first raise of a
+    /// run of them; `describe_the_raise` is called only when no raise is held.
+    pub fn note_that_process_raised(&self, describe_the_raise: impl FnOnce() -> String) {
+        let mut process_raising_because = self.process_raising_because.lock();
+        if process_raising_because.is_none() {
+            *process_raising_because = Some(describe_the_raise());
+        }
+    }
+
+    /// Note that `process()` ran cleanly, ending a run of raises.
+    pub fn note_that_process_ran_cleanly(&self) {
+        let mut process_raising_because = self.process_raising_because.lock();
+        if process_raising_because.is_some() {
+            *process_raising_because = None;
+        }
+    }
+
+    /// What `process()` raised, while it has not run cleanly since.
+    pub fn why_process_is_raising(&self) -> Option<String> {
+        self.process_raising_because.lock().clone()
+    }
+
+    pub fn note_why_the_node_is_not_ready(&self, not_ready_because: Option<String>) {
+        let current = self.current.lock();
+        let mut held = self.not_ready_because.lock();
+        *held = if current.holds_a_not_ready_report() {
+            not_ready_because
+        } else {
+            None
+        };
+    }
+
+    /// Why the node, running, is not ready, while it says so.
+    pub fn why_the_node_is_not_ready(&self) -> Option<String> {
+        self.not_ready_because.lock().clone()
+    }
+
+    pub fn transition_to_unless_already_failed(&self, state: NodeState) {
+        if refuse_a_failure_without_its_cause(state) {
+            return;
+        }
+        let mut current = self.current.lock();
+        if *current == NodeState::Error {
+            return;
+        }
+        self.write_the_state_and_publish_the_change(&mut current, state);
+    }
+
+    /// Move the node to `state` only while it reads `only_from`, answering whether it moved; a
+    /// move to `Error` is refused as [`Self::transition_to`] refuses it.
+    pub fn transition_to_only_from(&self, only_from: NodeState, state: NodeState) -> bool {
+        if refuse_a_failure_without_its_cause(state) {
+            return false;
+        }
+        let mut current = self.current.lock();
+        if *current != only_from {
+            return false;
+        }
+        self.write_the_state_and_publish_the_change(&mut current, state);
+        true
+    }
+
+    pub fn wait_until_setup_resolved(&self, deadline: Instant) -> NodeState {
+        let mut current = self.current.lock();
+        while current.is_before_setup_completed() || *current == NodeState::Restarting {
+            if self.changed.wait_until(&mut current, deadline).timed_out() {
+                break;
+            }
+        }
+        *current
+    }
+}
+
+/// Whether a move to `state` is refused: `Error` is, since a node fails only with its cause.
+fn refuse_a_failure_without_its_cause(state: NodeState) -> bool {
+    if state != NodeState::Error {
+        return false;
+    }
+    tracing::error!(
+        "a move to `Error` without its cause is refused; a node fails through `fail_as`"
+    );
+    true
+}
+
+pub struct StateComponent(Arc<ObservableNodeState>);
+
+impl StateComponent {
+    pub fn new(initial: NodeState) -> Self {
+        Self(Arc::new(ObservableNodeState::new(initial)))
+    }
+
+    pub fn current(&self) -> NodeState {
+        self.0.current()
+    }
+
+    pub fn transition_to(&self, state: NodeState) {
+        self.0.transition_to(state);
+    }
+
+    /// [`ObservableNodeState::fail_as`].
+    pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
+        self.0.fail_as(cause, words);
+    }
+
+    /// [`ObservableNodeState::hold_as_a_placeholder`].
+    pub fn hold_as_a_placeholder(&self, reason: impl Into<String>) {
+        self.0.hold_as_a_placeholder(reason);
+    }
+
+    pub fn forget_its_failure_to_be_built_anew(&self) {
+        self.0.forget_its_failure_to_be_built_anew();
+    }
+
+    /// [`ObservableNodeState::the_health_of_the_node`].
+    pub fn the_health_of_the_node(
+        &self,
+        place: &DiagnosticPlaceOnTheWire,
+    ) -> (NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>) {
+        self.0.the_health_of_the_node(place)
+    }
+
+    pub fn transition_to_only_from(&self, only_from: NodeState, state: NodeState) -> bool {
+        self.0.transition_to_only_from(only_from, state)
+    }
+
+    pub fn publish_each_change_as_a_node_of(
+        &self,
+        node_run_id: NodeRunId,
+        stream: LoadedStreamIdentity,
+    ) {
+        self.0.publish_each_change_as_a_node_of(node_run_id, stream);
+    }
+
+    pub fn clone_inner(&self) -> Arc<ObservableNodeState> {
+        Arc::clone(&self.0)
+    }
+}
+
+pub struct HelperProcessRestartsComponent(pub Arc<ObservableNodeState>);
+
+impl GraphRenders<GraphNodeComponentsOnTheWire> for HelperProcessRestartsComponent {
+    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
+        let record = self.0.helper_process_restart_record();
+        components.helper_process_restarts = Some(HelperProcessRestartsOnTheWire {
+            restart_count: record.restart_count,
+            last_exit_reason: record.last_exit_reason,
+        });
+    }
+}
+
+pub struct NodeFailureReasonComponent(pub Arc<ObservableNodeState>);
+
+impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeFailureReasonComponent {
+    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
+        components.failed_because = (self.0.current() == NodeState::Error)
+            .then(|| self.0.failure_reason())
+            .flatten();
+    }
+}
+
+pub struct ProcessRaisingBecauseComponent(pub Arc<ObservableNodeState>);
+
+impl GraphRenders<GraphNodeComponentsOnTheWire> for ProcessRaisingBecauseComponent {
+    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
+        components.process_raising_because = self.0.why_process_is_raising();
+    }
+}
+
+/// Why a running node is not ready, rendered beside its state as
+/// `not_ready_because`: the node's own words while it says so, else null.
+pub struct NodeNotReadyBecauseComponent(pub Arc<ObservableNodeState>);
+
+impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeNotReadyBecauseComponent {
+    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
+        components.not_ready_because = self.0.why_the_node_is_not_ready();
+    }
+}
+
+impl GraphRenders<GraphNodeComponentsOnTheWire> for StateComponent {
+    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
+        components.state = Some(self.current().into());
+    }
+}
+
+#[cfg(test)]
+mod tests;

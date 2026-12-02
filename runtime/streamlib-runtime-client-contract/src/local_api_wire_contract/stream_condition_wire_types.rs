@@ -197,39 +197,39 @@ pub enum DiagnosticKindOnTheWire {
     /// A computed value built, and comparing it with the value it would replace panicked in the
     /// value's `PartialEq`, so the node runs on its previous value, or no frame without one.
     ComputedValueComparisonPanicked,
-    /// A node that runs its own callbacks failed for good: its `start()` returned an error,
+    /// A node that runs its own callbacks failed: its `start()` returned an error,
     /// which the words carry.
     NodeStartFailed,
-    /// A node failed for good, saying so itself, in the words it gave.
+    /// A node failed, saying so itself, in the words it gave.
     NodeFailedItself,
-    /// A node failed for good: its helper process stopped answering the engine and did not
+    /// A node failed: its helper process stopped answering the engine and did not
     /// exit.
     HelperProcessStoppedAnswering,
-    /// A node failed for good: its helper process ended too many times in a row, each soon after
+    /// A node failed: its helper process ended too many times in a row, each soon after
     /// it started, and the last time it died. The words name how often, and why it last died.
     HelperProcessKeepsDying,
-    /// A node failed for good: its helper process ended too many times in a row, each soon after
+    /// A node failed: its helper process ended too many times in a row, each soon after
     /// it started, and the last time the engine could not start a new one. The words name how
     /// often, and the last refusal.
     HelperProcessNotRestarted,
-    /// A node failed for good: it paces its own callbacks, and its stream's clock steps, whose
+    /// A node failed: it paces its own callbacks, and its stream's clock steps, whose
     /// steps every node runs on.
     NodePacesItselfInASteppedClock,
-    /// A node failed for good: its `setup()` returned an error, which the words carry.
+    /// A node failed: its `setup()` returned an error, which the words carry.
     NodeSetupRefused,
-    /// A node failed for good: its `setup()` needs a capture device whose access the machine's
+    /// A node failed: its `setup()` needs a capture device whose access the machine's
     /// person was never asked for. The words name the device.
     CaptureDeviceAccessNeverAskedFor,
-    /// A node failed for good: an input port that takes its format from its device's stream
+    /// A node failed: an input port that takes its format from its device's stream
     /// was left with no format once its setup ended. The words name the port.
     DeviceStreamFormatNeverSettled,
-    /// A node failed for good: it was placed in an isolation tier that gives no full access,
+    /// A node failed: it was placed in an isolation tier that gives no full access,
     /// which its in-process setup or start needs.
     NodeIsolationTierUntrusted,
-    /// A shader node failed for good: it reads its own output back through the shader nodes it
+    /// A shader node failed: it reads its own output back through the shader nodes it
     /// feeds, so no node evaluates their island.
     ShaderNodeInACycle,
-    /// A node failed for good: the thread the engine runs it on panicked, in its setup, its
+    /// A node failed: the thread the engine runs it on panicked, in its setup, its
     /// start or a frame run on that thread. The words carry what the panic said.
     NodePanicked,
     /// A start was refused: the stream's shutdown had been requested.
@@ -278,16 +278,19 @@ impl DiagnosticKindOnTheWire {
             | Self::NodePanicked
             | Self::StreamClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
             Self::NodeFailed
-            | Self::NodeStartFailed
-            | Self::NodeFailedItself
-            | Self::HelperProcessStoppedAnswering
-            | Self::HelperProcessKeepsDying
-            | Self::HelperProcessNotRestarted
             | Self::NodePacesItselfInASteppedClock
+            | Self::NodeIsolationTierUntrusted
+            | Self::HelperProcessKeepsDying => DiagnosticRecoveryOnTheWire::FixTheCode,
+            Self::NodeStartFailed
+            | Self::NodeFailedItself
             | Self::NodeSetupRefused
-            | Self::CaptureDeviceAccessNeverAskedFor
-            | Self::DeviceStreamFormatNeverSettled
-            | Self::NodeIsolationTierUntrusted => DiagnosticRecoveryOnTheWire::RestartThePlayback,
+            | Self::DeviceStreamFormatNeverSettled => DiagnosticRecoveryOnTheWire::ChangeAnInput,
+            Self::HelperProcessStoppedAnswering | Self::HelperProcessNotRestarted => {
+                DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
+            }
+            Self::CaptureDeviceAccessNeverAskedFor => {
+                DiagnosticRecoveryOnTheWire::CloseAndOpenTheProject
+            }
             Self::StartRefused
             | Self::GraphEditsHeldOpen
             | Self::GpuContextNotMade
@@ -295,7 +298,7 @@ impl DiagnosticKindOnTheWire {
             | Self::GraphCompileFailed
             | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::WaitForTheStart,
             Self::DeviceMissing | Self::DeviceBusy | Self::DeviceNotPermitted => {
-                DiagnosticRecoveryOnTheWire::RestartThePlayback
+                DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
             }
             Self::LinkRefused
             | Self::LinkNotWired
@@ -339,6 +342,19 @@ pub enum DiagnosticRecoveryOnTheWire {
     /// Set or wire a new value on an input the failed build read, or fix the code the words
     /// name; the build runs again from the new value.
     ChangeAnInputTheBuildRead,
+    /// Set or wire a new value on an input of the failed node the place names, change a link of
+    /// it, or fix its code: the runtime makes that node anew in place from the change, while the
+    /// rest of its stream runs.
+    ChangeAnInput,
+    /// Nothing: the cause lies outside the graph, and the runtime tries again by itself, waiting
+    /// twice as long after each failure, while the rest of its stream runs: it makes the failed
+    /// node the place names anew in place, or builds again the computed value of it a device
+    /// refused. A change of an input or a link of the node tries again at once.
+    WaitWhileTheRuntimeRetries,
+    /// Close the project with `close_project` and open it again with `open_project`: an open
+    /// asks the machine's person for the capture device's access, which a stream re-loaded on
+    /// the runtime's own never asks for.
+    CloseAndOpenTheProject,
     /// Nothing: the stream stays loaded, its graph there to read and edit, and the runtime starts
     /// it again by itself, after waits that double up to half a minute and at once on each edit
     /// of it, from the graph it holds then. An edit that removes what the words name starts it.

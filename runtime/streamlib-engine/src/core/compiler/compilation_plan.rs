@@ -28,6 +28,8 @@ pub(super) struct CompilationPlan {
     /// Each link of `links_to_add` an end out of process refused to open, to unwire, keeping it
     /// in the graph, before it is wired again.
     pub(super) links_to_wire_again: Vec<LinkUniqueId>,
+    /// Each failed node asked to be made anew in place, once.
+    pub(super) failed_nodes_to_make_anew: Vec<NodeRunId>,
     /// Each function node to promote out of the islands of the reader whose
     /// helper it crashed, beside that reader and why.
     pub(super) function_node_promotions:

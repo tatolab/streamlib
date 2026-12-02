@@ -13,52 +13,52 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::NodeStartFailed,
             "node_start_failed",
-            "restart_the_playback",
+            "change_an_input",
         ),
         (
             DiagnosticKindOnTheWire::NodeFailedItself,
             "node_failed_itself",
-            "restart_the_playback",
+            "change_an_input",
         ),
         (
             DiagnosticKindOnTheWire::HelperProcessStoppedAnswering,
             "helper_process_stopped_answering",
-            "restart_the_playback",
+            "wait_while_the_runtime_retries",
         ),
         (
             DiagnosticKindOnTheWire::HelperProcessKeepsDying,
             "helper_process_keeps_dying",
-            "restart_the_playback",
+            "fix_the_code",
         ),
         (
             DiagnosticKindOnTheWire::HelperProcessNotRestarted,
             "helper_process_not_restarted",
-            "restart_the_playback",
+            "wait_while_the_runtime_retries",
         ),
         (
             DiagnosticKindOnTheWire::NodePacesItselfInASteppedClock,
             "node_paces_itself_in_a_stepped_clock",
-            "restart_the_playback",
+            "fix_the_code",
         ),
         (
             DiagnosticKindOnTheWire::NodeSetupRefused,
             "node_setup_refused",
-            "restart_the_playback",
+            "change_an_input",
         ),
         (
             DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor,
             "capture_device_access_never_asked_for",
-            "restart_the_playback",
+            "close_and_open_the_project",
         ),
         (
             DiagnosticKindOnTheWire::DeviceStreamFormatNeverSettled,
             "device_stream_format_never_settled",
-            "restart_the_playback",
+            "change_an_input",
         ),
         (
             DiagnosticKindOnTheWire::NodeIsolationTierUntrusted,
             "node_isolation_tier_untrusted",
-            "restart_the_playback",
+            "fix_the_code",
         ),
         (
             DiagnosticKindOnTheWire::ShaderNodeInACycle,
@@ -108,17 +108,17 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::DeviceMissing,
             "device_missing",
-            "restart_the_playback",
+            "wait_while_the_runtime_retries",
         ),
         (
             DiagnosticKindOnTheWire::DeviceBusy,
             "device_busy",
-            "restart_the_playback",
+            "wait_while_the_runtime_retries",
         ),
         (
             DiagnosticKindOnTheWire::DeviceNotPermitted,
             "device_not_permitted",
-            "restart_the_playback",
+            "wait_while_the_runtime_retries",
         ),
     ];
     for (kind, kind_spelled, recovery_spelled) in spelled {

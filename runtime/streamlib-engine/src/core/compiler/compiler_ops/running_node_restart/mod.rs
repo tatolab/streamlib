@@ -3,8 +3,9 @@
 
 //! Restarting running nodes inside a live edit's compile: a shader node whose place in the
 //! islands the edit changes, a host now fused into another's island or a fused node now
-//! evaluating its own. Each is stopped, its links unwired and its build forgotten, then built
-//! and wired again by the same compile, while every other node keeps running.
+//! evaluating its own, and a failed node made anew in place. Each is stopped, its links unwired
+//! and its build forgotten, then built and wired again by the same compile, while every other
+//! node keeps running.
 
 use super::function_node_island::{
     HowALinkIsWired, how_a_link_is_wired, unwire_a_link_from_a_function_node_island_into_its_reader,
@@ -23,7 +24,6 @@ use crate::core::graph::{
     ShaderNodeFusedGroupComponent, ShutdownChannelComponent, StateComponent,
     StepProgressOfOneNodeComponent,
 };
-use crate::core::nodes::NodeState;
 
 /// The running nodes a live edit restarts, and the links rewired with them.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -35,6 +35,20 @@ pub(crate) struct RunningNodesALiveEditRestarts {
 impl RunningNodesALiveEditRestarts {
     pub(crate) fn is_empty(&self) -> bool {
         self.nodes.is_empty() && self.links.is_empty()
+    }
+
+    /// Add each node and link of `more` not held already.
+    pub(crate) fn add_each_of(&mut self, more: RunningNodesALiveEditRestarts) {
+        for node_run_id in more.nodes {
+            if !self.nodes.contains(&node_run_id) {
+                self.nodes.push(node_run_id);
+            }
+        }
+        for link_id in more.links {
+            if !self.links.contains(&link_id) {
+                self.links.push(link_id);
+            }
+        }
     }
 }
 
@@ -103,7 +117,8 @@ pub(crate) fn hold_each_link_to_wire_again_as_pending(
 }
 
 /// Forget what building each of `nodes` attached, its thread already stopped, so the compile
-/// prepares and spawns it again as a node just added; its state reads `Pending` until then.
+/// prepares and spawns it again as a node just added; its state reads `Pending` until then, and
+/// a node that failed forgets why.
 pub(crate) fn forget_the_build_of_each_node_restarted(graph: &mut Graph, nodes: &[NodeRunId]) {
     for node_id in nodes {
         let Some(node) = graph.traversal_mut().v(node_id).first_mut() else {
@@ -120,7 +135,7 @@ pub(crate) fn forget_the_build_of_each_node_restarted(graph: &mut Graph, nodes: 
         node.remove::<ShaderNodeFusedIntoTheIslandOfAnotherComponent>();
         node.remove::<ShaderNodeFusedGroupComponent>();
         if let Some(state) = node.get::<StateComponent>() {
-            state.transition_to(NodeState::Pending);
+            state.forget_its_failure_to_be_built_anew();
         }
     }
 }

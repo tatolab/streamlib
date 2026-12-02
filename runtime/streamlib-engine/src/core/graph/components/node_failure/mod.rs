@@ -1,14 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Why a node failed for good: one cause for each way the runtime fails a node, each answered as
-//! a diagnostic kind of its own, with the runtime's words for it.
+//! Why a node failed: one cause for each way the runtime fails a node, each answered as a
+//! diagnostic kind of its own, with the runtime's words for it and the recovery that kind takes,
+//! which also says what makes the node anew in place.
 
-use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    DiagnosticKindOnTheWire, DiagnosticRecoveryOnTheWire,
+};
 
 use crate::core::error::{Error, PrivacyGatedCaptureDevice, WhyTheDeviceRefused};
 
-/// What failed a node for good.
+/// What failed a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NodeFailureCause {
     /// Its type is not one its project's node code describes, so it is held as its document
@@ -76,6 +79,21 @@ impl NodeFailureCause {
         }
     }
 
+    /// Whether the cause lies outside the graph, so the runtime makes the node anew by itself,
+    /// waiting twice as long after each failure; read from the recovery its kind takes, so the
+    /// two never disagree.
+    pub fn is_retried_by_the_runtime(self) -> bool {
+        self.on_the_wire().recovery() == DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
+    }
+
+    /// Whether a change of an input or a link of the node, or a reload keeping it, makes it anew
+    /// in place: every cause but a type no node code describes, which has nothing to build, and a
+    /// shader node in a cycle, which the compile placing its island leaves unbuilt until a link
+    /// breaks the cycle.
+    pub fn is_made_anew_by_an_edit(self) -> bool {
+        !matches!(self, Self::TypeNotDescribed | Self::ShaderNodeInACycle)
+    }
+
     /// The diagnostic kind a node failed for this cause is answered as.
     pub const fn on_the_wire(self) -> DiagnosticKindOnTheWire {
         match self {
@@ -105,7 +123,7 @@ impl NodeFailureCause {
     }
 }
 
-/// Why a node failed for good: its cause, in the runtime's words.
+/// Why a node failed: its cause, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeFailure {
     /// What failed it.
@@ -125,3 +143,6 @@ pub(crate) const fn the_kind_of_a_device_refusal(
         WhyTheDeviceRefused::NotPermitted => DiagnosticKindOnTheWire::DeviceNotPermitted,
     }
 }
+
+#[cfg(test)]
+mod tests;
