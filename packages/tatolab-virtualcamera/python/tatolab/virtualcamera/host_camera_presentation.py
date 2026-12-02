@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The host-opened door's per-frame path: each frame converted to YUYV on the GPU, then copied once into the buffer the camera the engine opened takes — a PipeWire node's on Linux, Tato Studio Camera's sink on macOS."""
+"""The host-opened backend's per-frame path: each frame converted to YUYV on the GPU, then copied once into the buffer the camera the engine opened takes — a PipeWire node's on Linux, Tato Studio Camera's sink on macOS."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Literal
 
 from tatolab.stream import GpuSurfaceHandle, RuntimeContextLimitedAccess, Texture
 
-from ._native import HostCameraDoor
+from ._native import HostCameraBackend
 from .v4l2_color_fields import yuyv_picture_color_of
 
 HostCameraFramePresentation = Literal[
@@ -20,8 +20,8 @@ HostCameraFramePresentation = Literal[
 class HostCameraPresentation:
     """One host-opened camera's offered extent and the YUYV pixel buffer each frame is converted into."""
 
-    def __init__(self, host_camera_door: HostCameraDoor) -> None:
-        self._host_camera_door = host_camera_door
+    def __init__(self, host_camera_backend: HostCameraBackend) -> None:
+        self._host_camera_backend = host_camera_backend
         self._offered_extent: "tuple[int, int] | None" = None
         self._yuyv_pixel_buffer: "GpuSurfaceHandle | None" = None
 
@@ -32,7 +32,7 @@ class HostCameraPresentation:
 
     def failure_that_ended_the_camera(self) -> "str | None":
         """Why the camera went away, or `None` while it lives."""
-        return self._host_camera_door.failure_that_ended_the_camera
+        return self._host_camera_backend.failure_that_ended_the_camera
 
     def offer_the_extent_of(
         self, ctx: RuntimeContextLimitedAccess, frame: Texture
@@ -43,7 +43,7 @@ class HostCameraPresentation:
             return False
         self._close_the_yuyv_pixel_buffer()
         self._offered_extent = None
-        self._host_camera_door.offer_extent(frame.width, frame.height)
+        self._host_camera_backend.offer_extent(frame.width, frame.height)
         self._yuyv_pixel_buffer = ctx.gpu_limited_access.acquire_pixel_buffer(
             frame.width, frame.height, "yuyv"
         )
@@ -66,7 +66,7 @@ class HostCameraPresentation:
             if pixel_buffer_address is None:
                 raise RuntimeError("the YUYV pixel buffer opened no host mapping")
             bytes_per_row = yuyv_pixel_buffer.bytes_per_row
-            return self._host_camera_door.write_yuyv_frame(
+            return self._host_camera_backend.write_yuyv_frame(
                 pixel_buffer_address,
                 bytes_per_row * frame.height,
                 bytes_per_row,
@@ -78,7 +78,7 @@ class HostCameraPresentation:
     def close(self) -> None:
         """Release the pixel buffer and close the camera."""
         self._close_the_yuyv_pixel_buffer()
-        self._host_camera_door.close()
+        self._host_camera_backend.close()
 
     def _close_the_yuyv_pixel_buffer(self) -> None:
         if self._yuyv_pixel_buffer is not None:

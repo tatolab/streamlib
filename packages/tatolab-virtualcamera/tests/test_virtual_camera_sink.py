@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`VirtualCameraSink`'s declaration, settings, door rule, naming, colour fields and kernel ABI, with no GPU and no module.
+"""`VirtualCameraSink`'s declaration, settings, backend rule, naming, colour fields and kernel ABI, with no GPU and no module.
 
 The camera itself is proven on a runtime with the module loaded, by the
 integration suite's `tests/stream-on-runtime/test_virtual_camera_sink.py`.
@@ -30,10 +30,10 @@ from tatolab.virtualcamera import (
     VirtualCamera,
     VirtualCameraSink,
     copy_rows_between,
-    door_refusal_for_the_platform_or_none,
-    loopback_door_refusal_or_none,
-    neither_door_opens_refusal,
-    virtual_camera_door_taken,
+    backend_refusal_for_the_platform_or_none,
+    loopback_backend_refusal_or_none,
+    neither_backend_opens_refusal,
+    virtual_camera_backend_taken,
 )
 from tatolab.virtualcamera import v4l2_output_device_abi as abi
 from tatolab.virtualcamera.upstream_frame_rate import (
@@ -99,23 +99,23 @@ def test_a_stream_names_the_sink_by_the_type_the_module_publishes():
     ]
 
 
-def test_its_value_inputs_are_the_camera_name_and_the_door():
+def test_its_value_inputs_are_the_camera_name_and_the_backend():
     settings = {
         member.port: member for member in VirtualCameraSink.members if member.form == "field"
     }
 
-    assert set(settings) == {"name", "door"}
+    assert set(settings) == {"name", "backend"}
     assert settings["name"].default is None
     assert settings["name"].pin_declaration["may_be_unset"] is True
-    assert settings["door"].default == "auto"
-    assert settings["door"].pin_declaration["pin_type"] == {
+    assert settings["backend"].default == "auto"
+    assert settings["backend"].pin_declaration["pin_type"] == {
         "kind": "is",
         "pin_type": {"type": "menu", "option_names": ["auto", "v4l2loopback", "pipewire", "coremediaio"]},
     }
 
 
-def test_a_writable_control_node_opens_the_loopback_door():
-    assert loopback_door_refusal_or_none("Desk cam", ControlNodeAccess.WRITABLE) is None
+def test_a_writable_control_node_opens_the_loopback_backend():
+    assert loopback_backend_refusal_or_none("Desk cam", ControlNodeAccess.WRITABLE) is None
 
 
 @pytest.mark.parametrize(
@@ -129,7 +129,7 @@ def test_no_permission_refuses_as_the_device_naming_the_camera_the_node_and_the_
 
     Mental revert: refuse both with a `RuntimeError`, and the node shows
     `computed_value_build_failed`."""
-    refusal = loopback_door_refusal_or_none("Desk cam", access)
+    refusal = loopback_backend_refusal_or_none("Desk cam", access)
 
     assert isinstance(refusal, DeviceRefused)
     assert refusal.why == why
@@ -144,14 +144,14 @@ def test_no_permission_refuses_as_the_device_naming_the_camera_the_node_and_the_
 
 
 @pytest.mark.parametrize("access", list(ControlNodeAccess))
-@pytest.mark.parametrize("door", ["v4l2loopback", "pipewire"])
-def test_a_named_door_is_taken_whatever_the_control_node_says(door, access):
-    assert virtual_camera_door_taken(door, access, "linux") == door
+@pytest.mark.parametrize("backend", ["v4l2loopback", "pipewire"])
+def test_a_named_backend_is_taken_whatever_the_control_node_says(backend, access):
+    assert virtual_camera_backend_taken(backend, access, "linux") == backend
 
 
-def test_auto_takes_the_loopback_door_where_it_is_permitted():
+def test_auto_takes_the_loopback_backend_where_it_is_permitted():
     assert (
-        virtual_camera_door_taken("auto", ControlNodeAccess.WRITABLE, "linux")
+        virtual_camera_backend_taken("auto", ControlNodeAccess.WRITABLE, "linux")
         == "v4l2loopback"
     )
 
@@ -159,39 +159,39 @@ def test_auto_takes_the_loopback_door_where_it_is_permitted():
 @pytest.mark.parametrize(
     "access", [ControlNodeAccess.ABSENT, ControlNodeAccess.NOT_WRITABLE]
 )
-def test_auto_takes_the_pipewire_door_where_the_loopback_door_is_not_permitted(access):
-    assert virtual_camera_door_taken("auto", access, "linux") == "pipewire"
+def test_auto_takes_the_pipewire_backend_where_the_loopback_backend_is_not_permitted(access):
+    assert virtual_camera_backend_taken("auto", access, "linux") == "pipewire"
 
 
 @pytest.mark.parametrize("access", list(ControlNodeAccess))
 def test_auto_on_macos_takes_tato_studio_camera(access):
-    assert virtual_camera_door_taken("auto", access, "darwin") == "coremediaio"
+    assert virtual_camera_backend_taken("auto", access, "darwin") == "coremediaio"
 
 
-def test_each_platform_opens_its_own_doors():
-    for door in ("v4l2loopback", "pipewire"):
-        assert door_refusal_for_the_platform_or_none("Desk cam", door, "linux") is None
-    assert door_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "darwin") is None
+def test_each_platform_opens_its_own_backends():
+    for backend in ("v4l2loopback", "pipewire"):
+        assert backend_refusal_for_the_platform_or_none("Desk cam", backend, "linux") is None
+    assert backend_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "darwin") is None
 
 
-@pytest.mark.parametrize("door", ["v4l2loopback", "pipewire"])
-def test_a_linux_door_on_macos_is_refused_naming_the_macos_one(door):
-    refusal = door_refusal_for_the_platform_or_none("Desk cam", door, "darwin")
+@pytest.mark.parametrize("backend", ["v4l2loopback", "pipewire"])
+def test_a_linux_backend_on_macos_is_refused_naming_the_macos_one(backend):
+    refusal = backend_refusal_for_the_platform_or_none("Desk cam", backend, "darwin")
 
     assert refusal is not None
     assert '"Desk cam"' in refusal
     assert "`coremediaio`" in refusal
 
 
-def test_the_macos_door_on_linux_is_refused_naming_the_linux_ones():
-    refusal = door_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "linux")
+def test_the_macos_backend_on_linux_is_refused_naming_the_linux_ones():
+    refusal = backend_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "linux")
 
     assert refusal is not None
     assert "`v4l2loopback`" in refusal
 
 
 def test_any_other_platform_is_refused():
-    refusal = door_refusal_for_the_platform_or_none("Desk cam", "pipewire", "win32")
+    refusal = backend_refusal_for_the_platform_or_none("Desk cam", "pipewire", "win32")
 
     assert refusal is not None
     assert "win32" in refusal
@@ -200,18 +200,18 @@ def test_any_other_platform_is_refused():
 @pytest.mark.parametrize(
     "access", [ControlNodeAccess.ABSENT, ControlNodeAccess.NOT_WRITABLE]
 )
-def test_auto_with_neither_door_names_both_refusals_and_the_verb_for_the_loopback_doors_reason(
+def test_auto_with_neither_backend_names_both_refusals_and_the_verb_for_the_loopback_backends_reason(
     access,
 ):
-    loopback_refusal = loopback_door_refusal_or_none("Desk cam", access)
+    loopback_refusal = loopback_backend_refusal_or_none("Desk cam", access)
     assert loopback_refusal is not None
 
-    refusal = neither_door_opens_refusal(
+    refusal = neither_backend_opens_refusal(
         "Desk cam", loopback_refusal, "no PipeWire daemon answers"
     )
 
     assert refusal.why == loopback_refusal.why
-    assert '"Desk cam": neither camera door opens' in refusal.words
+    assert '"Desk cam": neither camera backend opens' in refusal.words
     assert "`tatolab enable-virtual-camera`" in refusal.words
     assert "no PipeWire daemon answers" in refusal.words
 
@@ -581,33 +581,33 @@ class AbsentControlNode(FakeControlNode):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="auto falls back to PipeWire on Linux")
-def test_auto_folds_only_a_device_refusal_of_the_pipewire_door_into_the_loopback_doors(
+def test_auto_folds_only_a_device_refusal_of_the_pipewire_backend_into_the_loopback_backends(
     monkeypatch,
 ):
-    """Mental revert: fold any failure of the PipeWire door into the loopback door's refusal,
+    """Mental revert: fold any failure of the PipeWire backend into the loopback backend's refusal,
     and a table the node was never lent reads as the v4l2loopback module not loaded."""
     named_for = TheNodeAVirtualCameraIsNamedFor("/project", "stream", "camera")
     monkeypatch.setattr(virtualcamera, "log", RecordsNowhere())
 
     def refused_by(raised: Exception):
-        def open_the_door(module_host_table: object, camera_name: str) -> None:
+        def open_the_backend(module_host_table: object, camera_name: str) -> None:
             raise raised
 
-        return open_the_door
+        return open_the_backend
 
     monkeypatch.setattr(
         virtualcamera,
-        "HostCameraDoor",
-        refused_by(DeviceRefused("missing", "the PipeWire camera door is not available")),
+        "HostCameraBackend",
+        refused_by(DeviceRefused("missing", "the PipeWire camera backend is not available")),
     )
     with pytest.raises(DeviceRefused) as neither:
         VirtualCamera("Desk cam", "auto", named_for, object(), AbsentControlNode({}))
     assert neither.value.why == "missing"
     assert "the v4l2loopback module is not loaded" in neither.value.words
-    assert "the PipeWire camera door is not available" in neither.value.words
+    assert "the PipeWire camera backend is not available" in neither.value.words
 
     monkeypatch.setattr(
-        virtualcamera, "HostCameraDoor", refused_by(RuntimeError("not a module host table"))
+        virtualcamera, "HostCameraBackend", refused_by(RuntimeError("not a module host table"))
     )
     with pytest.raises(RuntimeError) as failed:
         VirtualCamera("Desk cam", "auto", named_for, object(), AbsentControlNode({}))

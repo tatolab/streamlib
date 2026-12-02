@@ -26,9 +26,9 @@ the module:
     {"name": "camerasource", "type": "tatolab.camera.camera_source:CameraSource", "config": {}},
     {"name": "invertingeffect", "type": "nodes.inverting_effect:InvertingEffect", "config": {}},
     {"name": "passthrough-virtual-camera", "type": "tatolab.virtualcamera:VirtualCameraSink",
-     "config": {"name": "Tatolab Camera", "door": "auto"}},
+     "config": {"name": "Tatolab Camera", "backend": "auto"}},
     {"name": "inverted-virtual-camera", "type": "tatolab.virtualcamera:VirtualCameraSink",
-     "config": {"name": "Tatolab Camera Inverted", "door": "auto"}}
+     "config": {"name": "Tatolab Camera Inverted", "backend": "auto"}}
   ],
   "links": [
     {"source": {"node": "camerasource", "port": "video"}, "target": {"node": "passthrough-virtual-camera", "port": "video"}},
@@ -47,23 +47,23 @@ stream is two cameras rather than the same camera twice. Two names are at work:
 `name=` is the node's name in the stream's graph, the one `graph`, `connect` and
 MCP take; the config's `name` is the camera's name in every picker.
 
-**One door per instance, chosen for you.** A virtual camera has to be a device
-the rest of the system already knows how to open, and Linux has two such doors:
+**One backend per instance, chosen for you.** A virtual camera has to be a device
+the rest of the system already knows how to open, and Linux has two such backends:
 
-- the **v4l2loopback** door, where the sink creates its own `/dev/videoN`
+- the **v4l2loopback** backend, where the sink creates its own `/dev/videoN`
   through the module's control node and removes it at teardown. This is the
-  door *every* application sees — `/dev/video*` readers directly, and
+  backend *every* application sees — `/dev/video*` readers directly, and
   portal-based readers through the session manager's V4L2 mirror.
-- the **PipeWire** door, a camera node in the PipeWire graph. It needs no
+- the **PipeWire** backend, a camera node in the PipeWire graph. It needs no
   kernel module and no root, and portal-based applications list it;
   applications that only enumerate `/dev/video*` do not.
 
 The sink picks at `setup()` and logs which and why. Under the default
-`door = "auto"` it takes the loopback door whenever the module's control node
-is writable by your user, and the PipeWire door otherwise — so a fresh install
+`backend = "auto"` it takes the loopback backend whenever the module's control node
+is writable by your user, and the PipeWire backend otherwise — so a fresh install
 with no setup at all still produces a camera. Never both for one instance: the
 session manager mirrors V4L2 devices into the portal's camera set, so a sink on
-both doors would list the same camera twice.
+both backends would list the same camera twice.
 
 **The effect publishes its own textures.** `nodes/inverting_effect.py` reads
 the camera's pixels through a read-only `numpy.from_dlpack(frame, device="cpu")`
@@ -75,7 +75,7 @@ them publishes from textures it owns. The ring hands out a fresh slot per
 frame, and a slot a consumer still holds is skipped, never rewritten.
 
 The two sinks' per-frame paths never enter a Python interpreter — they are
-native built-ins, and the RGBA→YUYV conversion on the loopback door is one GPU
+native built-ins, and the RGBA→YUYV conversion on the loopback backend is one GPU
 pass straight into the device's buffers. The effect runs in its own child
 interpreter, which is where the per-frame Python cost in this stream begins and
 ends: each frame goes out to the host and back, so at 1080p the inverted camera
@@ -165,7 +165,7 @@ and leaves the stream loaded; `tatolab stop` stops it.
 
 That is enough for a camera. If the application you want to open it in
 enumerates `/dev/video*` — OBS, `ffmpeg`, `v4l2-ctl`, Chrome as it ships today —
-you want the loopback door, and it needs one permission this machine may not
+you want the loopback backend, and it needs one permission this machine may not
 have yet:
 
 ```bash
@@ -178,7 +178,7 @@ standard grant — v4l2loopback loaded with no devices, its control node tagged
 shell. **The runtime never runs it, never loads a module and never asks for
 elevation** — running it is yours. `--print` writes the three files and the
 commands to stdout instead, for placing them by hand. Where the grant is
-missing, `door = "auto"` takes the PipeWire door and says so in the log, naming
+missing, `backend = "auto"` takes the PipeWire backend and says so in the log, naming
 this verb.
 
 ## Observing it
@@ -204,4 +204,4 @@ records the edit in the project's history and applies it to the running stream.
 | --- | --- | --- |
 | `device_id` | `camerasource` | Capture device — a V4L2 path (`/dev/video2`). Absent picks the first device found. |
 | `name` | `passthrough-virtual-camera`, `inverted-virtual-camera` | Each camera's name in every picker. `Tatolab Camera` and `Tatolab Camera Inverted`. |
-| `door` | `passthrough-virtual-camera`, `inverted-virtual-camera` | `auto` (the sink's own default), `v4l2loopback`, or `pipewire`. |
+| `backend` | `passthrough-virtual-camera`, `inverted-virtual-camera` | `auto` (the sink's own default), `v4l2loopback`, or `pipewire`. |
