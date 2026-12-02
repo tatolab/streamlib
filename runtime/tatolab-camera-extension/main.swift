@@ -3,10 +3,14 @@
 
 // Tato Studio Camera: the CoreMediaIO Camera Extension behind VirtualCameraSink on macOS.
 //
-// One device with two streams. The sink stream takes the YUY2 frames a VirtualCameraSink's
+// Each device has two streams. The sink stream takes the YUY2 frames a VirtualCameraSink's
 // helper process enqueues; the source stream is the camera every application sees, sending at
 // the format the application chose. Each sent frame is the newest sink frame, scaled with its
 // aspect kept, or black once no frame has arrived for a second.
+//
+// Tato Studio Camera, the first device, is always there. A VirtualCameraSink with a name of its
+// own asks for a device carrying that name by setting `addDeviceProperty` on the first device;
+// a device nothing has fed for `unfedDeviceRemovedAfter` is removed.
 
 import CoreMedia
 import CoreMediaIO
@@ -17,12 +21,28 @@ import VideoToolbox
 import os
 
 /// The device and stream identities a client finds the camera by; the engine's
-/// `coremediaio_virtual_camera` matches the device by this UID.
+/// `coremediaio_virtual_camera` matches the device by this UID, and derives each added
+/// device's UID from it and the device's name.
 let tatoStudioCameraDeviceUUID = UUID(uuidString: "5A1C3E0B-7D2F-4B8E-9C61-3F0A2B7E4D19")!
 let tatoStudioCameraSourceStreamUUID = UUID(uuidString: "0E6D2B71-4C93-4F58-A2D4-91B7C3E58F02")!
 let tatoStudioCameraSinkStreamUUID = UUID(uuidString: "C4F81A26-93B5-4E07-8D1C-6A2E95B0F713")!
 
 let tatoStudioCameraName = "Tato Studio Camera"
+
+/// Set on Tato Studio Camera's device to a device UUID, a newline and a name, to add a device
+/// carrying that name; selector `tsad`, the engine's `TATO_STUDIO_CAMERA_ADD_DEVICE_PROPERTY`.
+let addDeviceProperty = CMIOExtensionProperty(rawValue: "4cc_tsad_glob_0000")
+
+/// How long an added device stays once nothing feeds it, so a stream that stops and plays
+/// again finds its camera where applications left it.
+let unfedDeviceRemovedAfter: DispatchTimeInterval = .seconds(30)
+
+/// `uuid` with its last byte replaced, naming one of an added device's streams.
+func streamUUID(of deviceUUID: UUID, lastByte: UInt8) -> UUID {
+    var bytes = deviceUUID.uuid
+    bytes.15 = lastByte
+    return UUID(uuid: bytes)
+}
 
 /// Read with `log stream --predicate 'subsystem == "com.tatolab.runtime.camera"'`.
 let cameraLog = Logger(subsystem: "com.tatolab.runtime.camera", category: "camera")
@@ -83,13 +103,23 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     private var newestSinkPicture: CVPixelBuffer?
     private var newestSinkPictureArrivalNanoseconds: UInt64 = 0
 
-    init(localizedName: String) {
+    /// Told a device UUID and name each time a client sets `addDeviceProperty`; only Tato
+    /// Studio Camera's device offers the property.
+    private let addDeviceRequested: ((UUID, String) -> Void)?
+    /// Told each time nothing feeds this device any longer.
+    var sinkReleased: (() -> Void)?
+
+    init(
+        localizedName: String, deviceID: UUID, sourceStreamID: UUID, sinkStreamID: UUID,
+        addDeviceRequested: ((UUID, String) -> Void)?
+    ) {
+        self.addDeviceRequested = addDeviceRequested
         super.init()
         device = CMIOExtensionDevice(
-            localizedName: localizedName, deviceID: tatoStudioCameraDeviceUUID,
+            localizedName: localizedName, deviceID: deviceID,
             legacyDeviceID: nil, source: self)
         sourceStreamSource = TatoStudioCameraSourceStreamSource(
-            localizedName: localizedName, streamID: tatoStudioCameraSourceStreamUUID,
+            localizedName: localizedName, streamID: sourceStreamID,
             formats: offeredExtents.map {
                 streamFormat(
                     codecType: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, width: $0.width,
@@ -97,7 +127,7 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             },
             device: self)
         sinkStreamSource = TatoStudioCameraSinkStreamSource(
-            localizedName: "\(localizedName) input", streamID: tatoStudioCameraSinkStreamUUID,
+            localizedName: "\(localizedName) input", streamID: sinkStreamID,
             format: streamFormat(
                 codecType: kCVPixelFormatType_422YpCbCr8_yuvs, width: offeredExtents[0].width,
                 height: offeredExtents[0].height),
@@ -110,7 +140,14 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
         }
     }
 
-    var availableProperties: Set<CMIOExtensionProperty> { [.deviceTransportType, .deviceModel] }
+    var availableProperties: Set<CMIOExtensionProperty> {
+        addDeviceRequested == nil
+            ? [.deviceTransportType, .deviceModel]
+            : [.deviceTransportType, .deviceModel, addDeviceProperty]
+    }
+
+    /// Whether a client feeds this device now.
+    var isFed: Bool { sinkStreamSource.isOwned }
 
     func deviceProperties(forProperties properties: Set<CMIOExtensionProperty>) throws
         -> CMIOExtensionDeviceProperties
@@ -122,10 +159,27 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
         if properties.contains(.deviceModel) {
             deviceProperties.model = tatoStudioCameraName
         }
+        if addDeviceRequested != nil, properties.contains(addDeviceProperty) {
+            deviceProperties.setPropertyState(
+                CMIOExtensionPropertyState(value: "" as NSString), forProperty: addDeviceProperty)
+        }
         return deviceProperties
     }
 
-    func setDeviceProperties(_ deviceProperties: CMIOExtensionDeviceProperties) throws {}
+    func setDeviceProperties(_ deviceProperties: CMIOExtensionDeviceProperties) throws {
+        guard let addDeviceRequested,
+            let request = deviceProperties.propertiesDictionary[addDeviceProperty]?.value
+                as? String
+        else { return }
+        let parts = request.split(separator: "\n", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let deviceID = UUID(uuidString: parts[0]),
+            deviceID != tatoStudioCameraDeviceUUID, !parts[1].isEmpty
+        else {
+            cameraLog.error("refused a malformed request to add a device")
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(kCMIOHardwareIllegalOperationError))
+        }
+        addDeviceRequested(deviceID, parts[1])
+    }
 
     // MARK: The source stream, the camera applications see.
 
@@ -262,6 +316,7 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             self.sinkClient = nil
             self.newestSinkPicture = nil
             self.sinkGeneration &+= 1
+            self.sinkReleased?()
         }
     }
 
@@ -360,6 +415,12 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
     private let ownershipLock = NSLock()
     private var owningClient: CMIOExtensionClient?
 
+    var isOwned: Bool {
+        ownershipLock.lock()
+        defer { ownershipLock.unlock() }
+        return owningClient != nil
+    }
+
     init(
         localizedName: String, streamID: UUID, format: CMIOExtensionStreamFormat,
         device: TatoStudioCameraDeviceSource
@@ -444,10 +505,22 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
     private(set) var provider: CMIOExtensionProvider!
     private var deviceSource: TatoStudioCameraDeviceSource!
 
+    /// Every field below is read and written on this queue only.
+    private let addedDevicesQueue = DispatchQueue(label: "com.tatolab.runtime.camera.added-devices")
+    private var addedDeviceSources: [UUID: TatoStudioCameraDeviceSource] = [:]
+    /// When each added device was last asked for, so one asked for again stays.
+    private var addedDeviceLastRequested: [UUID: DispatchTime] = [:]
+
     init(clientQueue: DispatchQueue?) {
         super.init()
         provider = CMIOExtensionProvider(source: self, clientQueue: clientQueue)
-        deviceSource = TatoStudioCameraDeviceSource(localizedName: tatoStudioCameraName)
+        deviceSource = TatoStudioCameraDeviceSource(
+            localizedName: tatoStudioCameraName, deviceID: tatoStudioCameraDeviceUUID,
+            sourceStreamID: tatoStudioCameraSourceStreamUUID,
+            sinkStreamID: tatoStudioCameraSinkStreamUUID,
+            addDeviceRequested: { [weak self] deviceID, name in
+                self?.addDevice(deviceID: deviceID, name: name)
+            })
         do {
             try provider.addDevice(deviceSource.device)
         } catch {
@@ -455,10 +528,64 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
         }
     }
 
+    private func addDevice(deviceID: UUID, name: String) {
+        addedDevicesQueue.async { [weak self] in
+            guard let self else { return }
+            self.addedDeviceLastRequested[deviceID] = .now()
+            // A device asked for and never fed goes too.
+            defer { self.removeDeviceUnlessFed(deviceID: deviceID) }
+            guard self.addedDeviceSources[deviceID] == nil else { return }
+            let addedDeviceSource = TatoStudioCameraDeviceSource(
+                localizedName: name, deviceID: deviceID,
+                sourceStreamID: streamUUID(of: deviceID, lastByte: 0x01),
+                sinkStreamID: streamUUID(of: deviceID, lastByte: 0x02),
+                addDeviceRequested: nil)
+            addedDeviceSource.sinkReleased = { [weak self] in
+                self?.removeDeviceUnlessFed(deviceID: deviceID)
+            }
+            do {
+                try self.provider.addDevice(addedDeviceSource.device)
+            } catch {
+                cameraLog.error("the device \(name, privacy: .public) could not be added: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            self.addedDeviceSources[deviceID] = addedDeviceSource
+            cameraLog.info("added the device \(name, privacy: .public)")
+        }
+    }
+
+    private func removeDeviceUnlessFed(deviceID: UUID) {
+        addedDevicesQueue.asyncAfter(deadline: .now() + unfedDeviceRemovedAfter) { [weak self] in
+            guard let self, let addedDeviceSource = self.addedDeviceSources[deviceID],
+                !addedDeviceSource.isFed
+            else { return }
+            if let lastRequested = self.addedDeviceLastRequested[deviceID],
+                lastRequested + unfedDeviceRemovedAfter > .now()
+            {
+                return
+            }
+            do {
+                try self.provider.removeDevice(addedDeviceSource.device)
+            } catch {
+                cameraLog.error("an unfed device could not be removed: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            self.addedDeviceSources[deviceID] = nil
+            self.addedDeviceLastRequested[deviceID] = nil
+            cameraLog.info("removed the unfed device \(addedDeviceSource.device.localizedName, privacy: .public)")
+        }
+    }
+
     func connect(to client: CMIOExtensionClient) throws {}
 
     func disconnect(from client: CMIOExtensionClient) {
         deviceSource.clientDisconnected(client)
+        addedDevicesQueue.async { [weak self] in
+            guard let self else { return }
+            for addedDeviceSource in self.addedDeviceSources.values {
+                addedDeviceSource.clientDisconnected(client)
+            }
+        }
     }
 
     var availableProperties: Set<CMIOExtensionProperty> { [.providerManufacturer] }

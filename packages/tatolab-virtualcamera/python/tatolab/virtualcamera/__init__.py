@@ -20,8 +20,9 @@ permitted and PipeWire otherwise.
 macOS has one backend, `coremediaio`: Tato Studio Camera, the Camera Extension the
 app's runtime helper carries, which every application lists as a camera. The
 person allows it once in System Settings; until then the backend refuses, saying
-where. It is one camera with one name, so a second sink on the machine is
-refused and `name` is not shown.
+where. An instance with no `name` feeds Tato Studio Camera itself; one with a
+`name` feeds a camera of that name the extension adds, so each named instance is
+its own camera. Two instances feeding one camera are refused.
 """
 
 from __future__ import annotations
@@ -73,7 +74,11 @@ from .v4l2loopback_control_node import (
     raised_as_its_errno_says,
     removal_was_refused_because_a_reader_holds_the_device,
 )
-from .virtual_camera_naming import TheNodeAVirtualCameraIsNamedFor, camera_name_for
+from .virtual_camera_naming import (
+    TheNodeAVirtualCameraIsNamedFor,
+    camera_name_for,
+    configured_camera_name_or_none,
+)
 
 __all__ = ["VirtualCameraSink"]
 
@@ -94,7 +99,12 @@ VirtualCameraBackendTaken = Literal["v4l2loopback", "pipewire", "coremediaio"]
 MACOS_BACKEND: VirtualCameraBackendTaken = "coremediaio"
 
 TATO_STUDIO_CAMERA_NAME = "Tato Studio Camera"
-"""The one camera macOS's backend presents, whatever the node's `name`."""
+"""The camera macOS's backend presents for an instance with no `name`."""
+
+
+def macos_camera_name_for(configured_name: "str | None") -> str:
+    """The configured name cut to the label's capacity, else Tato Studio Camera."""
+    return configured_camera_name_or_none(configured_name) or TATO_STUDIO_CAMERA_NAME
 
 LINUX_BACKENDS: "tuple[VirtualCameraBackendTaken, ...]" = ("v4l2loopback", "pipewire")
 
@@ -193,6 +203,7 @@ class VirtualCamera:
         self._lock = threading.Lock()
         self._backend = backend
         self._control_node = control_node
+        self._configured_name = name
         self._camera_name = camera_name_for(name, named_for)
         self._device: "V4l2LoopbackOutputDevice | None" = None
         self._host_camera: "HostCameraPresentation | None" = None
@@ -237,8 +248,7 @@ class VirtualCamera:
         loopback_refusal: "DeviceRefused | None",
     ) -> None:
         if backend_taken == MACOS_BACKEND:
-            # macOS shows the Camera Extension's one fixed name, whatever was asked.
-            self._camera_name = TATO_STUDIO_CAMERA_NAME
+            self._camera_name = macos_camera_name_for(self._configured_name)
         try:
             host_camera_backend = HostCameraBackend(module_host_table, self._camera_name)
         except DeviceRefused as host_refusal:
@@ -255,7 +265,7 @@ class VirtualCamera:
         self._host_camera = HostCameraPresentation(host_camera_backend)
         self._host_backend_taken = backend_taken
         if backend_taken == MACOS_BACKEND:
-            reason = f"{MACOS_BACKEND} is macOS's one backend; the camera is Tato Studio Camera"
+            reason = f"{MACOS_BACKEND} is macOS's one backend"
         elif self._backend == backend_taken:
             reason = f"backend is {backend_taken}"
         else:
@@ -600,7 +610,7 @@ class VirtualCamera:
     description=(
         "Presents video frames as a virtual camera any application can select: on Linux one "
         "v4l2loopback or PipeWire camera per instance, created when the node starts and removed "
-        "when it stops; on macOS Tato Studio Camera"
+        "when it stops; on macOS Tato Studio Camera, or a camera of the instance's name"
     ),
 )
 @node(scheduling="high")
@@ -610,9 +620,9 @@ def VirtualCameraSink(
         Annotated[
             str | None,
             Description(
-                "The camera's name in every picker. Unset: `StreamLib Camera` plus a short id "
-                "that is unique per node and stream and stable across runs of the stream. "
-                "Linux only: on macOS the camera is always Tato Studio Camera."
+                "The camera's name in every picker. Unset: on Linux `StreamLib Camera` plus a "
+                "short id that is unique per node and stream and stable across runs of the "
+                "stream; on macOS Tato Studio Camera."
             ),
         ]
     ] = Input(None),

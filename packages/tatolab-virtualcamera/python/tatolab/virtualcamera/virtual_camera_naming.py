@@ -59,12 +59,19 @@ def stable_camera_id(node: TheNodeAVirtualCameraIsNamedFor) -> str:
     return four_base36_characters_of(hash_value)
 
 
+def configured_camera_name_or_none(configured_name: "str | None") -> "str | None":
+    """The configured name cut to the label's capacity, or `None` when it is unset or blank."""
+    trimmed_name = (configured_name or "").strip()
+    if not trimmed_name:
+        return None
+    name_bytes = trimmed_name.encode("utf-8")[:CAMERA_NAME_CAPACITY_BYTES]
+    return name_bytes.decode("utf-8", errors="ignore").rstrip()
+
+
 def camera_name_for(
     configured_name: "str | None", node: TheNodeAVirtualCameraIsNamedFor
 ) -> str:
     """The configured name cut to the label's capacity, else the default prefix plus the stable id."""
-    trimmed_name = (configured_name or "").strip()
-    if not trimmed_name:
-        return f"{DEFAULT_CAMERA_NAME_PREFIX} {stable_camera_id(node)}"
-    name_bytes = trimmed_name.encode("utf-8")[:CAMERA_NAME_CAPACITY_BYTES]
-    return name_bytes.decode("utf-8", errors="ignore").rstrip()
+    return configured_camera_name_or_none(configured_name) or (
+        f"{DEFAULT_CAMERA_NAME_PREFIX} {stable_camera_id(node)}"
+    )
