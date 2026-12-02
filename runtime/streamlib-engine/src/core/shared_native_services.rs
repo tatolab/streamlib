@@ -615,6 +615,7 @@ fn a_connect_on_the_socket_succeeds(endpoint_socket_path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
@@ -692,7 +693,7 @@ mod tests {
 
     #[test]
     fn the_first_lease_starts_the_service_and_returns_once_it_accepts() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let services = services_offering_the_stand_in(directory.path(), Duration::from_secs(60));
         let lease = services.lease("stand-in").unwrap();
         assert_eq!(lease.state(), SharedNativeServiceState::Running);
@@ -703,7 +704,7 @@ mod tests {
 
     #[test]
     fn a_second_lease_shares_the_running_service() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let services = services_offering_the_stand_in(directory.path(), Duration::from_secs(60));
         let first = services.lease("stand-in").unwrap();
         let process_id =
@@ -719,7 +720,7 @@ mod tests {
 
     #[test]
     fn the_service_stops_a_grace_after_its_last_lease_unless_leased_again() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let services = services_offering_the_stand_in(directory.path(), Duration::from_millis(300));
         let pidfile = directory.path().join("services/stand-in.pid");
         let endpoint_socket = directory.path().join("services/stand-in.sock");
@@ -743,7 +744,7 @@ mod tests {
 
     #[test]
     fn a_lease_taken_while_the_service_starts_again_returns_once_it_accepts() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let services = services_offering_the_stand_in(directory.path(), Duration::from_secs(60));
         let first = services.lease("stand-in").unwrap();
         let process_id: i32 =
@@ -772,7 +773,7 @@ mod tests {
 
     #[test]
     fn a_lease_taken_while_the_unleased_service_stops_starts_it_once_it_has_stopped() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let services = SharedNativeServicesOfTheEngine::with_timings(
             directory.path().join("services"),
             Duration::from_millis(100),
@@ -809,7 +810,7 @@ mod tests {
 
     #[test]
     fn leases_past_the_most_per_process_go_to_a_further_process_with_its_own_state() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let services = SharedNativeServicesOfTheEngine::with_timings(
             directory.path().join("services"),
             Duration::from_secs(60),
@@ -867,7 +868,7 @@ mod tests {
 
     #[test]
     fn a_service_that_was_not_offered_or_offered_twice_is_refused_by_name() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let services = services_offering_the_stand_in(directory.path(), Duration::from_secs(60));
         let refusal = services.lease("browser-host").unwrap_err().to_string();
         assert!(
@@ -888,7 +889,7 @@ mod tests {
 
     #[test]
     fn a_lease_on_a_service_that_never_accepts_is_refused_after_its_budget() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let readiness_budget = Duration::from_secs(2);
         let services = SharedNativeServicesOfTheEngine::with_timings(
             directory.path().join("services"),

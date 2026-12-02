@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
 fn a_stop_queued_behind_a_removal_of_its_project_is_refused() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let mut removed_with_its_project = a_record_of(&project, "camera");
@@ -32,7 +33,7 @@ fn a_stop_queued_behind_a_removal_of_its_project_is_refused() {
 #[test]
 #[serial]
 fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_stopping_until_then() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let other_project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("preview"));
@@ -90,8 +91,8 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_stoppi
 #[test]
 #[serial]
 fn a_delete_project_forgets_every_stream_of_the_project_and_moves_its_folder_to_the_trash() {
-    let state_directory = tempfile::tempdir().unwrap();
-    let data_home = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let data_home = a_temporary_directory_at_owner_only_mode().unwrap();
     // SAFETY: the test is serial, so no other thread reads the environment meanwhile.
     unsafe { std::env::set_var("XDG_DATA_HOME", data_home.path()) };
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));

@@ -1,0 +1,43 @@
+id: no-plain-temporary-directory-beside-a-listener-bind
+language: rust
+severity: error
+message: A plain temporary directory made in a test binary that runs engines can lose its owner search bit to an iceoryx2 listener bind on another thread; make it with `a_temporary_directory_at_owner_only_mode`, or pass it through `at_owner_only_mode`.
+note: >-
+  iceoryx2 0.10 binds each listener's socket under a process-wide umask of
+  0o177, so a `tempfile` directory another test's thread makes in that window
+  comes out 0o600 and nothing inside it can be reached.
+  `streamlib::sdk::runtime::a_temporary_directory_for_a_test` sets an exact
+  mode after the directory is made.
+files:
+  - runtime/streamlib-engine/**/*.rs
+  - runtime/streamlib-api-server/**/*.rs
+  - runtime/streamlib-media-builtins/**/*.rs
+ignores:
+  - "**/benches/**"
+  # the helper itself, and its test of what a plain one comes out as
+  - runtime/streamlib-engine/src/core/runtime/a_temporary_directory_for_a_test/**
+  # sets the check folder's exact mode itself, right after making it
+  - runtime/streamlib-engine/src/core/compiler/compiler_ops/extension_code_checked_against_the_kit/extension_folder_check.rs
+rule:
+  any:
+    - kind: scoped_identifier
+      regex: '(^|::)(tempdir(_in)?|TempDir::(new|new_in|with_prefix|with_prefix_in|with_suffix|with_suffix_in))$'
+    - kind: call_expression
+      has:
+        field: function
+        kind: field_expression
+        has:
+          field: field
+          regex: '^tempdir(_in)?$'
+    - kind: identifier
+      regex: '^tempdir(_in)?$'
+      inside:
+        kind: use_declaration
+        stopBy: end
+  not:
+    inside:
+      kind: call_expression
+      stopBy: end
+      has:
+        field: function
+        regex: '(^|::)at_owner_only_mode$'

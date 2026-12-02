@@ -1,0 +1,21 @@
+id: no-plain-temporary-directory-beside-a-listener-bind
+valid:
+  - "fn f() { let d = a_temporary_directory_at_owner_only_mode().unwrap(); }"
+  - "fn f() -> io::Result<TempDir> { at_owner_only_mode(tempfile::Builder::new().prefix(\"x\").tempdir_in(\"/tmp\")?) }"
+  - "fn f() -> io::Result<TempDir> { at_owner_only_mode(tempfile::tempdir()?) }"
+  - "fn f(d: &tempfile::TempDir) -> &Path { d.path() }"
+  - "fn f(s: &S) -> &Path { s.tempdir.path() }"
+  - "/// Not `tempfile::tempdir()`.\nfn ok() {}"
+invalid:
+  - "fn f() { let d = tempfile::tempdir().unwrap(); }"
+  - |
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn makes() { let d = tempfile::tempdir().unwrap(); }
+    }
+  - "fn f() { let d = TempDir::new().unwrap(); }"
+  - "fn f() { let d = tempfile::TempDir::with_prefix(\"x\").unwrap(); }"
+  - "fn f() { let d = tempfile::tempdir_in(\"/tmp\").unwrap(); }"
+  - "fn f() { let d = tempfile::Builder::new().prefix(\"x\").tempdir().unwrap(); }"
+  - "use tempfile::tempdir;"

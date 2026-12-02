@@ -356,6 +356,7 @@ impl FunctionNodeStatesCarriedForEveryStream {
 mod tests {
     use super::*;
     use crate::core::context::ProjectStoresOpenInThisRuntime;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     fn the_lfo_at(phase: f64) -> FunctionNodeState {
         FunctionNodeState {
@@ -372,7 +373,8 @@ mod tests {
     }
 
     fn the_states_of_a_stream_of_a_project_on_disk() -> StatesOfAStreamOfAProjectOnDisk {
-        let project_directory = tempfile::tempdir().expect("a temporary project");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a temporary project");
         let project_stores = Arc::new(ProjectStoresOpenInThisRuntime::default());
         let the_store_of_each_node: TheStoreOfEachNodeOfAStream = {
             let project_stores = Arc::clone(&project_stores);

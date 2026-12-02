@@ -5,6 +5,7 @@
 //! value set on its input while the stream plays opens a publishing of it and closes the one it
 //! replaces, with its body run once; and a set never waits on a build.
 
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -54,7 +55,7 @@ fn what_the_node_did_once_it_holds(
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_value_set_while_the_stream_plays_replaces_the_publishing_and_runs_the_body_once() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_started_stream_of_a_node_pacing_itself(project_directory.path());
     what_the_node_did_once_it_holds(|did| did.gains_opened == [1]);
 
@@ -103,7 +104,7 @@ fn set_the_gain_or_fail_if_it_waits(played: &AStreamOfOneNode, gain: i32) {
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_set_never_waits_on_a_build_of_a_node_pacing_itself() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_started_stream_of_a_node_pacing_itself(project_directory.path());
     what_the_node_did_once_it_holds(|did| did.gains_opened == [1]);
     let builds_held = hold_the_publishing_builds();

@@ -5,6 +5,7 @@
 //! links are wired into it.
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 fn a_promoted_function_nodes_own_helper_reports_how_it_ran_it() {
@@ -617,7 +618,8 @@ fn assert_every_inherited_python_variable_is_kept_from_a_stream_interpreter() {
         }
     }
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let started = stream_interpreter_command_in_its_project_directory(
         Path::new("/usr/bin/env"),
         project_directory.path(),

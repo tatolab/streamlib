@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use rmcp::RoleClient;
 use rmcp::model::{
@@ -39,7 +40,7 @@ struct AssetToolsServedOverAProject {
 
 impl AssetToolsServedOverAProject {
     async fn over_a_new_project() -> Self {
-        let project_parent_directory = tempfile::tempdir().unwrap();
+        let project_parent_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         ProjectRepository::create(
             &project_parent_directory.path().join("arm-control"),
             "arm-control",

@@ -91,6 +91,7 @@ fn the_refusal(rid: String, refusal: Error) -> EscalateResponse {
 
 #[cfg(test)]
 mod tests {
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
     use std::sync::Arc;
 
     use super::*;
@@ -137,7 +138,8 @@ mod tests {
 
     #[test]
     fn a_helpers_node_writes_its_own_keys_of_the_project_store_until_it_removes_them() {
-        let project_directory = tempfile::tempdir().expect("a temporary project");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a temporary project");
         let project_stores = Arc::new(ProjectStoresOpenInThisRuntime::default());
         let node_uuid = uuid::Uuid::new_v4();
         let what_the_node_reaches = what_a_node_of_the_project_at_reaches(

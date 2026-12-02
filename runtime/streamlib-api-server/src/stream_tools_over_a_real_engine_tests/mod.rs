@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use rmcp::RoleClient;
 use rmcp::service::RunningService;
@@ -179,7 +180,8 @@ impl ProjectWithGraphDocuments {
 
     /// A project with no venv and no graph document.
     fn with_no_venv() -> Self {
-        let project_directory = tempfile::tempdir().expect("a project directory");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let resolved_project_directory = std::fs::canonicalize(project_directory.path())
             .expect("the project directory resolves");
         let project = Self {
@@ -284,7 +286,8 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         engine
             .set_node_interpreter_lend_directory(PathBuf::from("/opt/tatolab/lib/tatolab/lend"))
             .expect("the lend directory is handed over");
-        let state_directory = tempfile::tempdir().expect("a state directory");
+        let state_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a state directory");
         let streams_directory = state_directory.path().join("streams");
         engine
             .record_streams_in_the_state_directory(&streams_directory)

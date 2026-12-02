@@ -157,6 +157,7 @@ fn the_streams_root_new_projects_are_drawn_under() -> Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::core::graph::cast_exposed_name_to_url_safe;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn every_word_is_a_fixed_point_of_the_exposed_name_cast_and_no_word_repeats() {
@@ -173,7 +174,7 @@ mod tests {
 
     #[test]
     fn a_draw_creates_an_adjective_noun_folder_and_two_draws_never_share_one() {
-        let streams_root = tempfile::tempdir().unwrap();
+        let streams_root = a_temporary_directory_at_owner_only_mode().unwrap();
         let first = draw_new_project_directory_under(streams_root.path()).unwrap();
         let second = draw_new_project_directory_under(streams_root.path()).unwrap();
         assert!(first.is_dir() && second.is_dir());
@@ -186,7 +187,7 @@ mod tests {
 
     #[test]
     fn a_root_that_cannot_hold_a_folder_is_refused_naming_it_after_its_draws() {
-        let streams_root = tempfile::tempdir().unwrap();
+        let streams_root = a_temporary_directory_at_owner_only_mode().unwrap();
         let not_a_directory = streams_root.path().join("a-file");
         std::fs::write(&not_a_directory, b"").unwrap();
         let refusal = draw_new_project_directory_under(&not_a_directory).unwrap_err();

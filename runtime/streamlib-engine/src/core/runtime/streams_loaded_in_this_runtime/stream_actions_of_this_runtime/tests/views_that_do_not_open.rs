@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use crate::core::test_support::{
     THE_REFUSAL_OF_A_PORT_DECLARED_BY_FAMILY, a_view_that_does_not_open_in,
 };
@@ -16,7 +17,7 @@ use crate::core::test_support::{
 #[test]
 #[serial]
 fn a_view_that_does_not_open_holds_only_its_own_node_and_the_rest_is_described() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let described_type = NodeClassImportPath::new("nodes.cell:Cell").unwrap();
     let view_type_placed_by_its_projects_name = format!("{TEST_PROJECT_NAME}:stage");

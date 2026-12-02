@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use parking_lot::Mutex;
 use serial_test::serial;
@@ -231,7 +232,8 @@ fn wait_for_the_stream_to_end(stream: &LoadedStreamInThisRuntime, budget: Durati
 fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each_step() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let started = Instant::now();
 
@@ -291,7 +293,8 @@ fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each
 fn a_paced_stepped_stream_takes_its_steps_share_of_real_time() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(
@@ -338,7 +341,8 @@ fn a_paced_stepped_stream_takes_its_steps_share_of_real_time() {
 #[serial]
 fn a_node_that_paces_itself_fails_a_stepped_stream_naming_it() {
     register_the_test_nodes();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(
@@ -371,7 +375,8 @@ fn a_node_that_paces_itself_fails_a_stepped_stream_naming_it() {
 fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_deadline() {
     register_the_test_nodes();
     TICK_BATCHES_THE_SLOW_SINK_TOOK.lock().clear();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(
@@ -416,7 +421,8 @@ fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() 
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
     TICKS_THE_REAL_TIME_SINK_TOOK.store(0, Ordering::Relaxed);
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(
@@ -480,7 +486,8 @@ fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() 
 fn a_stream_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_step() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     const TICKS_TAKEN: usize = 24;
 
@@ -530,7 +537,8 @@ fn a_stream_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_s
 fn a_live_rescale_across_real_time_moves_a_running_stream_into_its_steps_and_out() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(
@@ -602,7 +610,8 @@ fn a_live_rescale_across_real_time_moves_a_running_stream_into_its_steps_and_out
 #[serial]
 fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
     register_the_test_nodes();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(
@@ -664,7 +673,8 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
 #[serial]
 fn a_node_that_paces_itself_fails_a_stream_scaled_above_real_time_naming_it() {
     register_the_test_nodes();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(
@@ -697,7 +707,8 @@ fn a_node_that_paces_itself_fails_a_stream_scaled_above_real_time_naming_it() {
 fn a_live_rescale_above_real_time_steps_on_while_a_node_is_paused() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
     let stream = load(

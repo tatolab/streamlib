@@ -17,6 +17,7 @@ use std::os::unix::io::RawFd;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use streamlib_engine::linux_surface_share::{SurfaceShareState, UnixSocketSurfaceService};
 use streamlib_surface_adapter::testing::{CrashTiming, SubprocessCrashHarness};
@@ -47,7 +48,7 @@ fn locate_helper_binary() -> PathBuf {
 /// accounted for; a private dir keeps the path short and unlinks it on drop. The
 /// returned [`TempDir`] owns that lifetime.
 fn tmp_socket_path(label: &str) -> (TempDir, PathBuf) {
-    let dir = TempDir::new().expect("temp dir for test socket");
+    let dir = a_temporary_directory_at_owner_only_mode().expect("temp dir for test socket");
     let path = dir.path().join(format!("{label}.sock"));
     (dir, path)
 }

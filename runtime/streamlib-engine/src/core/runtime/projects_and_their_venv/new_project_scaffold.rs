@@ -308,6 +308,7 @@ fn write_the_starter_into(project_directory: &Path, scaffold: &NewProjectScaffol
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn distribution_name_matches_the_pep_503_normalization_new_has_always_used() {
@@ -485,7 +486,7 @@ mod tests {
 
     #[test]
     fn the_scaffold_is_written_into_a_missing_directory_naming_its_distribution_after_the_folder() {
-        let parent_directory = tempfile::tempdir().unwrap();
+        let parent_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let project_directory = parent_directory.path().join("Bright Lens");
         let scaffold = NewProjectScaffold::of_a_new_project_in(&project_directory);
 
@@ -519,7 +520,7 @@ mod tests {
 
     #[test]
     fn a_directory_already_holding_a_scaffold_file_is_refused_with_nothing_written() {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         fs::write(
             project_directory.path().join(PROJECT_FILE_NAME),
             "{\"the user's own\": true}\n",

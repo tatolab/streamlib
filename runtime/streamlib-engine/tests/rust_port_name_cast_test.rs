@@ -3,6 +3,7 @@
 
 #![deny(non_camel_case_types)]
 use streamlib::sdk::descriptors::{PinDeclaration, PinType};
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
 use streamlib::sdk::descriptors::{
@@ -91,7 +92,8 @@ fn connect_reaches_a_camel_case_rust_port_by_its_spelling_or_its_cast() {
     let sink = video_sink_registered();
 
     for port_spelling in ["videoOut", "videoout"] {
-        let project_directory = tempfile::tempdir().expect("a project directory");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let runner = Runner::new().unwrap();
         let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
         let source_id = stream

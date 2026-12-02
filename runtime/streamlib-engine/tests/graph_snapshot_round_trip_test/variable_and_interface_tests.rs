@@ -5,6 +5,7 @@
 //! refused when a pin type does not connect.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// Register a descriptor-only type whose ports declare each pin type.
 fn register_a_typed_type(
@@ -76,7 +77,8 @@ fn an_image_variable_read_twice_runs_as_two_links_and_renders_as_drawn() {
     let display = register_a_typed_type("VariableDisplay", &[("video_in", texture())], &[]);
     let graph = an_image_variable_read_by_two_readers(&camera, &display);
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
     let first = load(&first_runner, project_directory.path(), graph.clone())
         .expect("an Image variable read twice loads");
@@ -135,7 +137,8 @@ fn a_get_read_as_a_type_that_does_not_connect_is_refused_at_load_naming_the_get_
         &[],
     );
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let refusal = the_refusal_of(
         load(
@@ -190,7 +193,8 @@ fn a_variable_holding_a_gateway_reference_renders_a_reference_edge_and_loads_bac
         ]
     });
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
     let first = load(&first_runner, project_directory.path(), graph.clone())
         .expect("a gateway held in a variable loads");
@@ -220,7 +224,8 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
     graph["nodes"][5]["name"] = serde_json::json!("Back Display");
     graph["links"][2]["target"]["node"] = serde_json::json!("Back Display");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = load(&runner, project_directory.path(), graph).expect("the stream loads");
     let links_into = |rendered: &serde_json::Value, node: &str| -> Vec<serde_json::Value> {
@@ -265,7 +270,8 @@ fn a_streams_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_conn
     };
     let graph = graph_offering(serde_json::json!({"type": "texture"}));
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
     let first = load(&first_runner, project_directory.path(), graph.clone())
         .expect("a stream declaring an Output and an Input loads");
@@ -328,7 +334,9 @@ fn a_streams_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_conn
     let refusal = the_refusal_of(
         load(
             &refusal_runner,
-            tempfile::tempdir().expect("a project directory").path(),
+            a_temporary_directory_at_owner_only_mode()
+                .expect("a project directory")
+                .path(),
             graph_offering(serde_json::json!({"type": "string"})),
         ),
         "an Output declared as a type its port's does not connect to is refused",

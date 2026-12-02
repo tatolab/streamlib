@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use serial_test::serial;
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -30,7 +31,8 @@ struct StubNodeInterpreter {
 
 impl StubNodeInterpreter {
     fn running(body: &str) -> Self {
-        let project_directory = tempfile::tempdir().expect("a project directory");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let interpreter = project_directory.path().join("stub-python");
         crate::core::test_support::write_an_executable_script_from_a_child_process(
             &interpreter,

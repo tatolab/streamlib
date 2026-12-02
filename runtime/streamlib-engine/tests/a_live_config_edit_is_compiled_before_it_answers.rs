@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
@@ -25,7 +26,8 @@ fn a_running_stream_with_a_frame_width_taking_node() -> (
     Uuid,
 ) {
     NODE_REGISTRY.register::<FrameWidthTakingTestNode::Node>();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(

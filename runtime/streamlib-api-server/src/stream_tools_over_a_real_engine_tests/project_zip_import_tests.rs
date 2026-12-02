@@ -5,6 +5,7 @@
 //! that exists.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// Each file of `directory` outside its `.venv`, zipped into `archive` under `top_folder/`, as a
 /// GitHub archive wraps a repository.
@@ -77,7 +78,8 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_stream_as_a_project_of_i
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let zipped = ProjectWithGraphDocuments::holding(the_graph_of_main_with_a_node_uuid());
-    let imported_under = tempfile::tempdir().expect("a folder to import into");
+    let imported_under =
+        a_temporary_directory_at_owner_only_mode().expect("a folder to import into");
     let imported_under = std::fs::canonicalize(imported_under.path()).expect("the folder resolves");
     let project_directory = imported_under.join("cell");
 
@@ -126,7 +128,8 @@ async fn a_project_imported_from_a_zip_of_one_runs_its_stream() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let zipped = ProjectWithGraphDocuments::holding(the_graph_of_main_with_a_node_uuid());
-    let imported_under = tempfile::tempdir().expect("a folder to import into");
+    let imported_under =
+        a_temporary_directory_at_owner_only_mode().expect("a folder to import into");
     let imported_under = std::fs::canonicalize(imported_under.path()).expect("the folder resolves");
     let project_directory = imported_under.join("cell");
 
@@ -158,7 +161,8 @@ async fn a_project_imported_from_a_zip_of_one_runs_its_stream() {
 async fn a_project_imported_into_a_folder_that_exists_is_refused() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let zipped = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("main"));
-    let unpacked_under = tempfile::tempdir().expect("a folder to import into");
+    let unpacked_under =
+        a_temporary_directory_at_owner_only_mode().expect("a folder to import into");
     let archive = unpacked_under.path().join("cell-main.zip");
     zip_the_project_under_a_top_folder(zipped.path(), &archive, "cell-main");
 

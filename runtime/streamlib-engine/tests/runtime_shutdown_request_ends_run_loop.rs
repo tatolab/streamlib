@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
 use streamlib::sdk::nodes::NodeSpec;
@@ -82,7 +83,8 @@ fn assert_the_wait_ends_before_the_watchdog(
 fn a_node_shutdown_request_ends_the_hosts_wait_on_its_stream() {
     NODE_REGISTRY.register::<ShutdownRequestingTestNode::Node>();
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
     stream
@@ -108,7 +110,8 @@ fn a_node_shutdown_request_ends_the_hosts_wait_on_its_stream() {
 #[test]
 #[serial]
 fn a_request_issued_before_the_host_waits_still_ends_the_wait() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
     stream.start().expect("stream start");
@@ -137,7 +140,8 @@ fn a_request_issued_before_the_host_waits_still_ends_the_wait() {
 #[test]
 #[serial]
 fn a_machine_shutdown_requested_before_start_is_observed_by_the_signal_owners_wait() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
 
