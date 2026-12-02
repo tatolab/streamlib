@@ -19,8 +19,6 @@ ignores:
   - "**/src/bin/**"
   # the two helpers themselves
   - runtime/streamlib-runtime-client-contract/src/process_umask_kept_from_iceoryx2_listener_binds/mod.rs
-  # a project laid out on disk for other crates' tests
-  - runtime/streamlib-engine/src/core/runtime/a_project_on_disk_for_a_test.rs
   # clients that bind no iceoryx2 listener
   - runtime/tatolab-cli/**
   - runtime/tatolab-read-track/**
