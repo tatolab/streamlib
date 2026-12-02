@@ -66,6 +66,7 @@ def test_a_node_that_cannot_set_itself_up_reports_the_failure(stand_in_parent):
     refusal = stand_in_parent.receive()
     assert refusal["rpc"] == "error"
     assert "cannot set itself up" in refusal["error"]
+    assert "device_refused" not in refusal
 
     stand_in_parent.send({"cmd": "teardown", "capability": "full"})
     assert stand_in_parent.receive()["rpc"] == "done"

@@ -25,7 +25,7 @@ use super::subprocess_bridge::{
 };
 use super::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::descriptors::NodeDescriptor;
-use crate::core::error::{Error, Result};
+use crate::core::error::{DeviceRefusal, Error, Result, WhyTheDeviceRefused};
 use crate::core::execution::ExecutionConfig;
 use crate::core::graph::{
     FunctionNodePromotedToItsOwnProcessComponent, GraphNode, GraphNodeWithComponents,
@@ -244,6 +244,35 @@ fn reported_reason(reply: &serde_json::Value) -> &str {
         .get("error")
         .and_then(|error| error.as_str())
         .unwrap_or("it reported no reason")
+}
+
+/// The refusal of `node_display_name`'s setup its helper answered with `reply`: the device's
+/// refusal, in the device's own words, where the reply names why the device refused, and the
+/// setup's own, with its traceback, otherwise.
+fn refusal_of_a_setup_its_helper_answered(
+    node_display_name: &str,
+    reply: &serde_json::Value,
+) -> Error {
+    let why = reply
+        .get("device_refused")
+        .and_then(|why| why.as_str())
+        .and_then(WhyTheDeviceRefused::of_the_python_spelling);
+    let device_words = reply
+        .get("device_refused_words")
+        .and_then(|words| words.as_str());
+    match (why, device_words) {
+        (Some(why), Some(device_words)) => {
+            tracing::warn!(
+                "[{node_display_name}] its device refused its setup in its helper process:\n{}",
+                reported_reason(reply)
+            );
+            DeviceRefusal::new(why, format!("[{node_display_name}] {device_words}")).into()
+        }
+        _ => Error::Runtime(format!(
+            "[{node_display_name}] could not set itself up in its helper process:\n{}",
+            reported_reason(reply)
+        )),
+    }
 }
 
 /// Wait up to `slice` for the reply to `command`, as `shutdown_commands_sent`

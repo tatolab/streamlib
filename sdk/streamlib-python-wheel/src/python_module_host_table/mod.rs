@@ -312,7 +312,11 @@ unsafe fn refuse_as_the_engine_refused(
     error_message: *mut ModuleHostTableErrorMessage,
     refusal: &Error,
 ) -> ModuleHostTableStatus {
-    let refused = unsafe { refuse(error_message, &refusal.to_string()) };
+    let words = match refusal {
+        Error::Runtime(words) => words.clone(),
+        refusal => refusal.to_string(),
+    };
+    let refused = unsafe { refuse(error_message, &words) };
     match refusal {
         Error::DeviceRefused(device_refusal) => {
             the_module_host_tables_reason(device_refusal.why).status_on_the_table()

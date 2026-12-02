@@ -17,6 +17,34 @@ pub enum WhyTheDeviceRefused {
     NotPermitted,
 }
 
+impl WhyTheDeviceRefused {
+    /// Every reason.
+    pub const EVERY: [Self; 3] = [Self::Missing, Self::Busy, Self::NotPermitted];
+
+    /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy` or
+    /// `not_permitted`.
+    #[must_use]
+    pub const fn as_python_spells_it(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::Busy => "busy",
+            Self::NotPermitted => "not_permitted",
+        }
+    }
+
+    /// The reason `tatolab.stream.DeviceRefused` spells as `spelled`; `None` for a spelling that
+    /// names no reason.
+    #[must_use]
+    pub fn of_the_python_spelling(spelled: &str) -> Option<Self> {
+        match spelled {
+            "missing" => Some(Self::Missing),
+            "busy" => Some(Self::Busy),
+            "not_permitted" => Some(Self::NotPermitted),
+            _ => None,
+        }
+    }
+}
+
 /// A device that refused a node, why, and the words of what refused it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceRefusal {
@@ -43,3 +71,6 @@ impl fmt::Display for DeviceRefusal {
 }
 
 impl std::error::Error for DeviceRefusal {}
+
+#[cfg(test)]
+mod tests;
