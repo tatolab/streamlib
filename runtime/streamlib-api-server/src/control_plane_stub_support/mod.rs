@@ -912,7 +912,12 @@ impl LocalApiServedOnAFreshSocket {
             dyn ::streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime,
         >,
     ) -> Self {
-        let socket_directory = ::tempfile::tempdir().expect("a temp directory");
+        // Owner-only by an explicit chmod: a plain temp directory made while
+        // another test binds an iceoryx2 listener loses its search bit, and the
+        // bind below is then refused with a permission error.
+        let socket_directory =
+            ::streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode()
+                .expect("a temp directory");
         let local_api_socket_path = socket_directory.path().join("local-api.sock");
         Self {
             running_server: Some(serve_the_control_plane_router_at(

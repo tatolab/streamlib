@@ -165,6 +165,7 @@ mod tests {
         serve_the_control_plane_router_at,
     };
     use crate::handlers::router_surface_tests::a_control_plane_router_stub_runtime;
+    use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// One HTTP/1.1 exchange's status line, headers and body, as raw as the
@@ -314,7 +315,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stale_socket_file_is_replaced_and_served() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let local_api_socket_path = directory.path().join("local-api.sock");
         drop(std::os::unix::net::UnixListener::bind(&local_api_socket_path).unwrap());
         assert!(local_api_socket_path.exists());
@@ -332,7 +333,7 @@ mod tests {
 
     #[test]
     fn dropping_a_socket_bound_and_never_served_removes_its_file() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let local_api_socket_path = directory.path().join("local-api.sock");
         let bound = bind_local_api_socket(&local_api_socket_path).unwrap();
         assert!(local_api_socket_path.exists());
@@ -344,7 +345,7 @@ mod tests {
 
     #[test]
     fn removing_the_socket_file_is_idempotent() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let local_api_socket_path = directory.path().join("local-api.sock");
         drop(std::os::unix::net::UnixListener::bind(&local_api_socket_path).unwrap());
 
@@ -450,7 +451,7 @@ mod tests {
     /// a connection held open across the drop is closed by the server.
     #[tokio::test]
     async fn dropping_the_running_server_stops_serving_and_removes_its_socket_file() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let local_api_socket_path = directory.path().join("local-api.sock");
         let running_server = serve_the_stub_router_at(&local_api_socket_path);
         let mut held_connection = tokio::net::UnixStream::connect(&local_api_socket_path)
