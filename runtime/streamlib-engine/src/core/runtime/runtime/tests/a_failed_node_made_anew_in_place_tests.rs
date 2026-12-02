@@ -36,19 +36,29 @@ const RUNS_AGAIN_WITHIN: Duration = Duration::from_secs(30);
 /// Each setup a [`NodeOnAStubDevice`] ran, by node.
 static SETUPS_RUN: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
 
-/// Each node whose stub device stops answering, as a helper process that stopped answering the
-/// engine does: a cause outside the graph.
-static STUB_DEVICES_NOT_ANSWERING: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+/// How a node's stub device misbehaves, until a test clears it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StubDevice {
+    /// It stops answering, as a helper process that stopped answering the engine does: a cause
+    /// outside the graph.
+    NotAnswering,
+    /// It refuses the node's setup, whatever the node holds.
+    RefusingTheSetup,
+    /// It is busy, open in another app, as a camera another app holds is.
+    Busy,
+}
 
-/// Each node whose stub device refuses its setup, whatever the node holds.
-static STUB_DEVICES_REFUSING_THE_SETUP: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+/// How each node's stub device misbehaves; a node not here has one that answers.
+static STUB_DEVICES: Mutex<Vec<(Uuid, StubDevice)>> = Mutex::new(Vec::new());
 
-/// Each node whose stub device is busy, open in another app, as a camera another app holds is.
-static STUB_DEVICES_BUSY: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+/// Whether the stub device of the node `node_uuid` misbehaves as `how`.
+fn the_stub_device_of(node_uuid: Uuid, how: StubDevice) -> bool {
+    STUB_DEVICES.lock().contains(&(node_uuid, how))
+}
 
-/// A node that opens the stub device its `device` input names at setup, refusing a negative one,
-/// one whose stub device refuses it and one whose stub device is busy, and reads as failed unrecoverably while its stub device
-/// stops answering.
+/// A node that opens the stub device its `device` input names at setup, refusing a negative one
+/// and one whose stub device refuses it or is busy, and reads as failed unrecoverably while its
+/// stub device stops answering.
 struct NodeOnAStubDevice {
     node_uuid: Uuid,
     descriptor: NodeDescriptor,
@@ -58,16 +68,13 @@ struct NodeOnAStubDevice {
 impl DynGeneratedNode for NodeOnAStubDevice {
     fn __generated_setup(&mut self, _ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
         SETUPS_RUN.lock().push(self.node_uuid);
-        if STUB_DEVICES_BUSY.lock().contains(&self.node_uuid) {
+        if the_stub_device_of(self.node_uuid, StubDevice::Busy) {
             return Err(Error::DeviceRefused(DeviceRefusal::new(
                 WhyTheDeviceRefused::Busy,
                 "the stub device is open in another app",
             )));
         }
-        if STUB_DEVICES_REFUSING_THE_SETUP
-            .lock()
-            .contains(&self.node_uuid)
-        {
+        if the_stub_device_of(self.node_uuid, StubDevice::RefusingTheSetup) {
             return Err(Error::Configuration(
                 "the stub device refused the node".to_owned(),
             ));
@@ -114,7 +121,7 @@ impl DynGeneratedNode for NodeOnAStubDevice {
     }
 
     fn has_failed_unrecoverably(&self) -> bool {
-        STUB_DEVICES_NOT_ANSWERING.lock().contains(&self.node_uuid)
+        the_stub_device_of(self.node_uuid, StubDevice::NotAnswering)
     }
 
     fn execution_config(&self) -> ExecutionConfig {
@@ -210,9 +217,9 @@ struct ThreeNodesOnStubDevices {
 }
 
 impl ThreeNodesOnStubDevices {
-    /// Load and play the stream, the first node opening `first_device` and the others devices
-    /// that answer.
-    fn played(first_device: i64, before_the_start: impl FnOnce(Uuid)) -> Self {
+    /// Load and play the stream, the first node opening `first_device`, misbehaving as
+    /// `misbehaving` says, and the others devices that answer.
+    fn played(first_device: i64, misbehaving: Option<StubDevice>) -> Self {
         register_the_node_type_on_a_stub_device_once();
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
@@ -232,7 +239,9 @@ impl ThreeNodesOnStubDevices {
         };
         let failing = add(first_device);
         let others = vec![add(1), add(2)];
-        before_the_start(failing.0);
+        if let Some(how) = misbehaving {
+            STUB_DEVICES.lock().push((failing.0, how));
+        }
         stream
             .start()
             .expect("a stream starts whatever its nodes do");
@@ -245,20 +254,53 @@ impl ThreeNodesOnStubDevices {
         }
     }
 
-    /// How many setups each other node ran, once each ran its first.
-    fn the_setups_of_the_others_once_each_ran_one(&self) -> Vec<usize> {
+    /// Clear what the failing node's stub device does, so it answers.
+    fn free_the_failing_device(&self) {
+        STUB_DEVICES
+            .lock()
+            .retain(|(node_uuid, _)| *node_uuid != self.failing.0);
+    }
+
+    /// How many setups each other node ran.
+    fn the_setups_of_the_others(&self) -> Vec<usize> {
+        self.others
+            .iter()
+            .map(|(node_uuid, _)| setups_run_by(*node_uuid))
+            .collect()
+    }
+
+    /// Each node's node run id, and how many setups each other node ran once each ran its first:
+    /// what a node made anew in place alone leaves as it was.
+    fn what_a_make_anew_alone_keeps(&self) -> (HashMap<Uuid, NodeRunId>, Vec<usize>) {
         let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
-        loop {
-            let setups: Vec<usize> = self
-                .others
-                .iter()
-                .map(|(node_uuid, _)| setups_run_by(*node_uuid))
-                .collect();
+        let setups = loop {
+            let setups = self.the_setups_of_the_others();
             if setups.iter().all(|setups| *setups > 0) || Instant::now() >= deadline {
-                return setups;
+                break setups;
             }
             std::thread::sleep(Duration::from_millis(10));
-        }
+        };
+        (self.the_node_run_id_of_each_node(), setups)
+    }
+
+    /// Assert the failed node runs again within [`RUNS_AGAIN_WITHIN`], made anew where it stands:
+    /// every node keeps its node run id and no other node is set up again since `before`. The
+    /// engine is shut down before the asserts, so a failed one leaves no stream running.
+    fn assert_made_anew_in_place_alone(
+        self,
+        before: (HashMap<Uuid, NodeRunId>, Vec<usize>),
+        what_never_ran_again: &str,
+    ) {
+        let runs_again = self.every_node_runs_again_within(RUNS_AGAIN_WITHIN);
+        let node_run_ids_after = self.the_node_run_id_of_each_node();
+        let setups_of_the_others_after = self.the_setups_of_the_others();
+        self.shut_down();
+        assert!(runs_again, "{what_never_ran_again} never ran again");
+        assert_eq!(node_run_ids_after, before.0);
+        assert_eq!(
+            setups_of_the_others_after, before.1,
+            "no other node is set up again"
+        );
     }
 
     /// The node run id of each node by its UUID, as the graph holds it now.
@@ -347,38 +389,24 @@ fn setups_run_by(node_uuid: Uuid) -> usize {
 #[test]
 #[serial]
 fn a_node_failed_on_a_bad_value_runs_again_once_the_value_changes() {
-    let played = ThreeNodesOnStubDevices::played(-1, |_| {});
+    let played = ThreeNodesOnStubDevices::played(-1, None);
     let failure = played
         .the_diagnostic_once_answered(A_STREAM_ENDS_WITHIN)
         .expect("the node opening no device fails");
     assert_eq!(failure.kind, DiagnosticKindOnTheWire::NodeSetupRefused);
     assert_eq!(failure.recovery, DiagnosticRecoveryOnTheWire::ChangeAnInput);
-    let node_run_ids_before = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_before = played.the_setups_of_the_others_once_each_ran_one();
+    let before = played.what_a_make_anew_alone_keeps();
 
     played
         .stream
         .set_pin_value(&played.failing.1, THE_DEVICE_INPUT, None, Some(json!(3)))
         .expect("the device is set on the failed node");
 
-    let runs_again = played.every_node_runs_again_within(RUNS_AGAIN_WITHIN);
-    let node_run_ids_after = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_after: Vec<usize> = played
-        .others
-        .iter()
-        .map(|(node_uuid, _)| setups_run_by(*node_uuid))
-        .collect();
-    let setups_of_the_failed_node = setups_run_by(played.failing.0);
-    played.shut_down();
-
-    assert!(runs_again, "the node failed on a bad value never ran again");
-    assert_eq!(node_run_ids_after, node_run_ids_before);
+    let failing = played.failing.0;
+    played.assert_made_anew_in_place_alone(before, "the node failed on a bad value");
     assert_eq!(
-        setups_of_the_others_after, setups_of_the_others_before,
-        "no other node is set up again"
-    );
-    assert_eq!(
-        setups_of_the_failed_node, 2,
+        setups_run_by(failing),
+        2,
         "the failed node is set up anew once"
     );
 }
@@ -392,9 +420,7 @@ fn a_node_failed_on_a_bad_value_runs_again_once_the_value_changes() {
 #[test]
 #[serial]
 fn a_node_whose_stub_device_stopped_answering_runs_again_once_it_answers() {
-    let played = ThreeNodesOnStubDevices::played(0, |failing| {
-        STUB_DEVICES_NOT_ANSWERING.lock().push(failing);
-    });
+    let played = ThreeNodesOnStubDevices::played(0, Some(StubDevice::NotAnswering));
     let failure = played
         .the_diagnostic_once_answered(RUNS_AGAIN_WITHIN)
         .expect("the node whose device stopped answering fails");
@@ -406,31 +432,11 @@ fn a_node_whose_stub_device_stopped_answering_runs_again_once_it_answers() {
         failure.recovery,
         DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
     );
-    let node_run_ids_before = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_before = played.the_setups_of_the_others_once_each_ran_one();
+    let before = played.what_a_make_anew_alone_keeps();
 
-    STUB_DEVICES_NOT_ANSWERING
-        .lock()
-        .retain(|node_uuid| *node_uuid != played.failing.0);
+    played.free_the_failing_device();
 
-    let runs_again = played.every_node_runs_again_within(RUNS_AGAIN_WITHIN);
-    let node_run_ids_after = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_after: Vec<usize> = played
-        .others
-        .iter()
-        .map(|(node_uuid, _)| setups_run_by(*node_uuid))
-        .collect();
-    played.shut_down();
-
-    assert!(
-        runs_again,
-        "the node whose device answers again was never made anew"
-    );
-    assert_eq!(node_run_ids_after, node_run_ids_before);
-    assert_eq!(
-        setups_of_the_others_after, setups_of_the_others_before,
-        "no other node is set up again"
-    );
+    played.assert_made_anew_in_place_alone(before, "the node whose device answers again");
 }
 
 /// A reload that keeps a failed node, its document unchanged, makes it anew in place, so a cause
@@ -442,60 +448,36 @@ fn a_node_whose_stub_device_stopped_answering_runs_again_once_it_answers() {
 #[test]
 #[serial]
 fn a_reload_keeping_a_failed_node_makes_it_anew() {
-    let played = ThreeNodesOnStubDevices::played(0, |failing| {
-        STUB_DEVICES_REFUSING_THE_SETUP.lock().push(failing);
-    });
+    let played = ThreeNodesOnStubDevices::played(0, Some(StubDevice::RefusingTheSetup));
     let failure = played
         .the_diagnostic_once_answered(A_STREAM_ENDS_WITHIN)
         .expect("the node its stub device refused fails");
     assert_eq!(failure.kind, DiagnosticKindOnTheWire::NodeSetupRefused);
-    let node_run_ids_before = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_before = played.the_setups_of_the_others_once_each_ran_one();
-    STUB_DEVICES_REFUSING_THE_SETUP
-        .lock()
-        .retain(|node_uuid| *node_uuid != played.failing.0);
+    let before = played.what_a_make_anew_alone_keeps();
+    played.free_the_failing_device();
 
     let document = played.the_graph_document_of_the_live_graph();
-    let stream = Arc::clone(&played.stream);
-    stream
+    played
+        .stream
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             document,
             LinksAReconcileMakes::EachAsASavedGraphsLink,
         )
         .expect("the reload reconciles");
 
-    let runs_again = played.every_node_runs_again_within(RUNS_AGAIN_WITHIN);
-    let node_run_ids_after = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_after: Vec<usize> = played
-        .others
-        .iter()
-        .map(|(node_uuid, _)| setups_run_by(*node_uuid))
-        .collect();
-    played.shut_down();
-
-    assert!(
-        runs_again,
-        "the failed node the reload kept never ran again"
-    );
-    assert_eq!(node_run_ids_after, node_run_ids_before);
-    assert_eq!(
-        setups_of_the_others_after, setups_of_the_others_before,
-        "no other node is set up again"
-    );
+    played.assert_made_anew_in_place_alone(before, "the failed node the reload kept");
 }
 
 /// A node whose stub device is busy, open in another app, as a camera can be, is made anew by
 /// the runtime itself once the device is free, with no stop, no edit and no other node set up
 /// again; every node keeps its node run id.
 ///
-/// Mental-revert: with `device_busy` taking `restart_the_playback` again the runtime never retries
-/// it, and the node stays failed until the stream is stopped and played again.
+/// Mental-revert: with `device_busy` taking `restart_the_playback` again the runtime never
+/// retries it, and the node stays failed until the stream is stopped and played again.
 #[test]
 #[serial]
 fn a_node_whose_stub_device_was_busy_runs_again_once_the_device_is_free() {
-    let played = ThreeNodesOnStubDevices::played(0, |failing| {
-        STUB_DEVICES_BUSY.lock().push(failing);
-    });
+    let played = ThreeNodesOnStubDevices::played(0, Some(StubDevice::Busy));
     let failure = played
         .the_diagnostic_once_answered(A_STREAM_ENDS_WITHIN)
         .expect("the node whose device is busy fails");
@@ -504,29 +486,9 @@ fn a_node_whose_stub_device_was_busy_runs_again_once_the_device_is_free() {
         failure.recovery,
         DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
     );
-    let node_run_ids_before = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_before = played.the_setups_of_the_others_once_each_ran_one();
+    let before = played.what_a_make_anew_alone_keeps();
 
-    STUB_DEVICES_BUSY
-        .lock()
-        .retain(|node_uuid| *node_uuid != played.failing.0);
+    played.free_the_failing_device();
 
-    let runs_again = played.every_node_runs_again_within(RUNS_AGAIN_WITHIN);
-    let node_run_ids_after = played.the_node_run_id_of_each_node();
-    let setups_of_the_others_after: Vec<usize> = played
-        .others
-        .iter()
-        .map(|(node_uuid, _)| setups_run_by(*node_uuid))
-        .collect();
-    played.shut_down();
-
-    assert!(
-        runs_again,
-        "the node whose device is free again was never made anew"
-    );
-    assert_eq!(node_run_ids_after, node_run_ids_before);
-    assert_eq!(
-        setups_of_the_others_after, setups_of_the_others_before,
-        "no other node is set up again"
-    );
+    played.assert_made_anew_in_place_alone(before, "the node whose device is free again");
 }

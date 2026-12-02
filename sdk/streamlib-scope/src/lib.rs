@@ -50,6 +50,7 @@ mod builds_a_device_refused;
 mod builds_of_computed_values;
 mod call_refused_in_a_frame;
 mod device_refusal;
+mod doubling_wait;
 mod read_refusal;
 mod worker_builds;
 mod written_before_the_scope_starts;
@@ -61,6 +62,7 @@ pub use builds_of_computed_values::{
 };
 pub use call_refused_in_a_frame::{CallRefusedInAFrame, CallTooSlowForAFrame};
 pub use device_refusal::{DeviceRefusal, WhyTheDeviceRefused};
+pub use doubling_wait::{DoublingWait, FIRST_DOUBLING_WAIT, LONGEST_DOUBLING_WAIT};
 use read_refusal::{ReadOfAComputedValueNotYetBuilt, Refusal, refuse, refuse_the_read};
 pub use read_refusal::{ReadRefused, fail_this_build_on_a_computed_value_not_yet_built};
 
@@ -327,8 +329,8 @@ struct NextBuild {
 }
 
 impl ScopeSlots {
-    /// How the builds of the computed value in slot `index` stand; `None` for an input.
-    fn builds_of(&self, index: usize) -> Option<BuildsOfAComputedValue> {
+    /// How the builds of the computed value in slot `index` stand at `now`; `None` for an input.
+    fn builds_of(&self, index: usize, now: Instant) -> Option<BuildsOfAComputedValue> {
         let slot = &self.slots[index];
         match &slot.role {
             SlotRole::Input => None,
@@ -340,7 +342,7 @@ impl ScopeSlots {
                 declared: declared.clone(),
                 has_a_value: slot.value.is_some(),
                 last_build: last_build.clone(),
-                building_again: self.is_left_to_build(index),
+                building_again: self.is_left_to_build(index, now),
             }),
         }
     }
@@ -353,11 +355,12 @@ impl ScopeSlots {
     /// go: a write or a landed build can leave any of them to build again.
     fn take_a_report_of_the_builds(&mut self) -> BuildsReported {
         self.reports_taken += 1;
+        let now = Instant::now();
         BuildsReported {
             taken: self.reports_taken,
             closed: false,
             of_each: (0..self.slots.len())
-                .filter_map(|index| self.builds_of(index))
+                .filter_map(|index| self.builds_of(index, now))
                 .collect(),
         }
     }
@@ -368,7 +371,7 @@ impl ScopeSlots {
             .any(|read| self.slots[read.slot].changed_at > read.seen)
     }
 
-    fn is_left_to_build(&self, index: usize) -> bool {
+    fn is_left_to_build(&self, index: usize, now: Instant) -> bool {
         match &self.slots[index].role {
             SlotRole::Input => false,
             SlotRole::Computed {
@@ -379,7 +382,7 @@ impl ScopeSlots {
             } => {
                 *last_build == LastBuild::NotYetBuilt
                     || self.any_changed_since(read_at)
-                    || built_again.is_due(Instant::now())
+                    || built_again.is_due(now)
             }
         }
     }
@@ -396,7 +399,8 @@ impl ScopeSlots {
     }
 
     fn is_settled(&self) -> bool {
-        (0..self.slots.len()).all(|index| !self.is_left_to_build(index))
+        let now = Instant::now();
+        (0..self.slots.len()).all(|index| !self.is_left_to_build(index, now))
     }
 
     /// Store `value` in slot `index` and return it to hand over, unless it equals the value the
@@ -426,9 +430,10 @@ impl ScopeSlots {
     /// The first slot left to build, in declaration order from `first`, wrapping around.
     fn next_build(&self, first: usize) -> Option<NextBuild> {
         let count = self.slots.len();
+        let now = Instant::now();
         let index = (0..count)
             .map(|offset| (first + offset) % count)
-            .find(|index| self.is_left_to_build(*index))?;
+            .find(|index| self.is_left_to_build(*index, now))?;
         let SlotRole::Computed { build, .. } = &self.slots[index].role else {
             unreachable!("only a computed slot is left to build")
         };

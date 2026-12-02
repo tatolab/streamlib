@@ -8,11 +8,13 @@
 
 use std::time::Duration;
 
+pub use streamlib_scope::DoublingWait;
+
 /// The wait before the first start after a death.
-pub const FIRST_CHILD_PROCESS_RESTART_WAIT: Duration = Duration::from_secs(1);
+pub const FIRST_CHILD_PROCESS_RESTART_WAIT: Duration = streamlib_scope::FIRST_DOUBLING_WAIT;
 
 /// The longest the wait grows to, doubling after each death.
-pub const LONGEST_CHILD_PROCESS_RESTART_WAIT: Duration = Duration::from_secs(30);
+pub const LONGEST_CHILD_PROCESS_RESTART_WAIT: Duration = streamlib_scope::LONGEST_DOUBLING_WAIT;
 
 /// A run at least this long counts as healthy: the wait goes back to its first
 /// value and the deaths in a row go back to none.
@@ -21,35 +23,6 @@ pub const CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF: Duration = Duration
 /// The deaths in a row, each before a healthy run, after which a child running
 /// user code is given up on.
 pub const CRASH_LOOP_LIMIT_OF_A_CHILD_PROCESS_RUNNING_USER_CODE: u32 = 5;
-
-/// A wait that starts at [`FIRST_CHILD_PROCESS_RESTART_WAIT`] and doubles each time it is
-/// taken, up to [`LONGEST_CHILD_PROCESS_RESTART_WAIT`].
-#[derive(Debug, Clone)]
-pub struct DoublingWait {
-    next: Duration,
-}
-
-impl Default for DoublingWait {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl DoublingWait {
-    /// A wait not taken yet, so the first taken is the first wait.
-    pub fn new() -> Self {
-        Self {
-            next: FIRST_CHILD_PROCESS_RESTART_WAIT,
-        }
-    }
-
-    /// The wait to take now, doubling the one after it.
-    pub fn take(&mut self) -> Duration {
-        let wait = self.next;
-        self.next = (wait * 2).min(LONGEST_CHILD_PROCESS_RESTART_WAIT);
-        wait
-    }
-}
 
 /// One child process's restart backoff, fed each death as it happens.
 #[derive(Debug, Clone)]

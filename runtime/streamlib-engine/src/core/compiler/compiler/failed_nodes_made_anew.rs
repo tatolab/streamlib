@@ -9,13 +9,9 @@
 use super::{CompilationPlan, this_link_is_already_wired_or_awaiting_its_helpers_answer};
 use crate::core::compiler::compiler_ops::running_node_restart::RunningNodesALiveEditRestarts;
 use crate::core::graph::{Graph, GraphNodeWithComponents, LinkUniqueId, NodeRunId, StateComponent};
-use crate::core::nodes::NodeState;
 
-/// The failed nodes `plan` makes anew in place, and the links rewired with them: each node it was
-/// asked to make anew and each end of `links_changed`, a link the compile adds or removes, that
-/// is failed for a cause an edit makes anew and that the compile neither adds nor removes, with
-/// each of its links the compile neither adds nor removes that is wired or awaits its far side's
-/// answer.
+/// The failed nodes `plan` makes anew in place, asked for or at an end of `links_changed`, with
+/// the links rewired alongside them.
 pub(super) fn the_failed_nodes_a_compile_makes_anew(
     graph: &Graph,
     plan: &CompilationPlan,
@@ -44,7 +40,10 @@ pub(super) fn the_failed_nodes_a_compile_makes_anew(
     {
         if made_anew.nodes.contains(&node_run_id)
             || plan.nodes_to_add.contains(&node_run_id)
-            || plan.node_ids_to_remove().contains(&node_run_id)
+            || plan
+                .nodes_to_remove
+                .iter()
+                .any(|(id, _)| *id == node_run_id)
             || !is_failed_for_a_cause_an_edit_makes_anew(graph, &node_run_id)
         {
             continue;
@@ -60,8 +59,7 @@ pub(super) fn the_failed_nodes_a_compile_makes_anew(
                     && !plan.links_to_remove.contains(&link.id)
                     && this_link_is_already_wired_or_awaiting_its_helpers_answer(link)
             })
-            .map(|link| link.id.clone())
-            .collect::<Vec<_>>();
+            .map(|link| link.id.clone());
         for link_id in links_rewired {
             if !made_anew.links.contains(&link_id) {
                 made_anew.links.push(link_id);
@@ -74,17 +72,14 @@ pub(super) fn the_failed_nodes_a_compile_makes_anew(
 
 /// Whether the node `node_run_id` of `graph` is failed for a cause an edit makes anew.
 fn is_failed_for_a_cause_an_edit_makes_anew(graph: &Graph, node_run_id: &NodeRunId) -> bool {
-    let Some(state) = graph
+    graph
         .traversal()
         .v(node_run_id)
         .first()
         .and_then(|node| node.get::<StateComponent>())
-    else {
-        return false;
-    };
-    let state = state.clone_inner();
-    state.current() == NodeState::Error
-        && state
-            .failure()
-            .is_some_and(|failure| failure.cause.is_made_anew_by_an_edit())
+        .is_some_and(|state| {
+            state
+                .clone_inner()
+                .is_failed_for_a_cause_an_edit_makes_anew()
+        })
 }

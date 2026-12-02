@@ -139,6 +139,19 @@ impl Compiler {
         f(&mut graph, &tx)
     }
 
+    /// Log that the next commit makes each of `node_run_ids` anew in place, when it is failed for
+    /// a cause an edit makes anew, which the commit judges.
+    pub(crate) fn log_that_each_failed_node_is_made_anew<'a>(
+        &self,
+        node_run_ids: impl IntoIterator<Item = &'a NodeRunId>,
+    ) {
+        self.scope(|_graph, tx| {
+            for node_run_id in node_run_ids {
+                tx.log(PendingOperation::MakeAFailedNodeAnew(node_run_id.clone()));
+            }
+        });
+    }
+
     /// The graph's lock, for a change that edits the graph under it and then hands nodes what
     /// they read with it released, as a set of an input's value does; every other read or edit
     /// goes through [`Self::scope`] or [`Self::scope_reading`].

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
@@ -31,7 +32,7 @@ pub struct ObservableNodeState {
     failure: Mutex<Option<NodeFailure>>,
     /// How many times the node failed since it was added, so a retry the runtime planned after
     /// one failure is dropped once the node was made anew or failed again since.
-    failures_so_far: Mutex<u64>,
+    failures_so_far: AtomicU64,
     /// The waits before the runtime makes the node anew after a failure whose cause lies outside
     /// the graph, and when it was last made anew.
     retries_by_the_runtime: Mutex<RetriesByTheRuntime>,
@@ -74,7 +75,7 @@ impl ObservableNodeState {
             current: Mutex::new(initial),
             changed: Condvar::new(),
             failure: Mutex::new(None),
-            failures_so_far: Mutex::new(0),
+            failures_so_far: AtomicU64::new(0),
             retries_by_the_runtime: Mutex::new(RetriesByTheRuntime::default()),
             helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
             process_raising_because: Mutex::new(None),
@@ -144,7 +145,7 @@ impl ObservableNodeState {
             cause,
             words: words.into(),
         });
-        *self.failures_so_far.lock() += 1;
+        self.failures_so_far.fetch_add(1, Ordering::Relaxed);
         self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
     }
 
@@ -160,7 +161,7 @@ impl ObservableNodeState {
 
     /// How many times the node failed since it was added.
     pub fn failures_so_far(&self) -> u64 {
-        *self.failures_so_far.lock()
+        self.failures_so_far.load(Ordering::Relaxed)
     }
 
     /// The wait before the runtime makes the node anew after the failure it has now: the first
@@ -264,6 +265,20 @@ impl ObservableNodeState {
     /// Why the node failed, while it stays failed.
     pub fn failure(&self) -> Option<NodeFailure> {
         self.failure.lock().clone()
+    }
+
+    /// What failed the node, while it stays failed.
+    pub fn failure_cause(&self) -> Option<NodeFailureCause> {
+        self.failure.lock().as_ref().map(|failure| failure.cause)
+    }
+
+    /// Whether the node is failed for a cause a change of an input or a link of it, or a reload
+    /// keeping it, makes anew in place.
+    pub fn is_failed_for_a_cause_an_edit_makes_anew(&self) -> bool {
+        self.current() == NodeState::Error
+            && self
+                .failure_cause()
+                .is_some_and(NodeFailureCause::is_made_anew_by_an_edit)
     }
 
     /// The runtime's words for why the node failed, while it stays failed.

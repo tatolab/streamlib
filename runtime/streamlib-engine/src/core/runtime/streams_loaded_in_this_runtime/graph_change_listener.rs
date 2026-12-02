@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use crate::core::compiler::{Compiler, PendingOperation};
+use crate::core::compiler::Compiler;
 use crate::core::context::RuntimeContext;
 use crate::core::error::Result;
 use crate::core::graph::{
@@ -56,10 +56,10 @@ impl GraphChangeListener {
         else {
             return;
         };
-        let Some(failure) = state.failure() else {
+        let Some(cause) = state.failure_cause() else {
             return;
         };
-        if !failure.cause.is_retried_by_the_runtime() {
+        if !cause.is_retried_by_the_runtime() {
             return;
         }
         let Some(runtime_context) = self.runtime_context.lock().clone() else {
@@ -70,7 +70,7 @@ impl GraphChangeListener {
         tracing::info!(
             "[{node_run_id}] failed for a cause outside the graph ({:?}); the runtime makes it \
              anew in {wait:?}",
-            failure.cause
+            cause
         );
         let node_run_id = node_run_id.clone();
         let status = Arc::clone(&self.status);
@@ -83,7 +83,7 @@ impl GraphChangeListener {
             if !still_the_same_failure {
                 return;
             }
-            log_that_the_failed_node_is_made_anew(&compiler, &node_run_id);
+            compiler.log_that_each_failed_node_is_made_anew([&node_run_id]);
             commit_the_graph_once_started(&status, &runtime_context_slot, &compiler);
         });
     }
@@ -94,17 +94,16 @@ impl GraphChangeListener {
         let failed = self.compiler.scope_reading(|graph| {
             let node_run_id = graph.node_by_uuid(node)?.id.clone();
             let state = the_state_of_the_node(graph, &node_run_id)?;
-            let made_anew_by_an_edit = state.current() == NodeState::Error
-                && state
-                    .failure()
-                    .is_some_and(|failure| failure.cause.is_made_anew_by_an_edit());
-            made_anew_by_an_edit.then_some(node_run_id)
+            state
+                .is_failed_for_a_cause_an_edit_makes_anew()
+                .then_some(node_run_id)
         });
         let Some(node_run_id) = failed else {
             return;
         };
         tracing::info!("[{node_run_id}] an input of the failed node changed; it is made anew");
-        log_that_the_failed_node_is_made_anew(&self.compiler, &node_run_id);
+        self.compiler
+            .log_that_each_failed_node_is_made_anew([&node_run_id]);
         self.commit_the_graph_once_started();
     }
 }
@@ -120,13 +119,6 @@ fn the_state_of_the_node(
         .first()?
         .get::<StateComponent>()
         .map(StateComponent::clone_inner)
-}
-
-/// Log that the next commit makes the failed node `node_run_id` anew in place.
-fn log_that_the_failed_node_is_made_anew(compiler: &Compiler, node_run_id: &NodeRunId) {
-    compiler.scope(|_graph, tx| {
-        tx.log(PendingOperation::MakeAFailedNodeAnew(node_run_id.clone()));
-    });
 }
 
 /// Compile the stream's graph `compiler` holds on the async runtime, once the stream is started.
