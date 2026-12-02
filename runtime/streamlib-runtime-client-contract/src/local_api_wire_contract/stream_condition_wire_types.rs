@@ -156,7 +156,9 @@ pub enum DiagnosticKindOnTheWire {
     ProjectVenvNotMade,
     /// The stream's code gave no graph, or its load was refused.
     LoadRefused,
-    /// The stream loaded, and its start was refused.
+    /// The stream loaded, and its start was refused. A start refused now names its cause's own
+    /// kind; this one is sent only for a stream whose record was written before the causes had
+    /// kinds, until it is loaded again.
     StartRefused,
     /// A node's type is not one its project's node code describes, so the node is held as its
     /// document writes it and runs nothing.
@@ -167,7 +169,8 @@ pub enum DiagnosticKindOnTheWire {
     KeepsCrashingTheRuntime,
     /// An earlier runtime recorded the stream in a form this one does not load.
     RecordedByAnEarlierRuntime,
-    /// A node failed.
+    /// A node failed. The runtime never sends it, since each cause of a node's failure has a
+    /// kind of its own.
     NodeFailed,
     /// A node's `process()` or function body keeps raising.
     NodeRaising,
@@ -194,6 +197,57 @@ pub enum DiagnosticKindOnTheWire {
     /// A computed value built, and comparing it with the value it would replace panicked in the
     /// value's `PartialEq`, so the node runs on its previous value, or no frame without one.
     ComputedValueComparisonPanicked,
+    /// A node that runs its own callbacks failed for good: its `start()` returned an error,
+    /// which the words carry.
+    NodeStartFailed,
+    /// A node failed for good, saying so itself, in the words it gave.
+    NodeFailedItself,
+    /// A node failed for good: its helper process stopped answering the engine and did not
+    /// exit.
+    HelperProcessStoppedAnswering,
+    /// A node failed for good: its helper process ended too many times in a row, each soon after
+    /// it started, and the last time it died. The words name how often, and why it last died.
+    HelperProcessKeepsDying,
+    /// A node failed for good: its helper process ended too many times in a row, each soon after
+    /// it started, and the last time the engine could not start a new one. The words name how
+    /// often, and the last refusal.
+    HelperProcessNotRestarted,
+    /// A node failed for good: it paces its own callbacks, and its stream's clock steps, whose
+    /// steps every node runs on.
+    NodePacesItselfInASteppedClock,
+    /// A node failed for good: its `setup()` returned an error, which the words carry.
+    NodeSetupRefused,
+    /// A node failed for good: its `setup()` needs a capture device whose access the machine's
+    /// person was never asked for. The words name the device.
+    CaptureDeviceAccessNeverAskedFor,
+    /// A node failed for good: an input port that takes its format from its device's stream
+    /// was left with no format once its setup ended. The words name the port.
+    DeviceStreamFormatNeverSettled,
+    /// A node failed for good: it was placed in an isolation tier that gives no full access,
+    /// which its in-process setup or start needs.
+    NodeIsolationTierUntrusted,
+    /// A shader node failed for good: it reads its own output back through the shader nodes it
+    /// feeds, so no node evaluates their island.
+    ShaderNodeInACycle,
+    /// A node failed for good: the thread the engine runs it on panicked, in its setup, its
+    /// start or a frame run on that thread. The words carry what the panic said.
+    NodePanicked,
+    /// A start was refused: the stream's shutdown had been requested.
+    StreamShuttingDown,
+    /// A start was refused: its caller held graph edits of the stream open.
+    GraphEditsHeldOpen,
+    /// A start was refused: the engine could not give the stream its GPU context.
+    GpuContextNotMade,
+    /// A start was refused: the stream names a clock this runtime does not run. The words say
+    /// which value of it.
+    StreamClockNotRunnable,
+    /// A start was refused: the board the stream publishes its clock on to its helpers could
+    /// not be made.
+    StreamClockBoardNotMade,
+    /// A start was refused: the commit compiling the stream's graph failed.
+    GraphCompileFailed,
+    /// A start was refused: the coordinator that steps the stream's clock did not start.
+    StepCoordinatorNotStarted,
     /// A problem of a kind this client does not know; the runtime never sends it. Its `words`
     /// say what it is, and its `recovery` what recovers from it.
     // `#[serde(other)]` holds only on the last variant, so a new kind goes above this one.
@@ -210,14 +264,31 @@ impl DiagnosticKindOnTheWire {
             | Self::NodeTypeNotDescribed
             | Self::NodeRaising
             | Self::ComputedValueBuildPanicked
-            | Self::ComputedValueComparisonPanicked => DiagnosticRecoveryOnTheWire::FixTheCode,
-            Self::StartRefused | Self::NodeFailed => {
-                DiagnosticRecoveryOnTheWire::RestartThePlayback
-            }
-            Self::LinkRefused | Self::LinkNotWired | Self::LinkPinTypesDiffer => {
-                DiagnosticRecoveryOnTheWire::FixTheLink
-            }
-            Self::KeepsCrashingTheRuntime | Self::Other => {
+            | Self::ComputedValueComparisonPanicked
+            | Self::NodePanicked
+            | Self::StreamClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
+            Self::StartRefused
+            | Self::NodeFailed
+            | Self::NodeStartFailed
+            | Self::NodeFailedItself
+            | Self::HelperProcessStoppedAnswering
+            | Self::HelperProcessKeepsDying
+            | Self::HelperProcessNotRestarted
+            | Self::NodePacesItselfInASteppedClock
+            | Self::NodeSetupRefused
+            | Self::CaptureDeviceAccessNeverAskedFor
+            | Self::DeviceStreamFormatNeverSettled
+            | Self::NodeIsolationTierUntrusted
+            | Self::GraphEditsHeldOpen
+            | Self::GpuContextNotMade
+            | Self::StreamClockBoardNotMade
+            | Self::GraphCompileFailed
+            | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::RestartThePlayback,
+            Self::LinkRefused
+            | Self::LinkNotWired
+            | Self::LinkPinTypesDiffer
+            | Self::ShaderNodeInACycle => DiagnosticRecoveryOnTheWire::FixTheLink,
+            Self::KeepsCrashingTheRuntime | Self::StreamShuttingDown | Self::Other => {
                 DiagnosticRecoveryOnTheWire::RetryTheLoad
             }
             Self::RecordedByAnEarlierRuntime => DiagnosticRecoveryOnTheWire::RemoveTheStream,

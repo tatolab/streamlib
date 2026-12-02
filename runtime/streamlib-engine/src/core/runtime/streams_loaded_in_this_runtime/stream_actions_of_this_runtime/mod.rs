@@ -70,7 +70,8 @@ use crate::core::graph::names_listed_for_a_refusal;
 use crate::core::logging::{ProjectLogRouteEntry, ProjectLogRouteEntryEnteredOnThisThread};
 use crate::core::{Error, Result};
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_condition::{
-    StreamFailure, the_condition_of_a_stream, the_condition_while_an_action_works_on_it,
+    StreamFailure, StreamStartRefusal, the_condition_of_a_stream,
+    the_condition_while_an_action_works_on_it,
 };
 use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::{
     LinksAReconcileMakes,

@@ -13,6 +13,7 @@ mod link_carried_through_the_function_node_pool_component;
 mod link_pin_types_differ_component;
 mod link_read_through_the_reader_of_its_function_node_island_component;
 mod link_state_component;
+mod node_failure;
 mod node_instance_component;
 mod node_metrics;
 mod node_pause_gate_component;
@@ -52,6 +53,7 @@ pub use link_read_through_the_reader_of_its_function_node_island_component::{
     ReadOfALinkByTheReaderOfAFunctionNodeIsland,
 };
 pub use link_state_component::LinkStateComponent;
+pub use node_failure::{NodeFailure, NodeFailureCause};
 pub use node_instance_component::NodeInstanceComponent;
 pub use node_metrics::{LossCountsOfPortsInThisProcess, NodeLossCounts, NodeMetrics};
 pub use node_pause_gate_component::NodePauseGateComponent;

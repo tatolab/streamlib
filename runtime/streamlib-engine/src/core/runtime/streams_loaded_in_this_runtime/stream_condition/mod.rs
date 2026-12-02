@@ -14,6 +14,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::machine_state_directory::StreamFailureKind;
 use super::project_stream_action_queue::StreamActionKind;
+use crate::core::Error;
 
 /// Why a stream cannot play: what its failure is, where it applies, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +50,42 @@ impl StreamFailure {
 impl fmt::Display for StreamFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.words)
+    }
+}
+
+/// Why a stream's start was refused: what the failure is, and the refusal it was refused with.
+#[derive(Debug)]
+pub struct StreamStartRefusal {
+    /// What the failure is.
+    pub kind: StreamFailureKind,
+    /// The refusal the start was refused with.
+    pub refusal: Error,
+}
+
+impl StreamStartRefusal {
+    /// A start refused with `refusal`, a failure of `kind`.
+    pub fn as_a(kind: StreamFailureKind) -> impl FnOnce(Error) -> Self {
+        move |refusal| Self { kind, refusal }
+    }
+}
+
+impl fmt::Display for StreamStartRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.refusal.fmt(formatter)
+    }
+}
+
+/// Its message is the refusal's own, so its source is the refusal's source, never the refusal,
+/// which a reader of the chain would print twice.
+impl std::error::Error for StreamStartRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.refusal)
+    }
+}
+
+impl From<StreamStartRefusal> for Error {
+    fn from(start_refusal: StreamStartRefusal) -> Self {
+        start_refusal.refusal
     }
 }
 

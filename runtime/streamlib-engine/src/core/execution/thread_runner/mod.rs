@@ -15,14 +15,16 @@ use crate::core::child_process_restart_backoff::{
     CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, ChildProcessRestartBackoff,
 };
 use crate::core::context::StreamClock;
-use crate::core::context::{IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess};
+use crate::core::context::{
+    FullAccessGrant, IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
+};
 use crate::core::execution::node_scheduling_loop::{
     NodeSchedulingCallback, NodeSchedulingLoopControl, NodeSchedulingLoopHost,
     run_continuous_scheduling_loop_on_its_stream_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
-use crate::core::graph::{NodeRunId, ObservableNodeState, StepProgressOfOneNode};
+use crate::core::graph::{NodeFailureCause, NodeRunId, ObservableNodeState, StepProgressOfOneNode};
 use crate::core::nodes::{NodeInstance, NodeState};
 
 mod links_an_end_refused_wired_again;
@@ -273,15 +275,9 @@ fn run_manual_mode(
     runtime_ctx: &RuntimeContext,
     isolation_tier: IsolationTier,
 ) {
-    let Some(start_grant) = isolation_tier.grant_full_access() else {
-        tracing::warn!(
-            "[{}] Untrusted isolation tier ({}): in-process FullAccess denied by \
-             construction — refusing privileged start() (belongs behind the \
-             subprocess sandbox)",
-            id,
-            isolation_tier.as_str(),
-        );
-        state.transition_to(NodeState::Error);
+    let Some(start_grant) =
+        full_access_grant_or_fail_the_node_as_untrusted(isolation_tier, state, id, "start()")
+    else {
         return;
     };
     tracing::info!("[{}] Invoking start()...", id);
@@ -292,7 +288,10 @@ fn run_manual_mode(
             Ok(()) => tracing::info!("[{}] start() completed successfully", id),
             Err(e) => {
                 tracing::error!("[{}] start() failed: {}", id, e);
-                state.fail_with(format!("start() failed: {e}"));
+                state.fail_as(
+                    NodeFailureCause::StartFailed,
+                    format!("start() failed: {e}"),
+                );
                 return;
             }
         }
@@ -381,14 +380,14 @@ fn run_manual_mode(
                                 id,
                                 reason_the_node_gave
                             );
-                            state.fail_with(reason_the_node_gave);
+                            state.fail_as(NodeFailureCause::FailedItself, reason_the_node_gave);
                             already_reported_failure = true;
                         } else {
                             next_helper_process_restart_at = after_a_helper_process_death(
                                 id,
                                 state,
                                 &mut restart_backoff,
-                                restart_refusal.to_string(),
+                                HelperProcessRunEnd::NotRestarted(restart_refusal.to_string()),
                                 Duration::ZERO,
                             );
                             already_reported_failure = next_helper_process_restart_at.is_none();
@@ -435,7 +434,7 @@ fn run_manual_mode(
                 // its helper exits after saying so.
                 (Some(reason_the_node_gave), _, _) => {
                     tracing::error!("[{}] the node failed itself: {}", id, reason_the_node_gave);
-                    state.fail_with(reason_the_node_gave);
+                    state.fail_as(NodeFailureCause::FailedItself, reason_the_node_gave);
                     already_reported_failure = true;
                 }
                 (None, _, Some(exit_reason)) => {
@@ -444,7 +443,7 @@ fn run_manual_mode(
                         id,
                         state,
                         &mut restart_backoff,
-                        exit_reason,
+                        HelperProcessRunEnd::Died(exit_reason),
                         current_helper_process_started_at.elapsed(),
                     );
                     already_reported_failure = next_helper_process_restart_at.is_none();
@@ -459,7 +458,10 @@ fn run_manual_mode(
                         >= GRACE_FOR_A_HELPER_PROCESS_TO_EXIT_AFTER_ITS_ESCALATE_SOCKET_CLOSED
                     {
                         tracing::error!("[{}] Node failed unrecoverably", id);
-                        state.fail_with("its helper process stopped answering the engine");
+                        state.fail_as(
+                            NodeFailureCause::HelperProcessStoppedAnswering,
+                            "its helper process stopped answering the engine",
+                        );
                         already_reported_failure = true;
                     }
                 }
@@ -505,6 +507,35 @@ fn run_manual_mode(
 const GRACE_FOR_A_HELPER_PROCESS_TO_EXIT_AFTER_ITS_ESCALATE_SOCKET_CLOSED: Duration =
     Duration::from_secs(5);
 
+/// The full access `isolation_tier` grants the node `node_run_id` for its privileged
+/// `privileged_call`, or none, the node failed for good as untrusted, when the tier grants none:
+/// an in-process privileged call belongs behind the subprocess sandbox.
+pub(crate) fn full_access_grant_or_fail_the_node_as_untrusted(
+    isolation_tier: IsolationTier,
+    state: &ObservableNodeState,
+    node_run_id: &NodeRunId,
+    privileged_call: &str,
+) -> Option<FullAccessGrant> {
+    let grant = isolation_tier.grant_full_access();
+    if grant.is_none() {
+        tracing::warn!(
+            "[{node_run_id}] Untrusted isolation tier ({}): in-process FullAccess denied by \
+             construction — refusing privileged {privileged_call} (belongs behind the subprocess \
+             sandbox)",
+            isolation_tier.as_str(),
+        );
+        state.fail_as(
+            NodeFailureCause::IsolationTierUntrusted,
+            format!(
+                "refused: untrusted isolation tier {} — privileged {privileged_call} belongs \
+                 behind the subprocess sandbox",
+                isolation_tier.as_str()
+            ),
+        );
+    }
+    grant
+}
+
 fn restart_the_out_of_process_helper_that_died(
     id: &NodeRunId,
     node: &Arc<Mutex<NodeInstance>>,
@@ -528,32 +559,56 @@ fn restart_the_out_of_process_helper_that_died(
         .restart_the_out_of_process_helper_that_died(&full_ctx)
 }
 
+/// How a node's helper process stopped running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HelperProcessRunEnd {
+    /// It died, for the reason given.
+    Died(String),
+    /// It had died, and a new one could not be started, for the refusal given.
+    NotRestarted(String),
+}
+
 fn after_a_helper_process_death(
     id: &NodeRunId,
     state: &ObservableNodeState,
     restart_backoff: &mut ChildProcessRestartBackoff,
-    exit_reason: String,
+    run_end: HelperProcessRunEnd,
     run_before_the_death: Duration,
 ) -> Option<Instant> {
+    let (cause, how_it_ended, reason) = match run_end {
+        HelperProcessRunEnd::Died(exit_reason) => (
+            NodeFailureCause::HelperProcessKeepsDying,
+            "died",
+            exit_reason,
+        ),
+        HelperProcessRunEnd::NotRestarted(restart_refusal) => (
+            NodeFailureCause::HelperProcessNotRestarted,
+            "could not be started again",
+            restart_refusal,
+        ),
+    };
     let restart_wait = restart_backoff
         .wait_before_starting_again_after_a_death_ending_a_run_of(run_before_the_death);
-    state.note_a_helper_process_death(exit_reason.clone());
+    state.note_a_helper_process_death(reason.clone());
     if restart_backoff.has_reached_the_crash_loop_limit_of_a_child_running_user_code() {
         let deaths_in_a_row = restart_backoff.deaths_in_a_row_before_a_healthy_run();
         tracing::error!(
-            "[{id}] its helper process died {deaths_in_a_row} times in a row, each within \
-             {}s of starting; giving up on it: {exit_reason}",
+            "[{id}] its helper process ended {deaths_in_a_row} times in a row, each within \
+             {}s of starting, and last {how_it_ended}; giving up on it: {reason}",
             CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF.as_secs(),
         );
-        state.fail_with(format!(
-            "its helper process died {deaths_in_a_row} times in a row, each within {}s of \
-             starting; the last time: {exit_reason}",
-            CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF.as_secs(),
-        ));
+        state.fail_as(
+            cause,
+            format!(
+                "its helper process ended {deaths_in_a_row} times in a row, each within {}s of \
+                 starting, and last {how_it_ended}: {reason}",
+                CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF.as_secs(),
+            ),
+        );
         return None;
     }
     tracing::warn!(
-        "[{id}] its helper process died ({exit_reason}); a new one starts in {restart_wait:?}"
+        "[{id}] its helper process {how_it_ended} ({reason}); a new one starts in {restart_wait:?}"
     );
     state.transition_to(NodeState::Restarting);
     Some(Instant::now() + restart_wait)

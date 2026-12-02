@@ -59,6 +59,7 @@ mod constant_typed_by_its_pin_type_tests;
 mod convert_node_inserted_on_a_link_tests;
 mod convert_node_inside_a_placed_stream_tests;
 mod device_taken_over_live_tests;
+mod failure_kinds_served_tests;
 mod graph_action_feed_and_subscription_tests;
 mod graph_answer_read_through_the_contract_tests;
 mod graph_edit_transaction_and_undo_tests;

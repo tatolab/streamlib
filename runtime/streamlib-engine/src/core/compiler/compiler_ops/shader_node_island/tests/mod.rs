@@ -15,6 +15,7 @@ use crate::core::descriptors::{PinDeclaration, PinType};
 use crate::core::graph::{GraphEdgeWithComponents, NodeMetrics, PendingDeletionComponent};
 use crate::core::nodes::NodeState;
 use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeTypesOneStreamResolves};
+use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
 fn a_descriptor(
     import_path: &str,
@@ -845,6 +846,13 @@ fn shader_nodes_reading_their_own_image_in_a_cycle_are_failed_on_their_nodes() {
         let node = graph.traversal().v(node_id).first().unwrap();
         let state = node.get::<StateComponent>().unwrap();
         assert_eq!(state.current(), NodeState::Error);
+        assert_eq!(
+            state
+                .clone_inner()
+                .failure()
+                .map(|failure| failure.cause.on_the_wire()),
+            Some(DiagnosticKindOnTheWire::ShaderNodeInACycle)
+        );
         let failed_because = node.render_components().failed_because;
         assert!(
             failed_because
