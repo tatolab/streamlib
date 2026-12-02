@@ -38,15 +38,14 @@ pub enum TatoStudioCameraStateOnTheWire {
     /// helper on macOS.
     #[default]
     NotCarried,
-    /// macOS is still turning it on, or the runtime is turning it off and on again because its
-    /// device did not appear.
+    /// macOS is still turning it on.
     TurningOn,
     /// macOS waits for the person to allow it in System Settings.
     WaitingForApproval,
     /// macOS turns it on only after the Mac restarts.
     WaitingForRestart,
-    /// macOS said it is on, yet its device never appeared, even after the runtime turned it off
-    /// and on again; the person turns it off and on in System Settings.
+    /// macOS said it is on, yet its device never appeared; the person turns it off and on in
+    /// System Settings.
     NotRunning,
     /// macOS refused to turn it on.
     Refused {
