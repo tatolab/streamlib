@@ -442,7 +442,7 @@ fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_plays
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     held.node_types_this_stream_resolves()
         .register_a_type_described_in_this_streams_node_interpreter(

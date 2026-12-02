@@ -78,9 +78,10 @@ impl Runner {
 
     /// Queue the opening of the project in `request`'s directory on its stream action queue,
     /// answering the action's id at once: it reads every stream asset's graph document, makes
-    /// the project's `.venv`, and holds each stream loaded and stopped, its graph there to read
-    /// and edit, nothing running and nothing claimed; a stream whose document gives no graph or
-    /// whose load is refused is recorded failed. A `request` from scratch brings the project to
+    /// the project's `.venv`, and loads each stream running, asking the user for a capture
+    /// device it claims; a stream whose document gives no graph or whose load is refused is
+    /// recorded failed, and one whose start is refused starts again by itself as any refused
+    /// start does. A `request` from scratch brings the project to
     /// this runtime from nothing first, as [`ProjectLoadedFromScratch`] says. The project stays open across the runtime's
     /// restarts until a `close_project`. Refused, with nothing queued, for a directory not named
     /// by its absolute path and for a project already open once its queued actions run, naming
@@ -98,7 +99,7 @@ impl Runner {
         Ok(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             None,
-            ProjectPlaybackAfterItsLoad::HeldStopped,
+            ProjectPlaybackAfterItsLoad::Playing,
             StreamActionKind::Open,
             request.from_scratch,
         ))
@@ -363,7 +364,7 @@ impl Runner {
     }
 
     /// Whether the project in `project_directory` plays once the actions queued on it have
-    /// run: the last of them that opens, closes or plays it is a playback start, or, with none
+    /// run: the last of them that opens, closes or plays it is an open or a playback start, or, with none
     /// queued, a loaded stream of it is not held stopped or a record of it not loaded is
     /// running.
     pub(super) fn the_project_runs_once_its_queued_actions_run(
@@ -371,7 +372,10 @@ impl Runner {
         project_directory: &Path,
     ) -> bool {
         match self.the_last_lifecycle_or_playback_action_queued_on_the_project(project_directory) {
-            Some(kind) => kind == StreamActionKind::StartPlayback,
+            Some(kind) => matches!(
+                kind,
+                StreamActionKind::Open | StreamActionKind::StartPlayback
+            ),
             None => {
                 let loaded_streams_of_the_project =
                     self.loaded_streams_of_the_project(project_directory);
@@ -397,7 +401,7 @@ impl Runner {
     /// drawn under `$HOME/streams`. The action writes the starter's files or copies the
     /// sample's under a new project UUID, has the host commit them as the first commit of the
     /// project's history, then opens it as [`Runner::open_project`] does, the stream asset
-    /// `main` shown under the folder's name and held stopped; a directory already holding a file
+    /// `main` shown under the folder's name and running; a directory already holding a file
     /// the create writes fails the action with nothing written. Refused for a sample the runtime
     /// unit does not carry, naming the ones it does, a relative directory, one that cannot be
     /// created, and a draw that finds no free name.
@@ -582,7 +586,7 @@ impl Runner {
             ProjectStreamsToReadAndLoad {
                 project_directory,
                 only_the_stream_assets: None,
-                playback_after_the_load: ProjectPlaybackAfterItsLoad::HeldStopped,
+                playback_after_the_load: ProjectPlaybackAfterItsLoad::Playing,
                 keeps_each_loaded_stream_whose_node_code_is_unchanged: false,
                 from_scratch: None,
             },

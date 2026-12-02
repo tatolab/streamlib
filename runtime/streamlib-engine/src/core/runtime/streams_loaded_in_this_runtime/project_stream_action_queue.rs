@@ -27,8 +27,8 @@ pub const FINISHED_STREAM_ACTIONS_HELD_PER_PROJECT: usize = 64;
 /// What a stream action does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamActionKind {
-    /// Opens a project: reads its graph documents, makes its venv, and holds each stream
-    /// loaded and stopped.
+    /// Opens a project: reads its graph documents, makes its venv, and loads each stream
+    /// running.
     Open,
     /// Re-loads graph documents of an open project, keeping its playback as it is.
     Load,

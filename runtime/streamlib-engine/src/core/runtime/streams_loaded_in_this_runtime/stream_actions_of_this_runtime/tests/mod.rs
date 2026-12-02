@@ -678,8 +678,8 @@ fn project_open_or_reload_request_of(project_directory: &Path) -> ProjectOpenOrR
     }
 }
 
-/// `project`, opened on `runner` and held stopped once its open is done.
-fn a_project_opened_on(runner: &Runner, project: &ProjectWithGraphDocuments) {
+/// `project`, opened on `runner`, which loads it running, and its open's action once done.
+fn a_project_opened_on(runner: &Runner, project: &ProjectWithGraphDocuments) -> StreamAction {
     let (stub_uv, gate) = a_uv_making_the_venv_once_released(project);
     stub_uv.handed_to(runner);
     std::fs::write(&gate, "").unwrap();
@@ -688,6 +688,17 @@ fn a_project_opened_on(runner: &Runner, project: &ProjectWithGraphDocuments) {
         .expect("an open of a project is queued");
     let opened = the_stream_action_once_finished(runner, &queued.action_id);
     assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
+    opened
+}
+
+/// `project`, opened on `runner`, then its playback stopped, so each stream is held stopped.
+fn a_project_opened_and_stopped_on(runner: &Runner, project: &ProjectWithGraphDocuments) {
+    a_project_opened_on(runner, project);
+    let queued = runner
+        .stop_playback(project.path())
+        .expect("a stop of a running project is queued");
+    let stopped = the_stream_action_once_finished(runner, &queued.action_id);
+    assert_eq!(stopped.state, StreamActionState::Done, "{stopped:?}");
 }
 
 /// Reload the open `project` on `runner` and answer the action once it is done.

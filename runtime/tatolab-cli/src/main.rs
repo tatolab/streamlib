@@ -113,8 +113,7 @@ enum TatolabVerb {
                       test pattern's one source, pyproject.toml, .python-version and \
                       .gitignore — or, with --sample, copies that sample project the runtime \
                       carries, commits it as the project's first revision, then makes its .venv \
-                      and loads the stream, held stopped until `tatolab play`, under the \
-                      folder's name. A DIRECTORY already holding one of those files fails the \
+                      and loads the stream running under the folder's name. A DIRECTORY already holding one of those files fails the \
                       action with nothing written, and a sample the runtime does not carry is \
                       refused, naming the ones it does. Needs the runtime running."
     )]
@@ -125,31 +124,31 @@ enum TatolabVerb {
         #[arg(long = "sample", value_name = "NAME")]
         sample_name: Option<String>,
     },
-    /// Open this project: queue the load of its streams, held stopped, print the action, and return.
+    /// Open this project: queue the load of its streams running, print the action, and return.
     #[command(
         long_about = "Queue an open of the project on its stream action queue and return at \
                       once: once the project's earlier actions have run, the runtime makes its \
                       .venv when it does not run, reads every graph document in the project \
-                      outside its hidden folders, and loads each as its own stream, held with its \
-                      playback stopped so its graph reads and edits; `tatolab play` plays it. \
-                      The project stays open across the runtime's restarts until `tatolab close` \
-                      or `tatolab rm`. A stream whose graph document fails to read or load is \
+                      outside its hidden folders, and loads each as its own stream, running, \
+                      asking for a camera or microphone a stream claims; a stream whose start is \
+                      refused is started again by the runtime by itself. The project stays open \
+                      and running across the runtime's restarts until `tatolab close` or \
+                      `tatolab rm`. A stream whose graph document fails to read or load is \
                       recorded failed, with why in the project's log, until a load of the fixed \
                       document replaces it. Refused when the project is already open (`tatolab \
                       reload` re-reads it). Prints `<action> queued: open of <project>` and how \
                       to follow it with `tatolab logs -f`; `tatolab streams` shows each stream \
-                      `preparing` until the open has run. With --play it queues `tatolab play`'s \
-                      playback behind the open too, printing its action after the open's. Exits \
-                      0 once queued, and 1 only when the request is refused or no runtime \
-                      answers."
+                      `preparing` until the open has run. --play is still taken and adds \
+                      nothing, since the open runs the project. Exits 0 once queued, and 1 only \
+                      when the request is refused or no runtime answers."
     )]
     Open {
         /// The project's directory (default: the working directory).
         #[arg(long = "dir", value_name = "DIR")]
         project_directory: Option<PathBuf>,
-        /// Queue the project's playback behind its open.
+        /// Taken and ignored: the open runs the project.
         #[arg(long = "play")]
-        play_once_open: bool,
+        _play_once_open: bool,
     },
     /// Close this project: end its playback and unload its streams, deleting nothing.
     #[command(
@@ -212,8 +211,8 @@ enum TatolabVerb {
     },
     /// Queue a load of this project, follow its log, and queue another on every saved edit.
     #[command(
-        long_about = "`open` — or `reload`, when the project is already open — then `play` \
-                      unless it already plays or is paused, then the project's log followed — each record under the project's \
+        long_about = "`open`, which runs the project — or `reload`, when the project is already \
+                      open, keeping its playback — then the project's log followed — each record under the project's \
                       folder name — plus a watch on the project's .py files, graph documents, \
                       tatolab-project.json and pyproject.toml: each settled save queues a \
                       reload, which replaces each stream and keeps the project's playback, and \
@@ -468,20 +467,11 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         }),
         TatolabVerb::Open {
             project_directory,
-            play_once_open,
+            _play_once_open: _,
         } => caller_working_directory().and_then(|caller_working_directory| {
-            let open_exit_code = stream_actions_on_the_runtime::queue_a_project_stream_action(
+            stream_actions_on_the_runtime::queue_a_project_stream_action(
                 StreamActionTool::OpenProject,
                 "open",
-                &caller_working_directory,
-                project_directory.as_deref(),
-            )?;
-            if !play_once_open {
-                return Ok(open_exit_code);
-            }
-            stream_actions_on_the_runtime::queue_a_project_stream_action(
-                StreamActionTool::StartPlayback,
-                "start_playback",
                 &caller_working_directory,
                 project_directory.as_deref(),
             )

@@ -86,6 +86,10 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
         "the scaffold's graph document shows its stream under the folder's name"
     );
     assert_eq!(record.location.project, project_file.project);
+    assert!(
+        !record.stopped,
+        "a created project is opened running: {record:?}"
+    );
     assert_eq!(*first_commits.lock(), [project_directory]);
 }
 
@@ -324,7 +328,7 @@ fn a_create_from_a_sample_the_unit_does_not_carry_is_refused_naming_the_ones_it_
 
 #[test]
 #[serial]
-fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_holding_its_streams_stopped()
+fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_its_streams_running()
  {
     let state_directory = tempfile::tempdir().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
@@ -386,11 +390,11 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_holdi
         [
             (
                 project.stream_id_of("camera"),
-                Some(StreamListingState::Stopped)
+                Some(StreamListingState::Running)
             ),
             (
                 project.stream_id_of("preview"),
-                Some(StreamListingState::Stopped)
+                Some(StreamListingState::Running)
             ),
         ]
     );
@@ -398,7 +402,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_holdi
         runner
             .list_streams()
             .iter()
-            .all(|listing| listing.state == StreamListingState::Stopped
+            .all(|listing| listing.state == StreamListingState::Running
                 && listing.node_count.is_some()
                 && listing.stream_action_under_way.is_none()),
         "{:?}",
@@ -409,10 +413,52 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_holdi
         runner
             .every_loaded_stream()
             .iter()
-            .all(|held| held.is_held_stopped() && held.runtime_context.lock().is_none()),
-        "an open starts nothing"
+            .all(|held| !held.is_held_stopped() && held.runtime_context.lock().is_some()),
+        "an open starts every stream, with no `start_playback` sent"
     );
-    assert!(the_record_of(state_directory.path(), &project.stream_id_of("camera")).stopped);
+    assert!(
+        runner
+            .stream_actions_under_way()
+            .iter()
+            .all(|action| action.kind != StreamActionKind::StartPlayback),
+        "{:?}",
+        runner.stream_actions_under_way()
+    );
+    let record = the_record_of(state_directory.path(), &project.stream_id_of("camera"));
+    assert!(!record.stopped && !record.is_failed(), "{record:?}");
+}
+
+/// A project left open when the runtime ends is loaded running at its next start, with no
+/// `start_playback` sent to either runtime.
+///
+/// Mental-revert: an open that records its streams stopped re-loads them held stopped.
+#[test]
+#[serial]
+fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let camera = project.stream_id_of("camera");
+    a_project_opened_on(&runner, &project);
+    drop(runner);
+
+    let restarted = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let reloads: Vec<(&str, String)> = restarted
+        .reload_every_recorded_stream_not_closed_at_once()
+        .into_iter()
+        .map(|reload| match reload {
+            StreamReloadAtTheStart::Reloaded { stream_id } => ("reloaded", stream_id),
+            other => ("not started", format!("{other:?}")),
+        })
+        .collect();
+
+    assert_eq!(reloads, [("reloaded", camera.clone())]);
+    let reloaded = restarted.loaded_stream_of_the_id(&camera).unwrap();
+    assert!(!reloaded.is_held_stopped() && reloaded.runtime_context.lock().is_some());
+    assert_eq!(
+        restarted.list_streams()[0].state,
+        StreamListingState::Running
+    );
 }
 
 #[test]
@@ -463,7 +509,7 @@ fn a_reload_of_an_open_stopped_project_keeps_its_streams_held_stopped() {
     let state_directory = tempfile::tempdir().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
 
     let queued = runner
         .reload_project(project_open_or_reload_request_of(project.path()))
@@ -506,7 +552,7 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
     let opened = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert_eq!(opened.node_count(), 1);
 
@@ -538,7 +584,7 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
     let opened = runner.loaded_stream_of_the_id(&camera).unwrap();
 
     std::fs::create_dir_all(project.path().join("nodes")).unwrap();
