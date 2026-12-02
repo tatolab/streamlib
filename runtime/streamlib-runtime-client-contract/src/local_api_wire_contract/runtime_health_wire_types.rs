@@ -21,6 +21,35 @@ pub struct DescribeRuntimeToolResult {
     /// The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`: the name
     /// `graph` gives every loaded stream's graph under.
     pub machine: String,
+    /// Tato Studio Camera's state on this machine, which says what the person must do before a
+    /// `VirtualCameraSink` can feed it.
+    pub tato_studio_camera: TatoStudioCameraStateOnTheWire,
+}
+
+/// Tato Studio Camera's state: macOS's answer to the runtime's request to turn its Camera
+/// Extension on, checked against whether the camera's device is actually there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TatoStudioCameraStateOnTheWire {
+    /// This runtime carries no Camera Extension: it runs on Linux, or outside Tato Studio's
+    /// helper on macOS.
+    NotCarried,
+    /// macOS is still turning it on.
+    TurningOn,
+    /// macOS waits for the person to allow it in System Settings.
+    WaitingForApproval,
+    /// macOS turns it on only after the Mac restarts.
+    WaitingForRestart,
+    /// macOS said it is on, yet its device is not there; a restart starts it.
+    NotRunning,
+    /// macOS refused to turn it on.
+    Refused {
+        /// What macOS said, and what the person can do about it.
+        because: String,
+    },
+    /// Its device is there, so a `VirtualCameraSink` can feed it.
+    Running,
 }
 
 /// The port the loopback HTTP listener binds on `127.0.0.1` when nothing names another; on macOS

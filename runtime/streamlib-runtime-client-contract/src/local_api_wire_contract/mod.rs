@@ -104,6 +104,7 @@ pub use project_wire_types::{
 pub use runtime_health_wire_types::{
     DescribeRuntimeToolResult, LOOPBACK_HTTP_LISTENER_DEFAULT_PORT,
     MACHINE_RUNTIME_LOCK_HOLDER_ROUTE_PATH, MachineRuntimeLockHolderPidAnswer,
+    TatoStudioCameraStateOnTheWire,
 };
 pub use stream_clock_spec::{DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClockSpec};
 pub use stream_condition_wire_types::{

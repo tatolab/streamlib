@@ -15,15 +15,16 @@ fn a_runtime_description_names_its_log_folder_or_null_and_its_machine() {
         up_for_ms: 266_400_000,
         runtime_log_directory: runtime_log_directory.map(PathBuf::from),
         machine: "rig".to_owned(),
+        tato_studio_camera: TatoStudioCameraStateOnTheWire::NotCarried,
     };
     for (description, expected_wire_text) in [
         (
             described(Some("/home/u/.local/state/tatolab/logs")),
-            r#"{"version":"0.55.1","build_id":"0.55.1+0123abc.9f8e7d","up_for_ms":266400000,"runtime_log_directory":"/home/u/.local/state/tatolab/logs","machine":"rig"}"#,
+            r#"{"version":"0.55.1","build_id":"0.55.1+0123abc.9f8e7d","up_for_ms":266400000,"runtime_log_directory":"/home/u/.local/state/tatolab/logs","machine":"rig","tato_studio_camera":{"state":"not_carried"}}"#,
         ),
         (
             described(None),
-            r#"{"version":"0.55.1","build_id":"0.55.1+0123abc.9f8e7d","up_for_ms":266400000,"runtime_log_directory":null,"machine":"rig"}"#,
+            r#"{"version":"0.55.1","build_id":"0.55.1+0123abc.9f8e7d","up_for_ms":266400000,"runtime_log_directory":null,"machine":"rig","tato_studio_camera":{"state":"not_carried"}}"#,
         ),
     ] {
         let wire_text = serde_json::to_string(&description).unwrap();
@@ -31,6 +32,29 @@ fn a_runtime_description_names_its_log_folder_or_null_and_its_machine() {
         assert_eq!(
             serde_json::from_str::<DescribeRuntimeToolResult>(&wire_text).unwrap(),
             description
+        );
+    }
+}
+
+#[test]
+fn tato_studio_cameras_state_is_tagged_and_a_refusal_carries_why() {
+    for (state, expected_wire_text) in [
+        (
+            TatoStudioCameraStateOnTheWire::WaitingForApproval,
+            r#"{"state":"waiting_for_approval"}"#,
+        ),
+        (
+            TatoStudioCameraStateOnTheWire::Refused {
+                because: "Move Tato Studio to the Applications folder".to_owned(),
+            },
+            r#"{"state":"refused","because":"Move Tato Studio to the Applications folder"}"#,
+        ),
+    ] {
+        let wire_text = serde_json::to_string(&state).unwrap();
+        assert_eq!(wire_text, expected_wire_text);
+        assert_eq!(
+            serde_json::from_str::<TatoStudioCameraStateOnTheWire>(&wire_text).unwrap(),
+            state
         );
     }
 }

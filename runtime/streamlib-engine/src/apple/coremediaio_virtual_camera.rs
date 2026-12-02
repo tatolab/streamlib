@@ -32,7 +32,7 @@ pub(crate) const TATO_STUDIO_CAMERA_DEVICE_UID: &str = "5A1C3E0B-7D2F-4B8E-9C61-
 pub const TATO_STUDIO_CAMERA_NAME: &str = "Tato Studio Camera";
 
 /// Where the person allows the extension, as macOS names the pane.
-const WHERE_THE_CAMERA_IS_ALLOWED: &str =
+pub(crate) const WHERE_THE_CAMERA_IS_ALLOWED: &str =
     "System Settings › General › Login Items & Extensions › Camera Extensions";
 
 const YUYV_BYTES_PER_PIXEL: usize = 2;
@@ -114,15 +114,14 @@ unsafe extern "C" {
 /// Why the door would not open, or a frame could not be handed over.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CoreMediaIoCameraRefusal {
-    /// The camera's device is absent: the person has not allowed the
-    /// extension yet, or macOS replaced it and starts the new one only after
-    /// a restart.
-    #[error(
-        "{TATO_STUDIO_CAMERA_NAME} is not running. Check that it is allowed in \
-         {WHERE_THE_CAMERA_IS_ALLOWED}. If Tato Studio was just updated, also restart your Mac to \
-         finish updating the camera. Then play again"
-    )]
-    CameraNotSetUp,
+    /// The camera's device is absent; `what_to_do` is what its state asks of
+    /// the person, as [`what_the_person_does_while_the_camera_is_not_running`]
+    /// words it.
+    ///
+    /// [`what_the_person_does_while_the_camera_is_not_running`]:
+    ///     crate::apple::camera_extension_activation::what_the_person_does_while_the_camera_is_not_running
+    #[error("{TATO_STUDIO_CAMERA_NAME} is not running. {what_to_do}")]
+    CameraNotRunning { what_to_do: String },
     /// The extension refused to start the sink: another stream feeds the
     /// camera, and only one does at a time.
     #[error(
@@ -226,6 +225,20 @@ fn stream_direction_of(stream: CmioObjectId) -> Option<u32> {
     (status == 0).then_some(direction)
 }
 
+/// Whether Tato Studio Camera's device is there, which it is only while the
+/// extension runs.
+pub(crate) fn tato_studio_camera_device_is_there() -> bool {
+    object_ids_of(
+        K_CMIO_OBJECT_SYSTEM_OBJECT,
+        K_CMIO_HARDWARE_PROPERTY_DEVICES,
+    )
+    .is_ok_and(|devices| {
+        devices
+            .into_iter()
+            .any(|device| device_uid_of(device).as_deref() == Some(TATO_STUDIO_CAMERA_DEVICE_UID))
+    })
+}
+
 /// Tato Studio Camera's device and its sink stream, or `None` while the
 /// extension is not running.
 fn tato_studio_camera_sink_stream() -> Result<Option<(CmioObjectId, CmioObjectId)>> {
@@ -271,11 +284,14 @@ unsafe impl Send for CoreMediaIoCameraSink {}
 
 impl CoreMediaIoCameraSink {
     /// Start feeding the camera's sink stream; refused with
-    /// [`CoreMediaIoCameraRefusal::CameraNotSetUp`] while the extension is not
-    /// allowed.
+    /// [`CoreMediaIoCameraRefusal::CameraNotRunning`] while the extension is
+    /// not running.
     pub fn open() -> Result<Self> {
-        let (device, sink_stream) =
-            tato_studio_camera_sink_stream()?.ok_or(CoreMediaIoCameraRefusal::CameraNotSetUp)?;
+        let (device, sink_stream) = tato_studio_camera_sink_stream()?.ok_or_else(|| {
+            CoreMediaIoCameraRefusal::CameraNotRunning {
+                what_to_do: crate::apple::camera_extension_activation::what_the_person_does_while_the_camera_is_not_running(),
+            }
+        })?;
         let mut sink_queue: *mut CMSimpleQueue = std::ptr::null_mut();
         // SAFETY: the out slot is a live local; the callback lives for the process.
         checked("CMIOStreamCopyBufferQueue", unsafe {
