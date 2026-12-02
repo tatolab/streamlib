@@ -4,14 +4,18 @@
 //! The virtual camera's macOS door: the sink stream of Tato Studio Camera, the
 //! CoreMediaIO Camera Extension the runtime helper carries, fed YUY2 frames.
 //!
-//! The extension is one device with a source stream every application sees
+//! Each of the extension's devices has a source stream every application sees
 //! and a sink stream this side enqueues sample buffers on; it shows the newest
-//! sink frame scaled to the format the application chose. The device exists
-//! only once the person has allowed the extension in System Settings.
+//! sink frame scaled to the format the application chose. Tato Studio Camera,
+//! the first device, exists once the person has allowed the extension in
+//! System Settings; a camera with another name is a device this side asks the
+//! extension to add, one per node.
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
+
+use uuid::Uuid;
 
 use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use objc2_core_foundation::{CFDictionary, CFRetained, CFString, CFType};
@@ -29,8 +33,17 @@ use objc2_core_video::{
 /// in `runtime/tatolab-camera-extension/main.swift`.
 pub(crate) const TATO_STUDIO_CAMERA_DEVICE_UID: &str = "5A1C3E0B-7D2F-4B8E-9C61-3F0A2B7E4D19";
 
-/// The camera's name in every picker.
+/// The first camera's name in every picker.
 pub const TATO_STUDIO_CAMERA_NAME: &str = "Tato Studio Camera";
+
+/// Set on Tato Studio Camera's device to a device UID, a newline and a name to
+/// have the extension add a device carrying that name; `addDeviceProperty` in
+/// `runtime/tatolab-camera-extension/main.swift`.
+const TATO_STUDIO_CAMERA_ADD_DEVICE_PROPERTY: u32 = four_character_code(b"tsad");
+
+/// How long an added device may take to appear once asked for.
+const ADDED_DEVICE_APPEARS_WITHIN: Duration = Duration::from_secs(3);
+const ADDED_DEVICE_LOOKUP_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Where the person allows the extension, as macOS names the pane.
 pub(crate) const WHERE_THE_CAMERA_IS_ALLOWED: &str =
@@ -90,6 +103,15 @@ unsafe extern "C" {
         data_size: *mut u32,
     ) -> OsStatus;
 
+    fn CMIOObjectSetPropertyData(
+        object: CmioObjectId,
+        address: *const CmioObjectPropertyAddress,
+        qualifier_data_size: u32,
+        qualifier_data: *const c_void,
+        data_size: u32,
+        data: *const c_void,
+    ) -> OsStatus;
+
     fn CMIOObjectGetPropertyData(
         object: CmioObjectId,
         address: *const CmioObjectPropertyAddress,
@@ -123,6 +145,13 @@ pub enum CoreMediaIoCameraRefusal {
     ///     crate::apple::camera_extension_activation::what_the_person_does_while_the_camera_is_not_running
     #[error("{TATO_STUDIO_CAMERA_NAME} is not running. {what_to_do}")]
     CameraNotRunning { what_to_do: String },
+    /// Tato Studio Camera runs but did not add the device a camera of another
+    /// name needs, which an extension older than the runtime leaves it in.
+    #[error(
+        "{TATO_STUDIO_CAMERA_NAME} could not add the camera \"{camera_name}\". Reinstall Tato \
+         Studio and open it again"
+    )]
+    CameraNotAdded { camera_name: String },
     /// The camera's device is there but offers no stream to feed, which only
     /// a damaged install leaves it in.
     #[error(
@@ -133,10 +162,10 @@ pub enum CoreMediaIoCameraRefusal {
     /// The extension refused to start the sink: another stream feeds the
     /// camera, and only one does at a time.
     #[error(
-        "{TATO_STUDIO_CAMERA_NAME} is already showing another stream. Stop that stream, then \
-         play again"
+        "{camera_name} is already showing another stream. Stop that stream, or give this \
+         camera another name, then play again"
     )]
-    CameraFedByAnotherStream,
+    CameraFedByAnotherStream { camera_name: String },
     /// A CoreMediaIO, CoreVideo or CoreMedia call failed.
     #[error("{TATO_STUDIO_CAMERA_NAME}: {call} failed with {status}")]
     CallFailed { call: &'static str, status: i32 },
@@ -154,10 +183,11 @@ impl From<CoreMediaIoCameraRefusal> for crate::core::Error {
             CoreMediaIoCameraRefusal::CameraNotRunning { .. } => {
                 DeviceRefusal::new(WhyTheDeviceRefused::Missing, words).into()
             }
-            CoreMediaIoCameraRefusal::CameraFedByAnotherStream => {
+            CoreMediaIoCameraRefusal::CameraFedByAnotherStream { .. } => {
                 DeviceRefusal::new(WhyTheDeviceRefused::Busy, words).into()
             }
-            CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream
+            CoreMediaIoCameraRefusal::CameraNotAdded { .. }
+            | CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream
             | CoreMediaIoCameraRefusal::CallFailed { .. }
             | CoreMediaIoCameraRefusal::FrameRefused(_) => Self::Runtime(words),
         }
@@ -252,35 +282,110 @@ fn stream_direction_of(stream: CmioObjectId) -> Option<u32> {
     (status == 0).then_some(direction)
 }
 
-/// Whether Tato Studio Camera's device is there, which it is only while the
-/// extension runs.
-pub(crate) fn tato_studio_camera_device_is_there() -> Result<bool> {
+/// The device whose UID is `device_uid`, or `None` while it is absent.
+fn device_with_uid(device_uid: &str) -> Result<Option<CmioObjectId>> {
     Ok(object_ids_of(
         K_CMIO_OBJECT_SYSTEM_OBJECT,
         K_CMIO_HARDWARE_PROPERTY_DEVICES,
     )?
     .into_iter()
-    .any(|device| device_uid_of(device).as_deref() == Some(TATO_STUDIO_CAMERA_DEVICE_UID)))
+    .find(|&device| device_uid_of(device).as_deref() == Some(device_uid)))
 }
 
-/// Tato Studio Camera's device and its sink stream, or `None` while the
-/// extension is not running; refused with
-/// [`CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream`] when the device is
-/// there but offers no stream to feed.
-fn tato_studio_camera_sink_stream() -> Result<Option<(CmioObjectId, CmioObjectId)>> {
-    let Some(device) = object_ids_of(
-        K_CMIO_OBJECT_SYSTEM_OBJECT,
-        K_CMIO_HARDWARE_PROPERTY_DEVICES,
-    )?
-    .into_iter()
-    .find(|&device| device_uid_of(device).as_deref() == Some(TATO_STUDIO_CAMERA_DEVICE_UID)) else {
-        return Ok(None);
+/// Whether Tato Studio Camera's device is there, which it is only while the
+/// extension runs.
+pub(crate) fn tato_studio_camera_device_is_there() -> Result<bool> {
+    Ok(device_with_uid(TATO_STUDIO_CAMERA_DEVICE_UID)?.is_some())
+}
+
+/// The UID of the device that carries `camera_name`: Tato Studio Camera's own,
+/// or one derived from the name, the same on every run, for a device the
+/// extension adds.
+pub(crate) fn device_uid_for_camera(camera_name: &str) -> String {
+    if camera_name == TATO_STUDIO_CAMERA_NAME {
+        return TATO_STUDIO_CAMERA_DEVICE_UID.to_string();
+    }
+    let namespace = Uuid::parse_str(TATO_STUDIO_CAMERA_DEVICE_UID)
+        .expect("Tato Studio Camera's device UID is a UUID");
+    Uuid::new_v5(&namespace, camera_name.as_bytes())
+        .to_string()
+        .to_uppercase()
+}
+
+/// Ask Tato Studio Camera's device to add a device with `device_uid` carrying
+/// `camera_name`; `false` when the extension refused the request.
+fn ask_the_extension_to_add(
+    tato_studio_camera: CmioObjectId,
+    device_uid: &str,
+    camera_name: &str,
+) -> bool {
+    let request = CFString::from_str(&format!("{device_uid}\n{camera_name}"));
+    let request_ref: *const CFString = &*request;
+    let address = CmioObjectPropertyAddress::global(TATO_STUDIO_CAMERA_ADD_DEVICE_PROPERTY);
+    // SAFETY: the data is one CFStringRef, live for the call.
+    let status = unsafe {
+        CMIOObjectSetPropertyData(
+            tato_studio_camera,
+            &address,
+            0,
+            std::ptr::null(),
+            size_of::<*const CFString>() as u32,
+            (&raw const request_ref).cast(),
+        )
     };
-    let sink_stream = object_ids_of(device, K_CMIO_DEVICE_PROPERTY_STREAMS)?
+    if status != 0 {
+        tracing::warn!(
+            status,
+            camera_name,
+            "{TATO_STUDIO_CAMERA_NAME} refused to add a camera"
+        );
+    }
+    status == 0
+}
+
+/// The device carrying `camera_name`, asking the extension to add it when it
+/// is absent; refused while the extension is not running, or when it does not
+/// add the device.
+fn device_for_camera(camera_name: &str, device_uid: &str) -> Result<CmioObjectId> {
+    if let Some(device) = device_with_uid(device_uid)? {
+        return Ok(device);
+    }
+    let not_running = || {
+        CoreMediaIoCameraRefusal::CameraNotRunning {
+        what_to_do: crate::apple::camera_extension_activation::what_the_person_does_while_the_camera_is_not_running(),
+    }
+    };
+    let not_added = || CoreMediaIoCameraRefusal::CameraNotAdded {
+        camera_name: camera_name.to_string(),
+    };
+    if device_uid == TATO_STUDIO_CAMERA_DEVICE_UID {
+        return Err(not_running());
+    }
+    let tato_studio_camera =
+        device_with_uid(TATO_STUDIO_CAMERA_DEVICE_UID)?.ok_or_else(not_running)?;
+    if !ask_the_extension_to_add(tato_studio_camera, device_uid, camera_name) {
+        return Err(not_added());
+    }
+    let asked_at = Instant::now();
+    loop {
+        if let Some(device) = device_with_uid(device_uid)? {
+            return Ok(device);
+        }
+        if asked_at.elapsed() >= ADDED_DEVICE_APPEARS_WITHIN {
+            return Err(not_added());
+        }
+        std::thread::sleep(ADDED_DEVICE_LOOKUP_INTERVAL);
+    }
+}
+
+/// The sink stream of `device`; refused with
+/// [`CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream`] when the device
+/// offers no stream to feed.
+fn sink_stream_of(device: CmioObjectId) -> Result<CmioObjectId> {
+    object_ids_of(device, K_CMIO_DEVICE_PROPERTY_STREAMS)?
         .into_iter()
         .find(|&stream| stream_direction_of(stream) == Some(CMIO_STREAM_DIRECTION_OUTPUT))
-        .ok_or(CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream)?;
-    Ok(Some((device, sink_stream)))
+        .ok_or(CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream)
 }
 
 /// CoreMediaIO hands a sink queue only to a client that names a callback for
@@ -293,9 +398,12 @@ unsafe extern "C" fn sink_queue_altered(
 ) {
 }
 
-/// One node's feed into Tato Studio Camera's sink stream, stopped when it drops.
+/// One node's feed into the sink stream of the camera carrying its name,
+/// stopped when it drops.
 #[derive(Debug)]
 pub struct CoreMediaIoCameraSink {
+    camera_name: String,
+    device_uid: String,
     device: CmioObjectId,
     sink_stream: CmioObjectId,
     sink_queue: CFRetained<CMSimpleQueue>,
@@ -310,15 +418,15 @@ pub struct CoreMediaIoCameraSink {
 unsafe impl Send for CoreMediaIoCameraSink {}
 
 impl CoreMediaIoCameraSink {
-    /// Start feeding the camera's sink stream; refused with
+    /// Start feeding the sink stream of the camera carrying `camera_name`:
+    /// Tato Studio Camera for [`TATO_STUDIO_CAMERA_NAME`], otherwise a device
+    /// the extension adds for that name. Refused with
     /// [`CoreMediaIoCameraRefusal::CameraNotRunning`] while the extension is
     /// not running.
-    pub fn open() -> Result<Self> {
-        let (device, sink_stream) = tato_studio_camera_sink_stream()?.ok_or_else(|| {
-            CoreMediaIoCameraRefusal::CameraNotRunning {
-                what_to_do: crate::apple::camera_extension_activation::what_the_person_does_while_the_camera_is_not_running(),
-            }
-        })?;
+    pub fn open(camera_name: &str) -> Result<Self> {
+        let device_uid = device_uid_for_camera(camera_name);
+        let device = device_for_camera(camera_name, &device_uid)?;
+        let sink_stream = sink_stream_of(device)?;
         let mut sink_queue: *mut CMSimpleQueue = std::ptr::null_mut();
         // SAFETY: the out slot is a live local; the callback lives for the process.
         checked("CMIOStreamCopyBufferQueue", unsafe {
@@ -346,9 +454,13 @@ impl CoreMediaIoCameraSink {
                 start_status,
                 "CMIODeviceStartStream refused the sink stream"
             );
-            return Err(CoreMediaIoCameraRefusal::CameraFedByAnotherStream);
+            return Err(CoreMediaIoCameraRefusal::CameraFedByAnotherStream {
+                camera_name: camera_name.to_string(),
+            });
         }
         Ok(Self {
+            camera_name: camera_name.to_string(),
+            device_uid,
             device,
             sink_stream,
             sink_queue,
@@ -442,14 +554,11 @@ impl CoreMediaIoCameraSink {
         {
             return failure.clone();
         }
-        let failure = match tato_studio_camera_sink_stream() {
-            Ok(Some((device, sink_stream)))
-                if device == self.device && sink_stream == self.sink_stream =>
-            {
-                None
-            }
+        let failure = match device_with_uid(&self.device_uid) {
+            Ok(Some(device)) if device == self.device => None,
             Ok(_) => Some(format!(
-                "{TATO_STUDIO_CAMERA_NAME} went away: the extension was turned off or replaced"
+                "{} went away: {TATO_STUDIO_CAMERA_NAME}'s extension was turned off or replaced",
+                self.camera_name
             )),
             Err(refusal) => Some(refusal.to_string()),
         };
@@ -465,7 +574,8 @@ impl Drop for CoreMediaIoCameraSink {
         if status != 0 {
             tracing::warn!(
                 status,
-                "{TATO_STUDIO_CAMERA_NAME}: stopping the sink stream failed"
+                camera_name = self.camera_name,
+                "stopping a camera's sink stream failed"
             );
         }
     }
