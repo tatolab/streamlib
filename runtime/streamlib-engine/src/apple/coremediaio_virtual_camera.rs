@@ -118,9 +118,9 @@ pub enum CoreMediaIoCameraRefusal {
     /// extension yet, or macOS replaced it and starts the new one only after
     /// a restart.
     #[error(
-        "{TATO_STUDIO_CAMERA_NAME} is not running. If Tato Studio was just updated, restart your \
-         Mac to finish updating the camera. Otherwise allow it in {WHERE_THE_CAMERA_IS_ALLOWED}. \
-         Then play again"
+        "{TATO_STUDIO_CAMERA_NAME} is not running. Check that it is allowed in \
+         {WHERE_THE_CAMERA_IS_ALLOWED}. If Tato Studio was just updated, also restart your Mac to \
+         finish updating the camera. Then play again"
     )]
     CameraNotSetUp,
     /// The extension refused to start the sink: another stream feeds the
