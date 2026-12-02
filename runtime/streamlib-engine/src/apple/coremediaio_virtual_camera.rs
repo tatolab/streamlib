@@ -122,6 +122,13 @@ pub enum CoreMediaIoCameraRefusal {
     ///     crate::apple::camera_extension_activation::what_the_person_does_while_the_camera_is_not_running
     #[error("{TATO_STUDIO_CAMERA_NAME} is not running. {what_to_do}")]
     CameraNotRunning { what_to_do: String },
+    /// The camera's device is there but offers no stream to feed, which only
+    /// a damaged install leaves it in.
+    #[error(
+        "{TATO_STUDIO_CAMERA_NAME} is running but offers no stream to show. Reinstall Tato \
+         Studio and open it again"
+    )]
+    CameraWithoutItsSinkStream,
     /// The extension refused to start the sink: another stream feeds the
     /// camera, and only one does at a time.
     #[error(
@@ -227,20 +234,19 @@ fn stream_direction_of(stream: CmioObjectId) -> Option<u32> {
 
 /// Whether Tato Studio Camera's device is there, which it is only while the
 /// extension runs.
-pub(crate) fn tato_studio_camera_device_is_there() -> bool {
-    object_ids_of(
+pub(crate) fn tato_studio_camera_device_is_there() -> Result<bool> {
+    Ok(object_ids_of(
         K_CMIO_OBJECT_SYSTEM_OBJECT,
         K_CMIO_HARDWARE_PROPERTY_DEVICES,
-    )
-    .is_ok_and(|devices| {
-        devices
-            .into_iter()
-            .any(|device| device_uid_of(device).as_deref() == Some(TATO_STUDIO_CAMERA_DEVICE_UID))
-    })
+    )?
+    .into_iter()
+    .any(|device| device_uid_of(device).as_deref() == Some(TATO_STUDIO_CAMERA_DEVICE_UID)))
 }
 
 /// Tato Studio Camera's device and its sink stream, or `None` while the
-/// extension is not running.
+/// extension is not running; refused with
+/// [`CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream`] when the device is
+/// there but offers no stream to feed.
 fn tato_studio_camera_sink_stream() -> Result<Option<(CmioObjectId, CmioObjectId)>> {
     let Some(device) = object_ids_of(
         K_CMIO_OBJECT_SYSTEM_OBJECT,
@@ -252,8 +258,9 @@ fn tato_studio_camera_sink_stream() -> Result<Option<(CmioObjectId, CmioObjectId
     };
     let sink_stream = object_ids_of(device, K_CMIO_DEVICE_PROPERTY_STREAMS)?
         .into_iter()
-        .find(|&stream| stream_direction_of(stream) == Some(CMIO_STREAM_DIRECTION_OUTPUT));
-    Ok(sink_stream.map(|sink_stream| (device, sink_stream)))
+        .find(|&stream| stream_direction_of(stream) == Some(CMIO_STREAM_DIRECTION_OUTPUT))
+        .ok_or(CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream)?;
+    Ok(Some((device, sink_stream)))
 }
 
 /// CoreMediaIO hands a sink queue only to a client that names a callback for

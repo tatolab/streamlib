@@ -111,7 +111,7 @@ fn refusal_words_of(error: &NSError) -> String {
 /// The state of Tato Studio Camera: running whenever its device is there,
 /// otherwise what macOS's answer says of why not.
 pub(crate) fn tato_studio_camera_state() -> TatoStudioCameraStateOnTheWire {
-    if tato_studio_camera_device_is_there() {
+    if matches!(tato_studio_camera_device_is_there(), Ok(true)) {
         return TatoStudioCameraStateOnTheWire::Running;
     }
     let answer = ACTIVATION_ANSWER
@@ -391,9 +391,20 @@ fn check_that_the_device_appears() {
         .name("tato-studio-camera-device-check".to_owned())
         .spawn(|| {
             std::thread::sleep(DEVICE_APPEARS_WITHIN);
-            if tato_studio_camera_device_is_there() {
-                tracing::info!("{TATO_STUDIO_CAMERA_NAME}: its device is there");
-                return;
+            match tato_studio_camera_device_is_there() {
+                Ok(true) => {
+                    tracing::info!("{TATO_STUDIO_CAMERA_NAME}: its device is there");
+                    return;
+                }
+                Ok(false) => {}
+                Err(unread) => {
+                    tracing::warn!(
+                        error = %unread,
+                        "{TATO_STUDIO_CAMERA_NAME}: its device cannot be looked for, so it is \
+                         left as macOS turned it on"
+                    );
+                    return;
+                }
             }
             if TURNED_OFF_AND_ON_AGAIN.swap(true, Ordering::SeqCst) {
                 record_the_answer(ActivationAnswer::OnWithoutItsDevice);
