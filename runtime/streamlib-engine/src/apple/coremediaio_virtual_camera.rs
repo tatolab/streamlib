@@ -296,7 +296,10 @@ impl CoreMediaIoCameraSink {
         // extension refuses a start only while another client owns its sink.
         let start_status = unsafe { CMIODeviceStartStream(device, sink_stream) };
         if start_status != 0 {
-            tracing::warn!(start_status, "CMIODeviceStartStream refused the sink stream");
+            tracing::warn!(
+                start_status,
+                "CMIODeviceStartStream refused the sink stream"
+            );
             return Err(CoreMediaIoCameraRefusal::CameraFedByAnotherStream);
         }
         Ok(Self {
