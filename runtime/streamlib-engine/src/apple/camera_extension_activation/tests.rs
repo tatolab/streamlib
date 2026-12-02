@@ -66,14 +66,11 @@ fn a_camera_that_needs_the_person_says_what_to_do() {
 }
 
 #[test]
-fn turning_it_off_and_on_again_reads_as_turning_on_and_a_failed_try_as_not_running() {
-    let now = Instant::now();
+fn an_extension_on_without_its_device_reads_as_not_running() {
+    // Mental revert: read it as turning on, and the person waits for a camera macOS never
+    // starts instead of being told to turn it off and on in System Settings.
     assert_eq!(
-        state_without_the_device(&ActivationAnswer::TurningOffAndOnAgain, now),
-        TatoStudioCameraStateOnTheWire::TurningOn
-    );
-    assert_eq!(
-        state_without_the_device(&ActivationAnswer::OnWithoutItsDevice, now),
+        state_without_the_device(&ActivationAnswer::OnWithoutItsDevice, Instant::now()),
         TatoStudioCameraStateOnTheWire::NotRunning
     );
 }

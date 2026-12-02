@@ -50,6 +50,9 @@ const fn four_character_code(code: &[u8; 4]) -> u32 {
 
 const K_CMIO_OBJECT_SYSTEM_OBJECT: CmioObjectId = 1;
 const K_CMIO_HARDWARE_PROPERTY_DEVICES: u32 = four_character_code(b"dev#");
+/// The run loop CoreMediaIO delivers its notifications on; set to null, it
+/// delivers them on a thread of its own.
+const K_CMIO_HARDWARE_PROPERTY_RUN_LOOP: u32 = four_character_code(b"rnlp");
 const K_CMIO_OBJECT_PROPERTY_SCOPE_GLOBAL: u32 = four_character_code(b"glob");
 const K_CMIO_OBJECT_PROPERTY_ELEMENT_MAIN: u32 = 0;
 const K_CMIO_DEVICE_PROPERTY_DEVICE_UID: u32 = four_character_code(b"uid ");
@@ -88,6 +91,15 @@ unsafe extern "C" {
         qualifier_data_size: u32,
         qualifier_data: *const c_void,
         data_size: *mut u32,
+    ) -> OsStatus;
+
+    fn CMIOObjectSetPropertyData(
+        object: CmioObjectId,
+        address: *const CmioObjectPropertyAddress,
+        qualifier_data_size: u32,
+        qualifier_data: *const c_void,
+        data_size: u32,
+        data: *const c_void,
     ) -> OsStatus;
 
     fn CMIOObjectGetPropertyData(
@@ -183,8 +195,41 @@ pub enum CoreMediaIoCameraFramePresentation {
     EveryBufferIsHeldByTheExtension,
 }
 
+/// Let CoreMediaIO update this process's device list on a thread of its own.
+///
+/// A process learns of a device that appears after its first look only from
+/// CoreMediaIO's notifications, which go to the main thread's run loop unless
+/// told otherwise; the runtime and its helpers never run that loop, so without
+/// this a camera turned on after they started stays absent until they restart.
+fn deliver_device_changes_on_their_own_thread() {
+    static DELIVERED_ON_THEIR_OWN_THREAD: std::sync::Once = std::sync::Once::new();
+    DELIVERED_ON_THEIR_OWN_THREAD.call_once(|| {
+        let address = CmioObjectPropertyAddress::global(K_CMIO_HARDWARE_PROPERTY_RUN_LOOP);
+        let no_run_loop: *const c_void = std::ptr::null();
+        // SAFETY: the data is one CFRunLoopRef, null, live for the call.
+        let status = unsafe {
+            CMIOObjectSetPropertyData(
+                K_CMIO_OBJECT_SYSTEM_OBJECT,
+                &address,
+                0,
+                std::ptr::null(),
+                size_of::<*const c_void>() as u32,
+                (&raw const no_run_loop).cast(),
+            )
+        };
+        if status != 0 {
+            tracing::warn!(
+                status,
+                "CoreMediaIO keeps its device changes for a run loop this process never runs, so \
+                 a camera turned on later is seen only after a restart"
+            );
+        }
+    });
+}
+
 /// The ids of every object `property` of `object` lists.
 fn object_ids_of(object: CmioObjectId, property: u32) -> Result<Vec<CmioObjectId>> {
+    deliver_device_changes_on_their_own_thread();
     let address = CmioObjectPropertyAddress::global(property);
     let mut data_size = 0u32;
     // SAFETY: the address and the size slot are live locals.
