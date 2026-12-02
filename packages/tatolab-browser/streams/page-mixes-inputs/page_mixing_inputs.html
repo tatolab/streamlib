@@ -45,8 +45,9 @@
     });
   }
 
-  async function drawVideoInput(inputPortName) {
-    const track = window.tatolab.inputTrack(inputPortName);
+  async function drawVideoInput(group, index) {
+    const inputPortName = `${group}.${index}`;
+    const track = window.tatolab.inputTrack(group, index);
     if (track === null) {
       return;
     }
@@ -63,8 +64,9 @@
     }
   }
 
-  async function playAudioInput(inputPortName) {
-    const track = window.tatolab.inputTrack(inputPortName);
+  async function playAudioInput(group, index) {
+    const inputPortName = `${group}.${index}`;
+    const track = window.tatolab.inputTrack(group, index);
     if (track === null) {
       return;
     }
@@ -116,8 +118,8 @@
   }
   requestAnimationFrame(showStatus);
 
-  drawVideoInput("video_in_0");
-  playAudioInput("audio_in_0");
+  drawVideoInput("video_in", 0);
+  playAudioInput("audio_in", 0);
 </script>
 </body>
 </html>

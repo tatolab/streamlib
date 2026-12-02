@@ -53,23 +53,37 @@ const PAGE_BRIDGE_BOOTSTRAP_SCRIPT: &str = r#"(() => {
     }
     publishJson(json);
   };
-  const wiredInputs = new Map(
-    JSON.parse(__TATOLAB_PAGE_INPUT_TRACKS_JSON__).map((track) => [track.input_port_name, track.kind])
-  );
+  // Each wired input is element `index` of the array `group`, its port `group.index.member`.
+  const wiredInputs = new Map();
+  for (const track of JSON.parse(__TATOLAB_PAGE_INPUT_TRACKS_JSON__)) {
+    const [group, index] = track.input_port_name.split(".");
+    if (!wiredInputs.has(group)) {
+      wiredInputs.set(group, new Map());
+    }
+    wiredInputs.get(group).set(Number(index), track);
+  }
   const MOST_CHUNKS_WAITING_BY_KIND = { video: 2, audio: 32 };
   const openInputs = new Map();
-  const inputTrack = (inputPortName) => {
-    const kind = wiredInputs.get(inputPortName);
-    if (kind === undefined || typeof MediaStreamTrackGenerator !== "function") {
+  const inputTrack = (group, index) => {
+    const track = wiredInputs.get(group)?.get(index);
+    if (track === undefined || typeof MediaStreamTrackGenerator !== "function") {
       return null;
     }
-    let openInput = openInputs.get(inputPortName);
+    let openInput = openInputs.get(track.input_port_name);
     if (openInput === undefined) {
-      const generator = new MediaStreamTrackGenerator({ kind });
+      const generator = new MediaStreamTrackGenerator({ kind: track.kind });
       openInput = { generator, writer: generator.writable.getWriter(), chunksWaiting: 0 };
-      openInputs.set(inputPortName, openInput);
+      openInputs.set(track.input_port_name, openInput);
     }
     return openInput.generator;
+  };
+  const inputTracks = (group) => {
+    const elements = wiredInputs.get(group);
+    if (elements === undefined) {
+      return [];
+    }
+    const elementCount = Math.max(...elements.keys()) + 1;
+    return Array.from({ length: elementCount }, (_, index) => inputTrack(group, index));
   };
   const deliverPageInput = (kind, inputPortName, widthOrSampleRate, heightOrChannelCount, timestampMicroseconds, payload) => {
     const openInput = openInputs.get(inputPortName);
@@ -102,7 +116,7 @@ const PAGE_BRIDGE_BOOTSTRAP_SCRIPT: &str = r#"(() => {
     enumerable: false,
   });
   Object.defineProperty(window, "tatolab", {
-    value: Object.freeze({ publish, inputTrack }),
+    value: Object.freeze({ publish, inputTrack, inputTracks }),
     enumerable: false,
   });
 })();"#;
@@ -624,7 +638,7 @@ mod tests {
         let payload = [9u8, 8, 7, 6, 5, 4, 3, 2];
         let chunk = PageInputChunk {
             kind: PageInputChunkKind::VideoFrameRgba,
-            input_port_name: "video_in_0",
+            input_port_name: "video_in.0.video",
             width_or_sample_rate: 2,
             height_or_channel_count: 1,
             timestamp_ns: -5,
@@ -641,7 +655,7 @@ mod tests {
     fn a_page_input_chunk_refuses_memory_of_another_size_and_a_header_past_its_end() {
         let chunk = PageInputChunk {
             kind: PageInputChunkKind::AudioBlockF32,
-            input_port_name: "audio_in_0",
+            input_port_name: "audio_in.0.audio",
             width_or_sample_rate: 48_000,
             height_or_channel_count: 2,
             timestamp_ns: 0,
@@ -662,11 +676,12 @@ mod tests {
 
     #[test]
     fn the_bootstrap_carries_the_wired_inputs_as_one_string_it_parses() {
-        let script =
-            page_bridge_bootstrap_script(r#"[{"input_port_name":"video_in_0","kind":"video"}]"#);
+        let script = page_bridge_bootstrap_script(
+            r#"[{"input_port_name":"video_in.0.video","kind":"video"}]"#,
+        );
         assert!(!script.contains(PAGE_INPUT_TRACKS_PLACEHOLDER));
         assert!(script.contains(
-            r#"JSON.parse("[{\"input_port_name\":\"video_in_0\",\"kind\":\"video\"}]")"#
+            r#"JSON.parse("[{\"input_port_name\":\"video_in.0.video\",\"kind\":\"video\"}]")"#
         ));
         assert!(script.contains(PAGE_INPUT_DELIVERER_FUNCTION_NAME));
     }

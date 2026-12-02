@@ -3,7 +3,7 @@
 
 //! Telling a page that plays none of its wired audio apart from a broken one.
 //!
-//! A page hears a wired `audio_in_N` only once it plays the track
+//! A page hears a wired element of `audio_in` only once it plays the track
 //! `window.tatolab.inputTrack` gives it. A page that never does, or whose
 //! AudioContext never starts, leaves `audio` silent with nothing in the log, and
 //! that silence looks the same as a broken input. So does an input that
@@ -25,7 +25,7 @@ pub const PAGE_AUDIO_SILENCE_GRACE: Duration = Duration::from_secs(5);
 /// publishes no audio, and says so once.
 #[derive(Debug)]
 pub struct PageAudioSilenceWatch {
-    wired_audio_input_port_names: Vec<String>,
+    wired_audio_input_tracks: Vec<PageInputTrack>,
     state: PageAudioSilenceWatchState,
 }
 
@@ -46,18 +46,18 @@ impl PageAudioSilenceWatch {
     pub fn of_the_page_input_tracks<'track>(
         page_input_tracks: impl IntoIterator<Item = &'track PageInputTrack>,
     ) -> Self {
-        let wired_audio_input_port_names: Vec<String> = page_input_tracks
+        let wired_audio_input_tracks: Vec<PageInputTrack> = page_input_tracks
             .into_iter()
             .filter(|track| track.kind == PageInputTrackKind::Audio)
-            .map(|track| track.input_port_name.clone())
+            .cloned()
             .collect();
-        let state = if wired_audio_input_port_names.is_empty() {
+        let state = if wired_audio_input_tracks.is_empty() {
             PageAudioSilenceWatchState::Settled
         } else {
             PageAudioSilenceWatchState::WaitingForAnInputBlock
         };
         Self {
-            wired_audio_input_port_names,
+            wired_audio_input_tracks,
             state,
         }
     }
@@ -100,8 +100,20 @@ impl PageAudioSilenceWatch {
             return None;
         }
         self.state = PageAudioSilenceWatchState::Settled;
-        let first_wired = self.wired_audio_input_port_names.first()?;
-        let wired = self.wired_audio_input_port_names.join(", ");
+        let first_wired = self.wired_audio_input_tracks.first()?;
+        let first_wired_call = match first_wired.array_element() {
+            Some((group, index)) => format!("`window.tatolab.inputTrack(\"{group}\", {index})`"),
+            None => format!(
+                "the track `window.tatolab.inputTrack` gives for {}",
+                first_wired.input_port_name
+            ),
+        };
+        let wired = self
+            .wired_audio_input_tracks
+            .iter()
+            .map(|track| track.input_port_name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
         let silent_for_s = silent_for.as_secs();
         if counters
             .page_input_audio_blocks_with_sound_delivered
@@ -119,7 +131,7 @@ impl PageAudioSilenceWatch {
             "the page has published no audio in the {silent_for_s} s since input audio began \
              reaching it, so `audio` stays silent; its wired audio inputs are ({wired}), \
              and a page plays one by playing, for example, \
-             `window.tatolab.inputTrack(\"{first_wired}\")` through an audio element or a \
+             {first_wired_call} through an audio element or a \
              started AudioContext"
         ))
     }
