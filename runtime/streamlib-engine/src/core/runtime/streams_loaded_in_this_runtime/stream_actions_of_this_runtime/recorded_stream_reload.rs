@@ -301,8 +301,7 @@ impl Runner {
             } else {
                 record
             };
-            let failed_for_more_than_a_refused_start =
-                record.is_failed() && !record.starts_again_by_itself();
+            let failed_for_more_than_a_refused_start = record.is_held_stopped_by_its_failure();
             let playback_after_the_load = if record.stopped || failed_for_more_than_a_refused_start
             {
                 ProjectPlaybackAfterItsLoad::HeldStopped
@@ -363,10 +362,11 @@ impl Runner {
                     if !(ended && is_interrupted())
                         && let Err(not_written) =
                             stream_records.change_the_record(&stream_id, |recorded| {
-                                if ended && recorded.is_failed() {
-                                    return;
-                                }
-                                recorded.fail_as(start_refusal.kind, failed_because);
+                                recorded.record_its_refused_start(
+                                    start_refusal.kind,
+                                    failed_because,
+                                    ended,
+                                );
                             })
                     {
                         tracing::error!(

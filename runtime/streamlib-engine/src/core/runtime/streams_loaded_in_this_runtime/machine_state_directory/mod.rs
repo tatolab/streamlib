@@ -86,7 +86,8 @@ impl StreamFailureKind {
 
     /// Whether it is a refused start of a stream that stays loaded, which the runtime starts
     /// again by itself. A stream whose shutdown was requested ends instead, so its refused start
-    /// is not one.
+    /// is not one. A clock this runtime does not run is fixed in the stream's code, so its
+    /// diagnostic says to fix the code, and the start again its edit brings picks the fix up.
     pub fn is_a_refused_start_the_runtime_makes_again(self) -> bool {
         match self {
             Self::StartRefused
@@ -195,6 +196,19 @@ impl StreamRecord {
         self.failed_as = Some(kind);
     }
 
+    /// Record the stream's start refused as `kind`, in `words`, unless the stream ended with its
+    /// record already failed, whose failure it keeps.
+    pub fn record_its_refused_start(
+        &mut self,
+        kind: StreamFailureKind,
+        words: String,
+        stream_ended: bool,
+    ) {
+        if !(stream_ended && self.is_failed()) {
+            self.fail_as(kind, words);
+        }
+    }
+
     /// The stream's failure, of the stream as a whole, while it is failed.
     pub fn failure(&self) -> Option<StreamFailure> {
         self.failed_because.as_ref().map(|words| {
@@ -226,6 +240,12 @@ impl StreamRecord {
     /// Whether the stream is failed.
     pub fn is_failed(&self) -> bool {
         self.failed_because.is_some()
+    }
+
+    /// Whether the stream's failure holds it stopped: it is failed, and not by a refused start
+    /// the runtime makes again.
+    pub fn is_held_stopped_by_its_failure(&self) -> bool {
+        self.is_failed() && !self.starts_again_by_itself()
     }
 
     /// Whether the runtime starts the stream again by itself: its start was refused, of a kind

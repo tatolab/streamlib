@@ -48,21 +48,15 @@ impl Runner {
             .stream_action_queue_of_each_project
             .the_runner_actions_run_on()
         else {
+            stream.log_route().run_entered(|| {
+                tracing::warn!(
+                    "the stream `{}` is held, and not started again: no runner runs its actions",
+                    stream.stream_id()
+                )
+            });
             return;
         };
-        let edits = match EditsOfOneStreamFromNowOn::of(stream.loaded_stream_identity()) {
-            Ok(edits) => edits,
-            Err(not_heard) => {
-                stream.log_route().run_entered(|| {
-                    tracing::warn!(
-                        "the stream `{}` is started again only after its waits, its edits not \
-                         heard: {not_heard}",
-                        stream.stream_id()
-                    )
-                });
-                EditsOfOneStreamFromNowOn::never()
-            }
-        };
+        let edits = EditsOfOneStreamFromNowOn::of_or_never(stream);
         stream.start_again_by(self.tokio_handle().spawn(
             start_again_until_nothing_is_left_to_start(runner, Arc::downgrade(stream), edits),
         ));
@@ -133,9 +127,11 @@ impl Runner {
                 let ended = stream.has_ended();
                 if let Err(not_recorded) =
                     self.change_the_record_of_the_stream(&stream_id, |record| {
-                        if !(ended && record.is_failed()) {
-                            record.fail_as(start_refusal.kind, start_refusal.to_string());
-                        }
+                        record.record_its_refused_start(
+                            start_refusal.kind,
+                            start_refusal.to_string(),
+                            ended,
+                        );
                     })
                 {
                     tracing::error!("{not_recorded}");
@@ -171,24 +167,26 @@ async fn start_again_until_nothing_is_left_to_start(
         let (runner, stream) = (Weak::clone(&runner), Weak::clone(&stream));
         let started_again = tokio::task::spawn_blocking(move || {
             let (Some(runner), Some(stream)) = (runner.upgrade(), stream.upgrade()) else {
-                return (AStartAgain::NothingLeftToStart, None);
+                return None;
             };
-            let started_again = runner.start_again_a_stream_whose_start_was_refused(&stream);
-            let edits_from_now_on = (started_again == AStartAgain::RefusedAgain)
-                .then(|| EditsOfOneStreamFromNowOn::of(stream.loaded_stream_identity()));
-            (started_again, edits_from_now_on)
+            match runner.start_again_a_stream_whose_start_was_refused(&stream) {
+                // Heard afresh past the refused start's own hold, which put the graph back and
+                // announced it.
+                AStartAgain::RefusedAgain => Some(EditsOfOneStreamFromNowOn::of_or_never(&stream)),
+                AStartAgain::Landed | AStartAgain::NothingLeftToStart => None,
+            }
         })
         .await;
         match started_again {
-            Ok((AStartAgain::RefusedAgain, Some(edits_from_now_on))) => {
-                // Heard afresh past the refused start's own hold, which put the graph back and
-                // announced it; a subscription that failed keeps the edits heard before.
-                if let Ok(edits_from_now_on) = edits_from_now_on {
-                    edits = edits_from_now_on;
-                }
+            Ok(Some(edits_from_now_on)) => edits = edits_from_now_on,
+            Ok(None) => return,
+            Err(start_again_ended) => {
+                tracing::error!(
+                    "a stream whose start was refused is no longer started again: \
+                     {start_again_ended}"
+                );
+                return;
             }
-            Ok((AStartAgain::RefusedAgain, None)) => {}
-            Ok((AStartAgain::Landed | AStartAgain::NothingLeftToStart, _)) | Err(_) => return,
         }
     }
 }
@@ -213,6 +211,21 @@ impl EditsOfOneStreamFromNowOn {
         Ok(Self {
             an_edit_landed,
             _subscription: Some(subscription),
+        })
+    }
+
+    /// The edits of `stream` announced from now on, or none ever when they cannot be heard, the
+    /// stream then started again only after its waits.
+    fn of_or_never(stream: &LoadedStreamInThisRuntime) -> Self {
+        Self::of(stream.loaded_stream_identity()).unwrap_or_else(|not_heard| {
+            stream.log_route().run_entered(|| {
+                tracing::warn!(
+                    "the stream `{}` is started again only after its waits, its edits not \
+                     heard: {not_heard}",
+                    stream.stream_id()
+                )
+            });
+            Self::never()
         })
     }
 

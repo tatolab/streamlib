@@ -43,7 +43,7 @@ impl Runner {
                     Some(record) => {
                         refuse_a_stream_whose_project_removal_is_queued(stream_id, record)?;
                         if !the_project_runs_once_its_queued_actions_run
-                            && ((record.is_failed() && !record.starts_again_by_itself())
+                            && (record.is_held_stopped_by_its_failure()
                                 || record.is_stopped_once_its_pending_stream_actions_run())
                         {
                             return Ok(None);
@@ -627,9 +627,14 @@ impl Runner {
                     held.log_route().run_entered(|| {
                         tracing::error!("the stream `{stream_id}` failed: {start_refusal}")
                     });
+                    let ended = held.has_ended();
                     if let Err(not_recorded) =
                         self.change_the_record_of_the_stream(&stream_id, |record| {
-                            record.fail_as(start_refusal.kind, start_refusal.to_string());
+                            record.record_its_refused_start(
+                                start_refusal.kind,
+                                start_refusal.to_string(),
+                                ended,
+                            );
                         })
                     {
                         tracing::error!("{not_recorded}");
