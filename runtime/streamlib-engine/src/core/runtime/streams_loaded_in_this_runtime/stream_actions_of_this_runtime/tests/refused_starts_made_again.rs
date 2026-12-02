@@ -40,10 +40,16 @@ fn runs(stream: &LoadedStreamInThisRuntime) -> bool {
     !stream.is_held_stopped() && stream.runtime_context.lock().is_some()
 }
 
-/// Wait until `stream` runs, and answer how long that took; fail the test past `deadline`.
-fn the_time_until_it_runs(stream: &LoadedStreamInThisRuntime, deadline: Duration) -> Duration {
+/// Wait until `stream` runs and its record, in `streams_directory`, has forgotten its refused
+/// start, which the start again writes once the stream runs, and answer how long that took; fail
+/// the test past `deadline`.
+fn the_time_until_it_runs(
+    stream: &LoadedStreamInThisRuntime,
+    streams_directory: &Path,
+    deadline: Duration,
+) -> Duration {
     let waited_from = Instant::now();
-    while !runs(stream) {
+    while !runs(stream) || the_record_of(streams_directory, stream.stream_id()).is_failed() {
         assert!(
             waited_from.elapsed() < deadline,
             "the stream `{}` was never started again",
@@ -106,7 +112,7 @@ fn a_play_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
         "{listed:?}"
     );
 
-    the_time_until_it_runs(&held, A_START_AGAIN_TEST_DEADLINE);
+    the_time_until_it_runs(&held, state_directory.path(), A_START_AGAIN_TEST_DEADLINE);
 
     let still_loaded = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(Arc::ptr_eq(&held, &still_loaded), "started in place");
@@ -161,7 +167,7 @@ fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_t
         "the record keeps the refusal of this start: {recorded:?}"
     );
 
-    the_time_until_it_runs(&held, A_START_AGAIN_TEST_DEADLINE);
+    the_time_until_it_runs(&held, state_directory.path(), A_START_AGAIN_TEST_DEADLINE);
 
     assert!(!the_record_of(state_directory.path(), &refused).is_failed());
 }
@@ -276,7 +282,7 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
     held.remove_node(&unbuildable).unwrap();
     let edited_at = refused_at.elapsed();
 
-    the_time_until_it_runs(&held, A_START_AGAIN_TEST_DEADLINE);
+    the_time_until_it_runs(&held, state_directory.path(), A_START_AGAIN_TEST_DEADLINE);
     let started_at = refused_at.elapsed();
     assert!(
         started_at < Duration::from_millis(6_500),
