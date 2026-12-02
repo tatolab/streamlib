@@ -143,7 +143,6 @@
 1 no-inline-test-module runtime/streamlib-engine/src/core/graph/components/out_of_process_link_wire_replies_component.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/graph/components/node_metrics.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/graph/components/shader_node_fused_group_component.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/graph/components/state_component.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/graph/components/step_progress_of_one_node_component.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/graph/edges/input_link_port_ref.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/graph/edges/link.rs

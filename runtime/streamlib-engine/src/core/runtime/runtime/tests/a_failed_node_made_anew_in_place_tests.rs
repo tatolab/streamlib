@@ -207,7 +207,7 @@ impl ThreeNodesOnStubDevices {
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
         let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "stub");
-        let mut add = |device: i64| {
+        let add = |device: i64| {
             let node_uuid = Uuid::new_v4();
             let node_run_id = stream
                 .add_node(
