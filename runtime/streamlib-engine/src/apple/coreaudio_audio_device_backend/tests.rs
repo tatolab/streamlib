@@ -4,15 +4,17 @@
 use objc2_audio_toolbox::{kAudioUnitScope_Global, kAudioUnitScope_Input};
 use objc2_core_audio::{AudioObjectID, kAudioObjectUnknown};
 
+use crate::core::Error;
 use crate::core::context::{
     AudioCaptureDeviceKind, AudioSampleFormat, AudioStreamFormat, CapturedAudioBlockFromDevice,
     RequestedAudioStreamFormat,
 };
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 
 use super::audio_objects_and_device_discovery::{
     CoreAudioDevice, CoreAudioStreamDirection, capture_devices_default_first,
     duration_of_frames_in_ns, first_sample_timestamp_ns, interleaved_f32_description_of,
-    osstatus_text, refusal_for_a_named_audio_device_that_is_not_attached,
+    osstatus_text, refusal_for_a_named_audio_device_that_is_not_attached, the_named_device_among,
 };
 use super::capture_stream::CoreAudioCaptureDelivery;
 use super::hal_output_unit::CoreAudioStreamFormatBridge;
@@ -169,6 +171,55 @@ fn a_named_device_with_nothing_attached_says_no_device_carries_that_direction() 
     assert!(
         refusal.contains("no device on this Mac carries playback"),
         "{refusal}"
+    );
+}
+
+/// A named device is missing only once a listing worked and holds none by that id; a listing
+/// CoreAudio failed is refused as itself and never as a missing device.
+///
+/// Mental revert: read a failed listing as an empty one, and a named microphone is reported
+/// missing without anything having been listed.
+#[test]
+fn a_named_device_is_missing_only_after_a_listing_that_worked() {
+    let missing = the_named_device_among(
+        "NoSuchDeviceUID",
+        CoreAudioStreamDirection::Capture,
+        Ok(Vec::new()),
+    )
+    .expect_err("nothing is attached");
+    assert!(
+        matches!(
+            missing,
+            Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::Missing,
+                ..
+            })
+        ),
+        "{missing:?}"
+    );
+
+    let unlisted = the_named_device_among(
+        "NoSuchDeviceUID",
+        CoreAudioStreamDirection::Capture,
+        Err(Error::Runtime("CoreAudio could not list".to_owned())),
+    )
+    .expect_err("the listing failed");
+    assert!(matches!(unlisted, Error::Runtime(_)), "{unlisted:?}");
+
+    let attached = CoreAudioDevice {
+        object_id: 42,
+        uid: "BuiltInMicrophoneDevice".into(),
+        name: "MacBook Pro Microphone".into(),
+    };
+    assert_eq!(
+        the_named_device_among(
+            "BuiltInMicrophoneDevice",
+            CoreAudioStreamDirection::Capture,
+            Ok(vec![attached.clone()]),
+        )
+        .expect("the device is attached")
+        .object_id,
+        42
     );
 }
 

@@ -171,11 +171,13 @@ pub(super) fn audio_object_property<T: Copy + Default>(
 
 /// A variable-size property value, as the bytes CoreAudio wrote, in a buffer
 /// aligned for the structs such properties hold.
+///
+/// Refused with the `OSStatus` of the read CoreAudio failed.
 fn audio_object_property_words(
     object_id: AudioObjectID,
     selector: AudioObjectPropertySelector,
     scope: AudioObjectPropertyScope,
-) -> Option<(Vec<u64>, usize)> {
+) -> std::result::Result<(Vec<u64>, usize), i32> {
     let address = property_address(selector, scope);
     let mut byte_count = 0u32;
     // SAFETY: `byte_count` is a writable `u32`.
@@ -189,7 +191,7 @@ fn audio_object_property_words(
         )
     };
     if status != NO_ERR {
-        return None;
+        return Err(status);
     }
     let mut words = vec![0u64; (byte_count as usize).div_ceil(8).max(1)];
     // SAFETY: `words` holds at least `byte_count` writable bytes.
@@ -203,18 +205,20 @@ fn audio_object_property_words(
             NonNull::from(words.as_mut_slice()).cast(),
         )
     };
-    (status == NO_ERR).then_some((words, byte_count as usize))
+    if status != NO_ERR {
+        return Err(status);
+    }
+    Ok((words, byte_count as usize))
 }
 
-/// A list of `AudioObjectID`s — devices, or a device's streams.
+/// A list of `AudioObjectID`s — devices, or a device's streams; refused with the `OSStatus` of
+/// the read CoreAudio failed.
 fn audio_object_id_list_property(
     object_id: AudioObjectID,
     selector: AudioObjectPropertySelector,
     scope: AudioObjectPropertyScope,
-) -> Vec<AudioObjectID> {
-    let Some((words, byte_count)) = audio_object_property_words(object_id, selector, scope) else {
-        return Vec::new();
-    };
+) -> std::result::Result<Vec<AudioObjectID>, i32> {
+    let (words, byte_count) = audio_object_property_words(object_id, selector, scope)?;
     // SAFETY: CoreAudio wrote `byte_count` bytes of packed `AudioObjectID`s.
     let ids = unsafe {
         std::slice::from_raw_parts(
@@ -222,7 +226,7 @@ fn audio_object_id_list_property(
             byte_count / std::mem::size_of::<AudioObjectID>(),
         )
     };
-    ids.to_vec()
+    Ok(ids.to_vec())
 }
 
 /// A `CFStringRef` property, which CoreAudio hands over retained.
@@ -256,7 +260,7 @@ pub(super) fn channel_count_of(
     object_id: AudioObjectID,
     direction: CoreAudioStreamDirection,
 ) -> u32 {
-    let Some((words, byte_count)) = audio_object_property_words(
+    let Ok((words, byte_count)) = audio_object_property_words(
         object_id,
         kAudioDevicePropertyStreamConfiguration,
         direction.device_property_scope(),
@@ -292,16 +296,29 @@ pub(super) fn describe_device(object_id: AudioObjectID) -> CoreAudioDevice {
 }
 
 /// Every device carrying at least one channel in `direction`.
-pub(super) fn devices_carrying(direction: CoreAudioStreamDirection) -> Vec<CoreAudioDevice> {
-    audio_object_id_list_property(
+pub(super) fn devices_carrying(
+    direction: CoreAudioStreamDirection,
+) -> Result<Vec<CoreAudioDevice>> {
+    let system_devices = audio_object_id_list_property(
         kAudioObjectSystemObject as AudioObjectID,
         kAudioHardwarePropertyDevices,
         kAudioObjectPropertyScopeGlobal,
     )
-    .into_iter()
-    .filter(|&object_id| channel_count_of(object_id, direction) > 0)
-    .map(describe_device)
-    .collect()
+    .map_err(|status| Error::Runtime(refusal_of_a_failed_device_list_read(status)))?;
+    Ok(system_devices
+        .into_iter()
+        .filter(|&object_id| channel_count_of(object_id, direction) > 0)
+        .map(describe_device)
+        .collect())
+}
+
+/// The refusal of a read of this Mac's device list that CoreAudio failed with `status`: its own
+/// refusal, never a device missing, since nothing was listed.
+fn refusal_of_a_failed_device_list_read(status: i32) -> String {
+    format!(
+        "CoreAudio could not list this Mac's audio devices ({}), so no device can be looked up",
+        osstatus_text(status)
+    )
 }
 
 /// `devices` as the capture devices a stream opens by UID, the one whose object is
@@ -349,6 +366,7 @@ pub fn built_in_audio_device_uid(direction: CoreAudioStreamDirection) -> Option<
         CoreAudioStreamDirection::Playback => u32::from_be_bytes(*b"ispk"),
     };
     devices_carrying(direction)
+        .ok()?
         .into_iter()
         .find(|device| {
             audio_object_property::<u32>(
@@ -387,7 +405,18 @@ pub(super) fn resolve_requested_device(
                 .into()
             });
     };
-    let attached = devices_carrying(direction);
+    the_named_device_among(device_id, direction, devices_carrying(direction))
+}
+
+/// The device `device_id` names among `attached`, the devices carrying `direction` as a listing
+/// of them came back: missing only once a listing worked and holds no device by that id, and a
+/// listing that failed refused as itself.
+pub(super) fn the_named_device_among(
+    device_id: &str,
+    direction: CoreAudioStreamDirection,
+    attached: Result<Vec<CoreAudioDevice>>,
+) -> Result<CoreAudioDevice> {
+    let attached = attached?;
     attached
         .iter()
         .find(|device| device.uid == device_id)
@@ -483,8 +512,9 @@ pub(super) fn capture_latency_in_frames_of(device: &CoreAudioDevice) -> u32 {
             .unwrap_or(0);
     let stream_latency =
         audio_object_id_list_property(device.object_id, kAudioDevicePropertyStreams, scope)
-            .first()
-            .and_then(|&stream_id| {
+            .ok()
+            .and_then(|streams| streams.first().copied())
+            .and_then(|stream_id| {
                 audio_object_property::<u32>(
                     stream_id,
                     kAudioStreamPropertyLatency,

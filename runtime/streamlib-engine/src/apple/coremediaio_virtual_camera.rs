@@ -13,6 +13,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use objc2_core_foundation::{CFDictionary, CFRetained, CFString, CFType};
 use objc2_core_media::{
     CMClock, CMSampleBuffer, CMSampleTimingInfo, CMSimpleQueue, CMTime, CMVideoFormatDescription,
@@ -142,6 +143,25 @@ pub enum CoreMediaIoCameraRefusal {
     /// The frame handed over is not the offered extent's YUY2 picture.
     #[error("{TATO_STUDIO_CAMERA_NAME}: {0}")]
     FrameRefused(String),
+}
+
+impl From<CoreMediaIoCameraRefusal> for crate::core::Error {
+    /// The camera absent or fed by another stream is the device's refusal, missing or busy;
+    /// a damaged install, a failed call and a refused frame stay the camera's own.
+    fn from(refusal: CoreMediaIoCameraRefusal) -> Self {
+        let words = refusal.to_string();
+        match refusal {
+            CoreMediaIoCameraRefusal::CameraNotRunning { .. } => {
+                DeviceRefusal::new(WhyTheDeviceRefused::Missing, words).into()
+            }
+            CoreMediaIoCameraRefusal::CameraFedByAnotherStream => {
+                DeviceRefusal::new(WhyTheDeviceRefused::Busy, words).into()
+            }
+            CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream
+            | CoreMediaIoCameraRefusal::CallFailed { .. }
+            | CoreMediaIoCameraRefusal::FrameRefused(_) => Self::Runtime(words),
+        }
+    }
 }
 
 type Result<T> = std::result::Result<T, CoreMediaIoCameraRefusal>;
@@ -582,4 +602,42 @@ fn sample_buffer_of(
             },
         )?)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::Error;
+
+    /// The camera absent is refused as missing and the camera fed by another stream as busy,
+    /// each in the camera's words; a damaged install stays the camera's own refusal.
+    ///
+    /// Mental revert: turn every refusal into a runtime error, and a camera another stream
+    /// feeds reads as a value of the sink the person must change.
+    #[test]
+    fn the_camera_absent_or_fed_elsewhere_is_the_devices_refusal() {
+        for (refusal, why) in [
+            (
+                CoreMediaIoCameraRefusal::CameraNotRunning {
+                    what_to_do: "Open Tato Studio".to_owned(),
+                },
+                WhyTheDeviceRefused::Missing,
+            ),
+            (
+                CoreMediaIoCameraRefusal::CameraFedByAnotherStream,
+                WhyTheDeviceRefused::Busy,
+            ),
+        ] {
+            let words = refusal.to_string();
+            let Error::DeviceRefused(device_refusal) = Error::from(refusal) else {
+                panic!("{words}: the device's refusal");
+            };
+            assert_eq!(device_refusal.why, why);
+            assert_eq!(device_refusal.words, words);
+        }
+        assert!(matches!(
+            Error::from(CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream),
+            Error::Runtime(_)
+        ));
+    }
 }

@@ -10,6 +10,7 @@ import traceback
 from typing import Any, Optional
 
 from tatolab.stream import (
+    DeviceRefused,
     NodeLinkDataAccess,
     log,
 )
@@ -98,6 +99,19 @@ def computed_value_builds_on_the_escalate_wire(
         "building_again": builds.building_again,
         "latest_build_failed": latest_build_failed,
     }
+
+
+def setup_refusal_reply_for(setup_failure: Exception) -> "dict[str, Any]":
+    """The parent's answer to a `setup()` that raised `setup_failure`: its words and traceback,
+    and, for a `tatolab.stream.DeviceRefused`, why the device refused, so the node shows the
+    device's kind rather than a refused setup."""
+    reply: "dict[str, Any]" = {
+        "rpc": "error",
+        "error": f"{setup_failure}\n{traceback.format_exc()}",
+    }
+    if isinstance(setup_failure, DeviceRefused):
+        reply["device_refused"] = setup_failure.why
+    return reply
 
 
 class HelperProcessLifecycle:
@@ -438,13 +452,7 @@ class HelperProcessLifecycle:
             return
         except Exception as setup_failure:
             self._setup_raised_on_its_own = True
-            self._answer_the_parent(
-                command,
-                {
-                    "rpc": "error",
-                    "error": f"{setup_failure}\n{traceback.format_exc()}",
-                },
-            )
+            self._answer_the_parent(command, setup_refusal_reply_for(setup_failure))
             return
         self._set_up_succeeded = True
         self._tell_the_parent_whether_the_node_is_ready()

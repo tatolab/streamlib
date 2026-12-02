@@ -12,7 +12,13 @@ import errno
 import importlib.metadata
 
 import pytest
-from tatolab.stream import ColorInfo, StreamBuilder, run_graph_generator, graph_generator
+from tatolab.stream import (
+    ColorInfo,
+    DeviceRefused,
+    StreamBuilder,
+    graph_generator,
+    run_graph_generator,
+)
 from tatolab.stream._node_declaration import (
     NODE_DECLARATION_EXECUTION_STAMP,
     NODE_DECLARATION_INPUT_PORTS_STAMP,
@@ -44,6 +50,7 @@ from tatolab.virtualcamera.v4l2loopback_control_node import (
     create_or_reclaim_device_then,
     find_device_carrying_label,
     loopback_config_for_a_new_camera,
+    raised_as_its_errno_says,
     removal_was_refused_because_a_reader_holds_the_device,
 )
 from tatolab.virtualcamera.virtual_camera_naming import (
@@ -109,15 +116,23 @@ def test_a_writable_control_node_opens_the_loopback_door():
 
 
 @pytest.mark.parametrize(
-    "access", [ControlNodeAccess.ABSENT, ControlNodeAccess.NOT_WRITABLE]
+    ("access", "why"),
+    [(ControlNodeAccess.ABSENT, "missing"), (ControlNodeAccess.NOT_WRITABLE, "not_permitted")],
 )
-def test_no_permission_refuses_naming_the_camera_the_node_and_the_verb(access):
+def test_no_permission_refuses_as_the_device_naming_the_camera_the_node_and_the_verb(access, why):
+    """An absent control node is the loopback module missing, and one this user may not write
+    is not permitted: each a device's refusal, so the node shows the device's kind rather than
+    a value to change.
+
+    Mental revert: refuse both with a `RuntimeError`, and the node shows
+    `computed_value_build_failed`."""
     refusal = loopback_door_refusal_or_none("Desk cam", access)
 
-    assert refusal is not None
-    assert '"Desk cam"' in refusal
-    assert f"/dev/v4l2loopback is {access.value}" in refusal
-    assert "`tatolab enable-virtual-camera`" in refusal
+    assert isinstance(refusal, DeviceRefused)
+    assert refusal.why == why
+    assert '"Desk cam"' in refusal.words
+    assert f"/dev/v4l2loopback is {access.value}" in refusal.words
+    assert "`tatolab enable-virtual-camera`" in refusal.words
 
 
 @pytest.mark.parametrize("access", list(ControlNodeAccess))
@@ -174,19 +189,23 @@ def test_any_other_platform_is_refused():
     assert "win32" in refusal
 
 
-def test_auto_with_neither_door_names_both_refusals_and_the_verb():
-    loopback_refusal = loopback_door_refusal_or_none(
-        "Desk cam", ControlNodeAccess.ABSENT
-    )
+@pytest.mark.parametrize(
+    "access", [ControlNodeAccess.ABSENT, ControlNodeAccess.NOT_WRITABLE]
+)
+def test_auto_with_neither_door_names_both_refusals_and_the_verb_for_the_loopback_doors_reason(
+    access,
+):
+    loopback_refusal = loopback_door_refusal_or_none("Desk cam", access)
     assert loopback_refusal is not None
 
     refusal = neither_door_opens_refusal(
         "Desk cam", loopback_refusal, "no PipeWire daemon answers"
     )
 
-    assert '"Desk cam": neither camera door opens' in refusal
-    assert "`tatolab enable-virtual-camera`" in refusal
-    assert "no PipeWire daemon answers" in refusal
+    assert refusal.why == loopback_refusal.why
+    assert '"Desk cam": neither camera door opens' in refusal.words
+    assert "`tatolab enable-virtual-camera`" in refusal.words
+    assert "no PipeWire daemon answers" in refusal.words
 
 
 def the_node_named(node_name: str) -> TheNodeAVirtualCameraIsNamedFor:
@@ -285,6 +304,45 @@ def test_a_setup_that_fails_after_creating_its_device_removes_it_and_leaves_a_re
         create_or_reclaim_device_then(control_node, "Third cam", lambda n, r: n) == 42
     )
     assert control_node.removed == [42]
+
+
+@pytest.mark.parametrize(
+    ("errno_number", "why"),
+    [
+        (errno.ENOENT, "missing"),
+        (errno.ENODEV, "missing"),
+        (errno.ENXIO, "missing"),
+        (errno.EBUSY, "busy"),
+        (errno.EACCES, "not_permitted"),
+        (errno.EPERM, "not_permitted"),
+        (errno.EINVAL, None),
+        (errno.EIO, None),
+    ],
+)
+def test_a_refusal_whose_errno_names_the_device_is_raised_as_the_devices(errno_number, why):
+    raised = raised_as_its_errno_says("its words", OSError(errno_number, "refused"))
+
+    if why is None:
+        assert type(raised) is RuntimeError
+        assert str(raised) == "its words"
+    else:
+        assert isinstance(raised, DeviceRefused)
+        assert (raised.why, raised.words) == (why, "its words")
+
+
+def test_a_camera_the_module_will_not_let_this_user_create_is_not_permitted():
+    """Mental revert: raise every `CTL_ADD` refusal as a `RuntimeError`, and a module that
+    refuses this user reads as a value of the sink to change."""
+
+    class RefusingControlNode(FakeControlNode):
+        def add_device(self, config: abi.V4l2LoopbackConfig) -> int:
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+    with pytest.raises(DeviceRefused) as refused:
+        create_or_reclaim_device_then(RefusingControlNode({}), "Desk cam", lambda n, r: n)
+
+    assert refused.value.why == "not_permitted"
+    assert '"Desk cam": the module refused to create a camera' in refused.value.words
 
 
 def test_a_busy_removal_is_the_reader_still_holding_the_camera():

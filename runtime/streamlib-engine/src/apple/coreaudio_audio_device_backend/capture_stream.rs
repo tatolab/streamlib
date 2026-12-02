@@ -23,6 +23,7 @@ use crate::core::context::{
     CapturedAudioBlockFromDevice, CapturedAudioBlockHandOff, DeviceStreamFailureRecorder,
     DeviceStreamLivenessReport,
 };
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
@@ -373,8 +374,28 @@ pub(super) enum MicrophoneAccessForTheStream {
     AwaitingTheUsersAnswer {
         parked_hand_off: Option<CapturedAudioBlockHandOff>,
     },
-    /// The user refused, or a device refused a unit; the text says which.
-    Refused(String),
+    /// The user refused, or a device refused a unit.
+    Refused(CaptureStreamRefusal),
+}
+
+/// Why a capture stream will never bind a unit.
+#[derive(Clone, Debug)]
+pub(super) enum CaptureStreamRefusal {
+    /// The person refused this process the microphone when asked.
+    MicrophoneNotPermitted(DeviceRefusal),
+    /// The device refused a unit, for the reason in these words.
+    UnitNotBound(String),
+}
+
+impl CaptureStreamRefusal {
+    /// The refusal a start of the stream is answered with: the device's where the person
+    /// refused the microphone, so the node shows it not permitted.
+    fn refusal_of_a_start(&self) -> Error {
+        match self {
+            Self::MicrophoneNotPermitted(refusal) => Error::DeviceRefused(refusal.clone()),
+            Self::UnitNotBound(why) => Error::Configuration(why.clone()),
+        }
+    }
 }
 
 pub(super) struct CoreAudioCaptureControl {
@@ -422,7 +443,8 @@ impl CoreAudioStreamControlThatFollowsItsDevice for CoreAudioCaptureControl {
     }
 
     fn release_the_unit_after_a_failed_rebind(&mut self, failure: String) {
-        self.microphone_access = MicrophoneAccessForTheStream::Refused(failure);
+        self.microphone_access =
+            MicrophoneAccessForTheStream::Refused(CaptureStreamRefusal::UnitNotBound(failure));
     }
 }
 
@@ -542,7 +564,10 @@ fn the_users_microphone_answer_arrived(
         control
             .device_binding
             .record_the_failure_that_ended_the_stream(refusal.clone());
-        control.microphone_access = MicrophoneAccessForTheStream::Refused(refusal);
+        control.microphone_access =
+            MicrophoneAccessForTheStream::Refused(CaptureStreamRefusal::MicrophoneNotPermitted(
+                DeviceRefusal::new(WhyTheDeviceRefused::NotPermitted, refusal),
+            ));
         return;
     }
     tracing::info!(device = %control.device_binding.device, "microphone access allowed");
@@ -556,8 +581,9 @@ fn the_users_microphone_answer_arrived(
             control
                 .device_binding
                 .record_the_failure_that_ended_the_stream(bind_failure.to_string());
-            control.microphone_access =
-                MicrophoneAccessForTheStream::Refused(bind_failure.to_string());
+            control.microphone_access = MicrophoneAccessForTheStream::Refused(
+                CaptureStreamRefusal::UnitNotBound(bind_failure.to_string()),
+            );
         }
         Ok(mut capture_unit) => {
             let started = match parked_hand_off {
@@ -594,9 +620,7 @@ impl AudioCaptureStream for CoreAudioCaptureStream {
                 *parked_hand_off = Some(hand_off);
                 Ok(())
             }
-            MicrophoneAccessForTheStream::Refused(refusal) => {
-                Err(Error::Configuration(refusal.clone()))
-            }
+            MicrophoneAccessForTheStream::Refused(refusal) => Err(refusal.refusal_of_a_start()),
         }
     }
 
