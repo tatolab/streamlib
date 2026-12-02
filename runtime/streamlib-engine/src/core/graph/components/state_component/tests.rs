@@ -542,3 +542,59 @@ fn each_write_that_changes_a_published_state_is_published_on_its_streams_topic()
         "a write that changed nothing was published"
     );
 }
+
+/// A node failed again soon after each make-anew waits twice as long each time, up to the
+/// longest wait, so the runtime never retries it in a tight loop; each failure is counted, so a
+/// retry planned for an older failure can tell it is stale.
+///
+/// Mental-revert: a wait taken afresh on each failure retries a node whose cause stays every
+/// second for good, and a count left unraised lets a stale retry make a newer failure anew.
+#[test]
+fn the_runtime_waits_twice_as_long_for_each_failure_soon_after_a_make_anew() {
+    let state = ObservableNodeState::new(NodeState::Pending);
+    let mut waits = Vec::new();
+    for failure in 1..=7 {
+        state.fail_as(
+            NodeFailureCause::HelperProcessStoppedAnswering,
+            "it stopped",
+        );
+        assert_eq!(state.failures_so_far(), failure);
+        waits.push(
+            state
+                .take_the_wait_before_the_runtime_makes_it_anew()
+                .as_secs(),
+        );
+        state.forget_its_failure_to_be_built_anew();
+        assert_eq!(state.current(), NodeState::Pending);
+        assert_eq!(state.failure_cause(), None);
+    }
+    assert_eq!(waits, vec![1, 2, 4, 8, 16, 30, 30]);
+}
+
+/// A node that ran a healthy run since it was last made anew waits the first wait again.
+///
+/// Mental-revert: a wait never reset keeps a node that failed once a day at thirty seconds.
+#[test]
+fn a_healthy_run_since_the_last_make_anew_brings_the_wait_back_to_the_first() {
+    let state = ObservableNodeState::new(NodeState::Pending);
+    for _ in 0..3 {
+        state.fail_as(
+            NodeFailureCause::HelperProcessStoppedAnswering,
+            "it stopped",
+        );
+        state.take_the_wait_before_the_runtime_makes_it_anew();
+        state.forget_its_failure_to_be_built_anew();
+    }
+    state.retries_by_the_runtime.lock().made_anew_at = Instant::now()
+        .checked_sub(CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF + Duration::from_secs(1));
+
+    state.fail_as(
+        NodeFailureCause::HelperProcessStoppedAnswering,
+        "it stopped",
+    );
+
+    assert_eq!(
+        state.take_the_wait_before_the_runtime_makes_it_anew(),
+        Duration::from_secs(1)
+    );
+}

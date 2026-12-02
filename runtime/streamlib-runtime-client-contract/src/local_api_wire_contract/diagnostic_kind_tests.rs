@@ -28,7 +28,7 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::HelperProcessKeepsDying,
             "helper_process_keeps_dying",
-            "wait_while_the_runtime_retries",
+            "fix_the_code",
         ),
         (
             DiagnosticKindOnTheWire::HelperProcessNotRestarted,
@@ -53,7 +53,7 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::DeviceStreamFormatNeverSettled,
             "device_stream_format_never_settled",
-            "wait_while_the_runtime_retries",
+            "change_an_input",
         ),
         (
             DiagnosticKindOnTheWire::NodeIsolationTierUntrusted,

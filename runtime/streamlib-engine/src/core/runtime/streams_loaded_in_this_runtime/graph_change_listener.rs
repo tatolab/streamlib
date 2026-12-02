@@ -80,7 +80,7 @@ impl GraphChangeListener {
             tokio::time::sleep(wait).await;
             let still_the_same_failure = state.current() == NodeState::Error
                 && state.failures_so_far() == failures_when_planned;
-            if !still_the_same_failure {
+            if !still_the_same_failure || *status.lock() != RuntimeStatus::Started {
                 return;
             }
             compiler.log_that_each_failed_node_is_made_anew([&node_run_id]);

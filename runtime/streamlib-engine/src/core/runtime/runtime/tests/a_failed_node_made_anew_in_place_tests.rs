@@ -492,3 +492,98 @@ fn a_node_whose_stub_device_was_busy_runs_again_once_the_device_is_free() {
 
     played.assert_made_anew_in_place_alone(before, "the node whose device is free again");
 }
+
+/// A node failed for a port left without its device stream's format is made anew in place once
+/// the link into that port is removed, and the node at the link's other end keeps running with
+/// its node run id.
+///
+/// Mental-revert: without the make-anew of a changed link's ends the reader stays failed, as
+/// `device_stream_format_never_settled`, until the stream is stopped and played again.
+#[test]
+#[serial]
+fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
+    use crate::core::graph::{InputLinkPortRef, OutputLinkPortRef};
+    use crate::core::test_support::{MockChannelsSourceNode, MockDeviceMatchedAudioConsumerNode};
+
+    crate::core::test_support::ensure_test_mocks_registered();
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "unsettled");
+    let source = stream
+        .add_node(NodeSpec::new(
+            MockChannelsSourceNode::node_class_import_path(),
+            Value::Null,
+        ))
+        .expect("the source is added");
+    let reader = stream
+        .add_node(NodeSpec::new(
+            MockDeviceMatchedAudioConsumerNode::node_class_import_path(),
+            Value::Null,
+        ))
+        .expect("the reader is added");
+    let link = stream
+        .connect(
+            OutputLinkPortRef::new(source.as_str(), "audio"),
+            InputLinkPortRef::new(reader.as_str(), "audio"),
+        )
+        .expect("the link is queued");
+    stream
+        .start()
+        .expect("a stream starts whatever its nodes do");
+    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    let failure = loop {
+        if let Some(diagnostic) = stream.diagnostics_of_its_nodes().into_iter().next() {
+            break Some(diagnostic);
+        }
+        if Instant::now() >= deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let node_run_ids_before: Vec<NodeRunId> = stream.compiler.scope_reading(|graph| {
+        graph
+            .traversal()
+            .v(())
+            .iter()
+            .map(|node| node.id.clone())
+            .collect()
+    });
+
+    stream.disconnect(&link).expect("the link is removed");
+
+    let deadline = Instant::now() + RUNS_AGAIN_WITHIN;
+    let runs_again = loop {
+        if stream.diagnostics_of_its_nodes().is_empty()
+            && stream
+                .wait_until_every_node_is_running(Duration::from_millis(10))
+                .is_ok()
+        {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let node_run_ids_after: Vec<NodeRunId> = stream.compiler.scope_reading(|graph| {
+        graph
+            .traversal()
+            .v(())
+            .iter()
+            .map(|node| node.id.clone())
+            .collect()
+    });
+    runner.shut_down().expect("the engine shuts down");
+
+    let failure = failure.expect("the reader left without its device stream's format fails");
+    assert_eq!(
+        failure.kind,
+        DiagnosticKindOnTheWire::DeviceStreamFormatNeverSettled
+    );
+    assert_eq!(failure.recovery, DiagnosticRecoveryOnTheWire::ChangeAnInput);
+    assert!(
+        runs_again,
+        "the reader never ran again once its link was removed"
+    );
+    assert_eq!(node_run_ids_after, node_run_ids_before);
+}

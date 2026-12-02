@@ -279,14 +279,13 @@ impl DiagnosticKindOnTheWire {
             | Self::StreamClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
             Self::NodeFailed
             | Self::NodePacesItselfInASteppedClock
-            | Self::NodeIsolationTierUntrusted => DiagnosticRecoveryOnTheWire::FixTheCode,
-            Self::NodeStartFailed | Self::NodeFailedItself | Self::NodeSetupRefused => {
-                DiagnosticRecoveryOnTheWire::ChangeAnInput
-            }
-            Self::HelperProcessStoppedAnswering
-            | Self::HelperProcessKeepsDying
-            | Self::HelperProcessNotRestarted
-            | Self::DeviceStreamFormatNeverSettled => {
+            | Self::NodeIsolationTierUntrusted
+            | Self::HelperProcessKeepsDying => DiagnosticRecoveryOnTheWire::FixTheCode,
+            Self::NodeStartFailed
+            | Self::NodeFailedItself
+            | Self::NodeSetupRefused
+            | Self::DeviceStreamFormatNeverSettled => DiagnosticRecoveryOnTheWire::ChangeAnInput,
+            Self::HelperProcessStoppedAnswering | Self::HelperProcessNotRestarted => {
                 DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
             }
             Self::CaptureDeviceAccessNeverAskedFor => {
