@@ -152,6 +152,11 @@ pub mod sdk {
         /// camera output stream, and the runtime's request that activates it.
         #[cfg(target_os = "macos")]
         pub use streamlib_engine::apple_coremediaio_camera;
+
+        /// Running the main thread's run loop while a helper's main thread
+        /// waits, so CoreMediaIO's camera changes reach the process.
+        #[cfg(target_os = "macos")]
+        pub use streamlib_engine::apple_main_run_loop;
     }
 }
 
@@ -211,7 +216,8 @@ pub mod engine_internal {
     };
     #[cfg(target_os = "macos")]
     pub use streamlib_engine::{
-        apple_coreaudio_audio_tier, apple_coremediaio_camera, apple_surface_share,
+        apple_coreaudio_audio_tier, apple_coremediaio_camera, apple_main_run_loop,
+        apple_surface_share,
     };
     #[cfg(target_os = "linux")]
     pub use streamlib_engine::{

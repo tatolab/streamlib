@@ -28,6 +28,11 @@ const CALL_HOOK_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "call_hook_from_the_sche
 const TAKE_THE_LIFECYCLE_COMMANDS_THAT_WOKE_THE_SCHEDULING_LOOP_METHOD: &str =
     "take_the_lifecycle_commands_that_woke_the_scheduling_loop";
 
+/// The longest a macOS helper's main thread waits on its descriptors before it
+/// does what CoreMediaIO handed it.
+#[cfg(target_os = "macos")]
+const MAIN_RUN_LOOP_SERVED_EVERY: Duration = Duration::from_millis(50);
+
 #[pyfunction]
 #[pyo3(signature = (
     *,
@@ -127,7 +132,38 @@ impl NodeSchedulingLoopHostInThisHelper {
     }
 
     /// Wait on `fds` for up to `longest_wait`, each readable entry marked.
+    ///
+    /// On macOS the helper's main thread also does what CoreMediaIO hands it
+    /// at least every [`MAIN_RUN_LOOP_SERVED_EVERY`], so a camera a node adds
+    /// or that comes back later reaches the node's lookup on another thread.
+    #[cfg(target_os = "macos")]
     fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
+        use streamlib::sdk::engine::apple_main_run_loop::{
+            on_the_main_thread, run_what_the_main_run_loop_holds,
+        };
+        if !on_the_main_thread() {
+            return Self::poll_readable_once(fds, longest_wait);
+        }
+        let waiting_since = std::time::Instant::now();
+        loop {
+            run_what_the_main_run_loop_holds();
+            let left = longest_wait.saturating_sub(waiting_since.elapsed());
+            let ready_count = Self::poll_readable_once(fds, left.min(MAIN_RUN_LOOP_SERVED_EVERY))?;
+            if ready_count > 0 || left <= MAIN_RUN_LOOP_SERVED_EVERY {
+                return Ok(ready_count);
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
+        Self::poll_readable_once(fds, longest_wait)
+    }
+
+    fn poll_readable_once(
+        fds: &mut [libc::pollfd],
+        longest_wait: Duration,
+    ) -> std::io::Result<usize> {
         let timeout_ms = longest_wait
             .as_nanos()
             .div_ceil(1_000_000)

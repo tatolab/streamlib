@@ -374,7 +374,7 @@ fn device_for_camera(camera_name: &str, device_uid: &str) -> Result<CmioObjectId
         if asked_at.elapsed() >= ADDED_DEVICE_APPEARS_WITHIN {
             return Err(not_added());
         }
-        std::thread::sleep(ADDED_DEVICE_LOOKUP_INTERVAL);
+        crate::apple::main_run_loop::wait_running_the_main_run_loop(ADDED_DEVICE_LOOKUP_INTERVAL);
     }
 }
 

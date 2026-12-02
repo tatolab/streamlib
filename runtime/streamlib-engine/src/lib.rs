@@ -202,6 +202,16 @@ pub mod apple_coremediaio_camera {
     };
 }
 
+/// Waiting on the main thread while its run loop runs, for a process whose
+/// main thread otherwise only polls or sleeps and must still see a camera that
+/// appears later.
+#[cfg(target_os = "macos")]
+pub mod apple_main_run_loop {
+    pub use crate::apple::main_run_loop::{
+        on_the_main_thread, run_what_the_main_run_loop_holds, wait_running_the_main_run_loop,
+    };
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod host_rhi;
 

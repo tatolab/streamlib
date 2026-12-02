@@ -13,9 +13,8 @@ use objc2_core_foundation::{CFRunLoop, CFRunLoopRunResult, kCFRunLoopDefaultMode
 
 /// Wait `interval`: on the main thread, running its run loop meanwhile, so
 /// work frameworks handed to it is done; elsewhere, sleeping.
-pub(crate) fn wait_running_the_main_run_loop(interval: Duration) {
-    // SAFETY: a plain query of the calling thread.
-    if unsafe { libc::pthread_main_np() } != 1 {
+pub fn wait_running_the_main_run_loop(interval: Duration) {
+    if !on_the_main_thread() {
         std::thread::sleep(interval);
         return;
     }
@@ -28,4 +27,21 @@ pub(crate) fn wait_running_the_main_run_loop(interval: Duration) {
     if result == CFRunLoopRunResult::Finished {
         std::thread::sleep(interval.saturating_sub(waited_since.elapsed()));
     }
+}
+
+/// Do the work frameworks already handed the main thread, without waiting for
+/// more; elsewhere nothing.
+pub fn run_what_the_main_run_loop_holds() {
+    if !on_the_main_thread() {
+        return;
+    }
+    // SAFETY: a CoreFoundation-exported constant.
+    let default_mode = unsafe { kCFRunLoopDefaultMode };
+    CFRunLoop::run_in_mode(default_mode, 0.0, false);
+}
+
+/// Whether the calling thread is the process's main thread.
+pub fn on_the_main_thread() -> bool {
+    // SAFETY: a plain query of the calling thread.
+    unsafe { libc::pthread_main_np() == 1 }
 }
