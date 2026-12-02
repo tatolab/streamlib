@@ -30,6 +30,7 @@ pub mod runtime_client_node_ui_manifest;
 pub(crate) mod runtime_client_pin_types;
 pub mod sign_the_carried_packages_with_a_developer_id;
 pub mod stage_browser_host;
+pub mod stage_camera_extension;
 pub mod stage_core_projects;
 pub mod stage_first_party_modules;
 pub mod stage_runtime_client_package;

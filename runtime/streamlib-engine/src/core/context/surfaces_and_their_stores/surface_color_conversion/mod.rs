@@ -24,7 +24,7 @@ use crate::vulkan::rhi::{
 mod adopted_nv12_iosurface_conversion_recording;
 mod rgba_texture_conversion_recording;
 mod session_resolved_surfaces;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod yuyv_pixel_buffer_conversion_recording;
 
 /// Where a conversion source's pixels reach the GPU from.
@@ -88,9 +88,9 @@ pub(crate) struct SurfaceColorConversionSession {
     rgba_or_bgra_texture_sources_by_surface_id: HashMap<String, TextureRegistration>,
     image_to_image_color_converters:
         Option<crate::vulkan::rhi::ImageToImageColorConvertersWithTheirKernelsBuilt>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     yuyv_pixel_buffer_destinations_by_surface_id: HashMap<String, PixelBuffer>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     rgba_to_yuyv_color_converter: Option<RhiColorConverter>,
     #[cfg(target_os = "macos")]
     nv12_iosurface_destinations_by_surface_id:
@@ -106,7 +106,7 @@ impl SurfaceColorConversionSession {
     /// reader sees the result — with the texture registration whose layout
     /// the conversion settled, under the id it resolved under, for the caller
     /// to publish. `ycbcr_side_color` describes whichever side is YCbCr: a
-    /// YCbCr source converting into an RGBA texture, on Linux an RGBA texture
+    /// YCbCr source converting into an RGBA texture, an RGBA texture
     /// converting into a YUYV pixel buffer, or on macOS an RGBA texture
     /// converting into an adopted NV12 IOSurface.
     pub(crate) fn convert_surface_into(
@@ -117,7 +117,7 @@ impl SurfaceColorConversionSession {
         ycbcr_side_color: &H273ColorVui,
     ) -> Result<(String, TextureRegistration)> {
         gpu.refuse_a_retired_frame_id(source_surface_id)?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.converts_into_a_yuyv_pixel_buffer(gpu, source_surface_id, destination_surface_id)? {
             return self.convert_an_rgba_texture_into_a_yuyv_pixel_buffer(
                 gpu,

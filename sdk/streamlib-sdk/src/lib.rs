@@ -147,6 +147,11 @@ pub mod sdk {
         /// camera output stream.
         #[cfg(target_os = "linux")]
         pub use streamlib_engine::linux_pipewire_camera;
+
+        /// The virtual camera's macOS door, for the host table's virtual
+        /// camera output stream, and the runtime's request that activates it.
+        #[cfg(target_os = "macos")]
+        pub use streamlib_engine::apple_coremediaio_camera;
     }
 }
 
@@ -205,7 +210,9 @@ pub mod engine_internal {
         HostGpuDeviceExt, HostPixelBufferRefExt, HostSurfaceStoreExt, HostTextureExt, host_rhi,
     };
     #[cfg(target_os = "macos")]
-    pub use streamlib_engine::{apple_coreaudio_audio_tier, apple_surface_share};
+    pub use streamlib_engine::{
+        apple_coreaudio_audio_tier, apple_coremediaio_camera, apple_surface_share,
+    };
     #[cfg(target_os = "linux")]
     pub use streamlib_engine::{
         linux_alsa_audio_device_backend, linux_pipewire_camera, linux_surface_share,

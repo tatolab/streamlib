@@ -53,16 +53,17 @@ impl SurfaceColorConversionSession {
                 .rgba_or_bgra_texture_sources_by_surface_id
                 .remove(surface_id)
                 .is_some();
-        #[cfg(target_os = "macos")]
-        let forgot_a_destination = self
-            .nv12_iosurface_destinations_by_surface_id
-            .remove(surface_id)
-            .is_some();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let forgot_a_destination = self
             .yuyv_pixel_buffer_destinations_by_surface_id
             .remove(surface_id)
             .is_some();
+        #[cfg(target_os = "macos")]
+        let forgot_a_destination = self
+            .nv12_iosurface_destinations_by_surface_id
+            .remove(surface_id)
+            .is_some()
+            || forgot_a_destination;
         forgot_a_source || forgot_a_destination
     }
 }

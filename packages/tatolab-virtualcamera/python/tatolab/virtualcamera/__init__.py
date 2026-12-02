@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`VirtualCameraSink`: video frames in, a camera any Linux application can select out.
+"""`VirtualCameraSink`: video frames in, a camera any application can select out.
 
 Each instance is one camera that exists only while its node runs, created when the
 node starts and removed when it stops: a USB camera plugged in and pulled out
@@ -16,6 +16,12 @@ refuses, naming `tatolab enable-virtual-camera`, the one-time command that
 grants it. PipeWire is a `Video/Source` node portal-based applications select,
 needing no kernel module and no grant. `auto` takes v4l2loopback where it is
 permitted and PipeWire otherwise.
+
+macOS has one door, `coremediaio`: Tato Studio Camera, the Camera Extension the
+app's runtime helper carries, which every application lists as a camera. The
+person allows it once in System Settings; until then the door refuses, saying
+where. It is one camera with one name, so a second sink on the machine is
+refused and `name` is not shown.
 """
 
 from __future__ import annotations
@@ -40,8 +46,8 @@ from tatolab.stream import (
     node,
 )
 
-from ._native import PipeWireCameraDoor
-from .pipewire_camera_presentation import PipeWireCameraPresentation
+from ._native import HostCameraDoor
+from .host_camera_presentation import HostCameraPresentation
 from .upstream_frame_rate import (
     FirstFrameOfAnExtentAwaitingItsRate,
     frames_per_second_between,
@@ -77,18 +83,55 @@ FRAMES_BETWEEN_PROGRESS_REPORTS = 300
 DROPPED_FRAMES_BETWEEN_REPORTS = 300
 """A count of dropped or failed frames is logged at its first and then at every this many."""
 
-VirtualCameraDoorName = Literal["auto", "v4l2loopback", "pipewire"]
+VirtualCameraDoorName = Literal["auto", "v4l2loopback", "pipewire", "coremediaio"]
 
-VirtualCameraDoorTaken = Literal["v4l2loopback", "pipewire"]
+VirtualCameraDoorTaken = Literal["v4l2loopback", "pipewire", "coremediaio"]
+
+MACOS_DOOR: VirtualCameraDoorTaken = "coremediaio"
+
+TATO_STUDIO_CAMERA_NAME = "Tato Studio Camera"
+"""The one camera macOS's door presents, whatever the node's `name`."""
+
+LINUX_DOORS: "tuple[VirtualCameraDoorTaken, ...]" = ("v4l2loopback", "pipewire")
 
 
 def virtual_camera_door_taken(
-    door: VirtualCameraDoorName, access: ControlNodeAccess
+    door: VirtualCameraDoorName, access: ControlNodeAccess, platform: str = sys.platform
 ) -> VirtualCameraDoorTaken:
-    """The door one instance takes: the one named, or for `auto` the loopback door where it is permitted."""
-    if door == "auto":
-        return "v4l2loopback" if access is ControlNodeAccess.WRITABLE else "pipewire"
-    return door
+    """The door one instance takes: the one named, or for `auto` the platform's.
+
+    `auto` on macOS is Tato Studio Camera; on Linux it is the loopback door where it is
+    permitted and PipeWire otherwise.
+    """
+    if door != "auto":
+        return door
+    if platform == "darwin":
+        return MACOS_DOOR
+    return "v4l2loopback" if access is ControlNodeAccess.WRITABLE else "pipewire"
+
+
+def door_refusal_for_the_platform_or_none(
+    camera_name: str, door: VirtualCameraDoorTaken, platform: str = sys.platform
+) -> "str | None":
+    """Why the door taken does not exist on this platform, or `None` where it does."""
+    if platform == "darwin":
+        if door == MACOS_DOOR:
+            return None
+        return (
+            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {door} door is Linux\'s; on '
+            f"macOS the camera is `{MACOS_DOOR}` (or `auto`)"
+        )
+    if platform.startswith("linux"):
+        if door in LINUX_DOORS:
+            return None
+        return (
+            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {door} door is macOS\'s; on '
+            f"Linux take `v4l2loopback`, `pipewire` or `auto`"
+        )
+    return (
+        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": a virtual camera is Linux\'s and '
+        f"macOS's; this machine runs {platform}"
+    )
 
 
 def loopback_door_refusal_or_none(
@@ -138,7 +181,8 @@ class VirtualCamera:
         self._control_node = control_node
         self._camera_name = camera_name_for(name, named_for)
         self._device: "V4l2LoopbackOutputDevice | None" = None
-        self._pipewire_camera: "PipeWireCameraPresentation | None" = None
+        self._host_camera: "HostCameraPresentation | None" = None
+        self._host_door_taken: "VirtualCameraDoorTaken | None" = None
         self._streaming: "StreamingOutputFormat | None" = None
         self._first_frame_awaiting_its_rate: "FirstFrameOfAnExtentAwaitingItsRate | None" = (
             None
@@ -153,14 +197,15 @@ class VirtualCamera:
         self._open(module_host_table)
 
     def _open(self, module_host_table: object) -> None:
-        if not sys.platform.startswith("linux"):
-            raise RuntimeError(
-                f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{self._camera_name}": a virtual camera '
-                f"is Linux's; this machine runs {sys.platform}"
-            )
         access = self._control_node.access()
-        loopback_refusal = loopback_door_refusal_or_none(self._camera_name, access)
         door_taken = virtual_camera_door_taken(self._door, access)
+        platform_refusal = door_refusal_for_the_platform_or_none(self._camera_name, door_taken)
+        if platform_refusal is not None:
+            self._refuse_to_open(platform_refusal, access)
+        if door_taken == MACOS_DOOR:
+            self._open_the_host_camera(module_host_table, door_taken, access, None)
+            return
+        loopback_refusal = loopback_door_refusal_or_none(self._camera_name, access)
         if door_taken == "v4l2loopback":
             if loopback_refusal is not None:
                 self._refuse_to_open(loopback_refusal, access)
@@ -168,27 +213,42 @@ class VirtualCamera:
                 self._control_node, self._camera_name, self._open_the_created_device
             )
             return
+        self._open_the_host_camera(module_host_table, door_taken, access, loopback_refusal)
+
+    def _open_the_host_camera(
+        self,
+        module_host_table: object,
+        door_taken: VirtualCameraDoorTaken,
+        access: ControlNodeAccess,
+        loopback_refusal: "str | None",
+    ) -> None:
+        if door_taken == MACOS_DOOR:
+            # macOS shows the Camera Extension's one fixed name, whatever was asked.
+            self._camera_name = TATO_STUDIO_CAMERA_NAME
         try:
-            pipewire_camera_door = PipeWireCameraDoor(module_host_table, self._camera_name)
-        except RuntimeError as pipewire_refusal:
+            host_camera_door = HostCameraDoor(module_host_table, self._camera_name)
+        except RuntimeError as host_refusal:
             if self._door == "auto" and loopback_refusal is not None:
                 self._refuse_to_open(
                     neither_door_opens_refusal(
-                        self._camera_name, loopback_refusal, str(pipewire_refusal)
+                        self._camera_name, loopback_refusal, str(host_refusal)
                     ),
                     access,
                 )
-            self._refuse_to_open(str(pipewire_refusal), access)
-        self._pipewire_camera = PipeWireCameraPresentation(pipewire_camera_door)
+            self._refuse_to_open(str(host_refusal), access)
+        self._host_camera = HostCameraPresentation(host_camera_door)
+        self._host_door_taken = door_taken
+        if door_taken == MACOS_DOOR:
+            reason = f"{MACOS_DOOR} is macOS's one door; the camera is Tato Studio Camera"
+        elif self._door == door_taken:
+            reason = f"door is {door_taken}"
+        else:
+            reason = f"{V4L2LOOPBACK_CONTROL_NODE_PATH} is {access.value}, so auto took PipeWire"
         log.info(
             f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: camera created",
             camera=self._camera_name,
-            door="pipewire",
-            reason=(
-                "door is pipewire"
-                if self._door == "pipewire"
-                else f"{V4L2LOOPBACK_CONTROL_NODE_PATH} is {access.value}, so auto took PipeWire"
-            ),
+            door=door_taken,
+            reason=reason,
         )
 
     def _refuse_to_open(self, refusal: str, access: ControlNodeAccess) -> NoReturn:
@@ -203,7 +263,7 @@ class VirtualCamera:
     def present(self, ctx: RuntimeContextLimitedAccess, frame: Texture) -> None:
         """Present one frame as the camera's next picture; a closed camera drops it."""
         with self._lock:
-            if self._pipewire_camera is None and self._device is None:
+            if self._host_camera is None and self._device is None:
                 return
             self._present_under_the_lock(ctx, frame)
 
@@ -212,8 +272,8 @@ class VirtualCamera:
             self._frames_dropped_under_refusal += 1
             return
         try:
-            if self._pipewire_camera is not None:
-                self._present_one_frame_to_pipewire(ctx, self._pipewire_camera, frame)
+            if self._host_camera is not None:
+                self._present_one_frame_to_the_host_camera(ctx, self._host_camera, frame)
             else:
                 self._present_one_frame(ctx, frame)
         except _LatchedRefusal as refusal:
@@ -229,14 +289,14 @@ class VirtualCamera:
             self._close_under_the_lock()
 
     def _close_under_the_lock(self) -> None:
-        pipewire_camera = self._pipewire_camera
-        self._pipewire_camera = None
-        if pipewire_camera is not None:
-            pipewire_camera.close()
+        host_camera = self._host_camera
+        self._host_camera = None
+        if host_camera is not None:
+            host_camera.close()
             log.info(
                 f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: close — camera removed",
                 camera=self._camera_name,
-                door="pipewire",
+                door=self._host_door_taken,
                 frames_written=self._frames_written,
                 frames_dropped_no_consumer_is_watching=self._frames_dropped_no_consumer_is_watching,
                 frames_dropped_every_buffer_queued=self._frames_dropped_every_buffer_queued,
@@ -365,10 +425,10 @@ class VirtualCamera:
                 error=str(failure),
             )
 
-    def _present_one_frame_to_pipewire(
+    def _present_one_frame_to_the_host_camera(
         self,
         ctx: RuntimeContextLimitedAccess,
-        pipewire_camera: PipeWireCameraPresentation,
+        host_camera: HostCameraPresentation,
         frame: Texture,
     ) -> None:
         if yuyv_picture_byte_count_or_none(frame.width, frame.height) is None:
@@ -376,13 +436,13 @@ class VirtualCamera:
                 f"a {frame.width}x{frame.height} frame cannot be a YUYV camera picture — the "
                 "width must be even and both dimensions non-zero"
             )
-        failure = pipewire_camera.failure_that_ended_the_camera()
+        failure = host_camera.failure_that_ended_the_camera()
         if failure is not None:
-            raise _LatchedRefusal(f"PipeWire dropped the camera: {failure}")
-        previous_extent = pipewire_camera.offered_extent
+            raise _LatchedRefusal(f"the camera went away: {failure}")
+        previous_extent = host_camera.offered_extent
         try:
             if (
-                pipewire_camera.offer_the_extent_of(ctx, frame)
+                host_camera.offer_the_extent_of(ctx, frame)
                 and previous_extent is not None
             ):
                 log.info(
@@ -397,7 +457,7 @@ class VirtualCamera:
                 f"the camera could not be configured for the frame: {refusal}"
             ) from refusal
         try:
-            presentation = pipewire_camera.present(ctx, frame)
+            presentation = host_camera.present(ctx, frame)
         except RuntimeError as failure_to_write:
             self._count_a_frame_that_failed_to_write(failure_to_write)
             return
@@ -515,9 +575,9 @@ class VirtualCamera:
 
 @node.meta(
     description=(
-        "Presents video frames as a virtual camera any Linux application can select: one "
+        "Presents video frames as a virtual camera any application can select: on Linux one "
         "v4l2loopback or PipeWire camera per instance, created when the node starts and removed "
-        "when it stops"
+        "when it stops; on macOS Tato Studio Camera"
     ),
 )
 @node(scheduling="high")
@@ -528,7 +588,8 @@ def VirtualCameraSink(
             str | None,
             Description(
                 "The camera's name in every picker. Unset: `StreamLib Camera` plus a short id "
-                "that is unique per node and stream and stable across runs of the stream."
+                "that is unique per node and stream and stable across runs of the stream. "
+                "Linux only: on macOS the camera is always Tato Studio Camera."
             ),
         ]
     ] = Input(None),
@@ -537,7 +598,8 @@ def VirtualCameraSink(
             VirtualCameraDoorName,
             Description(
                 "Which door to take: `v4l2loopback` a `/dev/video*` camera every application "
-                "sees, `pipewire` a PipeWire camera portal-based applications select, `auto` the "
+                "sees, `pipewire` a PipeWire camera portal-based applications select, "
+                "`coremediaio` Tato Studio Camera on macOS, `auto` the platform's: on Linux the "
                 "loopback door where it is permitted and PipeWire otherwise."
             ),
         ]

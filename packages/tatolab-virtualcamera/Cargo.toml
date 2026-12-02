@@ -20,7 +20,8 @@ crate-type = ["cdylib"]
 # CPython 3.12 and every later GIL-enabled release.
 pyo3 = { version = "0.29.2", features = ["abi3-py312"] }
 
-# The PipeWire camera door, reached through the module host table. It links no
+# The camera door the engine opens (PipeWire on Linux, Tato Studio Camera on
+# macOS), reached through the module host table. It links no
 # engine and no libpipewire.
 tatolab-module-sdk = { path = "../../sdk/tatolab-module-sdk", version = "1.13.0", features = ["pyo3"] }
 

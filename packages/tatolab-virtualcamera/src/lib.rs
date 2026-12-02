@@ -1,9 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The native half of `tatolab.virtualcamera`: the PipeWire camera door, a
-//! `Video/Source` node the engine registers in this node's helper process
-//! through the module host table, fed each YUY2 picture the node converted.
+//! The native half of `tatolab.virtualcamera`: the camera the engine opens in
+//! this node's helper process through the module host table — a PipeWire
+//! `Video/Source` node on Linux, Tato Studio Camera's sink stream on macOS —
+//! fed each YUY2 picture the node converted.
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -15,19 +16,19 @@ fn refused(refusal: impl std::fmt::Display) -> PyErr {
     PyRuntimeError::new_err(refusal.to_string())
 }
 
-/// One node's PipeWire camera: a `Video/Source` node named for the camera,
-/// alive until it is closed.
-#[pyclass(name = "PipeWireCameraDoor", module = "tatolab.virtualcamera._native")]
-struct PipeWireCameraDoor {
+/// One node's camera opened by the engine in its helper, alive until it is
+/// closed.
+#[pyclass(name = "HostCameraDoor", module = "tatolab.virtualcamera._native")]
+struct HostCameraDoor {
     camera_name: String,
     virtual_camera_stream: Option<ModuleHostVirtualCameraStream>,
 }
 
-impl PipeWireCameraDoor {
+impl HostCameraDoor {
     fn open_camera(&self) -> PyResult<&ModuleHostVirtualCameraStream> {
         self.virtual_camera_stream.as_ref().ok_or_else(|| {
             refused(format!(
-                "VirtualCameraSink \"{}\": the PipeWire camera is closed",
+                "VirtualCameraSink \"{}\": the camera is closed",
                 self.camera_name
             ))
         })
@@ -35,7 +36,7 @@ impl PipeWireCameraDoor {
 }
 
 #[pymethods]
-impl PipeWireCameraDoor {
+impl HostCameraDoor {
     /// Register the camera through the table the node's context lent.
     #[new]
     fn new(module_host_table: &Bound<'_, PyAny>, camera_name: String) -> PyResult<Self> {
@@ -43,7 +44,7 @@ impl PipeWireCameraDoor {
             .map_err(refused)?;
         module_host.refuse_while_a_frame_runs(
             ModuleHostCallTooSlowForAFrame::OpensADevice,
-            "PipeWireCameraDoor",
+            "HostCameraDoor",
         )?;
         let virtual_camera_stream = module_host
             .open_virtual_camera_stream(&camera_name)
@@ -101,7 +102,7 @@ impl PipeWireCameraDoor {
             .map_err(refused)
     }
 
-    /// Why PipeWire dropped the camera node, or `None` while it lives.
+    /// Why the camera went away, or `None` while it lives.
     #[getter]
     fn failure_that_ended_the_camera(&self) -> PyResult<Option<String>> {
         self.open_camera()?
@@ -109,7 +110,7 @@ impl PipeWireCameraDoor {
             .map_err(refused)
     }
 
-    /// Remove the camera node; every later call is refused.
+    /// Close the camera; every later call is refused.
     fn close(&mut self) {
         self.virtual_camera_stream = None;
     }
@@ -117,6 +118,6 @@ impl PipeWireCameraDoor {
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<PipeWireCameraDoor>()?;
+    module.add_class::<HostCameraDoor>()?;
     Ok(())
 }

@@ -147,8 +147,8 @@ jobs:
       extension_build_needs_the_shader_compilers: true
       extension_build_extra_dnf_packages: clang git libuuid-devel
 
-  # Linux only at run time — both of its doors are Linux's — so a manylinux
-  # wheel only.
+  # Linux's doors are v4l2loopback and PipeWire; macOS's is Tato Studio Camera,
+  # the Camera Extension the app's runtime helper carries.
   build-tatolab-virtualcamera-distribution:
     permissions:
       contents: read
@@ -157,7 +157,6 @@ jobs:
       extension_package_directory: packages/tatolab-virtualcamera
       extension_distribution_name: tatolab-virtualcamera
       ref: ${{ inputs.tag_name }}
-      extension_builds_for_macos: false
 
   build-tatolab-opus-distribution:
     permissions:

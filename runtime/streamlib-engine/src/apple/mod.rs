@@ -4,9 +4,11 @@
 pub(crate) mod audio_clock;
 pub(crate) mod avfoundation_video_device_backend;
 pub(crate) mod biplanar_420_iosurface_to_pooled_rgba_conversion;
+pub(crate) mod camera_extension_activation;
 pub(crate) mod core_video_pixel_buffer_color;
 pub(crate) mod core_video_pixel_format_dictionary;
 pub(crate) mod coreaudio_audio_device_backend;
+pub(crate) mod coremediaio_virtual_camera;
 pub(crate) mod corevideo_ffi;
 pub(crate) mod folder_moved_to_the_trash;
 pub(crate) mod imported_iosurface_storage_buffers_kept_for_recycling;
