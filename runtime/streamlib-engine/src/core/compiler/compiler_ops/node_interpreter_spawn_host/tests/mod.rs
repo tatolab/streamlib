@@ -111,3 +111,43 @@ fn spawn_host_for_test_driven_in(
     host.node_run_id = "Pblur".to_string();
     host
 }
+
+/// A setup its helper answered with why the device refused is the device's refusal, so the node
+/// fails as its device's kind; a setup refused for any other reason stays the setup's.
+///
+/// Mental revert: read every refused setup as a runtime error, and a camera another program
+/// holds fails its node as `node_setup_refused`.
+#[test]
+fn a_setup_its_helper_answered_as_its_devices_refusal_is_refused_by_the_device() {
+    for why in WhyTheDeviceRefused::EVERY {
+        let refusal = refusal_of_a_setup_its_helper_answered(
+            "Camera",
+            &serde_json::json!({
+                "rpc": "error",
+                "error": "/dev/video0 refused\nTraceback (most recent call last): ...",
+                "device_refused": why.as_python_spells_it(),
+                "device_refused_words": "/dev/video0 refused",
+            }),
+        );
+        let Error::DeviceRefused(device_refusal) = refusal else {
+            panic!("{why:?}: the device's refusal, not {refusal:?}");
+        };
+        assert_eq!(device_refusal.why, why);
+        assert_eq!(
+            device_refusal.words, "[Camera] /dev/video0 refused",
+            "the device's words, without the traceback"
+        );
+    }
+    for reply in [
+        serde_json::json!({"rpc": "error", "error": "it raised"}),
+        serde_json::json!({"rpc": "error", "error": "it raised", "device_refused": "unplugged", "device_refused_words": "it raised"}),
+    ] {
+        assert!(
+            matches!(
+                refusal_of_a_setup_its_helper_answered("Camera", &reply),
+                Error::Runtime(_)
+            ),
+            "{reply}"
+        );
+    }
+}

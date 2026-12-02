@@ -8,6 +8,7 @@ from typing import Annotated, Any, Callable, TypedDict
 
 from tatolab.stream import (
     Color,
+    DeviceRefused,
     EncodedVideo,
     Input,
     InputPin,
@@ -102,6 +103,17 @@ def RefusesSetupProbe(
     """Raises out of its body, which the parent must hear about."""
 
     raise RuntimeError("this node cannot set itself up")
+
+
+@node(execution="manual")
+def RefusedByItsDeviceAtSetupProbe(
+    *,
+    frames_to_downstream: OutputPin[EncodedVideo],
+) -> None:
+    """Refused by the device it opens as it sets up, which the parent must hear as the
+    device's refusal."""
+
+    raise DeviceRefused("busy", "/dev/video0 is held by another program")
 
 
 @node(execution="reactive")

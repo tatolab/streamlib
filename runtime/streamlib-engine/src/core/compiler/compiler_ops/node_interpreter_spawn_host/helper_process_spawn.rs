@@ -37,7 +37,7 @@ use super::{
     REGISTRATION_DEADLINE, REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL,
     SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE, SurfaceShareChannelNamedToTheHelperProcess,
     lifecycle_reply_tag, node_interpreter_bootstrap_command, node_interpreter_bootstrap_path,
-    refusal_of_a_helper_process_that_died_while_setting_up, reported_reason,
+    refusal_of_a_helper_process_that_died_while_setting_up, refusal_of_a_setup_its_helper_answered,
     spawn_standard_error_reader_keeping_its_tail,
 };
 
@@ -234,14 +234,12 @@ impl NodeInterpreterSpawnHost {
                 Ok(())
             }
             _ => {
-                let reported = reported_reason(&reply).to_string();
+                let refusal =
+                    refusal_of_a_setup_its_helper_answered(&self.node_display_name, &reply);
                 // A helper that refused its own setup is never run and never
                 // torn down, so this is the only place its group goes.
                 self.take_the_helper_process_group_down();
-                Err(Error::Runtime(format!(
-                    "[{}] could not set itself up in its helper process:\n{reported}",
-                    self.node_display_name
-                )))
+                Err(refusal)
             }
         }
     }
