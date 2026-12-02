@@ -636,7 +636,7 @@ impl BrowserHostTabOfOneNode {
         if self.closing.load(Ordering::Acquire) {
             return Ok(None);
         }
-        let dma_buf_identity = the_one_dma_buf_every_plane_lives_in(&plane_dma_bufs)?;
+        let dma_buf_identity = PaintedTextureDmaBufIdentity::of_every_plane(&plane_dma_bufs)?;
         let Some(dma_buf) = plane_dma_bufs.into_iter().next() else {
             return Err("a painted texture was handed over with no plane".to_string());
         };
@@ -1041,29 +1041,6 @@ impl BrowserHostTabOfOneNode {
         }
         None
     }
-}
-
-/// The one DMA-BUF every plane of a painted texture lives in; the runtime
-/// adopts a texture from one descriptor.
-#[cfg(target_os = "linux")]
-fn the_one_dma_buf_every_plane_lives_in(
-    plane_dma_bufs: &[File],
-) -> Result<PaintedTextureDmaBufIdentity, String> {
-    let mut identities = plane_dma_bufs.iter().map(|plane_dma_buf| {
-        PaintedTextureDmaBufIdentity::of(plane_dma_buf)
-            .map_err(|failure| format!("a painted texture's plane cannot be read: {failure}"))
-    });
-    let Some(first_identity) = identities.next().transpose()? else {
-        return Err("a painted texture was handed over with no plane".to_string());
-    };
-    for identity in identities {
-        if identity? != first_identity {
-            return Err(
-                "the page painted a texture whose planes live in separate DMA-BUFs".to_string(),
-            );
-        }
-    }
-    Ok(first_identity)
 }
 
 /// A Mach port checked in under a name no other tab of this process holds,

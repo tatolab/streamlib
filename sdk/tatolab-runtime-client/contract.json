@@ -2,10 +2,10 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "StreamLib runtime control API",
-    "version": "5",
+    "version": "6",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
-    "x-contract-version": 5,
-    "x-contract-revision": 10
+    "x-contract-version": 6,
+    "x-contract-revision": 0
   },
   "methods": [
     {
