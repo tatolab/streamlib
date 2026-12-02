@@ -11,7 +11,9 @@ mod against_an_isolated_machine {
     use std::path::PathBuf;
 
     use serde_json::json;
-    use streamlib_runtime_client_contract::local_api_wire_contract::DescribeRuntimeToolResult;
+    use streamlib_runtime_client_contract::local_api_wire_contract::{
+        DescribeRuntimeToolResult, TatoStudioCameraStateOnTheWire,
+    };
 
     use super::common::isolated_machine_directories::IsolatedMachineDirectories;
     use super::common::stub_local_api_server::{
@@ -28,6 +30,7 @@ mod against_an_isolated_machine {
             up_for_ms: ((3 * 24 + 2) * 60 + 7) * 60 * 1000,
             runtime_log_directory: runtime_log_directory.map(PathBuf::from),
             machine: "rig".to_owned(),
+            tato_studio_camera: TatoStudioCameraStateOnTheWire::NotCarried,
         };
         StubLocalApiScript::answering_every_tool_call_with(StubToolAnswer::tool_result(
             &serde_json::to_string(&runtime_description).unwrap(),
