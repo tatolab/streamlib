@@ -8,7 +8,7 @@ use std::sync::Once;
 
 use serde_json::{Map, Value};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DiagnosticKindOnTheWire, DiagnosticOnTheWire,
+    DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
 };
 
 use super::*;
@@ -18,7 +18,7 @@ use crate::core::context::{
 use crate::core::descriptors::{NodeClassImportPath, NodeClassShortName, NodeDescriptor};
 use crate::core::error::{DeviceRefusal, PrivacyGatedCaptureDevice, WhyTheDeviceRefused};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
-use crate::core::graph::GraphNode;
+use crate::core::graph::{GraphNode, GraphNodeWithComponents, ObservableNodeState, StateComponent};
 use crate::core::nodes::{DynGeneratedNode, NODE_REGISTRY, NodeSpec};
 
 /// How a [`NodeFailingAsItsTypeSays`] fails.
@@ -215,15 +215,38 @@ fn register_the_failing_node_types_once() {
     });
 }
 
+/// The state of `stream`'s first node, held from before the start: a stream whose clock steps
+/// stops itself as its node fails, removing the node, and its failure is read from it then.
+fn the_state_of_the_first_node_of(
+    stream: &LoadedStreamInThisRuntime,
+) -> Option<Arc<ObservableNodeState>> {
+    stream.compiler.scope_reading(|graph| {
+        graph
+            .traversal()
+            .v(())
+            .first()
+            .and_then(|node| node.get::<StateComponent>())
+            .map(StateComponent::clone_inner)
+    })
+}
+
 /// The diagnostic `stream`'s one node answers once it failed, or `None` when it did not fail
-/// within the wait.
+/// within the wait; once the node is gone, the failure `state_of_the_node` holds.
 fn the_failure_of_the_one_node_of(
     stream: &LoadedStreamInThisRuntime,
+    state_of_the_node: Option<Arc<ObservableNodeState>>,
 ) -> Option<DiagnosticOnTheWire> {
     let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
     loop {
         if let Some(failure) = stream.diagnostics_of_its_nodes().into_iter().next() {
             return Some(failure);
+        }
+        if let Some(failure) = state_of_the_node.as_ref().and_then(|state| state.failure()) {
+            return Some(DiagnosticOnTheWire::of(
+                failure.cause.on_the_wire(),
+                DiagnosticPlaceOnTheWire::Stream,
+                failure.words,
+            ));
         }
         if Instant::now() >= deadline {
             return None;
@@ -258,10 +281,11 @@ fn the_failure_of_the_one_node_of_type(
     stream
         .add_node(NodeSpec::new(node_type, Value::Null))
         .expect("the node is added");
+    let state_of_the_node = the_state_of_the_first_node_of(&stream);
     stream
         .start()
         .expect("a stream starts whatever its nodes do");
-    let failure = the_failure_of_the_one_node_of(&stream);
+    let failure = the_failure_of_the_one_node_of(&stream, state_of_the_node);
     runner.shut_down().expect("the engine shuts down");
     failure
 }
@@ -386,7 +410,7 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
     stream
         .start()
         .expect("a stream starts whatever its nodes do");
-    let failure = the_failure_of_the_one_node_of(&stream);
+    let failure = the_failure_of_the_one_node_of(&stream, None);
     runner.shut_down().expect("the engine shuts down");
     let failure = failure.expect("a node left awaiting its device's stream format fails");
 
