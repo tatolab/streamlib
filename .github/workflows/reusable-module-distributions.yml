@@ -23,6 +23,11 @@ on:
         type: boolean
         required: false
         default: true
+      build_for_macos:
+        description: "Build each module's Apple Silicon wheel beside its manylinux one"
+        type: boolean
+        required: false
+        default: true
   workflow_dispatch:
     inputs:
       tag_name:
@@ -31,6 +36,11 @@ on:
         required: false
       dry_run:
         description: "Build every module without uploading"
+        type: boolean
+        required: false
+        default: true
+      build_for_macos:
+        description: "Build each module's Apple Silicon wheel beside its manylinux one"
         type: boolean
         required: false
         default: true
@@ -186,6 +196,106 @@ jobs:
       extension_package_directory: packages/tatolab-browser
       extension_distribution_name: tatolab-browser
       ref: ${{ inputs.tag_name }}
+  # Every module's Apple Silicon wheel, one after another on one macos-26
+  # runner rather than on a runner per module: the account runs only a few
+  # macOS jobs at once, and a release that asked for one per module queued
+  # behind runners it was never given. A module that fails to build here is
+  # reported, the rest still build, and the publish below leaves it out.
+  # macos-26 is pinned for the reason reusable-macos-runtime-unit.yml pins it:
+  # the image decides the SDK the wheel links against. The list names every
+  # extension the manylinux blocks above build.
+  build-the-apple-silicon-module-wheels:
+    name: aarch64-apple-darwin wheels
+    if: inputs.build_for_macos
+    runs-on: macos-26
+    timeout-minutes: 120
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tatolab/streamlib
+          ref: ${{ inputs.tag_name }}
+          persist-credentials: false
+
+      # The image ships both, which is all `aws-lc-sys` needs here.
+      - name: The build tools the extensions' native dependencies assume
+        run: |
+          cmake --version
+          cc --version
+
+      # tatolab-rive's build runs glslangValidator and spirv-opt and compiles
+      # rive-runtime's Metal shaders with the Metal Toolchain.
+      - name: The shader compilers tatolab-rive's build runs
+        run: |
+          brew install glslang spirv-tools ninja
+          xcodebuild -downloadComponent MetalToolchain
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
+
+      # abi3-py312 at each wheel's macOS deployment target, read from the one
+      # place its pyproject pins it: maturin writes `macos-deployment-target`
+      # into the wheel's tag but does not hand it to the link, so without
+      # MACOSX_DEPLOYMENT_TARGET the binary inside claims whatever rustc
+      # defaults to.
+      - name: Build every module's aarch64-apple-darwin wheel
+        env:
+          APPLE_SILICON_WHEELS: ${{ runner.temp }}/apple-silicon-wheels
+        run: |
+          set -uo pipefail
+          extension_package_directories=(
+            packages/streamlib-webrtc
+            packages/tatolab-microphone
+            packages/tatolab-speaker
+            packages/streamlib-h264
+            packages/streamlib-h265
+            packages/tatolab-camera
+            packages/tatolab-rive
+            packages/tatolab-virtualcamera
+            packages/tatolab-opus
+            packages/tatolab-moq
+            packages/tatolab-browser
+          )
+          mkdir -p "$APPLE_SILICON_WHEELS"
+          failed_extensions=()
+          for extension_package_directory in "${extension_package_directories[@]}"; do
+            echo "::group::$extension_package_directory"
+            deployment_target="$(python3 -c '
+          import sys, tomllib
+          with open(sys.argv[1], "rb") as pyproject:
+              print(tomllib.load(pyproject)["tool"]["maturin"]["target"]["aarch64-apple-darwin"]["macos-deployment-target"])
+          ' "$extension_package_directory/pyproject.toml")" \
+              && (cd "$extension_package_directory" \
+                && MACOSX_DEPLOYMENT_TARGET="$deployment_target" uvx maturin@1.9.6 build --release --out "$APPLE_SILICON_WHEELS") \
+              || failed_extensions+=("$extension_package_directory")
+            echo "::endgroup::"
+          done
+          if [ "${#failed_extensions[@]}" -gt 0 ]; then
+            echo "::error::no aarch64-apple-darwin wheel built for: ${failed_extensions[*]}"
+            exit 1
+          fi
+
+      # Every wheel that built, also when another did not.
+      - name: Keep the wheels for the upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: module-distribution-aarch64-apple-darwin
+          path: ${{ runner.temp }}/apple-silicon-wheels/*.whl
+          if-no-files-found: warn
+
   # Wheels and their sidecars first and the pages last, so a page never links a
   # file the bucket does not hold. It shares one concurrency group with the core
   # modules' publish: the pages are written from what the bucket holds, so a
@@ -206,6 +316,7 @@ jobs:
       - build-tatolab-h265-distribution
       - build-tatolab-camera-distribution
       - build-tatolab-rive-distribution
+      - build-the-apple-silicon-module-wheels
     concurrency:
       group: get-tatolab-com-package-index
       cancel-in-progress: false
@@ -244,21 +355,29 @@ jobs:
       # A module one of whose wheels failed to build is left out whole: the
       # catalog refuses a module the listing's Linux x86-64 venv cannot install,
       # so a wheel the other platform built would fail every module's publish.
+      # A module whose manylinux job failed has no wheel on that platform, and
+      # one the Apple Silicon job could not build has none on that one.
       - name: Leave out each module that did not build on every platform
         env:
           MODULE_BUILD_RESULTS: ${{ toJSON(needs) }}
+          BUILD_FOR_MACOS: ${{ inputs.build_for_macos }}
         run: |
           set -euo pipefail
           mkdir -p dist
           echo "$MODULE_BUILD_RESULTS" | python3 -c "
-          import glob, json, os, sys
+          import collections, glob, json, os, sys
           for job_name, job in json.load(sys.stdin).items():
-              if job['result'] == 'success':
-                  continue
-              print('::warning::' + job_name + ' ended ' + job['result'] + '; its module is left out of this publish')
-              if job_name.startswith('build-') and job_name.endswith('-distribution'):
-                  wheel_name = job_name[len('build-'):-len('-distribution')].replace('-', '_')
-                  for wheel_path in glob.glob('dist/' + wheel_name + '-*.whl'):
+              if job['result'] not in ('success', 'skipped'):
+                  print('::warning::' + job_name + ' ended ' + job['result'])
+          wheel_platforms = ['manylinux'] + (['macosx'] if os.environ['BUILD_FOR_MACOS'] == 'true' else [])
+          wheels_of = collections.defaultdict(list)
+          for wheel_path in glob.glob('dist/*.whl'):
+              wheels_of[os.path.basename(wheel_path).split('-')[0]].append(wheel_path)
+          for module, wheel_paths in sorted(wheels_of.items()):
+              missing = [platform for platform in wheel_platforms if not any(platform in os.path.basename(path) for path in wheel_paths)]
+              if missing:
+                  print('::warning::' + module + ' has no ' + ' or '.join(missing) + ' wheel; it is left out of this publish')
+                  for wheel_path in wheel_paths:
                       print('leaving out ' + wheel_path)
                       os.remove(wheel_path)
           "

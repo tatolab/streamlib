@@ -244,6 +244,9 @@ jobs:
     uses: ./.github/workflows/reusable-module-distributions.yml
     with:
       dry_run: true
+      # Off with the macOS wheel check below: a macOS runner is not spent on
+      # wheels nothing checks.
+      build_for_macos: false
 
   # A wheel that installs but cannot be imported is not a release artifact, and
   # licence obligations only discharge if the files reach the artifact a user
