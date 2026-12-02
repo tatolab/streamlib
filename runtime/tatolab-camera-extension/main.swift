@@ -78,6 +78,8 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     private var sinkTimer: DispatchSourceTimer?
     private var sinkClient: CMIOExtensionClient?
     private var sinkConsumeInFlight = false
+    /// Counts sink stops, so a consume that finishes after a stop leaves no frame behind.
+    private var sinkGeneration: UInt64 = 0
     private var newestSinkPicture: CVPixelBuffer?
     private var newestSinkPictureArrivalNanoseconds: UInt64 = 0
 
@@ -259,12 +261,14 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             self.sinkTimer = nil
             self.sinkClient = nil
             self.newestSinkPicture = nil
+            self.sinkGeneration &+= 1
         }
     }
 
     private func consumeOneSinkFrame() {
         guard let client = sinkClient, !sinkConsumeInFlight else { return }
         sinkConsumeInFlight = true
+        let generation = sinkGeneration
         sinkStreamSource.stream.consumeSampleBuffer(from: client) {
             [weak self] sampleBuffer, sequenceNumber, _, hasMoreSampleBuffers, error in
             guard let self else { return }
@@ -273,6 +277,7 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             }
             self.queue.async {
                 self.sinkConsumeInFlight = false
+                guard generation == self.sinkGeneration else { return }
                 if let sampleBuffer, let sinkPicture = CMSampleBufferGetImageBuffer(sampleBuffer) {
                     self.newestSinkPicture = sinkPicture
                     self.newestSinkPictureArrivalNanoseconds = DispatchTime.now().uptimeNanoseconds
