@@ -1,10 +1,11 @@
 name: Release Extension Wheel
 
-# One extension wheel per platform the runtime runs on — manylinux and Apple
-# Silicon — built the way a third party would build one: its own standalone
-# maturin project, its own lockfile, no engine crate linked. Both are kept as
-# this run's `module-distribution-*` artifacts, which reusable-module-distributions.yml
-# uploads to get.tatolab.com/simple/. Called once per extension by reusable-module-distributions.yml.
+# One extension's manylinux wheel, built the way a third party would build one:
+# its own standalone maturin project, its own lockfile, no engine crate linked.
+# Kept as this run's `module-distribution-*` artifact, which
+# reusable-module-distributions.yml uploads to get.tatolab.com/simple/. Called
+# once per extension by reusable-module-distributions.yml, which builds every
+# extension's Apple Silicon wheel in one macOS job of its own.
 on:
   workflow_call:
     inputs:
@@ -22,7 +23,7 @@ on:
         required: false
         default: ""
       extension_build_needs_the_shader_compilers:
-        description: "Whether a build script in the extension's closure runs glslangValidator or spirv-opt, which the manylinux and macOS images lack; on macOS it also installs ninja and the Metal Toolchain rive-runtime's build compiles its Metal shaders with"
+        description: "Whether a build script in the extension's closure runs glslangValidator or spirv-opt, which the manylinux image lacks"
         type: boolean
         required: false
         default: false
@@ -36,31 +37,14 @@ on:
         type: string
         required: false
         default: ""
-      extension_builds_for_macos:
-        description: "Whether the extension has an Apple Silicon wheel; false for a Linux-only one"
-        type: boolean
-        required: false
-        default: true
 
 jobs:
   build-extension-wheel:
-    name: ${{ matrix.platform }} wheel (${{ inputs.extension_distribution_name }})
-    # macos-26 is pinned for the reason reusable-macos-runtime-unit.yml pins it:
-    # the image decides the SDK the wheel links against.
-    runs-on: ${{ matrix.platform == 'manylinux' && 'ubuntu-26.04' || 'macos-26' }}
+    name: manylinux wheel (${{ inputs.extension_distribution_name }})
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
-
-    # Not fail-fast: a platform whose build fails is red on its own, and the
-    # other platform's build still says whether it would have passed. Either
-    # failing withholds the whole upload.
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [manylinux, aarch64-apple-darwin]
-        exclude:
-          - platform: ${{ !inputs.extension_builds_for_macos && 'aarch64-apple-darwin' || 'no-platform-excluded' }}
 
     steps:
       - uses: actions/checkout@v7
@@ -77,18 +61,17 @@ jobs:
       # Staged on the runner, under the workspace the manylinux container
       # mounts, where the build script opens it.
       - name: Cache the Slang compiler build
-        if: runner.os == 'Linux' && inputs.extension_build_needs_the_slang_compiler
+        if: inputs.extension_build_needs_the_slang_compiler
         uses: actions/cache@v6
         with:
           path: target/slang_compiler_cache
           key: slang-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/stage_slang_compiler_libraries.sh', 'scripts/manylinux_2_28_image.sh') }}
 
       - name: Stage the Slang compiler
-        if: runner.os == 'Linux' && inputs.extension_build_needs_the_slang_compiler
+        if: inputs.extension_build_needs_the_slang_compiler
         run: bash scripts/stage_slang_compiler_libraries.sh
 
       - name: Build the manylinux wheel
-        if: runner.os == 'Linux'
         uses: PyO3/maturin-action@v1
         with:
           working-directory: ${{ inputs.extension_package_directory }}
@@ -135,61 +118,10 @@ jobs:
               export PATH="/opt/shader-compilers/bin:$PATH"
             fi
 
-      # The image ships both, which is all `aws-lc-sys` needs here.
-      - name: The build tools the extension's native dependencies assume
-        if: runner.os == 'macOS'
-        run: |
-          cmake --version
-          cc --version
-
-      - name: The shader compilers the extension's build runs
-        if: runner.os == 'macOS' && inputs.extension_build_needs_the_shader_compilers
-        run: |
-          brew install glslang spirv-tools ninja
-          xcodebuild -downloadComponent MetalToolchain
-
-      - name: Install Rust
-        if: runner.os == 'macOS'
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Python
-        if: runner.os == 'macOS'
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install uv
-        if: runner.os == 'macOS'
-        uses: astral-sh/setup-uv@v10.4.0
-        with:
-          prune-cache: true
-
-      # abi3-py312 at the engine wheel's macOS 26.0 floor. maturin writes
-      # `macos-deployment-target` into the wheel's tag but does not hand it to
-      # the link, so without this the binary inside claims whatever rustc
-      # defaults to. Read from the one place it is pinned.
-      - name: Export the wheel's deployment target
-        if: runner.os == 'macOS'
-        env:
-          EXTENSION_PYPROJECT: ${{ inputs.extension_package_directory }}/pyproject.toml
-        run: |
-          python3 - >> "$GITHUB_ENV" <<'EOF'
-          import os
-          import tomllib
-          with open(os.environ["EXTENSION_PYPROJECT"], "rb") as pyproject:
-              maturin_target = tomllib.load(pyproject)["tool"]["maturin"]["target"]["aarch64-apple-darwin"]
-          print(f"MACOSX_DEPLOYMENT_TARGET={maturin_target['macos-deployment-target']}")
-          EOF
-
-      - name: Build the aarch64-apple-darwin wheel
-        if: runner.os == 'macOS'
-        working-directory: ${{ inputs.extension_package_directory }}
-        run: uvx maturin@1.9.6 build --release --out dist
-
       # reusable-module-distributions.yml uploads every `module-distribution-*` artifact of the run.
       - name: Keep the wheel for the upload
         uses: actions/upload-artifact@v7
         with:
-          name: module-distribution-${{ inputs.extension_distribution_name }}-${{ matrix.platform }}
+          name: module-distribution-${{ inputs.extension_distribution_name }}-manylinux
           path: ${{ inputs.extension_package_directory }}/dist/*.whl
           if-no-files-found: error
