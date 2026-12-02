@@ -23,6 +23,7 @@ Skills, agents, the repository rules and hooks come from `dev-plugin` in
 [tatolab/tato-plugins-official](https://github.com/tatolab/tato-plugins-official), which
 `.claude/settings.json` enables; change them there, never in this repository.
 
+- **Every ask to work on something goes through `dev-plugin:ship`**: an issue, a project by id, name or description, or a request in plain words. It runs to merged on its own; use `dev-plugin:ship-for-review` only when the owner says they will verify and merge it, or the issue or project says so.
 - **Work is tracked in Linear, never in GitHub issues** (settings deny `gh issue` writes and the GitHub MCP issue tools):
   team Tatolab, issues `TAT-n`, structured project → milestone → issue → sub-issue. An issue
   that lands here is titled `streamlib: …`; a change spanning repos is a parent with one
