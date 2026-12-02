@@ -240,7 +240,7 @@ class VirtualCamera:
             self._camera_name = TATO_STUDIO_CAMERA_NAME
         try:
             host_camera_door = HostCameraDoor(module_host_table, self._camera_name)
-        except (DeviceRefused, RuntimeError) as host_refusal:
+        except DeviceRefused as host_refusal:
             if self._door == "auto" and loopback_refusal is not None:
                 self._refuse_to_open(
                     neither_door_opens_refusal(
@@ -248,10 +248,9 @@ class VirtualCamera:
                     ),
                     access,
                 )
-            self._refuse_to_open(
-                host_refusal if isinstance(host_refusal, DeviceRefused) else str(host_refusal),
-                access,
-            )
+            self._refuse_to_open(host_refusal, access)
+        except RuntimeError as host_failure:
+            self._refuse_to_open(str(host_failure), access)
         self._host_camera = HostCameraPresentation(host_camera_door)
         self._host_door_taken = door_taken
         if door_taken == MACOS_DOOR:
