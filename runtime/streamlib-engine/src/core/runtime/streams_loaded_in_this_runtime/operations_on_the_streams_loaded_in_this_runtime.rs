@@ -27,9 +27,8 @@ use crate::core::nodes::InstalledModuleOfANodeType;
 use crate::core::pubsub::LoadedStreamIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
-    CreateProjectRequest, MachineName, ProjectCreationQueued, ProjectOpenOrReloadRequest,
-    ProjectPausedOrResumed, Runner, StreamAction, StreamActionQueued, StreamListing,
-    StreamsToReadOrEdit,
+    CreateProjectRequest, MachineName, ProjectCreationQueued, ProjectOpenOrReloadRequest, Runner,
+    StreamAction, StreamActionQueued, StreamListing, StreamsToReadOrEdit,
 };
 
 /// What the local API reaches a runtime through: the runtime's description, the
@@ -176,12 +175,6 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
 
     /// [`Runner::delete_project`].
     fn delete_project(&self, project_directory: &Path) -> Result<StreamActionQueued>;
-
-    /// [`Runner::pause_playback`].
-    fn pause_playback(&self, project_directory: &Path) -> Result<ProjectPausedOrResumed>;
-
-    /// [`Runner::resume_playback`].
-    fn resume_playback(&self, project_directory: &Path) -> Result<ProjectPausedOrResumed>;
 
     /// [`Runner::show_the_stream_of_a_stream_asset_under`].
     fn show_the_stream_of_a_stream_asset_under(
@@ -405,14 +398,6 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn stop_playback(&self, project_directory: &Path) -> Result<StreamActionQueued> {
         Runner::stop_playback(self, project_directory)
-    }
-
-    fn pause_playback(&self, project_directory: &Path) -> Result<ProjectPausedOrResumed> {
-        Runner::pause_playback(self, project_directory)
-    }
-
-    fn resume_playback(&self, project_directory: &Path) -> Result<ProjectPausedOrResumed> {
-        Runner::resume_playback(self, project_directory)
     }
 
     fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {

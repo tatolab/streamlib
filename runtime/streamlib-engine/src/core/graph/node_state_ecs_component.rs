@@ -13,8 +13,6 @@ pub enum NodeState {
     Idle,
     /// Actively processing frames.
     Running,
-    /// Temporarily paused (resources still allocated).
-    Paused,
     /// In the process of shutting down.
     Stopping,
     /// Fully stopped and cleaned up.
@@ -32,10 +30,7 @@ impl NodeState {
     }
 
     pub fn holds_a_not_ready_report(self) -> bool {
-        matches!(
-            self,
-            Self::Pending | Self::Idle | Self::Running | Self::Paused
-        )
+        matches!(self, Self::Pending | Self::Idle | Self::Running)
     }
 }
 
@@ -45,7 +40,6 @@ impl std::fmt::Display for NodeState {
             Self::Pending => write!(f, "Pending"),
             Self::Idle => write!(f, "Idle"),
             Self::Running => write!(f, "Running"),
-            Self::Paused => write!(f, "Paused"),
             Self::Stopping => write!(f, "Stopping"),
             Self::Stopped => write!(f, "Stopped"),
             Self::Error => write!(f, "Error"),
@@ -60,7 +54,6 @@ impl From<NodeState> for NodeStateOnTheWire {
             NodeState::Pending => Self::Pending,
             NodeState::Idle => Self::Idle,
             NodeState::Running => Self::Running,
-            NodeState::Paused => Self::Paused,
             NodeState::Stopping => Self::Stopping,
             NodeState::Stopped => Self::Stopped,
             NodeState::Error => Self::Error,

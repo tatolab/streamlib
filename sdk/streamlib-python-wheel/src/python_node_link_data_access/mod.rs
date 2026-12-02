@@ -189,23 +189,6 @@ impl PythonNodeLinkDataAccess {
         }
     }
 
-    /// Note on the loss-count board that a callback of this node started; the
-    /// stream's step cannot close until it returns.
-    fn note_a_step_callback_started(&self) {
-        if let Some(board_writer) = self.loss_count_board_writer.get() {
-            board_writer.note_a_callback_started();
-        }
-    }
-
-    /// Note on the loss-count board that a callback of this node returned,
-    /// finishing step `finished_step_index` when one is named.
-    #[pyo3(signature = (finished_step_index = None))]
-    fn note_a_step_callback_returned(&self, finished_step_index: Option<u64>) {
-        if let Some(board_writer) = self.loss_count_board_writer.get() {
-            board_writer.note_a_callback_returned(finished_step_index);
-        }
-    }
-
     /// Open the loss-count board the parent created for this spawn, so every
     /// link wired from here on mirrors its counts onto it and every stateful
     /// function node writes its state on it.

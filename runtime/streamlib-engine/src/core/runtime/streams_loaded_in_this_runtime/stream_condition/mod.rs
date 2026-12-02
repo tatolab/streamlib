@@ -135,9 +135,7 @@ pub(crate) fn the_condition_while_an_action_works_on_it(
     let loaded = listed.load == StreamLoadOnTheWire::Loaded;
     let plays = matches!(
         listed.playback,
-        StreamPlaybackOnTheWire::Playing
-            | StreamPlaybackOnTheWire::Paused
-            | StreamPlaybackOnTheWire::Starting
+        StreamPlaybackOnTheWire::Playing | StreamPlaybackOnTheWire::Starting
     );
     match kind {
         StreamActionKind::Open | StreamActionKind::Load | StreamActionKind::ReloadAtStart => {

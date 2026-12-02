@@ -19,10 +19,9 @@ use super::shader_node_island::{
 use crate::core::error::Result;
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNodeWithComponents, HelperProcessRestartsComponent,
-    LinkState, LinkStateComponent, LinkUniqueId, NodeInstanceComponent, NodeMetrics,
-    NodePauseGateComponent, NodeRunId, OutOfProcessLinkWiringComponent,
-    ShaderNodeFusedGroupComponent, ShutdownChannelComponent, StateComponent,
-    StepProgressOfOneNodeComponent,
+    LinkState, LinkStateComponent, LinkUniqueId, NodeInstanceComponent, NodeMetrics, NodeRunId,
+    OutOfProcessLinkWiringComponent, ShaderNodeFusedGroupComponent, ShutdownChannelComponent,
+    StateComponent, StepProgressOfOneNodeComponent,
 };
 
 /// The running nodes a live edit restarts, and the links rewired with them.
@@ -129,7 +128,6 @@ pub(crate) fn forget_the_build_of_each_node_restarted(graph: &mut Graph, nodes: 
         node.remove::<HelperProcessRestartsComponent>();
         node.remove::<NodeMetrics>();
         node.remove::<ShutdownChannelComponent>();
-        node.remove::<NodePauseGateComponent>();
         node.remove::<StepProgressOfOneNodeComponent>();
         node.remove::<ShaderNodeIslandHostedHereComponent>();
         node.remove::<ShaderNodeFusedIntoTheIslandOfAnotherComponent>();

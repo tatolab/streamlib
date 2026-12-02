@@ -182,21 +182,11 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
 }
 
 #[test]
-fn a_record_answers_its_playback_paused_stopped_or_playing_and_stopped_while_failed() {
+fn a_record_answers_its_playback_stopped_or_playing_and_stopped_while_failed() {
     let mut record = a_record_of("camera-app", "preview");
     assert_eq!(record.playback(), StreamPlaybackOnTheWire::Playing);
-    record.paused = true;
-    assert_eq!(record.playback(), StreamPlaybackOnTheWire::Paused);
-    record.paused = false;
     record.fail_as(StreamFailureKind::GpuContextNotMade, "refused".to_owned());
     assert_eq!(record.playback(), StreamPlaybackOnTheWire::Stopped);
-    record.paused = true;
-    assert_eq!(
-        record.playback(),
-        StreamPlaybackOnTheWire::Stopped,
-        "a failed record is stopped whatever its pause"
-    );
-    record.paused = false;
     record.mark_running_resetting_its_crash_count();
     assert_eq!(record.failure(), None);
     record.mark_open_with_its_playback_stopped();
@@ -439,45 +429,34 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
 }
 
 #[test]
-fn a_loads_record_keeps_the_pause_unless_the_load_holds_the_stream_stopped() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
-    let mut paused = a_record_of("camera-app", "preview");
-    paused.paused = true;
-    records.write(&paused).unwrap();
-
-    let reloaded_playing = records
-        .write_the_record_a_load_made(a_record_of("camera-app", "preview"))
-        .unwrap();
-    assert!(reloaded_playing.comes_back_paused_at_a_restart());
-
-    let mut held_stopped = a_record_of("camera-app", "preview");
-    held_stopped.mark_open_with_its_playback_stopped();
-    let reloaded_stopped = records.write_the_record_a_load_made(held_stopped).unwrap();
-    assert!(!reloaded_stopped.paused);
-    assert!(!reloaded_stopped.comes_back_paused_at_a_restart());
-}
-
-#[test]
-fn a_record_written_without_a_pause_reads_back_playing() {
+fn a_record_an_earlier_runtime_wrote_paused_reads_back_playing() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of("camera-app", "preview");
-    let mut written_without_a_pause = serde_json::to_value(&record).unwrap();
-    written_without_a_pause
+    let mut written_paused = serde_json::to_value(&record).unwrap();
+    written_paused
         .as_object_mut()
         .unwrap()
-        .remove("paused");
+        .insert("paused".to_owned(), serde_json::Value::Bool(true));
     std::fs::write(
         records.record_path_of(&record.stream_id).unwrap(),
-        serde_json::to_vec(&written_without_a_pause).unwrap(),
+        serde_json::to_vec(&written_paused).unwrap(),
     )
     .unwrap();
 
-    assert_eq!(
-        records.read(&record.stream_id).unwrap(),
-        Some(current(record))
-    );
+    let read_back = records.read(&record.stream_id).unwrap();
+    assert_eq!(read_back, Some(current(record)));
+    let Some(StreamRecordAsRead::Current(read_back)) = read_back else {
+        unreachable!("the record read back is a current one");
+    };
+    assert_eq!(read_back.playback(), StreamPlaybackOnTheWire::Playing);
+    assert_eq!(read_back.listing_state(), StreamListingState::Running);
+}
+
+#[test]
+fn a_record_this_runtime_writes_carries_no_pause() {
+    let record = serde_json::to_value(a_record_of("camera-app", "preview")).unwrap();
+    assert!(record.get("paused").is_none(), "{record}");
 }
 
 #[test]

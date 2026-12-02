@@ -3,9 +3,8 @@
 
 use crate::core::error::{Error, Result};
 use crate::core::graph::{
-    Graph, GraphNodeWithComponents, GraphState, NodePauseGateComponent, NodeReadyBarrierComponent,
-    NodeReadyBarrierHandle, NodeRunId, ShutdownChannelComponent, StateComponent,
-    StepProgressOfOneNodeComponent,
+    Graph, GraphNodeWithComponents, NodeReadyBarrierComponent, NodeReadyBarrierHandle, NodeRunId,
+    ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
 };
 use crate::core::nodes::NodeState;
 use crate::core::pubsub::LoadedStreamIdentity;
@@ -15,7 +14,6 @@ pub(crate) fn prepare_node(
     proc_id: &NodeRunId,
     the_stream_the_node_belongs_to: &LoadedStreamIdentity,
 ) -> Result<NodeReadyBarrierHandle> {
-    let paused_with_its_stream = graph.state() == GraphState::Paused;
     let node_mut = graph
         .traversal_mut()
         .v(proc_id)
@@ -26,9 +24,6 @@ pub(crate) fn prepare_node(
 
     node_mut.insert(barrier_component);
     node_mut.insert(ShutdownChannelComponent::new());
-    let pause_gate = NodePauseGateComponent::new();
-    pause_gate.set_paused(paused_with_its_stream);
-    node_mut.insert(pause_gate);
     node_mut.insert_component_without_rendering_it(StepProgressOfOneNodeComponent::default());
 
     // Transitioned, never re-inserted: `add_v` attached the state when the node
@@ -45,6 +40,3 @@ pub(crate) fn prepare_node(
     tracing::debug!("[{}] Infrastructure components attached", proc_id);
     Ok(barrier_handle)
 }
-
-#[cfg(test)]
-mod tests;

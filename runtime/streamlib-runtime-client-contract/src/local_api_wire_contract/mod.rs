@@ -116,9 +116,9 @@ pub use stream_wire_types::{
     CancelStreamActionToolResult, CaptureDeviceOnTheWire, CloseViewerToolResult,
     DescribeStreamActionToolResult, DescribeStreamActionToolResultStream, ListStreamsToolResult,
     ListStreamsToolResultStream, ListedStreamState, OpenViewerToolResult, OutputPortViewerReads,
-    PausePlaybackToolResult, ProjectStreamActionQueuedToolResult, ProjectVenvSyncOnTheWire,
+    ProjectStreamActionQueuedToolResult, ProjectVenvSyncOnTheWire,
     ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
-    ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire, ResumePlaybackToolResult,
+    ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
     SetStreamClockScaleToolResult, StreamActionKindOnTheWire, StreamActionStateOnTheWire,
     StreamActionStepOnTheWire, StreamActionsUnderWayResourceContents, StreamLocationOnTheWire,
 };

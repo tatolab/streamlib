@@ -24,7 +24,6 @@ from tatolab.runtime._engine import (
     BuildsOfANodeScopeComputedValue,
     not_ready_report_on_runtime_context,
     note_execution_mode_from_parent_on_runtime_context,
-    note_pause_state_from_parent_on_runtime_context,
     note_stop_request_from_parent_on_runtime_context,
     queue_a_fire_of_each_trigger_input,
     read_each_unlinked_input_port_as_its_pin_value,
@@ -137,9 +136,7 @@ class HelperProcessLifecycle:
         self._running = False
         self._torn_down = False
         self._board_service_name_of_a_stream_clock_that_may_step: "Optional[str]" = None
-        self._paused = False
         self._scheduling_loop_runs = False
-        self._pause_hook_last_called: "Optional[str]" = None
         self._function_node_islands_it_reads: "Optional[FunctionNodeIslandsFedToTheirPorts]" = None
         self._pin_group_slots_followed: "Optional[NodeFunctionPinGroupSlotsFollowed]" = None
         self._inputs_waited_for_as_it_starts: "frozenset[str]" = frozenset()
@@ -177,11 +174,11 @@ class HelperProcessLifecycle:
     ) -> "Optional[dict[str, Any]]":
         """The next lifecycle command. While a manual node runs, the wait ticks
         on a steady beat: each tick tells the parent whether the node is ready,
-        since a node's own thread may report either; and while it is not paused
-        takes the values a node function's wires gave since the last, as a
-        frame of any other node does, telling the parent when a function node
-        that read called starts or stops raising, and, while it is not ready, sends a
-        transparent frame on each of its Image outputs."""
+        since a node's own thread may report either; takes the values a node
+        function's wires gave since the last, as a frame of any other node does,
+        telling the parent when a function node that read called starts or stops
+        raising; and, while it is not ready, sends a transparent frame on each of
+        its Image outputs."""
         tick_seconds = 1.0 / PLACEHOLDER_FRAMES_PER_SECOND_OF_A_MANUAL_NODE
         while self._a_manual_node_runs():
             self._bridge.clear_lifecycle_command_arrivals()
@@ -189,17 +186,16 @@ class HelperProcessLifecycle:
             if was_waiting:
                 return command
             self._tell_the_parent_whether_the_node_is_ready()
-            if not self._paused:
-                self._take_the_new_values_at_a_tick()
-                self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
-                self._send_transparent_frames_while_the_node_is_not_ready()
+            self._take_the_new_values_at_a_tick()
+            self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
+            self._send_transparent_frames_while_the_node_is_not_ready()
             select.select([self._bridge.lifecycle_command_arrival_fd()], [], [], tick_seconds)
         return self._bridge.next_lifecycle_command()
 
     def _take_the_new_values_at_a_tick(self) -> None:
         """Give each value input of a node written as one function that a wire feeds the newest
-        value its wire gave, written to its scope as a frame of any other node does; a paused node
-        reads no wire, as a paused frame-driven node does. Never waits on a build."""
+        value its wire gave, written to its scope as a frame of any other node does. Never waits on
+        a build."""
         assert self._hosted is not None
         if self._hosted.a_node_function:
             self._take_each_new_value_a_wire_gives_a_field()
@@ -311,8 +307,6 @@ class HelperProcessLifecycle:
             self._stop(command)
         elif verb == "teardown":
             self._teardown(command)
-        elif verb in ("on_pause", "on_resume"):
-            self._note_pause(command)
         elif verb == "carry_links":
             self._carry_links(command)
         elif verb == "unwire_link":
@@ -562,7 +556,6 @@ class HelperProcessLifecycle:
                 interval_ms=interval_ms,
                 paced_by_real_time=self._paced_by_real_time(),
                 stream_clock_may_step=board_service_name is not None,
-                paused=self._paused,
             )
         finally:
             self._scheduling_loop_runs = False
@@ -570,21 +563,16 @@ class HelperProcessLifecycle:
     def _paced_by_real_time(self) -> bool:
         return getattr(self._node_class, NODE_DECLARATION_PACED_BY_REAL_TIME_STAMP, False) is True
 
-    def call_hook_from_the_scheduling_loop(self, hook_name: str) -> None:
-        """Make the callback the engine's scheduling loop asks for."""
+    def process_from_the_scheduling_loop(self) -> None:
+        """Call `process` when the engine's scheduling loop asks for it."""
         assert self._hosted is not None
-        if hook_name in ("on_pause", "on_resume"):
-            self._call_the_pause_hook_once_per_transition(hook_name)
-            return
-        if hook_name == "process" and self._hosted.fields is not None:
+        if self._hosted.fields is not None:
             self._take_each_new_value_a_wire_gives_a_field()
-        if hook_name == "process":
-            self._send_transparent_frames_while_the_node_is_not_ready()
-        raised = self._hosted.call_hook(hook_name, self._hosted.limited_access_context)
-        if hook_name == "process":
-            self._tell_the_parent_when_process_starts_or_stops_raising(raised)
-            self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
-            self._tell_the_parent_whether_the_node_is_ready()
+        self._send_transparent_frames_while_the_node_is_not_ready()
+        raised = self._hosted.call_hook("process", self._hosted.limited_access_context)
+        self._tell_the_parent_when_process_starts_or_stops_raising(raised)
+        self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
+        self._tell_the_parent_whether_the_node_is_ready()
 
     def _tell_the_parent_when_process_starts_or_stops_raising(
         self, raised: "Optional[Exception]"
@@ -688,19 +676,10 @@ class HelperProcessLifecycle:
                 input_port, fed_by_an_island=self._input_ports_an_island_feeds()
             )
 
-    def take_the_lifecycle_commands_that_woke_the_scheduling_loop(self) -> "tuple[bool, bool]":
+    def take_the_lifecycle_commands_that_woke_the_scheduling_loop(self) -> bool:
         self._bridge.clear_lifecycle_command_arrivals()
         self._drain_commands_arriving_mid_run()
-        return (self._running and not self._torn_down, self._paused)
-
-    def _call_the_pause_hook_once_per_transition(self, hook_name: str) -> None:
-        """Call `on_pause` or `on_resume`, never the one called last again: a
-        pause noted before the loop started is not announced twice."""
-        assert self._hosted is not None
-        if hook_name == self._pause_hook_last_called:
-            return
-        self._pause_hook_last_called = hook_name
-        self._hosted.call_hook(hook_name, self._hosted.limited_access_context)
+        return self._running and not self._torn_down
 
     def _drain_commands_arriving_mid_run(self) -> None:
         while self._running:
@@ -749,31 +728,6 @@ class HelperProcessLifecycle:
                 "name may stay allocated until the runtime stops"
             )
         self._answer_the_parent(command, {"rpc": "done"})
-
-    def _note_pause(self, command: "dict[str, Any]") -> None:
-        """Record the pause the parent announced; while a scheduling loop runs,
-        the loop makes the callback itself."""
-        verb = command.get("cmd", "")
-        self._paused = verb == "on_pause"
-        if self._hosted is not None:
-            note_pause_state_from_parent_on_runtime_context(
-                self._hosted.full_access_context, verb == "on_pause"
-            )
-            if not self._scheduling_loop_runs:
-                self._call_the_pause_hook_on_the_step_ledger(verb)
-        self._answer_the_parent(command, {"rpc": "ok"})
-
-    def _call_the_pause_hook_on_the_step_ledger(self, hook_name: str) -> None:
-        """Call `hook_name` outside a scheduling loop, counted in flight on the
-        step ledger while it runs when the stream's clock may step."""
-        if self._board_service_name_of_a_stream_clock_that_may_step is None:
-            self._call_the_pause_hook_once_per_transition(hook_name)
-            return
-        self._link_data_access.note_a_step_callback_started()
-        try:
-            self._call_the_pause_hook_once_per_transition(hook_name)
-        finally:
-            self._link_data_access.note_a_step_callback_returned(None)
 
     def _unwire_link(self, command: "dict[str, Any]") -> None:
         try:

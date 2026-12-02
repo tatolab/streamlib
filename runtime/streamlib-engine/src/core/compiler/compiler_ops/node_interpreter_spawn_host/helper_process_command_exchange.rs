@@ -12,7 +12,7 @@ use crate::core::error::{Error, Result};
 
 use super::{
     FUNCTION_NODE_CALL_WATCHDOG_FLOOR, FUNCTION_NODE_CALL_WATCHDOG_FRAME_INTERVALS,
-    NodeInterpreterSpawnHost, REPLY_DEADLINE, lifecycle_reply_tag, reported_reason,
+    NodeInterpreterSpawnHost, REPLY_DEADLINE,
 };
 
 impl NodeInterpreterSpawnHost {
@@ -84,25 +84,6 @@ impl NodeInterpreterSpawnHost {
                 self.give_up_on_the_helper_process();
                 None
             }
-        }
-    }
-
-    /// Send `command`, wait for its reply, and warn if the helper refused it.
-    pub(super) fn exchange_with_child_expecting_ok(
-        &mut self,
-        command: LifecycleCommandAnsweredByAReply,
-        fields: LifecycleCommandFields,
-    ) {
-        let Some(reply) = self.exchange_with_child(command, fields) else {
-            return;
-        };
-        if lifecycle_reply_tag(&reply) != Some("ok") {
-            tracing::warn!(
-                "[{}] helper process refused {}: {}",
-                self.node_display_name,
-                command.command_tag(),
-                reported_reason(&reply),
-            );
         }
     }
 

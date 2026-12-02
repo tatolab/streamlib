@@ -97,16 +97,6 @@ pub trait GeneratedNode: Send + 'static {
         Ok(())
     }
 
-    /// Generated on_pause hook — restricted ctx.
-    fn __generated_on_pause(&mut self, _ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        Ok(())
-    }
-
-    /// Generated on_resume hook — restricted ctx.
-    fn __generated_on_resume(&mut self, _ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        Ok(())
-    }
-
     fn start(&mut self, _ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
         Err(crate::core::Error::Runtime(
             "start() is only valid for Manual execution mode".into(),

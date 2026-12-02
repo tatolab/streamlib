@@ -66,8 +66,7 @@ pub use graph_edits::{
 };
 pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeTypeGroup};
 pub use playback_and_stream_actions::{
-    CancelStreamAction, DescribeStreamAction, PausePlayback, ResumePlayback, SetStreamClockScale,
-    StartPlayback, StopPlayback,
+    CancelStreamAction, DescribeStreamAction, SetStreamClockScale, StartPlayback, StopPlayback,
 };
 pub use project_files_and_views::{
     CheckProjectCode, CloseViewer, CreateNodeFile, CreateNodeUiElement, ListProjectFiles,
@@ -80,10 +79,10 @@ pub use project_lifecycle::{
 };
 
 /// The contract's version: bumped only by a breaking change to an operation already in it.
-pub const CONTROL_CONTRACT_VERSION: u32 = 5;
+pub const CONTROL_CONTRACT_VERSION: u32 = 6;
 
 /// The contract's revision: raised by an addition, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 11;
+pub const CONTROL_CONTRACT_REVISION: u32 = 0;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -134,8 +133,6 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<RemoveProject>(),
     ControlOperationDeclaration::of::<StartPlayback>(),
     ControlOperationDeclaration::of::<StopPlayback>(),
-    ControlOperationDeclaration::of::<PausePlayback>(),
-    ControlOperationDeclaration::of::<ResumePlayback>(),
     ControlOperationDeclaration::of::<DescribeStreamAction>(),
     ControlOperationDeclaration::of::<CancelStreamAction>(),
     ControlOperationDeclaration::of::<RenameProject>(),
@@ -260,10 +257,6 @@ pub enum ControlOperationCall {
     StartPlayback(OneProjectByItsDirectoryRequest),
     /// A `stop_playback` call.
     StopPlayback(OneProjectByItsDirectoryRequest),
-    /// A `pause_playback` call.
-    PausePlayback(OneProjectByItsDirectoryRequest),
-    /// A `resume_playback` call.
-    ResumePlayback(OneProjectByItsDirectoryRequest),
     /// A `describe_stream_action` call.
     DescribeStreamAction(OneStreamActionRequest),
     /// A `cancel_stream_action` call.
@@ -496,12 +489,6 @@ impl ControlOperationCall {
             StopPlayback::METHOD_NAME => {
                 the_request_of::<StopPlayback>(params).map(Self::StopPlayback)
             }
-            PausePlayback::METHOD_NAME => {
-                the_request_of::<PausePlayback>(params).map(Self::PausePlayback)
-            }
-            ResumePlayback::METHOD_NAME => {
-                the_request_of::<ResumePlayback>(params).map(Self::ResumePlayback)
-            }
             DescribeStreamAction::METHOD_NAME => {
                 the_request_of::<DescribeStreamAction>(params).map(Self::DescribeStreamAction)
             }
@@ -676,8 +663,6 @@ impl ControlOperationCall {
             Self::RemoveProject(_) => RemoveProject::METHOD_NAME,
             Self::StartPlayback(_) => StartPlayback::METHOD_NAME,
             Self::StopPlayback(_) => StopPlayback::METHOD_NAME,
-            Self::PausePlayback(_) => PausePlayback::METHOD_NAME,
-            Self::ResumePlayback(_) => ResumePlayback::METHOD_NAME,
             Self::DescribeStreamAction(_) => DescribeStreamAction::METHOD_NAME,
             Self::CancelStreamAction(_) => CancelStreamAction::METHOD_NAME,
             Self::RenameProject(_) => RenameProject::METHOD_NAME,

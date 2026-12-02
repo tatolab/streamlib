@@ -124,7 +124,6 @@ impl Runner {
         kind: StreamActionKind,
         streams: Vec<StreamOfAStreamAction>,
     ) -> StreamActionQueued {
-        self.forget_that_the_project_is_paused(&project_directory);
         let action = StreamAction {
             action_id: action_id.clone(),
             project_directory: project_directory.clone(),

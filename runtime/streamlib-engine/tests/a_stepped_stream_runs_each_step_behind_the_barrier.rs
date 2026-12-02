@@ -20,7 +20,7 @@ use parking_lot::Mutex;
 use serial_test::serial;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
-use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
+use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess, StreamClockSpec};
 
@@ -700,45 +700,4 @@ fn a_node_that_paces_itself_fails_a_stream_scaled_above_real_time_naming_it() {
         "the refusal names the node and why: {refusal}"
     );
     wait_for_the_stream_to_end(&stream, Duration::from_secs(30));
-}
-
-#[test]
-#[serial]
-fn a_live_rescale_above_real_time_steps_on_while_a_node_is_paused() {
-    register_the_test_nodes();
-    TICKS_THE_SINK_TOOK.lock().clear();
-    let project_directory =
-        a_temporary_directory_at_owner_only_mode().expect("a project directory");
-    let runner = Runner::new().expect("Runner::new");
-
-    let stream = load(
-        &runner,
-        project_directory.path(),
-        a_tick_chain_on(
-            StreamClockSpec::Scaled {
-                scale: 0.5,
-                step_ns: STEP_NS,
-            },
-            "crosses-real-time-while-paused",
-        ),
-    )
-    .expect("a stream at half real time loads");
-    let idle_node = stream
-        .add_node(NodeSpec::new(
-            RealTimePacedTickSink::node_class_import_path(),
-            serde_json::json!({}),
-        ))
-        .expect("an idle node joins the stream");
-    stream.start().expect("the stream starts");
-    stream
-        .wait_until_every_node_is_running(Duration::from_secs(10))
-        .expect("every node runs");
-    stream.pause_node(&idle_node).expect("the idle node pauses");
-
-    stream
-        .set_stream_clock_scale(4.0)
-        .expect("a running scaled stream rescales above real time");
-    let ticks_before_the_steps = TICKS_THE_SINK_TOOK.lock().len();
-    wait_for_the_sink_to_take(ticks_before_the_steps + 8, Duration::from_secs(10));
-    stream.stop().expect("the stream stops");
 }

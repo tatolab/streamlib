@@ -16,7 +16,6 @@ mod link_state_component;
 mod node_failure;
 mod node_instance_component;
 mod node_metrics;
-mod node_pause_gate_component;
 mod node_ready_barrier_component;
 mod out_of_process_link_wire_replies_component;
 mod out_of_process_link_wiring_component;
@@ -57,7 +56,6 @@ pub(crate) use node_failure::the_kind_of_a_device_refusal;
 pub use node_failure::{NodeFailure, NodeFailureCause};
 pub use node_instance_component::NodeInstanceComponent;
 pub use node_metrics::{LossCountsOfPortsInThisProcess, NodeLossCounts, NodeMetrics};
-pub use node_pause_gate_component::NodePauseGateComponent;
 pub use node_ready_barrier_component::{NodeReadyBarrierComponent, NodeReadyBarrierHandle};
 pub use out_of_process_link_wire_replies_component::{
     OutOfProcessLinkWireProgress, OutOfProcessLinkWireRepliesComponent,

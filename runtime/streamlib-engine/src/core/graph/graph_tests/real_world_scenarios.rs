@@ -20,13 +20,13 @@ fn test_compiler_create_phase_pattern() {
         let node = graph.traversal_mut().v(id.as_str()).first_mut().unwrap();
         node.insert(MockNodeInstance);
         node.insert(MockState::default());
-        node.insert(MockPauseGate::new());
+        node.insert(MockSharedFlag::new());
     }
 
     let node = graph.traversal().v(id.as_str()).first().unwrap();
     assert!(node.has::<MockNodeInstance>());
     assert!(node.has::<MockState>());
-    assert!(node.has::<MockPauseGate>());
+    assert!(node.has::<MockSharedFlag>());
 }
 
 #[test]
@@ -74,64 +74,6 @@ fn test_compiler_wire_phase_pattern() {
 }
 
 #[test]
-fn test_runtime_pause_all_pattern() {
-    let mut graph = test_graph();
-
-    let id1 = graph
-        .traversal_mut()
-        .add_v(MockNode::Node::node(Default::default()))
-        .expect("the node is named")
-        .first()
-        .expect("should create node")
-        .id
-        .to_string();
-    let id2 = graph
-        .traversal_mut()
-        .add_v(MockNode::Node::node(Default::default()))
-        .expect("the node is named")
-        .first()
-        .expect("should create node")
-        .id
-        .to_string();
-    let id3 = graph
-        .traversal_mut()
-        .add_v(MockNode::Node::node(Default::default()))
-        .expect("the node is named")
-        .first()
-        .expect("should create node")
-        .id
-        .to_string();
-
-    for id in [&id1, &id2, &id3] {
-        graph
-            .traversal_mut()
-            .v(id.as_str())
-            .first_mut()
-            .unwrap()
-            .insert(MockPauseGate::new());
-    }
-
-    let ids: Vec<_> = graph.traversal().v(()).ids();
-    for id in &ids {
-        let node = graph.traversal_mut().v(id.as_str()).first_mut().unwrap();
-        if let Some(gate) = node.get::<MockPauseGate>() {
-            gate.pause();
-        }
-    }
-
-    for id in &ids {
-        let gate = graph
-            .traversal()
-            .v(id.as_str())
-            .first()
-            .unwrap()
-            .get::<MockPauseGate>()
-            .unwrap();
-        assert!(gate.is_paused());
-    }
-}
-
-#[test]
 fn test_runtime_status_pattern() {
     let mut graph = test_graph();
 
@@ -168,7 +110,7 @@ fn test_runtime_status_pattern() {
         .v(id2.as_str())
         .first_mut()
         .unwrap()
-        .insert(MockState(NodeState::Paused));
+        .insert(MockState(NodeState::Stopped));
 
     let node_states: Vec<(String, NodeState)> = graph
         .traversal()
@@ -185,7 +127,7 @@ fn test_runtime_status_pattern() {
 
     let states_map: std::collections::HashMap<_, _> = node_states.into_iter().collect();
     assert_eq!(states_map.get(&id1), Some(&NodeState::Running));
-    assert_eq!(states_map.get(&id2), Some(&NodeState::Paused));
+    assert_eq!(states_map.get(&id2), Some(&NodeState::Stopped));
 }
 
 #[test]

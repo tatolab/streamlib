@@ -188,7 +188,7 @@ pub const AGENT_DISCOVERY_TOOLS: &[AgentDiscoveryToolDeclaration] = &[
     AgentDiscoveryToolDeclaration {
         tool_name: LIST_OPERATION_GROUPS_TOOL_NAME,
         one_line_doc: "List every operation the runtime serves, by group.",
-        agent_usage_note: "List every operation this runtime serves, by group, each with its name and one sentence saying what it does. The tools in this tool list are the ones used most; every other operation — `list_pin_types`, a project's assets, its other files, imports and views, each single graph edit, `redo`, viewers, pausing and resuming playback, `describe_runtime` — is reached through `call_operation`. Start here when no listed tool does what you need, then read the operation's params with `describe_operations`.",
+        agent_usage_note: "List every operation this runtime serves, by group, each with its name and one sentence saying what it does. The tools in this tool list are the ones used most; every other operation — `list_pin_types`, a project's assets, its other files, imports and views, each single graph edit, `redo`, viewers, `describe_runtime` — is reached through `call_operation`. Start here when no listed tool does what you need, then read the operation's params with `describe_operations`.",
         effect: ControlOperationEffect::ReadsOnly,
         request_json_schema: the_json_schema_of::<ListOperationGroupsRequest>,
         result_json_schema: Some(the_json_schema_of::<ListOperationGroupsResult>),

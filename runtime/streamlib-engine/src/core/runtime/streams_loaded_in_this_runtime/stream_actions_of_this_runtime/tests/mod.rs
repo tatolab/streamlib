@@ -68,6 +68,7 @@ use crate::core::test_support::{
     ensure_test_mocks_registered, write_an_executable_script_from_a_child_process,
 };
 
+use crate::core::runtime::RuntimeStatus;
 use serial_test::serial;
 use streamlib_runtime_client_contract::local_api_wire_contract::StreamHealthOnTheWire;
 

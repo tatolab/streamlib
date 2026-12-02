@@ -22,13 +22,13 @@ use crate::core::context::{
 use crate::core::error::PrivacyGatedCaptureDevice;
 use crate::core::graph::graph_snapshot::GraphOnlyNodesAsDrawn;
 use crate::core::graph::{
-    GraphNodeWithComponents, GraphState, ObservableGraphReadiness, NodePauseGateComponent,
+    GraphNodeWithComponents, GraphState, ObservableGraphReadiness,
     NodeRunId, StateComponent, StepProgressOfOneNodeComponent, WhyTheNodeLeaves,
 };
 use crate::core::logging::polled_in_a_project_log_route_entry;
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::{NodeSpec, NodeState};
-use crate::core::pubsub::{Event, PUBSUB, NodeEvent, RuntimeEvent};
+use crate::core::pubsub::RuntimeEvent;
 use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::{
     LiveLinkAsGiven, LiveNodeAsTheGraphHoldsIt, the_live_links_as_given_by_node_uuid_of,
     the_live_nodes_as_given_of,
@@ -129,20 +129,8 @@ impl LoadedStreamInThisRuntime {
     /// cache, its own runtime context, then a commit of every queued change.
     ///
     /// A refused start answers what its failure is beside the refusal.
-    pub fn start(self: &Arc<Self>) -> std::result::Result<(), StreamStartRefusal> {
-        self.start_with_the_graph_state(GraphState::Running)
-    }
-
-    /// [`Self::start`], its graph paused.
-    pub fn start_paused(self: &Arc<Self>) -> std::result::Result<(), StreamStartRefusal> {
-        self.start_with_the_graph_state(GraphState::Paused)
-    }
-
     #[tracing::instrument(name = "stream.start", skip_all, fields(stream = %self.stream_id()))]
-    fn start_with_the_graph_state(
-        self: &Arc<Self>,
-        graph_state_at_the_start: GraphState,
-    ) -> std::result::Result<(), StreamStartRefusal> {
+    pub fn start(self: &Arc<Self>) -> std::result::Result<(), StreamStartRefusal> {
         let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
         let _no_graph_edits_open = self
             .hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Start)
@@ -200,9 +188,6 @@ impl LoadedStreamInThisRuntime {
                     StreamFailureKind::StreamClockBoardNotMade,
                 ))?,
         );
-        if graph_state_at_the_start == GraphState::Paused {
-            stream_clock.hold_where_it_stands_for_a_pause();
-        }
         let audio_clock = platform_audio_clock_for_one_stream();
 
         // The context holds this stream as its runtime operations; the cycle
@@ -228,7 +213,7 @@ impl LoadedStreamInThisRuntime {
         *self.runtime_context.lock() = Some(Arc::clone(&this_streams_runtime_context));
 
         self.compiler.scope(|graph, _tx| {
-            graph.set_state(graph_state_at_the_start);
+            graph.set_state(GraphState::Running);
         });
 
         // Started before the commit so the commit compiles.
@@ -261,10 +246,6 @@ impl LoadedStreamInThisRuntime {
 
         tracing::info!("[start] The stream `{}` started", self.stream_id());
         self.publish_on_this_streams_topic(RuntimeEvent::RuntimeStarted);
-        if graph_state_at_the_start == GraphState::Paused {
-            *self.status.lock() = RuntimeStatus::Paused;
-            self.publish_on_this_streams_topic(RuntimeEvent::RuntimePaused);
-        }
         Ok(())
     }
 
@@ -586,89 +567,6 @@ impl LoadedStreamInThisRuntime {
         *self.start_again_after_its_refusal.lock() = Some(EndedWhenLetGo(starting_it_again));
     }
 
-    pub fn pause_node(&self, node_run_id: &NodeRunId) -> Result<()> {
-        let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
-        self.compiler.scope(|graph, _tx| {
-            let node = graph
-                .traversal()
-                .v(node_run_id)
-                .first()
-                .ok_or_else(|| Error::NodeNotFound(node_run_id.to_string()))?;
-
-            let pause_gate = node.get::<NodePauseGateComponent>().ok_or_else(|| {
-                Error::Runtime(format!("Node '{}' has no NodePauseGate", node_run_id))
-            })?;
-
-            if pause_gate.is_paused() {
-                return Ok(());
-            }
-
-            pause_gate
-                .clone_inner()
-                .store(true, std::sync::atomic::Ordering::Release);
-
-            // One still in setup takes the gate's state when its setup returns.
-            if let Some(state) = node.get::<StateComponent>() {
-                state.transition_to_only_from(NodeState::Running, NodeState::Paused);
-            }
-
-            let event = Event::node(node_run_id, NodeEvent::Paused);
-            PUBSUB.publish(&event.topic(), &event);
-
-            tracing::info!("[{}] Node paused", node_run_id);
-            Ok(())
-        })
-    }
-
-    pub fn resume_node(&self, node_run_id: &NodeRunId) -> Result<()> {
-        let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
-        self.compiler.scope(|graph, _tx| {
-            let node = graph
-                .traversal()
-                .v(node_run_id)
-                .first()
-                .ok_or_else(|| Error::NodeNotFound(node_run_id.to_string()))?;
-
-            let pause_gate = node.get::<NodePauseGateComponent>().ok_or_else(|| {
-                Error::Runtime(format!("Node '{}' has no NodePauseGate", node_run_id))
-            })?;
-
-            if !pause_gate.is_paused() {
-                return Ok(());
-            }
-
-            pause_gate
-                .clone_inner()
-                .store(false, std::sync::atomic::Ordering::Release);
-
-            if let Some(state) = node.get::<StateComponent>() {
-                state.transition_to_only_from(NodeState::Paused, NodeState::Running);
-            }
-
-            let event = Event::node(node_run_id, NodeEvent::Resumed);
-            PUBSUB.publish(&event.topic(), &event);
-
-            tracing::info!("[{}] Node resumed", node_run_id);
-            Ok(())
-        })
-    }
-
-    pub fn is_node_paused(&self, node_run_id: &NodeRunId) -> Result<bool> {
-        self.compiler.scope(|graph, _tx| {
-            let node = graph
-                .traversal()
-                .v(node_run_id)
-                .first()
-                .ok_or_else(|| Error::NodeNotFound(node_run_id.to_string()))?;
-
-            let pause_gate = node
-                .get::<NodePauseGateComponent>()
-                .ok_or_else(|| Error::NodeNotFound(node_run_id.to_string()))?;
-
-            Ok(pause_gate.is_paused())
-        })
-    }
-
     // =========================================================================
     // Graph readiness
     // =========================================================================
@@ -712,97 +610,5 @@ impl LoadedStreamInThisRuntime {
     pub fn wait_until_every_node_is_running(&self, timeout: Duration) -> Result<()> {
         self.observable_graph_readiness()
             .wait_until_every_node_is_running(timeout)
-    }
-
-    // =========================================================================
-    // Whole-stream pause/resume
-    // =========================================================================
-
-    pub fn pause(&self) -> Result<()> {
-        let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
-        *self.status.lock() = RuntimeStatus::Pausing;
-        self.publish_on_this_streams_topic(RuntimeEvent::RuntimePausing);
-
-        let node_run_ids =
-            self.set_the_graph_state_and_take_every_prepared_node_run_id(GraphState::Paused);
-        if let Some(this_streams_runtime_context) = self.runtime_context.lock().clone() {
-            this_streams_runtime_context
-                .stream_clock
-                .hold_where_it_stands_for_a_pause();
-        }
-
-        let mut failures = Vec::new();
-        for node_run_id in &node_run_ids {
-            if let Err(e) = self.pause_node(node_run_id) {
-                tracing::warn!("[{}] Failed to pause: {}", node_run_id, e);
-                failures.push((node_run_id.clone(), e));
-            }
-        }
-
-        *self.status.lock() = RuntimeStatus::Paused;
-        if failures.is_empty() {
-            self.publish_on_this_streams_topic(RuntimeEvent::RuntimePaused);
-        } else {
-            self.publish_on_this_streams_topic(RuntimeEvent::RuntimePauseFailed {
-                error: format!("{} node(s) rejected pause", failures.len()),
-            });
-        }
-        Ok(())
-    }
-
-    fn set_the_graph_state_and_take_every_prepared_node_run_id(
-        &self,
-        graph_state: GraphState,
-    ) -> Vec<NodeRunId> {
-        self.compiler.scope(|graph, _tx| {
-            graph.set_state(graph_state);
-            graph
-                .traversal()
-                .v(())
-                .iter()
-                .filter(|node| node.has::<NodePauseGateComponent>())
-                .map(|node| node.id.clone())
-                .collect()
-        })
-    }
-
-    pub fn resume(&self) -> Result<()> {
-        let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
-        let _no_graph_edits_open =
-            self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Resume)?;
-        *self.status.lock() = RuntimeStatus::Starting;
-        self.publish_on_this_streams_topic(RuntimeEvent::RuntimeResuming);
-
-        if let Some(this_streams_runtime_context) = self.runtime_context.lock().clone() {
-            this_streams_runtime_context
-                .stream_clock
-                .carry_on_from_where_the_pause_held_it();
-        }
-        let node_run_ids =
-            self.set_the_graph_state_and_take_every_prepared_node_run_id(GraphState::Running);
-
-        let mut failures = Vec::new();
-        for node_run_id in &node_run_ids {
-            if let Err(e) = self.resume_node(node_run_id) {
-                tracing::warn!("[{}] Failed to resume: {}", node_run_id, e);
-                failures.push((node_run_id.clone(), e));
-            }
-        }
-
-        *self.status.lock() = RuntimeStatus::Started;
-        let committed = match self.runtime_context.lock().clone() {
-            Some(this_streams_runtime_context) => {
-                self.compiler.commit(&this_streams_runtime_context)
-            }
-            None => Ok(()),
-        };
-        if failures.is_empty() {
-            self.publish_on_this_streams_topic(RuntimeEvent::RuntimeResumed);
-        } else {
-            self.publish_on_this_streams_topic(RuntimeEvent::RuntimeResumeFailed {
-                error: format!("{} node(s) rejected resume", failures.len()),
-            });
-        }
-        committed
     }
 }

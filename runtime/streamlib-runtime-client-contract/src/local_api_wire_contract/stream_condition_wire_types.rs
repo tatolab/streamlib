@@ -66,8 +66,6 @@ pub enum StreamPlaybackOnTheWire {
     Starting,
     /// Playing; or recorded playing, and played again once it loads at the runtime's start.
     Playing,
-    /// Paused: its nodes process nothing until `resume_playback`.
-    Paused,
     /// A stream action of its project stops its playback.
     Stopping,
     /// Stopped: its nodes run nothing until `start_playback`.

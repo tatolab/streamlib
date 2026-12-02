@@ -481,8 +481,6 @@ pub struct SuggestedOperationCall {
 pub enum NodeNotRunningBecauseOnTheWire {
     /// Its project's playback is stopped.
     PlaybackStopped,
-    /// Its project's playback is paused, and the node was added since.
-    PlaybackPaused,
     /// Its stream is starting, or has not compiled the node yet.
     Preparing,
     /// The node failed.

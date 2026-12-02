@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolab`: `new` writes a stream project; `open`, `close`, `play`, `reload`, `dev`, `stop`, `pause`, `resume`, `rm`,
+//! `tatolab`: `new` writes a stream project; `open`, `close`, `play`, `reload`, `dev`, `stop`, `rm`,
 //! `streams` and `clock` load and manage the streams the machine's runtime holds; `graph`, `logs` and
 //! `mcp` observe them; `call` runs any operation by name — each through the runtime's local API socket, at its fixed path; `logs` also reads a stream's JSONL log files; `enable-virtual-camera` grants this
 //! machine's users the virtual camera's loopback device, once; `--version` adds the runtime's
@@ -172,7 +172,7 @@ enum TatolabVerb {
                       reading no graph document and making no .venv. Each stream is recorded \
                       running, so the runtime plays the project across its restarts until \
                       `tatolab stop`. Refused when the project is not open (`tatolab open` \
-                      opens it), is paused (`tatolab resume` resumes it) or already plays. \
+                      opens it) or already plays. \
                       Prints `<action> queued: start_playback of <project>` and how to follow it \
                       with `tatolab logs -f`."
     )]
@@ -188,7 +188,7 @@ enum TatolabVerb {
                       node code and dependency files are as they were at a stream's load, it \
                       brings that stream's graph to its document in place, and otherwise loads \
                       the stream again under the same id, retrying a failed one. The project \
-                      keeps its playback: playing, paused or stopped. A hard reload is `tatolab close` \
+                      keeps its playback: playing or stopped. A hard reload is `tatolab close` \
                       then `tatolab open`. With --from-scratch the project is first brought to \
                       this runtime from nothing: each import it records is copied again from its \
                       source, its first-party packages are locked at this runtime's version, \
@@ -245,32 +245,6 @@ enum TatolabVerb {
         #[arg(long = "dir", value_name = "DIR")]
         project_directory: Option<PathBuf>,
     },
-    /// Pause this project: every node of each of its streams holds its state, at once.
-    #[command(
-        long_about = "Pause the whole project at once, never waiting behind its queued \
-                      actions: every node of each loaded stream holds its state and \
-                      processes nothing, a scaled or stepped stream clock holds where it stands, and a graph \
-                      edit made meanwhile compiles on `tatolab resume`. A stream `tatolab reload` \
-                      or `tatolab dev` loads meanwhile starts paused. Pause is recorded, so a \
-                      runtime restart brings the project back paused. \
-                      Prints `paused <project>: <streams>`; `tatolab streams` shows them `paused`."
-    )]
-    Pause {
-        /// The project's directory (default: the working directory).
-        #[arg(long = "dir", value_name = "DIR")]
-        project_directory: Option<PathBuf>,
-    },
-    /// Resume this paused project: its nodes carry on from the state they held.
-    #[command(
-        long_about = "Resume the whole paused project at once: every node carries on from \
-                      the state it held, and each stream compiles the graph edits made while it \
-                      was paused. Prints `resumed <project>: <streams>`."
-    )]
-    Resume {
-        /// The project's directory (default: the working directory).
-        #[arg(long = "dir", value_name = "DIR")]
-        project_directory: Option<PathBuf>,
-    },
     /// Remove this project from the runtime: unload every stream of it and forget them.
     #[command(
         long_about = "Queue the removal of the whole project on its stream action queue: once \
@@ -298,7 +272,7 @@ enum TatolabVerb {
         /// The stream action's id.
         action: String,
     },
-    /// List the streams the runtime holds: running, stopped, paused, closed or failed, and why each failed.
+    /// List the streams the runtime holds: running, stopped, closed or failed, and why each failed.
     Streams,
     /// Run a stream's scaled clock at another scale, live.
     #[command(
@@ -518,22 +492,6 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Stop { project_directory } => {
             caller_working_directory().and_then(|caller_working_directory| {
                 stream_actions_on_the_runtime::stop_playback(
-                    &caller_working_directory,
-                    project_directory.as_deref(),
-                )
-            })
-        }
-        TatolabVerb::Pause { project_directory } => {
-            caller_working_directory().and_then(|caller_working_directory| {
-                stream_actions_on_the_runtime::pause_playback(
-                    &caller_working_directory,
-                    project_directory.as_deref(),
-                )
-            })
-        }
-        TatolabVerb::Resume { project_directory } => {
-            caller_working_directory().and_then(|caller_working_directory| {
-                stream_actions_on_the_runtime::resume_playback(
                     &caller_working_directory,
                     project_directory.as_deref(),
                 )

@@ -14,8 +14,8 @@ use std::time::Duration;
 use crate::core::context::{StreamClock, StreamClockSpec};
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight, LinkState,
-    LinkStateComponent, NodeMetrics, NodePauseGateComponent, StateComponent,
-    StepProgressOfOneNodeComponent, StepProgressReadingOfOneNode,
+    LinkStateComponent, NodeMetrics, StateComponent, StepProgressOfOneNodeComponent,
+    StepProgressReadingOfOneNode,
 };
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::NodeState;
@@ -30,8 +30,8 @@ const STEP_COORDINATOR_LEDGER_RECHECK: Duration = Duration::from_millis(5);
 /// looks for a stop or a failed node again.
 const STEP_COORDINATOR_START_RECHECK: Duration = Duration::from_millis(100);
 
-/// Longest the coordinator waits, while its clock runs free of the barrier, a
-/// pause holds it, or a paced step is not due, before it looks at the clock and for a stop again.
+/// Longest the coordinator waits, while its clock runs free of the barrier, is
+/// held, or a paced step is not due, before it looks at the clock and for a stop again.
 const STEP_COORDINATOR_CLOCK_RECHECK: Duration = Duration::from_millis(50);
 
 /// One node's entry on a stream's step ledger.
@@ -41,7 +41,7 @@ pub(crate) struct StepLedgerEntryOfOneNode {
     pub(crate) step_progress: StepProgressReadingOfOneNode,
     pub(crate) has_failed: bool,
     /// Whether a new helper is being started in place of one that died, for
-    /// a node neither paused nor paced by real time.
+    /// a node not paced by real time.
     pub(crate) is_restarting_its_helper_inside_the_barrier: bool,
 }
 
@@ -89,7 +89,7 @@ impl StepLedgerReading {
     /// each link's producer's written count beside its destination's taken and
     /// dropped counts.
     ///
-    /// A link into a continuous node or a paused one is left off: such a node
+    /// A link into a continuous node is left off: such a node
     /// takes what waits for it when it next runs, never within the step that
     /// wrote it. So is a link into a windowed port, which takes its bags only
     /// once they fill a window, however many steps that spans, and a link to
@@ -122,10 +122,7 @@ impl StepLedgerReading {
             if step_progress.stands_outside_the_step_barrier {
                 node_run_ids_paced_by_real_time.insert(node.id().to_string());
             }
-            let is_paused = node
-                .get::<NodePauseGateComponent>()
-                .is_some_and(NodePauseGateComponent::is_paused);
-            if step_progress.finishes_every_step || is_paused {
+            if step_progress.finishes_every_step {
                 node_run_ids_that_take_bags_on_their_own_pace.insert(node.id().to_string());
             }
             reading.nodes_by_node_run_id.insert(
@@ -136,7 +133,6 @@ impl StepLedgerReading {
                     has_failed: node_state == Some(NodeState::Error),
                     is_restarting_its_helper_inside_the_barrier: node_state
                         == Some(NodeState::Restarting)
-                        && !is_paused
                         && !step_progress.stands_outside_the_step_barrier,
                 },
             );
@@ -354,7 +350,7 @@ fn run_the_step_barrier(
         let Some(stream_now) = stream.upgrade() else {
             return;
         };
-        if stream_clock.is_held_by_pause() {
+        if stream_clock.is_held() {
             drop(stream_now);
             if !matches!(
                 stop_request_arrival.recv_timeout(STEP_COORDINATOR_CLOCK_RECHECK),
@@ -422,7 +418,7 @@ fn run_the_step_barrier(
             if stream_clock.step_open_behind_the_barrier() != Some(step_index) {
                 break;
             }
-            if stream_clock.is_held_by_pause() {
+            if stream_clock.is_held() {
                 if !matches!(
                     stop_request_arrival.recv_timeout(STEP_COORDINATOR_CLOCK_RECHECK),
                     Err(crossbeam_channel::RecvTimeoutError::Timeout)
@@ -642,11 +638,11 @@ mod tests {
     fn bags_queued_while_a_link_was_off_the_balance_hold_the_step_open_once_it_is_back() {
         let mut baselines = StepLedgerLinkBaselines::default();
         baselines.follow_the_links_in(&a_reading([], [a_link(2, 2, 0)]));
-        let mut off_the_balance_while_its_reader_is_paused = a_reading([], []);
-        off_the_balance_while_its_reader_is_paused
+        let mut off_the_balance_meanwhile = a_reading([], []);
+        off_the_balance_meanwhile
             .link_ids_off_the_balance
             .insert("l0".to_owned());
-        baselines.follow_the_links_in(&off_the_balance_while_its_reader_is_paused);
+        baselines.follow_the_links_in(&off_the_balance_meanwhile);
         let back_with_a_backlog_and_a_new_bag =
             a_reading([AN_IDLE_REACTIVE_NODE], [a_link(6, 3, 0)]);
         baselines.follow_the_links_in(&back_with_a_backlog_and_a_new_bag);

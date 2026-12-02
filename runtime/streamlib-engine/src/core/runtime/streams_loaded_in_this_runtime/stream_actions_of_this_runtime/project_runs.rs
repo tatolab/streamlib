@@ -528,11 +528,6 @@ impl Runner {
             StreamRecord::of_a_running_stream(stream_id, stream_location, stream_environment);
         if playback_after_the_load == ProjectPlaybackAfterItsLoad::HeldStopped {
             stream_record.mark_open_with_its_playback_stopped();
-        } else {
-            // A stream first recorded while its project is paused starts paused, so its record
-            // says so too and a restart brings it back paused.
-            stream_record.paused =
-                self.is_the_project_paused(&stream_record.location.project_directory);
         }
         let (graph, failed_because_its_document_gave_no_graph) = match graph_or_why_none {
             Ok(graph) => (Some(graph), None),
@@ -812,7 +807,6 @@ pub(super) fn the_state_a_refusal_names_a_record_by(record: &StreamRecord) -> &'
         StreamListingState::Stopped => " stopped",
         StreamListingState::Closed => " closed",
         StreamListingState::Running
-        | StreamListingState::Paused
         | StreamListingState::Preparing
         | StreamListingState::Stopping => "",
     }

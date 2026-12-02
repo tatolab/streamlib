@@ -41,31 +41,31 @@ impl Default for MockState {
 
 struct MockNodeInstance;
 
-/// Mock pause gate component.
-struct MockPauseGate {
-    paused: Arc<AtomicBool>,
+/// Mock component sharing one flag between its clones.
+struct MockSharedFlag {
+    raised: Arc<AtomicBool>,
 }
 
-impl MockPauseGate {
+impl MockSharedFlag {
     fn new() -> Self {
         Self {
-            paused: Arc::new(AtomicBool::new(false)),
+            raised: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    fn pause(&self) {
-        self.paused.store(true, Ordering::SeqCst);
+    fn raise(&self) {
+        self.raised.store(true, Ordering::SeqCst);
     }
 
-    fn is_paused(&self) -> bool {
-        self.paused.load(Ordering::SeqCst)
+    fn is_raised(&self) -> bool {
+        self.raised.load(Ordering::SeqCst)
     }
 }
 
-impl Clone for MockPauseGate {
+impl Clone for MockSharedFlag {
     fn clone(&self) -> Self {
         Self {
-            paused: Arc::clone(&self.paused),
+            raised: Arc::clone(&self.raised),
         }
     }
 }
@@ -96,7 +96,7 @@ macro_rules! mocks_render_under_no_key {
 mocks_render_under_no_key!(
     GraphNodeComponentsOnTheWire: MockState,
     MockNodeInstance,
-    MockPauseGate,
+    MockSharedFlag,
     CounterComponent
 );
 mocks_render_under_no_key!(GraphLinkComponentsOnTheWire: MockLinkInstance);

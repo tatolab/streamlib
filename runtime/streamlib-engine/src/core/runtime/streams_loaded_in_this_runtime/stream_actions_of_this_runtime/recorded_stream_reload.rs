@@ -307,9 +307,6 @@ impl Runner {
             } else {
                 ProjectPlaybackAfterItsLoad::Playing
             };
-            if record.comes_back_paused_at_a_restart() {
-                self.hold_the_project_paused(&record.location.project_directory);
-            }
             let why_its_venv_was_not_made = match &venv_made_outside_the_lock {
                 Err(venv_not_made) if !is_interrupted() => Some(format!(
                     "its `.venv` was not made as it re-loaded at the runtime's start: \
@@ -656,7 +653,7 @@ impl Runner {
         if playback_after_the_load == ProjectPlaybackAfterItsLoad::HeldStopped {
             return Ok(self.hold_a_loaded_stream_stopped(&stream));
         }
-        if let Err(start_refusal) = self.start_the_stream_paused_while_its_project_is(&stream) {
+        if let Err(start_refusal) = stream.start() {
             let refused_as = start_refusal.kind;
             let recorded_failed = record_a_refused_load_failed(
                 stream_records,
@@ -737,9 +734,7 @@ impl Runner {
             stream.hold_stopped_without_a_start();
             return None;
         }
-        let start_refusal = self
-            .start_the_stream_paused_while_its_project_is(stream)
-            .err()?;
+        let start_refusal = stream.start().err()?;
         self.hold_a_stream_whose_start_was_refused_and_start_it_again(stream, start_refusal.kind);
         Some(start_refusal)
     }

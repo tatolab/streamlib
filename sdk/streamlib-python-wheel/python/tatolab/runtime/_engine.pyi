@@ -53,7 +53,6 @@ __all__ = [
     "limited_access_view_of_runtime_context_for_helper_process",
     "not_ready_report_on_runtime_context",
     "note_execution_mode_from_parent_on_runtime_context",
-    "note_pause_state_from_parent_on_runtime_context",
     "note_stop_request_from_parent_on_runtime_context",
     "open_node_link_data_access_for_helper_process",
     "open_runtime_context_full_access_for_helper_process",
@@ -410,12 +409,7 @@ def open_runtime_context_full_access_for_helper_process(
 def limited_access_view_of_runtime_context_for_helper_process(
     full_access_context: _stream_protocols.RuntimeContextFullAccess,
 ) -> _stream_protocols.RuntimeContextLimitedAccess:
-    """The limited-access view of the same node: same links and pause state."""
-
-def note_pause_state_from_parent_on_runtime_context(
-    full_access_context: _stream_protocols.RuntimeContextFullAccess, paused: bool
-) -> None:
-    """Record on a helper's context the pause state its parent just announced."""
+    """The limited-access view of the same node: same links and not-ready report."""
 
 def note_execution_mode_from_parent_on_runtime_context(
     full_access_context: _stream_protocols.RuntimeContextFullAccess, execution_mode: str
@@ -443,7 +437,6 @@ def run_the_scheduling_loop_of_this_helper(
     interval_ms: int,
     paced_by_real_time: bool,
     stream_clock_may_step: bool,
-    paused: bool,
 ) -> None:
     """Run the hosted node on the engine's scheduling loop for
     `execution_mode`, `"reactive"` or `"continuous"`, until a lifecycle command

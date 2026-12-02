@@ -107,7 +107,7 @@ pub(crate) enum PlaybackOfTheStreamSetOn {
     /// Stopped, its graph held to read and edit: a live set on a `kept` input is held for the
     /// next Play, and one on a `reset` input refused, as is a fire.
     Stopped,
-    /// Playing, paused or starting; a node not built yet does not run for the reason given.
+    /// Playing or starting; a node not built yet does not run for the reason given.
     NotStopped {
         why_a_node_not_built_does_not_run: WhyANodeOfAStreamIsNotRunning,
     },

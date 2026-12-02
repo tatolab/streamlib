@@ -188,18 +188,6 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action(
             json!({ "project_directory": "relative/project" }),
             "absolute",
         ),
-        ("pause_playback", json!({}), "project_directory"),
-        (
-            "pause_playback",
-            json!({ "project_directory": "relative/project" }),
-            "absolute",
-        ),
-        ("resume_playback", json!({}), "project_directory"),
-        (
-            "resume_playback",
-            json!({ "project_directory": "relative/project" }),
-            "absolute",
-        ),
         ("remove_project", json!({}), "project_directory"),
         (
             "remove_project",
@@ -281,16 +269,6 @@ async fn a_stream_action_the_runtime_refuses_is_a_tool_error_in_its_own_words() 
             "close_project",
             json!({ "project_directory": "/home/someone/projects/camera" }),
             "close_project",
-        ),
-        (
-            "pause_playback",
-            json!({ "project_directory": "/home/someone/projects/camera" }),
-            "pause_playback",
-        ),
-        (
-            "resume_playback",
-            json!({ "project_directory": "/home/someone/projects/camera" }),
-            "resume_playback",
         ),
         (
             "remove_project",

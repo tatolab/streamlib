@@ -37,11 +37,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ListDependenciesToolResult, ListNodeTypesToolResult, ListPinTypesToolResult,
     ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
     ListSamplesToolResult, ListStreamsToolResult, ListVideoCaptureDevicesToolResult,
-    LogsToolResult, OpenViewerToolResult, PausePlaybackToolResult, ProjectCodeCheckResult,
-    ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
-    ProjectStreamActionQueuedToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
-    RemoveProjectToolResult, ResumePlaybackToolResult, SetNodeTypeGroupToolResult,
+    LogsToolResult, OpenViewerToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
+    ProjectSettingsTransactionToolResult, ProjectStreamActionQueuedToolResult,
+    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
+    ReadProjectFileToolResult, RemoveProjectToolResult, SetNodeTypeGroupToolResult,
     SetStreamClockScaleToolResult, UpdateDependencyToolResult,
 };
 
@@ -126,10 +125,6 @@ pub(crate) enum ControlOperationAnswer {
     ProjectStreamActionQueued(ProjectStreamActionQueuedToolResult),
     /// `remove_project`'s.
     RemoveProject(RemoveProjectToolResult),
-    /// `pause_playback`'s.
-    PausePlayback(PausePlaybackToolResult),
-    /// `resume_playback`'s.
-    ResumePlayback(ResumePlaybackToolResult),
     /// `describe_stream_action`'s.
     DescribeStreamAction(DescribeStreamActionToolResult),
     /// `cancel_stream_action`'s.
@@ -532,12 +527,6 @@ impl ControlOperationDispatcher {
             ControlOperationCall::StopPlayback(request) => self.answer_stop_playback(request).await,
             ControlOperationCall::RemoveProject(request) => {
                 self.answer_remove_project(request).await
-            }
-            ControlOperationCall::PausePlayback(request) => {
-                self.answer_pause_playback(request).await
-            }
-            ControlOperationCall::ResumePlayback(request) => {
-                self.answer_resume_playback(request).await
             }
             ControlOperationCall::DescribeStreamAction(request) => {
                 self.answer_describe_stream_action(request).await

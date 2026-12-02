@@ -330,13 +330,13 @@ fn a_value_added_to_a_closed_set_in_an_answer_is_refused() {
         the_schemas_of(later)["ListedStreamState"]["oneOf"]
             .as_array_mut()
             .unwrap()
-            .push(json!({ "type": "string", "const": "paused" }));
+            .push(json!({ "type": "string", "const": "warming" }));
     });
 
     the_refusal_names(
         &earlier,
         &later,
-        "result.streams.items.state.oneOf may now be the value \"paused\", and the set is not \
+        "result.streams.items.state.oneOf may now be the value \"warming\", and the set is not \
          marked `x-may-grow`",
     );
 }
@@ -356,14 +356,14 @@ fn a_keyword_beside_a_ref_is_compared_at_each_use_of_the_component() {
         contract
     };
     let earlier = with_a_first_stream_narrowed(&["running"]);
-    let mut later = with_a_first_stream_narrowed(&["running", "paused"]);
+    let mut later = with_a_first_stream_narrowed(&["running", "warming"]);
     later["info"]["x-contract-revision"] =
         json!(the_counter_of(&earlier, "x-contract-revision") + 1);
 
     the_refusal_names(
         &earlier,
         &later,
-        "result.first.state.oneOf may now be the value \"paused\", and the set is not marked \
+        "result.first.state.oneOf may now be the value \"warming\", and the set is not marked \
          `x-may-grow`",
     );
 }

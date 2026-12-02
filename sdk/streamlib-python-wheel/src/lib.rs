@@ -68,10 +68,6 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
-        python_node_context::note_pause_state_from_parent_on_runtime_context,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
         python_node_context::note_stop_request_from_parent_on_runtime_context,
         module
     )?)?;

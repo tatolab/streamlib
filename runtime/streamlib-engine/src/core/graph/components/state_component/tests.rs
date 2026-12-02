@@ -224,7 +224,7 @@ fn a_not_ready_reason_is_held_while_the_node_runs_and_forgotten_once_it_stops() 
         serde_json::json!("`riv_path` is not set")
     );
 
-    state.transition_to(NodeState::Paused);
+    state.transition_to(NodeState::Running);
     assert_eq!(
         the_rendering_of(&rendered),
         serde_json::json!("`riv_path` is not set")
@@ -354,12 +354,12 @@ fn stopping_a_node_does_not_bury_why_it_stopped() {
 #[test]
 fn a_transition_only_from_a_state_leaves_every_other_state_alone() {
     let running = ObservableNodeState::new(NodeState::Running);
-    assert!(running.transition_to_only_from(NodeState::Running, NodeState::Paused));
-    assert_eq!(running.current(), NodeState::Paused);
+    assert!(running.transition_to_only_from(NodeState::Running, NodeState::Stopping));
+    assert_eq!(running.current(), NodeState::Stopping);
 
-    for kept in [NodeState::Idle, NodeState::Error, NodeState::Stopping] {
+    for kept in [NodeState::Idle, NodeState::Error, NodeState::Stopped] {
         let state = ObservableNodeState::new(kept);
-        assert!(!state.transition_to_only_from(NodeState::Running, NodeState::Paused));
+        assert!(!state.transition_to_only_from(NodeState::Running, NodeState::Stopping));
         assert_eq!(state.current(), kept);
     }
 }
@@ -517,7 +517,7 @@ fn each_write_that_changes_a_published_state_is_published_on_its_streams_topic()
     state.transition_to(NodeState::Idle);
     assert!(state.transition_to_only_from(NodeState::Idle, NodeState::Running));
     assert!(!state.transition_to_only_from(NodeState::Idle, NodeState::Stopped));
-    state.transition_to_unless_already_failed(NodeState::Paused);
+    state.transition_to_unless_already_failed(NodeState::Stopping);
     state.fail_as(NodeFailureCause::FailedItself, "the camera went away");
     state.transition_to_unless_already_failed(NodeState::Stopped);
 
@@ -533,8 +533,8 @@ fn each_write_that_changes_a_published_state_is_published_on_its_streams_topic()
         vec![
             (node_run_id.clone(), NodeState::Pending, NodeState::Idle),
             (node_run_id.clone(), NodeState::Idle, NodeState::Running),
-            (node_run_id.clone(), NodeState::Running, NodeState::Paused),
-            (node_run_id, NodeState::Paused, NodeState::Error),
+            (node_run_id.clone(), NodeState::Running, NodeState::Stopping),
+            (node_run_id, NodeState::Stopping, NodeState::Error),
         ]
     );
     assert!(

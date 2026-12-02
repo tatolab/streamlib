@@ -53,27 +53,27 @@ fn test_arc_shared_component_modification() {
         .id
         .to_string();
 
-    let gate = MockPauseGate::new();
-    let gate_clone = gate.clone();
+    let flag = MockSharedFlag::new();
+    let flag_clone = flag.clone();
 
     graph
         .traversal_mut()
         .v(id.as_str())
         .first_mut()
         .unwrap()
-        .insert(gate);
+        .insert(flag);
 
-    gate_clone.pause();
+    flag_clone.raise();
 
-    let stored_gate = graph
+    let stored_flag = graph
         .traversal()
         .v(id.as_str())
         .first()
         .unwrap()
-        .get::<MockPauseGate>()
+        .get::<MockSharedFlag>()
         .unwrap();
 
-    assert!(stored_gate.is_paused());
+    assert!(stored_flag.is_raised());
 }
 
 #[test]

@@ -32,14 +32,6 @@ impl NodeInstance {
         self.0.__generated_teardown(ctx)
     }
 
-    pub fn on_pause(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        self.0.__generated_on_pause(ctx)
-    }
-
-    pub fn on_resume(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        self.0.__generated_on_resume(ctx)
-    }
-
     pub fn process(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
         self.0.process(ctx)
     }

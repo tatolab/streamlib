@@ -36,7 +36,6 @@ pub enum GraphState {
     #[default]
     Idle,
     Running,
-    Paused,
     Stopping,
 }
 

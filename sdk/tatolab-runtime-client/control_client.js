@@ -150,14 +150,6 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("stop_playback", params, callOptions);
   }
 
-  pause_playback(params, callOptions) {
-    return this.call("pause_playback", params, callOptions);
-  }
-
-  resume_playback(params, callOptions) {
-    return this.call("resume_playback", params, callOptions);
-  }
-
   describe_stream_action(params, callOptions) {
     return this.call("describe_stream_action", params, callOptions);
   }

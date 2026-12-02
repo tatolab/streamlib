@@ -6,9 +6,6 @@ use std::time::Duration;
 
 use crate::core::child_process_lifetime::a_child_process_has_exited_without_being_reaped;
 use crate::core::compiler::compiler_ops::node_interpreter_shutdown_ladder::HelperProcessShutdownOutcome;
-use crate::core::compiler::compiler_ops::subprocess_bridge::{
-    LifecycleCommandAnsweredByAReply, lifecycle_command_fields,
-};
 use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 use crate::core::descriptors::NodeDescriptor;
 use crate::core::error::{Error, Result};
@@ -65,22 +62,6 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
 
     fn __generated_teardown(&mut self, _ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
         self.stop_the_helper_process_on_the_shutdown_ladder();
-        Ok(())
-    }
-
-    fn __generated_on_pause(&mut self, _ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        self.exchange_with_child_expecting_ok(
-            LifecycleCommandAnsweredByAReply::OnPause,
-            lifecycle_command_fields([("capability", serde_json::json!("limited"))]),
-        );
-        Ok(())
-    }
-
-    fn __generated_on_resume(&mut self, _ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        self.exchange_with_child_expecting_ok(
-            LifecycleCommandAnsweredByAReply::OnResume,
-            lifecycle_command_fields([("capability", serde_json::json!("limited"))]),
-        );
         Ok(())
     }
 

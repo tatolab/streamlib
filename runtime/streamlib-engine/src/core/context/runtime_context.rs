@@ -4,7 +4,6 @@
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
@@ -86,7 +85,6 @@ pub struct RuntimeContext {
     /// The placed node's UUID, the key its store is scoped to (None for the shared/global
     /// context).
     node_uuid: Option<uuid::Uuid>,
-    pause_gate: Option<Arc<AtomicBool>>,
     node_state: Option<Arc<crate::core::graph::ObservableNodeState>>,
     /// Runtime operations interface for graph mutations.
     runtime_ops: Arc<dyn RuntimeOperations>,
@@ -143,7 +141,6 @@ impl RuntimeContext {
             one_off_acquisitions_of_the_node: None,
             node_display_name: None,
             node_uuid: None,
-            pause_gate: None,
             node_state: None,
             runtime_ops,
             tokio_handle,
@@ -337,34 +334,6 @@ impl RuntimeContext {
             one_off_acquisitions_of_the_node: Some(OneOffAcquisitionsCountedForOneNativeNode::new()),
             node_display_name: self.node_display_name.clone(),
             node_uuid: self.node_uuid,
-            pause_gate: self.pause_gate.clone(),
-            node_state: self.node_state.clone(),
-            runtime_ops: Arc::clone(&self.runtime_ops),
-            tokio_handle: self.tokio_handle.clone(),
-            iceoryx2_node: self.iceoryx2_node.clone(),
-            audio_clock: Arc::clone(&self.audio_clock),
-            runtime_directory: self.runtime_directory.clone(),
-            #[cfg(target_os = "linux")]
-            surface_socket_path: self.surface_socket_path.clone(),
-            #[cfg(target_os = "macos")]
-            surface_share_mach_service_rendezvous: self
-                .surface_share_mach_service_rendezvous
-                .clone(),
-            shared_native_services: Arc::clone(&self.shared_native_services),
-            loaded_stream: Arc::clone(&self.loaded_stream),
-        }
-    }
-
-    pub fn with_pause_gate(&self, pause_gate: Arc<AtomicBool>) -> Self {
-        Self {
-            gpu: self.gpu.clone(),
-            stream_clock: Arc::clone(&self.stream_clock),
-            runtime_id: Arc::clone(&self.runtime_id),
-            node_run_id: self.node_run_id.clone(),
-            one_off_acquisitions_of_the_node: self.one_off_acquisitions_of_the_node.clone(),
-            node_display_name: self.node_display_name.clone(),
-            node_uuid: self.node_uuid,
-            pause_gate: Some(pause_gate),
             node_state: self.node_state.clone(),
             runtime_ops: Arc::clone(&self.runtime_ops),
             tokio_handle: self.tokio_handle.clone(),
@@ -436,19 +405,6 @@ impl RuntimeContext {
             node_uuid: self.node_uuid,
         }
     }
-
-    pub fn is_paused(&self) -> bool {
-        self.pause_gate
-            .as_ref()
-            .is_some_and(|gate| gate.load(Ordering::Acquire))
-    }
-
-    /// Check if processing should proceed (not paused).
-    ///
-    /// Convenience method - returns `true` if not paused.
-    pub fn should_process(&self) -> bool {
-        !self.is_paused()
-    }
 }
 
 // Host-internal compiler ops that still need direct access to the
@@ -482,9 +438,8 @@ pub struct RuntimeContextFullAccess<'a> {
     _marker: PhantomData<&'a RuntimeContext>,
 }
 
-/// Restricted-GPU [`RuntimeContext`] view passed to `process` / `on_pause` /
-/// `on_resume`. Exposes [`GpuContextLimitedAccess`] — cheap, pool-backed,
-/// non-allocating operations only.
+/// Restricted-GPU [`RuntimeContext`] view passed to `process`. Exposes
+/// [`GpuContextLimitedAccess`] — cheap, pool-backed, non-allocating operations only.
 ///
 /// Deliberately `!Clone` and borrow-scoped — the handle cannot be stashed
 /// past the call boundary. This is the type-system moat that prevents
@@ -556,15 +511,6 @@ impl<'a> RuntimeContextFullAccess<'a> {
     pub fn capture_device_access_prompting(&self) -> super::CaptureDeviceAccessPrompting {
         self.host_base()
             .this_streams_capture_device_access_prompting()
-    }
-
-    pub fn is_paused(&self) -> bool {
-        self.host_base().is_paused()
-    }
-
-    /// Whether processing should proceed (not paused).
-    pub fn should_process(&self) -> bool {
-        self.host_base().should_process()
     }
 
     /// Report the node running but not ready, in `reason`'s words — a setting
@@ -682,14 +628,6 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     /// shared/global context.
     pub fn node_display_name(&self) -> Option<String> {
         self.host_base().node_display_name().map(str::to_owned)
-    }
-
-    pub fn is_paused(&self) -> bool {
-        self.host_base().is_paused()
-    }
-
-    pub fn should_process(&self) -> bool {
-        self.host_base().should_process()
     }
 
     /// See [`RuntimeContextFullAccess::report_not_ready`].

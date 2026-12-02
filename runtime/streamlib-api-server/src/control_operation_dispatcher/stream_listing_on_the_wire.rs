@@ -23,7 +23,6 @@ pub(crate) fn listed_stream_state_on_the_wire(state: StreamListingState) -> List
     match state {
         StreamListingState::Running => ListedStreamState::Running,
         StreamListingState::Stopped => ListedStreamState::Stopped,
-        StreamListingState::Paused => ListedStreamState::Paused,
         StreamListingState::Failed => ListedStreamState::Failed,
         StreamListingState::Preparing => ListedStreamState::Preparing,
         StreamListingState::Stopping => ListedStreamState::Stopping,

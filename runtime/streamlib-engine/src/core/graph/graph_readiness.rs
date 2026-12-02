@@ -105,14 +105,14 @@ mod tests {
     }
 
     #[test]
-    fn a_paused_node_has_finished_setup_though_it_is_not_running() {
-        let paused = Arc::new(ObservableNodeState::new(NodeState::Paused));
+    fn a_stopping_node_has_finished_setup_though_it_is_not_running() {
+        let stopping = Arc::new(ObservableNodeState::new(NodeState::Stopping));
         let readiness = ObservableGraphReadiness::new(vec![
             (
                 NodeRunId::from("Psource"),
                 Arc::new(ObservableNodeState::new(NodeState::Running)),
             ),
-            (NodeRunId::from("Pidle"), paused),
+            (NodeRunId::from("Pidle"), stopping),
         ]);
 
         assert!(readiness.wait_until_every_node_has_finished_setup(Duration::from_millis(50)));

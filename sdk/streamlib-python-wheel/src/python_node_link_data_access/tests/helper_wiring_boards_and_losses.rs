@@ -91,39 +91,6 @@ fn a_ceiling_refusal_on_a_helpers_egress_names_the_untrusted_session_tier() {
     });
 }
 
-/// A helper's callbacks reach its parent's board as the step ledger reads
-/// them: in flight while one runs, and the step it finished once it returns.
-#[test]
-fn a_helpers_step_callbacks_reach_the_board_its_parent_reads() {
-    Python::initialize();
-    Python::attach(|python| {
-        let board_name = format!("wiring{}_steps/loss-counts", std::process::id());
-        let parent_board = Iceoryx2Node::for_this_test_process()
-            .create_helper_process_loss_count_board(&board_name, Vec::new(), Vec::new())
-            .unwrap();
-        let helper = helper_plane();
-        helper
-            .open_loss_count_board(python, &board_name, Vec::new(), Vec::new(), None)
-            .expect("the helper opens the board its parent named");
-
-        helper.note_a_step_callback_started();
-        let in_a_callback = parent_board.step_progress_entry();
-        assert_eq!(
-            (
-                in_a_callback.callbacks_in_flight,
-                in_a_callback.steps_finished
-            ),
-            (1, 0)
-        );
-        helper.note_a_step_callback_returned(Some(2));
-        let returned = parent_board.step_progress_entry();
-        assert_eq!(
-            (returned.callbacks_in_flight, returned.steps_finished),
-            (0, 3)
-        );
-    });
-}
-
 /// A helper in a stepped stream wakes on its descriptor when the engine
 /// opens a step, and goes quiet again once it took the wake.
 #[test]

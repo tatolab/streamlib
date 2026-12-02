@@ -151,8 +151,6 @@ fn a_stopped_project_holds_its_graph_to_edit_and_plays_it_fresh_with_no_load() {
     assert_eq!(listing.state, StreamListingState::Stopped);
     assert_eq!(listing.node_count, Some(2));
     assert!(the_record_of(state_directory.path(), &camera).stopped);
-    let pause_refusal = refusal_of(runner.pause_playback(project.path()));
-    assert!(pause_refusal.contains("none to pause"), "{pause_refusal}");
 
     held.add_node(
         crate::core::nodes::NodeSpec::new(
@@ -344,29 +342,6 @@ fn a_stream_that_fails_before_the_stop_reaches_it_is_left_failed_with_its_mark_t
     assert!(record.is_failed() && !record.stopped, "{record:?}");
 }
 
-fn the_listed_state_of(runner: &Runner, stream_id: &str) -> StreamListingState {
-    runner
-        .list_streams()
-        .into_iter()
-        .find(|listing| listing.stream_id == stream_id)
-        .unwrap_or_else(|| panic!("the stream `{stream_id}` is listed"))
-        .state
-}
-
-#[test]
-#[serial]
-fn a_pause_or_resume_of_a_relative_directory_or_a_project_running_nothing_is_refused() {
-    let runner = a_runner_recording_its_streams_in(None);
-    let idle = ProjectWithGraphDocuments::with_no_venv();
-
-    assert!(refusal_of(runner.pause_playback(Path::new("relative"))).contains("absolute"));
-    assert!(refusal_of(runner.resume_playback(Path::new("relative"))).contains("absolute"));
-    let pause_refusal = refusal_of(runner.pause_playback(idle.path()));
-    assert!(pause_refusal.contains("none to pause"), "{pause_refusal}");
-    let resume_refusal = refusal_of(runner.resume_playback(idle.path()));
-    assert!(resume_refusal.contains("is not paused"), "{resume_refusal}");
-}
-
 #[test]
 #[serial]
 fn a_lifecycle_or_playback_verb_on_a_project_in_another_state_is_refused_naming_the_verb_that_fits()
@@ -412,13 +387,6 @@ fn a_lifecycle_or_playback_verb_on_a_project_in_another_state_is_refused_naming_
         "{refusal}"
     );
 
-    runner.pause_playback(project.path()).unwrap();
-    let refusal = refusal_of(runner.start_playback(project.path()));
-    assert!(
-        refusal.contains("is paused") && refusal.contains("`resume_playback`"),
-        "{refusal}"
-    );
-
     let stop = runner.stop_playback(project.path()).unwrap();
     the_stream_action_once_finished(&runner, &stop.action_id);
     let reload = runner
@@ -430,121 +398,6 @@ fn a_lifecycle_or_playback_verb_on_a_project_in_another_state_is_refused_naming_
         Some(StreamListingState::Stopped),
         "a reload keeps the project's playback stopped: {reloaded:?}"
     );
-}
-
-#[test]
-#[serial]
-fn a_paused_project_stays_paused_until_its_resume_or_its_stop_and_is_recorded_paused() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    a_recorded_stream_loaded_without_its_start(
-        &runner,
-        state_directory.path(),
-        &a_record_of(&project, "camera"),
-    );
-
-    let paused = runner.pause_playback(project.path()).unwrap();
-    assert_eq!(
-        paused.stream_ids,
-        Vec::<String>::new(),
-        "an unstarted stream is not paused"
-    );
-    let paused_again = runner.pause_playback(project.path()).unwrap();
-    assert_eq!(paused_again.project_directory, paused.project_directory);
-    let recorded_paused = the_record_of(state_directory.path(), &camera);
-    assert!(!recorded_paused.stopped);
-    assert!(recorded_paused.paused);
-    assert!(recorded_paused.comes_back_paused_at_a_restart());
-    assert!(runner.resume_playback(project.path()).is_ok());
-    assert!(!the_record_of(state_directory.path(), &camera).paused);
-    let refusal = refusal_of(runner.resume_playback(project.path()));
-    assert!(refusal.contains("is not paused"), "{refusal}");
-
-    runner.pause_playback(project.path()).unwrap();
-    let stop = runner.stop_playback(project.path()).unwrap();
-    let refusal = refusal_of(runner.resume_playback(project.path()));
-    assert!(refusal.contains("is not paused"), "{refusal}");
-    the_stream_action_once_finished(&runner, &stop.action_id);
-    let recorded_stopped = the_record_of(state_directory.path(), &camera);
-    assert!(recorded_stopped.stopped);
-    assert!(!recorded_stopped.paused);
-}
-
-#[cfg_attr(
-    not(feature = "hardware-tests"),
-    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
-)]
-#[test]
-#[serial]
-fn a_paused_project_lists_paused_re_loads_paused_and_resumes_running_and_a_restart_brings_it_back_paused()
- {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    project.write_the_graph_document(the_graph_of_a_stream_named("microphone"));
-    let camera = project.stream_id_of("camera");
-    let microphone = project.stream_id_of("microphone");
-    let mut both_streams = vec![camera.clone(), microphone.clone()];
-    both_streams.sort();
-    {
-        let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-        runner
-            .load_the_project_off_its_queue(project.run_request())
-            .unwrap();
-
-        let paused = runner.pause_playback(project.path()).unwrap();
-        let mut paused_ids = paused.stream_ids.clone();
-        paused_ids.sort();
-        assert_eq!(paused_ids, both_streams);
-        for stream_id in &both_streams {
-            assert_eq!(
-                the_listed_state_of(&runner, stream_id),
-                StreamListingState::Paused
-            );
-            assert_eq!(
-                runner.loaded_stream_of_the_id(stream_id).unwrap().status(),
-                RuntimeStatus::Paused
-            );
-        }
-
-        runner
-            .load_the_project_off_its_queue(project.run_request())
-            .expect("a run of the paused project re-loads it");
-        for stream_id in &both_streams {
-            assert_eq!(
-                runner.loaded_stream_of_the_id(stream_id).unwrap().status(),
-                RuntimeStatus::Paused,
-                "a stream a run re-loads while its project is paused starts paused"
-            );
-        }
-
-        let resumed = runner.resume_playback(project.path()).unwrap();
-        let mut resumed_ids = resumed.stream_ids.clone();
-        resumed_ids.sort();
-        assert_eq!(resumed_ids, both_streams);
-        for stream_id in &both_streams {
-            assert_eq!(
-                the_listed_state_of(&runner, stream_id),
-                StreamListingState::Running
-            );
-        }
-
-        runner.pause_playback(project.path()).unwrap();
-    }
-
-    let restarted = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    restarted.reload_every_recorded_stream_not_closed_at_once();
-    for stream_id in &both_streams {
-        assert_eq!(
-            restarted
-                .loaded_stream_of_the_id(stream_id)
-                .unwrap()
-                .status(),
-            RuntimeStatus::Paused,
-            "pause is recorded, so a restart brings the project back paused"
-        );
-    }
 }
 
 const LEVEL_NODE_UUID: &str = "9e9e9e9e-9e9e-4e9e-8e9e-9e9e9e9e9e9e";

@@ -27,8 +27,6 @@ pub(crate) enum LifecycleCommandAnsweredByAReply {
     Setup,
     Stop,
     Teardown,
-    OnPause,
-    OnResume,
     CarryLinks,
 }
 
@@ -39,8 +37,6 @@ impl LifecycleCommandAnsweredByAReply {
             Self::Setup => super::SETUP_LIFECYCLE_COMMAND_TO_HELPER_PROCESS,
             Self::Stop => "stop",
             Self::Teardown => "teardown",
-            Self::OnPause => "on_pause",
-            Self::OnResume => "on_resume",
             Self::CarryLinks => "carry_links",
         }
     }

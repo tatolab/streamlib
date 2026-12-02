@@ -102,7 +102,6 @@ impl Runner {
             .iter()
             .map(|stream| stream.stream_id.clone())
             .collect();
-        self.forget_that_the_project_is_paused(&project_directory);
         let action = StreamAction {
             action_id: action_id.clone(),
             project_directory,
@@ -123,156 +122,6 @@ impl Runner {
                 }),
                 &self.tokio_handle(),
             ))
-    }
-
-    pub fn pause_playback(&self, project_directory: &Path) -> Result<ProjectPausedOrResumed> {
-        let project_directory = the_absolute_project_directory_resolved(project_directory)?;
-        let mut directories_of_the_paused_projects = self
-            .stream_actions
-            .directories_of_the_paused_projects
-            .lock();
-        let loaded_streams_of_the_project = self.loaded_streams_of_the_project(&project_directory);
-        if loaded_streams_of_the_project
-            .iter()
-            .all(|loaded| loaded.is_held_stopped())
-            && !self.is_a_start_the_last_action_queued_on_the_project(&project_directory)
-        {
-            return Err(Error::Runtime(format!(
-                "no stream of the project in {} plays, so there is none to pause; `start_playback` \
-                 plays it. \
-                 Loaded: {}",
-                project_directory.display(),
-                self.loaded_stream_ids_listed_for_a_refusal()
-            )));
-        }
-        if !directories_of_the_paused_projects
-            .iter()
-            .any(|paused| the_same_directory(paused, &project_directory))
-        {
-            directories_of_the_paused_projects.push(project_directory.clone());
-        }
-        self.record_each_stream_of_the_project_paused(&project_directory, true);
-        let mut stream_ids = Vec::new();
-        for stream in loaded_streams_of_the_project {
-            if stream.status() != RuntimeStatus::Started {
-                continue;
-            }
-            stream.pause()?;
-            stream_ids.push(stream.stream_id().to_string());
-        }
-        Ok(ProjectPausedOrResumed {
-            project_directory,
-            stream_ids,
-        })
-    }
-
-    /// Resume every paused stream of the project in `project_directory` now, compiling each
-    /// one's graph changes made while it was paused, and answer the streams resumed; a compile
-    /// that fails is logged on the stream, as a live edit's is. Refused for a directory not
-    /// named by its absolute path, and for a project that is not paused.
-    pub fn resume_playback(&self, project_directory: &Path) -> Result<ProjectPausedOrResumed> {
-        let project_directory = the_absolute_project_directory_resolved(project_directory)?;
-        let mut directories_of_the_paused_projects = self
-            .stream_actions
-            .directories_of_the_paused_projects
-            .lock();
-        let paused_streams_of_the_project: Vec<Arc<LoadedStreamInThisRuntime>> = self
-            .loaded_streams_of_the_project(&project_directory)
-            .into_iter()
-            .filter(|stream| is_paused(stream.status()))
-            .collect();
-        let the_project_was_marked_paused = directories_of_the_paused_projects
-            .iter()
-            .any(|paused| the_same_directory(paused, &project_directory));
-        if !the_project_was_marked_paused && paused_streams_of_the_project.is_empty() {
-            return Err(Error::Runtime(format!(
-                "the project in {} is not paused, so there is none to resume",
-                project_directory.display()
-            )));
-        }
-        directories_of_the_paused_projects
-            .retain(|paused| !the_same_directory(paused, &project_directory));
-        self.record_each_stream_of_the_project_paused(&project_directory, false);
-        let mut stream_ids = Vec::new();
-        for stream in paused_streams_of_the_project {
-            if let Err(not_compiled) = stream.resume() {
-                let _entered_this_streams_log_route = stream.log_route().enter_on_this_thread();
-                tracing::error!(
-                    "the stream `{}` resumed, and the graph changes made while it was paused \
-                     did not compile: {not_compiled}",
-                    stream.stream_id()
-                );
-            }
-            stream_ids.push(stream.stream_id().to_string());
-        }
-        Ok(ProjectPausedOrResumed {
-            project_directory,
-            stream_ids,
-        })
-    }
-
-    /// Start `stream`, paused while its project is paused, holding the paused projects so a
-    /// `pause_playback` cannot land between the check and the start.
-    pub(super) fn start_the_stream_paused_while_its_project_is(
-        &self,
-        stream: &Arc<LoadedStreamInThisRuntime>,
-    ) -> std::result::Result<(), StreamStartRefusal> {
-        let directories_of_the_paused_projects = self
-            .stream_actions
-            .directories_of_the_paused_projects
-            .lock();
-        if directories_of_the_paused_projects
-            .iter()
-            .any(|paused| the_same_directory(paused, stream.project_directory()))
-        {
-            stream.start_paused()
-        } else {
-            stream.start()
-        }
-    }
-
-    /// Put the project in `project_directory` among the paused projects, so each stream of it
-    /// a load starts starts paused.
-    pub(super) fn hold_the_project_paused(&self, project_directory: &Path) {
-        let mut directories_of_the_paused_projects = self
-            .stream_actions
-            .directories_of_the_paused_projects
-            .lock();
-        if !directories_of_the_paused_projects
-            .iter()
-            .any(|paused| the_same_directory(paused, project_directory))
-        {
-            directories_of_the_paused_projects.push(project_directory.to_path_buf());
-        }
-    }
-
-    /// Take the project in `project_directory` off the paused projects, as its stop or
-    /// removal is queued.
-    pub(super) fn forget_that_the_project_is_paused(&self, project_directory: &Path) {
-        self.stream_actions
-            .directories_of_the_paused_projects
-            .lock()
-            .retain(|paused| !the_same_directory(paused, project_directory));
-        self.record_each_stream_of_the_project_paused(project_directory, false);
-    }
-
-    /// Record each stream of the project in `project_directory` paused, or not; a record
-    /// that cannot be written is logged on its stream, and the live pause stands.
-    pub(super) fn record_each_stream_of_the_project_paused(
-        &self,
-        project_directory: &Path,
-        paused: bool,
-    ) {
-        for stream_id in self.ids_of_every_record_of_the_project(project_directory) {
-            if let Err(not_recorded) = self.change_the_record_of_the_stream(&stream_id, |record| {
-                record.paused = paused && !record.stopped && !record.closed;
-            }) {
-                tracing::error!(
-                    "the stream `{stream_id}` was not recorded {}: {not_recorded}",
-                    if paused { "paused" } else { "unpaused" }
-                );
-            }
-        }
     }
 
     /// Run the stop the stream action `action_id` queued of the streams `stream_ids` of one
@@ -484,7 +333,7 @@ impl Runner {
     /// fresh from the graph it holds, on a new clock. The action reads no document, makes no
     /// venv and loads nothing. Refused, with nothing queued, for a directory not named by its
     /// absolute path, a project that is not open, naming [`Self::open_project`], and a project
-    /// that plays once its queued actions run — a paused one naming [`Self::resume_playback`].
+    /// that plays once its queued actions run.
     pub fn start_playback(&self, project_directory: &Path) -> Result<StreamActionQueued> {
         let project_directory = the_absolute_project_directory_resolved(project_directory)?;
         if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
@@ -495,29 +344,18 @@ impl Runner {
             )));
         }
         if self.the_project_runs_once_its_queued_actions_run(&project_directory) {
-            return Err(Error::Runtime(
-                if self.is_the_project_paused(&project_directory) {
-                    format!(
-                        "the project in {} is paused, so there is none to play; \
-                         `resume_playback` resumes it",
-                        project_directory.display()
-                    )
-                } else {
-                    format!(
-                        "the project in {} already plays, so there is none to play; \
-                         `stop_playback` stops it",
-                        project_directory.display()
-                    )
-                },
-            ));
+            return Err(Error::Runtime(format!(
+                "the project in {} already plays, so there is none to play; `stop_playback` \
+                 stops it",
+                project_directory.display()
+            )));
         }
         Ok(self.queue_the_playback_of_the_held_project(project_directory))
     }
 
     /// Queue the start of the playback of every held stopped stream of the project in
     /// `project_directory`, answering the action's id at once. The action reads no document
-    /// and makes no venv: each stream starts fresh from the graph it holds, paused while its
-    /// project is.
+    /// and makes no venv: each stream starts fresh from the graph it holds.
     pub(super) fn queue_the_playback_of_the_held_project(
         &self,
         project_directory: PathBuf,
@@ -616,18 +454,9 @@ impl Runner {
                 states.push((stream_id, StreamListingState::Stopped));
                 continue;
             }
-            let started = held
-                .log_route()
-                .run_entered(|| self.start_the_stream_paused_while_its_project_is(&held));
+            let started = held.log_route().run_entered(|| held.start());
             match started {
-                Ok(()) => states.push((
-                    stream_id,
-                    if is_paused(held.status()) {
-                        StreamListingState::Paused
-                    } else {
-                        StreamListingState::Running
-                    },
-                )),
+                Ok(()) => states.push((stream_id, StreamListingState::Running)),
                 Err(start_refusal) => {
                     held.log_route().run_entered(|| {
                         tracing::error!("the stream `{stream_id}` failed: {start_refusal}")
@@ -653,19 +482,6 @@ impl Runner {
             }
         }
         progress.finish(Ok(states));
-    }
-
-    /// Whether the project in `project_directory` is paused, or a loaded stream of it is.
-    pub(super) fn is_the_project_paused(&self, project_directory: &Path) -> bool {
-        self.stream_actions
-            .directories_of_the_paused_projects
-            .lock()
-            .iter()
-            .any(|paused| the_same_directory(paused, project_directory))
-            || self
-                .loaded_streams_of_the_project(project_directory)
-                .iter()
-                .any(|stream| is_paused(stream.status()))
     }
 }
 

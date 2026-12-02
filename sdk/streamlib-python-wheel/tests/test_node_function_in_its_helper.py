@@ -396,7 +396,7 @@ def test_a_node_whose_wire_its_source_writes_as_it_sets_up_is_first_built_with_t
 
 def test_a_node_pacing_itself_answers_its_parent_while_a_build_is_held(stand_in_parent: Any):
     """Mental-revert: a tick that waited for the scope to settle would answer no lifecycle
-    command while the build of 0.75 is held, so `on_pause` would go unanswered."""
+    command while the build of 0.75 is held, so `carry_links` would go unanswered."""
     from node_function_probes import PUBLISHING_BUILDS_LET_GO
 
     lifecycle_thread = start_the_level_publishing_probe(stand_in_parent, {})
@@ -405,9 +405,11 @@ def test_a_node_pacing_itself_answers_its_parent_while_a_build_is_held(stand_in_
         stand_in_parent.send({"cmd": "set_input_values", "input_values": {"level": 0.75}})
         for _ in range(20):
             answer_the_helper_for_a_moment(stand_in_parent)
-        stand_in_parent.send({"cmd": "on_pause"})
+        stand_in_parent.send({"cmd": "carry_links", "carries": []})
         answer = stand_in_parent.receive_answering_each_escalate(timeout_seconds=1.0)
-        assert answer == {"rpc": "ok"}, f"the helper answered {answer!r} while a build is held"
+        assert answer is not None and answer["rpc"] == "error", (
+            f"the helper answered {answer!r} while a build is held"
+        )
         assert what_the_publishing_probe_did() == [("opened", 0.5)]
     finally:
         PUBLISHING_BUILDS_LET_GO.set()

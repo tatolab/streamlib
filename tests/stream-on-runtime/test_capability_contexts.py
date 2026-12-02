@@ -4,7 +4,7 @@
 """The capability-typed contexts hooks receive, proven against a running engine.
 
 Full-access hooks (`setup`/`teardown`/`start`/`stop`) get
-`RuntimeContextFullAccess`; limited hooks (`process`/`on_pause`/`on_resume`) get
+`RuntimeContextFullAccess`; the limited hook (`process`) gets
 `RuntimeContextLimitedAccess` with no `gpu_full_access` at all. An output pin
 writes outside the hooks, which is what the manual-source pattern is built on.
 
@@ -154,12 +154,10 @@ def test_a_context_stashed_from_setup_keeps_answering(start_tatolabd_running_str
     """A context kept past the body it was handed to still answers, because a helper process has
     no engine view to lease.
 
-    A child owns its state outright — its pause flag is a local announcement
-    from the parent, its node id a local value — so there is nothing to expire,
-    and nothing that could dangle.
+    A child owns its state outright — its node id is a local value — so there is
+    nothing to expire, and nothing that could dangle.
     """
     observation = run_probe(start_tatolabd_running_stream, "ContextStasher")
-    assert observation["stashed_is_paused"] is False
     assert observation["stashed_node_id"]
 
 

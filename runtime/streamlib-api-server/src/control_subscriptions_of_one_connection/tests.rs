@@ -48,7 +48,6 @@ fn a_node_state_on_the_wire_is_spelled_as_graph_renders_it() {
         NodeState::Pending,
         NodeState::Idle,
         NodeState::Running,
-        NodeState::Paused,
         NodeState::Stopping,
         NodeState::Stopped,
         NodeState::Error,

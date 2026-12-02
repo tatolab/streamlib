@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CancelStreamActionToolResult, DescribeStreamActionToolResult, PausePlaybackToolResult,
-    ProjectStreamActionQueuedToolResult, ResumePlaybackToolResult, SetStreamClockScaleToolResult,
+    CancelStreamActionToolResult, DescribeStreamActionToolResult,
+    ProjectStreamActionQueuedToolResult, SetStreamClockScaleToolResult,
 };
 
 use super::EVERY_SURFACE;
@@ -25,7 +25,7 @@ impl ControlOperation for StartPlayback {
     type Result = ProjectStreamActionQueuedToolResult;
     const METHOD_NAME: &'static str = "start_playback";
     const ONE_LINE_DOC: &'static str = "Queue the start of an open project's playback.";
-    const AGENT_USAGE_NOTE: &'static str = "Start the playback of the open project in `project_directory`: queue it on the project's stream action queue and answer at once with the action's id as `action`. Once the project's earlier actions have run, each stream the project holds stopped starts fresh from the graph it holds, edits made while stopped included, reading no graph document and making no `.venv`: every node instance is made anew, so only the state a node persists itself carries over from an earlier playback. Each stream is recorded running, so the runtime plays the project again across its restarts until `stop_playback`. A project plays or stops as a whole: no tool plays or stops one of its streams. Follow it with `describe_stream_action`. Refused, with nothing queued: a `project_directory` that is not absolute; a project that is not open, which `open_project` opens; a paused project, which `resume_playback` resumes; and a project that plays once its queued actions run, which `stop_playback` stops.";
+    const AGENT_USAGE_NOTE: &'static str = "Start the playback of the open project in `project_directory`: queue it on the project's stream action queue and answer at once with the action's id as `action`. Once the project's earlier actions have run, each stream the project holds stopped starts fresh from the graph it holds, edits made while stopped included, reading no graph document and making no `.venv`: every node instance is made anew, so only the state a node persists itself carries over from an earlier playback. Each stream is recorded running, so the runtime plays the project again across its restarts until `stop_playback`. A project plays or stops as a whole: no tool plays or stops one of its streams. Follow it with `describe_stream_action`. Refused, with nothing queued: a `project_directory` that is not absolute; a project that is not open, which `open_project` opens; and a project that plays once its queued actions run, which `stop_playback` stops.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
@@ -54,44 +54,6 @@ impl ControlOperation for StopPlayback {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ListedAsATool;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::STOP_PLAYBACK);
-}
-
-/// `pause_playback`: pause a playing project's playback at once.
-pub struct PausePlayback;
-
-impl ControlOperation for PausePlayback {
-    type Request = OneProjectByItsDirectoryRequest;
-    type Result = PausePlaybackToolResult;
-    const METHOD_NAME: &'static str = "pause_playback";
-    const ONE_LINE_DOC: &'static str = "Pause a playing project's playback at once.";
-    const AGENT_USAGE_NOTE: &'static str = "Pause the playback of the whole project in `project_directory` at once, never waiting behind an action on its queue, and answer the `project_directory` and, as `streams`, the id of each loaded stream this call paused. Every node of each loaded stream holds its state and processes nothing, and a scaled or stepped stream clock holds where it stands, opening no step, while a real-time clock is the machine's own and runs on; the streams stay loaded and are `paused` in `list_streams`, and a graph edit made meanwhile is applied and compiles on `resume_playback`. The project stays paused until `resume_playback`, `stop_playback`, `close_project` or `remove_project`: a stream a `reload_project` loads meanwhile, the one `tatolab dev` asks for on a save among them, starts paused. Pause is recorded, so a runtime restart re-loads the project paused. Pausing a paused project pauses nothing more. Refused: a `project_directory` that is not absolute, and a project none of whose streams plays — none loaded, or each held stopped, which `start_playback` plays — and whose last action queued is not an `open_project` or a `start_playback`.";
-    const SINCE_CONTRACT_VERSION: u32 = 1;
-    const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
-    const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
-    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
-    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
-    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
-        ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::PAUSE_PLAYBACK);
-}
-
-/// `resume_playback`: resume a paused project's playback at once.
-pub struct ResumePlayback;
-
-impl ControlOperation for ResumePlayback {
-    type Request = OneProjectByItsDirectoryRequest;
-    type Result = ResumePlaybackToolResult;
-    const METHOD_NAME: &'static str = "resume_playback";
-    const ONE_LINE_DOC: &'static str = "Resume a paused project's playback at once.";
-    const AGENT_USAGE_NOTE: &'static str = "Resume the paused playback of the project in `project_directory` at once and answer the `project_directory` and, as `streams`, the id of each stream this call resumed: every node carries on from the state it held, each held stream clock carries on from the stream time it was held at, and each stream compiles the graph edits made while it was paused, a compile that fails logged in the project's `logs` as a live edit's is. Refused: a `project_directory` that is not absolute, and a project that is not paused.";
-    const SINCE_CONTRACT_VERSION: u32 = 1;
-    const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
-    const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
-    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
-    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
-    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
-        ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::RESUME_PLAYBACK);
 }
 
 /// `describe_stream_action`: describe one stream action by its id: its state, its step and each stream it reached.

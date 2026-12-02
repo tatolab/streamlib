@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
@@ -19,7 +18,7 @@ use crate::core::context::{
     FullAccessGrant, IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
 };
 use crate::core::execution::node_scheduling_loop::{
-    NodeSchedulingCallback, NodeSchedulingLoopControl, NodeSchedulingLoopHost,
+    NodeSchedulingLoopControl, NodeSchedulingLoopHost,
     run_continuous_scheduling_loop_on_its_stream_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
@@ -32,14 +31,13 @@ use links_an_end_refused_wired_again::{
     RetriesOfTheLinksARunningFarSideRefused, ask_for_each_link_an_end_refused_to_be_wired_again,
 };
 
-#[tracing::instrument(name = "node.lifecycle", skip(node, shutdown_rx, shutdown_wake_fd, state, pause_gate, step_progress, exec_config, runtime_ctx), fields(node_run_id = %id, isolation_tier = isolation_tier.as_str()))]
+#[tracing::instrument(name = "node.lifecycle", skip(node, shutdown_rx, shutdown_wake_fd, state, step_progress, exec_config, runtime_ctx), fields(node_run_id = %id, isolation_tier = isolation_tier.as_str()))]
 pub fn run_node_loop(
     id: NodeRunId,
     node: Arc<Mutex<NodeInstance>>,
     shutdown_rx: crossbeam_channel::Receiver<()>,
     #[cfg(unix)] shutdown_wake_fd: Option<OwnedFd>,
     state: Arc<ObservableNodeState>,
-    pause_gate: Arc<AtomicBool>,
     step_progress: Arc<StepProgressOfOneNode>,
     exec_config: ExecutionConfig,
     runtime_ctx: RuntimeContext,
@@ -59,7 +57,6 @@ pub fn run_node_loop(
                 &shutdown_rx,
                 #[cfg(unix)]
                 None,
-                &pause_gate,
                 &runtime_ctx,
                 &state,
                 &step_progress,
@@ -82,7 +79,6 @@ pub fn run_node_loop(
                 &shutdown_rx,
                 #[cfg(unix)]
                 shutdown_wake_fd,
-                &pause_gate,
                 &runtime_ctx,
                 &state,
                 &step_progress,
@@ -95,7 +91,6 @@ pub fn run_node_loop(
                 &node,
                 &shutdown_rx,
                 &state,
-                &pause_gate,
                 &runtime_ctx,
                 isolation_tier,
             );
@@ -125,33 +120,28 @@ pub fn run_node_loop(
     tracing::info!("[{}] Thread stopped", id);
 }
 
-struct NodeSchedulingLoopHostOnAnEngineThread<'a, CallNode> {
+struct NodeSchedulingLoopHostOnAnEngineThread<'a, Process> {
     node: &'a Arc<Mutex<NodeInstance>>,
     shutdown_rx: &'a crossbeam_channel::Receiver<()>,
     /// Owned for as long as the loop runs, which registers it by its raw fd.
     #[cfg(unix)]
     shutdown_wake_fd: Option<OwnedFd>,
-    pause_gate: &'a AtomicBool,
     stream_clock: &'a StreamClock,
     step_progress: &'a StepProgressOfOneNode,
-    call_node: CallNode,
+    process: Process,
 }
 
-impl<CallNode> NodeSchedulingLoopHost for NodeSchedulingLoopHostOnAnEngineThread<'_, CallNode>
+impl<Process> NodeSchedulingLoopHost for NodeSchedulingLoopHostOnAnEngineThread<'_, Process>
 where
-    CallNode: FnMut(NodeSchedulingCallback, bool),
+    Process: FnMut(bool),
 {
-    fn call_node(&mut self, callback: NodeSchedulingCallback, counted_on_the_step_ledger: bool) {
-        (self.call_node)(callback, counted_on_the_step_ledger);
+    fn process(&mut self, counted_on_the_step_ledger: bool) {
+        (self.process)(counted_on_the_step_ledger);
     }
 
     fn note_step_finished(&mut self, step_index: u64) {
         self.step_progress.note_step_finished(step_index);
         self.stream_clock.note_step_progress();
-    }
-
-    fn pause_requested(&self) -> bool {
-        self.pause_gate.load(Ordering::Acquire)
     }
 
     fn input_mailboxes(&self) -> Option<Arc<crate::iceoryx2::InputMailboxesInner>> {
@@ -211,23 +201,18 @@ where
     }
 }
 
-fn dispatch_node_scheduling_callback(
+fn dispatch_process_counted_on_the_step_ledger(
     id: &NodeRunId,
     node: &Arc<Mutex<NodeInstance>>,
     runtime_ctx: &RuntimeContext,
     state: &ObservableNodeState,
     step_progress: &StepProgressOfOneNode,
-    callback: NodeSchedulingCallback,
     counted_on_the_step_ledger: bool,
 ) {
     let counted = counted_on_the_step_ledger && !runtime_ctx.stream_clock.spec().is_real();
     {
         let _callback_in_flight = counted.then(|| step_progress.callback_in_flight());
-        match callback {
-            NodeSchedulingCallback::OnPause => dispatch_on_pause(id, node, runtime_ctx),
-            NodeSchedulingCallback::OnResume => dispatch_on_resume(id, node, runtime_ctx),
-            NodeSchedulingCallback::Process => dispatch_process(id, node, runtime_ctx, state),
-        }
+        dispatch_process(id, node, runtime_ctx, state);
     }
     if counted {
         runtime_ctx.stream_clock.note_step_progress();
@@ -239,27 +224,24 @@ fn scheduling_loop_host_on_this_thread<'a>(
     node: &'a Arc<Mutex<NodeInstance>>,
     shutdown_rx: &'a crossbeam_channel::Receiver<()>,
     #[cfg(unix)] shutdown_wake_fd: Option<OwnedFd>,
-    pause_gate: &'a AtomicBool,
     runtime_ctx: &'a RuntimeContext,
     state: &'a ObservableNodeState,
     step_progress: &'a StepProgressOfOneNode,
-) -> NodeSchedulingLoopHostOnAnEngineThread<'a, impl FnMut(NodeSchedulingCallback, bool)> {
+) -> NodeSchedulingLoopHostOnAnEngineThread<'a, impl FnMut(bool)> {
     NodeSchedulingLoopHostOnAnEngineThread {
         node,
         shutdown_rx,
         #[cfg(unix)]
         shutdown_wake_fd,
-        pause_gate,
         stream_clock: &runtime_ctx.stream_clock,
         step_progress,
-        call_node: move |callback, counted_on_the_step_ledger| {
-            dispatch_node_scheduling_callback(
+        process: move |counted_on_the_step_ledger| {
+            dispatch_process_counted_on_the_step_ledger(
                 id,
                 node,
                 runtime_ctx,
                 state,
                 step_progress,
-                callback,
                 counted_on_the_step_ledger,
             )
         },
@@ -271,7 +253,6 @@ fn run_manual_mode(
     node: &Arc<Mutex<NodeInstance>>,
     shutdown_rx: &crossbeam_channel::Receiver<()>,
     state: &Arc<ObservableNodeState>,
-    pause_gate: &Arc<AtomicBool>,
     runtime_ctx: &RuntimeContext,
     isolation_tier: IsolationTier,
 ) {
@@ -299,7 +280,6 @@ fn run_manual_mode(
 
     // Wait for shutdown signal - this thread is just a lifecycle manager
     // Real work happens on OS-managed callback threads
-    let mut was_paused = false;
     let mut already_reported_failure = false;
     let mut restart_backoff = ChildProcessRestartBackoff::new();
     let mut current_helper_process_started_at = Instant::now();
@@ -316,23 +296,9 @@ fn run_manual_mode(
             break;
         }
 
-        // Periodic check for pause/resume state changes
-        let is_paused = pause_gate.load(Ordering::Acquire);
-
-        if is_paused && !was_paused {
-            dispatch_on_pause(id, node, runtime_ctx);
-            // A pause that landed while the node read `Restarting` set the
-            // gate but could not move the state.
-            state.transition_to_only_from(NodeState::Running, NodeState::Paused);
-            was_paused = true;
-        } else if !is_paused && was_paused {
-            dispatch_on_resume(id, node, runtime_ctx);
-            was_paused = false;
-        }
-
         // A manual node writes from its own threads, so this loop sends each kept last
         // message to a reader that connected after it while the node runs.
-        if let Some(output_writer) = output_writer.as_ref().filter(|_| !is_paused) {
+        if let Some(output_writer) = output_writer.as_ref() {
             output_writer.send_each_kept_message_to_a_reader_it_missed();
         }
 
@@ -354,15 +320,7 @@ fn run_manual_mode(
                         ask_for_each_link_an_end_refused_to_be_wired_again(id, runtime_ctx);
                         retries_of_the_links_a_running_far_side_refused =
                             RetriesOfTheLinksARunningFarSideRefused::new();
-                        if pause_gate.load(Ordering::Acquire) {
-                            dispatch_on_pause(id, node, runtime_ctx);
-                            was_paused = true;
-                            state.transition_to_only_from(NodeState::Restarting, NodeState::Paused);
-                        } else {
-                            was_paused = false;
-                            state
-                                .transition_to_only_from(NodeState::Restarting, NodeState::Running);
-                        }
+                        state.transition_to_only_from(NodeState::Restarting, NodeState::Running);
                     }
                     Err(_) if shutdown_rx.try_recv().is_ok() => {
                         tracing::info!(
@@ -614,20 +572,6 @@ fn after_a_helper_process_death(
     Some(Instant::now() + restart_wait)
 }
 
-fn dispatch_on_pause(
-    id: &NodeRunId,
-    node: &Arc<Mutex<NodeInstance>>,
-    runtime_ctx: &RuntimeContext,
-) {
-    tracing::info!("[{}] Invoking on_pause()...", id);
-    let limited_ctx = RuntimeContextLimitedAccess::new(runtime_ctx);
-    let mut guard = node.lock();
-    match guard.on_pause(&limited_ctx) {
-        Ok(()) => tracing::info!("[{}] on_pause() completed successfully", id),
-        Err(e) => tracing::warn!("[{}] on_pause() failed: {}", id, e),
-    }
-}
-
 fn dispatch_process(
     id: &NodeRunId,
     node: &Arc<Mutex<NodeInstance>>,
@@ -642,20 +586,6 @@ fn dispatch_process(
             tracing::warn!("[{}] process() failed: {}", id, e);
             state.note_that_process_raised(|| format!("process() failed: {e}"));
         }
-    }
-}
-
-fn dispatch_on_resume(
-    id: &NodeRunId,
-    node: &Arc<Mutex<NodeInstance>>,
-    runtime_ctx: &RuntimeContext,
-) {
-    tracing::info!("[{}] Invoking on_resume()...", id);
-    let limited_ctx = RuntimeContextLimitedAccess::new(runtime_ctx);
-    let mut guard = node.lock();
-    match guard.on_resume(&limited_ctx) {
-        Ok(()) => tracing::info!("[{}] on_resume() completed successfully", id),
-        Err(e) => tracing::warn!("[{}] on_resume() failed: {}", id, e),
     }
 }
 

@@ -139,19 +139,9 @@ impl Runner {
             .iter()
             .map(|stream| {
                 let why_it_cannot_play = self.why_a_loaded_stream_cannot_play(stream);
-                let paused = is_paused(stream.status());
                 let held_stopped = stream.is_held_stopped();
                 let failed = why_it_cannot_play.is_some();
-                let (state, playback) = if paused {
-                    (
-                        if failed {
-                            StreamListingState::Failed
-                        } else {
-                            StreamListingState::Paused
-                        },
-                        StreamPlaybackOnTheWire::Paused,
-                    )
-                } else if failed {
+                let (state, playback) = if failed {
                     (StreamListingState::Failed, StreamPlaybackOnTheWire::Stopped)
                 } else if held_stopped {
                     (

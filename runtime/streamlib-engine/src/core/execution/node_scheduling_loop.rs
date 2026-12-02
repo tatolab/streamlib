@@ -10,20 +10,11 @@ use std::os::fd::OwnedFd;
 use crate::core::context::{StreamClock, StreamClockSpec};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
-pub const PAUSE_CHECK_INTERVAL: Duration = Duration::from_millis(10);
-
 pub const NO_WAITER_FALLBACK_SLEEP: Duration = Duration::from_millis(100);
 
 /// Longest single wait before a continuous loop re-reads its clock, so a live
 /// rescale reaches a wait already under way.
 pub const CONTINUOUS_LOOP_CLOCK_RECHECK: Duration = Duration::from_millis(100);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NodeSchedulingCallback {
-    OnPause,
-    OnResume,
-    Process,
-}
 
 /// Whether a scheduling loop keeps running after what arrived for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,11 +51,9 @@ impl ClockANodeSchedulingLoopPacesOn for StreamClock {
 }
 
 pub trait NodeSchedulingLoopHost {
-    fn call_node(&mut self, callback: NodeSchedulingCallback, counted_on_the_step_ledger: bool);
+    fn process(&mut self, counted_on_the_step_ledger: bool);
 
     fn note_step_finished(&mut self, step_index: u64);
-
-    fn pause_requested(&self) -> bool;
 
     fn input_mailboxes(&self) -> Option<Arc<InputMailboxesInner>>;
 
@@ -117,8 +106,6 @@ pub fn run_reactive_scheduling_loop(
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut waiter_setup_failed = false;
 
-    let mut was_paused = false;
-
     loop {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
@@ -149,37 +136,12 @@ pub fn run_reactive_scheduling_loop(
         }
         send_each_kept_message_to_a_reader_it_missed(host);
 
-        let is_paused = host.pause_requested();
-        if is_paused != was_paused {
-            host.call_node(
-                if is_paused {
-                    NodeSchedulingCallback::OnPause
-                } else {
-                    NodeSchedulingCallback::OnResume
-                },
-                true,
-            );
-            was_paused = is_paused;
-        }
-
+        // A bag can be waiting with no notification left to wake on it: one
+        // published after a first link's subscriber existed and before its
+        // listener did, which notified nobody. So the loop asks before it waits.
         // Every path that is not waking on the listener drains it too, so the
         // next wait wakes only for a notification sent after this pass looked
         // at its ports, never for one it already answered.
-        if is_paused {
-            if host.wait_on_the_machine_clock_or_a_control(PAUSE_CHECK_INTERVAL)
-                == NodeSchedulingLoopControl::Stop
-            {
-                return;
-            }
-            drain_input_listener(host);
-            continue;
-        }
-
-        // A bag can be waiting with no notification left to wake on it: one
-        // that arrived during a pause, whose notifications the paused passes
-        // drained, or one published after a first link's subscriber existed
-        // and before its listener did, which notified nobody. So the loop asks
-        // before it waits.
         if !ports_would_return_something(host).unwrap_or(false) {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             let waited = match waiter.as_ref() {
@@ -221,7 +183,7 @@ pub fn run_reactive_scheduling_loop(
         }
 
         loop {
-            host.call_node(NodeSchedulingCallback::Process, true);
+            host.process(true);
 
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
                 tracing::info!("[{node_name_for_logs}] its scheduling loop was stopped");
@@ -252,11 +214,8 @@ fn wait_without_a_waiter_then_drain(
 
 /// Have the node's output ports send each kept last message to a reader that connected after
 /// it. Called on every pass of a loop, so a reader that connects while the node writes nothing
-/// still reads its value; a paused node sends nothing.
+/// still reads its value.
 fn send_each_kept_message_to_a_reader_it_missed(host: &impl NodeSchedulingLoopHost) {
-    if host.pause_requested() {
-        return;
-    }
     if let Some(output_writer) = host.output_writer() {
         output_writer.send_each_kept_message_to_a_reader_it_missed();
     }
@@ -299,14 +258,8 @@ pub fn run_continuous_scheduling_loop_on_real_time(
     interval_ms: u32,
 ) {
     let machine_clock = StreamClock::starting_now(StreamClockSpec::Real);
-    let mut was_paused = false;
-    let why_the_loop_left = run_continuous_scheduling_on_the_interval_grid(
-        host,
-        &machine_clock,
-        interval_ms,
-        &mut was_paused,
-        || false,
-    );
+    let why_the_loop_left =
+        run_continuous_scheduling_on_the_interval_grid(host, &machine_clock, interval_ms, || false);
     debug_assert_eq!(why_the_loop_left, ContinuousLoopLeftItsMode::Stopped);
 }
 
@@ -315,7 +268,6 @@ pub fn run_continuous_scheduling_loop_on_its_stream_clock(
     stream_clock: &impl ClockANodeSchedulingLoopPacesOn,
     interval_ms: u32,
 ) {
-    let mut was_paused = false;
     let mut last_step_handled: Option<u64> = None;
     loop {
         let why_the_loop_left_its_mode = if stream_clock.runs_behind_the_step_barrier() {
@@ -323,17 +275,12 @@ pub fn run_continuous_scheduling_loop_on_its_stream_clock(
                 host,
                 stream_clock,
                 interval_ms,
-                &mut was_paused,
                 &mut last_step_handled,
             )
         } else {
-            run_continuous_scheduling_on_the_interval_grid(
-                host,
-                stream_clock,
-                interval_ms,
-                &mut was_paused,
-                || stream_clock.runs_behind_the_step_barrier(),
-            )
+            run_continuous_scheduling_on_the_interval_grid(host, stream_clock, interval_ms, || {
+                stream_clock.runs_behind_the_step_barrier()
+            })
         };
         if why_the_loop_left_its_mode == ContinuousLoopLeftItsMode::Stopped {
             return;
@@ -345,7 +292,6 @@ fn run_continuous_scheduling_on_the_interval_grid(
     host: &mut impl NodeSchedulingLoopHost,
     clock_it_paces_on: &impl ClockANodeSchedulingLoopPacesOn,
     interval_ms: u32,
-    was_paused: &mut bool,
     leaves_when: impl Fn() -> bool,
 ) -> ContinuousLoopLeftItsMode {
     let interval_ns = continuous_interval_ns(interval_ms);
@@ -365,33 +311,7 @@ fn run_continuous_scheduling_on_the_interval_grid(
             ContinuousLoopWaitOutcome::DeadlineReached => {}
         }
 
-        let is_paused = host.pause_requested();
-        if is_paused != *was_paused {
-            host.call_node(
-                if is_paused {
-                    NodeSchedulingCallback::OnPause
-                } else {
-                    NodeSchedulingCallback::OnResume
-                },
-                false,
-            );
-            *was_paused = is_paused;
-        }
-
-        if is_paused {
-            if host.wait_on_the_machine_clock_or_a_control(PAUSE_CHECK_INTERVAL)
-                == NodeSchedulingLoopControl::Stop
-            {
-                return ContinuousLoopLeftItsMode::Stopped;
-            }
-            if leaves_when() {
-                return ContinuousLoopLeftItsMode::TheClockChangedHowItAdvances;
-            }
-            next_deadline_ns = clock_it_paces_on.now_ns();
-            continue;
-        }
-
-        host.call_node(NodeSchedulingCallback::Process, false);
+        host.process(false);
 
         next_deadline_ns =
             next_continuous_deadline_ns(next_deadline_ns, interval_ns, clock_it_paces_on.now_ns());
@@ -402,7 +322,6 @@ fn run_continuous_scheduling_in_steps(
     host: &mut impl NodeSchedulingLoopHost,
     stream_clock: &impl ClockANodeSchedulingLoopPacesOn,
     interval_ms: u32,
-    was_paused: &mut bool,
     last_step_handled: &mut Option<u64>,
 ) -> ContinuousLoopLeftItsMode {
     let interval_ns = continuous_interval_ns(interval_ms);
@@ -422,23 +341,10 @@ fn run_continuous_scheduling_in_steps(
             continue;
         };
 
-        let is_paused = host.pause_requested();
-        if is_paused != *was_paused {
-            host.call_node(
-                if is_paused {
-                    NodeSchedulingCallback::OnPause
-                } else {
-                    NodeSchedulingCallback::OnResume
-                },
-                true,
-            );
-            *was_paused = is_paused;
-        }
-
         let step_ns = stream_clock.now_ns();
         let deadline_ns = *next_deadline_ns.get_or_insert(step_ns);
-        if !is_paused && deadline_ns <= step_ns {
-            host.call_node(NodeSchedulingCallback::Process, true);
+        if deadline_ns <= step_ns {
+            host.process(true);
             next_deadline_ns = Some(next_continuous_deadline_ns(
                 deadline_ns,
                 interval_ns,
