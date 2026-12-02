@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -15,6 +15,9 @@ use super::computed_value_build_diagnostics::{
     BuildsOfItsComputedValues, the_diagnostics_of_the_builds_of,
 };
 use super::node_failure::{NodeFailure, NodeFailureCause};
+use crate::core::child_process_restart_backoff::{
+    CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, DoublingWait,
+};
 use crate::core::error::{Error, PrivacyGatedCaptureDevice};
 use crate::core::graph::NodeRunId;
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
@@ -24,8 +27,14 @@ use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
 pub struct ObservableNodeState {
     current: Mutex<NodeState>,
     changed: Condvar,
-    /// Why the node failed for good, once it did.
+    /// Why the node failed, while it stays failed.
     failure: Mutex<Option<NodeFailure>>,
+    /// How many times the node failed since it was added, so a retry the runtime planned after
+    /// one failure is dropped once the node was made anew or failed again since.
+    failures_so_far: Mutex<u64>,
+    /// The waits before the runtime makes the node anew after a failure whose cause lies outside
+    /// the graph, and when it was last made anew.
+    retries_by_the_runtime: Mutex<RetriesByTheRuntime>,
     helper_process_restarts: Mutex<HelperProcessRestartRecord>,
     process_raising_because: Mutex<Option<String>>,
     /// Why the node, running, is not ready, in its own words, while it says
@@ -43,6 +52,14 @@ struct NodeStateChangesPublishedOnItsStreamsTopic {
     stream: LoadedStreamIdentity,
 }
 
+/// The waits before the runtime makes a failed node anew: doubling with each failure, and back
+/// to the first once the node ran a healthy run since it was last made anew.
+#[derive(Debug, Default)]
+struct RetriesByTheRuntime {
+    wait: DoublingWait,
+    made_anew_at: Option<Instant>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HelperProcessRestartRecord {
     /// New helper processes started since the stream loaded.
@@ -57,6 +74,8 @@ impl ObservableNodeState {
             current: Mutex::new(initial),
             changed: Condvar::new(),
             failure: Mutex::new(None),
+            failures_so_far: Mutex::new(0),
+            retries_by_the_runtime: Mutex::new(RetriesByTheRuntime::default()),
             helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
             process_raising_because: Mutex::new(None),
             not_ready_because: Mutex::new(None),
@@ -117,17 +136,48 @@ impl ObservableNodeState {
         self.write_the_state_and_publish_the_change(&mut self.current.lock(), state);
     }
 
-    /// Fail the node for good for `cause`, in the runtime's `words`.
+    /// Fail the node for `cause`, in the runtime's `words`; a node that fails again keeps the
+    /// newest cause and words.
     pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
         let mut current = self.current.lock();
         *self.failure.lock() = Some(NodeFailure {
             cause,
             words: words.into(),
         });
+        *self.failures_so_far.lock() += 1;
         self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
     }
 
-    /// Fail the node for good as a placeholder, its type not described by its project's node
+    /// Forget why the node failed, if it did, and hold it `Pending`, for a compile that builds it
+    /// anew in place.
+    pub fn forget_its_failure_to_be_built_anew(&self) {
+        let mut current = self.current.lock();
+        if self.failure.lock().take().is_some() {
+            self.retries_by_the_runtime.lock().made_anew_at = Some(Instant::now());
+        }
+        self.write_the_state_and_publish_the_change(&mut current, NodeState::Pending);
+    }
+
+    /// How many times the node failed since it was added.
+    pub fn failures_so_far(&self) -> u64 {
+        *self.failures_so_far.lock()
+    }
+
+    /// The wait before the runtime makes the node anew after the failure it has now: the first
+    /// wait once it ran for a healthy run since it was last made anew, or never was, and twice the
+    /// last one otherwise, up to the longest wait.
+    pub fn take_the_wait_before_the_runtime_makes_it_anew(&self) -> Duration {
+        let mut retries = self.retries_by_the_runtime.lock();
+        let ran_a_healthy_run = retries.made_anew_at.is_none_or(|made_anew_at| {
+            made_anew_at.elapsed() >= CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF
+        });
+        if ran_a_healthy_run {
+            retries.wait = DoublingWait::new();
+        }
+        retries.wait.take()
+    }
+
+    /// Fail the node as a placeholder, its type not described by its project's node
     /// code, for `reason`.
     pub fn hold_as_a_placeholder(&self, reason: impl Into<String>) {
         self.fail_as(NodeFailureCause::TypeNotDescribed, reason);
@@ -203,7 +253,7 @@ impl ObservableNodeState {
         (health, diagnostics)
     }
 
-    /// Fail the node for good for `setup_refusal`, its `setup()`'s error.
+    /// Fail the node for `setup_refusal`, its `setup()`'s error.
     pub fn fail_with_the_setup_refusal(&self, setup_refusal: &Error) {
         self.fail_as(
             NodeFailureCause::of_the_setup_refusal(setup_refusal),
@@ -211,12 +261,12 @@ impl ObservableNodeState {
         );
     }
 
-    /// Why the node failed for good, once it did.
+    /// Why the node failed, while it stays failed.
     pub fn failure(&self) -> Option<NodeFailure> {
         self.failure.lock().clone()
     }
 
-    /// The runtime's words for why the node failed for good, once it did.
+    /// The runtime's words for why the node failed, while it stays failed.
     pub fn failure_reason(&self) -> Option<String> {
         self.failure
             .lock()
@@ -357,6 +407,10 @@ impl StateComponent {
     /// [`ObservableNodeState::hold_as_a_placeholder`].
     pub fn hold_as_a_placeholder(&self, reason: impl Into<String>) {
         self.0.hold_as_a_placeholder(reason);
+    }
+
+    pub fn forget_its_failure_to_be_built_anew(&self) {
+        self.0.forget_its_failure_to_be_built_anew();
     }
 
     /// [`ObservableNodeState::the_health_of_the_node`].

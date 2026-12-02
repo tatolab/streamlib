@@ -63,6 +63,7 @@ use nodes_set_up_after_the_sources_of_their_wired_settings::{
 };
 
 mod commit_of_the_logged_operations;
+mod failed_nodes_made_anew;
 mod links_a_plan_adds_wired;
 mod links_an_end_refused_wired_again;
 mod links_whose_pin_types_differ;
@@ -275,8 +276,15 @@ impl Compiler {
                 &links_changed,
                 &plan.shader_nodes_whose_viewers_changed,
             )?;
-            let nodes_restarted = shader_node_islands_placed_anew
+            let mut nodes_restarted = shader_node_islands_placed_anew
                 .the_nodes_and_links_built_again_in_their_new_place();
+            nodes_restarted.add_each_of(
+                failed_nodes_made_anew::the_failed_nodes_a_compile_makes_anew(
+                    &graph,
+                    &plan,
+                    &links_changed,
+                ),
+            );
             (shader_node_islands_placed_anew, nodes_restarted)
         };
         plan.add_each_node_and_link_restarted(&nodes_restarted);
@@ -792,6 +800,11 @@ fn the_plan_these_operations_make(
                     .contains(&node_run_id)
                 {
                     plan.shader_nodes_whose_viewers_changed.push(node_run_id);
+                }
+            }
+            PendingOperation::MakeAFailedNodeAnew(node_run_id) => {
+                if !plan.failed_nodes_to_make_anew.contains(&node_run_id) {
+                    plan.failed_nodes_to_make_anew.push(node_run_id);
                 }
             }
             PendingOperation::PromoteAFunctionNodeOutOfTheIslandsOfTheReaderItCrashed {

@@ -32,9 +32,8 @@ impl CompilerTransactionHandle {
             PendingOperation::AddNode(node_run_id)
             | PendingOperation::RemoveNode(node_run_id, _)
             | PendingOperation::JudgeTheLinksTheTypeChoicesOfTheNodeReach(node_run_id)
-            | PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(node_run_id) => {
-                !nodes.contains(node_run_id)
-            }
+            | PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(node_run_id)
+            | PendingOperation::MakeAFailedNodeAnew(node_run_id) => !nodes.contains(node_run_id),
             PendingOperation::AddLink(link_id) | PendingOperation::RemoveLink(link_id) => {
                 !links.contains(link_id)
             }

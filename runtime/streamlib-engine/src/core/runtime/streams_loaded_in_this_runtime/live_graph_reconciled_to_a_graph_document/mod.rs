@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use streamlib_project_repository::{STREAM_DOCUMENT_ASSET_KEY, StreamDocumentsAnEditStaged};
 use uuid::Uuid;
 
+use crate::core::compiler::PendingOperation;
 use crate::core::compiler::compiler_ops::function_node_island::{
     link_in, the_island_links_into_a_reactive_reader_only_islands_feed,
 };
@@ -410,6 +411,7 @@ impl LoadedStreamInThisRuntime {
         for node_run_id in &nodes_whose_saved_values_change {
             self.judge_again_the_links_the_type_choices_of_the_node_reach(node_run_id);
         }
+        self.make_anew_each_failed_node_of(&kept_live_nodes);
 
         let node_run_id_of_each_node_uuid: HashMap<Uuid, NodeRunId> = self
             .the_live_nodes()
@@ -490,6 +492,19 @@ impl LoadedStreamInThisRuntime {
         )?;
         self.announce_the_graph_changed();
         saved_values_handed_over
+    }
+
+    /// Log that the next commit makes each of `kept_live_nodes` anew in place when it is failed,
+    /// which the commit judges, so a reload that keeps a failed node tries it again from what the
+    /// document and the node code hold now.
+    fn make_anew_each_failed_node_of(&self, kept_live_nodes: &[LiveNodeAsTheGraphHoldsIt]) {
+        self.compiler.scope(|_graph, tx| {
+            for live_node in kept_live_nodes {
+                tx.log(PendingOperation::MakeAFailedNodeAnew(
+                    live_node.node_run_id.clone(),
+                ));
+            }
+        });
     }
 
     /// Describe each type `graph_whose_every_node_holds_a_uuid` names into this stream, then
