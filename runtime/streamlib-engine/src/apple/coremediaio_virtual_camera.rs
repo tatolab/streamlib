@@ -114,10 +114,13 @@ unsafe extern "C" {
 /// Why the door would not open, or a frame could not be handed over.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CoreMediaIoCameraRefusal {
-    /// The extension is not activated, or the person has not allowed it yet.
+    /// The camera's device is absent: the person has not allowed the
+    /// extension yet, or macOS replaced it and starts the new one only after
+    /// a restart.
     #[error(
-        "{TATO_STUDIO_CAMERA_NAME} is not set up yet. Allow it in {WHERE_THE_CAMERA_IS_ALLOWED}, \
-         then play again"
+        "{TATO_STUDIO_CAMERA_NAME} is not running. Check that it is allowed in \
+         {WHERE_THE_CAMERA_IS_ALLOWED}. If Tato Studio was just updated, also restart your Mac to \
+         finish updating the camera. Then play again"
     )]
     CameraNotSetUp,
     /// The extension refused to start the sink: another stream feeds the
