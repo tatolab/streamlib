@@ -719,6 +719,7 @@ mod project_lifecycle;
 mod project_removal;
 mod project_venv;
 mod recorded_stream_reload;
+mod refused_starts_made_again;
 mod run_refusals;
 mod stream_action_queue;
 mod stream_records;

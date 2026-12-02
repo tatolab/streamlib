@@ -78,12 +78,12 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::GraphEditsHeldOpen,
             "graph_edits_held_open",
-            "restart_the_playback",
+            "wait_for_the_start",
         ),
         (
             DiagnosticKindOnTheWire::GpuContextNotMade,
             "gpu_context_not_made",
-            "restart_the_playback",
+            "wait_for_the_start",
         ),
         (
             DiagnosticKindOnTheWire::StreamClockNotRunnable,
@@ -93,17 +93,17 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
         (
             DiagnosticKindOnTheWire::StreamClockBoardNotMade,
             "stream_clock_board_not_made",
-            "restart_the_playback",
+            "wait_for_the_start",
         ),
         (
             DiagnosticKindOnTheWire::GraphCompileFailed,
             "graph_compile_failed",
-            "restart_the_playback",
+            "wait_for_the_start",
         ),
         (
             DiagnosticKindOnTheWire::StepCoordinatorNotStarted,
             "step_coordinator_not_started",
-            "restart_the_playback",
+            "wait_for_the_start",
         ),
     ];
     for (kind, kind_spelled, recovery_spelled) in spelled {

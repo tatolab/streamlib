@@ -577,6 +577,21 @@ impl LoadedStreamInThisRuntime {
         self.is_held_stopped.store(true, Ordering::Release);
     }
 
+    /// Hand this stream `starting_it_again`, the task that starts it again by itself after its
+    /// refused start, ending the one an earlier refusal handed it.
+    pub(in crate::core::runtime) fn start_again_by(
+        &self,
+        starting_it_again: tokio::task::JoinHandle<()>,
+    ) {
+        if let Some(earlier) = self
+            .start_again_after_its_refusal
+            .lock()
+            .replace(starting_it_again)
+        {
+            earlier.abort();
+        }
+    }
+
     pub fn pause_node(&self, node_run_id: &NodeRunId) -> Result<()> {
         let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
         self.compiler.scope(|graph, _tx| {

@@ -1,0 +1,256 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A stream whose start was refused stays loaded, its graph there to read and edit, and the
+//! runtime starts it again by itself: after waits that double, and at once on each edit of it,
+//! always from the graph it holds then, until a start lands or nothing is left to start.
+
+use std::sync::Weak;
+
+use tokio::sync::Notify;
+use tokio::time::Instant;
+
+use super::*;
+use crate::core::child_process_restart_backoff::DoublingWait;
+use crate::core::pubsub::{
+    Event, EventListener, LoadedStreamIdentity, PUBSUB, RuntimeEvent, topics,
+};
+
+/// What one start again of a stream whose start was refused came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AStartAgain {
+    /// It started.
+    Landed,
+    /// It was refused again, and the stream still waits to start.
+    RefusedAgain,
+    /// Nothing is left to start: the stream ended or was taken out of the runtime, a stop or a
+    /// close reached it, a start of its owner's landed, or it was refused for a reason a start
+    /// again does not cure.
+    NothingLeftToStart,
+}
+
+impl Runner {
+    /// Hold `stream`, whose start was refused as `refused_as`, loaded with its graph kept to read
+    /// and edit, and, when the runtime makes such a start again, start it again by itself: after
+    /// waits that double, and at once on each edit of it, from the graph it holds then. Unloaded
+    /// instead while the machine shuts down, or when its graph is not put back.
+    pub(super) fn hold_a_stream_whose_start_was_refused_and_start_it_again(
+        &self,
+        stream: &Arc<LoadedStreamInThisRuntime>,
+        refused_as: StreamFailureKind,
+    ) {
+        hold_a_stream_whose_start_was_refused_stopped(stream);
+        if stream.has_ended() || !refused_as.is_a_refused_start_the_runtime_makes_again() {
+            return;
+        }
+        let Some(runner) = self
+            .stream_actions
+            .stream_action_queue_of_each_project
+            .the_runner_actions_run_on()
+        else {
+            return;
+        };
+        let edits = match EditsOfOneStreamFromNowOn::of(stream.loaded_stream_identity()) {
+            Ok(edits) => edits,
+            Err(not_heard) => {
+                stream.log_route().run_entered(|| {
+                    tracing::warn!(
+                        "the stream `{}` is started again only after its waits, its edits not \
+                         heard: {not_heard}",
+                        stream.stream_id()
+                    )
+                });
+                EditsOfOneStreamFromNowOn::never()
+            }
+        };
+        stream.start_again_by(self.tokio_handle().spawn(
+            start_again_until_nothing_is_left_to_start(runner, Arc::downgrade(stream), edits),
+        ));
+    }
+
+    /// Start `stream` again, its start refused, unless nothing is left to start: it is the
+    /// stream of its id this runtime holds, held stopped, and its record says the runtime starts
+    /// it again by itself. A start that lands forgets the refused start on its record; one
+    /// refused again holds the stream as its first refusal did and records the new refusal.
+    fn start_again_a_stream_whose_start_was_refused(
+        &self,
+        stream: &Arc<LoadedStreamInThisRuntime>,
+    ) -> AStartAgain {
+        let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
+        let stream_id = stream.stream_id().to_string();
+        let still_this_stream = self
+            .loaded_stream_of_the_id_when_loaded(&stream_id)
+            .is_some_and(|loaded| Arc::ptr_eq(&loaded, stream));
+        let still_waiting = still_this_stream
+            && !is_the_machines_shutdown_requested()
+            && !stream.has_ended()
+            && stream.is_held_stopped()
+            && self
+                .current_stream_record_of_the_id(&stream_id)
+                .ok()
+                .flatten()
+                .is_some_and(|record| record.starts_again_by_itself());
+        if !still_waiting {
+            return AStartAgain::NothingLeftToStart;
+        }
+        let started = stream
+            .log_route()
+            .run_entered(|| self.start_the_stream_paused_while_its_project_is(stream));
+        match started {
+            Ok(()) => {
+                stream.log_route().run_entered(|| {
+                    tracing::info!(
+                        "the stream `{stream_id}`, its start refused, was started again by the \
+                         runtime"
+                    )
+                });
+                if let Err(not_recorded) = self.change_the_record_of_the_stream(
+                    &stream_id,
+                    StreamRecord::forget_its_refused_start,
+                ) {
+                    tracing::error!(
+                        "the stream `{stream_id}` started again, and its refused start was not \
+                         forgotten on its record: {not_recorded}"
+                    );
+                }
+                AStartAgain::Landed
+            }
+            Err(start_refusal) => {
+                let made_again = start_refusal
+                    .kind
+                    .is_a_refused_start_the_runtime_makes_again();
+                stream.log_route().run_entered(|| {
+                    tracing::warn!(
+                        "the stream `{stream_id}` was refused its start again{}: {start_refusal}",
+                        if made_again {
+                            ", and is started again after its next wait or edit"
+                        } else {
+                            ""
+                        }
+                    )
+                });
+                hold_a_stream_whose_start_was_refused_stopped(stream);
+                let ended = stream.has_ended();
+                if let Err(not_recorded) =
+                    self.change_the_record_of_the_stream(&stream_id, |record| {
+                        if !(ended && record.is_failed()) {
+                            record.fail_as(start_refusal.kind, start_refusal.to_string());
+                        }
+                    })
+                {
+                    tracing::error!("{not_recorded}");
+                }
+                if made_again && !ended {
+                    AStartAgain::RefusedAgain
+                } else {
+                    AStartAgain::NothingLeftToStart
+                }
+            }
+        }
+    }
+}
+
+/// Start the stream `stream` again, its start refused, on `runner`, until a start lands or
+/// nothing is left to start: once each wait — one second at first, doubling to thirty — has
+/// passed since the last timed start, and at once on each edit `edits` hears. Each start runs off
+/// the async workers, and the runner is held only while one runs, so it is never let go on them.
+async fn start_again_until_nothing_is_left_to_start(
+    runner: Weak<Runner>,
+    stream: Weak<LoadedStreamInThisRuntime>,
+    mut edits: EditsOfOneStreamFromNowOn,
+) {
+    let mut waits = DoublingWait::new();
+    let mut next_timed_start = Instant::now() + waits.take();
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep_until(next_timed_start) => {
+                next_timed_start = Instant::now() + waits.take();
+            }
+            () = edits.the_next_one() => {}
+        }
+        let (runner, stream) = (Weak::clone(&runner), Weak::clone(&stream));
+        let started_again = tokio::task::spawn_blocking(move || {
+            let (Some(runner), Some(stream)) = (runner.upgrade(), stream.upgrade()) else {
+                return (AStartAgain::NothingLeftToStart, None);
+            };
+            let started_again = runner.start_again_a_stream_whose_start_was_refused(&stream);
+            let edits_from_now_on = (started_again == AStartAgain::RefusedAgain)
+                .then(|| EditsOfOneStreamFromNowOn::of(stream.loaded_stream_identity()));
+            (started_again, edits_from_now_on)
+        })
+        .await;
+        match started_again {
+            Ok((AStartAgain::RefusedAgain, Some(edits_from_now_on))) => {
+                // Heard afresh past the refused start's own hold, which put the graph back and
+                // announced it; a subscription that failed keeps the edits heard before.
+                if let Ok(edits_from_now_on) = edits_from_now_on {
+                    edits = edits_from_now_on;
+                }
+            }
+            Ok((AStartAgain::RefusedAgain, None)) => {}
+            Ok((AStartAgain::Landed | AStartAgain::NothingLeftToStart, _)) | Err(_) => return,
+        }
+    }
+}
+
+/// The edits of one loaded stream — of its graph, or of a value one of its inputs reads —
+/// announced after it began to hear them.
+struct EditsOfOneStreamFromNowOn {
+    an_edit_landed: Arc<Notify>,
+    /// Held so the subscription lives as long as this; `None` for edits never heard.
+    _subscription: Option<Arc<parking_lot::Mutex<dyn EventListener>>>,
+}
+
+impl EditsOfOneStreamFromNowOn {
+    /// The edits of the stream `stream` announced from now on.
+    fn of(stream: &LoadedStreamIdentity) -> Result<Self> {
+        let an_edit_landed = Arc::new(Notify::new());
+        let subscription: Arc<parking_lot::Mutex<dyn EventListener>> =
+            Arc::new(parking_lot::Mutex::new(EditsHeardOnAStreamsTopic {
+                an_edit_landed: Arc::clone(&an_edit_landed),
+            }));
+        PUBSUB.subscribe(&topics::loaded_stream(stream), Arc::clone(&subscription))?;
+        Ok(Self {
+            an_edit_landed,
+            _subscription: Some(subscription),
+        })
+    }
+
+    /// No edit, ever.
+    fn never() -> Self {
+        Self {
+            an_edit_landed: Arc::new(Notify::new()),
+            _subscription: None,
+        }
+    }
+
+    /// Once the next edit not yet waited on has landed.
+    async fn the_next_one(&mut self) {
+        self.an_edit_landed.notified().await;
+    }
+}
+
+/// Wakes the one waiting on [`EditsOfOneStreamFromNowOn`] at each edit its stream's topic
+/// announces.
+struct EditsHeardOnAStreamsTopic {
+    an_edit_landed: Arc<Notify>,
+}
+
+impl EventListener for EditsHeardOnAStreamsTopic {
+    fn on_event(&mut self, event: &Event) -> Result<()> {
+        if let Event::OfALoadedStream {
+            event: RuntimeEvent::GraphDidChange | RuntimeEvent::InputValueDidChange { .. },
+            ..
+        } = event
+        {
+            self.an_edit_landed.notify_one();
+        }
+        Ok(())
+    }
+
+    /// A lost event may have been an edit, so it is heard as one.
+    fn on_events_lost(&mut self, _lost_event_count: u64) -> Result<()> {
+        self.an_edit_landed.notify_one();
+        Ok(())
+    }
+}

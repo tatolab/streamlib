@@ -301,7 +301,10 @@ impl Runner {
             } else {
                 record
             };
-            let playback_after_the_load = if record.stopped || record.is_failed() {
+            let failed_for_more_than_a_refused_start =
+                record.is_failed() && !record.starts_again_by_itself();
+            let playback_after_the_load = if record.stopped || failed_for_more_than_a_refused_start
+            {
                 ProjectPlaybackAfterItsLoad::HeldStopped
             } else {
                 ProjectPlaybackAfterItsLoad::Playing
@@ -339,22 +342,15 @@ impl Runner {
                 )
             });
             match reloaded {
-                Ok((_, Some(start_refusal)))
-                    if start_refusal.kind == StreamFailureKind::GpuContextNotMade =>
-                {
-                    tracing::error!(
-                        "the stream `{stream_id}` is held stopped, its start refused, and is \
-                         started again at the runtime's next start: {start_refusal}"
-                    );
-                    reloads.push(StreamReloadAtTheStart::NotReloaded {
-                        stream_id,
-                        refusal: start_refusal.into(),
-                    });
-                }
                 Ok((stream, Some(start_refusal))) => {
                     let ended = stream.has_ended();
                     let then = if ended {
                         "ending it"
+                    } else if start_refusal
+                        .kind
+                        .is_a_refused_start_the_runtime_makes_again()
+                    {
+                        "holding it loaded and starting it again by itself"
                     } else {
                         "holding it stopped"
                     };
@@ -367,9 +363,7 @@ impl Runner {
                     if !(ended && is_interrupted())
                         && let Err(not_written) =
                             stream_records.change_the_record(&stream_id, |recorded| {
-                                if !ended {
-                                    recorded.mark_open_with_its_playback_stopped();
-                                } else if recorded.is_failed() {
+                                if ended && recorded.is_failed() {
                                     return;
                                 }
                                 recorded.fail_as(start_refusal.kind, failed_because);
@@ -396,7 +390,7 @@ impl Runner {
                         })
                         .or_else(|| stream.why_its_graph_as_held_keeps_this_stream_from_playing());
                     if let Some(why_it_cannot_play) = why_it_cannot_play
-                        && !record.is_failed()
+                        && !failed_for_more_than_a_refused_start
                     {
                         tracing::error!(
                             "the stream `{stream_id}` re-loaded held stopped from its document, \
@@ -414,7 +408,18 @@ impl Runner {
                         reloads.push(StreamReloadAtTheStart::HeldStopped { stream_id });
                         continue;
                     }
-                    if let Some(failed_because) = &record.failed_because {
+                    if record.starts_again_by_itself()
+                        && playback_after_the_load == ProjectPlaybackAfterItsLoad::Playing
+                    {
+                        if let Err(not_written) = stream_records
+                            .change_the_record(&stream_id, StreamRecord::forget_its_refused_start)
+                        {
+                            tracing::error!(
+                                "the stream `{stream_id}` started at the runtime's start, and its \
+                                 refused start was not forgotten on its record: {not_written}"
+                            );
+                        }
+                    } else if let Some(failed_because) = &record.failed_because {
                         tracing::warn!(
                             "the stream `{stream_id}` is failed, so it is re-loaded held stopped \
                              from its document: {failed_because}; a play or `tatolab reload` \
@@ -595,7 +600,8 @@ impl Runner {
     /// loaded when `record_it_once_loaded`, and abandoning it once
     /// `is_interrupted` reports true — then start it or hold it stopped as
     /// `playback_after_the_load` says. A refused load or start records the stream failed with
-    /// the reason; a record that cannot be written unloads the stream and is refused.
+    /// the reason, and a refused start holds it loaded for the runtime to start again by itself;
+    /// a record that cannot be written unloads the stream and is refused.
     pub(super) fn load_a_recorded_stream_recording_it_failed_when_refused(
         &self,
         stream_records: &StreamRecordsInTheStateDirectory,
@@ -657,16 +663,15 @@ impl Runner {
             return Ok(self.hold_a_loaded_stream_stopped(&stream));
         }
         if let Err(start_refusal) = self.start_the_stream_paused_while_its_project_is(&stream) {
-            hold_a_stream_whose_start_was_refused_stopped(&stream);
-            if !stream.has_ended() {
-                stream_record.mark_open_with_its_playback_stopped();
-            }
-            return record_a_refused_load_failed(
+            let refused_as = start_refusal.kind;
+            let recorded_failed = record_a_refused_load_failed(
                 stream_records,
                 stream_record,
-                start_refusal.kind,
+                refused_as,
                 start_refusal.refusal,
             );
+            self.hold_a_stream_whose_start_was_refused_and_start_it_again(&stream, refused_as);
+            return recorded_failed;
         }
         Ok(StreamStateAfterItsRun::Running {
             stream_tag: stream.stream_tag(),
@@ -692,7 +697,8 @@ impl Runner {
     /// Load a recorded stream from `record` and the graph `graph` its document holds, started
     /// or held stopped as `playback_after_the_load` says, its capture devices asking the user
     /// as `capture_device_access_prompting` says, the load abandoned once `is_interrupted`
-    /// reports true. A refused start holds the stream stopped or ends it, answered beside it.
+    /// reports true. A refused start holds the stream loaded for the runtime to start again by
+    /// itself, or ends it, answered beside it.
     pub(super) fn load_a_recorded_stream_from_its_record(
         &self,
         record: &StreamRecord,
@@ -721,8 +727,8 @@ impl Runner {
     }
 
     /// Start `stream` as `playback_after_the_load` says, or hold it stopped when that says so
-    /// or its document names a node type not described; a refused start holds it stopped and
-    /// is answered.
+    /// or its document names a node type not described; a refused start holds it loaded for the
+    /// runtime to start again by itself, and is answered.
     pub(super) fn start_a_loaded_recorded_stream_unless_it_is_held_stopped(
         &self,
         stream: &Arc<LoadedStreamInThisRuntime>,
@@ -740,7 +746,7 @@ impl Runner {
         let start_refusal = self
             .start_the_stream_paused_while_its_project_is(stream)
             .err()?;
-        hold_a_stream_whose_start_was_refused_stopped(stream);
+        self.hold_a_stream_whose_start_was_refused_and_start_it_again(stream, start_refusal.kind);
         Some(start_refusal)
     }
 

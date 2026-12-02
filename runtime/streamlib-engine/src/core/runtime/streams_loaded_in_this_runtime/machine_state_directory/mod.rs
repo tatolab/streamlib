@@ -83,6 +83,27 @@ impl StreamFailureKind {
             Self::KeepsCrashingTheRuntime => DiagnosticKindOnTheWire::KeepsCrashingTheRuntime,
         }
     }
+
+    /// Whether it is a refused start of a stream that stays loaded, which the runtime starts
+    /// again by itself. A stream whose shutdown was requested ends instead, so its refused start
+    /// is not one.
+    pub fn is_a_refused_start_the_runtime_makes_again(self) -> bool {
+        match self {
+            Self::StartRefused
+            | Self::GraphEditsHeldOpen
+            | Self::GpuContextNotMade
+            | Self::StreamClockNotRunnable
+            | Self::StreamClockBoardNotMade
+            | Self::GraphCompileFailed
+            | Self::StepCoordinatorNotStarted => true,
+            Self::ProjectVenvNotMade
+            | Self::LoadRefused
+            | Self::StreamShuttingDown
+            | Self::NodeTypeNotDescribed
+            | Self::LinkRefused
+            | Self::KeepsCrashingTheRuntime => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -105,8 +126,9 @@ pub struct StreamRecord {
     /// is never paused.
     #[serde(default)]
     pub paused: bool,
-    /// Why the stream is failed, so the runtime's start skips it until
-    /// an `open_project` or `reload_project` retries it; `None` when it is not failed.
+    /// Why the stream is failed, so the runtime's start holds it stopped until an
+    /// `open_project` or `reload_project` retries it — unless its start was refused, which the
+    /// runtime makes again by itself; `None` when it is not failed.
     pub failed_because: Option<String>,
     /// What its failure is, while it is failed; `None` on a failure recorded before the runtime
     /// typed them, which reads as [`StreamFailureKind::LoadRefused`].
@@ -204,6 +226,34 @@ impl StreamRecord {
     /// Whether the stream is failed.
     pub fn is_failed(&self) -> bool {
         self.failed_because.is_some()
+    }
+
+    /// Whether the runtime starts the stream again by itself: its start was refused, of a kind
+    /// the runtime makes again, and it is open and not stopped once its pending actions run, nor
+    /// being removed.
+    pub fn starts_again_by_itself(&self) -> bool {
+        self.is_failed()
+            && self
+                .failed_as
+                .is_some_and(StreamFailureKind::is_a_refused_start_the_runtime_makes_again)
+            && !self.closed
+            && !self.is_stopped_once_its_pending_stream_actions_run()
+            && !self
+                .pending_stream_actions
+                .iter()
+                .any(|pending| pending.kind == PendingStreamActionKind::Remove)
+    }
+
+    /// Forget the stream's failure when it is a refused start the runtime makes again, its
+    /// start having landed, leaving any other failure and its crash count as they are.
+    pub fn forget_its_refused_start(&mut self) {
+        if self
+            .failed_as
+            .is_some_and(StreamFailureKind::is_a_refused_start_the_runtime_makes_again)
+        {
+            self.failed_because = None;
+            self.failed_as = None;
+        }
     }
 
     /// Whether the stream is failed because its project's `.venv` was not made.

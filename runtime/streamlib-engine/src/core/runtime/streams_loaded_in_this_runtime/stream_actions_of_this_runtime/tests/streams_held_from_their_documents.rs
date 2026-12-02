@@ -369,7 +369,7 @@ fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_
 /// held stopped with its graph, and records it failed with the refusal.
 #[test]
 #[serial]
-fn a_play_whose_start_is_refused_keeps_the_stream_held_stopped_and_records_it_failed() {
+fn a_play_whose_start_is_refused_keeps_the_stream_loaded_and_records_it_failed_waiting_to_start() {
     let state_directory = tempfile::tempdir().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -400,7 +400,10 @@ fn a_play_whose_start_is_refused_keeps_the_stream_held_stopped_and_records_it_fa
     assert!(still_held.is_held_stopped() && still_held.runtime_context.lock().is_none());
     assert_eq!(still_held.node_count(), 1);
     let record = the_record_of(state_directory.path(), &camera);
-    assert!(record.stopped, "{record:?}");
+    assert!(
+        !record.stopped && record.starts_again_by_itself(),
+        "a refused start is not parked stopped: {record:?}"
+    );
     assert!(
         record
             .failed_because
