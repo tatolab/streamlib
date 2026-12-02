@@ -120,6 +120,13 @@ pub enum CoreMediaIoCameraRefusal {
          then play again"
     )]
     CameraNotSetUp,
+    /// The extension refused to start the sink: another stream feeds the
+    /// camera, and only one does at a time.
+    #[error(
+        "{TATO_STUDIO_CAMERA_NAME} is already showing another stream. Stop that stream, then \
+         play again"
+    )]
+    CameraFedByAnotherStream,
     /// A CoreMediaIO, CoreVideo or CoreMedia call failed.
     #[error("{TATO_STUDIO_CAMERA_NAME}: {call} failed with {status}")]
     CallFailed { call: &'static str, status: i32 },
@@ -285,10 +292,11 @@ impl CoreMediaIoCameraSink {
                 },
             )?)
         };
-        // SAFETY: both ids name the device and stream found above.
-        checked("CMIODeviceStartStream", unsafe {
-            CMIODeviceStartStream(device, sink_stream)
-        })?;
+        // SAFETY: both ids name the device and stream found above. The
+        // extension refuses a start only while another client owns its sink.
+        if unsafe { CMIODeviceStartStream(device, sink_stream) } != 0 {
+            return Err(CoreMediaIoCameraRefusal::CameraFedByAnotherStream);
+        }
         Ok(Self {
             device,
             sink_stream,
