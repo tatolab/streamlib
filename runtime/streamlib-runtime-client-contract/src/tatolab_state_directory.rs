@@ -129,6 +129,12 @@ impl TatolabStateDirectory {
         self.path.join("core-project").join("history.git")
     }
 
+    /// `<state>/cache/pipeline-cache`, the on-disk pipeline caches of the kernels the engine
+    /// builds for no one stream.
+    pub fn pipeline_cache_directory(&self) -> PathBuf {
+        self.path.join("cache").join("pipeline-cache")
+    }
+
     /// `<state>/services/<service name>`, what a shared native service keeps
     /// across its runs, such as every stream's browser profile.
     pub fn shared_native_service_state_directory(&self, service_name: &str) -> PathBuf {
