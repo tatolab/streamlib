@@ -23,6 +23,9 @@ enum AStartAgain {
     Landed,
     /// It was refused again, and the stream still waits to start.
     RefusedAgain,
+    /// It was not tried, and the stream still waits to start: a stop or close queued on it may
+    /// yet be cancelled, or its record could not be read.
+    NotYet,
     /// Nothing is left to start: the stream ended or was taken out of the runtime, a stop or a
     /// close reached it, a start of its owner's landed, or it was refused for a reason a start
     /// again does not cure.
@@ -75,17 +78,23 @@ impl Runner {
         let still_this_stream = self
             .loaded_stream_of_the_id_when_loaded(&stream_id)
             .is_some_and(|loaded| Arc::ptr_eq(&loaded, stream));
-        let still_waiting = still_this_stream
-            && !is_the_machines_shutdown_requested()
-            && !stream.has_ended()
-            && stream.is_held_stopped()
-            && self
-                .current_stream_record_of_the_id(&stream_id)
-                .ok()
-                .flatten()
-                .is_some_and(|record| record.starts_again_by_itself());
-        if !still_waiting {
+        if !still_this_stream
+            || is_the_machines_shutdown_requested()
+            || stream.has_ended()
+            || !stream.is_held_stopped()
+        {
             return AStartAgain::NothingLeftToStart;
+        }
+        match self.current_stream_record_of_the_id(&stream_id) {
+            Ok(Some(record)) if record.starts_again_by_itself() => {}
+            Ok(Some(record)) if record.waits_to_start_again() => return AStartAgain::NotYet,
+            Ok(_) => return AStartAgain::NothingLeftToStart,
+            Err(unreadable) => {
+                tracing::warn!(
+                    "the stream `{stream_id}` is started again once its record reads: {unreadable}"
+                );
+                return AStartAgain::NotYet;
+            }
         }
         let started = stream
             .log_route()
@@ -167,19 +176,23 @@ async fn start_again_until_nothing_is_left_to_start(
         let (runner, stream) = (Weak::clone(&runner), Weak::clone(&stream));
         let started_again = tokio::task::spawn_blocking(move || {
             let (Some(runner), Some(stream)) = (runner.upgrade(), stream.upgrade()) else {
-                return None;
+                return WhatComesNext::NothingMore;
             };
             match runner.start_again_a_stream_whose_start_was_refused(&stream) {
                 // Heard afresh past the refused start's own hold, which put the graph back and
                 // announced it.
-                AStartAgain::RefusedAgain => Some(EditsOfOneStreamFromNowOn::of_or_never(&stream)),
-                AStartAgain::Landed | AStartAgain::NothingLeftToStart => None,
+                AStartAgain::RefusedAgain => WhatComesNext::AnotherStartHearing(
+                    EditsOfOneStreamFromNowOn::of_or_never(&stream),
+                ),
+                AStartAgain::NotYet => WhatComesNext::AnotherStart,
+                AStartAgain::Landed | AStartAgain::NothingLeftToStart => WhatComesNext::NothingMore,
             }
         })
         .await;
         match started_again {
-            Ok(Some(edits_from_now_on)) => edits = edits_from_now_on,
-            Ok(None) => return,
+            Ok(WhatComesNext::AnotherStartHearing(edits_from_now_on)) => edits = edits_from_now_on,
+            Ok(WhatComesNext::AnotherStart) => {}
+            Ok(WhatComesNext::NothingMore) => return,
             Err(start_again_ended) => {
                 tracing::error!(
                     "a stream whose start was refused is no longer started again: \
@@ -189,6 +202,16 @@ async fn start_again_until_nothing_is_left_to_start(
             }
         }
     }
+}
+
+/// What follows one start again, for the task that makes them.
+enum WhatComesNext {
+    /// Another start after the next wait or edit, the edits heard from now on.
+    AnotherStartHearing(EditsOfOneStreamFromNowOn),
+    /// Another start after the next wait or edit, the edits heard as before.
+    AnotherStart,
+    /// No more starts.
+    NothingMore,
 }
 
 /// The edits of one loaded stream — of its graph, or of a value one of its inputs reads —

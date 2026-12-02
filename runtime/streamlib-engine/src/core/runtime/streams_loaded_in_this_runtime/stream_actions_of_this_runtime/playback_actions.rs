@@ -278,7 +278,8 @@ impl Runner {
     /// Run the stop the stream action `action_id` queued of the streams `stream_ids` of one
     /// project, and finish the action done with each stream stopped, or failed naming each
     /// stream unloaded and not recorded stopped. A stream that is no longer loaded and is
-    /// recorded failed or stopped when the stop reaches it is left as it is.
+    /// recorded stopped, or failed for more than a refused start the runtime makes again, when
+    /// the stop reaches it is left as it is.
     pub(super) fn stop_the_project_for_its_stream_action(
         &self,
         action_id: &str,
@@ -296,7 +297,9 @@ impl Runner {
                     .current_stream_record_of_the_id(stream_id)
                     .ok()
                     .flatten()
-                    .is_some_and(|record| record.is_failed() || record.stopped);
+                    .is_some_and(|record| {
+                        (record.is_failed() && !record.waits_to_start_again()) || record.stopped
+                    });
             if left_as_it_is {
                 self.finish_the_pending_stream_action_on_the_record(stream_id, action_id);
                 continue;
@@ -365,12 +368,14 @@ impl Runner {
         };
         match (loaded, record) {
             (None, None) => Err(self.a_stream_this_runtime_does_not_hold(stream_id)),
-            (None, Some(record)) if record.is_failed() => Err(Error::Runtime(format!(
-                "the stream `{stream_id}` is failed, so it is not loaded to stop: {}. \
+            (None, Some(record)) if record.is_failed() && !record.waits_to_start_again() => {
+                Err(Error::Runtime(format!(
+                    "the stream `{stream_id}` is failed, so it is not loaded to stop: {}. \
                  `reload_project` \
                  retries it, `rm` forgets its project",
-                record.failed_because.as_deref().unwrap_or_default()
-            ))),
+                    record.failed_because.as_deref().unwrap_or_default()
+                )))
+            }
             (None, Some(record)) if record.stopped => Err(Error::Runtime(format!(
                 "the stream `{stream_id}` is already stopped; `start_playback` plays its project"
             ))),

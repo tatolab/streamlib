@@ -254,6 +254,13 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_it_is_stopped_o
     stopping.queue_the_pending_stream_action("action-1", PendingStreamActionKind::Stop);
     let mut being_removed = refused();
     being_removed.queue_the_pending_stream_action("action-2", PendingStreamActionKind::Remove);
+    assert!(
+        stopping.waits_to_start_again(),
+        "a queued stop may yet be cancelled: {stopping:?}"
+    );
+    for record in [&stopped, &closed, &being_removed] {
+        assert!(!record.waits_to_start_again(), "{record:?}");
+    }
     for record in [stopped, closed, stopping, being_removed] {
         assert!(!record.starts_again_by_itself(), "{record:?}");
     }
