@@ -126,6 +126,10 @@ pub struct LoadedStreamInThisRuntime {
     /// Whether its playback is stopped and its graph held to read and edit, until its next
     /// start.
     is_held_stopped: AtomicBool,
+    /// The task that starts this stream again by itself while its start was refused, until a
+    /// start lands or nothing is left to start; `None` before its first refusal. Ended with the
+    /// stream, or when a later refusal hands it another.
+    start_again_after_its_refusal: Mutex<Option<EndedWhenLetGo>>,
     /// How long this stream's teardown has before its watchdog abandons it.
     teardown_watchdog_budget: Duration,
     /// Held for the whole of a start or a stop, so a stop that lands while
@@ -341,6 +345,7 @@ impl LoadedStreamInThisRuntime {
             one_writer_of_the_graph_at_a_time: Arc::new(tokio::sync::Mutex::new(())),
             thread_holding_a_graph_edit_batch: Mutex::new(None),
             is_held_stopped: AtomicBool::new(false),
+            start_again_after_its_refusal: Mutex::new(None),
             hand_over_of_what_wires_into_settings_carry: Mutex::new(None),
             engine_resources_shared_by_every_stream,
             compiler,
@@ -739,5 +744,14 @@ fn render_the_value_of_each_graph_input_into(
             None => node.input_values.remove(GRAPH_INTERFACE_VALUE_PORT_NAME),
         };
         node.input_values.remove(GRAPH_INPUT_VALUE_FORMER_NAME);
+    }
+}
+
+/// A task ended once it is let go.
+pub(super) struct EndedWhenLetGo(pub(super) tokio::task::JoinHandle<()>);
+
+impl Drop for EndedWhenLetGo {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }

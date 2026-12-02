@@ -115,7 +115,8 @@ fn the_runtime_keeps_its_state_owner_only_and_writes_its_own_log_beneath_it() {
 /// failed, reporting each by its id: a closed one is left unloaded, one whose
 /// venv a runtime unit with no uv cannot make again is recorded failed for it,
 /// one the engine could not
-/// start — no GPU — is re-loaded at the next start, and a record an earlier
+/// start — no GPU — is held loaded, failed, for the runtime to start again by
+/// itself, and a record an earlier
 /// runtime wrote is listed failed, keyed by its file name, the runtime still up.
 #[test]
 fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_cannot_is_named() {
@@ -190,7 +191,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     );
     for each_streams_last_reload_line in [
         format!(
-            "the stream `{}` is held stopped, its start refused, and is started again at the runtime's next start",
+            "the stream `{}` is failed: its start at the runtime's start was refused, holding it loaded and starting it again by itself",
             front.stream_id
         ),
         format!(
@@ -215,7 +216,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     );
     assert!(
         standard_error.contains(&format!(
-            "the stream `{}` is held stopped, its start refused, and is started again at the runtime's next start",
+            "the stream `{}` is failed: its start at the runtime's start was refused, holding it loaded and starting it again by itself",
             front.stream_id
         )),
         "{standard_error}"
@@ -293,9 +294,31 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         ))
     };
     assert_eq!(listed_streams.len(), 4, "{listed}");
+    let front_listing = listing_of(&front.stream_id);
     assert_eq!(
-        listing_of(&front.stream_id),
-        serde_json::json!({"stream": front.stream_id, "display_name": "front", "location": location_of("front"), "state": "stopped", "condition": {"load": "loaded", "playback": "stopped", "health": "healthy", "diagnostics": []}, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null})
+        (
+            &front_listing["state"],
+            &front_listing["condition"]["load"],
+            &front_listing["condition"]["playback"],
+            &front_listing["node_count"],
+        ),
+        (
+            &"failed".into(),
+            &"loaded".into(),
+            &"stopped".into(),
+            &1.into()
+        ),
+        "a start the missing GPU refused holds the stream loaded, failed: {listed}"
+    );
+    assert_eq!(
+        front_listing["condition"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|diagnostic| (&diagnostic["kind"], &diagnostic["recovery"]))
+            .collect::<Vec<_>>(),
+        [(&"gpu_context_not_made".into(), &"wait_for_the_start".into())],
+        "{listed}"
     );
     assert_eq!(
         listing_of(&parked.stream_id),

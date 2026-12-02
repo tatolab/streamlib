@@ -124,3 +124,62 @@ fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
         DiagnosticKindOnTheWire::StartRefused
     );
 }
+
+/// No kind of a refused start is recovered by restarting the playback: each the runtime starts
+/// again by itself names waiting for that start, or fixing the code that keeps it refused, and a
+/// stream refused because its shutdown was requested is loaded again.
+///
+/// Mental-revert: a refused start that still named `restart_the_playback` sent a person to Stop
+/// and Play a stream the runtime starts again by itself.
+#[test]
+fn no_kind_of_a_refused_start_is_recovered_by_restarting_the_playback() {
+    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticRecoveryOnTheWire;
+
+    let recoveries = [
+        (
+            StreamFailureKind::StartRefused,
+            DiagnosticRecoveryOnTheWire::WaitForTheStart,
+        ),
+        (
+            StreamFailureKind::StreamShuttingDown,
+            DiagnosticRecoveryOnTheWire::RetryTheLoad,
+        ),
+        (
+            StreamFailureKind::GraphEditsHeldOpen,
+            DiagnosticRecoveryOnTheWire::WaitForTheStart,
+        ),
+        (
+            StreamFailureKind::GpuContextNotMade,
+            DiagnosticRecoveryOnTheWire::WaitForTheStart,
+        ),
+        (
+            StreamFailureKind::StreamClockNotRunnable,
+            DiagnosticRecoveryOnTheWire::FixTheCode,
+        ),
+        (
+            StreamFailureKind::StreamClockBoardNotMade,
+            DiagnosticRecoveryOnTheWire::WaitForTheStart,
+        ),
+        (
+            StreamFailureKind::GraphCompileFailed,
+            DiagnosticRecoveryOnTheWire::WaitForTheStart,
+        ),
+        (
+            StreamFailureKind::StepCoordinatorNotStarted,
+            DiagnosticRecoveryOnTheWire::WaitForTheStart,
+        ),
+    ];
+    for (kind, recovery) in recoveries {
+        assert_eq!(kind.on_the_wire().recovery(), recovery, "{kind:?}");
+        assert_ne!(
+            kind.on_the_wire().recovery(),
+            DiagnosticRecoveryOnTheWire::RestartThePlayback,
+            "{kind:?}"
+        );
+        assert_eq!(
+            kind.is_a_refused_start_the_runtime_makes_again(),
+            kind != StreamFailureKind::StreamShuttingDown,
+            "{kind:?}"
+        );
+    }
+}
