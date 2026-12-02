@@ -19,6 +19,7 @@
 use std::ffi::{CStr, CString};
 use std::sync::Arc;
 
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::{Error, Result};
 use crate::linux::pipewire_runtime_library::{PipeWireLibraryEntryPoints, ShimFailureText};
 
@@ -204,7 +205,11 @@ impl PipeWireCameraNode {
             )
         };
         if video_source.is_null() {
-            return Err(Self::no_door(camera_name, &failure_text.read()));
+            return Err(Error::Runtime(format!(
+                "VirtualCameraSink \"{camera_name}\": PipeWire would not make the camera node: \
+                 {}",
+                failure_text.read()
+            )));
         }
         Ok(Self {
             _entry_points: Arc::clone(entry_points),
@@ -215,11 +220,17 @@ impl PipeWireCameraNode {
         })
     }
 
+    /// The door's refusal where no libpipewire loads or no daemon answers: the session the camera
+    /// lives in is missing, for `reason`.
     fn no_door(camera_name: &str, reason: &str) -> Error {
-        Error::Runtime(format!(
-            "VirtualCameraSink \"{camera_name}\": the PipeWire camera door is not available: \
-             {reason}"
-        ))
+        DeviceRefusal::new(
+            WhyTheDeviceRefused::Missing,
+            format!(
+                "VirtualCameraSink \"{camera_name}\": the PipeWire camera door is not available: \
+                 {reason}"
+            ),
+        )
+        .into()
     }
 
     /// Offer one extent as YUY2 shared-memory buffers. Replaces any extent
@@ -428,6 +439,23 @@ mod tests {
             )
         };
         String::from_utf8(node_name[..written].to_vec()).expect("an ASCII identifier")
+    }
+
+    /// A door that will not open is the camera's session missing, named in the camera's words.
+    ///
+    /// Mental revert: refuse it as a runtime error, and a machine with no PipeWire daemon reads
+    /// as a value of the sink the person must change.
+    #[test]
+    fn a_door_that_will_not_open_is_refused_as_missing() {
+        let Error::DeviceRefused(refusal) = PipeWireCameraNode::no_door("Desk cam", "no daemon")
+        else {
+            panic!("the door's refusal is the device's");
+        };
+        assert_eq!(refusal.why, WhyTheDeviceRefused::Missing);
+        assert_eq!(
+            refusal.words,
+            "VirtualCameraSink \"Desk cam\": the PipeWire camera door is not available: no daemon"
+        );
     }
 
     /// `node.name` is an identifier a session manager and every `pw-dump`

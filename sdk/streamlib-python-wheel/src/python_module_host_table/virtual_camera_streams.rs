@@ -9,6 +9,7 @@
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
+use streamlib::sdk::error::Error;
 use streamlib_scope::CallTooSlowForAFrame;
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_STATUS_ENDED, MODULE_HOST_TABLE_STATUS_OK, ModuleHostTableBytes,
@@ -17,7 +18,7 @@ use tatolab_module_sdk::module_host_table_abi::{
 };
 
 use super::audio_capture_streams::locked;
-use super::{node_host_of, refuse, refused_while_a_frame_runs};
+use super::{node_host_of, refuse, refuse_as_the_engine_refused, refused_while_a_frame_runs};
 
 #[cfg(target_os = "macos")]
 use streamlib::sdk::engine::apple_coremediaio_camera::{
@@ -56,9 +57,8 @@ impl VirtualCameraStreamsOpenedForOneNode {
         &self,
         node_id: &str,
         camera_name: &str,
-    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, String> {
-        let pipewire_camera_node =
-            PipeWireCameraNode::open(camera_name).map_err(|refusal| refusal.to_string())?;
+    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, Error> {
+        let pipewire_camera_node = PipeWireCameraNode::open(camera_name)?;
         tracing::info!(
             node_id,
             camera_name,
@@ -78,17 +78,16 @@ impl VirtualCameraStreamsOpenedForOneNode {
         &self,
         node_id: &str,
         camera_name: &str,
-    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, String> {
+    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, Error> {
         let mut opened_cameras = locked(&self.opened_cameras);
         // The extension has one sink stream, so a second feed would interleave.
         if opened_cameras.iter().any(Option::is_some) {
-            return Err(format!(
+            return Err(Error::Runtime(format!(
                 "VirtualCameraSink \"{camera_name}\": this node already feeds \
                  {TATO_STUDIO_CAMERA_NAME}, the one camera on macOS"
-            ));
+            )));
         }
-        let coremediaio_camera_sink =
-            CoreMediaIoCameraSink::open().map_err(|refusal| refusal.to_string())?;
+        let coremediaio_camera_sink = CoreMediaIoCameraSink::open()?;
         tracing::info!(
             node_id,
             camera_name,
@@ -107,12 +106,12 @@ impl VirtualCameraStreamsOpenedForOneNode {
         &self,
         _node_id: &str,
         camera_name: &str,
-    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, String> {
-        Err(format!(
+    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, Error> {
+        Err(Error::Runtime(format!(
             "VirtualCameraSink \"{camera_name}\": a virtual camera is Linux's and macOS's, and \
              this is {}",
             std::env::consts::OS
-        ))
+        )))
     }
 
     pub(super) fn opened_camera(
@@ -285,7 +284,7 @@ pub(super) unsafe extern "C" fn virtual_camera_stream_open(
             *opened_camera = handle;
             MODULE_HOST_TABLE_STATUS_OK
         }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+        Err(refusal) => unsafe { refuse_as_the_engine_refused(error_message, &refusal) },
     }
 }
 

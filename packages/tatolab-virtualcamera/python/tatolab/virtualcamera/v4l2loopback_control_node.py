@@ -11,7 +11,7 @@ import fcntl
 import os
 from typing import Callable, Protocol, TypeVar
 
-from tatolab.stream import log
+from tatolab.stream import DeviceRefused, WhyTheDeviceRefused, log
 
 from .v4l2_output_device_abi import (
     V4L2LOOPBACK_CARD_LABEL_BYTES,
@@ -54,6 +54,27 @@ class V4l2LoopbackControlNode(Protocol):
     def remove_device(self, device_number: int) -> None: ...
 
     def module_version(self) -> "str | None": ...
+
+
+def why_the_device_refused(refusal: OSError) -> "WhyTheDeviceRefused | None":
+    """Why the device refused, read off `refusal`'s errno; `None` for one that names no refusal
+    of the device's: missing, busy or not permitted."""
+    if refusal.errno in (errno.ENOENT, errno.ENODEV, errno.ENXIO):
+        return "missing"
+    if refusal.errno == errno.EBUSY:
+        return "busy"
+    if refusal.errno in (errno.EACCES, errno.EPERM):
+        return "not_permitted"
+    return None
+
+
+def raised_as_its_errno_says(words: str, refusal: OSError) -> Exception:
+    """`words` as the device's refusal where `refusal`'s errno says the device refused, and as the
+    sink's own error otherwise."""
+    why = why_the_device_refused(refusal)
+    if why is None:
+        return RuntimeError(words)
+    return DeviceRefused(why, words)
 
 
 def loopback_config_for_a_new_camera(label: str) -> V4l2LoopbackConfig:
@@ -155,9 +176,10 @@ def create_or_reclaim_device_then(
                 loopback_config_for_a_new_camera(label)
             )
         except OSError as refusal:
-            raise RuntimeError(
+            raise raised_as_its_errno_says(
                 f'VirtualCameraSink "{label}": the module refused to create a camera '
-                f"(CTL_ADD on {V4L2LOOPBACK_CONTROL_NODE_PATH}): {refusal}"
+                f"(CTL_ADD on {V4L2LOOPBACK_CONTROL_NODE_PATH}): {refusal}",
+                refusal,
             ) from refusal
     try:
         return then(device_number, reclaimed)

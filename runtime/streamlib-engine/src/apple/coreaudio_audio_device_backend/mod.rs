@@ -106,7 +106,7 @@ impl AudioDeviceBackend for CoreAudioAudioDeviceBackend {
     fn list_capture_devices(&self) -> Result<AudioCaptureDeviceListing> {
         Ok(AudioCaptureDeviceListing {
             devices: capture_devices_default_first(
-                devices_carrying(CoreAudioStreamDirection::Capture),
+                devices_carrying(CoreAudioStreamDirection::Capture)?,
                 default_device_object_id(CoreAudioStreamDirection::Capture),
             ),
             default_output_monitor_device_id: None,

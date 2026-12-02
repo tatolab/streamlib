@@ -33,6 +33,8 @@ from typing import Annotated, Callable, Literal, NoReturn
 
 from tatolab.stream import (
     Description,
+    DeviceRefused,
+    WhyTheDeviceRefused,
     GpuSurfaceHandle,
     Texture,
     Input,
@@ -67,6 +69,7 @@ from .v4l2loopback_control_node import (
     V4l2LoopbackControlNode,
     V4l2LoopbackControlNodeOnDisk,
     create_or_reclaim_device_then,
+    raised_as_its_errno_says,
     removal_was_refused_because_a_reader_holds_the_device,
 )
 from .virtual_camera_naming import TheNodeAVirtualCameraIsNamedFor, camera_name_for
@@ -136,24 +139,34 @@ def door_refusal_for_the_platform_or_none(
 
 def loopback_door_refusal_or_none(
     camera_name: str, access: ControlNodeAccess
-) -> "str | None":
-    """Why the loopback door will not open for one instance, or `None` where it opens."""
+) -> "DeviceRefused | None":
+    """Why the loopback door will not open for one instance, or `None` where it opens: its
+    control node missing while the module is not loaded, or not permitted to this user."""
     if access is ControlNodeAccess.WRITABLE:
         return None
-    return (
-        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": no permission to create a '
-        f"v4l2loopback camera: {V4L2LOOPBACK_CONTROL_NODE_PATH} is {access.value}. Run "
-        f"`{ENABLE_VIRTUAL_CAMERA_VERB}` once (it asks for your password), then re-run."
+    if access is ControlNodeAccess.ABSENT:
+        why: WhyTheDeviceRefused = "missing"
+        refused = "the v4l2loopback module is not loaded"
+    else:
+        why = "not_permitted"
+        refused = "no permission to create a v4l2loopback camera"
+    return DeviceRefused(
+        why,
+        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": {refused}: '
+        f"{V4L2LOOPBACK_CONTROL_NODE_PATH} is {access.value}. Run "
+        f"`{ENABLE_VIRTUAL_CAMERA_VERB}` once (it asks for your password), then re-run.",
     )
 
 
 def neither_door_opens_refusal(
-    camera_name: str, loopback_refusal: str, pipewire_refusal: str
-) -> str:
-    """Why `auto` takes no door: both refusals, in their own words."""
-    return (
+    camera_name: str, loopback_refusal: DeviceRefused, pipewire_refusal: str
+) -> DeviceRefused:
+    """Why `auto` takes no door: both refusals, in their own words, refused for the loopback
+    door's reason, since the verb it names opens that door."""
+    return DeviceRefused(
+        loopback_refusal.why,
         f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": neither camera door opens. '
-        f"{loopback_refusal} The PipeWire door was refused too: {pipewire_refusal}"
+        f"{loopback_refusal.words} The PipeWire door was refused too: {pipewire_refusal}",
     )
 
 
@@ -220,14 +233,14 @@ class VirtualCamera:
         module_host_table: object,
         door_taken: VirtualCameraDoorTaken,
         access: ControlNodeAccess,
-        loopback_refusal: "str | None",
+        loopback_refusal: "DeviceRefused | None",
     ) -> None:
         if door_taken == MACOS_DOOR:
             # macOS shows the Camera Extension's one fixed name, whatever was asked.
             self._camera_name = TATO_STUDIO_CAMERA_NAME
         try:
             host_camera_door = HostCameraDoor(module_host_table, self._camera_name)
-        except RuntimeError as host_refusal:
+        except (DeviceRefused, RuntimeError) as host_refusal:
             if self._door == "auto" and loopback_refusal is not None:
                 self._refuse_to_open(
                     neither_door_opens_refusal(
@@ -235,7 +248,10 @@ class VirtualCamera:
                     ),
                     access,
                 )
-            self._refuse_to_open(str(host_refusal), access)
+            self._refuse_to_open(
+                host_refusal if isinstance(host_refusal, DeviceRefused) else str(host_refusal),
+                access,
+            )
         self._host_camera = HostCameraPresentation(host_camera_door)
         self._host_door_taken = door_taken
         if door_taken == MACOS_DOOR:
@@ -251,13 +267,19 @@ class VirtualCamera:
             reason=reason,
         )
 
-    def _refuse_to_open(self, refusal: str, access: ControlNodeAccess) -> NoReturn:
+    def _refuse_to_open(
+        self, refusal: "str | DeviceRefused", access: ControlNodeAccess
+    ) -> NoReturn:
+        """Log `refusal` and raise it: a device's refusal as itself, so the node shows the
+        device's kind, and any other as the sink's own error."""
         log.error(
-            refusal,
+            str(refusal),
             camera=self._camera_name,
             door=self._door,
             control_node=access.value,
         )
+        if isinstance(refusal, DeviceRefused):
+            raise refusal
         raise RuntimeError(refusal)
 
     def present(self, ctx: RuntimeContextLimitedAccess, frame: Texture) -> None:
@@ -354,10 +376,11 @@ class VirtualCamera:
         try:
             device = V4l2LoopbackOutputDevice.open_awaiting_udev_grant(device_number)
         except OSError as refusal:
-            raise RuntimeError(
+            raise raised_as_its_errno_says(
                 f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{self._camera_name}": /dev/video{device_number} '
                 f"was created but could not be opened within {UDEV_GRANT_DEADLINE_SECONDS:g} s: "
-                f"{refusal}"
+                f"{refusal}",
+                refusal,
             ) from refusal
         log.info(
             f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: camera created",
