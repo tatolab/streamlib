@@ -139,11 +139,12 @@ camera publishes buffer-backed frames, and a kernel samples textures.
 
 ## Run it
 
-This stream runs on Linux and macOS. On macOS each named `VirtualCameraSink` is
-a camera of its own that the Tato Studio app's camera extension adds, so
-applications list both `Tatolab Camera` and `Tatolab Camera Inverted`, as on
-Linux. A sink with no name feeds Tato Studio Camera, the extension's first
-camera. A camera stays listed for 30 seconds after its stream stops.
+This stream runs on Linux and macOS. On macOS a `VirtualCameraSink` feeds Tato
+Studio Camera, the one camera the Tato Studio app's camera extension shows, so
+only one sink can feed it at a time. Here `passthrough-virtual-camera` or
+`inverted-virtual-camera` gets it, whichever opens first. The other one shows
+on its node that the camera already shows another stream, and drops its
+frames. The rest of the stream plays as normal.
 
 With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 

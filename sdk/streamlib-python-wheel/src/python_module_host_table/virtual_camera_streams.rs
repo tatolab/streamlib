@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The table's virtual camera verbs: the camera the engine's door opens in this
-//! helper for one node's native code — a PipeWire camera node on Linux, the
-//! sink stream of the Tato Studio Camera device carrying the camera's name on
-//! macOS — each fed YUY2 rows the module already converted.
+//! helper for one node's native code — a PipeWire camera node on Linux, Tato
+//! Studio Camera's sink stream on macOS — each fed YUY2 rows the module
+//! already converted.
 
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
@@ -79,13 +79,20 @@ impl VirtualCameraStreamsOpenedForOneNode {
         node_id: &str,
         camera_name: &str,
     ) -> Result<ModuleHostTableVirtualCameraStreamHandle, Error> {
-        let coremediaio_camera_sink = CoreMediaIoCameraSink::open(camera_name)?;
+        let mut opened_cameras = locked(&self.opened_cameras);
+        // The extension has one sink stream, so a second feed would interleave.
+        if opened_cameras.iter().any(Option::is_some) {
+            return Err(Error::Runtime(format!(
+                "VirtualCameraSink \"{camera_name}\": this node already feeds \
+                 {TATO_STUDIO_CAMERA_NAME}, the one camera on macOS"
+            )));
+        }
+        let coremediaio_camera_sink = CoreMediaIoCameraSink::open()?;
         tracing::info!(
             node_id,
             camera_name,
-            "a module opened a {TATO_STUDIO_CAMERA_NAME} device's sink stream"
+            "a module opened {TATO_STUDIO_CAMERA_NAME}'s sink stream"
         );
-        let mut opened_cameras = locked(&self.opened_cameras);
         opened_cameras.push(Some(Arc::new(VirtualCameraOpenedForAModule {
             coremediaio_camera_sink: Mutex::new(coremediaio_camera_sink),
         })));

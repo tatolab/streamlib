@@ -29,11 +29,9 @@ import tatolab.virtualcamera as virtualcamera
 from tatolab.virtualcamera import (
     VirtualCamera,
     VirtualCameraSink,
-    TATO_STUDIO_CAMERA_NAME,
     copy_rows_between,
     backend_refusal_for_the_platform_or_none,
     loopback_backend_refusal_or_none,
-    macos_camera_name_for,
     neither_backend_opens_refusal,
     virtual_camera_backend_taken,
 )
@@ -258,15 +256,6 @@ def test_a_configured_name_is_capped_to_the_label_on_a_character_boundary():
     assert len(long_name.encode()) <= 31
     assert loopback_config_for_a_new_camera(long_name).label() == long_name
     assert camera_name_for("é" * 20, the_node_named("x")) == "é" * 15
-
-
-def test_on_macos_an_unnamed_sink_feeds_tato_studio_camera_and_a_named_one_its_own_camera():
-    # Mental revert: give every macOS sink Tato Studio Camera, and two named sinks fight
-    # over one camera instead of each being listed under its own name.
-    assert macos_camera_name_for(None) == TATO_STUDIO_CAMERA_NAME
-    assert macos_camera_name_for("   ") == TATO_STUDIO_CAMERA_NAME
-    assert macos_camera_name_for("  Desk cam ") == "Desk cam"
-    assert macos_camera_name_for("é" * 20) == "é" * 15
 
 
 class FakeControlNode:
