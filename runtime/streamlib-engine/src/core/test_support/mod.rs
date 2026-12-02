@@ -428,27 +428,9 @@ pub(crate) fn write_an_executable_script_from_a_child_process(
     );
 }
 
-/// A temporary directory at exactly owner-only mode, even when it was made
-/// while another test's thread was binding an iceoryx2 listener under its
-/// process-wide umask.
-pub(crate) fn a_temporary_directory_at_owner_only_mode() -> std::io::Result<tempfile::TempDir> {
-    at_owner_only_mode(tempfile::tempdir()?)
-}
-
-/// Give `temporary_directory` exactly owner-only mode, whatever umask it was
-/// made under.
-pub(crate) fn at_owner_only_mode(
-    temporary_directory: tempfile::TempDir,
-) -> std::io::Result<tempfile::TempDir> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(
-        temporary_directory.path(),
-        std::fs::Permissions::from_mode(
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-        ),
-    )?;
-    Ok(temporary_directory)
-}
+pub(crate) use crate::core::runtime::a_temporary_directory_for_a_test::{
+    a_temporary_directory_at_owner_only_mode, at_owner_only_mode,
+};
 
 /// A live surface-share service wired into a GPU context as the engine's own
 /// store, so what the engine registers reaches a real service.
