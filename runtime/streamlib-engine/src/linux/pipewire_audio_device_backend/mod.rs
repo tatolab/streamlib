@@ -27,6 +27,8 @@ use crate::linux::thread_priority::{
 
 mod audio_node_listing;
 
+use audio_node_listing::ListedAudioDevice;
+
 mod audio_shim {
     use std::ffi::{c_char, c_int, c_void};
 
@@ -210,9 +212,14 @@ impl AudioDeviceBackend for PipeWireAudioDeviceBackend {
         &self,
         request: &AudioDeviceStreamRequest,
     ) -> Result<Box<dyn AudioCaptureStream>> {
-        open_only_a_capture_device_the_session_lists(
+        open_only_a_device_the_session_lists(
+            AudioStreamDirection::Capture,
             request,
-            || self.list_capture_devices(),
+            || {
+                Ok(ListedAudioDevice::each_capture_device_of(
+                    self.list_capture_devices()?,
+                ))
+            },
             |request| self.open_listed_capture_stream(request),
         )
     }
@@ -221,8 +228,111 @@ impl AudioDeviceBackend for PipeWireAudioDeviceBackend {
         &self,
         request: &AudioDeviceStreamRequest,
     ) -> Result<Box<dyn AudioPlaybackStream>> {
+        open_only_a_device_the_session_lists(
+            AudioStreamDirection::Playback,
+            request,
+            || {
+                Ok(
+                    audio_node_listing::audio_nodes_of_the_session(&self.entry_points)?
+                        .playback_devices(),
+                )
+            },
+            |request| self.open_listed_playback_stream(request),
+        )
+    }
+}
+
+/// Which way a stream runs, in the words a refusal names its devices by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AudioStreamDirection {
+    Capture,
+    Playback,
+}
+
+impl AudioStreamDirection {
+    /// The direction as the audio shim takes it.
+    fn shim_direction(self) -> c_int {
+        match self {
+            Self::Capture => audio_shim::STREAM_DIRECTION_CAPTURE,
+            Self::Playback => audio_shim::STREAM_DIRECTION_PLAYBACK,
+        }
+    }
+
+    fn opened_for(self) -> &'static str {
+        match self {
+            Self::Capture => "capture",
+            Self::Playback => "playback",
+        }
+    }
+
+    fn default_device(self) -> &'static str {
+        match self {
+            Self::Capture => "default input",
+            Self::Playback => "default output",
+        }
+    }
+}
+
+/// Open a stream with `open_listed_stream` only where `request` names no device or a device
+/// `list_devices` holds for `direction`: the session links a stream whose target it cannot find
+/// to its default node.
+fn open_only_a_device_the_session_lists<OpenedStream>(
+    direction: AudioStreamDirection,
+    request: &AudioDeviceStreamRequest,
+    list_devices: impl FnOnce() -> Result<Vec<ListedAudioDevice>>,
+    open_listed_stream: impl FnOnce(&AudioDeviceStreamRequest) -> Result<OpenedStream>,
+) -> Result<OpenedStream> {
+    if let Some(device_id) = request.device_id.as_deref() {
+        refuse_a_device_id_the_session_does_not_list(direction, device_id, &list_devices()?)?;
+    }
+    open_listed_stream(request)
+}
+
+/// Refused as missing, naming every device `listed` holds, unless `device_id` is one of them.
+fn refuse_a_device_id_the_session_does_not_list(
+    direction: AudioStreamDirection,
+    device_id: &str,
+    listed: &[ListedAudioDevice],
+) -> Result<()> {
+    if listed.iter().any(|device| device.id == device_id) {
+        return Ok(());
+    }
+    let opened_for = direction.opened_for();
+    if listed.is_empty() {
+        return Err(DeviceRefusal::new(
+            WhyTheDeviceRefused::Missing,
+            format!(
+                "audio device '{device_id}' cannot be opened for {opened_for}: the PipeWire \
+                 session lists no {opened_for} device at all."
+            ),
+        )
+        .into());
+    }
+    let listed = listed
+        .iter()
+        .map(|device| format!("{} ({})", device.id, device.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let default_device = direction.default_device();
+    Err(DeviceRefusal::new(
+        WhyTheDeviceRefused::Missing,
+        format!(
+            "audio device '{device_id}' cannot be opened for {opened_for}: the PipeWire session \
+             lists no {opened_for} device by that id. Devices it lists for {opened_for}: \
+             {listed}. Fix device_id, or omit it to use the {default_device}."
+        ),
+    )
+    .into())
+}
+
+impl PipeWireAudioDeviceBackend {
+    /// Open a playback stream on the device `request` names, which the caller has found listed.
+    fn open_listed_playback_stream(
+        &self,
+        request: &AudioDeviceStreamRequest,
+    ) -> Result<Box<dyn AudioPlaybackStream>> {
         let (opened, playback_stream_format) = self.open_audio_stream(
-            audio_shim::STREAM_DIRECTION_PLAYBACK,
+            AudioStreamDirection::Playback,
             request,
             request.requested_format,
         )?;
@@ -244,65 +354,14 @@ impl AudioDeviceBackend for PipeWireAudioDeviceBackend {
         }
         Ok(Box::new(playback_stream))
     }
-}
 
-/// Open a capture stream with `open_listed_capture_stream` only where `request` names no device or
-/// a device `list_capture_devices` holds: the session links a capture stream whose target it
-/// cannot find to its default source.
-fn open_only_a_capture_device_the_session_lists<OpenedCaptureStream>(
-    request: &AudioDeviceStreamRequest,
-    list_capture_devices: impl FnOnce() -> Result<AudioCaptureDeviceListing>,
-    open_listed_capture_stream: impl FnOnce(&AudioDeviceStreamRequest) -> Result<OpenedCaptureStream>,
-) -> Result<OpenedCaptureStream> {
-    if let Some(device_id) = request.device_id.as_deref() {
-        refuse_a_capture_device_id_the_session_does_not_list(device_id, &list_capture_devices()?)?;
-    }
-    open_listed_capture_stream(request)
-}
-
-/// Refused by name, with every id `listing` holds, unless `device_id` is one of them.
-fn refuse_a_capture_device_id_the_session_does_not_list(
-    device_id: &str,
-    listing: &AudioCaptureDeviceListing,
-) -> Result<()> {
-    if listing.devices.iter().any(|device| device.id == device_id) {
-        return Ok(());
-    }
-    if listing.devices.is_empty() {
-        return Err(DeviceRefusal::new(
-            WhyTheDeviceRefused::Missing,
-            format!(
-                "audio device '{device_id}' cannot be opened for capture: the PipeWire session \
-                 lists no capture device at all."
-            ),
-        )
-        .into());
-    }
-    let listed = listing
-        .devices
-        .iter()
-        .map(|device| format!("{} ({})", device.id, device.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    Err(DeviceRefusal::new(
-        WhyTheDeviceRefused::Missing,
-        format!(
-            "audio device '{device_id}' cannot be opened for capture: the PipeWire session lists \
-             no capture device by that id. Capture devices it lists: {listed}. Fix device_id, or \
-             omit it to use the default input."
-        ),
-    )
-    .into())
-}
-
-impl PipeWireAudioDeviceBackend {
     /// Open a capture stream on the device `request` names, which the caller has found listed.
     fn open_listed_capture_stream(
         &self,
         request: &AudioDeviceStreamRequest,
     ) -> Result<Box<dyn AudioCaptureStream>> {
         let (opened, capture_stream_format) = self.open_audio_stream(
-            audio_shim::STREAM_DIRECTION_CAPTURE,
+            AudioStreamDirection::Capture,
             request,
             RequestedAudioStreamFormat::default(),
         )?;
@@ -336,7 +395,7 @@ impl PipeWireAudioDeviceBackend {
     /// a refusal has to name the device the same way.
     fn open_audio_stream(
         &self,
-        direction: c_int,
+        direction: AudioStreamDirection,
         request: &AudioDeviceStreamRequest,
         requested_format: RequestedAudioStreamFormat,
     ) -> Result<(OpenedPipeWireAudioStream, AudioStreamFormat)> {
@@ -374,7 +433,7 @@ impl PipeWireAudioDeviceBackend {
         let opened = unsafe {
             audio_shim::streamlib_pipewire_audio_stream_open(
                 self.entry_points.as_ptr(),
-                direction,
+                direction.shim_direction(),
                 device_id
                     .as_ref()
                     .map_or(std::ptr::null(), |device_id| device_id.as_ptr()),

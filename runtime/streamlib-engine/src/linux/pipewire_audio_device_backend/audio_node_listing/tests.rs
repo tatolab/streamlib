@@ -5,7 +5,9 @@ use super::*;
 use crate::core::Error;
 use crate::core::context::DEFAULT_OUTPUT_MONITOR_DEVICE_ID;
 use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
-use crate::linux::pipewire_audio_device_backend::refuse_a_capture_device_id_the_session_does_not_list;
+use crate::linux::pipewire_audio_device_backend::{
+    AudioStreamDirection, refuse_a_device_id_the_session_does_not_list,
+};
 
 fn a_node(node_name: &str, node_description: Option<&str>, media_class: &str) -> PipeWireAudioNode {
     PipeWireAudioNode {
@@ -296,10 +298,25 @@ fn a_node_the_session_removes_before_the_listing_ends_is_dropped_and_the_rest_ke
     );
 }
 
+fn capture_devices_of(session: &PipeWireAudioNodesListed) -> Vec<ListedAudioDevice> {
+    ListedAudioDevice::each_capture_device_of(session.capture_device_listing())
+}
+
 fn the_capture_refusal_for(device_id: &str) -> Option<String> {
-    refuse_a_capture_device_id_the_session_does_not_list(
+    refuse_a_device_id_the_session_does_not_list(
+        AudioStreamDirection::Capture,
         device_id,
-        &a_session().capture_device_listing(),
+        &capture_devices_of(&a_session()),
+    )
+    .err()
+    .map(|refusal| refusal.to_string())
+}
+
+fn the_playback_refusal_for(device_id: &str) -> Option<String> {
+    refuse_a_device_id_the_session_does_not_list(
+        AudioStreamDirection::Playback,
+        device_id,
+        &a_session().playback_devices(),
     )
     .err()
     .map(|refusal| refusal.to_string())
@@ -342,10 +359,11 @@ fn a_source_the_session_does_not_hold_is_refused_naming_the_ones_it_does() {
 #[test]
 fn a_capture_device_the_session_does_not_list_is_refused_as_missing() {
     for listing in [
-        a_session().capture_device_listing(),
-        PipeWireAudioNodesListed::default().capture_device_listing(),
+        capture_devices_of(&a_session()),
+        capture_devices_of(&PipeWireAudioNodesListed::default()),
     ] {
-        let refusal = refuse_a_capture_device_id_the_session_does_not_list(
+        let refusal = refuse_a_device_id_the_session_does_not_list(
+            AudioStreamDirection::Capture,
             "alsa_input.usb-gone.mono",
             &listing,
         )
@@ -365,9 +383,10 @@ fn a_capture_device_the_session_does_not_list_is_refused_as_missing() {
 
 #[test]
 fn a_capture_device_id_in_a_session_listing_nothing_is_refused_saying_so() {
-    let refusal = refuse_a_capture_device_id_the_session_does_not_list(
+    let refusal = refuse_a_device_id_the_session_does_not_list(
+        AudioStreamDirection::Capture,
         "alsa_input.usb-gone.mono",
-        &PipeWireAudioNodesListed::default().capture_device_listing(),
+        &capture_devices_of(&PipeWireAudioNodesListed::default()),
     )
     .expect_err("nothing is listed")
     .to_string();
@@ -386,4 +405,93 @@ fn the_monitor_of_a_sink_the_session_does_not_hold_is_refused() {
 #[test]
 fn a_sink_named_without_its_monitor_suffix_is_refused_for_capture() {
     assert!(the_capture_refusal_for("alsa_output.usb-headset.analog-stereo").is_some());
+}
+
+#[test]
+fn every_sink_is_listed_for_playback_by_its_node_name_the_default_first() {
+    assert_eq!(
+        a_session().playback_devices(),
+        [
+            ListedAudioDevice {
+                id: "alsa_output.usb-headset.analog-stereo".to_owned(),
+                name: "USB Headset".to_owned(),
+            },
+            ListedAudioDevice {
+                id: "alsa_output.pci-0000_00_1f.3.analog-stereo".to_owned(),
+                name: "Built-in Audio Analog Stereo".to_owned(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_listed_sink_opens_for_playback() {
+    for device_id in [
+        "alsa_output.usb-headset.analog-stereo",
+        "alsa_output.pci-0000_00_1f.3.analog-stereo",
+    ] {
+        assert_eq!(the_playback_refusal_for(device_id), None, "{device_id}");
+    }
+}
+
+/// A speaker naming a sink the session does not list is a missing device, named with every sink
+/// the session does list.
+///
+/// Mental revert: let the refusal accept any id, or list sources for playback, and this reddens.
+#[test]
+fn a_sink_the_session_does_not_hold_is_refused_as_missing_naming_the_ones_it_does() {
+    let refusal = refuse_a_device_id_the_session_does_not_list(
+        AudioStreamDirection::Playback,
+        "alsa_output.usb-gone.analog-stereo",
+        &a_session().playback_devices(),
+    )
+    .expect_err("the sink is not in the session");
+    assert!(
+        matches!(
+            refusal,
+            Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::Missing,
+                ..
+            })
+        ),
+        "{refusal:?}"
+    );
+    let refusal = refusal.to_string();
+    for expected in [
+        "'alsa_output.usb-gone.analog-stereo'",
+        "for playback",
+        "alsa_output.usb-headset.analog-stereo (USB Headset)",
+        "alsa_output.pci-0000_00_1f.3.analog-stereo (Built-in Audio Analog Stereo)",
+        "default output",
+    ] {
+        assert!(refusal.contains(expected), "{expected} in: {refusal}");
+    }
+    assert!(!refusal.contains("alsa_input."), "{refusal}");
+}
+
+/// A sink's monitor is a capture endpoint: a speaker handed one is refused rather than linked to
+/// the session's default sink, and so is a source.
+#[test]
+fn a_monitor_or_a_source_is_refused_for_playback() {
+    for device_id in [
+        "alsa_output.usb-headset.analog-stereo.monitor",
+        "alsa_input.usb-mic.mono",
+    ] {
+        assert!(the_playback_refusal_for(device_id).is_some(), "{device_id}");
+    }
+}
+
+#[test]
+fn a_sink_named_in_a_session_listing_no_sink_is_refused_saying_so() {
+    let refusal = refuse_a_device_id_the_session_does_not_list(
+        AudioStreamDirection::Playback,
+        "alsa_output.usb-gone.analog-stereo",
+        &PipeWireAudioNodesListed::default().playback_devices(),
+    )
+    .expect_err("nothing is listed")
+    .to_string();
+    assert!(
+        refusal.contains("lists no playback device at all"),
+        "{refusal}"
+    );
 }

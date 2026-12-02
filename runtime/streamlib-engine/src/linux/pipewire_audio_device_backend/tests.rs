@@ -181,7 +181,7 @@ const MAX_STREAM_PROPERTIES: usize = 6;
 /// The key/value pairs the shim would announce a stream with, read back as
 /// owned strings.
 fn composed_stream_properties(
-    direction: c_int,
+    direction: AudioStreamDirection,
     device_id: Option<&str>,
 ) -> Option<Vec<(String, String)>> {
     let device_id = device_id.map(|id| CString::new(id).expect("a test device id has no NUL"));
@@ -194,7 +194,7 @@ fn composed_stream_properties(
         audio_shim::streamlib_pipewire_stream_properties(
             items.as_mut_ptr(),
             MAX_STREAM_PROPERTIES as u32,
-            direction,
+            direction.shim_direction(),
             device_id
                 .as_ref()
                 .map_or(std::ptr::null(), |id| id.as_ptr()),
@@ -228,7 +228,7 @@ fn composed_stream_properties(
 #[test]
 fn a_monitor_device_id_asks_pipewire_for_the_sinks_monitor() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_CAPTURE,
+        AudioStreamDirection::Capture,
         Some("streamlib-fixture-audio-sink.monitor"),
     )
     .expect("a monitor id composes properties");
@@ -250,7 +250,7 @@ fn a_monitor_device_id_asks_pipewire_for_the_sinks_monitor() {
 #[test]
 fn a_plain_device_id_is_targeted_as_an_ordinary_source() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_CAPTURE,
+        AudioStreamDirection::Capture,
         Some("alsa_input.pci-0000_00_1f.3"),
     )
     .expect("a plain id composes properties");
@@ -270,7 +270,7 @@ fn a_plain_device_id_is_targeted_as_an_ordinary_source() {
 /// nothing targets anything.
 #[test]
 fn no_device_id_names_no_target_at_all() {
-    let properties = composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, None)
+    let properties = composed_stream_properties(AudioStreamDirection::Capture, None)
         .expect("the default composes");
     assert!(!properties.iter().any(|(key, _)| key == "target.object"));
     assert!(
@@ -286,49 +286,52 @@ fn no_device_id_names_no_target_at_all() {
 #[test]
 fn an_over_long_monitor_device_id_composes_nothing_rather_than_a_plain_target() {
     let over_long = format!("{}.monitor", "s".repeat(400));
-    assert!(
-        composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, Some(&over_long))
-            .is_none()
-    );
+    assert!(composed_stream_properties(AudioStreamDirection::Capture, Some(&over_long)).is_none());
 }
 
-/// WirePlumber links a capture stream whose `target.object` it cannot find to the session's
-/// default source unless the stream sets `node.dont-fallback`, so every named capture device
-/// carries it, on the monitor path too; the default and playback streams carry none.
+/// WirePlumber links a stream whose `target.object` it cannot find to the session's default source
+/// or sink unless the stream sets `node.dont-fallback`, so every named device carries it, in both
+/// directions and on the monitor path too; a stream on the default device carries none.
+///
+/// Mental revert: set it on capture streams only, and a speaker whose sink leaves the session
+/// between the listing and the link plays on the default sink.
 #[test]
-fn a_named_capture_device_asks_the_session_not_to_fall_back_to_its_default() {
+fn a_named_device_asks_the_session_not_to_fall_back_to_its_default() {
     let dont_fallback = ("node.dont-fallback".to_string(), "true".to_string());
-    for device_id in [
-        "alsa_input.usb-gone.mono",
-        "streamlib-fixture-audio-sink.monitor",
+    for (direction, device_id) in [
+        (AudioStreamDirection::Capture, "alsa_input.usb-gone.mono"),
+        (
+            AudioStreamDirection::Capture,
+            "streamlib-fixture-audio-sink.monitor",
+        ),
+        (
+            AudioStreamDirection::Playback,
+            "streamlib-fixture-audio-sink",
+        ),
     ] {
-        let properties =
-            composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, Some(device_id))
-                .expect("a named device composes properties");
+        let properties = composed_stream_properties(direction, Some(device_id))
+            .expect("a named device composes properties");
         assert!(
             properties.contains(&dont_fallback),
             "{device_id}: {properties:?}"
         );
     }
-    for (direction, device_id) in [
-        (audio_shim::STREAM_DIRECTION_CAPTURE, None),
-        (
-            audio_shim::STREAM_DIRECTION_PLAYBACK,
-            Some("streamlib-fixture-audio-sink"),
-        ),
+    for direction in [
+        AudioStreamDirection::Capture,
+        AudioStreamDirection::Playback,
     ] {
-        let properties = composed_stream_properties(direction, device_id)
-            .expect("the stream composes properties");
+        let properties =
+            composed_stream_properties(direction, None).expect("the stream composes properties");
         assert!(
             !properties
                 .iter()
                 .any(|(key, _)| key == "node.dont-fallback"),
-            "{device_id:?}: {properties:?}"
+            "{direction:?}: {properties:?}"
         );
     }
 }
 
-fn a_capture_request_for(device_id: Option<&str>) -> AudioDeviceStreamRequest {
+fn a_request_for(device_id: Option<&str>) -> AudioDeviceStreamRequest {
     AudioDeviceStreamRequest {
         device_id: device_id.map(str::to_owned),
         deviceless_pacing_clock: Arc::new(crate::core::context::SoftwareAudioClock::with_defaults()),
@@ -337,31 +340,45 @@ fn a_capture_request_for(device_id: Option<&str>) -> AudioDeviceStreamRequest {
     }
 }
 
-fn a_session_listing_one_source() -> AudioCaptureDeviceListing {
-    AudioCaptureDeviceListing {
-        devices: vec![crate::core::context::AudioCaptureDevice {
-            id: "alsa_input.usb-mic.mono".to_owned(),
-            name: "USB Microphone".to_owned(),
-            kind: crate::core::context::AudioCaptureDeviceKind::Input,
-        }],
-        default_output_monitor_device_id: None,
-    }
+fn a_session_listing_one_source() -> Vec<ListedAudioDevice> {
+    vec![ListedAudioDevice {
+        id: "alsa_input.usb-mic.mono".to_owned(),
+        name: "USB Microphone".to_owned(),
+    }]
 }
 
-/// Whether the capture open went on to open a stream, and on which device.
-fn the_device_a_capture_open_reached(device_id: Option<&str>) -> Result<Option<String>> {
-    open_only_a_capture_device_the_session_lists(
-        &a_capture_request_for(device_id),
-        || Ok(a_session_listing_one_source()),
+fn a_session_listing_one_sink() -> Vec<ListedAudioDevice> {
+    vec![ListedAudioDevice {
+        id: "alsa_output.usb-headset.analog-stereo".to_owned(),
+        name: "USB Headset".to_owned(),
+    }]
+}
+
+/// Whether an open went on to open a stream, and on which device.
+fn the_device_an_open_reached(
+    direction: AudioStreamDirection,
+    device_id: Option<&str>,
+) -> Result<Option<String>> {
+    let listed = match direction {
+        AudioStreamDirection::Capture => a_session_listing_one_source(),
+        AudioStreamDirection::Playback => a_session_listing_one_sink(),
+    };
+    open_only_a_device_the_session_lists(
+        direction,
+        &a_request_for(device_id),
+        || Ok(listed),
         |request| Ok(request.device_id.clone()),
     )
 }
 
 #[test]
 fn a_capture_open_on_a_device_the_session_does_not_list_is_refused_before_opening() {
-    let refusal = the_device_a_capture_open_reached(Some("alsa_input.usb-gone.mono"))
-        .expect_err("the device is not listed")
-        .to_string();
+    let refusal = the_device_an_open_reached(
+        AudioStreamDirection::Capture,
+        Some("alsa_input.usb-gone.mono"),
+    )
+    .expect_err("the device is not listed")
+    .to_string();
     assert!(
         refusal.contains("'alsa_input.usb-gone.mono'")
             && refusal.contains("alsa_input.usb-mic.mono (USB Microphone)"),
@@ -372,24 +389,79 @@ fn a_capture_open_on_a_device_the_session_does_not_list_is_refused_before_openin
 #[test]
 fn a_capture_open_on_a_listed_device_opens_it() {
     assert_eq!(
-        the_device_a_capture_open_reached(Some("alsa_input.usb-mic.mono")).unwrap(),
+        the_device_an_open_reached(
+            AudioStreamDirection::Capture,
+            Some("alsa_input.usb-mic.mono")
+        )
+        .unwrap(),
         Some("alsa_input.usb-mic.mono".to_owned())
     );
 }
 
+/// A speaker naming a sink the session does not list is refused as missing, naming the sinks it
+/// does list, and no stream is opened.
+///
+/// Mental revert: drop the refusal from `open_only_a_device_the_session_lists`, and the open runs
+/// on a sink the session does not hold, which the session links to its default sink.
 #[test]
-fn a_capture_open_on_the_default_device_opens_without_asking_for_the_listing() {
-    let opened = open_only_a_capture_device_the_session_lists(
-        &a_capture_request_for(None),
-        || panic!("the default device needs no listing"),
-        |request| Ok(request.device_id.clone()),
+fn a_playback_open_on_a_sink_the_session_does_not_list_is_refused_as_missing_before_opening() {
+    let refusal = open_only_a_device_the_session_lists(
+        AudioStreamDirection::Playback,
+        &a_request_for(Some("alsa_output.usb-gone.analog-stereo")),
+        || Ok(a_session_listing_one_sink()),
+        |_| -> Result<()> { panic!("no stream opens on a sink the session does not list") },
+    )
+    .expect_err("the sink is not listed");
+    assert!(
+        matches!(
+            refusal,
+            Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::Missing,
+                ..
+            })
+        ),
+        "{refusal:?}"
     );
-    assert_eq!(opened.unwrap(), None);
+    let refusal = refusal.to_string();
+    assert!(
+        refusal.contains("'alsa_output.usb-gone.analog-stereo'")
+            && refusal.contains("for playback")
+            && refusal.contains("alsa_output.usb-headset.analog-stereo (USB Headset)"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_playback_open_on_a_listed_sink_opens_it() {
+    assert_eq!(
+        the_device_an_open_reached(
+            AudioStreamDirection::Playback,
+            Some("alsa_output.usb-headset.analog-stereo")
+        )
+        .unwrap(),
+        Some("alsa_output.usb-headset.analog-stereo".to_owned())
+    );
+}
+
+#[test]
+fn an_open_on_the_default_device_opens_without_asking_for_the_listing() {
+    for direction in [
+        AudioStreamDirection::Capture,
+        AudioStreamDirection::Playback,
+    ] {
+        let opened = open_only_a_device_the_session_lists(
+            direction,
+            &a_request_for(None),
+            || panic!("the default device needs no listing"),
+            |request| Ok(request.device_id.clone()),
+        );
+        assert_eq!(opened.unwrap(), None, "{direction:?}");
+    }
 }
 
 /// The direction the monitor convention does *not* apply to: a speaker
-/// pointed at `<sink>.monitor` wants that sink, and asking for its monitor
-/// would target a capture endpoint nothing can be played into.
+/// must target a sink itself, and asking for a sink's monitor would target a
+/// capture endpoint nothing can be played into.
 ///
 /// Mental revert: share one property composition across both directions and
 /// a playback stream announces itself as `Capture` with
@@ -398,7 +470,7 @@ fn a_capture_open_on_the_default_device_opens_without_asking_for_the_listing() {
 #[test]
 fn a_playback_stream_targets_the_sink_itself_and_announces_itself_as_playback() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_PLAYBACK,
+        AudioStreamDirection::Playback,
         Some("streamlib-fixture-audio-sink"),
     )
     .expect("a playback target composes properties");
@@ -427,7 +499,7 @@ fn a_playback_stream_targets_the_sink_itself_and_announces_itself_as_playback() 
 #[test]
 fn a_playback_stream_never_takes_the_monitor_path() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_PLAYBACK,
+        AudioStreamDirection::Playback,
         Some("streamlib-fixture-audio-sink.monitor"),
     )
     .expect("a playback target composes properties");
@@ -450,7 +522,7 @@ fn a_playback_stream_never_takes_the_monitor_path() {
 /// property a real distinction rather than a constant.
 #[test]
 fn a_capture_stream_announces_itself_as_capture() {
-    let properties = composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, None)
+    let properties = composed_stream_properties(AudioStreamDirection::Capture, None)
         .expect("the default composes");
     assert!(
         properties.contains(&("media.category".to_string(), "Capture".to_string())),

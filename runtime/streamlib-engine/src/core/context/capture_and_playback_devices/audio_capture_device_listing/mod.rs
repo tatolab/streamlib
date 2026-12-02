@@ -35,11 +35,16 @@ impl AudioCaptureDevice {
     /// The device `id` names, called by `name` where the backend gives it a non-empty one and by
     /// its id otherwise.
     pub fn named_or_by_id(id: String, name: Option<String>, kind: AudioCaptureDeviceKind) -> Self {
-        let name = name
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| id.clone());
+        let name = name_or_id(name, &id);
         Self { id, name, kind }
     }
+}
+
+/// The name a person reads for the device `id` names: `name` where the backend gives it a
+/// non-empty one, and its id otherwise.
+pub fn name_or_id(name: Option<String>, id: &str) -> String {
+    name.filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| id.to_owned())
 }
 
 /// What a backend lists in one look at its devices: the capture devices, and the id of its

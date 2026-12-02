@@ -1,13 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The PipeWire arm's capture devices: the session's audio sources, and each sink's monitor under
-//! the `<sink>.monitor` id a capture stream opens it by.
+//! The PipeWire arm's devices: the session's audio sources, and each sink's monitor under the
+//! `<sink>.monitor` id a capture stream opens it by, for capture; the session's sinks, for playback.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
 use crate::core::context::{
     AudioCaptureDevice, AudioCaptureDeviceKind, AudioCaptureDeviceListing, moved_to_the_front,
+    name_or_id,
 };
 use crate::core::{Error, Result};
 use crate::linux::pipewire_runtime_library::{PipeWireLibraryEntryPoints, ShimFailureText};
@@ -84,7 +85,7 @@ fn a_monitor_of_it_opens(sink_name: &str) -> bool {
 /// One audio node the session's registry holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PipeWireAudioNode {
-    /// `node.name`: what a capture stream targets.
+    /// `node.name`: what a stream in either direction targets.
     pub(super) node_name: String,
     /// `node.description`, else `node.nick`.
     pub(super) node_description: Option<String>,
@@ -99,6 +100,28 @@ impl PipeWireAudioNode {
 
     fn plays(&self) -> bool {
         self.media_class.starts_with("Audio/Sink") || self.media_class == "Audio/Duplex"
+    }
+}
+
+/// A device the session lists for a stream in one direction: the id the stream names it by, and
+/// the name it is shown by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ListedAudioDevice {
+    pub(super) id: String,
+    pub(super) name: String,
+}
+
+impl ListedAudioDevice {
+    /// Every device `listing` holds for capture, in its order.
+    pub(super) fn each_capture_device_of(listing: AudioCaptureDeviceListing) -> Vec<Self> {
+        listing
+            .devices
+            .into_iter()
+            .map(|device| Self {
+                id: device.id,
+                name: device.name,
+            })
+            .collect()
     }
 }
 
@@ -157,6 +180,21 @@ impl PipeWireAudioNodesListed {
             devices: inputs.chain(monitors).collect(),
             default_output_monitor_device_id,
         }
+    }
+
+    /// Every sink a playback stream can target, by the `node.name` it targets, the default one
+    /// first.
+    pub(super) fn playback_devices(&self) -> Vec<ListedAudioDevice> {
+        moved_to_the_front(
+            self.nodes.iter().filter(|node| node.plays()).collect(),
+            |node| Some(node.node_name.as_str()) == self.default_sink_name.as_deref(),
+        )
+        .into_iter()
+        .map(|sink| ListedAudioDevice {
+            id: sink.node_name.clone(),
+            name: name_or_id(sink.node_description.clone(), &sink.node_name),
+        })
+        .collect()
     }
 }
 
