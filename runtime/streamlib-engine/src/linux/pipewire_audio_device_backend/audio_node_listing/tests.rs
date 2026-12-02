@@ -299,12 +299,7 @@ fn a_node_the_session_removes_before_the_listing_ends_is_dropped_and_the_rest_ke
 }
 
 fn capture_devices_of(session: &PipeWireAudioNodesListed) -> Vec<ListedAudioDevice> {
-    session
-        .capture_device_listing()
-        .devices
-        .into_iter()
-        .map(ListedAudioDevice::from)
-        .collect()
+    ListedAudioDevice::each_capture_device_of(session.capture_device_listing())
 }
 
 fn the_capture_refusal_for(device_id: &str) -> Option<String> {

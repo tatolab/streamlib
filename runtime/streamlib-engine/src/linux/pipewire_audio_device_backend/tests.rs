@@ -181,7 +181,7 @@ const MAX_STREAM_PROPERTIES: usize = 6;
 /// The key/value pairs the shim would announce a stream with, read back as
 /// owned strings.
 fn composed_stream_properties(
-    direction: c_int,
+    direction: AudioStreamDirection,
     device_id: Option<&str>,
 ) -> Option<Vec<(String, String)>> {
     let device_id = device_id.map(|id| CString::new(id).expect("a test device id has no NUL"));
@@ -194,7 +194,7 @@ fn composed_stream_properties(
         audio_shim::streamlib_pipewire_stream_properties(
             items.as_mut_ptr(),
             MAX_STREAM_PROPERTIES as u32,
-            direction,
+            direction.shim_direction(),
             device_id
                 .as_ref()
                 .map_or(std::ptr::null(), |id| id.as_ptr()),
@@ -228,7 +228,7 @@ fn composed_stream_properties(
 #[test]
 fn a_monitor_device_id_asks_pipewire_for_the_sinks_monitor() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_CAPTURE,
+        AudioStreamDirection::Capture,
         Some("streamlib-fixture-audio-sink.monitor"),
     )
     .expect("a monitor id composes properties");
@@ -250,7 +250,7 @@ fn a_monitor_device_id_asks_pipewire_for_the_sinks_monitor() {
 #[test]
 fn a_plain_device_id_is_targeted_as_an_ordinary_source() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_CAPTURE,
+        AudioStreamDirection::Capture,
         Some("alsa_input.pci-0000_00_1f.3"),
     )
     .expect("a plain id composes properties");
@@ -270,7 +270,7 @@ fn a_plain_device_id_is_targeted_as_an_ordinary_source() {
 /// nothing targets anything.
 #[test]
 fn no_device_id_names_no_target_at_all() {
-    let properties = composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, None)
+    let properties = composed_stream_properties(AudioStreamDirection::Capture, None)
         .expect("the default composes");
     assert!(!properties.iter().any(|(key, _)| key == "target.object"));
     assert!(
@@ -286,10 +286,7 @@ fn no_device_id_names_no_target_at_all() {
 #[test]
 fn an_over_long_monitor_device_id_composes_nothing_rather_than_a_plain_target() {
     let over_long = format!("{}.monitor", "s".repeat(400));
-    assert!(
-        composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, Some(&over_long))
-            .is_none()
-    );
+    assert!(composed_stream_properties(AudioStreamDirection::Capture, Some(&over_long)).is_none());
 }
 
 /// WirePlumber links a stream whose `target.object` it cannot find to the session's default source
@@ -302,16 +299,13 @@ fn an_over_long_monitor_device_id_composes_nothing_rather_than_a_plain_target() 
 fn a_named_device_asks_the_session_not_to_fall_back_to_its_default() {
     let dont_fallback = ("node.dont-fallback".to_string(), "true".to_string());
     for (direction, device_id) in [
+        (AudioStreamDirection::Capture, "alsa_input.usb-gone.mono"),
         (
-            audio_shim::STREAM_DIRECTION_CAPTURE,
-            "alsa_input.usb-gone.mono",
-        ),
-        (
-            audio_shim::STREAM_DIRECTION_CAPTURE,
+            AudioStreamDirection::Capture,
             "streamlib-fixture-audio-sink.monitor",
         ),
         (
-            audio_shim::STREAM_DIRECTION_PLAYBACK,
+            AudioStreamDirection::Playback,
             "streamlib-fixture-audio-sink",
         ),
     ] {
@@ -323,8 +317,8 @@ fn a_named_device_asks_the_session_not_to_fall_back_to_its_default() {
         );
     }
     for direction in [
-        audio_shim::STREAM_DIRECTION_CAPTURE,
-        audio_shim::STREAM_DIRECTION_PLAYBACK,
+        AudioStreamDirection::Capture,
+        AudioStreamDirection::Playback,
     ] {
         let properties =
             composed_stream_properties(direction, None).expect("the stream composes properties");
@@ -332,7 +326,7 @@ fn a_named_device_asks_the_session_not_to_fall_back_to_its_default() {
             !properties
                 .iter()
                 .any(|(key, _)| key == "node.dont-fallback"),
-            "{direction}: {properties:?}"
+            "{direction:?}: {properties:?}"
         );
     }
 }
@@ -476,7 +470,7 @@ fn an_open_on_the_default_device_opens_without_asking_for_the_listing() {
 #[test]
 fn a_playback_stream_targets_the_sink_itself_and_announces_itself_as_playback() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_PLAYBACK,
+        AudioStreamDirection::Playback,
         Some("streamlib-fixture-audio-sink"),
     )
     .expect("a playback target composes properties");
@@ -505,7 +499,7 @@ fn a_playback_stream_targets_the_sink_itself_and_announces_itself_as_playback() 
 #[test]
 fn a_playback_stream_never_takes_the_monitor_path() {
     let properties = composed_stream_properties(
-        audio_shim::STREAM_DIRECTION_PLAYBACK,
+        AudioStreamDirection::Playback,
         Some("streamlib-fixture-audio-sink.monitor"),
     )
     .expect("a playback target composes properties");
@@ -528,7 +522,7 @@ fn a_playback_stream_never_takes_the_monitor_path() {
 /// property a real distinction rather than a constant.
 #[test]
 fn a_capture_stream_announces_itself_as_capture() {
-    let properties = composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, None)
+    let properties = composed_stream_properties(AudioStreamDirection::Capture, None)
         .expect("the default composes");
     assert!(
         properties.contains(&("media.category".to_string(), "Capture".to_string())),

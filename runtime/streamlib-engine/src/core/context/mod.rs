@@ -14,7 +14,7 @@ pub use texture_pools_and_rings::texture_pool;
 
 pub use capture_and_playback_devices::audio_capture_device_listing::{
     AudioCaptureDevice, AudioCaptureDeviceKind, AudioCaptureDeviceListing,
-    DEFAULT_OUTPUT_MONITOR_DEVICE_ID, list_audio_capture_devices, moved_to_the_front,
+    DEFAULT_OUTPUT_MONITOR_DEVICE_ID, list_audio_capture_devices, moved_to_the_front, name_or_id,
 };
 pub use capture_and_playback_devices::audio_device_backend::{
     AudioBlockForPlaybackHandOff, AudioBlockRequestedByDevice, AudioCaptureStream,

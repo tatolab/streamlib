@@ -8,6 +8,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
 use crate::core::context::{
     AudioCaptureDevice, AudioCaptureDeviceKind, AudioCaptureDeviceListing, moved_to_the_front,
+    name_or_id,
 };
 use crate::core::{Error, Result};
 use crate::linux::pipewire_runtime_library::{PipeWireLibraryEntryPoints, ShimFailureText};
@@ -110,12 +111,17 @@ pub(super) struct ListedAudioDevice {
     pub(super) name: String,
 }
 
-impl From<AudioCaptureDevice> for ListedAudioDevice {
-    fn from(device: AudioCaptureDevice) -> Self {
-        Self {
-            id: device.id,
-            name: device.name,
-        }
+impl ListedAudioDevice {
+    /// Every device `listing` holds for capture, in its order.
+    pub(super) fn each_capture_device_of(listing: AudioCaptureDeviceListing) -> Vec<Self> {
+        listing
+            .devices
+            .into_iter()
+            .map(|device| Self {
+                id: device.id,
+                name: device.name,
+            })
+            .collect()
     }
 }
 
@@ -175,9 +181,7 @@ impl PipeWireAudioNodesListed {
             default_output_monitor_device_id,
         }
     }
-}
 
-impl PipeWireAudioNodesListed {
     /// Every sink a playback stream can target, by the `node.name` it targets, the default one
     /// first.
     pub(super) fn playback_devices(&self) -> Vec<ListedAudioDevice> {
@@ -188,11 +192,7 @@ impl PipeWireAudioNodesListed {
         .into_iter()
         .map(|sink| ListedAudioDevice {
             id: sink.node_name.clone(),
-            name: sink
-                .node_description
-                .clone()
-                .filter(|description| !description.trim().is_empty())
-                .unwrap_or_else(|| sink.node_name.clone()),
+            name: name_or_id(sink.node_description.clone(), &sink.node_name),
         })
         .collect()
     }

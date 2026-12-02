@@ -216,12 +216,9 @@ impl AudioDeviceBackend for PipeWireAudioDeviceBackend {
             AudioStreamDirection::Capture,
             request,
             || {
-                Ok(self
-                    .list_capture_devices()?
-                    .devices
-                    .into_iter()
-                    .map(ListedAudioDevice::from)
-                    .collect())
+                Ok(ListedAudioDevice::each_capture_device_of(
+                    self.list_capture_devices()?,
+                ))
             },
             |request| self.open_listed_capture_stream(request),
         )
@@ -253,6 +250,14 @@ enum AudioStreamDirection {
 }
 
 impl AudioStreamDirection {
+    /// The direction as the audio shim takes it.
+    fn shim_direction(self) -> c_int {
+        match self {
+            Self::Capture => audio_shim::STREAM_DIRECTION_CAPTURE,
+            Self::Playback => audio_shim::STREAM_DIRECTION_PLAYBACK,
+        }
+    }
+
     fn opened_for(self) -> &'static str {
         match self {
             Self::Capture => "capture",
@@ -327,7 +332,7 @@ impl PipeWireAudioDeviceBackend {
         request: &AudioDeviceStreamRequest,
     ) -> Result<Box<dyn AudioPlaybackStream>> {
         let (opened, playback_stream_format) = self.open_audio_stream(
-            audio_shim::STREAM_DIRECTION_PLAYBACK,
+            AudioStreamDirection::Playback,
             request,
             request.requested_format,
         )?;
@@ -356,7 +361,7 @@ impl PipeWireAudioDeviceBackend {
         request: &AudioDeviceStreamRequest,
     ) -> Result<Box<dyn AudioCaptureStream>> {
         let (opened, capture_stream_format) = self.open_audio_stream(
-            audio_shim::STREAM_DIRECTION_CAPTURE,
+            AudioStreamDirection::Capture,
             request,
             RequestedAudioStreamFormat::default(),
         )?;
@@ -390,7 +395,7 @@ impl PipeWireAudioDeviceBackend {
     /// a refusal has to name the device the same way.
     fn open_audio_stream(
         &self,
-        direction: c_int,
+        direction: AudioStreamDirection,
         request: &AudioDeviceStreamRequest,
         requested_format: RequestedAudioStreamFormat,
     ) -> Result<(OpenedPipeWireAudioStream, AudioStreamFormat)> {
@@ -428,7 +433,7 @@ impl PipeWireAudioDeviceBackend {
         let opened = unsafe {
             audio_shim::streamlib_pipewire_audio_stream_open(
                 self.entry_points.as_ptr(),
-                direction,
+                direction.shim_direction(),
                 device_id
                     .as_ref()
                     .map_or(std::ptr::null(), |device_id| device_id.as_ptr()),
