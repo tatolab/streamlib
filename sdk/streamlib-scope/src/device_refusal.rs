@@ -26,6 +26,16 @@ pub struct DeviceRefusal {
     pub words: String,
 }
 
+impl DeviceRefusal {
+    /// The device's refusal for `why`, in `words`.
+    pub fn new(why: WhyTheDeviceRefused, words: impl Into<String>) -> Self {
+        Self {
+            why,
+            words: words.into(),
+        }
+    }
+}
+
 impl fmt::Display for DeviceRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.words)

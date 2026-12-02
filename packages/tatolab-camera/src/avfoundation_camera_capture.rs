@@ -37,6 +37,7 @@ use tatolab_module_sdk::{
     ModuleHostWhyTheDeviceRefused,
 };
 
+use crate::avfoundation_camera_access_refusal::camera_access_refusal;
 use crate::camera_frame_publication::{
     CAMERA_LOG_TARGET, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
     CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
@@ -128,13 +129,12 @@ fn unique_id_and_name_of(device: &AVCaptureDevice) -> (String, String) {
 fn open_requested_avfoundation_device(
     device_id: Option<&str>,
 ) -> Result<Retained<AVCaptureDevice>, CameraCaptureRefusal> {
+    use ModuleHostWhyTheDeviceRefused::Missing;
     let devices = avfoundation_capture_devices_in_default_order();
     match device_id {
         None => devices.into_iter().next().ok_or_else(|| {
-            CameraCaptureRefusal::by_the_camera(
-                ModuleHostWhyTheDeviceRefused::Missing,
-                "no camera found: AVFoundation lists no video capture device",
-            )
+            let words = "no camera found: AVFoundation lists no video capture device";
+            CameraCaptureRefusal::by_the_camera(Missing, words)
         }),
         Some(device_id) => devices
             .iter()
@@ -150,7 +150,7 @@ fn open_requested_avfoundation_device(
                     })
                     .collect();
                 CameraCaptureRefusal::by_the_camera(
-                    ModuleHostWhyTheDeviceRefused::Missing,
+                    Missing,
                     format!(
                         "camera {device_id:?} is not attached; attached: [{}]",
                         attached.join(", ")
@@ -314,36 +314,6 @@ enum CameraAccess {
     AwaitingTheUsersAnswer,
 }
 
-/// Why camera access refuses this capture, naming what to change.
-fn camera_access_refusal(status: AVAuthorizationStatus) -> CameraCaptureRefusal {
-    let launched_by =
-        "the application that launched the runtime, such as your terminal, never Python";
-    let words = match status {
-        AVAuthorizationStatus::Denied => format!(
-            "Camera access is denied for {launched_by}. Turn it on in System Settings › Privacy \
-             & Security › Camera and run again. An application macOS never lets ask, such as a \
-             command-line tool built without the camera entitlement, is denied with no prompt \
-             and appears in no list: launch the runtime from Terminal or another application \
-             that can ask."
-        ),
-        AVAuthorizationStatus::NotDetermined => format!(
-            "Camera access has not been asked for yet. The runtime re-loaded this stream on its \
-             own as it started, and asks for the camera only when you load or start a stream \
-             yourself: restart this stream, or reload its project, and macOS will ask whether \
-             {launched_by} may use the camera."
-        ),
-        _ => format!(
-            "Camera access is restricted on this Mac — a device-management profile or Screen \
-             Time forbids it — so {launched_by} cannot be allowed the camera here."
-        ),
-    };
-    if status == AVAuthorizationStatus::NotDetermined {
-        CameraCaptureRefusal::new(words)
-    } else {
-        CameraCaptureRefusal::by_the_camera(ModuleHostWhyTheDeviceRefused::NotPermitted, words)
-    }
-}
-
 /// The camera a capture opened, in the format it negotiated. Messaged only on
 /// the capture's serial control queue; elsewhere it is only retained and
 /// released.
@@ -407,7 +377,7 @@ impl AvFoundationCaptureSessionControl {
         });
         let running_session = started.unwrap_or_else(|| {
             Err(CameraCaptureRefusal::new(
-                "the camera's control queue never ran the session's start".to_string(),
+                "the camera's control queue never ran the session's start",
             ))
         })?;
         self.running_session = Some(running_session);
@@ -1056,7 +1026,7 @@ impl Drop for AvFoundationZeroCopyCameraCapture {
 }
 
 fn poisoned_control_lock() -> CameraCaptureRefusal {
-    CameraCaptureRefusal::new("the capture's control lock is poisoned".to_string())
+    CameraCaptureRefusal::new("the capture's control lock is poisoned")
 }
 
 /// Make sure camera access has been requested, never waiting on the user: a

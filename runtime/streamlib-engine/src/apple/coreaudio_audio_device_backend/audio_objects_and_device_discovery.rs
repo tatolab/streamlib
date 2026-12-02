@@ -376,14 +376,15 @@ pub(super) fn resolve_requested_device(
         return default_device_object_id(direction)
             .map(describe_device)
             .ok_or_else(|| {
-                Error::DeviceRefused(DeviceRefusal {
-                    why: WhyTheDeviceRefused::Missing,
-                    words: format!(
+                DeviceRefusal::new(
+                    WhyTheDeviceRefused::Missing,
+                    format!(
                         "no default audio {} device is set on this Mac. Choose one in System \
                          Settings › Sound, or name one by device_id.",
                         direction.lowercase_direction_name()
                     ),
-                })
+                )
+                .into()
             });
     };
     let attached = devices_carrying(direction);
@@ -392,12 +393,13 @@ pub(super) fn resolve_requested_device(
         .find(|device| device.uid == device_id)
         .cloned()
         .ok_or_else(|| {
-            Error::DeviceRefused(DeviceRefusal {
-                why: WhyTheDeviceRefused::Missing,
-                words: refusal_for_a_named_audio_device_that_is_not_attached(
+            DeviceRefusal::new(
+                WhyTheDeviceRefused::Missing,
+                refusal_for_a_named_audio_device_that_is_not_attached(
                     device_id, direction, &attached,
                 ),
-            })
+            )
+            .into()
         })
 }
 

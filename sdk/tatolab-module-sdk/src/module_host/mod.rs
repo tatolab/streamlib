@@ -112,10 +112,11 @@ impl std::fmt::Display for ModuleHostError {
                 "the module host table is {table_size_bytes} bytes, short of the \
                  {size_the_module_reads_bytes} bytes its minor states"
             ),
-            Self::VerbRefused { verb, refusal } => write!(formatter, "{verb}: {refusal}"),
+            Self::VerbRefused { verb, refusal } | Self::DeviceRefused { verb, refusal, .. } => {
+                write!(formatter, "{verb}: {refusal}")
+            }
             Self::CallRefusedInAFrame { refusal, .. }
-            | Self::NotAModuleHostTableCapsule { refusal }
-            | Self::DeviceRefused { refusal, .. } => formatter.write_str(refusal),
+            | Self::NotAModuleHostTableCapsule { refusal } => formatter.write_str(refusal),
         }
     }
 }

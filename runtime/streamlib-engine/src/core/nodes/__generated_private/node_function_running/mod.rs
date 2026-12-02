@@ -6,10 +6,15 @@
 //! node that paces itself (`execution = manual`) has none of: its computed values publish on
 //! their own, and a value set on it reaches its scope at once.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::fmt;
+use std::panic::Location;
 
-use streamlib_scope::{Computed, FrameView, Scope, ScopeBeingDeclared, Writes};
+use streamlib_scope::{
+    BuildFailure, Computed, ComputedValueDeclared, FrameView, Scope, ScopeBeingDeclared, Writes,
+    computed_declared_as,
+};
 
 use crate::core::context::{RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 use crate::core::error::{Error, Result};
@@ -30,12 +35,13 @@ thread_local! {
 /// whose GPU escalates for the work a frame may not do: creating a kernel, opening a device.
 /// Outside such a body: refused with the scope's own refusal where no scope is being declared,
 /// and in a scope no node's body declares, a value whose every build fails for want of a node's
-/// context.
+/// context. A build its device refused with [`Error::DeviceRefused`] fails as that refusal, so
+/// the node shows the device's own kind.
 #[track_caller]
 pub fn computed<T, E, B>(build: B) -> Computed<T>
 where
     T: PartialEq + Send + Sync + 'static,
-    E: fmt::Display,
+    E: fmt::Display + 'static,
     B: for<'ctx> Fn(&RuntimeContextLimitedAccess<'ctx>) -> std::result::Result<T, E>
         + Send
         + Sync
@@ -46,9 +52,25 @@ where
     else {
         return streamlib_scope::computed(|| Err(BUILT_WITH_NO_NODE_CONTEXT));
     };
-    streamlib_scope::computed(move || {
-        build(&RuntimeContextLimitedAccess::new(&context_of_the_node))
-    })
+    computed_declared_as(
+        ComputedValueDeclared::InRust {
+            holding: std::any::type_name::<T>(),
+            at: Location::caller(),
+        },
+        move || {
+            build(&RuntimeContextLimitedAccess::new(&context_of_the_node))
+                .map_err(why_the_build_failed)
+        },
+    )
+}
+
+/// Why a build that returned `error` failed: as its device's refusal when `error` is one, and
+/// as the error it returned otherwise.
+fn why_the_build_failed<E: fmt::Display + 'static>(error: E) -> BuildFailure {
+    match (&error as &dyn Any).downcast_ref::<Error>() {
+        Some(Error::DeviceRefused(refusal)) => BuildFailure::DeviceRefused(refusal.clone()),
+        _ => BuildFailure::Returned(error.to_string()),
+    }
 }
 
 /// Why a value declared in a scope no node's body declares never builds: it has no node's
@@ -165,3 +187,6 @@ impl TheDefaultOfAValueInput<String> for &str {
         self.to_owned()
     }
 }
+
+#[cfg(test)]
+mod tests;

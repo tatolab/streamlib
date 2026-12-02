@@ -22,13 +22,13 @@ impl From<ComputedValueBuildFailureOnTheEscalateWire> for BuildFailure {
                 BuildFailure::Returned(why)
             }
             ComputedValueBuildFailureOnTheEscalateWire::DeviceMissing { why } => {
-                refused_by_its_device(WhyTheDeviceRefused::Missing, why)
+                DeviceRefusal::new(WhyTheDeviceRefused::Missing, why).into()
             }
             ComputedValueBuildFailureOnTheEscalateWire::DeviceBusy { why } => {
-                refused_by_its_device(WhyTheDeviceRefused::Busy, why)
+                DeviceRefusal::new(WhyTheDeviceRefused::Busy, why).into()
             }
             ComputedValueBuildFailureOnTheEscalateWire::DeviceNotPermitted { why } => {
-                refused_by_its_device(WhyTheDeviceRefused::NotPermitted, why)
+                DeviceRefusal::new(WhyTheDeviceRefused::NotPermitted, why).into()
             }
             ComputedValueBuildFailureOnTheEscalateWire::ReadAComputedValueNotYetBuilt => {
                 BuildFailure::ReadAComputedValueNotYetBuilt
@@ -41,10 +41,6 @@ impl From<ComputedValueBuildFailureOnTheEscalateWire> for BuildFailure {
             }
         }
     }
-}
-
-fn refused_by_its_device(why: WhyTheDeviceRefused, words: String) -> BuildFailure {
-    BuildFailure::DeviceRefused(DeviceRefusal { why, words })
 }
 
 impl From<ComputedValueBuildsOnTheEscalateWire> for BuildsOfAComputedValueShown {

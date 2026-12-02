@@ -34,3 +34,7 @@ class DeviceRefused(OSError):
         super().__init__(words)
         self.why = why
         self.words = words
+
+    def __reduce__(self) -> tuple[type[DeviceRefused], tuple[WhyTheDeviceRefused, str]]:
+        # `OSError` would rebuild it from its one argument, the words, without the reason.
+        return (type(self), (self.why, self.words))

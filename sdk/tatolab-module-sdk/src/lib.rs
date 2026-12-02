@@ -52,9 +52,9 @@ pub use module_host_audio_playback::{
     ModuleHostAudioPlaybackStreamRequest,
 };
 pub use module_host_call_refused_in_a_frame::ModuleHostCallTooSlowForAFrame;
-pub use module_host_device_refusal::ModuleHostWhyTheDeviceRefused;
+pub use module_host_device_refusal::{DEVICE_REFUSED_PYTHON_MODULE, ModuleHostWhyTheDeviceRefused};
 #[cfg(feature = "pyo3")]
-pub use module_host_device_refusal::raised_as_a_device_refusal;
+pub use module_host_device_refusal::{raised_as_a_device_refusal, the_device_refusal_raised};
 pub use module_host_payload_descriptor::{
     MODULE_HOST_H273_UNSPECIFIED, ModuleHostChannelsBlock, ModuleHostChannelsBlockSampleType,
     ModuleHostImageFrame, ModuleHostImageFrameH273Colour, ModuleHostPayloadDescriptorRefusal,

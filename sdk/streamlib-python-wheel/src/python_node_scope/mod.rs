@@ -25,6 +25,7 @@ use streamlib_scope::{
     fail_this_build_on_a_computed_value_not_yet_built,
 };
 
+use crate::device_refusal_reasons::the_engines_reason;
 use crate::python_attached_from_any_thread::attached_from_any_thread;
 pub(crate) use calls_refused_in_a_frame::{raised_while_a_frame_runs, worded_while_a_frame_runs};
 use python_value_in_a_node_scope::PythonValueInANodeScope;
@@ -188,43 +189,10 @@ fn build_with_the_python_function(
     }
 }
 
-/// The module `tatolab.stream.DeviceRefused` is defined in.
-const DEVICE_REFUSED_MODULE: &str = "tatolab.stream._device_refused";
-
-/// The device refusal `raised` carries when it is a `tatolab.stream.DeviceRefused`; `None` for
-/// any other exception, and for one whose `why` names no reason a device refuses for.
-///
-/// Read from the module already loaded and never imported here: a build that raised one has
-/// loaded it, and an import on the scope's worker could deadlock against the node's own import
-/// of `tatolab.stream` on another thread.
+/// The device refusal `raised` carries when it is a `tatolab.stream.DeviceRefused`.
 fn the_device_refusal_raised(python: Python<'_>, raised: &PyErr) -> Option<DeviceRefusal> {
-    let device_refused = python
-        .import("sys")
-        .ok()?
-        .getattr("modules")
-        .ok()?
-        .get_item(DEVICE_REFUSED_MODULE)
-        .ok()?
-        .getattr("DeviceRefused")
-        .ok()?;
-    let raised = raised.value(python);
-    if !raised.is_instance(&device_refused).ok()? {
-        return None;
-    }
-    let why = match raised
-        .getattr("why")
-        .ok()?
-        .extract::<String>()
-        .ok()?
-        .as_str()
-    {
-        "missing" => WhyTheDeviceRefused::Missing,
-        "busy" => WhyTheDeviceRefused::Busy,
-        "not_permitted" => WhyTheDeviceRefused::NotPermitted,
-        _ => return None,
-    };
-    let words = raised.getattr("words").ok()?.extract::<String>().ok()?;
-    Some(DeviceRefusal { why, words })
+    let (why, words) = tatolab_module_sdk::the_device_refusal_raised(python, raised)?;
+    Some(DeviceRefusal::new(the_engines_reason(why), words))
 }
 
 /// An input of a Python node's scope, read with `get()` in a build or a frame.

@@ -297,10 +297,12 @@ impl AlsaLibraryEntryPoints {
     /// there is a failure to describe: the reader thread checks a return code
     /// once per period, and it asked for realtime scheduling.
     fn refuse(&self, attempted: std::fmt::Arguments<'_>, error_code: c_int) -> Error {
-        Error::Runtime(format!(
-            "ALSA refused {attempted}: {}",
-            self.error_text(error_code)
-        ))
+        Error::Runtime(self.refusal_words(attempted, error_code))
+    }
+
+    /// The words of a refusal of `attempted` with `error_code`.
+    fn refusal_words(&self, attempted: std::fmt::Arguments<'_>, error_code: c_int) -> String {
+        format!("ALSA refused {attempted}: {}", self.error_text(error_code))
     }
 
     /// Every libasound entry point reports failure as a negative return code,
@@ -503,13 +505,9 @@ impl OpenedAlsaPcm {
         if opened < 0 || pcm.is_null() {
             let attempted = format_args!("opening {} PCM '{pcm_name}'", direction.as_word());
             return Err(match why_alsa_refused_the_device(opened) {
-                Some(why) => Error::DeviceRefused(DeviceRefusal {
-                    why,
-                    words: format!(
-                        "ALSA refused {attempted}: {}",
-                        entry_points.error_text(opened)
-                    ),
-                }),
+                Some(why) => {
+                    DeviceRefusal::new(why, entry_points.refusal_words(attempted, opened)).into()
+                }
                 None => entry_points.refuse(attempted, opened),
             });
         }

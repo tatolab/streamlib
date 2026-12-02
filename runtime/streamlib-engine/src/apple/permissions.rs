@@ -244,20 +244,16 @@ fn authorize_the_capture_device_reminding_the_user_through(
             }));
             Ok(CaptureDeviceAuthorizationAtOpen::AwaitingTheUsersAnswer)
         }
-        CaptureDeviceAuthorizationStatus::Denied => Err(Error::DeviceRefused(DeviceRefusal {
-            why: WhyTheDeviceRefused::NotPermitted,
-            words: capture_device_refusal_for_the_user(
-                device,
-                CaptureDeviceRefusal::DeniedByTheUser,
-            ),
-        })),
-        CaptureDeviceAuthorizationStatus::Restricted => Err(Error::DeviceRefused(DeviceRefusal {
-            why: WhyTheDeviceRefused::NotPermitted,
-            words: capture_device_refusal_for_the_user(
-                device,
-                CaptureDeviceRefusal::RestrictedOnThisMac,
-            ),
-        })),
+        CaptureDeviceAuthorizationStatus::Denied => Err(DeviceRefusal::new(
+            WhyTheDeviceRefused::NotPermitted,
+            capture_device_refusal_for_the_user(device, CaptureDeviceRefusal::DeniedByTheUser),
+        )
+        .into()),
+        CaptureDeviceAuthorizationStatus::Restricted => Err(DeviceRefusal::new(
+            WhyTheDeviceRefused::NotPermitted,
+            capture_device_refusal_for_the_user(device, CaptureDeviceRefusal::RestrictedOnThisMac),
+        )
+        .into()),
     }
 }
 

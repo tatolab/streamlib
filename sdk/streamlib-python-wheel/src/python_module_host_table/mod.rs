@@ -24,10 +24,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 use streamlib::sdk::context::CaptureDeviceAccessPrompting;
-use streamlib::sdk::error::{Error, WhyTheDeviceRefused};
+use streamlib::sdk::error::Error;
 use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 use streamlib_scope::CallTooSlowForAFrame;
-use tatolab_module_sdk::ModuleHostWhyTheDeviceRefused;
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR,
     MODULE_HOST_TABLE_CALL_CREATES_A_KERNEL, MODULE_HOST_TABLE_CALL_OPENS_A_DEVICE,
@@ -53,6 +52,7 @@ use self::module_host_surface_verbs::SurfacesLentToNativeCode;
 use self::shared_native_service_leases::{
     SharedNativeServiceLeasesHeldByNativeCode, SharedNativeServiceStateTheParentAnswered,
 };
+use crate::device_refusal_reasons::the_module_host_tables_reason;
 use crate::helper_process_native_escalate_channel::HelperProcessNativeEscalateChannel;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
@@ -314,12 +314,9 @@ unsafe fn refuse_as_the_engine_refused(
 ) -> ModuleHostTableStatus {
     let refused = unsafe { refuse(error_message, &refusal.to_string()) };
     match refusal {
-        Error::DeviceRefused(device_refusal) => match device_refusal.why {
-            WhyTheDeviceRefused::Missing => ModuleHostWhyTheDeviceRefused::Missing,
-            WhyTheDeviceRefused::Busy => ModuleHostWhyTheDeviceRefused::Busy,
-            WhyTheDeviceRefused::NotPermitted => ModuleHostWhyTheDeviceRefused::NotPermitted,
+        Error::DeviceRefused(device_refusal) => {
+            the_module_host_tables_reason(device_refusal.why).status_on_the_table()
         }
-        .status_on_the_table(),
         _ => refused,
     }
 }

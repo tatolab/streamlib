@@ -47,6 +47,12 @@ impl fmt::Display for BuildFailure {
     }
 }
 
+impl From<DeviceRefusal> for BuildFailure {
+    fn from(refusal: DeviceRefusal) -> Self {
+        Self::DeviceRefused(refusal)
+    }
+}
+
 /// How the last build of a computed value went, for a node's diagnostics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LastBuild {

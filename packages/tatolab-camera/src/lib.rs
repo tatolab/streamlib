@@ -11,6 +11,8 @@
 compile_error!("tatolab-camera captures through V4L2 on Linux and AVFoundation on macOS");
 
 #[cfg(target_os = "macos")]
+mod avfoundation_camera_access_refusal;
+#[cfg(target_os = "macos")]
 pub mod avfoundation_camera_capture;
 pub mod camera_frame_publication;
 pub mod camera_image_frame;
