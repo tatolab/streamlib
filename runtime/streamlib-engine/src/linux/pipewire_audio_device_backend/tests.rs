@@ -401,8 +401,8 @@ fn a_capture_open_on_a_listed_device_opens_it() {
 /// A speaker naming a sink the session does not list is refused as missing, naming the sinks it
 /// does list, and no stream is opened.
 ///
-/// Mental revert: open a playback stream without the check, and the session links it to its
-/// default sink, so the speaker plays somewhere other than where it was pointed.
+/// Mental revert: drop the refusal from `open_only_a_device_the_session_lists`, and the open runs
+/// on a sink the session does not hold, which the session links to its default sink.
 #[test]
 fn a_playback_open_on_a_sink_the_session_does_not_list_is_refused_as_missing_before_opening() {
     let refusal = open_only_a_device_the_session_lists(

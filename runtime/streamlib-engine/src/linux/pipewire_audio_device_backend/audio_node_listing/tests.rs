@@ -437,8 +437,7 @@ fn a_listed_sink_opens_for_playback() {
 /// A speaker naming a sink the session does not list is a missing device, named with every sink
 /// the session does list.
 ///
-/// Mental revert: let the playback open skip the check, and the session links the stream to its
-/// default sink instead of refusing it.
+/// Mental revert: let the refusal accept any id, or list sources for playback, and this reddens.
 #[test]
 fn a_sink_the_session_does_not_hold_is_refused_as_missing_naming_the_ones_it_does() {
     let refusal = refuse_a_device_id_the_session_does_not_list(
