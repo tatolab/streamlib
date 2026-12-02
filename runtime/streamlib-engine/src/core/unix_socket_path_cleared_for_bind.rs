@@ -84,10 +84,11 @@ pub fn clear_unix_socket_path_for_bind(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn an_empty_path_is_clear_to_bind() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let path = directory.path().join("nothing.sock");
 
         assert_eq!(
@@ -98,7 +99,7 @@ mod tests {
 
     #[test]
     fn a_socket_file_nothing_answers_on_is_removed() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let path = directory.path().join("stale.sock");
         drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
         assert!(path.exists(), "dropping a listener leaves its file behind");
@@ -113,7 +114,7 @@ mod tests {
 
     #[test]
     fn a_socket_a_live_process_answers_on_is_refused_naming_the_path_and_left_alone() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let path = directory.path().join("live.sock");
         let _live_listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
 
@@ -136,7 +137,7 @@ mod tests {
     fn a_socket_the_connect_is_denied_on_is_refused_and_left_in_place() {
         use std::os::unix::fs::PermissionsExt;
 
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let path = directory.path().join("denied.sock");
         let _live_listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -165,7 +166,7 @@ mod tests {
 
     #[test]
     fn a_regular_file_at_the_path_is_cleared() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let path = directory.path().join("regular-file.sock");
         std::fs::write(&path, b"not a socket").unwrap();
 
@@ -178,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_dangling_symlink_at_the_path_is_cleared() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let path = directory.path().join("dangling.sock");
         std::os::unix::fs::symlink(directory.path().join("gone"), &path).unwrap();
 

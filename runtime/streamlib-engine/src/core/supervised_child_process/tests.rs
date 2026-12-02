@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::os::unix::fs::PermissionsExt;
 
 /// A copy of `sleep` under a name of its own, so a test can tell the
@@ -71,7 +72,7 @@ fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
 
 #[test]
 fn the_child_runs_under_its_pidfile_and_stopping_ends_it_and_removes_the_pidfile() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let launch = launch_in(
         directory.path(),
         a_stand_in_child_executable(directory.path()),
@@ -114,7 +115,7 @@ fn the_child_runs_under_its_pidfile_and_stopping_ends_it_and_removes_the_pidfile
 
 #[test]
 fn stopping_keeps_a_pidfile_a_successor_rewrote() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let launch = launch_in(
         directory.path(),
         a_stand_in_child_executable(directory.path()),
@@ -142,7 +143,7 @@ fn stopping_keeps_a_pidfile_a_successor_rewrote() {
 
 #[test]
 fn a_second_supervisor_of_the_same_child_is_refused_and_the_first_child_keeps_running() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let launch = launch_in(
         directory.path(),
         a_stand_in_child_executable(directory.path()),
@@ -173,7 +174,7 @@ fn a_second_supervisor_of_the_same_child_is_refused_and_the_first_child_keeps_ru
 
 #[test]
 fn a_child_that_never_passes_its_probe_is_never_reported_ready() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let launch = launch_in(
         directory.path(),
         a_stand_in_child_executable(directory.path()),
@@ -197,7 +198,7 @@ fn a_child_that_never_passes_its_probe_is_never_reported_ready() {
 
 #[test]
 fn a_child_that_exits_is_started_again_after_a_backoff() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let launch = launch_in(
         directory.path(),
         a_stand_in_child_executable(directory.path()),
@@ -230,7 +231,7 @@ fn a_child_that_exits_is_started_again_after_a_backoff() {
 
 #[test]
 fn a_child_running_user_code_that_cannot_start_is_given_up_on_at_the_crash_loop_limit() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let launch = launch_in(
         directory.path(),
         directory.path().join("no-such-executable"),
@@ -266,7 +267,7 @@ fn a_child_running_user_code_that_cannot_start_is_given_up_on_at_the_crash_loop_
 
 #[test]
 fn a_child_a_previous_run_left_behind_is_ended_before_a_new_one_starts() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let executable = a_stand_in_child_executable(directory.path());
     let launch = launch_in(directory.path(), executable.clone(), false);
     let mut left_behind = spawn_retrying_while_the_copy_is_busy(&executable);
@@ -294,7 +295,7 @@ fn a_child_a_previous_run_left_behind_is_ended_before_a_new_one_starts() {
 
 #[test]
 fn a_pidfile_naming_the_executable_started_at_another_time_ends_nothing() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let executable = a_stand_in_child_executable(directory.path());
     let launch = launch_in(directory.path(), executable.clone(), false);
     let mut running_the_executable = spawn_retrying_while_the_copy_is_busy(&executable);
@@ -314,7 +315,7 @@ fn a_pidfile_naming_the_executable_started_at_another_time_ends_nothing() {
 
 #[test]
 fn a_pidfile_naming_a_process_running_another_program_ends_nothing() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let executable = a_stand_in_child_executable(directory.path());
     let launch = launch_in(directory.path(), executable.clone(), false);
     let mut another_program = Command::new("sleep").arg("600").spawn().unwrap();

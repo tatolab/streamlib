@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::descriptors::PinType;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use serial_test::serial;
 
 const CONVERSION: &str = "nodes.format:LevelAsText";
@@ -41,7 +42,8 @@ fn where_a_stub_interpreter_running(
 fn the_cast_of_a_tenth_by_an_interpreter_running(
     body: &str,
 ) -> std::result::Result<Value, SavedValueNotCast> {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     the_saved_value_cast_of_a_function_node_conversion(
         conversion(),
         "level".to_owned(),
@@ -60,7 +62,8 @@ fn why_it_did_not_run(cast: std::result::Result<Value, SavedValueNotCast>) -> St
 
 #[test]
 fn the_cast_names_the_conversion_and_a_request_file_holding_its_input_and_the_saved_value() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let where_it_runs = where_a_stub_interpreter_running("exit 0", &project_directory);
     let request_file =
         saved_value_cast_request_file(&conversion(), "level", &serde_json::json!(0.1))
@@ -108,7 +111,8 @@ fn the_cast_names_the_conversion_and_a_request_file_holding_its_input_and_the_sa
 #[serial]
 fn a_saved_value_too_long_for_one_argument_reaches_the_body_whole() {
     const LONGER_THAN_ONE_ARGUMENT: usize = 200 * 1024;
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let request_file_named = project_directory.path().join("request-file-named");
     let where_it_runs = where_a_stub_interpreter_running(
         &format!(
@@ -194,7 +198,8 @@ fn an_interpreter_that_prints_no_document_refuses_the_cast_saying_it_did_not_run
 #[test]
 #[serial]
 fn a_cast_the_host_interrupted_is_refused_without_running_out_its_bound() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let where_it_runs = where_a_stub_interpreter_running("sleep 30", &project_directory);
     let interrupted_by_the_host = Arc::clone(&where_it_runs.interrupted_by_the_host);
     let interrupter = std::thread::spawn(move || {

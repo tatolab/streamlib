@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -9,7 +10,7 @@ use super::*;
 /// A project whose venv's interpreter is a shell script running `script`, standing in for the
 /// check entry so the runtime's side is tested without Python.
 fn a_project_whose_interpreter_runs(script: &str) -> tempfile::TempDir {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let interpreter = the_projects_venv_interpreter(project_directory.path());
     std::fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
     std::fs::write(&interpreter, format!("#!/bin/sh\n{script}")).unwrap();
@@ -29,7 +30,7 @@ fn check_of(project_directory: &Path, bound: Duration) -> PythonNodeDeclarationC
 
 #[test]
 fn the_check_runs_its_entry_isolated_in_the_projects_venv() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
 
     let command = entry_command_in_the_projects_interpreter(
         &the_projects_venv_interpreter(project_directory.path()),
@@ -140,7 +141,7 @@ fn a_check_whose_entry_could_not_run_says_why() {
 
 #[test]
 fn a_check_whose_interpreter_cannot_start_is_not_run_naming_the_interpreter() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
 
     let check = check_a_projects_python_node_declarations(project_directory.path(), None);
 

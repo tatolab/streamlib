@@ -4,6 +4,7 @@
 //! The packages the runtime unit carries declared in the project, the carried Python and wheels a sync uses, and `uv lock`.
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 fn first_party_modules_only(
     first_party_module_wheels: &[PathBuf],
@@ -340,7 +341,7 @@ fn a_running_venv_a_command_outside_the_runtime_took_a_first_party_module_out_of
 
 #[test]
 fn the_first_party_modules_are_each_wheel_in_name_order() {
-    let modules = tempfile::tempdir().unwrap();
+    let modules = a_temporary_directory_at_owner_only_mode().unwrap();
     for file_name in [
         "tatolab_compositor-0.68.51-py3-none-any.whl",
         "tatolab_h264-0.68.51-cp312-abi3-manylinux_2_28_x86_64.whl",

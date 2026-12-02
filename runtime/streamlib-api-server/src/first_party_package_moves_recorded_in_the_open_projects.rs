@@ -87,6 +87,7 @@ impl ProjectHistoryRecordingFirstPartyPackageMoves
 mod tests {
     use super::*;
     use std::sync::Arc;
+    use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
     use streamlib_project_repository::{ProjectChangeOnTheFeed, ProjectRepository};
 
     const MOVE_KEY: &str = "tatolab-runtime-moves-first-party-packages-to-0.68.29";
@@ -100,7 +101,7 @@ mod tests {
 
     impl AnOpenProjectLockingItsPackages {
         fn new() -> Self {
-            let root = tempfile::tempdir().expect("a temporary directory");
+            let root = a_temporary_directory_at_owner_only_mode().expect("a temporary directory");
             let project_directory = root.path().join("desk");
             let mut repository = ProjectRepository::create(
                 &project_directory,

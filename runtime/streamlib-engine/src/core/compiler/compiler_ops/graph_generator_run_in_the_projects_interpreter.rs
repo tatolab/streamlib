@@ -136,10 +136,11 @@ pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn the_run_names_its_entry_isolated_with_the_generator_name_and_inputs() {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let stream_environment = StreamEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter: project_directory.path().join(".venv/bin/python"),
@@ -178,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_run_whose_interpreter_cannot_start_is_refused_naming_the_generator() {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let stream_environment = StreamEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter: project_directory.path().join(".venv/bin/python"),

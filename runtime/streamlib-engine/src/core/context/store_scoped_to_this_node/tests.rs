@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use serde_json::json;
 
 use super::{
@@ -9,7 +10,8 @@ use super::{
 
 #[test]
 fn two_runtimes_holding_one_project_share_its_store() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let first_runtime = ProjectStoresOpenInThisRuntime::default();
     let second_runtime = ProjectStoresOpenInThisRuntime::default();
     let node_uuid = uuid::Uuid::new_v4();
@@ -34,7 +36,8 @@ fn two_runtimes_holding_one_project_share_its_store() {
 
 #[test]
 fn a_project_store_closes_when_the_last_runtime_holding_it_lets_go() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let first_runtime = ProjectStoresOpenInThisRuntime::default();
     let second_runtime = ProjectStoresOpenInThisRuntime::default();
     first_runtime
@@ -59,7 +62,8 @@ fn a_project_store_closes_when_the_last_runtime_holding_it_lets_go() {
 
 #[test]
 fn closing_a_project_releases_its_store_once_no_other_runtime_holds_it() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let runtime = ProjectStoresOpenInThisRuntime::default();
     let from_the_runtime = StoreScopedToThisNode::of_the_node(
         runtime
@@ -88,7 +92,8 @@ fn closing_a_project_releases_its_store_once_no_other_runtime_holds_it() {
 
 #[test]
 fn closing_a_project_drops_the_keys_of_every_node_its_graphs_no_longer_hold() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let node_still_held = uuid::Uuid::new_v4();
     let node_deleted = uuid::Uuid::new_v4();
     let runtime = ProjectStoresOpenInThisRuntime::default();
@@ -130,7 +135,8 @@ fn closing_a_project_drops_the_keys_of_every_node_its_graphs_no_longer_hold() {
 /// `gain` in the store.
 #[test]
 fn closing_a_project_drops_the_kept_live_values_of_every_node_its_graphs_no_longer_hold() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let node_still_held = uuid::Uuid::new_v4();
     let node_deleted = uuid::Uuid::new_v4();
     let runtime = ProjectStoresOpenInThisRuntime::default();
@@ -167,7 +173,8 @@ fn closing_a_project_drops_the_kept_live_values_of_every_node_its_graphs_no_long
 
 #[test]
 fn a_node_store_handle_that_outlives_its_projects_close_keeps_no_file_open() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let runtime = ProjectStoresOpenInThisRuntime::default();
     let outliving_the_close = StoreScopedToThisNode::of_the_node(
         runtime
@@ -190,7 +197,8 @@ fn a_node_store_handle_that_outlives_its_projects_close_keeps_no_file_open() {
 
 #[test]
 fn closing_a_project_another_runtime_still_holds_drops_no_node_keys() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let node_the_other_runtime_holds = uuid::Uuid::new_v4();
     let closing_runtime = ProjectStoresOpenInThisRuntime::default();
     let other_runtime = ProjectStoresOpenInThisRuntime::default();

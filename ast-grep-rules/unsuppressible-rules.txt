@@ -21,3 +21,4 @@ no-privileged-vulkan-call-outside-the-rhi
 no-streamlib-engine-outside-the-engine
 no-streamlib-top-level-shortcut
 no-engine-bridge-reach-in-packages
+no-plain-temporary-directory-beside-a-listener-bind

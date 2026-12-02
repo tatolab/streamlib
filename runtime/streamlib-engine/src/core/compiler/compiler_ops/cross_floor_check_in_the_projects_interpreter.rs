@@ -126,10 +126,11 @@ pub(crate) fn warn_of_what_binds_the_project_to_one_floor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn the_check_runs_its_module_isolated_over_the_project_directory() {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let stream_environment = StreamEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter: project_directory.path().join(".venv/bin/python"),

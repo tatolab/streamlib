@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use futures_util::{SinkExt, StreamExt};
 use rmcp::RoleClient;
@@ -609,7 +610,7 @@ async fn the_websocket_answers_each_request_by_its_id_and_a_binary_frame_as_not_
 
 #[tokio::test]
 async fn a_websocket_subscriber_is_sent_a_change_another_client_made() {
-    let project_parent_directory = tempfile::tempdir().unwrap();
+    let project_parent_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project_directory = project_parent_directory.path().join("arm-control");
     ProjectRepository::create(
         &project_directory,
@@ -669,7 +670,7 @@ async fn a_websocket_subscriber_is_sent_a_change_another_client_made() {
 /// keeping an unresolved directory answers the missing folder and never matches its log.
 #[tokio::test]
 async fn a_project_log_subscription_keeps_each_spelling_and_refuses_a_missing_folder() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let spelled_plain = project_directory.path().display().to_string();
     let spelled_with_a_trailing_separator = format!("{spelled_plain}/");
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
@@ -713,7 +714,7 @@ async fn a_project_log_subscription_keeps_each_spelling_and_refuses_a_missing_fo
 /// mapped to the wire, no `files_changed` arrives and the wait times out.
 #[tokio::test]
 async fn a_websocket_subscriber_is_sent_a_file_an_editor_saved_in_the_project() {
-    let project_parent_directory = tempfile::tempdir().unwrap();
+    let project_parent_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project_directory = project_parent_directory.path().join("arm-control");
     ProjectRepository::create(
         &project_directory,
@@ -771,7 +772,7 @@ async fn a_websocket_subscriber_is_sent_a_file_an_editor_saved_in_the_project() 
 
 #[tokio::test]
 async fn the_typescript_client_is_served_and_hears_a_change_another_client_made() {
-    let project_parent_directory = tempfile::tempdir().unwrap();
+    let project_parent_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project_directory = project_parent_directory.path().join("arm-control");
     ProjectRepository::create(
         &project_directory,

@@ -6,6 +6,7 @@
 //! wire.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[tokio::test]
 async fn tools_call_graph_naming_a_stream_returns_that_streams_graph() {
@@ -61,7 +62,7 @@ async fn tools_call_graph_naming_a_stream_not_loaded_is_refused_naming_the_loade
 /// and holds no record for a project that has written none.
 #[tokio::test]
 async fn tools_call_logs_answers_a_project_that_wrote_no_record_with_none() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let body = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
         "logs",
@@ -86,7 +87,7 @@ async fn tools_call_logs_answers_a_project_that_wrote_no_record_with_none() {
 
 #[tokio::test]
 async fn tools_call_logs_refuses_a_call_naming_no_project_a_relative_one_or_a_malformed_cursor() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     for (arguments, what_the_refusal_must_name) in [
         (json!({ "stream": STUB_STREAM_ID }), "project_directory"),
         (json!({ "project_directory": "relative" }), "relative"),

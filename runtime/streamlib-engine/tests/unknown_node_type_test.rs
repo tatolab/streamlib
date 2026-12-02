@@ -7,6 +7,7 @@ use streamlib::sdk::error::Error;
 use streamlib::sdk::nodes::NodeSpec;
 use streamlib::sdk::runtime::Runner;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// An empty stream loaded into `runner`, its project in `project_directory`.
 fn an_empty_stream_loaded_into(
@@ -32,7 +33,8 @@ fn unknown_ident() -> NodeClassImportPath {
 #[test]
 #[serial]
 fn add_node_with_unknown_type_returns_typed_error() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
     let ident = unknown_ident();
@@ -54,7 +56,8 @@ fn add_node_with_unknown_type_returns_typed_error() {
 #[test]
 #[serial]
 fn unknown_node_type_leaves_failed_node_in_graph_with_error_state() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
     let ident = unknown_ident();

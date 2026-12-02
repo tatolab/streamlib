@@ -30,6 +30,7 @@ mod tests {
     use crate::core::nodes::NodeSpec;
     use crate::core::runtime::Runner;
     use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     /// A host type registered by [`LoadedStreamInThisRuntime::add_local`] alone.
     ///
@@ -44,7 +45,8 @@ mod tests {
     /// naming it.
     #[test]
     fn a_type_added_locally_refuses_a_config_key_at_add() {
-        let project_directory = tempfile::tempdir().expect("a project directory");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let runner = Runner::new().unwrap();
         let stream = runner
             .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(

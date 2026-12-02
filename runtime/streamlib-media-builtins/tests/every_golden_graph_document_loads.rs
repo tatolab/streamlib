@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use sha2::{Digest, Sha256};
 use streamlib::sdk::descriptors::NodeClassImportPath;
@@ -152,7 +153,8 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
         if built_ins_only.nodes.is_empty() {
             continue;
         }
-        let project_directory = tempfile::tempdir().expect("a project directory");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let loaded_stream = Runner::new()
             .expect("a runtime constructs")
             .load_stream_from_graph_snapshot(

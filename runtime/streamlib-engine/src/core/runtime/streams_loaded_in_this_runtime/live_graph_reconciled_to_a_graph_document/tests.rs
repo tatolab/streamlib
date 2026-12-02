@@ -6,6 +6,7 @@ use crate::core::runtime::a_project_on_disk_for_a_test::{
     THE_NAME_OF_A_PROJECT_ON_DISK_FOR_A_TEST, options_loading_a_stream_of_the_test_project_at,
     options_loading_a_stream_of_the_test_project_in,
 };
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use serde_json::json;
 use serial_test::serial;
 
@@ -226,7 +227,8 @@ fn reconcile_making(
 fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refused() {
     ensure_test_mocks_registered();
     register_the_saved_link_fixture_node_types();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let the_picture_link = vec![format!("{NODE_A}/picture -> {NODE_B}/picture")];
     let stream = a_stream_loaded_from(
@@ -315,7 +317,8 @@ fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refus
 fn a_saved_link_whose_ends_travel_as_two_kinds_of_message_is_refused_by_a_load() {
     ensure_test_mocks_registered();
     register_the_saved_link_fixture_node_types();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let refusal = runner
         .load_stream_from_graph_snapshot(
@@ -346,7 +349,8 @@ fn a_saved_link_whose_ends_travel_as_two_kinds_of_message_is_refused_by_a_load()
 fn an_edit_replacing_a_sink_with_one_the_pin_types_refuse_is_refused() {
     ensure_test_mocks_registered();
     register_the_saved_link_fixture_node_types();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = a_stream_loaded_from(
         &runner,
@@ -382,7 +386,8 @@ fn an_edit_replacing_a_sink_with_one_the_pin_types_refuse_is_refused() {
 fn an_edit_remaking_a_kept_saved_link_into_a_sink_of_other_pin_types_is_refused() {
     ensure_test_mocks_registered();
     register_the_saved_link_fixture_node_types();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = a_stream_loaded_from(
         &runner,
@@ -467,7 +472,8 @@ fn a_reconcile_compares_a_link_carried_through_the_pool_as_the_link_it_was_given
 #[serial]
 fn two_kept_nodes_that_swap_names_are_renamed_and_keep_their_link() {
     ensure_test_mocks_registered();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = a_stream_loaded_from(
         &runner,
@@ -505,7 +511,8 @@ fn two_kept_nodes_that_swap_names_are_renamed_and_keep_their_link() {
 #[serial]
 fn a_node_whose_type_changes_on_a_stream_not_started_is_replaced_under_its_uuid() {
     ensure_test_mocks_registered();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = a_stream_loaded_from(
         &runner,
@@ -616,7 +623,8 @@ fn a_refused_document_leaves_the_node_types_the_stream_resolves_as_they_were() {
         .expect("the test path names a class");
     let newly_named_type = NodeClassImportPath::new("my_app.named_by_a_refused_reload:Blur")
         .expect("the test path names a class");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let describe_answer = project_directory.path().join("describe-answer.json");
     std::fs::write(
         &describe_answer,
@@ -765,7 +773,8 @@ fn a_document_feeding_an_island_into_the_app_process(switch_type: &str, linked: 
 #[serial]
 fn a_saved_link_the_engine_cannot_wire_is_set_aside_and_the_stream_plays_without_it() {
     ensure_test_mocks_registered();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     crate::core::test_support::a_view_reading_records_in(project_directory.path(), "program");
     let runner = Runner::new().expect("Runner::new");
     let stream = a_stream_loaded_from(

@@ -5,6 +5,7 @@
 //! clocks a load keys and renders, and the loads it refuses.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
@@ -12,7 +13,8 @@ fn a_graph_document_saved_from_a_running_stream_loads_back_as_the_same_graph() {
     let camera = register_test_type("RoundTripCamera", "_unused_in", "video");
     let display = register_test_type("RoundTripDisplay", "video_in", "_unused_out");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
     let first =
         an_empty_stream_loaded_into(&first_runner, project_directory.path(), "built-in-code");
@@ -117,7 +119,8 @@ fn a_loaded_stream_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_casti
  {
     let camera = register_test_type("StreamNameCastCamera", "_unused_in", "video");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = load(
         &runner,
@@ -170,8 +173,10 @@ fn a_loaded_stream_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_casti
 fn a_stream_id_already_loaded_is_refused_naming_where_the_first_came_from() {
     let camera = register_test_type("LoadedTwiceCamera", "_unused_in", "video");
 
-    let first_project_directory = tempfile::tempdir().expect("a project directory");
-    let second_project_directory = tempfile::tempdir().expect("a project directory");
+    let first_project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
+    let second_project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let first = runner
         .load_stream_from_graph_snapshot(
@@ -234,7 +239,8 @@ fn a_stream_id_already_loaded_is_refused_naming_where_the_first_came_from() {
 #[test]
 #[serial]
 fn a_graph_holding_no_node_loads_as_an_empty_stream() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let empty_stream = load(
@@ -264,7 +270,8 @@ fn a_graph_holding_no_node_loads_as_an_empty_stream() {
 fn a_load_refused_for_a_missing_link_port_adds_none_of_its_nodes() {
     let camera = register_test_type("MissingPortCamera", "frames_in", "video");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let refusal = the_refusal_of(
         load(
@@ -301,7 +308,8 @@ fn a_load_refused_for_a_missing_link_port_adds_none_of_its_nodes() {
 fn an_unresolved_node_renders_under_the_requested_path_and_refuses_to_load() {
     const UNRESOLVED: &str = "my_app::filters::NeverRegistered";
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "main");
     let _ = stream.add_node(NodeSpec::new(
@@ -336,7 +344,8 @@ fn a_load_refused_at_a_link_adds_no_stream() {
         &port_name_too_long_for_a_channel,
     );
     let display = register_test_type("LinkRefusedDisplay", "video_in", "_unused_out");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let refusal = the_refusal_of(
@@ -379,7 +388,8 @@ fn a_load_refused_at_a_link_adds_no_stream() {
 #[serial]
 fn a_streams_clock_loads_renders_and_loads_back() {
     let source = register_test_type("ClockedSource", "_unused_in", "video");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let graph = serde_json::json!({
         "stream": "slow-motion",
         "clock": {"mode": "scaled", "scale": 0.5, "step_ns": 1000},
@@ -404,7 +414,8 @@ fn a_streams_clock_loads_renders_and_loads_back() {
 #[serial]
 fn a_stream_on_real_time_renders_no_clock_key() {
     let source = register_test_type("UnclockedSource", "_unused_in", "video");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = load(
         &runner,
@@ -422,7 +433,8 @@ fn a_stream_on_real_time_renders_no_clock_key() {
 #[serial]
 fn a_clock_this_runtime_does_not_run_is_refused_at_load_naming_the_stream() {
     let source = register_test_type("SteppedSource", "_unused_in", "video");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     for clock in [
         serde_json::json!({"mode": "stepped", "step_ns": 0}),

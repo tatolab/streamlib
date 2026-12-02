@@ -19,6 +19,7 @@ use streamlib::sdk::error::Error;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::Runner;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// An empty stream loaded into `runner`, its project in `project_directory`.
 fn an_empty_stream_loaded_into(
@@ -88,7 +89,8 @@ fn node_names_in_the_graph_json(
 fn the_graph_json_carries_distinct_names_for_two_defaulted_nodes_of_one_type() {
     let camera = register_test_type("SuffixedCamera");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
@@ -111,7 +113,8 @@ fn the_graph_json_carries_distinct_names_for_two_defaulted_nodes_of_one_type() {
 fn the_read_back_name_is_the_cast_of_the_typed_one() {
     let camera = register_test_type("ReadBackCamera");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
@@ -131,7 +134,8 @@ fn the_read_back_name_is_the_cast_of_the_typed_one() {
 fn a_typed_duplicate_is_refused_by_name_and_adds_nothing() {
     let camera = register_test_type("TypedTwiceCamera");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
@@ -160,7 +164,8 @@ fn a_typed_duplicate_is_refused_by_name_and_adds_nothing() {
 fn the_suffix_never_reaches_the_node_type() {
     let camera = register_test_type("TypeUntouchedCamera");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
@@ -190,7 +195,8 @@ fn the_suffix_never_reaches_the_node_type() {
 fn the_default_name_comes_from_the_descriptor_not_the_import_path() {
     let widgetron = register_test_type_named("WidgetronImpl", "Widgetron");
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());

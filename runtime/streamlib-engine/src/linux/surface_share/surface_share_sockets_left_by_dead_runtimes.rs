@@ -94,6 +94,7 @@ fn is_a_socket_file(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn the_table_yields_each_bound_path_whatever_the_inode_padding_and_skips_unbound_sockets() {
@@ -122,7 +123,7 @@ Num       RefCount Protocol Flags    Type St Inode Path
 
     #[test]
     fn a_socket_neither_listed_nor_answering_is_removed_and_every_other_file_stays() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let dead_runtimes_socket = directory.path().join("surface-share-Rdead.sock");
         drop(std::os::unix::net::UnixListener::bind(&dead_runtimes_socket).unwrap());
         let listed_socket = directory.path().join("surface-share-Rlisted.sock");
@@ -152,7 +153,7 @@ Num       RefCount Protocol Flags    Type St Inode Path
 
     #[test]
     fn the_kernels_table_lists_a_socket_bound_but_not_yet_listening() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let bound_not_listening = directory.path().join("surface-share-Rstarting.sock");
         // SAFETY: plain socket, bind and close calls on a `sockaddr_un` this
         // test owns.

@@ -144,10 +144,11 @@ fn the_local_time_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn a_folder_lands_in_the_trash_with_its_info_and_a_second_one_of_its_name_beside_it() {
-        let root = tempfile::tempdir().unwrap();
+        let root = a_temporary_directory_at_owner_only_mode().unwrap();
         let trash = root.path().join("Trash");
         for round in ["first", "second"] {
             let folder = root.path().join("robot cell");
@@ -175,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_does_not_move_leaves_no_info_behind() {
-        let root = tempfile::tempdir().unwrap();
+        let root = a_temporary_directory_at_owner_only_mode().unwrap();
         let trash = root.path().join("Trash");
         let missing = root.path().join("gone");
         assert!(

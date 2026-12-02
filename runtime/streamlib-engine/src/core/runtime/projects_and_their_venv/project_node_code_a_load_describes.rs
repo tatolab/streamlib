@@ -76,9 +76,10 @@ fn read_every_node_code_file_under(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     fn a_project_holding(files: &[(&str, &str)]) -> tempfile::TempDir {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         for (path, contents) in files {
             let file_path = project_directory.path().join(path);
             std::fs::create_dir_all(file_path.parent().unwrap()).unwrap();

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use parking_lot::Mutex;
 use serial_test::serial;
@@ -46,7 +47,8 @@ fn a_running_stream_with_a_node_that_ignores_shutdown(
     String,
 ) {
     NODE_REGISTRY.register::<StopIgnoringShutdownTestNode::Node>();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(

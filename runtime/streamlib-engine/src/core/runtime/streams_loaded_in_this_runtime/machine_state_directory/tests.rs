@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::os::unix::fs::PermissionsExt;
 
 /// A record of the stream `stream_name` in the project folder `folder`, its UUIDs derived
@@ -39,7 +40,7 @@ fn file_names_in(directory: &Path) -> Vec<String> {
 
 #[test]
 fn a_written_record_reads_back_whole_from_a_file_named_after_its_stream_id() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records =
         StreamRecordsInTheStateDirectory::open(&state_directory.path().join("streams")).unwrap();
     let mut record = a_record_of("camera-app", "preview");
@@ -62,7 +63,7 @@ fn a_written_record_reads_back_whole_from_a_file_named_after_its_stream_id() {
 #[test]
 fn a_record_of_schema_8_or_earlier_is_read_as_an_earlier_runtimes() {
     for schema_version in [3, 4, 5, 6, 7, 8] {
-        let state_directory = tempfile::tempdir().unwrap();
+        let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
         std::fs::write(
             records.streams_directory().join("hello-main-0a1b2c.json"),
@@ -101,7 +102,7 @@ fn a_record_of_schema_8_or_earlier_is_read_as_an_earlier_runtimes() {
 
 #[test]
 fn a_current_record_holding_a_graph_is_refused() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of("camera-app", "preview");
     let mut written = serde_json::to_value(&record).unwrap();
@@ -119,7 +120,7 @@ fn a_current_record_holding_a_graph_is_refused() {
 
 #[test]
 fn a_failed_record_reads_back_whole() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let mut record = a_record_of("camera-app", "preview");
     record.failed_because = Some("the graph document does not parse".to_string());
@@ -135,7 +136,7 @@ fn a_failed_record_reads_back_whole() {
 
 #[test]
 fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_refused_load() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     for kind in [
         StreamFailureKind::ProjectVenvNotMade,
@@ -271,7 +272,7 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_it_is_stopped_o
 
 #[test]
 fn a_record_whose_id_begins_with_a_dot_is_read_like_any_other() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of(".config-app", "preview");
     assert!(
@@ -308,7 +309,7 @@ fn a_record_holds_its_id_and_location_under_the_current_schema_and_no_display_na
 
 #[test]
 fn the_streams_directory_is_owner_only_and_each_record_is_its_owners_alone() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let streams_directory = state_directory.path().join("streams");
     let records = StreamRecordsInTheStateDirectory::open(&streams_directory).unwrap();
     let record = a_record_of("camera-app", "preview");
@@ -325,7 +326,7 @@ fn the_streams_directory_is_owner_only_and_each_record_is_its_owners_alone() {
 
 #[test]
 fn a_rewrite_replaces_the_record_whole_and_leaves_no_temporary_file() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let first = a_record_of("camera-app", "preview");
     records.write(&first).unwrap();
@@ -346,7 +347,7 @@ fn a_rewrite_replaces_the_record_whole_and_leaves_no_temporary_file() {
 
 #[test]
 fn every_record_is_read_and_each_unreadable_one_is_reported_by_its_path() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let directory = records.streams_directory().to_path_buf();
     let camera = a_record_of("a-camera", "main");
@@ -383,7 +384,7 @@ fn every_record_is_read_and_each_unreadable_one_is_reported_by_its_path() {
 
 #[test]
 fn updates_from_many_threads_each_keep_what_the_others_changed() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of("camera-app", "preview");
     records.write(&record).unwrap();
@@ -414,7 +415,7 @@ fn updates_from_many_threads_each_keep_what_the_others_changed() {
 
 #[test]
 fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let mut renamed_while_it_loaded = a_record_of("camera-app", "preview");
     renamed_while_it_loaded.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Stop);
@@ -439,7 +440,7 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
 
 #[test]
 fn a_loads_record_keeps_the_pause_unless_the_load_holds_the_stream_stopped() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let mut paused = a_record_of("camera-app", "preview");
     paused.paused = true;
@@ -459,7 +460,7 @@ fn a_loads_record_keeps_the_pause_unless_the_load_holds_the_stream_stopped() {
 
 #[test]
 fn a_record_written_without_a_pause_reads_back_playing() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of("camera-app", "preview");
     let mut written_without_a_pause = serde_json::to_value(&record).unwrap();
@@ -493,7 +494,7 @@ fn a_pending_stop_records_a_record_stopped_until_its_action_finishes_it() {
 
 #[test]
 fn a_schema_2_record_is_read_as_an_earlier_runtimes_keyed_by_its_file_name() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     std::fs::write(
         records.streams_directory().join("main.json"),
@@ -545,7 +546,7 @@ fn a_schema_2_record_is_read_as_an_earlier_runtimes_keyed_by_its_file_name() {
 
 #[test]
 fn a_record_whose_stream_id_is_not_its_file_name_is_reported_unreadable_by_its_path() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let camera = a_record_of("a-camera", "main");
     records.write(&camera).unwrap();
@@ -574,7 +575,7 @@ fn a_record_whose_stream_id_is_not_its_file_name_is_reported_unreadable_by_its_p
 
 #[test]
 fn a_record_carrying_a_field_this_runtime_does_not_read_is_reported_naming_it() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of("camera-app", "preview");
     let mut record_document = serde_json::to_value(&record).unwrap();
@@ -596,7 +597,7 @@ fn a_record_carrying_a_field_this_runtime_does_not_read_is_reported_naming_it() 
 
 #[test]
 fn a_removed_record_is_gone_and_removing_it_again_reports_there_was_none() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of("camera-app", "preview");
     records.write(&record).unwrap();
@@ -609,7 +610,7 @@ fn a_removed_record_is_gone_and_removing_it_again_reports_there_was_none() {
 
 #[test]
 fn a_name_that_is_not_a_stream_id_names_no_record() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
 
     assert_eq!(records.record_path_of("../escape"), None);
@@ -619,7 +620,7 @@ fn a_name_that_is_not_a_stream_id_names_no_record() {
 
 #[test]
 fn a_streams_path_that_is_not_a_directory_is_refused_by_name() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let not_a_directory = state_directory.path().join("streams");
     std::fs::write(&not_a_directory, b"").unwrap();
 
