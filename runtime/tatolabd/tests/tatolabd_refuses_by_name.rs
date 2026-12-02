@@ -20,6 +20,7 @@ use common::{
 use streamlib::sdk::node_interpreter::lend_directory_in_the_runtime_unit;
 #[cfg(target_os = "macos")]
 use streamlib_runtime_client_contract::machine_directories_test_root::TEST_LOOPBACK_HTTP_PORT_ENVIRONMENT_VARIABLE;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 const A_REFUSAL_EXITS_WITHIN: Duration = Duration::from_secs(60);
 
@@ -206,7 +207,8 @@ fn a_state_directory_path_that_is_not_a_directory_is_refused_naming_it() {
 fn a_streams_directory_path_that_is_not_a_directory_is_refused_naming_it() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
-    std::fs::create_dir_all(machine_root.state_directory()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(machine_root.state_directory())
+        .unwrap();
     std::fs::set_permissions(
         machine_root.state_directory(),
         std::fs::Permissions::from_mode(0o700),
@@ -231,7 +233,8 @@ fn a_streams_directory_path_that_is_not_a_directory_is_refused_naming_it() {
 fn a_live_process_holding_the_local_api_socket(
     machine_root: &TatolabTestMachineRoot,
 ) -> std::os::unix::net::UnixListener {
-    std::fs::create_dir_all(machine_root.runtime_directory()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(machine_root.runtime_directory())
+        .unwrap();
     std::fs::set_permissions(
         machine_root.runtime_directory(),
         std::fs::Permissions::from_mode(0o700),

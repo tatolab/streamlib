@@ -16,6 +16,10 @@ use crate::core::test_support::{
 };
 use streamlib_consumer_rhi::runtime_unit_layout::carried_python_downloads_metadata_file_in;
 use streamlib_project_repository::TatolabProjectFile;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::{
+    create_directory_and_its_missing_parents_at_the_process_umask,
+    create_directory_at_the_process_umask,
+};
 
 mod carried_packages_and_lock_tests;
 mod venv_made_and_synced_again_tests;
@@ -37,7 +41,7 @@ impl ProjectAndAStubUv {
         let temporary_directory =
             a_temporary_directory_at_owner_only_mode().expect("a temporary directory");
         let project_directory = temporary_directory.path().join("project");
-        std::fs::create_dir(&project_directory).expect("the project directory");
+        create_directory_at_the_process_umask(&project_directory).expect("the project directory");
         std::fs::write(
             project_directory.join("pyproject.toml"),
             "[project]\nname = \"p\"\n",
@@ -70,7 +74,8 @@ impl ProjectAndAStubUv {
 
     /// Give the project a `.venv/bin/python` that is the script `body`.
     fn given_a_venv_interpreter_running(&self, body: &str) {
-        std::fs::create_dir_all(self.venv().join("bin")).expect("the venv's bin directory");
+        create_directory_and_its_missing_parents_at_the_process_umask(self.venv().join("bin"))
+            .expect("the venv's bin directory");
         write_an_executable_script_from_a_child_process(
             &self.interpreter(),
             &format!("#!/bin/sh\n{body}\n"),

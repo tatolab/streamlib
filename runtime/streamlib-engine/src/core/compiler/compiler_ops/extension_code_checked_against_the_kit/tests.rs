@@ -8,10 +8,12 @@ use std::path::Path;
 use super::checker_output_read::{CheckFolderPlaces, compiler_findings, linter_findings};
 use super::extension_sdk_kit_found::the_extension_sdk_kit_found;
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A stand-in kit at `directory`, written at `version`.
 fn a_kit_at(directory: &Path, version: &str) {
-    std::fs::create_dir_all(directory.join("check_folder")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(directory.join("check_folder"))
+        .unwrap();
     std::fs::write(
         directory.join("package.json"),
         format!(r#"{{"name": "@tatolab/tato-app-view-sdk", "version": "{version}"}}"#),
@@ -34,7 +36,7 @@ fn a_kit_at(directory: &Path, version: &str) {
 /// A stand-in program at `path` running `body` under `/bin/sh`, answering `--version` with
 /// `version_line`.
 fn a_program_at(path: &Path, version_line: &str, body: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(path.parent().unwrap()).unwrap();
     std::fs::write(
         path,
         format!(
@@ -49,7 +51,7 @@ fn a_program_at(path: &Path, version_line: &str, body: &str) {
 /// `slider.ts`, and carries an old `.js` file and a `.tsx` file.
 fn a_project_with_a_node_ui_folder(directory: &Path) {
     let node_ui = directory.join("node_ui");
-    std::fs::create_dir_all(node_ui.join("vendor")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(node_ui.join("vendor")).unwrap();
     std::fs::write(
         node_ui.join("tatolab_node_ui.json"),
         r#"{"contract": "1.1", "controls": [
@@ -193,7 +195,8 @@ fn a_template_is_read_from_the_first_kit_found_or_its_absence_names_the_kit() {
         &project.join("node_modules/@tatolab/tato-app-view-sdk"),
         "3.0.0",
     );
-    std::fs::create_dir_all(unit_kit.join("templates")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(unit_kit.join("templates"))
+        .unwrap();
     std::fs::write(
         unit_kit.join("templates/control.ts"),
         "// \"PIN_TYPE_NAME\"\n",
@@ -238,7 +241,7 @@ fn a_project_with_no_view_or_control_passes_both_checks_without_a_kit() {
 fn a_view_made_of_js_files_is_refused_naming_each_file_and_ts_without_a_kit() {
     let project = a_temporary_directory_at_owner_only_mode().unwrap();
     let view = project.path().join("views/monitor");
-    std::fs::create_dir_all(&view).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&view).unwrap();
     std::fs::write(view.join("tatolab_view.json"), "{}").unwrap();
     std::fs::write(view.join("index.js"), "export {}\n").unwrap();
 
@@ -442,9 +445,15 @@ fn a_folder_is_checked_with_its_tie_file_each_finding_placed_in_the_project_and_
 fn paths_reach_only_the_folders_they_name_a_file_of() {
     let project = a_temporary_directory_at_owner_only_mode().unwrap();
     a_project_with_a_node_ui_folder(project.path());
-    std::fs::create_dir_all(project.path().join("views/meter")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project.path().join("views/meter"),
+    )
+    .unwrap();
     std::fs::write(project.path().join("views/meter/tatolab_view.json"), "{}").unwrap();
-    std::fs::create_dir_all(project.path().join("views/no_manifest")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project.path().join("views/no_manifest"),
+    )
+    .unwrap();
 
     assert_eq!(
         the_extension_folders_to_check(project.path(), None),

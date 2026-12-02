@@ -15,6 +15,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::input_value_set_tests::the_input_named;
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// How long a write on a playing stream may take to reach a viewer of the output.
 const ARRIVES_WITHIN: Duration = Duration::from_secs(10);
@@ -36,7 +37,8 @@ fn a_project_bringing_the_deck_whose_stream_holds(nodes: Value) -> ProjectWithGr
         "stream": "main", "nodes": nodes, "links": [],
     }));
     let folder = project.path().join("views").join("deck");
-    std::fs::create_dir_all(&folder).expect("the view's folder");
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder)
+        .expect("the view's folder");
     std::fs::write(
         folder.join("tatolab_view.json"),
         json!({

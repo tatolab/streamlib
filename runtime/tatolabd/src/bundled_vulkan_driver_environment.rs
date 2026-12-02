@@ -63,11 +63,13 @@ fn bundled_icd_manifest_in_the_lend(lend_directory: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     fn a_lend_carrying_the_bundled_icd_manifest() -> tempfile::TempDir {
         let lend = tempfile::TempDir::new().unwrap();
         let manifest = bundled_icd_manifest_in_the_lend(lend.path());
-        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(manifest.parent().unwrap())
+            .unwrap();
         std::fs::write(&manifest, "{}").unwrap();
         lend
     }

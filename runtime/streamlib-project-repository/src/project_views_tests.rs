@@ -7,10 +7,11 @@ use serde_json::json;
 
 use super::*;
 use crate::project_file::{PROJECT_FILE_NAME, ProjectImport};
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 fn a_project_named(project_directory: &Path, name: &str) -> TatolabProjectFile {
     let project_file = TatolabProjectFile::of_a_new_project(name);
-    std::fs::create_dir_all(project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project_directory).unwrap();
     std::fs::write(
         project_directory.join(PROJECT_FILE_NAME),
         project_file.canonical_bytes().unwrap(),
@@ -23,7 +24,7 @@ fn a_view_folder_holding(project_directory: &Path, view_folder_name: &str, manif
     let folder = project_directory
         .join(PROJECT_VIEWS_DIRECTORY)
         .join(view_folder_name);
-    std::fs::create_dir_all(&folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder).unwrap();
     std::fs::write(folder.join(TATOLAB_VIEW_MANIFEST_FILE_NAME), manifest).unwrap();
 }
 
@@ -96,7 +97,10 @@ fn a_projects_views_and_its_imports_views_are_listed_each_under_the_project_brin
 fn a_view_folder_without_a_readable_manifest_is_listed_with_why_it_does_not_open() {
     let workspace = tempfile::tempdir().unwrap();
     let acme_dj = a_project_named(workspace.path(), "acme-dj").project;
-    std::fs::create_dir_all(workspace.path().join("views/empty")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        workspace.path().join("views/empty"),
+    )
+    .unwrap();
     a_view_folder_holding(workspace.path(), "garbled", "{ not json");
     a_view_folder_holding(
         workspace.path(),
@@ -306,7 +310,8 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
     let sample_directory = samples_directory.join("acme-dj");
     let sample = a_project_named(&sample_directory, "Acme DJ");
     a_view_folder_holding(&sample_directory, "deck", deck_manifest);
-    std::fs::create_dir_all(sample_directory.join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(sample_directory.join("streams"))
+        .unwrap();
     let deck_in_the_sample = the_view_type_of(sample.project, "deck");
     for (stream, node_types) in [
         (
@@ -327,7 +332,8 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
     }
     let plain_before = std::fs::read(sample_directory.join("streams/plain.graph.json")).unwrap();
     let copy_directory = workspace.path().join("my-set");
-    std::fs::create_dir_all(copy_directory.join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(copy_directory.join("streams"))
+        .unwrap();
     let already_there = serde_json::to_vec_pretty(&a_stream_placing(&["Acme DJ:deck"])).unwrap();
     std::fs::write(
         copy_directory.join("streams/already-there.graph.json"),

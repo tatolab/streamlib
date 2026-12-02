@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// What [`Runner::remove_one_stream`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,8 +354,10 @@ impl ProjectWithGraphDocuments {
 
     fn write_the_graph_document_bytes(&self, stream_name: &str, document: &str) {
         let path = self.graph_document_path_of(stream_name);
-        std::fs::create_dir_all(path.parent().expect("a streams directory"))
-            .expect("the streams directory");
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            path.parent().expect("a streams directory"),
+        )
+        .expect("the streams directory");
         std::fs::write(path, document).expect("the graph document");
     }
 

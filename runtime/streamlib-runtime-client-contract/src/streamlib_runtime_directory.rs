@@ -364,6 +364,7 @@ fn refuse_a_fallback_directory_this_uid_cannot_trust(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process_umask_kept_from_iceoryx2_listener_binds::create_directory_at_the_process_umask;
     use crate::test_support::a_temporary_directory_at_owner_only_mode;
     use std::os::unix::fs::PermissionsExt;
 
@@ -570,7 +571,7 @@ mod tests {
         for arm in BOTH_RESOLVER_ARMS {
             let shared_temporary_directory = a_temporary_directory_at_owner_only_mode().unwrap();
             let fallback = fallback_path_for(shared_temporary_directory.path());
-            std::fs::create_dir(&fallback).unwrap();
+            create_directory_at_the_process_umask(&fallback).unwrap();
             std::fs::set_permissions(&fallback, std::fs::Permissions::from_mode(mode)).unwrap();
 
             let refusal = refusal_text(resolve_with(
@@ -734,7 +735,7 @@ mod tests {
         ] {
             std::fs::write(directory.path().join(file_name), b"").unwrap();
         }
-        std::fs::create_dir(directory.path().join("iox2")).unwrap();
+        create_directory_at_the_process_umask(directory.path().join("iox2")).unwrap();
 
         let mut listed = directory
             .surface_share_socket_paths_of_every_runtime()

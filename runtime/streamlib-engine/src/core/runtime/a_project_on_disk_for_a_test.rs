@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use streamlib_project_repository::{PROJECT_FILE_NAME, TatolabProjectFile};
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 use super::{OptionsForLoadingOneStream, StreamEnvironment, StreamLocation};
@@ -58,7 +59,8 @@ fn the_test_project_at(project_directory: &Path) -> Uuid {
     }
     let project_file =
         TatolabProjectFile::of_a_new_project(THE_NAME_OF_A_PROJECT_ON_DISK_FOR_A_TEST);
-    std::fs::create_dir_all(project_directory).expect("a test project's directory");
+    create_directory_and_its_missing_parents_at_the_process_umask(project_directory)
+        .expect("a test project's directory");
     std::fs::write(
         project_directory.join(PROJECT_FILE_NAME),
         project_file

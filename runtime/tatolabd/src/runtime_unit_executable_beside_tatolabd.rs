@@ -65,6 +65,7 @@ fn runtime_unit_executable_beside(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     #[test]
     fn an_executable_is_found_in_the_directory_tatolabd_sits_in() {
@@ -82,7 +83,10 @@ mod tests {
     fn the_typescript_compiler_is_found_in_its_directory_beside_tatolabd() {
         let runtime_unit_bin = tempfile::tempdir().unwrap();
         let tatolabd = runtime_unit_bin.path().join("tatolabd");
-        std::fs::create_dir_all(runtime_unit_bin.path().join("typescript")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            runtime_unit_bin.path().join("typescript"),
+        )
+        .unwrap();
         std::fs::write(runtime_unit_bin.path().join("typescript/tsc"), "tsc").unwrap();
 
         assert_eq!(

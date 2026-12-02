@@ -208,6 +208,7 @@ fn open_segment_for_append(path: &Path) -> io::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_at_the_process_umask;
 
     fn read_all(path: &Path) -> String {
         std::fs::read_to_string(path).unwrap()
@@ -586,7 +587,7 @@ mod tests {
         let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
         let path = tmp.path().join("Rabc-1000.jsonl");
         let blocking_directory = tmp.path().join("Rabc-1000.jsonl.rotating");
-        std::fs::create_dir(&blocking_directory).unwrap();
+        create_directory_at_the_process_umask(&blocking_directory).unwrap();
         let mut w = JsonlBatchedWriter::open(&path, 1, false, rotating_every(1, None)).unwrap();
 
         assert!(w.append_record(&numbered_record(0)).is_err());

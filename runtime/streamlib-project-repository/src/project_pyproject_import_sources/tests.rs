@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 fn an_import_named(project_directory: &Path, folder: &str, name: &str) -> ProjectImport {
     let import_folder = project_directory.join("imports").join(folder);
-    std::fs::create_dir_all(&import_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&import_folder).unwrap();
     std::fs::write(
         import_folder.join(PYPROJECT_FILE_NAME),
         format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),

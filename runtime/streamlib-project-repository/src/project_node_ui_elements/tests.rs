@@ -8,10 +8,11 @@ use streamlib_runtime_client_contract::local_api_wire_contract::NodeUiControlPin
 
 use super::*;
 use crate::project_file::{PROJECT_FILE_NAME, ProjectImport};
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 fn a_project_named(project_directory: &Path, name: &str) -> TatolabProjectFile {
     let project_file = TatolabProjectFile::of_a_new_project(name);
-    std::fs::create_dir_all(project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project_directory).unwrap();
     std::fs::write(
         project_directory.join(PROJECT_FILE_NAME),
         project_file.canonical_bytes().unwrap(),
@@ -22,7 +23,7 @@ fn a_project_named(project_directory: &Path, name: &str) -> TatolabProjectFile {
 
 fn a_node_ui_manifest_in(module_directory: &Path, manifest: &str) {
     let folder = module_directory.join(NODE_UI_DIRECTORY);
-    std::fs::create_dir_all(&folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder).unwrap();
     std::fs::write(folder.join(NODE_UI_MANIFEST_FILE_NAME), manifest).unwrap();
 }
 

@@ -163,11 +163,13 @@ fn the_project_file_a_path_names(project_directory: &Path, path: &Path) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     #[test]
     fn a_path_is_named_relative_to_the_project_and_what_history_skips_is_left_out() {
         let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project.path().join("env")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("env"))
+            .unwrap();
         std::fs::write(project.path().join("env/pyvenv.cfg"), b"").unwrap();
         let named = |relative: &str| {
             the_project_file_a_path_names(project.path(), &project.path().join(relative))
@@ -234,8 +236,14 @@ mod tests {
     fn a_file_written_in_the_folder_is_told_once_gathered_and_a_hidden_one_is_not() {
         let project = tempfile::tempdir().unwrap();
         let resolved_project_directory = std::fs::canonicalize(project.path()).unwrap();
-        std::fs::create_dir_all(resolved_project_directory.join("nodes")).unwrap();
-        std::fs::create_dir_all(resolved_project_directory.join(".git")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            resolved_project_directory.join("nodes"),
+        )
+        .unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            resolved_project_directory.join(".git"),
+        )
+        .unwrap();
         let (files_told_changed_to_the_test, files_told_changed) =
             mpsc::channel::<ProjectFilesToldChanged>();
         let _watch = ProjectFilesChangedOutsideTheRuntimeWatch::of_the_project_in(

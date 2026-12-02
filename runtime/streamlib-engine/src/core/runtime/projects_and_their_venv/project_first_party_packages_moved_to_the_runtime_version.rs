@@ -415,6 +415,7 @@ mod tests {
     };
     use parking_lot::Mutex;
     use std::path::PathBuf;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_at_the_process_umask;
 
     const RUNTIME_VERSION: &str = "0.68.29";
 
@@ -578,7 +579,8 @@ mod tests {
             let temporary_directory =
                 a_temporary_directory_at_owner_only_mode().expect("a temporary directory");
             let project_directory = temporary_directory.path().join("project");
-            std::fs::create_dir(&project_directory).expect("the project directory");
+            create_directory_at_the_process_umask(&project_directory)
+                .expect("the project directory");
             std::fs::write(project_directory.join("uv.lock"), uv_lock).expect("the uv.lock");
             let uv_runs = temporary_directory.path().join("uv-runs");
             let stub_uv = temporary_directory.path().join("uv");

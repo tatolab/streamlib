@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_placements_uuids() {
@@ -17,7 +18,8 @@ fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_pla
     let node_inside_the_placed_stream = Uuid::new_v4();
     let placement_of_the_held_stream = Uuid::new_v4();
     let streams_directory = project_directory.path().join("streams");
-    std::fs::create_dir_all(&streams_directory).expect("a streams directory");
+    create_directory_and_its_missing_parents_at_the_process_umask(&streams_directory)
+        .expect("a streams directory");
     std::fs::write(
         streams_directory.join("held.graph.json"),
         serde_json::json!({ "asset": held_stream_asset, "links": [], "nodes": [{
@@ -258,7 +260,8 @@ fn a_node_referencing_an_imported_image_asset_loads() {
         import_settings: serde_json::Map::new(),
     };
     let sidecar = project.path().join(image.path.sidecar_path());
-    std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(sidecar.parent().unwrap())
+        .unwrap();
     std::fs::write(&sidecar, image.sidecar_bytes().unwrap()).unwrap();
     project.write_the_graph_document(the_graph_of_a_stream_reading_the_image_asset(
         "camera",
