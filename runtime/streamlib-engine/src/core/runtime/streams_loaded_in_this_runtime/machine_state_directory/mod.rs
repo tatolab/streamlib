@@ -184,6 +184,20 @@ impl StreamRecord {
         self.failed_because.is_some()
     }
 
+    /// Whether the stream is failed because its project's `.venv` was not made.
+    pub fn is_failed_as_its_venv_was_not_made(&self) -> bool {
+        self.is_failed() && self.failed_as == Some(StreamFailureKind::ProjectVenvNotMade)
+    }
+
+    /// Forget the stream's failure when it is failed because its project's `.venv` was not
+    /// made, leaving any other failure as it is.
+    pub fn forget_a_failure_of_its_venv(&mut self) {
+        if self.is_failed_as_its_venv_was_not_made() {
+            self.failed_because = None;
+            self.failed_as = None;
+        }
+    }
+
     /// Whether the stream, failed for crashing the runtime, crashed it again held from its
     /// document with none of its node code read, so a start loads none of it.
     pub fn crashed_the_runtime_even_held_from_its_document(&self) -> bool {

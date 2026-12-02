@@ -293,6 +293,13 @@ impl Runner {
                 listed.push_front(Ok(StreamRecordAsRead::Current(record)));
                 continue;
             };
+            let record = if venv_made_outside_the_lock.is_ok()
+                && record.is_failed_as_its_venv_was_not_made()
+            {
+                forget_the_venv_failure_of_a_record_whose_venv_is_now_made(stream_records, record)
+            } else {
+                record
+            };
             let playback_after_the_load = if record.stopped || record.is_failed() {
                 ProjectPlaybackAfterItsLoad::HeldStopped
             } else {
@@ -951,5 +958,36 @@ pub(super) fn log_the_previous_runtime_runs_crash(crash: &CrashOfThePreviousRunt
             "the runtime's previous run ended without a clean stop and recorded no crash — a \
              SIGKILL, or an out-of-memory kill; repeated, it is a runtime bug to file"
         );
+    }
+}
+
+/// `record`, recorded failed because its project's `.venv` was not made, with that failure
+/// forgotten now that the venv is made, so it loads as it was before it failed. A record the
+/// forgetting could not write stays failed, held stopped as before.
+fn forget_the_venv_failure_of_a_record_whose_venv_is_now_made(
+    stream_records: &StreamRecordsInTheStateDirectory,
+    record: StreamRecord,
+) -> StreamRecord {
+    match stream_records.change_the_record(
+        &record.stream_id,
+        StreamRecord::forget_a_failure_of_its_venv,
+    ) {
+        Ok(Some(forgotten)) => {
+            tracing::info!(
+                "the stream `{}` was failed because its `.venv` was not made, and the venv is \
+                 made now, so it re-loads as it was before it failed",
+                record.stream_id
+            );
+            forgotten
+        }
+        Ok(None) => record,
+        Err(not_written) => {
+            tracing::error!(
+                "the stream `{}` has its `.venv` made now, but its venv failure was not \
+                 forgotten, so it stays failed: {not_written}",
+                record.stream_id
+            );
+            record
+        }
     }
 }

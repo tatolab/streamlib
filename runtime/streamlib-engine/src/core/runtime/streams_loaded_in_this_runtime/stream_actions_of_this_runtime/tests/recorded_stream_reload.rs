@@ -679,3 +679,40 @@ fn the_reload_at_the_start_holds_stopped_and_records_failed_in_uvs_words_a_strea
     );
     assert!(failed_because.contains("re-load"), "{failed_because}");
 }
+
+/// Mental revert: keep the venv failure on the record, and the stream re-loads held stopped
+/// and failed even though its venv is made now.
+#[test]
+#[serial]
+fn the_reload_at_the_start_makes_the_venv_of_a_stream_failed_for_it_and_plays_it_once_made() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let camera = project.stream_id_of("camera");
+    let mut failed_for_its_venv = a_record_of(&project, "camera");
+    failed_for_its_venv.fail_as(
+        StreamFailureKind::ProjectVenvNotMade,
+        "an earlier run's uv could not make the venv".to_string(),
+    );
+    records_in(state_directory.path())
+        .write(&failed_for_its_venv)
+        .unwrap();
+    let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    stub_uv.handed_to(&runner);
+
+    let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
+
+    assert_eq!(stub_uv.runs(), ["sync"], "the venv sync is tried again");
+    assert!(
+        matches!(
+            reloads.as_slice(),
+            [StreamReloadAtTheStart::Reloaded { stream_id }] if *stream_id == camera
+        ),
+        "{reloads:?}"
+    );
+    assert_eq!(
+        the_record_of(state_directory.path(), &camera).failed_because,
+        None,
+        "the venv failure is forgotten once the venv is made"
+    );
+}
