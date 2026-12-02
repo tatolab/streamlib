@@ -97,7 +97,7 @@ fn refusal_words_of(error: &NSError) -> String {
 
 /// The state of Tato Studio Camera: running whenever its device is there,
 /// otherwise what macOS's answer says of why not.
-pub fn tato_studio_camera_state() -> TatoStudioCameraStateOnTheWire {
+pub(crate) fn tato_studio_camera_state() -> TatoStudioCameraStateOnTheWire {
     if tato_studio_camera_device_is_there() {
         return TatoStudioCameraStateOnTheWire::Running;
     }
