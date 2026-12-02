@@ -42,7 +42,7 @@ fn the_pin_group_count_node_type_registered() {
     });
 }
 
-/// A project whose stream `main` holds one `taps` node with its count left at its default.
+/// A project whose stream `main` holds one `taps` node holding no count.
 fn a_project_holding_a_taps_node() -> ProjectWithGraphDocuments {
     the_pin_group_count_node_type_registered();
     ProjectWithGraphDocuments::holding(json!({
@@ -62,17 +62,16 @@ fn the_taps_outputs_in(graph: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Mental-revert: a count not read back from the saved value leaves the node at one slot.
+/// Mental-revert: a count not read back from the saved value leaves the node with no slot.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_count_set_with_set_node_input_value_is_saved_grows_the_group_and_one_undo_takes_it_back()
 {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_holding_a_taps_node();
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
-    assert_eq!(
-        the_taps_outputs_in(&engine.the_live_graph_of(&stream_id)),
-        ["taps.0.tap"],
-        "the count's default holds one slot"
+    assert!(
+        the_taps_outputs_in(&engine.the_live_graph_of(&stream_id)).is_empty(),
+        "a node holding no count, link or slot value holds no slot"
     );
 
     let applied = engine
@@ -107,9 +106,8 @@ async fn a_count_set_with_set_node_input_value_is_saved_grows_the_group_and_one_
         json!({}),
         "one undo takes the saved count off"
     );
-    assert_eq!(
-        the_taps_outputs_in(&engine.the_live_graph_of(&stream_id)),
-        ["taps.0.tap"],
+    assert!(
+        the_taps_outputs_in(&engine.the_live_graph_of(&stream_id)).is_empty(),
         "and gives the slots back"
     );
 }

@@ -12953,6 +12953,48 @@
               "input"
             ],
             "description": "Set the value one of a node's inputs holds while no link feeds it, or take it off so the\ninput reads its declared default."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "stream": {
+                "type": "string",
+                "description": "The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds."
+              },
+              "level": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project."
+              },
+              "node": {
+                "type": "string",
+                "description": "The node, by the UUID `graph` lists as its `id` and `add_node` answers; in `transact`, also the `as` of a node an earlier `add_node` of the same transaction adds."
+              },
+              "group": {
+                "type": "string",
+                "description": "The pin group, by the name `describe_node_types` lists it under, e.g. `layers`."
+              },
+              "edit": {
+                "$ref": "#/components/schemas/PinGroupEdit",
+                "description": "What is done to the group's elements."
+              },
+              "operation": {
+                "type": "string",
+                "const": "edit_pin_group"
+              }
+            },
+            "required": [
+              "operation",
+              "stream",
+              "node",
+              "group",
+              "edit"
+            ],
+            "description": "Add, take out, duplicate or move one element of a node's pin group, each link and value\nof the elements it shifts moving with them, as one step of history."
           }
         ],
         "description": "One action on a stream's graph, as every caller sends it and history records it."
@@ -12982,6 +13024,91 @@
           "port"
         ],
         "description": "One end of a link a graph action names: a node, one of its ports, and the member of a bundle\nport it starts or ends at, if any."
+      },
+      "PinGroupEdit": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "add"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "One element added after the last, unwired and holding no value."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "element": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "remove"
+              }
+            },
+            "required": [
+              "kind",
+              "element"
+            ],
+            "description": "Element `element` taken out with its links and values, each later one moving down one."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "element": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "duplicate"
+              }
+            },
+            "required": [
+              "kind",
+              "element"
+            ],
+            "description": "A copy of element `element` placed after it, holding its values and the links into its\ninputs, each later one moving up one."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "element": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "to": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "move"
+              }
+            },
+            "required": [
+              "kind",
+              "element",
+              "to"
+            ],
+            "description": "Element `element` moved to index `to`, each one between moving one to make room."
+          }
+        ],
+        "description": "What an `edit_pin_group` does to a node's pin group, each element by its index from 0."
       },
       "GraphEditMode": {
         "oneOf": [
@@ -18955,10 +19082,6 @@
             "type": "string",
             "description": "What the group is for."
           },
-          "slots": {
-            "$ref": "#/components/schemas/NodeTypePinGroupSlots",
-            "description": "How many slots a node holds."
-          },
           "inputs": {
             "type": "array",
             "items": {
@@ -18977,26 +19100,10 @@
         "required": [
           "name",
           "documentation",
-          "slots",
           "inputs",
           "outputs"
         ],
-        "description": "A pin group of a node type: a slot of inputs and outputs that repeats on each node."
-      },
-      "NodeTypePinGroupSlots": {
-        "oneOf": [
-          {
-            "type": "string",
-            "const": "follow_their_wires",
-            "description": "One empty slot after the last a link reaches: wiring the empty slot adds the next."
-          },
-          {
-            "type": "string",
-            "const": "set_by_the_input_of_the_groups_name",
-            "description": "As many as the node's input named after the group says."
-          }
-        ],
-        "description": "How many slots a node holds in a pin group."
+        "description": "A pin group of a node type: a slot of inputs and outputs that repeats on each node, as many\ntimes as the node's input named after the group says."
       },
       "NodeTypeNotDescribed": {
         "type": "object",

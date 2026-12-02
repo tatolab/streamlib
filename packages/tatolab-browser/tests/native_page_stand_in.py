@@ -9,6 +9,9 @@ from __future__ import annotations
 WHAT_THE_TABS_DID: "list[tuple[str, str, int, int, tuple[str, ...]]]" = []
 """Each `("opened" | "closed", url, width, height, wired inputs)`, in order."""
 
+ELEMENT_COUNTS_EACH_TAB_OPENED_WITH: "list[dict[str, int]]" = []
+"""How many elements each array of inputs held, by its name, as each tab opened, in order."""
+
 URL_THE_HOST_REFUSES = "https://refused.example/"
 
 
@@ -45,6 +48,7 @@ class PageRecordingItsOpenAndClose:
         transparent_background: bool,
         audio_sample_rate: int,
         output_pool_rotation_depth: int,
+        page_input_element_counts: "dict[str, int]",
     ) -> None:
         if url == URL_THE_HOST_REFUSES:
             raise BrowserPageRefusedByTheBrowserHost(f"the browser host refused the page: {url}")
@@ -54,6 +58,7 @@ class PageRecordingItsOpenAndClose:
             height,
             tuple(port for _, port in (*video_input_ports, *audio_input_ports)),
         )
+        ELEMENT_COUNTS_EACH_TAB_OPENED_WITH.append(dict(page_input_element_counts))
         WHAT_THE_TABS_DID.append(("opened", *self.opened))
 
     def close(self) -> None:

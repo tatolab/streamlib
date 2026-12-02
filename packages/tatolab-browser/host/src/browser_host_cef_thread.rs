@@ -541,11 +541,15 @@ fn open_a_tab(
 fn page_input_tracks_extra_info(
     tab_request: &BrowserHostTabRequest,
 ) -> Result<Option<DictionaryValue>, String> {
-    if tab_request.page_input_tracks.is_empty() {
+    if tab_request.page_input_tracks.is_empty() && tab_request.page_input_element_counts.is_empty()
+    {
         return Ok(None);
     }
-    let page_input_tracks_json = serde_json::to_string(&tab_request.page_input_tracks)
-        .map_err(|failure| format!("the page's inputs could not be written as JSON: {failure}"))?;
+    let page_input_tracks_json = serde_json::to_string(&serde_json::json!({
+        "tracks": tab_request.page_input_tracks,
+        "element_counts": tab_request.page_input_element_counts,
+    }))
+    .map_err(|failure| format!("the page's inputs could not be written as JSON: {failure}"))?;
     let extra_info =
         dictionary_value_create().ok_or("CEF refused a dictionary for the page's inputs")?;
     extra_info.set_string(

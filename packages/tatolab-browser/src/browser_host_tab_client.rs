@@ -157,6 +157,8 @@ pub struct BrowserPagePorts {
     pub data_input_port: ModuleHostInputPort,
     /// The wired video and audio inputs the page takes as tracks.
     pub page_input_ports: Vec<PageInputPort>,
+    /// How many elements each array of page inputs holds, wired or not, by the array's name.
+    pub page_input_element_counts: std::collections::BTreeMap<String, u32>,
 }
 
 /// One wired input the page takes as a track, and the port it is read from.
@@ -1130,6 +1132,7 @@ impl BrowserPageRendering {
                 .iter()
                 .map(|page_input_port| page_input_port.track.clone())
                 .collect(),
+            page_input_element_counts: ports.page_input_element_counts.clone(),
         };
         tab_request
             .refuse_what_cef_cannot_render()

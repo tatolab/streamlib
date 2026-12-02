@@ -477,6 +477,11 @@ pub(super) fn graph_operation_for_the_request(
                 to,
             })
         }
+        StreamGraphAction::EditPinGroup { .. } => Err(
+            "an `edit_pin_group` is applied as the disconnects, connects and value sets it is made \
+             of, never as one operation"
+                .into(),
+        ),
         StreamGraphAction::RemoveNote { note, .. } => Ok(StreamGraphOperation::RemoveNote {
             note: staged_graph.note(the_note_named(&note)?)?,
         }),

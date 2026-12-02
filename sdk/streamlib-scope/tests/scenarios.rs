@@ -309,7 +309,7 @@ fn a_compositor_gains_a_layer_live_and_an_opacity_drag_builds_no_kernel() {
     assert!(scope.wait_until_settled(SETTLE));
     assert_eq!(kernel_builds.load(Ordering::SeqCst), after_first);
 
-    // Wire the empty slot: a third layer. The kernels follow without a rebuild of the node.
+    // Add a third layer. The kernels follow without a rebuild of the node.
     scope.write(|writes| {
         writes.write(
             layers,

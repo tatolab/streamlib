@@ -6,9 +6,8 @@
 Each field of the slot is read as a class node's own field or pin is, so its pin types, modes,
 defaults and refusals are the same, and a refusal names the node and `<group>.<field>`. The
 group is stamped as the engine reads one: its name, description, and the inputs and outputs of
-one slot, each named as its field. Which slot count the group has follows from its slot, as the
-engine finds it: one empty slot after the last wired one when the slot holds an input that is
-no setting, else as many as the node's Integer input named after the group says.
+one slot, each named as its field. Each node holds as many slots as its Integer input named
+after the group says, which the engine declares for every group.
 """
 
 from __future__ import annotations
@@ -61,15 +60,6 @@ class ClassNodePinGroup:
 
     declared: DeclaredPinGroup
     """The group as the engine reads it."""
-
-    @property
-    def follows_its_wires(self) -> bool:
-        """Whether the group has one empty slot after the last wired one, rather than as many as
-        the node's input named after it says: its slot holds an input that is no setting."""
-        return any(
-            port.get("input_mode", {}).get("mode") != "handed_to_its_node"
-            for port in self.declared["inputs"]
-        )
 
     def slot_port(self, slot: int, port: str) -> str:
         """The port of `port` in slot `slot`, `layers.0.picture`."""

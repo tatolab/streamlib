@@ -1992,7 +1992,29 @@ export type StreamGraphAction = ({
    */
   value?: unknown;
   operation: "set_node_input_value";
-});
+}) | {
+  /**
+   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   */
+  stream: string;
+  /**
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   */
+  level?: Array<string>;
+  /**
+   * The node, by the UUID `graph` lists as its `id` and `add_node` answers; in `transact`, also the `as` of a node an earlier `add_node` of the same transaction adds.
+   */
+  node: string;
+  /**
+   * The pin group, by the name `describe_node_types` lists it under, e.g. `layers`.
+   */
+  group: string;
+  /**
+   * What is done to the group's elements.
+   */
+  edit: PinGroupEdit;
+  operation: "edit_pin_group";
+};
 
 /**
  * One end of a link a graph action names: a node, one of its ports, and the member of a bundle
@@ -2012,6 +2034,23 @@ export interface StreamGraphActionLinkEnd {
    */
   member?: string | null;
 }
+
+/**
+ * What an `edit_pin_group` does to a node's pin group, each element by its index from 0.
+ */
+export type PinGroupEdit = {
+  kind: "add";
+} | {
+  element: number;
+  kind: "remove";
+} | {
+  element: number;
+  kind: "duplicate";
+} | {
+  element: number;
+  to: number;
+  kind: "move";
+};
 
 /**
  * Whether a graph edit is kept.
@@ -5329,7 +5368,8 @@ export interface NodeTypePortDescribed {
 }
 
 /**
- * A pin group of a node type: a slot of inputs and outputs that repeats on each node.
+ * A pin group of a node type: a slot of inputs and outputs that repeats on each node, as many
+ * times as the node's input named after the group says.
  */
 export interface NodeTypePinGroupDescribed {
   /**
@@ -5341,10 +5381,6 @@ export interface NodeTypePinGroupDescribed {
    */
   documentation: string;
   /**
-   * How many slots a node holds.
-   */
-  slots: NodeTypePinGroupSlots;
-  /**
    * The inputs each slot holds, each named as its pin; a slot's port is named
    * `<group>.<index>.<pin>`.
    */
@@ -5354,11 +5390,6 @@ export interface NodeTypePinGroupDescribed {
    */
   outputs: Array<NodeTypePortDescribed>;
 }
-
-/**
- * How many slots a node holds in a pin group.
- */
-export type NodeTypePinGroupSlots = "follow_their_wires" | "set_by_the_input_of_the_groups_name";
 
 /**
  * A node type named that the runtime could not describe.
@@ -6587,6 +6618,7 @@ export interface ControlContractComponents {
   TransactRequest: TransactRequest;
   StreamGraphAction: StreamGraphAction;
   StreamGraphActionLinkEnd: StreamGraphActionLinkEnd;
+  PinGroupEdit: PinGroupEdit;
   GraphEditMode: GraphEditMode;
   ProjectTransactionAuthorArgument: ProjectTransactionAuthorArgument;
   ProjectTransactionAuthorKindArgument: ProjectTransactionAuthorKindArgument;
@@ -6737,7 +6769,6 @@ export interface ControlContractComponents {
   NodeValueLifetime: NodeValueLifetime;
   NodeTypePortDescribed: NodeTypePortDescribed;
   NodeTypePinGroupDescribed: NodeTypePinGroupDescribed;
-  NodeTypePinGroupSlots: NodeTypePinGroupSlots;
   NodeTypeNotDescribed: NodeTypeNotDescribed;
   SetNodeTypeGroupRequest: SetNodeTypeGroupRequest;
   SetNodeTypeGroupToolResult: SetNodeTypeGroupToolResult;

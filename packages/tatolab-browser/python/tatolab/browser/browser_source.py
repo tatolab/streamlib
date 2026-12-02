@@ -12,12 +12,12 @@ and published as an Image frame; the page's audio is published on `audio` as
 planar f32 Channels blocks;
 every `data` message reaches the page as a `tatolab:data` DOM event, and every
 `window.tatolab.publish(object)` call is written to `events`. `video_in` and
-`audio_in` are arrays of inputs, pin groups that grow by one element as their
-last one is wired and shrink as it is unwired. Each wired element reaches the
-page as a `MediaStreamTrack`, `window.tatolab.inputTrack("video_in", 0)`, which
-a page draws or plays like any camera or microphone track; an unwired one is
-`null`, and `window.tatolab.inputTracks("audio_in")` gives every element's
-track in order. When the host
+`audio_in` are arrays of inputs, pin groups holding as many elements as are
+added, none until one is. Each wired element reaches the page as a
+`MediaStreamTrack`, `window.tatolab.inputTrack("video_in", 0)`, which a page
+draws or plays like any camera or microphone track; an unwired one is `null`,
+and `window.tatolab.inputTracks("audio_in")` gives every element's track in
+order, one per element the array holds. When the host
 ends, the runtime starts it again and the page opens again in it, receiving the
 latest `data` messages that arrived meanwhile, up to 256 of them and 64 MiB.
 A page the host can no longer render, or a host the runtime gives up on, fails
@@ -27,9 +27,9 @@ Changing any input while the stream plays opens a new tab off the frame thread,
 while the page before keeps publishing; the new one is taken at the node's next
 tick and the tab before is closed. A size change publishes into slots of the
 new size, and the output pool releases the old ones once nothing holds them. A
-page that fails to open leaves the one before publishing. An element added to
-or taken off either array opens a new tab the same way, and which elements are
-wired is read as each tab opens.
+page that fails to open leaves the one before publishing. An element added to,
+taken off or moved in either array opens a new tab the same way, and which
+elements are wired is read as each tab opens.
 """
 
 from __future__ import annotations
@@ -259,14 +259,16 @@ def BrowserSource(
 
     def open_the_page() -> PageOpenInTheBrowserHost:
         page_url = page_url_of(url.get())
+        video_elements = video_in.get()
+        audio_elements = audio_in.get()
         wired_video_input_ports = [
             page_input_port(VIDEO_INPUT_GROUP, index, "video")
-            for index, element in enumerate(video_in.get())
+            for index, element in enumerate(video_elements)
             if element.video.inbound_link_names()
         ]
         wired_audio_input_ports = [
             page_input_port(AUDIO_INPUT_GROUP, index, "audio")
-            for index, element in enumerate(audio_in.get())
+            for index, element in enumerate(audio_elements)
             if element.audio.inbound_link_names()
         ]
         log.info(
@@ -289,6 +291,7 @@ def BrowserSource(
             transparent_background.get(),
             audio_sample_rate.get(),
             output_pool_rotation_depth.get(),
+            {VIDEO_INPUT_GROUP: len(video_elements), AUDIO_INPUT_GROUP: len(audio_elements)},
         )
         return PageOpenInTheBrowserHost(rendering, page_url)
 

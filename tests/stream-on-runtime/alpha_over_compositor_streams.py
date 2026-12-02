@@ -79,7 +79,7 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
 }
 
 
-#: The layer wired into a playing two-layer compositor's empty slot, over grey and red.
+#: The layer added to a playing two-layer compositor, over grey and red.
 BLUE_LAYER_WIRED_WHILE_PLAYING = LAYERS_BY_SCENARIO["red_on_layer_1_blue_on_layer_2"][2]
 
 #: How often the probe of the stream a layer joins while playing reports the newest composite.

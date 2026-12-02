@@ -161,12 +161,10 @@ def test_a_slots_output_follows_the_input_of_its_own_slot() -> None:
     }
 
 
-def test_a_group_holding_an_input_follows_its_wires_and_one_holding_only_outputs_has_its_count_set() -> None:
+def test_the_ports_of_a_group_of_inputs_and_of_one_of_outputs_repeat_slot_by_slot() -> None:
     (layers,) = Stack.pin_groups
     (elements,) = Unpack.pin_groups
 
-    assert layers.follows_its_wires
-    assert not elements.follows_its_wires
     assert layers.slot_ports(2) == (
         [
             "layers.0.picture",

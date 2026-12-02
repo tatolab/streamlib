@@ -32,7 +32,7 @@ pub use streamlib_node_schema::{
     ImageOutputPortFrameRate, ImageStreamContentLightLevel, ImageStreamFacts, ImageStreamFrameRate,
     ImageStreamMasteringDisplayColourVolume, NodeClassImportPath, NodeClassShortName, NodeKind,
     NodeReferenceInConfig, NodeScheduling, NodeValueLifetime, PIN_GROUP_MOST_SLOTS,
-    PacketsStreamFacts, PinGroupDescriptor, PinGroupSlotCount, PinGroupSlotPort, PortStreamFacts,
+    PacketsStreamFacts, PinGroupDescriptor, PinGroupSlotPort, PortStreamFacts,
     output_port_frame_rate_resolved_against_config,
     refuse_audio_window_beside_a_skipping_delivery_profile,
     refuse_stream_facts_of_another_pin_type,

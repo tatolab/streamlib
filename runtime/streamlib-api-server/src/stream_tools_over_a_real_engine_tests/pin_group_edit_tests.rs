@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A disconnect of a middle slot of a pin group following its wires, over a real engine: the
-//! later slot's link moves down into the gap in the same transaction, in the saved document and
-//! in the stream's graph, the node keeps one empty slot after it, and one undo puts every link
-//! back in its slot.
+//! An `edit_pin_group` taking out a middle element of a pin group, over a real engine: the later
+//! element's link moves down in the same transaction, in the saved document and in the stream's
+//! graph, the node holds one element fewer and no empty one, and one undo puts every link back
+//! in its element. A disconnect alone leaves its element in place, unwired.
 
 use streamlib::sdk::descriptors::{
     NodeClassImportPath, NodeClassShortName, PinDeclaration, PinGroupDescriptor, PinType,
@@ -13,8 +13,8 @@ use streamlib::sdk::descriptors::{
 
 use super::*;
 
-const SOURCE_TYPE: &str = "pin_group_gap_test:Source";
-const MIXER_TYPE: &str = "pin_group_gap_test:Mixer";
+const SOURCE_TYPE: &str = "pin_group_edit_test:Source";
+const MIXER_TYPE: &str = "pin_group_edit_test:Mixer";
 const MIXER_UUID: &str = "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d";
 const SOURCE_UUIDS: [&str; 3] = [
     "5e5e5e5e-5e5e-4e5e-8e5e-5e5e5e5e5e50",
@@ -42,7 +42,7 @@ fn a_node_type(node_type: &str) -> NodeDescriptor {
     )
 }
 
-fn the_pin_group_gap_node_types_registered() {
+fn the_pin_group_edit_node_types_registered() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| {
         for descriptor in [
@@ -56,14 +56,14 @@ fn the_pin_group_gap_node_types_registered() {
         ] {
             NODE_REGISTRY
                 .register_descriptor_only(descriptor)
-                .expect("each pin group gap node type is registered here alone");
+                .expect("each pin group edit node type is registered here alone");
         }
     });
 }
 
 /// Three sources, each linked into one slot of the mixer's `layers`.
 fn a_project_whose_mixer_has_three_linked_slots() -> ProjectWithGraphDocuments {
-    the_pin_group_gap_node_types_registered();
+    the_pin_group_edit_node_types_registered();
     let mut nodes = vec![json!({ "id": MIXER_UUID, "name": "mixer", "type": MIXER_TYPE })];
     let mut links = Vec::new();
     for (slot, source) in SOURCE_UUIDS.iter().enumerate() {
@@ -96,9 +96,52 @@ fn the_mixers_inputs_in(graph: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Mental-revert: without the gap closed, `s2` stays linked into slot 2 past the empty slot 1.
+/// Mental-revert: with the gap a disconnect leaves closed, `s2` moves down into element 1.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_disconnect_of_a_middle_slot_moves_the_later_link_down_and_one_undo_puts_it_back() {
+async fn a_disconnect_of_a_middle_element_leaves_it_in_place_unwired() {
+    let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
+    let project = a_project_whose_mixer_has_three_linked_slots();
+    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let stream = json!(project.stream_asset_of("main"));
+
+    engine
+        .the_answer_or_the_refusal_of(
+            "disconnect",
+            json!({
+                "stream": stream,
+                "source": { "node": SOURCE_UUIDS[1], "port": "value" },
+                "target": { "node": MIXER_UUID, "port": "layers.1.layer" },
+                "author": an_agent_named("alice"),
+            }),
+        )
+        .await
+        .expect("the disconnect applies");
+
+    let live = engine.the_live_graph_of(&stream_id);
+    assert_eq!(
+        links_by_node_name_in(&live),
+        [
+            "s0/value -> mixer/layers.0.layer",
+            "s2/value -> mixer/layers.2.layer",
+        ],
+        "{live}"
+    );
+    assert_eq!(
+        the_mixers_inputs_in(&live),
+        [
+            "layers",
+            "layers.0.layer",
+            "layers.1.layer",
+            "layers.2.layer"
+        ],
+        "three elements and no empty one past them"
+    );
+}
+
+/// Mental-revert: without the later element's link moved down, the count can't shrink past
+/// `s2`'s element and the remove is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_puts_it_back() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_mixer_has_three_linked_slots();
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
@@ -115,31 +158,35 @@ async fn a_disconnect_of_a_middle_slot_moves_the_later_link_down_and_one_undo_pu
 
     let applied = engine
         .the_answer_or_the_refusal_of(
-            "disconnect",
+            "transact",
             json!({
-                "stream": stream,
-                "source": { "node": SOURCE_UUIDS[1], "port": "value" },
-                "target": { "node": MIXER_UUID, "port": "layers.1.layer" },
                 "author": an_agent_named("alice"),
+                "operations": [{
+                    "operation": "edit_pin_group",
+                    "stream": stream,
+                    "node": MIXER_UUID,
+                    "group": "layers",
+                    "edit": { "kind": "remove", "element": 1 },
+                }],
             }),
         )
         .await
-        .expect("the disconnect applies");
+        .expect("the remove applies");
 
-    let closed = [
+    let removed = [
         "s0/value -> mixer/layers.0.layer",
         "s2/value -> mixer/layers.1.layer",
     ];
     assert_eq!(
         links_by_node_name_in(&project.the_graph_document_of("main")),
-        closed
+        removed
     );
     let live = engine.the_live_graph_of(&stream_id);
-    assert_eq!(links_by_node_name_in(&live), closed, "{live}");
+    assert_eq!(links_by_node_name_in(&live), removed, "{live}");
     assert_eq!(
         the_mixers_inputs_in(&live),
-        ["layers.0.layer", "layers.1.layer", "layers.2.layer"],
-        "one empty slot after the last linked one"
+        ["layers", "layers.0.layer", "layers.1.layer"],
+        "two elements and no empty one past them"
     );
 
     let undone = tool_answer(
@@ -161,10 +208,17 @@ async fn a_disconnect_of_a_middle_slot_moves_the_later_link_down_and_one_undo_pu
             &project.the_graph_document_of("main")
         )),
         as_loaded,
-        "each link is back in its slot"
+        "each link is back in its element"
     );
+    let live = engine.the_live_graph_of(&stream_id);
+    assert_eq!(sorted(links_by_node_name_in(&live)), as_loaded);
     assert_eq!(
-        sorted(links_by_node_name_in(&engine.the_live_graph_of(&stream_id))),
-        as_loaded
+        the_mixers_inputs_in(&live),
+        [
+            "layers",
+            "layers.0.layer",
+            "layers.1.layer",
+            "layers.2.layer"
+        ]
     );
 }

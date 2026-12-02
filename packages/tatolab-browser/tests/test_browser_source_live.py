@@ -17,7 +17,11 @@ from typing import Any, Callable
 
 import pytest
 
-from native_page_stand_in import URL_THE_HOST_REFUSES, WHAT_THE_TABS_DID
+from native_page_stand_in import (
+    ELEMENT_COUNTS_EACH_TAB_OPENED_WITH,
+    URL_THE_HOST_REFUSES,
+    WHAT_THE_TABS_DID,
+)
 from tatolab.browser.browser_source import BrowserSource
 from tatolab.runtime._node_function_running import NodeFunctionRunning
 
@@ -61,6 +65,7 @@ def playing() -> "Any":
     """The node set up on `FIRST_PAGE` at 640x360, once its tab opened, its pins, each
     element's bound as its array grows, and the ports an element bound from then on is wired on."""
     WHAT_THE_TABS_DID.clear()
+    ELEMENT_COUNTS_EACH_TAB_OPENED_WITH.clear()
     ctx = ContextLendingPorts()
     pins: "dict[str, Any]" = {port: object() for port in ("data", "video", "audio", "events")}
     wired_ports: "set[str]" = set()
@@ -104,7 +109,8 @@ def test_an_element_wired_onto_an_array_opens_a_tab_taking_it_and_lends_its_port
 ) -> None:
     """Mental-revert: read the arrays once in the body, and an element added while the stream
     plays opens no tab taking it; lend every element's port at each open, and the next open
-    lends a port already lent."""
+    lends a port already lent; count the wired elements alone, and the page's
+    `inputTracks("video_in")` leaves out the unwired element before the wired one."""
     running, ctx, _, wired_ports = playing
     wired_ports.update({"video_in.1.video", "audio_in.0.audio"})
 
@@ -125,6 +131,11 @@ def test_an_element_wired_onto_an_array_opens_a_tab_taking_it_and_lends_its_port
         ([], ["video_in.1.video"]),
         ([], ["audio_in.0.audio"]),
     ]
+    assert ELEMENT_COUNTS_EACH_TAB_OPENED_WITH == [
+        {"video_in": 0, "audio_in": 0},
+        {"video_in": 2, "audio_in": 1},
+        {"video_in": 0, "audio_in": 1},
+    ], "the page is told every element, the unwired `video_in.0` among them"
 
 
 def test_a_new_size_opens_a_tab_of_that_size_with_the_elements_wired_then(playing: "Any") -> None:

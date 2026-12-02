@@ -148,6 +148,10 @@ pub(super) fn what_a_graph_action_names<Stream>(
         StreamGraphAction::RemoveNode { node, .. }
         | StreamGraphAction::RenameNode { node, .. }
         | StreamGraphAction::SetStudioFields { node, .. } => names_a_node(node),
+        StreamGraphAction::EditPinGroup { node, group, .. } => WhatAGraphOperationNames {
+            field: Some(group.clone()),
+            ..names_a_node(node)
+        },
         StreamGraphAction::SetNodeInputValue { node, input, .. } => WhatAGraphOperationNames {
             field: Some(input.clone()),
             ..names_a_node(node)
