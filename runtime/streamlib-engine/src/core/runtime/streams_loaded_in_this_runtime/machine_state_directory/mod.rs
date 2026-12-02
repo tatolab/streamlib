@@ -249,14 +249,19 @@ impl StreamRecord {
     }
 
     /// Whether the runtime starts the stream again by itself: it waits to start again, and is not
-    /// stopped once its pending actions run.
+    /// stopped once its pending actions run, nor being removed.
     pub fn starts_again_by_itself(&self) -> bool {
-        self.waits_to_start_again() && !self.is_stopped_once_its_pending_stream_actions_run()
+        self.waits_to_start_again()
+            && !self.is_stopped_once_its_pending_stream_actions_run()
+            && !self
+                .pending_stream_actions
+                .iter()
+                .any(|pending| pending.kind == PendingStreamActionKind::Remove)
     }
 
-    /// Whether the stream waits for the runtime to start it again, a queued stop or close aside,
-    /// which may yet be cancelled: its start was refused, of a kind the runtime makes again, and
-    /// it is open, not stopped, and not being removed.
+    /// Whether the stream waits for the runtime to start it again, a queued stop, close or
+    /// removal aside, which may yet be cancelled: its start was refused, of a kind the runtime
+    /// makes again, and it is open and not stopped.
     pub fn waits_to_start_again(&self) -> bool {
         self.is_failed()
             && self
@@ -264,10 +269,6 @@ impl StreamRecord {
                 .is_some_and(StreamFailureKind::is_a_refused_start_the_runtime_makes_again)
             && !self.closed
             && !self.stopped
-            && !self
-                .pending_stream_actions
-                .iter()
-                .any(|pending| pending.kind == PendingStreamActionKind::Remove)
     }
 
     /// Forget the stream's failure when it is a refused start the runtime makes again, its

@@ -23,8 +23,8 @@ enum AStartAgain {
     Landed,
     /// It was refused again, and the stream still waits to start.
     RefusedAgain,
-    /// It was not tried, and the stream still waits to start: a stop or close queued on it may
-    /// yet be cancelled, or its record could not be read.
+    /// It was not tried, and the stream still waits to start: a stop, close or removal queued on it
+    /// may yet be cancelled, or its record could not be read.
     NotYet,
     /// Nothing is left to start: the stream ended or was taken out of the runtime, a stop or a
     /// close reached it, a start of its owner's landed, or it was refused for a reason a start
