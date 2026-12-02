@@ -16,8 +16,11 @@
 //! refuses it as already in progress, and macOS records the extension enabled
 //! anyway, answering every later request for that version "already active".
 //! So when the device has not appeared a while after macOS says the extension
-//! is on, the runtime turns it off and on again, once a run, which makes macOS
-//! submit its job afresh.
+//! is on, the camera reads as not running, and the person turns it off and on
+//! in System Settings, which asks nothing of them. Turning it off from here
+//! would not do: macOS asks for an administrator's password, then uninstalls
+//! the extension, so turning it on again is a new install the person must
+//! allow again.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,11 +73,7 @@ enum ActivationAnswer {
     WaitingForApproval,
     /// macOS said the extension is on, at this instant.
     On(Instant),
-    /// macOS said the extension is on, its device never appeared, and turning
-    /// it off and on again is under way.
-    TurningOffAndOnAgain,
-    /// macOS said the extension is on and its device never appeared, even
-    /// after turning it off and on again was tried.
+    /// macOS said the extension is on and its device never appeared.
     OnWithoutItsDevice,
     /// macOS turns it on only after a restart.
     OnAfterTheNextRestart,
@@ -136,7 +135,6 @@ fn state_without_the_device(
         ActivationAnswer::On(_) | ActivationAnswer::OnWithoutItsDevice => {
             TatoStudioCameraStateOnTheWire::NotRunning
         }
-        ActivationAnswer::TurningOffAndOnAgain => TatoStudioCameraStateOnTheWire::TurningOn,
         ActivationAnswer::OnAfterTheNextRestart => {
             TatoStudioCameraStateOnTheWire::WaitingForRestart
         }
@@ -249,71 +247,6 @@ impl CameraExtensionActivationDelegate {
     }
 }
 
-define_class!(
-    /// Turns the extension back on once macOS has turned it off, so its job is
-    /// submitted afresh; records and logs what macOS answered otherwise.
-    #[unsafe(super(NSObject))]
-    #[name = "StreamlibCameraExtensionDeactivationDelegate"]
-    struct CameraExtensionDeactivationDelegate;
-
-    unsafe impl NSObjectProtocol for CameraExtensionDeactivationDelegate {}
-
-    unsafe impl OSSystemExtensionRequestDelegate for CameraExtensionDeactivationDelegate {
-        #[unsafe(method(request:actionForReplacingExtension:withExtension:))]
-        fn action_for_replacing(
-            &self,
-            _request: &OSSystemExtensionRequest,
-            _existing: &OSSystemExtensionProperties,
-            _replacement: &OSSystemExtensionProperties,
-        ) -> OSSystemExtensionReplacementAction {
-            OSSystemExtensionReplacementAction::Replace
-        }
-
-        #[unsafe(method(requestNeedsUserApproval:))]
-        fn request_needs_user_approval(&self, _request: &OSSystemExtensionRequest) {
-            record_the_answer(ActivationAnswer::WaitingForApproval);
-            tracing::info!(
-                "{TATO_STUDIO_CAMERA_NAME}: turning it off waits for the person's approval"
-            );
-        }
-
-        #[unsafe(method(request:didFinishWithResult:))]
-        fn request_did_finish(
-            &self,
-            _request: &OSSystemExtensionRequest,
-            result: OSSystemExtensionRequestResult,
-        ) {
-            if result == OSSystemExtensionRequestResult::WillCompleteAfterReboot {
-                record_the_answer(ActivationAnswer::OnAfterTheNextRestart);
-                tracing::warn!(
-                    "{TATO_STUDIO_CAMERA_NAME}: macOS turns it off only after a restart"
-                );
-            } else {
-                tracing::info!("{TATO_STUDIO_CAMERA_NAME}: off, so it is turned on again");
-                submit(Submission::Activation);
-            }
-        }
-
-        #[unsafe(method(request:didFailWithError:))]
-        fn request_did_fail(&self, _request: &OSSystemExtensionRequest, error: &NSError) {
-            record_the_answer(ActivationAnswer::OnWithoutItsDevice);
-            tracing::warn!(
-                code = error.code(),
-                error = %error.localizedDescription(),
-                "{TATO_STUDIO_CAMERA_NAME}: macOS refused to turn it off, so it stays without its device"
-            );
-        }
-    }
-);
-
-impl CameraExtensionDeactivationDelegate {
-    fn new() -> Retained<Self> {
-        let this = Self::alloc().set_ivars(());
-        // SAFETY: `init` is `NSObject`'s designated initializer.
-        unsafe { msg_send![super(this), init] }
-    }
-}
-
 /// A request, its delegate and the queue it answers on, kept for the life of
 /// the process: the request holds its delegate weakly.
 struct RequestInFlight {
@@ -331,46 +264,19 @@ static REQUESTS_IN_FLIGHT: Mutex<Vec<RequestInFlight>> = Mutex::new(Vec::new());
 /// Whether this run has asked macOS for the extension at all.
 static ACTIVATION_ASKED: AtomicBool = AtomicBool::new(false);
 
-/// Whether this run has turned the extension off and on again, which it does
-/// once: a second try would find what the first did.
-static TURNED_OFF_AND_ON_AGAIN: AtomicBool = AtomicBool::new(false);
-
-/// What a request asks of macOS.
-#[derive(Debug, Clone, Copy)]
-enum Submission {
-    Activation,
-    Deactivation,
-}
-
-/// Submit a request for the extension, kept alive for the life of the process.
-fn submit(submission: Submission) {
+/// Submit the activation request, kept alive for the life of the process.
+fn submit_the_activation() {
     let queue = DispatchQueue::new("com.tatolab.runtime.camera-extension-activation", None);
     let identifier = NSString::from_str(CAMERA_EXTENSION_BUNDLE_IDENTIFIER);
-    // SAFETY: the queue is serial and lives as long as the request; each
+    record_the_answer(ActivationAnswer::Asked);
+    // SAFETY: the queue is serial and lives as long as the request; the
     // delegate is kept alive below for the life of the process.
     let (request, delegate) = unsafe {
-        match submission {
-            Submission::Activation => {
-                record_the_answer(ActivationAnswer::Asked);
-                let request = OSSystemExtensionRequest::activationRequestForExtension_queue(
-                    &identifier,
-                    &queue,
-                );
-                let delegate = CameraExtensionActivationDelegate::new();
-                request.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-                (request, Retained::into_super(delegate))
-            }
-            Submission::Deactivation => {
-                record_the_answer(ActivationAnswer::TurningOffAndOnAgain);
-                let request = OSSystemExtensionRequest::deactivationRequestForExtension_queue(
-                    &identifier,
-                    &queue,
-                );
-                let delegate = CameraExtensionDeactivationDelegate::new();
-                request.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-                (request, Retained::into_super(delegate))
-            }
-        }
+        let request =
+            OSSystemExtensionRequest::activationRequestForExtension_queue(&identifier, &queue);
+        let delegate = CameraExtensionActivationDelegate::new();
+        request.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        (request, Retained::into_super(delegate))
     };
     // SAFETY: the request is fully set up above.
     unsafe { OSSystemExtensionManager::sharedManager().submitRequest(&request) };
@@ -385,7 +291,7 @@ fn submit(submission: Submission) {
 }
 
 /// Once macOS says the extension is on, look for its device a while later,
-/// and turn the extension off and on again when it has not appeared.
+/// and record that the camera is not running when it has not appeared.
 fn check_that_the_device_appears() {
     let checked = std::thread::Builder::new()
         .name("tato-studio-camera-device-check".to_owned())
@@ -406,19 +312,11 @@ fn check_that_the_device_appears() {
                     return;
                 }
             }
-            if TURNED_OFF_AND_ON_AGAIN.swap(true, Ordering::SeqCst) {
-                record_the_answer(ActivationAnswer::OnWithoutItsDevice);
-                tracing::warn!(
-                    "{TATO_STUDIO_CAMERA_NAME}: macOS says it is on, yet its device has not \
-                     appeared even after turning it off and on again"
-                );
-                return;
-            }
+            record_the_answer(ActivationAnswer::OnWithoutItsDevice);
             tracing::warn!(
-                "{TATO_STUDIO_CAMERA_NAME}: macOS says it is on, yet its device has not appeared, \
-                 so it is turned off and on again"
+                "{TATO_STUDIO_CAMERA_NAME}: macOS says it is on, yet its device has not appeared; \
+                 the person turns it off and on in System Settings"
             );
-            submit(Submission::Deactivation);
         });
     if let Err(no_thread) = checked {
         tracing::warn!(
@@ -449,7 +347,7 @@ pub fn activate_the_carried_camera_extension() {
     if ACTIVATION_ASKED.swap(true, Ordering::SeqCst) {
         return;
     }
-    submit(Submission::Activation);
+    submit_the_activation();
     tracing::info!(
         extension = %carried_extension,
         "{TATO_STUDIO_CAMERA_NAME}: asked macOS to activate the carried Camera Extension"
