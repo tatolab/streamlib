@@ -292,43 +292,52 @@ fn an_over_long_monitor_device_id_composes_nothing_rather_than_a_plain_target() 
     );
 }
 
-/// WirePlumber links a capture stream whose `target.object` it cannot find to the session's
-/// default source unless the stream sets `node.dont-fallback`, so every named capture device
-/// carries it, on the monitor path too; the default and playback streams carry none.
+/// WirePlumber links a stream whose `target.object` it cannot find to the session's default source
+/// or sink unless the stream sets `node.dont-fallback`, so every named device carries it, in both
+/// directions and on the monitor path too; a stream on the default device carries none.
+///
+/// Mental revert: set it on capture streams only, and a speaker whose sink leaves the session
+/// between the listing and the link plays on the default sink.
 #[test]
-fn a_named_capture_device_asks_the_session_not_to_fall_back_to_its_default() {
+fn a_named_device_asks_the_session_not_to_fall_back_to_its_default() {
     let dont_fallback = ("node.dont-fallback".to_string(), "true".to_string());
-    for device_id in [
-        "alsa_input.usb-gone.mono",
-        "streamlib-fixture-audio-sink.monitor",
+    for (direction, device_id) in [
+        (
+            audio_shim::STREAM_DIRECTION_CAPTURE,
+            "alsa_input.usb-gone.mono",
+        ),
+        (
+            audio_shim::STREAM_DIRECTION_CAPTURE,
+            "streamlib-fixture-audio-sink.monitor",
+        ),
+        (
+            audio_shim::STREAM_DIRECTION_PLAYBACK,
+            "streamlib-fixture-audio-sink",
+        ),
     ] {
-        let properties =
-            composed_stream_properties(audio_shim::STREAM_DIRECTION_CAPTURE, Some(device_id))
-                .expect("a named device composes properties");
+        let properties = composed_stream_properties(direction, Some(device_id))
+            .expect("a named device composes properties");
         assert!(
             properties.contains(&dont_fallback),
             "{device_id}: {properties:?}"
         );
     }
-    for (direction, device_id) in [
-        (audio_shim::STREAM_DIRECTION_CAPTURE, None),
-        (
-            audio_shim::STREAM_DIRECTION_PLAYBACK,
-            Some("streamlib-fixture-audio-sink"),
-        ),
+    for direction in [
+        audio_shim::STREAM_DIRECTION_CAPTURE,
+        audio_shim::STREAM_DIRECTION_PLAYBACK,
     ] {
-        let properties = composed_stream_properties(direction, device_id)
-            .expect("the stream composes properties");
+        let properties =
+            composed_stream_properties(direction, None).expect("the stream composes properties");
         assert!(
             !properties
                 .iter()
                 .any(|(key, _)| key == "node.dont-fallback"),
-            "{device_id:?}: {properties:?}"
+            "{direction}: {properties:?}"
         );
     }
 }
 
-fn a_capture_request_for(device_id: Option<&str>) -> AudioDeviceStreamRequest {
+fn a_request_for(device_id: Option<&str>) -> AudioDeviceStreamRequest {
     AudioDeviceStreamRequest {
         device_id: device_id.map(str::to_owned),
         deviceless_pacing_clock: Arc::new(crate::core::context::SoftwareAudioClock::with_defaults()),
@@ -337,31 +346,45 @@ fn a_capture_request_for(device_id: Option<&str>) -> AudioDeviceStreamRequest {
     }
 }
 
-fn a_session_listing_one_source() -> AudioCaptureDeviceListing {
-    AudioCaptureDeviceListing {
-        devices: vec![crate::core::context::AudioCaptureDevice {
-            id: "alsa_input.usb-mic.mono".to_owned(),
-            name: "USB Microphone".to_owned(),
-            kind: crate::core::context::AudioCaptureDeviceKind::Input,
-        }],
-        default_output_monitor_device_id: None,
-    }
+fn a_session_listing_one_source() -> Vec<ListedAudioDevice> {
+    vec![ListedAudioDevice {
+        id: "alsa_input.usb-mic.mono".to_owned(),
+        name: "USB Microphone".to_owned(),
+    }]
 }
 
-/// Whether the capture open went on to open a stream, and on which device.
-fn the_device_a_capture_open_reached(device_id: Option<&str>) -> Result<Option<String>> {
-    open_only_a_capture_device_the_session_lists(
-        &a_capture_request_for(device_id),
-        || Ok(a_session_listing_one_source()),
+fn a_session_listing_one_sink() -> Vec<ListedAudioDevice> {
+    vec![ListedAudioDevice {
+        id: "alsa_output.usb-headset.analog-stereo".to_owned(),
+        name: "USB Headset".to_owned(),
+    }]
+}
+
+/// Whether an open went on to open a stream, and on which device.
+fn the_device_an_open_reached(
+    direction: AudioStreamDirection,
+    device_id: Option<&str>,
+) -> Result<Option<String>> {
+    let listed = match direction {
+        AudioStreamDirection::Capture => a_session_listing_one_source(),
+        AudioStreamDirection::Playback => a_session_listing_one_sink(),
+    };
+    open_only_a_device_the_session_lists(
+        direction,
+        &a_request_for(device_id),
+        || Ok(listed),
         |request| Ok(request.device_id.clone()),
     )
 }
 
 #[test]
 fn a_capture_open_on_a_device_the_session_does_not_list_is_refused_before_opening() {
-    let refusal = the_device_a_capture_open_reached(Some("alsa_input.usb-gone.mono"))
-        .expect_err("the device is not listed")
-        .to_string();
+    let refusal = the_device_an_open_reached(
+        AudioStreamDirection::Capture,
+        Some("alsa_input.usb-gone.mono"),
+    )
+    .expect_err("the device is not listed")
+    .to_string();
     assert!(
         refusal.contains("'alsa_input.usb-gone.mono'")
             && refusal.contains("alsa_input.usb-mic.mono (USB Microphone)"),
@@ -372,24 +395,79 @@ fn a_capture_open_on_a_device_the_session_does_not_list_is_refused_before_openin
 #[test]
 fn a_capture_open_on_a_listed_device_opens_it() {
     assert_eq!(
-        the_device_a_capture_open_reached(Some("alsa_input.usb-mic.mono")).unwrap(),
+        the_device_an_open_reached(
+            AudioStreamDirection::Capture,
+            Some("alsa_input.usb-mic.mono")
+        )
+        .unwrap(),
         Some("alsa_input.usb-mic.mono".to_owned())
     );
 }
 
+/// A speaker naming a sink the session does not list is refused as missing, naming the sinks it
+/// does list, and no stream is opened.
+///
+/// Mental revert: open a playback stream without the check, and the session links it to its
+/// default sink, so the speaker plays somewhere other than where it was pointed.
 #[test]
-fn a_capture_open_on_the_default_device_opens_without_asking_for_the_listing() {
-    let opened = open_only_a_capture_device_the_session_lists(
-        &a_capture_request_for(None),
-        || panic!("the default device needs no listing"),
-        |request| Ok(request.device_id.clone()),
+fn a_playback_open_on_a_sink_the_session_does_not_list_is_refused_as_missing_before_opening() {
+    let refusal = open_only_a_device_the_session_lists(
+        AudioStreamDirection::Playback,
+        &a_request_for(Some("alsa_output.usb-gone.analog-stereo")),
+        || Ok(a_session_listing_one_sink()),
+        |_| -> Result<()> { panic!("no stream opens on a sink the session does not list") },
+    )
+    .expect_err("the sink is not listed");
+    assert!(
+        matches!(
+            refusal,
+            Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::Missing,
+                ..
+            })
+        ),
+        "{refusal:?}"
     );
-    assert_eq!(opened.unwrap(), None);
+    let refusal = refusal.to_string();
+    assert!(
+        refusal.contains("'alsa_output.usb-gone.analog-stereo'")
+            && refusal.contains("for playback")
+            && refusal.contains("alsa_output.usb-headset.analog-stereo (USB Headset)"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_playback_open_on_a_listed_sink_opens_it() {
+    assert_eq!(
+        the_device_an_open_reached(
+            AudioStreamDirection::Playback,
+            Some("alsa_output.usb-headset.analog-stereo")
+        )
+        .unwrap(),
+        Some("alsa_output.usb-headset.analog-stereo".to_owned())
+    );
+}
+
+#[test]
+fn an_open_on_the_default_device_opens_without_asking_for_the_listing() {
+    for direction in [
+        AudioStreamDirection::Capture,
+        AudioStreamDirection::Playback,
+    ] {
+        let opened = open_only_a_device_the_session_lists(
+            direction,
+            &a_request_for(None),
+            || panic!("the default device needs no listing"),
+            |request| Ok(request.device_id.clone()),
+        );
+        assert_eq!(opened.unwrap(), None, "{direction:?}");
+    }
 }
 
 /// The direction the monitor convention does *not* apply to: a speaker
-/// pointed at `<sink>.monitor` wants that sink, and asking for its monitor
-/// would target a capture endpoint nothing can be played into.
+/// must target a sink itself, and asking for a sink's monitor would target a
+/// capture endpoint nothing can be played into.
 ///
 /// Mental revert: share one property composition across both directions and
 /// a playback stream announces itself as `Capture` with

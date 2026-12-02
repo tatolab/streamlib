@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The PipeWire arm's capture devices: the session's audio sources, and each sink's monitor under
-//! the `<sink>.monitor` id a capture stream opens it by.
+//! The PipeWire arm's devices: the session's audio sources, and each sink's monitor under the
+//! `<sink>.monitor` id a capture stream opens it by, for capture; the session's sinks, for playback.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
@@ -102,6 +102,23 @@ impl PipeWireAudioNode {
     }
 }
 
+/// A device the session lists for a stream in one direction: the id the stream names it by, and
+/// the name it is shown by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ListedAudioDevice {
+    pub(super) id: String,
+    pub(super) name: String,
+}
+
+impl From<AudioCaptureDevice> for ListedAudioDevice {
+    fn from(device: AudioCaptureDevice) -> Self {
+        Self {
+            id: device.id,
+            name: device.name,
+        }
+    }
+}
+
 /// The session's audio nodes and the default sink and source its `default` metadata names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct PipeWireAudioNodesListed {
@@ -157,6 +174,27 @@ impl PipeWireAudioNodesListed {
             devices: inputs.chain(monitors).collect(),
             default_output_monitor_device_id,
         }
+    }
+}
+
+impl PipeWireAudioNodesListed {
+    /// Every sink a playback stream can target, by the `node.name` it targets, the default one
+    /// first.
+    pub(super) fn playback_devices(&self) -> Vec<ListedAudioDevice> {
+        moved_to_the_front(
+            self.nodes.iter().filter(|node| node.plays()).collect(),
+            |node| Some(node.node_name.as_str()) == self.default_sink_name.as_deref(),
+        )
+        .into_iter()
+        .map(|sink| ListedAudioDevice {
+            id: sink.node_name.clone(),
+            name: sink
+                .node_description
+                .clone()
+                .filter(|description| !description.trim().is_empty())
+                .unwrap_or_else(|| sink.node_name.clone()),
+        })
+        .collect()
     }
 }
 

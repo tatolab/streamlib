@@ -506,10 +506,9 @@ uint32_t streamlib_pipewire_stream_properties(struct StreamLibPipeWireStreamProp
     items[count++] = (struct StreamLibPipeWireStreamProperty){PW_KEY_MEDIA_ROLE, "Production"};
     if (device_id_or_null == NULL)
         return count;
-    // WirePlumber's key, absent from libpipewire's headers: without it a capture target the
-    // session cannot find is answered with the session's default source.
-    if (!is_playback)
-        items[count++] = (struct StreamLibPipeWireStreamProperty){"node.dont-fallback", "true"};
+    // WirePlumber's key, absent from libpipewire's headers: without it a target the session
+    // cannot find is answered with the session's default source or sink.
+    items[count++] = (struct StreamLibPipeWireStreamProperty){"node.dont-fallback", "true"};
 
     // A sink's monitor is a *capture* endpoint the session already routes, and
     // `stream.capture.sink` is the only way to reach one: targeting a sink
