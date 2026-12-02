@@ -30,6 +30,7 @@ use streamlib::sdk::runtime::{
     StreamRecordsInTheStateDirectory,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::control_rest_operation_route_path;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// The line `tatolabd` logs once its local API is served and its re-loads
 /// queued.
@@ -55,8 +56,10 @@ impl TemporaryRuntimeUnit {
         let bootstrap = node_interpreter_bootstrap_path(&lend_directory_in_the_runtime_unit(
             runtime_unit.runtime_unit_root(),
         ));
-        std::fs::create_dir_all(bootstrap.parent().expect("the bootstrap has a directory"))
-            .expect("the lend is created");
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            bootstrap.parent().expect("the bootstrap has a directory"),
+        )
+        .expect("the lend is created");
         std::fs::write(&bootstrap, "").expect("the bootstrap is written");
         runtime_unit
     }
@@ -78,7 +81,8 @@ impl TemporaryRuntimeUnit {
         let bin_directory = runtime_unit_root
             .path()
             .join(BINARY_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT);
-        std::fs::create_dir_all(&bin_directory).expect("bin/ is created");
+        create_directory_and_its_missing_parents_at_the_process_umask(&bin_directory)
+            .expect("bin/ is created");
         let tatolabd = bin_directory.join("tatolabd");
         let built_tatolabd = Path::new(env!("CARGO_BIN_EXE_tatolabd"));
         if std::fs::hard_link(built_tatolabd, &tatolabd).is_err() {
@@ -227,8 +231,10 @@ impl TatolabTestMachineRoot {
             .tempdir_in("/tmp")
             .expect("a temporary machine root");
         for directory in ["home", "p"] {
-            std::fs::create_dir_all(machine_root.path().join(directory))
-                .expect("a directory under the machine root is created");
+            create_directory_and_its_missing_parents_at_the_process_umask(
+                machine_root.path().join(directory),
+            )
+            .expect("a directory under the machine root is created");
         }
         Self {
             machine_root,
@@ -390,7 +396,8 @@ pub(crate) fn the_project_at(project_directory: &Path) -> uuid::Uuid {
             .expect("the project file holds its project UUID");
     }
     let project = uuid::Uuid::new_v4();
-    std::fs::create_dir_all(project_directory).expect("the project directory");
+    create_directory_and_its_missing_parents_at_the_process_umask(project_directory)
+        .expect("the project directory");
     std::fs::write(
         &project_file_path,
         serde_json::json!({ "project": project, "name": TEST_PROJECT_NAME, "dependencies": [] })
@@ -446,7 +453,8 @@ pub(crate) fn a_stream_record(
     }
     graph_document["asset"] = serde_json::json!(location.stream_asset);
     let streams_directory = project_directory.join("streams");
-    std::fs::create_dir_all(&streams_directory).expect("the streams directory");
+    create_directory_and_its_missing_parents_at_the_process_umask(&streams_directory)
+        .expect("the streams directory");
     std::fs::write(
         streams_directory.join(format!("{stream_name}.graph.json")),
         graph_document.to_string(),

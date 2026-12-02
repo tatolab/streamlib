@@ -4,6 +4,7 @@
 //! A project's `.venv`: when it is made, removed, kept or synced again, and how a failed or interrupted sync ends.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn a_venv_whose_interpreter_runs_and_was_synced_with_what_the_project_holds_is_untouched() {
@@ -36,7 +37,8 @@ fn a_missing_venv_is_made_by_one_uv_sync_in_the_project() {
 #[test]
 fn a_venv_whose_interpreter_is_a_dangling_link_is_removed_and_made_again() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
-    std::fs::create_dir_all(project.venv().join("bin")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project.venv().join("bin"))
+        .unwrap();
     std::os::unix::fs::symlink("/nonexistent/python3.12", project.interpreter()).unwrap();
     std::fs::write(project.venv().join("stale"), "stale").unwrap();
 
@@ -58,7 +60,7 @@ fn a_venv_that_links_elsewhere_has_its_link_removed_and_never_what_it_links_to()
         .parent()
         .unwrap()
         .join("linked-venv");
-    std::fs::create_dir_all(linked_venv.join("bin")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(linked_venv.join("bin")).unwrap();
     std::fs::write(linked_venv.join("kept"), "kept").unwrap();
     write_an_executable_script_from_a_child_process(
         &linked_venv.join("bin").join("python"),
@@ -281,7 +283,7 @@ fn a_running_venv_is_synced_again_once_an_imports_pyproject_or_the_python_pin_ch
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
     project.given_a_venv_interpreter_running("exit 0");
     let import_folder = project.project_directory.join("imports/robot-arm");
-    std::fs::create_dir_all(&import_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&import_folder).unwrap();
     std::fs::write(
         import_folder.join("pyproject.toml"),
         "[project]\nname = \"robot-arm\"\n",

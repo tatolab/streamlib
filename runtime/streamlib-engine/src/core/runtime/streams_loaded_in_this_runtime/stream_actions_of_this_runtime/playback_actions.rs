@@ -28,7 +28,7 @@ impl Runner {
         let ids_of_the_projects_records =
             self.ids_of_every_record_of_the_project(&project_directory);
         let the_project_runs_once_its_queued_actions_run =
-            self.is_a_playback_start_the_last_action_queued_on_the_project(&project_directory);
+            self.is_a_start_the_last_action_queued_on_the_project(&project_directory);
         let take_the_marks_off = |streams: &[StreamOfAStreamAction]| {
             for stream_marked_already in streams {
                 self.finish_the_pending_stream_action_on_the_record(
@@ -135,7 +135,7 @@ impl Runner {
         if loaded_streams_of_the_project
             .iter()
             .all(|loaded| loaded.is_held_stopped())
-            && !self.is_a_playback_start_the_last_action_queued_on_the_project(&project_directory)
+            && !self.is_a_start_the_last_action_queued_on_the_project(&project_directory)
         {
             return Err(Error::Runtime(format!(
                 "no stream of the project in {} plays, so there is none to pause; `start_playback` \

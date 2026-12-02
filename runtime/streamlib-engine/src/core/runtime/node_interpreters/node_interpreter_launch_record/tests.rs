@@ -10,6 +10,7 @@ use crate::core::runtime::a_project_on_disk_for_a_test::{
     options_loading_a_stream_of_the_test_project_at,
     options_loading_a_stream_of_the_test_project_in,
 };
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use crate::core::runtime::{
     LoadedStreamInThisRuntime, OptionsForLoadingOneStream, Runner, StreamLoadObservingInterrupts,
     TheMachinesShutdownEscalationClearedOnDrop,
@@ -118,7 +119,8 @@ fn a_stream_with_no_environment(project_directory: &Path) -> OptionsForLoadingOn
 fn a_project_whose_interpreter_describes(
     described_node_types: serde_json::Value,
 ) -> (tempfile::TempDir, StreamEnvironment) {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
     let describe_document = serde_json::json!({
         "described_node_types": described_node_types,
@@ -137,7 +139,8 @@ fn a_project_whose_interpreter_describes(
 
 /// A project directory holding a stand-in interpreter that hangs at import.
 fn a_project_whose_interpreter_hangs() -> (tempfile::TempDir, StreamEnvironment) {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
     crate::core::test_support::write_an_executable_script_from_a_child_process(
         &interpreter,
@@ -202,13 +205,14 @@ fn refused_node_types(refusal: Error) -> (Vec<NodeClassImportPath>, String) {
 #[serial]
 fn a_loaded_stream_keeps_the_stream_environment_it_was_given() {
     let rust_type = a_rust_type_registered_as("RecordedEnvironmentSource");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let stream_environment = StreamEnvironment {
         project_directory: project_directory.path().to_path_buf(),
         interpreter: project_directory.path().join(".venv/bin/python"),
     };
     let project_directory_of_the_stream_with_no_environment =
-        tempfile::tempdir().expect("a project directory");
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let stream = runner
@@ -238,7 +242,8 @@ fn a_loaded_stream_keeps_the_stream_environment_it_was_given() {
 #[serial]
 fn a_graph_of_rust_types_needs_no_stream_environment() {
     let rust_type = a_rust_type_registered_as("NoEnvironmentSource");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
 
     Runner::new()
         .unwrap()
@@ -254,7 +259,8 @@ fn a_graph_of_rust_types_needs_no_stream_environment() {
 fn a_load_naming_a_type_to_describe_with_no_environment_refuses_it_by_name() {
     let rust_type = a_rust_type_registered_as("BesideAnUndescribedType");
     let python_type = import_path("my_app.load_with_no_environment:Blur");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let refusal = the_refusal_of(
@@ -375,7 +381,8 @@ fn a_load_after_one_a_machine_shutdown_interrupted_describes_normally() {
 #[serial]
 fn a_view_that_does_not_open_beside_a_type_not_described_refuses_both_with_each_refusal() {
     let python_type = import_path("my_app.beside_a_view_that_does_not_open:Blur");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let options = a_stream_with_no_environment(project_directory.path());
     let view_type = import_path(&streamlib_project_repository::the_view_type_of(
         options.stream_location.project,
@@ -439,7 +446,8 @@ fn a_load_with_no_lend_directory_refuses_a_type_to_describe_by_name() {
 #[serial]
 fn a_live_add_of_an_undescribed_type_into_a_stream_with_no_environment_is_refused_by_name() {
     let python_type = import_path("my_app.live_add_with_no_environment:Blur");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = runner
         .load_an_empty_stream(a_stream_with_no_environment(project_directory.path()))
@@ -564,7 +572,8 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
         )),
     );
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
     let left_behind_process_id_file = project_directory.path().join("left-behind.pid");
     let describe_document = serde_json::json!({
@@ -642,7 +651,8 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
 fn a_project_whose_installed_modules_describe_as(
     installed_modules_document: serde_json::Value,
 ) -> (tempfile::TempDir, StreamEnvironment) {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
     let empty_document = serde_json::json!({
         "described_node_types": [],
@@ -892,7 +902,8 @@ fn a_conversion_an_installed_module_declares_is_offered_when_a_loaded_graph_name
 fn a_project_whose_interpreter_describes_every_describe_as(
     describe_document: serde_json::Value,
 ) -> (tempfile::TempDir, StreamEnvironment) {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
     crate::core::test_support::write_an_executable_script_from_a_child_process(
         &interpreter,

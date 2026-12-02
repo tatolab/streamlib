@@ -707,11 +707,12 @@ impl<F: Future> Future for FuturePolledInAProjectLogRouteEntry<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn every_emitter_of_one_project_shares_one_route_and_another_project_has_its_own() {
-        let first_project = tempfile::tempdir().unwrap();
-        let second_project = tempfile::tempdir().unwrap();
+        let first_project = a_temporary_directory_at_owner_only_mode().unwrap();
+        let second_project = a_temporary_directory_at_owner_only_mode().unwrap();
 
         let camera = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
             first_project.path(),

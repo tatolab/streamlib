@@ -353,9 +353,6 @@ async fn an_input_that_may_be_unset_starts_its_node_with_no_value_and_no_wire() 
         project.path(),
     )
     .await;
-    engine
-        .the_action_on_the_project_done("start_playback", &project)
-        .await;
     let stream_id = project.stream_id_of("main");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let dimmer = loop {

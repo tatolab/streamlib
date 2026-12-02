@@ -306,13 +306,14 @@ impl AssetMediaFactsReadsInThisRuntime {
 
 #[cfg(test)]
 mod tests {
+    use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
     use streamlib_project_repository::ProjectRelativeAssetPath;
 
     use super::*;
 
     #[test]
     fn an_asset_is_unreadable_in_words_when_the_reading_thread_is_not_running() {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         std::fs::write(project_directory.path().join("cover.png"), b"png bytes").unwrap();
         let asset = ProjectAsset {
             asset: Uuid::new_v4(),

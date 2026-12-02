@@ -6,6 +6,7 @@
 //! over, and the node types its own code defines.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn a_transaction_in_an_import_opened_as_its_own_project_commits_on_the_enclosing_project_too() {
@@ -193,7 +194,8 @@ fn an_import_folder_linked_back_to_its_enclosing_project_ends_the_search() {
     let mut imports = CellImportingArm::new();
     imports.import_the_arm();
     let arm_folder = imports.cell.directory().join("imports/robot-arm");
-    std::fs::create_dir_all(arm_folder.join("imports")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(arm_folder.join("imports"))
+        .unwrap();
     std::os::unix::fs::symlink(imports.cell.directory(), arm_folder.join("imports/loop")).unwrap();
     let mut arm_project_file: Value =
         serde_json::from_slice(&std::fs::read(arm_folder.join("tatolab-project.json")).unwrap())
@@ -228,7 +230,10 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     let root = tempfile::tempdir().unwrap();
     let write_node_code = |project: &ProjectWithOneStream, module_file: &str| {
         let module_path = project.directory().join(module_file);
-        std::fs::create_dir_all(module_path.parent().unwrap()).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            module_path.parent().unwrap(),
+        )
+        .unwrap();
         std::fs::write(module_path, "class Node: ...\n").unwrap();
     };
     let mut gripper = ProjectWithOneStream::created_in(root.path(), "gripper");

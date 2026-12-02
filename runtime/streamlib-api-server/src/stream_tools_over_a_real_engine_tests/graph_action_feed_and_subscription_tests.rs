@@ -5,6 +5,7 @@
 //! stream-graph subscribers are sent of it.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// The graph actions a `transact` is sent, and the one action a single-operation tool is sent,
 /// are what their commits record, field for field, once the mode, the author and the key that
@@ -138,7 +139,8 @@ async fn a_control_stream_subscriber_is_sent_a_transact_another_client_made_and_
 #[tokio::test(flavor = "multi_thread")]
 async fn an_added_import_has_the_venv_synced_and_its_subscriber_is_sent_venv_made_current() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let uv_directory = tempfile::tempdir().expect("a directory for the runtime unit's uv");
+    let uv_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a directory for the runtime unit's uv");
     let uv_runs = uv_directory.path().join("runs");
     let uv_making_the_venv = uv_directory.path().join("uv");
     write_an_executable_script_from_a_child_process(
@@ -291,7 +293,14 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
     let opened =
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
-    assert_eq!(opened["streams"][0]["state"], "stopped", "{opened}");
+    assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
+    let stopped = the_project_action_once_finished(
+        "stop_playback",
+        &operations_on_the_loaded_streams,
+        project.path(),
+    )
+    .await;
+    assert_eq!(stopped["state"], "done", "{stopped}");
     let stream_id = project.stream_id_of("main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
@@ -438,7 +447,14 @@ async fn a_stream_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     let opened =
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
-    assert_eq!(opened["streams"][0]["state"], "stopped", "{opened}");
+    assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
+    let stopped = the_project_action_once_finished(
+        "stop_playback",
+        &operations_on_the_loaded_streams,
+        project.path(),
+    )
+    .await;
+    assert_eq!(stopped["state"], "done", "{stopped}");
     let stream_id = project.stream_id_of("raising");
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
         Arc::clone(&operations_on_the_loaded_streams),

@@ -7,6 +7,7 @@
 //! leaves.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     /// Load `project`'s stream `stream_name` as its library host would, not started, under
@@ -716,7 +717,7 @@ async fn a_run_whose_graph_document_does_not_load_records_the_stream_failed_nami
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_of_a_folder_that_is_no_project_fails_its_action_saying_why() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let no_project = tempfile::tempdir().expect("a folder");
+    let no_project = a_temporary_directory_at_owner_only_mode().expect("a folder");
 
     let run = the_run_of_the_project_once_finished(
         &engine.operations_on_the_loaded_streams(),

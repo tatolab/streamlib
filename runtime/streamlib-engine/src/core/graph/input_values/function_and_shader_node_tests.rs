@@ -6,6 +6,7 @@
 //! type takes within its declared range, an input that takes only a link refuses a value, and a
 //! name that is none of its inputs is not found; a value set live reaches each node.
 
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use serde_json::json;
 
 use super::*;
@@ -215,7 +216,8 @@ fn a_value_set_live_on_a_function_node_and_a_shader_node_is_the_pin_value_each_h
     use crate::core::runtime::{Runner, RuntimeOperations};
     use streamlib_project_repository::StreamGraphOperation;
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
@@ -294,7 +296,8 @@ fn a_live_set_on_a_function_node_and_on_a_shader_node_is_held_apart_from_the_gra
     use crate::core::runtime::Runner;
     use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
@@ -401,7 +404,8 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
         }
     }
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(

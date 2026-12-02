@@ -213,34 +213,16 @@ fn open_reload_close_and_play_queue_their_action_print_it_and_how_to_follow_it_a
 }
 
 #[test]
-fn open_with_play_queues_the_open_then_the_playback_and_prints_each_action() {
+fn open_with_play_queues_the_open_alone_since_the_open_runs_the_project() {
     let project_directory = tempfile::tempdir().unwrap();
     let canonical_project_directory = project_directory.path().canonicalize().unwrap();
-    let isolated_machine_directories = IsolatedMachineDirectories::new();
-    let stub_local_api_server =
-        isolated_machine_directories.serve_stub_local_api(StubLocalApiScript {
-            tool_answers_by_name: HashMap::from([
-                (
-                    "open_project".to_owned(),
-                    vec![StubToolAnswer::tool_result(
-                        &open_or_reload_project_tool_result_text(
-                            "Rabc-1",
-                            &canonical_project_directory,
-                        ),
-                    )],
-                ),
-                (
-                    "start_playback".to_owned(),
-                    vec![StubToolAnswer::tool_result(
-                        &open_or_reload_project_tool_result_text(
-                            "Rabc-2",
-                            &canonical_project_directory,
-                        ),
-                    )],
-                ),
-            ]),
-            ..StubLocalApiScript::default()
-        });
+    let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
+        "open_project",
+        StubToolAnswer::tool_result(&open_or_reload_project_tool_result_text(
+            "Rabc-1",
+            &canonical_project_directory,
+        )),
+    );
 
     let printed = printed_by_a_successful(
         &isolated_machine_directories,
@@ -255,8 +237,7 @@ fn open_with_play_queues_the_open_then_the_playback_and_prints_each_action() {
     assert_eq!(
         printed,
         format!(
-            "Rabc-1 queued: open of {0}\n  follow it: tatolab logs -f --dir {0}\nRabc-2 queued: \
-             start_playback of {0}\n  follow it: tatolab logs -f --dir {0}\n",
+            "Rabc-1 queued: open of {0}\n  follow it: tatolab logs -f --dir {0}\n",
             canonical_project_directory.display()
         )
     );
@@ -266,7 +247,7 @@ fn open_with_play_queues_the_open_then_the_playback_and_prints_each_action() {
             .into_iter()
             .map(|recorded_tool_call| recorded_tool_call.tool_name)
             .collect::<Vec<_>>(),
-        ["open_project", "start_playback"]
+        ["open_project"]
     );
 }
 

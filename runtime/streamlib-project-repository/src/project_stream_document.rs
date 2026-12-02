@@ -97,6 +97,7 @@ pub fn project_stream_documents(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     fn document_at(path: &str, bytes: &str) -> ProjectStreamDocument {
         ProjectStreamDocument {
@@ -160,7 +161,10 @@ mod tests {
             "streams/notes.json",
         ] {
             let on_disk = project_directory.path().join(path);
-            std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+            create_directory_and_its_missing_parents_at_the_process_umask(
+                on_disk.parent().unwrap(),
+            )
+            .unwrap();
             std::fs::write(on_disk, "{}").unwrap();
         }
         let found: Vec<String> = project_stream_documents(project_directory.path())

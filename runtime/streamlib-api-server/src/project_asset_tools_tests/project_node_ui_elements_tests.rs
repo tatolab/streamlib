@@ -4,12 +4,13 @@
 //! The controls and node bodies a project registers, listed over the socket from its manifest.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[tokio::test]
 async fn each_element_is_listed_with_its_module_and_file_and_the_manifest_as_written() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let node_ui_folder = served.project_directory().join("node_ui");
-    std::fs::create_dir_all(&node_ui_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
     let manifest = json!({
         "contract": "1.1",
         "controls": [{ "type": "float", "control": "knob", "script": "knob.ts" }],
@@ -61,7 +62,7 @@ async fn each_element_is_listed_with_its_module_and_file_and_the_manifest_as_wri
 async fn a_control_for_a_named_type_is_listed_with_the_types_import_path() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let node_ui_folder = served.project_directory().join("node_ui");
-    std::fs::create_dir_all(&node_ui_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/every-pin-kind/node_ui/tatolab_node_ui.json"),

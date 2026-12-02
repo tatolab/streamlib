@@ -8,6 +8,7 @@
 use super::*;
 use crate::core::descriptors::{NodeClassShortName, NodeDescriptor};
 use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeSpec};
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticRecoveryOnTheWire;
 
 /// How long a test waits for the runtime to start a stream again by itself: past the first
@@ -60,7 +61,7 @@ fn the_time_until_it_runs(
     waited_from.elapsed()
 }
 
-/// A play whose start the GPU refuses leaves the stream loaded, its graph there to read, and
+/// An open whose start the GPU refuses leaves the stream loaded, its graph there to read, and
 /// listed failed as `gpu_context_not_made`, whose recovery is to wait for the start; once the GPU
 /// is ready the runtime starts it by itself, with no `start_playback` or `reload_project` sent,
 /// and forgets the refusal.
@@ -68,17 +69,15 @@ fn the_time_until_it_runs(
 /// Mental-revert: a refused start parked stopped never runs again until someone plays it.
 #[test]
 #[serial]
-fn a_play_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
-    let state_directory = tempfile::tempdir().unwrap();
+fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     the_gpu_refused_to_the_first_start_of(&runner);
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
-    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
 
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
+    let played = a_project_opened_on(&runner, &project);
+    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
 
     assert_eq!(
         played
@@ -130,7 +129,7 @@ fn a_play_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
 #[test]
 #[serial]
 fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_the_gpu_is_ready() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
     let refused = project.stream_id_of("refused");
@@ -177,7 +176,7 @@ fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_t
 #[test]
 #[serial]
 fn a_stream_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
     let refused = project.stream_id_of("refused");
@@ -211,11 +210,11 @@ fn a_stream_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() {
 #[test]
 #[serial]
 fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     let node_type = NodeClassImportPath::new(NODE_TYPE_WHOSE_CONSTRUCTOR_REFUSES).unwrap();
     held.node_types_this_stream_resolves()
@@ -300,7 +299,7 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
 #[test]
 #[serial]
 fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("crasher"));
     let crasher = project.stream_id_of("crasher");
@@ -345,7 +344,7 @@ fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself(
 #[test]
 #[serial]
 fn a_stop_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     the_gpu_refused_to_the_first_start_of(&runner);
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));

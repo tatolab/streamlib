@@ -1,16 +1,19 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::checker_output_read::{CheckFolderPlaces, compiler_findings, linter_findings};
 use super::extension_sdk_kit_found::the_extension_sdk_kit_found;
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A stand-in kit at `directory`, written at `version`.
 fn a_kit_at(directory: &Path, version: &str) {
-    std::fs::create_dir_all(directory.join("check_folder")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(directory.join("check_folder"))
+        .unwrap();
     std::fs::write(
         directory.join("package.json"),
         format!(r#"{{"name": "@tatolab/tato-app-view-sdk", "version": "{version}"}}"#),
@@ -33,7 +36,7 @@ fn a_kit_at(directory: &Path, version: &str) {
 /// A stand-in program at `path` running `body` under `/bin/sh`, answering `--version` with
 /// `version_line`.
 fn a_program_at(path: &Path, version_line: &str, body: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(path.parent().unwrap()).unwrap();
     std::fs::write(
         path,
         format!(
@@ -48,7 +51,7 @@ fn a_program_at(path: &Path, version_line: &str, body: &str) {
 /// `slider.ts`, and carries an old `.js` file and a `.tsx` file.
 fn a_project_with_a_node_ui_folder(directory: &Path) {
     let node_ui = directory.join("node_ui");
-    std::fs::create_dir_all(node_ui.join("vendor")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(node_ui.join("vendor")).unwrap();
     std::fs::write(
         node_ui.join("tatolab_node_ui.json"),
         r#"{"contract": "1.1", "controls": [
@@ -111,7 +114,7 @@ fn checkers_of(compiler: &Path, linter: &Path) -> ExtensionCodeCheckersHeld {
 
 #[test]
 fn the_kit_beside_the_lend_is_found_before_the_starters_and_the_projects() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = a_temporary_directory_at_owner_only_mode().unwrap();
     let lend = workspace.path().join("unit/lib/tatolab/lend");
     let starters = workspace.path().join("starters-kit");
     let project = workspace.path().join("project");
@@ -146,7 +149,7 @@ fn the_kit_beside_the_lend_is_found_before_the_starters_and_the_projects() {
 
 #[test]
 fn a_kit_missing_a_part_is_passed_over_for_the_next_place() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = a_temporary_directory_at_owner_only_mode().unwrap();
     let starters = workspace.path().join("starters-kit");
     let project = workspace.path().join("project");
     a_kit_at(&starters, "2.0.0");
@@ -163,7 +166,7 @@ fn a_kit_missing_a_part_is_passed_over_for_the_next_place() {
 
 #[test]
 fn no_kit_names_each_place_looked_in() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = a_temporary_directory_at_owner_only_mode().unwrap();
     let lend = workspace.path().join("unit/lib/tatolab/lend");
     let starters = workspace.path().join("starters-kit");
 
@@ -183,7 +186,7 @@ fn no_kit_names_each_place_looked_in() {
 
 #[test]
 fn a_template_is_read_from_the_first_kit_found_or_its_absence_names_the_kit() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = a_temporary_directory_at_owner_only_mode().unwrap();
     let lend = workspace.path().join("unit/lib/tatolab/lend");
     let unit_kit = workspace.path().join("unit/lib/tatolab/extension-sdk");
     let project = workspace.path().join("project");
@@ -192,7 +195,8 @@ fn a_template_is_read_from_the_first_kit_found_or_its_absence_names_the_kit() {
         &project.join("node_modules/@tatolab/tato-app-view-sdk"),
         "3.0.0",
     );
-    std::fs::create_dir_all(unit_kit.join("templates")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(unit_kit.join("templates"))
+        .unwrap();
     std::fs::write(
         unit_kit.join("templates/control.ts"),
         "// \"PIN_TYPE_NAME\"\n",
@@ -220,7 +224,7 @@ fn a_template_is_read_from_the_first_kit_found_or_its_absence_names_the_kit() {
 
 #[test]
 fn a_project_with_no_view_or_control_passes_both_checks_without_a_kit() {
-    let project = tempfile::tempdir().unwrap();
+    let project = a_temporary_directory_at_owner_only_mode().unwrap();
 
     let check = ExtensionCodeCheckersHeld::default().check_a_projects_extension_code(
         project.path(),
@@ -235,9 +239,9 @@ fn a_project_with_no_view_or_control_passes_both_checks_without_a_kit() {
 
 #[test]
 fn a_view_made_of_js_files_is_refused_naming_each_file_and_ts_without_a_kit() {
-    let project = tempfile::tempdir().unwrap();
+    let project = a_temporary_directory_at_owner_only_mode().unwrap();
     let view = project.path().join("views/monitor");
-    std::fs::create_dir_all(&view).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&view).unwrap();
     std::fs::write(view.join("tatolab_view.json"), "{}").unwrap();
     std::fs::write(view.join("index.js"), "export {}\n").unwrap();
 
@@ -277,7 +281,7 @@ fn a_view_made_of_js_files_is_refused_naming_each_file_and_ts_without_a_kit() {
 
 #[test]
 fn no_kit_answers_both_checks_not_checked_naming_the_places() {
-    let project = tempfile::tempdir().unwrap();
+    let project = a_temporary_directory_at_owner_only_mode().unwrap();
     a_project_with_a_node_ui_folder(project.path());
 
     let check = ExtensionCodeCheckersHeld::default().check_a_projects_extension_code(
@@ -303,7 +307,7 @@ fn no_kit_answers_both_checks_not_checked_naming_the_places() {
 
 #[test]
 fn a_kit_with_no_program_answers_the_check_not_checked_for_the_program() {
-    let project = tempfile::tempdir().unwrap();
+    let project = a_temporary_directory_at_owner_only_mode().unwrap();
     a_project_with_a_node_ui_folder(project.path());
     a_kit_at(
         &project
@@ -326,7 +330,7 @@ fn a_kit_with_no_program_answers_the_check_not_checked_for_the_program() {
 
 #[test]
 fn a_folder_is_checked_with_its_tie_file_each_finding_placed_in_the_project_and_kept() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = workspace.path().join("project");
     a_project_with_a_node_ui_folder(&project);
     let lend = workspace.path().join("unit/lib/tatolab/lend");
@@ -439,11 +443,17 @@ fn a_folder_is_checked_with_its_tie_file_each_finding_placed_in_the_project_and_
 
 #[test]
 fn paths_reach_only_the_folders_they_name_a_file_of() {
-    let project = tempfile::tempdir().unwrap();
+    let project = a_temporary_directory_at_owner_only_mode().unwrap();
     a_project_with_a_node_ui_folder(project.path());
-    std::fs::create_dir_all(project.path().join("views/meter")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project.path().join("views/meter"),
+    )
+    .unwrap();
     std::fs::write(project.path().join("views/meter/tatolab_view.json"), "{}").unwrap();
-    std::fs::create_dir_all(project.path().join("views/no_manifest")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project.path().join("views/no_manifest"),
+    )
+    .unwrap();
 
     assert_eq!(
         the_extension_folders_to_check(project.path(), None),
@@ -467,7 +477,7 @@ fn paths_reach_only_the_folders_they_name_a_file_of() {
 
 #[test]
 fn a_compiler_that_reports_no_error_and_fails_answers_refused() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = workspace.path().join("project");
     a_project_with_a_node_ui_folder(&project);
     a_kit_at(

@@ -13,6 +13,7 @@ pub(crate) fn the_engines_reason(why: ModuleHostWhyTheDeviceRefused) -> WhyTheDe
         ModuleHostWhyTheDeviceRefused::Missing => WhyTheDeviceRefused::Missing,
         ModuleHostWhyTheDeviceRefused::Busy => WhyTheDeviceRefused::Busy,
         ModuleHostWhyTheDeviceRefused::NotPermitted => WhyTheDeviceRefused::NotPermitted,
+        ModuleHostWhyTheDeviceRefused::ListNotRead => WhyTheDeviceRefused::ListNotRead,
     }
 }
 
@@ -24,6 +25,7 @@ pub(crate) fn the_module_host_tables_reason(
         WhyTheDeviceRefused::Missing => ModuleHostWhyTheDeviceRefused::Missing,
         WhyTheDeviceRefused::Busy => ModuleHostWhyTheDeviceRefused::Busy,
         WhyTheDeviceRefused::NotPermitted => ModuleHostWhyTheDeviceRefused::NotPermitted,
+        WhyTheDeviceRefused::ListNotRead => ModuleHostWhyTheDeviceRefused::ListNotRead,
     }
 }
 

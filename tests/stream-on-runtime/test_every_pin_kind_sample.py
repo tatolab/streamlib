@@ -411,17 +411,12 @@ def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
         )
 
 
-def play(local_api: LocalApiClient, project_directory: str, stream_id: str) -> None:
-    queued_playback = local_api.call_tool(
-        "start_playback", {"project_directory": project_directory}
-    )
-    played = local_api.stream_action_once_ended(
-        queued_playback["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
-    )
-    assert played["state"] == "done", json.dumps(played)
-    assert {stream["stream"]: stream["state"] for stream in played["streams"]} == {
+def assert_the_open_runs(opened: "dict[str, Any]", stream_id: str) -> None:
+    """The open `opened` ended done with `stream_id` running, as an open runs its project."""
+    assert opened["state"] == "done", json.dumps(opened)
+    assert {stream["stream"]: stream["state"] for stream in opened["streams"]} == {
         stream_id: "running"
-    }, played
+    }, opened
 
 
 def values_saved_in_the_document(main_graph_document: Path) -> dict[tuple[str, str], Any]:
@@ -467,9 +462,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
     opened = local_api.stream_action_once_ended(
         created["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
-    assert opened["state"] == "done", opened
-
-    play(local_api, project_directory, stream_id)
+    assert_the_open_runs(opened, stream_id)
     graph = await_pictures_through_glow(tatolabd, local_api, stream_id)
     assert {
         node_name: {
@@ -533,8 +526,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
     reopened = local_api.stream_action_once_ended(
         queued_open["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
-    assert reopened["state"] == "done", reopened
-    play(local_api, project_directory, stream_id)
+    assert_the_open_runs(reopened, stream_id)
     graph_after_the_reopen = await_pictures_through_glow(tatolabd, local_api, stream_id)
     assert_the_stream_runs_cleanly_through_its_links(graph_after_the_reopen)
     for (node_name, input_name), value in SAVED_VALUE_BY_NODE_AND_INPUT.items():

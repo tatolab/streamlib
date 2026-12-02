@@ -5,6 +5,8 @@
 //! refuses or abandons.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A project directory holding only a venv, so `create_project` writes every file of a
 /// new project.
@@ -109,7 +111,8 @@ async fn create_project_over_a_file_a_new_project_starts_with_fails_its_action_w
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let project = a_directory_for_create_project();
-    std::fs::create_dir_all(project.path().join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("streams"))
+        .unwrap();
     std::fs::write(
         project.path().join("streams/main.graph.json"),
         "# the user's own\n",
@@ -241,7 +244,8 @@ async fn cancel_stream_action_stops_a_running_venv_sync_and_the_action_ends_canc
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
-    let uv_directory = tempfile::tempdir().expect("a directory for the runtime unit's uv");
+    let uv_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a directory for the runtime unit's uv");
     let uv_that_never_finishes = uv_directory.path().join("uv");
     write_an_executable_script_from_a_child_process(
         &uv_that_never_finishes,
@@ -328,7 +332,8 @@ async fn a_graph_document_deleted_while_its_load_makes_the_venv_never_records_it
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
     project.write_the_graph_document(the_graph_of_a_stream_named("screen"));
-    let uv_directory = tempfile::tempdir().expect("a directory for the runtime unit's uv");
+    let uv_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a directory for the runtime unit's uv");
     let uv_released = uv_directory.path().join("released");
     let uv_held_until_released = uv_directory.path().join("uv");
     write_an_executable_script_from_a_child_process(
@@ -403,7 +408,8 @@ async fn a_stream_whose_project_is_preparing_is_read_and_edited_from_its_graph_d
     graph["nodes"][0]["id"] = json!(SOURCE_NODE_UUID);
     project.write_the_graph_document(graph);
     let main = project.stream_id_of("main");
-    let uv_directory = tempfile::tempdir().expect("a directory for the runtime unit's uv");
+    let uv_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a directory for the runtime unit's uv");
     let uv_released = uv_directory.path().join("released");
     let uv_held_until_released = uv_directory.path().join("uv");
     write_an_executable_script_from_a_child_process(

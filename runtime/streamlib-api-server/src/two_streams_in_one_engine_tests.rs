@@ -7,6 +7,7 @@
 //! API's own.
 
 use std::sync::Arc;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[cfg(feature = "machine-directories-under-a-test-root")]
 use crate::control_plane_stub_support::http_post_over_the_local_api_socket;
@@ -48,8 +49,8 @@ impl AnEngineLoadingTwoStreams {
         NODE_REGISTRY.register::<TwoStreamsTestIdleNode::Node>();
         let engine = Runner::new().expect("the engine builds");
         let project_directories = [
-            tempfile::tempdir().expect("a project directory"),
-            tempfile::tempdir().expect("a project directory"),
+            a_temporary_directory_at_owner_only_mode().expect("a project directory"),
+            a_temporary_directory_at_owner_only_mode().expect("a project directory"),
         ];
         let [first, second] = [
             ("first", 0, FIRST_STREAM_ASSET),

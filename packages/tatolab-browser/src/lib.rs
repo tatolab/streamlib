@@ -148,8 +148,8 @@ impl PythonBrowserPageRendering {
         events_output_port: String,
         audio_output_port: String,
         data_input_port: String,
-        video_input_ports: Vec<String>,
-        audio_input_ports: Vec<String>,
+        video_input_ports: Vec<(Bound<'_, PyAny>, String)>,
+        audio_input_ports: Vec<(Bound<'_, PyAny>, String)>,
         url: String,
         width: u32,
         height: u32,
@@ -163,19 +163,22 @@ impl PythonBrowserPageRendering {
             ModuleHostCallTooSlowForAFrame::StartsASession,
             "BrowserPageRendering",
         )?;
+        let mut page_input_tracks = Vec::new();
+        for (kind, ports) in [
+            (PageInputTrackKind::Video, video_input_ports),
+            (PageInputTrackKind::Audio, audio_input_ports),
+        ] {
+            for (page_input_table, input_port_name) in ports {
+                let page_input_host =
+                    ModuleHost::from_python_module_host_table_capsule(&page_input_table)?;
+                page_input_tracks.push((page_input_host, input_port_name, kind));
+            }
+        }
         let rendering = python.detach(|| -> Result<BrowserPageRendering, BrowserPageRefused> {
-            let tracks = video_input_ports
-                .into_iter()
-                .map(|input_port_name| (input_port_name, PageInputTrackKind::Video))
-                .chain(
-                    audio_input_ports
-                        .into_iter()
-                        .map(|input_port_name| (input_port_name, PageInputTrackKind::Audio)),
-                );
             let mut page_input_ports = Vec::new();
-            for (input_port_name, kind) in tracks {
+            for (page_input_host, input_port_name, kind) in page_input_tracks {
                 page_input_ports.push(PageInputPort {
-                    input_port: module_host
+                    input_port: page_input_host
                         .open_input_port(&input_port_name)
                         .map_err(|refusal| BrowserPageRefused::PortRefused(refusal.to_string()))?,
                     track: PageInputTrack {

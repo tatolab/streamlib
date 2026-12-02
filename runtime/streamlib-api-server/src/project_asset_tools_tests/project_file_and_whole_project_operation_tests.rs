@@ -7,6 +7,7 @@
 
 use super::*;
 use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// `write_project_file` writes a file of the project as one commit that `undo` reverses,
 /// `read_project_file` answers its bytes whole, and a path outside the project is refused.
@@ -285,9 +286,11 @@ async fn list_assets_names_each_unrecorded_import_folder_and_the_runtime_the_pro
  {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let imports = served.project_directory().join("imports");
-    std::fs::create_dir_all(imports.join("left-behind")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(imports.join("left-behind"))
+        .unwrap();
     let project_runtime_directory = served.project_directory().join(".tatolab");
-    std::fs::create_dir_all(&project_runtime_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&project_runtime_directory)
+        .unwrap();
     std::fs::write(
         project_runtime_directory.join("runtime-version-last-updated-with"),
         "0.1.2\n",
@@ -322,7 +325,7 @@ async fn a_from_scratch_load_copies_each_recorded_import_again_unless_refused_an
         .await;
     let import_folder = served.project_directory().join("imports/robot-arm");
     assert!(import_folder.is_dir());
-    std::fs::create_dir_all(source.join("nodes")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(source.join("nodes")).unwrap();
     std::fs::write(source.join("nodes/tint.py"), "class Tint: pass\n").unwrap();
 
     served

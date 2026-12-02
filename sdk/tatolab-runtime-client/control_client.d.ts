@@ -136,7 +136,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   remove_group(params: ControlOperations["remove_group"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_group"]["result"]>;
   /**
-   * Queue the open of a project: its streams are loaded and held with their playback stopped.
+   * Queue the open of a project: its streams are loaded running.
    */
   open_project(params: ControlOperations["open_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["open_project"]["result"]>;
   /**

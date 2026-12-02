@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
 fn the_reload_at_the_start_reads_each_records_graph_document_and_fails_one_that_does_not_load() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.hold_the_streams(&["camera"], &["broken"]);
@@ -45,7 +46,7 @@ fn the_reload_at_the_start_reads_each_records_graph_document_and_fails_one_that_
 #[test]
 #[serial]
 fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_keeps_going() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv();
     let records = records_in(state_directory.path());
     for function_name in ["a-camera", "c-microphone"] {
@@ -110,7 +111,7 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
 #[test]
 #[serial]
 fn a_recorded_stream_closed_or_removed_between_the_listing_and_its_reload_stays_unloaded() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let records = records_in(state_directory.path());
@@ -142,7 +143,7 @@ fn a_recorded_stream_closed_or_removed_between_the_listing_and_its_reload_stays_
 #[test]
 #[serial]
 fn a_record_unreadable_by_its_reload_is_reported_unreadable_by_its_path() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     let records = records_in(state_directory.path());
@@ -173,7 +174,7 @@ fn a_record_unreadable_by_its_reload_is_reported_unreadable_by_its_path() {
 #[test]
 #[serial]
 fn a_recorded_stream_loaded_between_the_listing_and_its_reload_is_left_as_it_is() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     let record = a_record_of(&project, "camera");
@@ -202,7 +203,7 @@ fn a_recorded_stream_loaded_between_the_listing_and_its_reload_is_left_as_it_is(
 #[test]
 #[serial]
 fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_last_cause() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     for function_name in ["crasher", "steady"] {
         records_in(state_directory.path())
@@ -262,7 +263,7 @@ fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_las
 #[test]
 #[serial]
 fn a_clean_end_or_a_crash_pinned_elsewhere_between_two_crashes_resets_the_count() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     records_in(state_directory.path())
         .write(&a_record_of(&project, "crasher"))
@@ -309,7 +310,7 @@ fn a_clean_end_or_a_crash_pinned_elsewhere_between_two_crashes_resets_the_count(
 #[test]
 #[serial]
 fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of_its_node_code() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_naming_a_type_not_described("crasher"));
     let crasher = project.stream_id_of("crasher");
@@ -365,7 +366,7 @@ fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of
 #[test]
 #[serial]
 fn a_stream_that_crashed_the_runtime_even_held_from_its_document_is_not_loaded_at_the_start() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("crasher"));
     let crasher = project.stream_id_of("crasher");
@@ -408,7 +409,7 @@ fn a_stream_that_crashed_the_runtime_even_held_from_its_document_is_not_loaded_a
 #[test]
 #[serial]
 fn a_stream_failed_for_a_reason_other_than_crashes_is_held_stopped_at_the_start() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
     let refused = project.stream_id_of("refused");
@@ -447,7 +448,7 @@ fn a_stream_failed_for_a_reason_other_than_crashes_is_held_stopped_at_the_start(
 #[test]
 #[serial]
 fn a_stream_failed_for_another_reason_that_keeps_crashing_the_runtime_is_failed_for_its_crashes() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     let refused = project.stream_id_of("refused");
     let mut failed = a_record_of(&project, "refused");
@@ -483,7 +484,7 @@ fn a_stream_failed_for_another_reason_that_keeps_crashing_the_runtime_is_failed_
 #[serial]
 fn a_recorded_stream_whose_venv_is_gone_is_held_stopped_failed_at_the_start_naming_its_interpreter()
 {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -527,7 +528,7 @@ fn a_recorded_stream_whose_venv_is_gone_is_held_stopped_failed_at_the_start_nami
 #[test]
 #[serial]
 fn the_reload_at_the_start_makes_a_gone_venv_once_for_every_record_of_its_project() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     project.hold_the_streams(&["camera", "microphone"], &[]);
     let records = records_in(state_directory.path());
@@ -572,7 +573,7 @@ fn a_record_of_a_stream_whose_node_asks_for_a_capture_device(
 #[test]
 #[serial]
 fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_by_name() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     let camera = project.stream_id_of("camera");
     records_in(state_directory.path())
@@ -610,7 +611,7 @@ fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_b
 #[test]
 #[serial]
 fn a_run_after_the_reload_lets_the_node_ask_the_user() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     let camera = project.stream_id_of("camera");
     records_in(state_directory.path())
@@ -650,7 +651,7 @@ fn a_run_after_the_reload_lets_the_node_ask_the_user() {
 #[serial]
 fn the_reload_at_the_start_holds_stopped_and_records_failed_in_uvs_words_a_stream_whose_venv_uv_cannot_make()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -685,7 +686,7 @@ fn the_reload_at_the_start_holds_stopped_and_records_failed_in_uvs_words_a_strea
 #[test]
 #[serial]
 fn the_reload_at_the_start_makes_the_venv_of_a_stream_failed_for_it_and_plays_it_once_made() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
     let mut failed_for_its_venv = a_record_of(&project, "camera");

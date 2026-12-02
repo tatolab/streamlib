@@ -8,12 +8,14 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// Stand the project's venv interpreter in with a shell script printing `lines`, as the check
 /// entry prints them, so the operation is driven without a Python environment.
 fn the_projects_interpreter_prints(project_directory: &Path, lines: &[&str]) {
     let interpreter = project_directory.join(".venv/bin/python");
-    std::fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(interpreter.parent().unwrap())
+        .unwrap();
     let quoted_lines: Vec<String> = lines.iter().map(|line| format!("'{line}'")).collect();
     std::fs::write(
         &interpreter,
@@ -99,7 +101,7 @@ async fn a_views_port_declared_by_family_fails_the_verdict_naming_the_port_and_t
         &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
     );
     let view_folder = served.project_directory().join("views/monitor");
-    std::fs::create_dir_all(&view_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&view_folder).unwrap();
     std::fs::write(
         view_folder.join("tatolab_view.json"),
         r#"{"contract": "1.0", "title": "Monitor", "entry": "index.html", "placement": "node",
@@ -139,7 +141,8 @@ async fn a_view_made_of_js_files_fails_the_verdict_naming_each_file_and_ts() {
         &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
     );
     let view_folder = served.project_directory().join("views/monitor");
-    std::fs::create_dir_all(view_folder.join("vendor")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(view_folder.join("vendor"))
+        .unwrap();
     std::fs::write(
         view_folder.join("tatolab_view.json"),
         r#"{"contract": "1.1", "title": "Monitor", "entry": "index.html", "placement": "node",
@@ -178,7 +181,8 @@ async fn a_view_made_of_js_files_fails_the_verdict_naming_each_file_and_ts() {
 async fn a_views_manifest_among_the_paths_is_read_by_the_manifest_check_alone() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let interpreter = served.project_directory().join(".venv/bin/python");
-    std::fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(interpreter.parent().unwrap())
+        .unwrap();
     std::fs::write(
         &interpreter,
         "#!/bin/sh\n\
@@ -188,7 +192,7 @@ async fn a_views_manifest_among_the_paths_is_read_by_the_manifest_check_alone() 
     .unwrap();
     std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o755)).unwrap();
     let view_folder = served.project_directory().join("views/monitor");
-    std::fs::create_dir_all(&view_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&view_folder).unwrap();
     std::fs::write(
         view_folder.join("tatolab_view.json"),
         r#"{"contract": "1.1", "title": "Monitor", "entry": "index.html", "placement": "node",
@@ -244,7 +248,7 @@ async fn a_node_ui_manifest_that_registers_floats_default_control_fails_the_chec
         &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
     );
     let node_ui_folder = served.project_directory().join("node_ui");
-    std::fs::create_dir_all(&node_ui_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
     std::fs::write(
         node_ui_folder.join("tatolab_node_ui.json"),
         r#"{"contract": "1.1", "controls": [
@@ -290,7 +294,7 @@ async fn a_node_body_whose_node_types_do_not_list_is_not_judged_and_the_check_is
         &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
     );
     let node_ui_folder = served.project_directory().join("node_ui");
-    std::fs::create_dir_all(&node_ui_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
     std::fs::write(
         node_ui_folder.join("tatolab_node_ui.json"),
         r#"{"contract": "1.1",
@@ -320,7 +324,8 @@ async fn a_node_body_whose_node_types_do_not_list_is_not_judged_and_the_check_is
 async fn a_node_body_for_a_node_type_the_projects_own_code_does_not_declare_fails_the_check() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let interpreter = served.project_directory().join(".venv/bin/python");
-    std::fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(interpreter.parent().unwrap())
+        .unwrap();
     std::fs::write(
         &interpreter,
         r#"#!/bin/sh
@@ -334,7 +339,7 @@ esac
     .unwrap();
     std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o755)).unwrap();
     let node_ui_folder = served.project_directory().join("node_ui");
-    std::fs::create_dir_all(&node_ui_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
     std::fs::write(
         node_ui_folder.join("tatolab_node_ui.json"),
         r#"{"contract": "1.1", "node_bodies": [
@@ -369,7 +374,7 @@ fn the_every_pin_kind_samples_node_ui_folder_in(project_directory: &Path) {
     let sample_node_ui_folder =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/every-pin-kind/node_ui");
     let node_ui_folder = project_directory.join("node_ui");
-    std::fs::create_dir_all(&node_ui_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
     for script in ["tatolab_node_ui.json", "sweep_on_its_wire.ts"] {
         std::fs::copy(
             sample_node_ui_folder.join(script),
@@ -383,7 +388,8 @@ fn the_every_pin_kind_samples_node_ui_folder_in(project_directory: &Path) {
 /// `listed_source`, a source declaring `nodes.sweep:Sweep`, and the check entry with no findings.
 fn the_projects_listing_declares_the_sweep_in(project_directory: &Path, listed_source: &str) {
     let interpreter = project_directory.join(".venv/bin/python");
-    std::fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(interpreter.parent().unwrap())
+        .unwrap();
     let named_pin_types = r#""named_pin_types":[{"named_pin_type":"nodes.sweep:Sweep","description":"A band sweeping across the picture.","path":"nodes/sweep.py","line":20}]"#;
     std::fs::write(
         &interpreter,

@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_project_repository::the_runtime_version_the_project_was_last_updated_with;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 #[serial]
 fn a_run_in_a_project_with_no_venv_makes_it_with_the_runtime_unit_uv_then_compiles() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
@@ -25,7 +27,7 @@ fn a_run_in_a_project_with_no_venv_makes_it_with_the_runtime_unit_uv_then_compil
 #[test]
 #[serial]
 fn making_a_projects_venv_current_syncs_it_with_the_runtime_unit_uv_and_loads_no_stream() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
@@ -47,7 +49,7 @@ fn making_a_projects_venv_current_syncs_it_with_the_runtime_unit_uv_and_loads_no
 #[test]
 #[serial]
 fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
@@ -97,7 +99,7 @@ fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
 #[test]
 #[serial]
 fn making_a_projects_venv_current_fails_in_uvs_words_when_its_sync_fails() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     let stub_uv = StubRuntimeUnitUv::failing_writing(UV_RESOLUTION_FAILURE);
@@ -132,7 +134,7 @@ fn making_the_venv_current_of_a_project_not_named_by_its_absolute_path_is_refuse
 #[test]
 #[serial]
 fn a_run_whose_venv_interpreter_runs_never_runs_uv() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let stub_uv = StubRuntimeUnitUv::failing_writing(UV_RESOLUTION_FAILURE);
@@ -149,7 +151,7 @@ fn a_run_whose_venv_interpreter_runs_never_runs_uv() {
 #[test]
 #[serial]
 fn a_run_whose_venv_interpreter_does_not_run_has_its_venv_made_again() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
@@ -173,7 +175,7 @@ fn a_run_whose_venv_interpreter_does_not_run_has_its_venv_made_again() {
 #[serial]
 fn a_run_whose_venv_uv_cannot_make_holds_each_stream_stopped_from_its_document_failed_in_uvs_words()
 {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
@@ -212,7 +214,7 @@ fn a_run_whose_venv_uv_cannot_make_holds_each_stream_stopped_from_its_document_f
 #[test]
 #[serial]
 fn a_stream_naming_python_node_types_whose_venv_uv_cannot_make_is_listed_failed_in_uvs_words() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_naming_a_type_not_described("camera"));
@@ -248,7 +250,7 @@ fn a_stream_naming_python_node_types_whose_venv_uv_cannot_make_is_listed_failed_
 #[test]
 #[serial]
 fn a_run_whose_venv_uv_cannot_make_writes_uvs_lines_to_the_projects_log_under_no_stream() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     let stub_uv = StubRuntimeUnitUv::failing_writing(UV_RESOLUTION_FAILURE);
@@ -288,7 +290,7 @@ fn a_run_whose_venv_uv_cannot_make_writes_uvs_lines_to_the_projects_log_under_no
 #[test]
 #[serial]
 fn a_run_whose_venv_uv_cannot_make_unloads_and_fails_every_record_of_the_project() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -317,7 +319,7 @@ fn a_run_whose_venv_uv_cannot_make_unloads_and_fails_every_record_of_the_project
 #[test]
 #[serial]
 fn a_run_on_a_runtime_given_no_uv_holds_each_stream_stopped_failed_saying_the_unit_carries_none() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
@@ -376,7 +378,8 @@ fn the_runtime_version_last_updated_with(project: &ProjectWithGraphDocuments) ->
 /// `project` given a folder under its `imports/` that its project file records no import in.
 fn an_unrecorded_import_folder_in(project: &ProjectWithGraphDocuments) -> PathBuf {
     let folder = project.path().join("imports").join("left-behind");
-    std::fs::create_dir_all(&folder).expect("the unrecorded import folder");
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder)
+        .expect("the unrecorded import folder");
     std::fs::write(folder.join("node.py"), "").expect("a file in it");
     folder
 }
@@ -384,7 +387,7 @@ fn an_unrecorded_import_folder_in(project: &ProjectWithGraphDocuments) -> PathBu
 #[test]
 #[serial]
 fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_with_this_runtime() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
@@ -443,8 +446,8 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
 #[test]
 #[serial]
 fn a_from_scratch_open_asked_to_moves_each_unrecorded_import_folder_to_the_trash() {
-    let state_directory = tempfile::tempdir().unwrap();
-    let data_home = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let data_home = a_temporary_directory_at_owner_only_mode().unwrap();
     // SAFETY: the test is serial, so no other thread reads the environment meanwhile.
     unsafe { std::env::set_var("XDG_DATA_HOME", data_home.path()) };
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
@@ -477,7 +480,7 @@ fn a_from_scratch_open_asked_to_moves_each_unrecorded_import_folder_to_the_trash
 #[test]
 #[serial]
 fn a_from_scratch_open_on_a_runtime_given_no_uv_fails_with_nothing_of_the_project_removed() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let marker_in_the_venv = project.path().join(".venv").join("made-before");
@@ -506,7 +509,7 @@ fn a_from_scratch_open_on_a_runtime_given_no_uv_fails_with_nothing_of_the_projec
 #[serial]
 fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_the_project_not_updated()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     std::fs::write(
@@ -550,7 +553,7 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
 #[test]
 #[serial]
 fn a_from_scratch_open_whose_venv_is_not_made_leaves_the_project_not_updated() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let stub_uv = StubRuntimeUnitUv::failing_writing(UV_RESOLUTION_FAILURE);

@@ -144,14 +144,15 @@ fn the_local_time_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn a_folder_lands_in_the_trash_with_its_info_and_a_second_one_of_its_name_beside_it() {
-        let root = tempfile::tempdir().unwrap();
+        let root = a_temporary_directory_at_owner_only_mode().unwrap();
         let trash = root.path().join("Trash");
         for round in ["first", "second"] {
             let folder = root.path().join("robot cell");
-            std::fs::create_dir_all(&folder).unwrap();
+            create_directory_and_its_missing_parents_at_the_process_umask(&folder).unwrap();
             std::fs::write(folder.join("tatolab-project.json"), round).unwrap();
             move_the_folder_into_the_trash_at(&folder, &trash, "2026-11-10T01:02:03").unwrap();
             assert!(!folder.exists());
@@ -175,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_does_not_move_leaves_no_info_behind() {
-        let root = tempfile::tempdir().unwrap();
+        let root = a_temporary_directory_at_owner_only_mode().unwrap();
         let trash = root.path().join("Trash");
         let missing = root.path().join("gone");
         assert!(

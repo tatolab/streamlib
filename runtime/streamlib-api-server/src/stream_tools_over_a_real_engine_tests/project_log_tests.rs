@@ -5,6 +5,7 @@
 //! project's records by stream and cursor.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// A subscriber to a project's log, through a symlink to it, is sent each record written after it
 /// subscribed in `project_log_records_written`, naming the project as it spelled it, each
@@ -18,8 +19,10 @@ use super::*;
 /// notification sends one past 500.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_reads_the_same() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
-    let another_project_directory = tempfile::tempdir().expect("another project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
+    let another_project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("another project directory");
     let engine = Runner::new().expect("the engine builds");
     let stream = engine
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
@@ -37,7 +40,8 @@ async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_read
         Arc::clone(&engine) as Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     )
     .await;
-    let symlinks_directory = tempfile::tempdir().expect("a directory for a symlink");
+    let symlinks_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a directory for a symlink");
     let project_directory_through_a_symlink = symlinks_directory.path().join("logged-project");
     std::os::unix::fs::symlink(
         project_directory.path(),
@@ -151,7 +155,8 @@ async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_read
 /// records stay readable once the stream is unloaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn logs_reads_a_projects_records_by_stream_paged_by_its_cursor() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let engine = Runner::new().expect("the engine builds");
     for stream_id in ["paged", "other"] {
         let stream = engine

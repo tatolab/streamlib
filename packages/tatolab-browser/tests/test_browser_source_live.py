@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A `BrowserSource` changes its page or its size while it plays: its body runs once, a new tab
-opens while the one before keeps publishing, and the one before is closed once it is replaced; a
-page that cannot open leaves the one before publishing.
+"""A `BrowserSource` changes its page, its size or its input arrays while it plays: its body runs
+once, a new tab opens while the one before keeps publishing, and the one before is closed once it
+is replaced; a page that cannot open leaves the one before publishing.
 
 The node function runs on the wheel's node scope, as its helper runs it, with this wheel's native
 page stood in for by one that records each open and close (`native_page_stand_in`).
@@ -21,17 +21,11 @@ from native_page_stand_in import URL_THE_HOST_REFUSES, WHAT_THE_TABS_DID
 from tatolab.browser.browser_source import BrowserSource
 from tatolab.runtime._node_function_running import NodeFunctionRunning
 
-PAGE_INPUT_PORTS = (
-    "video_in_0", "video_in_1", "video_in_2", "video_in_3",
-    "audio_in_0", "audio_in_1", "audio_in_2", "audio_in_3",
-)  # fmt: skip
-
-
 class PinWiredOrNot:
     """Stands in for an input pin, wired while `wired` holds."""
 
-    def __init__(self) -> None:
-        self.wired = False
+    def __init__(self, wired: bool = False) -> None:
+        self.wired = wired
 
     def inbound_link_names(self) -> "list[str]":
         return ["a-link"] if self.wired else []
@@ -43,7 +37,9 @@ class ContextLendingPorts:
     def __init__(self) -> None:
         self.tables_opened: "list[tuple[list[str], list[str]]]" = []
 
-    def open_module_host_table(self, *, output_ports: "list[str]", input_ports: "list[str]") -> object:
+    def open_module_host_table(
+        self, *, output_ports: "list[str]", input_ports: "list[str]"
+    ) -> object:
         self.tables_opened.append((list(output_ports), list(input_ports)))
         return object()
 
@@ -62,28 +58,35 @@ FIRST_PAGE = "https://first.example/"
 
 @pytest.fixture
 def playing() -> "Any":
-    """The node set up on `FIRST_PAGE` at 640x360, once its tab opened, and its pins."""
+    """The node set up on `FIRST_PAGE` at 640x360, once its tab opened, its pins, each
+    element's bound as its array grows, and the ports an element bound from then on is wired on."""
     WHAT_THE_TABS_DID.clear()
     ctx = ContextLendingPorts()
-    pins: "dict[str, Any]" = {port: PinWiredOrNot() for port in PAGE_INPUT_PORTS}
-    pins.update({port: object() for port in ("data", "video", "audio", "events")})
+    pins: "dict[str, Any]" = {port: object() for port in ("data", "video", "audio", "events")}
+    wired_ports: "set[str]" = set()
+
+    def bind_pins(members: "Any") -> "dict[str, Any]":
+        bound = {member.port: PinWiredOrNot(member.port in wired_ports) for member in members}
+        pins.update(bound)
+        return bound
+
     running = NodeFunctionRunning(
         BrowserSource,
         values_to_build_with={"url": FIRST_PAGE, "width": 640, "height": 360},
         pins=pins,
-        bind_pins=lambda members: {},
+        bind_pins=bind_pins,
         slot_counts={},
     )
     running.setup(ctx)
     wait_until(lambda: WHAT_THE_TABS_DID == [("opened", FIRST_PAGE, 640, 360, ())])
-    yield running, ctx, pins
+    yield running, ctx, pins, wired_ports
     running.teardown(ctx)
 
 
 def test_a_new_url_opens_a_new_tab_and_closes_the_one_before(playing: "Any") -> None:
     """Mental-revert: read `url` once in the body, and a set opens no new tab; open the table in
     the build, and every tab lends the ports again."""
-    running, ctx, _ = playing
+    running, ctx, _, _ = playing
 
     running.write_inputs({"url": "https://second.example/"})
     wait_until(lambda: len(WHAT_THE_TABS_DID) == 3)
@@ -93,23 +96,51 @@ def test_a_new_url_opens_a_new_tab_and_closes_the_one_before(playing: "Any") -> 
         ("opened", "https://second.example/", 640, 360, ()),
         ("closed", FIRST_PAGE, 640, 360, ()),
     ]
+    assert ctx.tables_opened == [(["video", "events", "audio"], ["data"])]
+
+
+def test_an_element_wired_onto_an_array_opens_a_tab_taking_it_and_lends_its_port_once(
+    playing: "Any",
+) -> None:
+    """Mental-revert: read the arrays once in the body, and an element added while the stream
+    plays opens no tab taking it; lend every element's port at each open, and the next open
+    lends a port already lent."""
+    running, ctx, _, wired_ports = playing
+    wired_ports.update({"video_in.1.video", "audio_in.0.audio"})
+
+    running.hold_slot_counts({"video_in": 2, "audio_in": 1}, {})
+    wait_until(lambda: len(WHAT_THE_TABS_DID) == 3)
+    running.hold_slot_counts({"video_in": 0}, {})
+    wait_until(lambda: len(WHAT_THE_TABS_DID) == 5)
+
+    assert WHAT_THE_TABS_DID == [
+        ("opened", FIRST_PAGE, 640, 360, ()),
+        ("opened", FIRST_PAGE, 640, 360, ("video_in.1.video", "audio_in.0.audio")),
+        ("closed", FIRST_PAGE, 640, 360, ()),
+        ("opened", FIRST_PAGE, 640, 360, ("audio_in.0.audio",)),
+        ("closed", FIRST_PAGE, 640, 360, ("video_in.1.video", "audio_in.0.audio")),
+    ]
     assert ctx.tables_opened == [
-        (["video", "events", "audio"], ["data", *PAGE_INPUT_PORTS]),
+        (["video", "events", "audio"], ["data"]),
+        ([], ["video_in.1.video"]),
+        ([], ["audio_in.0.audio"]),
     ]
 
 
-def test_a_new_size_opens_a_tab_of_that_size_with_the_inputs_wired_then(playing: "Any") -> None:
-    """Mental-revert: read which inputs are wired once in the body, and a tab opened after a
-    link was made hands the page no track for it."""
-    running, _, pins = playing
-    pins["video_in_1"].wired = True
-    pins["audio_in_0"].wired = True
+def test_a_new_size_opens_a_tab_of_that_size_with_the_elements_wired_then(playing: "Any") -> None:
+    """Mental-revert: read which elements are wired once in the body, and a tab opened after a
+    link was made into an element already held hands the page no track for it."""
+    running, _, pins, _ = playing
+    running.hold_slot_counts({"video_in": 2, "audio_in": 1}, {})
+    wait_until(lambda: len(WHAT_THE_TABS_DID) == 3)
+    pins["video_in.1.video"].wired = True
+    pins["audio_in.0.audio"].wired = True
 
     running.write_inputs({"width": 1280, "height": 720})
-    wait_until(lambda: len(WHAT_THE_TABS_DID) == 3)
+    wait_until(lambda: len(WHAT_THE_TABS_DID) == 5)
 
-    assert WHAT_THE_TABS_DID[1:] == [
-        ("opened", FIRST_PAGE, 1280, 720, ("video_in_1", "audio_in_0")),
+    assert WHAT_THE_TABS_DID[3:] == [
+        ("opened", FIRST_PAGE, 1280, 720, ("video_in.1.video", "audio_in.0.audio")),
         ("closed", FIRST_PAGE, 640, 360, ()),
     ]
 
@@ -119,7 +150,7 @@ def test_a_page_that_cannot_open_leaves_the_one_before_publishing(
 ) -> None:
     """Mental-revert: close the tab before the new one opens, and a page the host refuses leaves
     the node publishing nothing."""
-    running, _, _ = playing
+    running, _, _, _ = playing
     monkeypatch.chdir(tmp_path)
 
     for url, why in (
@@ -141,7 +172,7 @@ def test_a_page_that_cannot_open_leaves_the_one_before_publishing(
 
 
 def test_stopping_the_node_closes_its_tab(playing: "Any") -> None:
-    running, ctx, _ = playing
+    running, ctx, _, _ = playing
 
     running.stop(ctx)
 

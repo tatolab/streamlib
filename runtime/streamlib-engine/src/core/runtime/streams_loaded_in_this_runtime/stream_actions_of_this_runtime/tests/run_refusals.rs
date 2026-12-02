@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
@@ -19,7 +20,7 @@ fn a_run_on_a_runtime_given_no_state_directory_is_refused_by_name() {
 #[test]
 #[serial]
 fn a_second_streams_directory_is_refused_naming_the_first() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let first = state_directory.path().join("streams");
     let runner = a_runner_recording_its_streams_in(Some(&first));
 
@@ -33,7 +34,7 @@ fn a_second_streams_directory_is_refused_naming_the_first() {
 #[test]
 #[serial]
 fn a_run_whose_id_a_loaded_stream_of_another_location_holds_is_refused_naming_both() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let (project, other_project) =
         ProjectWithGraphDocuments::two_with_no_venv_whose_ids_collide("camera");
@@ -68,7 +69,7 @@ fn a_run_whose_id_a_loaded_stream_of_another_location_holds_is_refused_naming_bo
 #[test]
 #[serial]
 fn a_run_whose_id_a_stream_its_host_loaded_holds_is_refused_naming_both() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -117,7 +118,7 @@ fn a_run_whose_id_a_record_of_another_location_holds_is_refused_naming_both_what
         ("running", |_| {}),
     ];
     for (state, mark) in holder_states {
-        let state_directory = tempfile::tempdir().unwrap();
+        let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
         let mut holder = a_record_of(&other_project, "camera");
         mark(&mut holder);
@@ -155,7 +156,7 @@ fn a_run_whose_id_a_record_of_another_location_holds_is_refused_naming_both_what
 #[test]
 #[serial]
 fn a_run_whose_project_file_does_not_read_is_refused_leaving_the_running_stream_and_its_record() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -186,7 +187,7 @@ fn a_run_whose_project_file_does_not_read_is_refused_leaving_the_running_stream_
 #[test]
 #[serial]
 fn a_run_of_a_directory_holding_no_project_file_is_refused_naming_it() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     std::fs::remove_file(project.path().join(PROJECT_FILE_NAME)).unwrap();
@@ -201,7 +202,7 @@ fn a_run_of_a_directory_holding_no_project_file_is_refused_naming_it() {
 #[test]
 #[serial]
 fn a_run_of_every_stream_one_of_whose_ids_the_host_holds_is_refused_loading_none() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let hosted = a_stream_its_host_loaded(&runner, &project, "preview");
@@ -220,7 +221,7 @@ fn a_run_of_every_stream_one_of_whose_ids_the_host_holds_is_refused_loading_none
 #[test]
 #[serial]
 fn a_second_copy_of_a_project_is_refused_while_the_first_still_holds_it() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -253,7 +254,7 @@ fn a_second_copy_of_a_project_is_refused_while_the_first_still_holds_it() {
 #[test]
 #[serial]
 fn a_run_whose_record_is_not_written_unloads_its_stream_and_records_nothing() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let streams_directory = state_directory.path().join("streams");
     let runner = a_runner_recording_its_streams_in(Some(&streams_directory));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -275,7 +276,7 @@ fn a_run_whose_record_is_not_written_unloads_its_stream_and_records_nothing() {
 #[test]
 #[serial]
 fn a_replace_whose_record_is_not_written_leaves_the_running_stream_as_it_was() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let streams_directory = state_directory.path().join("streams");
     let runner = a_runner_recording_its_streams_in(Some(&streams_directory));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -316,7 +317,7 @@ fn a_replace_whose_record_is_not_written_leaves_the_running_stream_as_it_was() {
 #[test]
 #[serial]
 fn a_run_in_a_missing_project_directory_is_refused_with_nothing_recorded() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     let stub_uv = StubRuntimeUnitUv::failing_writing(UV_RESOLUTION_FAILURE);

@@ -34,6 +34,8 @@ enum HowTheNodeFails {
     ItsCameraIsBusy,
     /// Its setup is refused by its camera, which it is not permitted to open.
     ItsCameraIsNotPermitted,
+    /// Its setup cannot look up its camera, the system having failed a read of its device list.
+    ItsDeviceListIsNotRead,
     /// Its `start()` returns an error.
     ItsStartFails,
     /// Its `start()` panics.
@@ -47,12 +49,13 @@ enum HowTheNodeFails {
 }
 
 impl HowTheNodeFails {
-    const EVERY: [Self; 10] = [
+    const EVERY: [Self; 11] = [
         Self::ItsSetupIsRefused,
         Self::ItsSetupNeedsACameraNeverAskedFor,
         Self::ItsCameraIsMissing,
         Self::ItsCameraIsBusy,
         Self::ItsCameraIsNotPermitted,
+        Self::ItsDeviceListIsNotRead,
         Self::ItsStartFails,
         Self::ItsStartPanics,
         Self::ItSaysItFailed,
@@ -95,6 +98,10 @@ impl DynGeneratedNode for NodeFailingAsItsTypeSays {
             HowTheNodeFails::ItsCameraIsNotPermitted => Err(Error::DeviceRefused(DeviceRefusal {
                 why: WhyTheDeviceRefused::NotPermitted,
                 words: "/dev/video9 is not permitted".to_owned(),
+            })),
+            HowTheNodeFails::ItsDeviceListIsNotRead => Err(Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::ListNotRead,
+                words: "the system could not list its video devices".to_owned(),
             })),
             _ => Ok(()),
         }
@@ -328,6 +335,12 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
             StreamClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceNotPermitted,
             "/dev/video9 is not permitted",
+        ),
+        (
+            HowTheNodeFails::ItsDeviceListIsNotRead,
+            StreamClockSpec::Real,
+            DiagnosticKindOnTheWire::DeviceListNotRead,
+            "the system could not list its video devices",
         ),
         (
             HowTheNodeFails::ItsStartFails,

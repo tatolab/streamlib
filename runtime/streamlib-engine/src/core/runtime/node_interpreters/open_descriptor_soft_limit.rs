@@ -170,6 +170,7 @@ fn the_highest_soft_limit_this_process_may_take(
 mod tests {
     use super::*;
     use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::stream_interpreter_command_in_its_project_directory;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     /// Set in the child process the test re-runs itself in.
     const RAISE_IN_THIS_PROCESS_ENVIRONMENT_VARIABLE: &str =
@@ -180,7 +181,8 @@ mod tests {
     const SOFT_LIMIT_A_SERVICE_MANAGER_STARTS_THE_RUNTIME_AT: libc::rlim_t = 256;
 
     fn soft_limit_an_interpreter_the_runtime_starts_reports() -> libc::rlim_t {
-        let project_directory = tempfile::tempdir().expect("a project directory");
+        let project_directory =
+            a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let output = stream_interpreter_command_in_its_project_directory(
             std::path::Path::new("/bin/sh"),
             project_directory.path(),

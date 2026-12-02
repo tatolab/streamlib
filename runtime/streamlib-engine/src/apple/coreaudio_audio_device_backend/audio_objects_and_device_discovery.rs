@@ -306,16 +306,22 @@ pub(super) fn devices_carrying(
         .collect())
 }
 
-/// This Mac's devices as a read of their list came back: a read CoreAudio failed is its own
-/// refusal, naming the status, never a device missing, since nothing was listed.
+/// This Mac's devices as a read of their list came back: a read CoreAudio failed is the device
+/// list not read, naming the status, never a device missing, since nothing was listed; the
+/// runtime tries it again by itself.
 pub(super) fn the_system_devices_as_read(
     read: std::result::Result<Vec<AudioObjectID>, i32>,
 ) -> Result<Vec<AudioObjectID>> {
     read.map_err(|status| {
-        Error::Runtime(format!(
-            "CoreAudio could not list this Mac's audio devices ({}), so no device can be looked up",
-            osstatus_text(status)
-        ))
+        DeviceRefusal::new(
+            WhyTheDeviceRefused::ListNotRead,
+            format!(
+                "CoreAudio could not list this Mac's audio devices ({}), so no device can be \
+                 looked up",
+                osstatus_text(status)
+            ),
+        )
+        .into()
     })
 }
 

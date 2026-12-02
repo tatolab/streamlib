@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
 fn a_stop_of_a_stopped_project_is_refused_with_nothing_queued() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -31,7 +32,7 @@ fn a_stop_of_a_stopped_project_is_refused_with_nothing_queued() {
 #[test]
 #[serial]
 fn a_stop_of_a_project_stops_each_running_stream_and_leaves_a_failed_one_as_it_is() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     project.write_the_graph_document(the_graph_of_a_stream_named("microphone"));
@@ -115,7 +116,7 @@ fn the_graph_of_a_stream_of_a_source_linked_into_a_sink(stream_name: &str) -> se
 #[test]
 #[serial]
 fn a_stopped_project_holds_its_graph_to_edit_and_plays_it_fresh_with_no_load() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_of_a_source_linked_into_a_sink("camera"),
@@ -183,7 +184,7 @@ fn a_stopped_project_holds_its_graph_to_edit_and_plays_it_fresh_with_no_load() {
 #[test]
 #[serial]
 fn a_link_and_a_node_removed_from_a_stopped_stream_leave_its_loaded_graph_at_once() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_of_a_source_linked_into_a_sink("camera"),
@@ -271,7 +272,7 @@ fn a_link_and_a_node_removed_from_a_stopped_stream_leave_its_loaded_graph_at_onc
 #[test]
 #[serial]
 fn a_stop_after_a_play_tears_every_instance_down_again_and_keeps_the_graph() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_of_a_source_linked_into_a_sink("camera"),
@@ -311,7 +312,7 @@ fn a_stop_after_a_play_tears_every_instance_down_again_and_keeps_the_graph() {
 #[test]
 #[serial]
 fn a_stream_that_fails_before_the_stop_reaches_it_is_left_failed_with_its_mark_taken_off() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -370,7 +371,7 @@ fn a_pause_or_resume_of_a_relative_directory_or_a_project_running_nothing_is_ref
 #[serial]
 fn a_lifecycle_or_playback_verb_on_a_project_in_another_state_is_refused_naming_the_verb_that_fits()
 {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let never_opened = ProjectWithGraphDocuments::with_no_venv();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -434,7 +435,7 @@ fn a_lifecycle_or_playback_verb_on_a_project_in_another_state_is_refused_naming_
 #[test]
 #[serial]
 fn a_paused_project_stays_paused_until_its_resume_or_its_stop_and_is_recorded_paused() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -479,7 +480,7 @@ fn a_paused_project_stays_paused_until_its_resume_or_its_stop_and_is_recorded_pa
 #[serial]
 fn a_paused_project_lists_paused_re_loads_paused_and_resumes_running_and_a_restart_brings_it_back_paused()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     project.write_the_graph_document(the_graph_of_a_stream_named("microphone"));
     let camera = project.stream_id_of("camera");
@@ -574,7 +575,7 @@ fn the_graph_of_a_stream_holding_a_graph_input_saving(
 #[test]
 #[serial]
 fn a_reload_retyping_a_running_graph_input_hands_it_the_new_type_and_value() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project =
         ProjectWithGraphDocuments::holding(the_graph_of_a_stream_holding_a_graph_input_saving(

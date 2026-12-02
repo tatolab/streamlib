@@ -11,6 +11,7 @@ use streamlib_project_repository::{
     StreamGraphOperationOnAStream,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::GraphTransactionNodeInsertedBecause;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 struct ProjectHoldingOneStream {
@@ -33,7 +34,10 @@ impl ProjectHoldingOneStream {
             &ProjectTransactionAuthor::the_runtime(),
         )
         .unwrap();
-        std::fs::create_dir_all(project_directory.join("streams")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project_directory.join("streams"),
+        )
+        .unwrap();
         std::fs::write(
             project_directory.join("streams/main.graph.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),

@@ -76,12 +76,17 @@ fn read_every_node_code_file_under(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     fn a_project_holding(files: &[(&str, &str)]) -> tempfile::TempDir {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         for (path, contents) in files {
             let file_path = project_directory.path().join(path);
-            std::fs::create_dir_all(file_path.parent().unwrap()).unwrap();
+            create_directory_and_its_missing_parents_at_the_process_umask(
+                file_path.parent().unwrap(),
+            )
+            .unwrap();
             std::fs::write(file_path, contents).unwrap();
         }
         project_directory

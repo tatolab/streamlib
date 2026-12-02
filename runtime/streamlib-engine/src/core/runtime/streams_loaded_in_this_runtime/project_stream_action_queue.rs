@@ -27,8 +27,8 @@ pub const FINISHED_STREAM_ACTIONS_HELD_PER_PROJECT: usize = 64;
 /// What a stream action does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamActionKind {
-    /// Opens a project: reads its graph documents, makes its venv, and holds each stream
-    /// loaded and stopped.
+    /// Opens a project: reads its graph documents, makes its venv, and loads each stream
+    /// running.
     Open,
     /// Re-loads graph documents of an open project, keeping its playback as it is.
     Load,
@@ -66,6 +66,11 @@ impl StreamActionKind {
             Self::ReloadAtStart => "reload_at_start",
             Self::MakeTheVenvCurrent => "make_venv_current",
         }
+    }
+
+    /// Whether the action starts its project's streams: an open or a playback start.
+    pub fn starts_its_projects_streams(self) -> bool {
+        matches!(self, Self::Open | Self::StartPlayback)
     }
 
     /// Whether the action unloads the streams it works on, so a listing shows

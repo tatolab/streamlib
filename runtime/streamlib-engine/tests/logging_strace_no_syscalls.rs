@@ -25,7 +25,8 @@ mod linux {
     use std::path::PathBuf;
     use std::process::Command;
 
-    use tempfile::TempDir;
+    use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     fn strace_available() -> bool {
         Command::new("strace")
@@ -91,10 +92,11 @@ mod linux {
             child_bin.display()
         );
 
-        let tmp = TempDir::new().expect("tempdir");
+        let tmp = a_temporary_directory_at_owner_only_mode().expect("tempdir");
         let strace_prefix = tmp.path().join("trace");
         let jsonl_dir = tmp.path().join("jsonl");
-        std::fs::create_dir_all(&jsonl_dir).expect("mkdir jsonl");
+        create_directory_and_its_missing_parents_at_the_process_umask(&jsonl_dir)
+            .expect("mkdir jsonl");
 
         let output = Command::new("strace")
             .arg("-ff")

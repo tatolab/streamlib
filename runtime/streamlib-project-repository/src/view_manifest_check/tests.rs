@@ -6,10 +6,11 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
 use crate::project_file::{PROJECT_FILE_NAME, ProjectImport, TatolabProjectFile};
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 fn a_project_named(project_directory: &Path, name: &str) -> TatolabProjectFile {
     let project_file = TatolabProjectFile::of_a_new_project(name);
-    std::fs::create_dir_all(project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project_directory).unwrap();
     std::fs::write(
         project_directory.join(PROJECT_FILE_NAME),
         project_file.canonical_bytes().unwrap(),
@@ -22,7 +23,7 @@ fn a_view_folder_holding(project_directory: &Path, view_folder_name: &str, manif
     let folder = project_directory
         .join(PROJECT_VIEWS_DIRECTORY)
         .join(view_folder_name);
-    std::fs::create_dir_all(&folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder).unwrap();
     std::fs::write(folder.join(TATOLAB_VIEW_MANIFEST_FILE_NAME), manifest).unwrap();
 }
 
@@ -113,8 +114,14 @@ fn a_manifest_that_does_not_open_fails_the_check_with_the_readers_words() {
             "inputs": [{"name": "picture", "pin_type": {"type": "picture"}}]}"#,
     );
     a_view_folder_holding(&project_directory, "garbled", "{not json");
-    std::fs::create_dir_all(project_directory.join("views/empty")).unwrap();
-    std::fs::create_dir_all(project_directory.join("views/folded/tatolab_view.json")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project_directory.join("views/empty"),
+    )
+    .unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project_directory.join("views/folded/tatolab_view.json"),
+    )
+    .unwrap();
 
     let checked = check_a_projects_view_manifests(&project_directory, None).unwrap();
 

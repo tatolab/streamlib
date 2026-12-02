@@ -9,6 +9,7 @@ use crate::core_project_import::CORE_PROJECT_IMPORT_FOLDER;
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
 use crate::project_file::{ProjectImport, TatolabProjectFile};
 use crate::project_import_folders::every_unrecorded_import_folder_in;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 fn a_project_recording_the_import_folders(folders: &[&str]) -> TatolabProjectFile {
     let mut project_file = TatolabProjectFile::of_a_new_project("desk");
@@ -30,7 +31,8 @@ fn only_a_folder_the_project_file_does_not_record_is_unrecorded() {
     let project = tempfile::tempdir().expect("a temporary directory");
     let imports = project.path().join(PROJECT_IMPORTS_DIRECTORY);
     for folder in ["recorded", "left-behind", "another-left-behind"] {
-        std::fs::create_dir_all(imports.join(folder)).expect("an import folder");
+        create_directory_and_its_missing_parents_at_the_process_umask(imports.join(folder))
+            .expect("an import folder");
     }
     std::fs::write(imports.join("a-file"), b"").expect("a file");
     std::os::unix::fs::symlink(project.path(), imports.join(CORE_PROJECT_IMPORT_FOLDER))
