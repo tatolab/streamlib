@@ -17,9 +17,9 @@
   <key>CFBundlePackageType</key>
   <string>SYSX</string>
   <key>CFBundleShortVersionString</key>
-  <string>@RUNTIME_VERSION@</string>
+  <string>@CAMERA_EXTENSION_VERSION@</string>
   <key>CFBundleVersion</key>
-  <string>@RUNTIME_VERSION@</string>
+  <string>@CAMERA_EXTENSION_VERSION@</string>
   <key>CMIOExtension</key>
   <dict>
     <!-- Prefixed by the application group the extension is entitled to, as macOS requires. -->
