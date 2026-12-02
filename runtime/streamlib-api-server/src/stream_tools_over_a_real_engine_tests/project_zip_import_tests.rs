@@ -142,14 +142,9 @@ async fn a_project_imported_from_a_zip_of_one_runs_its_stream() {
         &project_directory,
     )
     .await;
-    the_run_of_the_project_once_finished(operations_on_the_loaded_streams, &project_directory)
-        .await;
-    let finished = the_project_action_once_finished(
-        "start_playback",
-        operations_on_the_loaded_streams,
-        &project_directory,
-    )
-    .await;
+    let finished =
+        the_run_of_the_project_once_finished(operations_on_the_loaded_streams, &project_directory)
+            .await;
 
     assert_eq!(finished["state"], "done", "{finished}");
     assert_eq!(

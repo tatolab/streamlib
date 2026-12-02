@@ -113,8 +113,6 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
                 .all(|stream| stream["state"] != "failed"),
             "open_project: {opened}"
         );
-        self.the_project_action_done("start_playback", project)
-            .await;
     }
 
     /// The answer of a live `set_node_input_value` naming no node, setting `value` on the input

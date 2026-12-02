@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `tatolab dev`: an open of the project queued on the machine's runtime over a `/mcp/stdio`
-//! connection of this process's own — a reload when the runtime refuses the open because the
-//! project is already open — then its playback, which the runtime refuses for a project that
-//! already plays or is paused, the project's log followed by cursor from where it ended when
+//! connection of this process's own, which runs it — a reload, keeping its playback, when the
+//! runtime refuses the open because the project is already open — the project's log followed by cursor from where it ended when
 //! `dev` started — each record under the project's folder name, across every load and restart,
 //! since the log is the project's — and a reload queued for every settled save, which replaces
 //! each stream and keeps the project's playback, or records it failed with its traceback in the
@@ -127,7 +126,6 @@ pub(crate) fn follow_the_project_log_and_load_the_project_on_every_save(
             dev_session_events_open: true,
             loads_owed: 1,
             the_runtime_answered_a_load_of_this_session: false,
-            the_runtime_answered_the_playback_of_this_session: false,
             python_files_changed_before_the_owed_load: BTreeSet::new(),
             project_source_watch_hold,
             runtime_log_directory: RuntimeLogDirectoryAsDescribed::NotDescribed,
@@ -150,8 +148,6 @@ struct DevSession {
     loads_owed: usize,
     /// Whether the runtime answered one of the session's loads, after which each is a reload.
     the_runtime_answered_a_load_of_this_session: bool,
-    /// Whether the runtime answered the session's one `start_playback`, played or refused.
-    the_runtime_answered_the_playback_of_this_session: bool,
     /// The `.py` files saved since the last fragment refresh, refreshed before the next load.
     python_files_changed_before_the_owed_load: BTreeSet<PathBuf>,
     /// Quiets the watch while a refresh writes the project's graph documents.
@@ -438,12 +434,6 @@ impl DevSession {
                     )
                     .trim_end(),
                 );
-                if let Some(after_the_playback) = self
-                    .queue_the_playback_once_per_session(connected_client)
-                    .await
-                {
-                    return after_the_playback;
-                }
             }
             Err(open_or_reload_failure) => {
                 self.note(&format!(
@@ -452,52 +442,6 @@ impl DevSession {
             }
         }
         DevSessionStep::FollowTheProjectLog
-    }
-
-    /// The session's one `start_playback`, queued after its first load the runtime answered: a
-    /// refusal — a project that already plays or is paused — is left unsaid, since the project
-    /// plays or holds its pause either way. `None` unless the session ends or the runtime went
-    /// away before it answered.
-    async fn queue_the_playback_once_per_session(
-        &mut self,
-        connected_client: &LocalApiMcpToolClient,
-    ) -> Option<DevSessionStep> {
-        if self.the_runtime_answered_the_playback_of_this_session {
-            return None;
-        }
-        let playback_outcome = match self
-            .finish_unless_stopped(connected_client.call_tool(
-                StreamActionTool::StartPlayback.tool_name(),
-                self.project_load_request.project_tool_arguments(),
-            ))
-            .await
-        {
-            FinishedUnlessStopped::Finished(playback_outcome) => playback_outcome,
-            FinishedUnlessStopped::StopSignalDelivered => return Some(DevSessionStep::Exit(Ok(0))),
-        };
-        if let Err(playback_failure) = &playback_outcome
-            && let Some(after_the_runtime_went_away) =
-                self.after_the_runtime_went_away(playback_failure)
-        {
-            return Some(after_the_runtime_went_away);
-        }
-        self.the_runtime_answered_the_playback_of_this_session = true;
-        if let Ok(playback_result_text) = playback_outcome
-            && let Ok(playback_result) = tool_result_from::<ProjectStreamActionQueuedToolResult>(
-                StreamActionTool::StartPlayback.tool_name(),
-                &playback_result_text,
-            )
-        {
-            self.note(
-                rendered_queued_stream_action_line(
-                    &playback_result.action,
-                    "start_playback",
-                    &playback_result.project_directory.display().to_string(),
-                )
-                .trim_end(),
-            );
-        }
-        None
     }
 
     /// The session's load and the tool that answered it: `reload_project` once the runtime

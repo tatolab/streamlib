@@ -299,7 +299,7 @@ fn ctrl_c_on_dev_ends_the_following_and_never_stops_a_stream() {
         assert_eq!(exit_status.code(), Some(0), "{standard_error_lines:?}");
         assert_eq!(
             tool_calls_besides_logs(&stub_local_api_server),
-            ["open_project", "start_playback"]
+            ["open_project"]
         );
         assert_eq!(standard_error_lines.last().unwrap(), STOPPED_FOLLOWING_NOTE);
     }
@@ -398,7 +398,6 @@ fn dev_follows_on_after_a_refused_load_and_queues_another_load_for_each_save() {
             "reload_project",
             "refresh_fragments",
             "reload_project",
-            "start_playback",
             "refresh_fragments",
             "reload_project"
         ],
@@ -415,8 +414,8 @@ fn dev_follows_on_after_a_refused_load_and_queues_another_load_for_each_save() {
     assert_every_call_rode_the_mcp_stdio_connection(&stub_local_api_server, "reload_project");
 }
 
-/// A project that is already open refuses `dev`'s open, so `dev` reloads it, asks for its
-/// playback once, and keeps reloading on each save.
+/// A project that is already open refuses `dev`'s open, so `dev` reloads it, asks for no
+/// playback of its own, and keeps reloading on each save.
 #[test]
 fn dev_reloads_a_project_already_open_and_reloads_it_on_each_save() {
     let isolated_machine_directories = IsolatedMachineDirectories::new();
@@ -446,12 +445,7 @@ fn dev_reloads_a_project_already_open_and_reloads_it_on_each_save() {
 
     assert_eq!(
         tool_calls_besides_logs(&stub_local_api_server),
-        [
-            "open_project",
-            "reload_project",
-            "start_playback",
-            "reload_project"
-        ]
+        ["open_project", "reload_project", "reload_project"]
     );
     drop(running_tatolab);
 }
@@ -530,7 +524,6 @@ fn a_saved_python_file_refreshes_the_fragments_it_defines_before_the_load() {
         tool_calls_besides_logs(&stub_local_api_server),
         [
             "open_project",
-            "start_playback",
             "refresh_fragments",
             "reload_project",
             "reload_project"
@@ -595,12 +588,7 @@ fn a_graph_document_saved_during_a_fragment_refresh_is_read_by_the_load_that_fol
 
     assert_eq!(
         tool_calls_besides_logs(&stub_local_api_server),
-        [
-            "open_project",
-            "start_playback",
-            "refresh_fragments",
-            "reload_project"
-        ],
+        ["open_project", "refresh_fragments", "reload_project"],
         "the load the refresh owed is queued after the save, so it reads it"
     );
     drop(running_tatolab);
@@ -635,7 +623,7 @@ fn dev_waits_for_a_save_when_the_runtime_answers_logs_with_a_page_it_cannot_read
     assert!(running_tatolab.is_still_running());
     assert_eq!(
         tool_calls_besides_logs(&stub_local_api_server),
-        ["open_project", "start_playback"]
+        ["open_project"]
     );
     assert_eq!(
         calls_to(&stub_local_api_server, "logs"),

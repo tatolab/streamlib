@@ -293,7 +293,14 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
     let opened =
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
-    assert_eq!(opened["streams"][0]["state"], "stopped", "{opened}");
+    assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
+    let stopped = the_project_action_once_finished(
+        "stop_playback",
+        &operations_on_the_loaded_streams,
+        project.path(),
+    )
+    .await;
+    assert_eq!(stopped["state"], "done", "{stopped}");
     let stream_id = project.stream_id_of("main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
@@ -440,7 +447,14 @@ async fn a_stream_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     let opened =
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
-    assert_eq!(opened["streams"][0]["state"], "stopped", "{opened}");
+    assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
+    let stopped = the_project_action_once_finished(
+        "stop_playback",
+        &operations_on_the_loaded_streams,
+        project.path(),
+    )
+    .await;
+    assert_eq!(stopped["state"], "done", "{stopped}");
     let stream_id = project.stream_id_of("raising");
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
         Arc::clone(&operations_on_the_loaded_streams),

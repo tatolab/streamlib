@@ -138,9 +138,6 @@ async fn a_kept_live_value_survives_stop_and_a_restart_and_a_reset_one_is_gone_a
             project.path(),
         )
         .await;
-        engine
-            .the_project_action_done("start_playback", &project)
-            .await;
         for (input, value) in [("gain", 0.7), ("flash", 0.9)] {
             engine
                 .set_live_on_the_dimmer(&project, input, value)
@@ -270,9 +267,6 @@ async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_proje
             project.path(),
         )
         .await;
-        engine
-            .the_project_action_done("start_playback", &project)
-            .await;
         engine
             .set_live_on_the_dimmer(&project, "gain", 0.7)
             .await

@@ -250,17 +250,15 @@ def test_two_projects_streams_run_come_back_after_a_restart_and_stop_start_rm_ho
         queued = assert_tatolab_succeeded(
             run_tatolab("open", "--play", working_directory=project_directory)
         )
-        opened, played = follow_every_action_the_verb_queued(tatolabd, queued)
+        [opened] = follow_every_action_the_verb_queued(tatolabd, queued)
         assert queued == (
             f"{opened['action']} queued: open of {project_directory}\n"
             f"  follow it: tatolab logs -f\n"
-            f"{played['action']} queued: start_playback of {project_directory}\n"
-            f"  follow it: tatolab logs -f\n"
         )
-        assert (opened["kind"], played["kind"]) == ("open", "start_playback")
-        assert played["streams"] == [
+        assert opened["kind"] == "open"
+        assert opened["streams"] == [
             {"stream": stream_id, "display_name": stream_function_name, "state": "running"}
-        ], played
+        ], opened
     alpha_running = listing_of(alpha_stream_id, ALPHA_STREAM_FUNCTION, "running", alpha_project, PROJECT_STREAM_NODE_COUNT)
     bravo_running = listing_of(bravo_stream_id, BRAVO_STREAM_FUNCTION, "running", bravo_project, PROJECT_STREAM_NODE_COUNT)
 
