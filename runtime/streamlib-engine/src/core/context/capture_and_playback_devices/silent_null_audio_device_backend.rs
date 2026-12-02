@@ -22,6 +22,7 @@ use crate::core::context::capture_and_playback_devices::audio_device_backend::{
 };
 use crate::core::context::capture_and_playback_devices::device_stream_liveness_report::DeviceStreamLivenessReport;
 use crate::core::context::{AudioTickContext, SharedAudioClock};
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::{Error, Result};
 
 /// A device that captures nothing has nothing to place in a stereo field; a
@@ -83,12 +84,16 @@ impl AudioDeviceBackend for SilentNullAudioDeviceBackend {
 /// playback.
 fn pacing_rate_a_stream_can_open_on(request: &AudioDeviceStreamRequest) -> Result<NonZeroU32> {
     if let Some(device_id) = &request.device_id {
-        return Err(Error::Configuration(format!(
-            "audio device '{device_id}' cannot be opened: this process found no audio \
-             backend, so audio runs on the silent null backend and that backend has no \
-             devices. Omit device_id to run against silence, or run where an audio server \
-             is reachable."
-        )));
+        return Err(DeviceRefusal::new(
+            WhyTheDeviceRefused::Missing,
+            format!(
+                "audio device '{device_id}' cannot be opened: this process found no audio \
+                 backend, so audio runs on the silent null backend and that backend has no \
+                 devices. Omit device_id to run against silence, or run where an audio server \
+                 is reachable."
+            ),
+        )
+        .into());
     }
     NonZeroU32::new(request.deviceless_pacing_clock.sample_rate()).ok_or_else(|| {
         Error::Configuration(
@@ -516,6 +521,16 @@ mod tests {
         assert!(
             refusal.to_string().contains("alsa_input.pci-0000_00_1f.3"),
             "the refusal must name the device that was asked for: {refusal}"
+        );
+        assert!(
+            matches!(
+                &refusal,
+                Error::DeviceRefused(DeviceRefusal {
+                    why: WhyTheDeviceRefused::Missing,
+                    ..
+                })
+            ),
+            "a device the backend does not have is missing: {refusal:?}"
         );
     }
 

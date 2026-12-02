@@ -20,6 +20,7 @@ pub use node_and_port_refusal_details::{
 pub use privacy_gated_capture_device::PrivacyGatedCaptureDevice;
 use streamlib_node_schema::pin_type::PinLinkRefusal;
 use streamlib_node_schema::{ExposedNameCastsToNothingError, NodeClassImportPath};
+pub use streamlib_scope::{DeviceRefusal, WhyTheDeviceRefused};
 
 /// The StreamLib error type.
 #[derive(thiserror::Error, Debug)]
@@ -362,6 +363,11 @@ pub enum Error {
         device: PrivacyGatedCaptureDevice,
         refusal: String,
     },
+
+    /// A device refused a node: it is missing, busy or not permitted, a cause outside the node's
+    /// graph, told apart from a refusal over one of the node's values.
+    #[error(transparent)]
+    DeviceRefused(#[from] DeviceRefusal),
 
     #[error("Config update failed: {0}")]
     Config(String),

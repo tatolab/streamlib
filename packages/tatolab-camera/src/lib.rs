@@ -11,6 +11,8 @@
 compile_error!("tatolab-camera captures through V4L2 on Linux and AVFoundation on macOS");
 
 #[cfg(target_os = "macos")]
+mod avfoundation_camera_access_refusal;
+#[cfg(target_os = "macos")]
 pub mod avfoundation_camera_capture;
 pub mod camera_frame_publication;
 pub mod camera_image_frame;
@@ -115,7 +117,7 @@ impl PythonV4l2ZeroCopyCameraCapture {
                     )
                 })
             })
-            .map_err(|refusal| PyOSError::new_err(refusal.0))?;
+            .map_err(PyErr::from)?;
         let format = capture
             .while_it_holds_its_camera(|opened| opened.format().clone())
             .ok_or_else(|| refused_as_closed("V4l2ZeroCopyCameraCapture"))?;
@@ -185,7 +187,7 @@ impl PythonV4l2ZeroCopyCameraCapture {
                     .while_it_holds_its_camera(|opened| opened.start())
             })
             .ok_or_else(|| refused_as_closed("V4l2ZeroCopyCameraCapture"))?
-            .map_err(|refusal| PyOSError::new_err(refusal.0))
+            .map_err(PyErr::from)
     }
 
     /// Stop streaming and release the device. Idempotent.
@@ -253,7 +255,7 @@ impl PythonAvFoundationZeroCopyCameraCapture {
                     },
                 )
             })
-            .map_err(|refusal| PyOSError::new_err(refusal.0))?;
+            .map_err(PyErr::from)?;
         let format = capture
             .while_it_holds_its_camera(|opened| opened.format().clone())
             .ok_or_else(|| refused_as_closed("AvFoundationZeroCopyCameraCapture"))?;
@@ -298,7 +300,7 @@ impl PythonAvFoundationZeroCopyCameraCapture {
                     .while_it_holds_its_camera(|opened| opened.start())
             })
             .ok_or_else(|| refused_as_closed("AvFoundationZeroCopyCameraCapture"))?
-            .map_err(|refusal| PyOSError::new_err(refusal.0))
+            .map_err(PyErr::from)
     }
 
     /// Stop the session and give its surfaces back. Idempotent.

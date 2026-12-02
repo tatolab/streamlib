@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 6
+    "x-contract-revision": 7
   },
   "methods": [
     {
@@ -8941,6 +8941,21 @@
             "type": "string",
             "const": "step_coordinator_not_started",
             "description": "A start was refused: the coordinator that steps the stream's clock did not start."
+          },
+          {
+            "type": "string",
+            "const": "device_missing",
+            "description": "A node's setup or the build of one of its computed values was refused by its device,\nwhich is not attached, or no device of its kind is. The words name the device."
+          },
+          {
+            "type": "string",
+            "const": "device_busy",
+            "description": "A node's setup or the build of one of its computed values was refused by its device,\nwhich another holder has open. The words name the device."
+          },
+          {
+            "type": "string",
+            "const": "device_not_permitted",
+            "description": "A node's setup or the build of one of its computed values was refused by its device,\nwhich this runtime is not permitted to open. The words name the device and what grants\nit."
           },
           {
             "type": "string",

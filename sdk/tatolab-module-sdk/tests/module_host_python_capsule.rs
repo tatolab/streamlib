@@ -21,7 +21,10 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
     ModuleHostTableVirtualCameraStreamHandle,
 };
-use tatolab_module_sdk::{MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME, ModuleHost, ModuleHostTable};
+use tatolab_module_sdk::{
+    DEVICE_REFUSED_PYTHON_MODULE, MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME, ModuleHost,
+    ModuleHostError, ModuleHostTable, ModuleHostWhyTheDeviceRefused, the_device_refusal_raised,
+};
 
 unsafe extern "C" fn do_nothing(_node_host: *mut c_void) {}
 unsafe extern "C" fn refuse_open(
@@ -437,5 +440,55 @@ fn an_object_that_is_not_a_capsule_is_refused_naming_its_type() {
         let refusal =
             ModuleHost::from_python_module_host_table_capsule(not_a_capsule.as_any()).unwrap_err();
         assert!(refusal.to_string().contains("got a int"), "{refusal}");
+    });
+}
+
+/// Mental-revert: a device's refusal raised as a plain error, or read back as any exception,
+/// would show the node's generic build failure in place of its device's own kind.
+#[test]
+fn a_device_refusal_raises_as_device_refused_and_reads_back_as_itself_for_each_reason() {
+    Python::attach(|python| {
+        let modules = python.import("sys").unwrap().getattr("modules").unwrap();
+        let raised_while_absent: PyErr = ModuleHostError::DeviceRefused {
+            verb: "audio_capture_stream_open",
+            why: ModuleHostWhyTheDeviceRefused::Busy,
+            refusal: "the microphone is in use".to_owned(),
+        }
+        .into();
+        assert!(raised_while_absent.is_instance_of::<pyo3::exceptions::PyOSError>(python));
+        assert_eq!(
+            the_device_refusal_raised(python, &raised_while_absent),
+            None
+        );
+
+        let device_refused_module = PyModule::from_code(
+            python,
+            &std::ffi::CString::new(include_str!(
+                "../../tatolab-stream/tatolab/stream/_device_refused.py"
+            ))
+            .unwrap(),
+            c"_device_refused.py",
+            &std::ffi::CString::new(DEVICE_REFUSED_PYTHON_MODULE).unwrap(),
+        )
+        .unwrap();
+        modules
+            .set_item(DEVICE_REFUSED_PYTHON_MODULE, &device_refused_module)
+            .unwrap();
+        let device_refused = device_refused_module.getattr("DeviceRefused").unwrap();
+
+        for why in ModuleHostWhyTheDeviceRefused::EVERY {
+            let raised: PyErr = ModuleHostError::DeviceRefused {
+                verb: "audio_capture_stream_open",
+                why,
+                refusal: format!("the microphone refused: {why:?}"),
+            }
+            .into();
+            assert!(raised.value(python).is_instance(&device_refused).unwrap());
+            assert_eq!(
+                the_device_refusal_raised(python, &raised),
+                Some((why, format!("the microphone refused: {why:?}")))
+            );
+        }
+        modules.del_item(DEVICE_REFUSED_PYTHON_MODULE).unwrap();
     });
 }

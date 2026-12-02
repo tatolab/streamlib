@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 #[cfg(target_os = "macos")]
 mod darwin_close_on_exec_kqueue;
 #[cfg(unix)]
+mod device_refusal_reasons;
 mod helper_process_native_escalate_channel;
 mod python_attached_from_any_thread;
 mod python_bag_conversion;

@@ -22,7 +22,7 @@ use pyo3::prelude::*;
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioCaptureStream, ModuleHostAudioCaptureStreamRequest,
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
-    ModuleHostCapturedAudioBlock, ModuleHostLogLevel,
+    ModuleHostCapturedAudioBlock, ModuleHostError, ModuleHostLogLevel,
 };
 
 use captured_audio_block_hand_off_ring::CapturedAudioBlockHandOffRing;
@@ -89,7 +89,7 @@ impl MicrophoneCapture {
                     ..ModuleHostAudioCaptureStreamRequest::default()
                 })
             })
-            .map_err(|refusal| PyRuntimeError::new_err(format!("MicrophoneSource: {refusal}")))?;
+            .map_err(raised_by_the_microphone)?;
         Ok(Self {
             module_host,
             stream_format: capture_stream.stream_format(),
@@ -164,7 +164,7 @@ impl MicrophoneCapture {
         let audio_output_port = self
             .module_host
             .open_output_port(AUDIO_OUTPUT_PORT)
-            .map_err(|refusal| PyRuntimeError::new_err(format!("MicrophoneSource: {refusal}")))?;
+            .map_err(raised_by_the_microphone)?;
         let hand_off_ring = Arc::new(CapturedAudioBlockHandOffRing::with_capacity(
             MAX_CAPTURED_BLOCKS_AWAITING_PUBLISH,
         ));
@@ -286,6 +286,16 @@ impl MicrophoneCapture {
         }
         self.dropped_block_count_of_ended_deliveries +=
             delivery.hand_off_ring.dropped_block_count();
+    }
+}
+
+/// What `refusal`, the module host's, raises in Python: a device's refusal as
+/// `tatolab.stream.DeviceRefused`, so the node shows its device's kind, and any other as the
+/// microphone's own error.
+fn raised_by_the_microphone(refusal: ModuleHostError) -> PyErr {
+    match refusal {
+        ModuleHostError::DeviceRefused { .. } => PyErr::from(refusal),
+        refusal => PyRuntimeError::new_err(format!("MicrophoneSource: {refusal}")),
     }
 }
 

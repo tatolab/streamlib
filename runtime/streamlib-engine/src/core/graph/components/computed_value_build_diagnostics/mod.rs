@@ -14,6 +14,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use streamlib_scope::{BuildFailure, BuildsOfAComputedValue, BuildsOfAScope, LastBuild};
 
+use super::the_kind_of_a_device_refusal;
+
 /// How the builds of one computed value stand, as its node's health words them: the value named
 /// as its declaration names it, which a helper's report carries as words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +128,14 @@ fn the_diagnostic_of_the_builds_of(
         BuildFailure::Returned(error) => (
             DiagnosticKindOnTheWire::ComputedValueBuildFailed,
             format!("the build of its computed value {declared} failed: {error}; {meanwhile}"),
+        ),
+        BuildFailure::DeviceRefused(refusal) => (
+            the_kind_of_a_device_refusal(refusal.why),
+            format!(
+                "the build of its computed value {declared} was refused by its device: {}; \
+                 {meanwhile}",
+                refusal.words
+            ),
         ),
         BuildFailure::Panicked(message) => (
             DiagnosticKindOnTheWire::ComputedValueBuildPanicked,

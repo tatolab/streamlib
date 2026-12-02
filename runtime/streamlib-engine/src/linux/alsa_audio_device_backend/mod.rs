@@ -32,6 +32,7 @@ use crate::core::context::{
     CapturedAudioBlockHandOff, DeviceBackendArmUnavailableReason, DeviceStreamFailureReason,
     DeviceStreamFailureRecorder, DeviceStreamLivenessReport, RequestedAudioStreamFormat,
 };
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::execution::ThreadPriority;
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
@@ -296,10 +297,12 @@ impl AlsaLibraryEntryPoints {
     /// there is a failure to describe: the reader thread checks a return code
     /// once per period, and it asked for realtime scheduling.
     fn refuse(&self, attempted: std::fmt::Arguments<'_>, error_code: c_int) -> Error {
-        Error::Runtime(format!(
-            "ALSA refused {attempted}: {}",
-            self.error_text(error_code)
-        ))
+        Error::Runtime(self.refusal_words(attempted, error_code))
+    }
+
+    /// The words of a refusal of `attempted` with `error_code`.
+    fn refusal_words(&self, attempted: std::fmt::Arguments<'_>, error_code: c_int) -> String {
+        format!("ALSA refused {attempted}: {}", self.error_text(error_code))
     }
 
     /// Every libasound entry point reports failure as a negative return code,
@@ -500,15 +503,29 @@ impl OpenedAlsaPcm {
             )
         };
         if opened < 0 || pcm.is_null() {
-            return Err(entry_points.refuse(
-                format_args!("opening {} PCM '{pcm_name}'", direction.as_word()),
-                opened,
-            ));
+            let attempted = format_args!("opening {} PCM '{pcm_name}'", direction.as_word());
+            return Err(match why_alsa_refused_the_device(opened) {
+                Some(why) => {
+                    DeviceRefusal::new(why, entry_points.refusal_words(attempted, opened)).into()
+                }
+                None => entry_points.refuse(attempted, opened),
+            });
         }
         Ok(Self {
             entry_points: Arc::clone(entry_points),
             pcm,
         })
+    }
+}
+
+/// Why the device refused, read off the negative errno `snd_pcm_open` returned; `None` for a
+/// return that names no device refusal.
+fn why_alsa_refused_the_device(return_code: c_int) -> Option<WhyTheDeviceRefused> {
+    match -return_code {
+        libc::ENOENT | libc::ENODEV | libc::ENXIO => Some(WhyTheDeviceRefused::Missing),
+        libc::EBUSY => Some(WhyTheDeviceRefused::Busy),
+        libc::EACCES | libc::EPERM => Some(WhyTheDeviceRefused::NotPermitted),
+        _ => None,
     }
 }
 

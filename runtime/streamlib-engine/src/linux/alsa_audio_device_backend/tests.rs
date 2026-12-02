@@ -378,3 +378,24 @@ fn an_unsettled_stream_contributes_no_offset_rather_than_dividing_by_zero() {
         "a negative delay is not a stamp in the future"
     );
 }
+
+/// A PCM `snd_pcm_open` refuses as missing, busy or not permitted is the device's own refusal,
+/// and any other failure stays the open's.
+///
+/// Mental revert: refuse every open the same way, and a microphone another program holds reads
+/// as a bad device id the person must fix.
+#[test]
+fn a_pcm_open_refused_by_its_device_says_whether_it_is_missing_busy_or_not_permitted() {
+    for (errno, why) in [
+        (libc::ENOENT, Some(WhyTheDeviceRefused::Missing)),
+        (libc::ENODEV, Some(WhyTheDeviceRefused::Missing)),
+        (libc::ENXIO, Some(WhyTheDeviceRefused::Missing)),
+        (libc::EBUSY, Some(WhyTheDeviceRefused::Busy)),
+        (libc::EACCES, Some(WhyTheDeviceRefused::NotPermitted)),
+        (libc::EPERM, Some(WhyTheDeviceRefused::NotPermitted)),
+        (libc::EINVAL, None),
+        (libc::EIO, None),
+    ] {
+        assert_eq!(why_alsa_refused_the_device(-errno), why, "errno {errno}");
+    }
+}
