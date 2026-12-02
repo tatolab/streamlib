@@ -9,17 +9,17 @@ from every other application's point of view. The engine converts each RGBA
 frame into a YUYV pixel buffer on the GPU, and the sink copies it once into the
 camera's next free buffer.
 
-Two doors carry the camera. v4l2loopback is a `/dev/video*` device every
+Two backends carry the camera. v4l2loopback is a `/dev/video*` device every
 application sees; the sink never loads the module, writes a udev rule or asks
-for elevation, so without write access to the module's control node that door
+for elevation, so without write access to the module's control node that backend
 refuses, naming `tatolab enable-virtual-camera`, the one-time command that
 grants it. PipeWire is a `Video/Source` node portal-based applications select,
 needing no kernel module and no grant. `auto` takes v4l2loopback where it is
 permitted and PipeWire otherwise.
 
-macOS has one door, `coremediaio`: Tato Studio Camera, the Camera Extension the
+macOS has one backend, `coremediaio`: Tato Studio Camera, the Camera Extension the
 app's runtime helper carries, which every application lists as a camera. The
-person allows it once in System Settings; until then the door refuses, saying
+person allows it once in System Settings; until then the backend refuses, saying
 where. It is one camera with one name, so a second sink on the machine is
 refused and `name` is not shown.
 """
@@ -33,6 +33,7 @@ from typing import Annotated, Callable, Literal, NoReturn
 
 from tatolab.stream import (
     Description,
+    FormerlyNamed,
     DeviceRefused,
     WhyTheDeviceRefused,
     GpuSurfaceHandle,
@@ -48,7 +49,7 @@ from tatolab.stream import (
     node,
 )
 
-from ._native import HostCameraDoor
+from ._native import HostCameraBackend
 from .host_camera_presentation import HostCameraPresentation
 from .upstream_frame_rate import (
     FirstFrameOfAnExtentAwaitingItsRate,
@@ -86,49 +87,49 @@ FRAMES_BETWEEN_PROGRESS_REPORTS = 300
 DROPPED_FRAMES_BETWEEN_REPORTS = 300
 """A count of dropped or failed frames is logged at its first and then at every this many."""
 
-VirtualCameraDoorName = Literal["auto", "v4l2loopback", "pipewire", "coremediaio"]
+VirtualCameraBackendName = Literal["auto", "v4l2loopback", "pipewire", "coremediaio"]
 
-VirtualCameraDoorTaken = Literal["v4l2loopback", "pipewire", "coremediaio"]
+VirtualCameraBackendTaken = Literal["v4l2loopback", "pipewire", "coremediaio"]
 
-MACOS_DOOR: VirtualCameraDoorTaken = "coremediaio"
+MACOS_BACKEND: VirtualCameraBackendTaken = "coremediaio"
 
 TATO_STUDIO_CAMERA_NAME = "Tato Studio Camera"
-"""The one camera macOS's door presents, whatever the node's `name`."""
+"""The one camera macOS's backend presents, whatever the node's `name`."""
 
-LINUX_DOORS: "tuple[VirtualCameraDoorTaken, ...]" = ("v4l2loopback", "pipewire")
+LINUX_BACKENDS: "tuple[VirtualCameraBackendTaken, ...]" = ("v4l2loopback", "pipewire")
 
 
-def virtual_camera_door_taken(
-    door: VirtualCameraDoorName, access: ControlNodeAccess, platform: str = sys.platform
-) -> VirtualCameraDoorTaken:
-    """The door one instance takes: the one named, or for `auto` the platform's.
+def virtual_camera_backend_taken(
+    backend: VirtualCameraBackendName, access: ControlNodeAccess, platform: str = sys.platform
+) -> VirtualCameraBackendTaken:
+    """The backend one instance takes: the one named, or for `auto` the platform's.
 
-    `auto` on macOS is Tato Studio Camera; on Linux it is the loopback door where it is
+    `auto` on macOS is Tato Studio Camera; on Linux it is the loopback backend where it is
     permitted and PipeWire otherwise.
     """
-    if door != "auto":
-        return door
+    if backend != "auto":
+        return backend
     if platform == "darwin":
-        return MACOS_DOOR
+        return MACOS_BACKEND
     return "v4l2loopback" if access is ControlNodeAccess.WRITABLE else "pipewire"
 
 
-def door_refusal_for_the_platform_or_none(
-    camera_name: str, door: VirtualCameraDoorTaken, platform: str = sys.platform
+def backend_refusal_for_the_platform_or_none(
+    camera_name: str, backend: VirtualCameraBackendTaken, platform: str = sys.platform
 ) -> "str | None":
-    """Why the door taken does not exist on this platform, or `None` where it does."""
+    """Why the backend taken does not exist on this platform, or `None` where it does."""
     if platform == "darwin":
-        if door == MACOS_DOOR:
+        if backend == MACOS_BACKEND:
             return None
         return (
-            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {door} door is Linux\'s; on '
-            f"macOS the camera is `{MACOS_DOOR}` (or `auto`)"
+            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {backend} backend is Linux\'s; on '
+            f"macOS the camera is `{MACOS_BACKEND}` (or `auto`)"
         )
     if platform.startswith("linux"):
-        if door in LINUX_DOORS:
+        if backend in LINUX_BACKENDS:
             return None
         return (
-            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {door} door is macOS\'s; on '
+            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {backend} backend is macOS\'s; on '
             f"Linux take `v4l2loopback`, `pipewire` or `auto`"
         )
     return (
@@ -137,10 +138,10 @@ def door_refusal_for_the_platform_or_none(
     )
 
 
-def loopback_door_refusal_or_none(
+def loopback_backend_refusal_or_none(
     camera_name: str, access: ControlNodeAccess
 ) -> "DeviceRefused | None":
-    """Why the loopback door will not open for one instance, or `None` where it opens: its
+    """Why the loopback backend will not open for one instance, or `None` where it opens: its
     control node missing while the module is not loaded, or not permitted to this user."""
     if access is ControlNodeAccess.WRITABLE:
         return None
@@ -158,15 +159,15 @@ def loopback_door_refusal_or_none(
     )
 
 
-def neither_door_opens_refusal(
+def neither_backend_opens_refusal(
     camera_name: str, loopback_refusal: DeviceRefused, pipewire_refusal: str
 ) -> DeviceRefused:
-    """Why `auto` takes no door: both refusals, in their own words, refused for the loopback
-    door's reason, since the verb it names opens that door."""
+    """Why `auto` takes no backend: both refusals, in their own words, refused for the loopback
+    backend's reason, since the verb it names opens that backend."""
     return DeviceRefused(
         loopback_refusal.why,
-        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": neither camera door opens. '
-        f"{loopback_refusal.words} The PipeWire door was refused too: {pipewire_refusal}",
+        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": neither camera backend opens. '
+        f"{loopback_refusal.words} The PipeWire backend was refused too: {pipewire_refusal}",
     )
 
 
@@ -184,18 +185,18 @@ class VirtualCamera:
     def __init__(
         self,
         name: "str | None",
-        door: VirtualCameraDoorName,
+        backend: VirtualCameraBackendName,
         named_for: TheNodeAVirtualCameraIsNamedFor,
         module_host_table: object,
         control_node: V4l2LoopbackControlNode,
     ) -> None:
         self._lock = threading.Lock()
-        self._door = door
+        self._backend = backend
         self._control_node = control_node
         self._camera_name = camera_name_for(name, named_for)
         self._device: "V4l2LoopbackOutputDevice | None" = None
         self._host_camera: "HostCameraPresentation | None" = None
-        self._host_door_taken: "VirtualCameraDoorTaken | None" = None
+        self._host_backend_taken: "VirtualCameraBackendTaken | None" = None
         self._streaming: "StreamingOutputFormat | None" = None
         self._first_frame_awaiting_its_rate: "FirstFrameOfAnExtentAwaitingItsRate | None" = (
             None
@@ -211,39 +212,39 @@ class VirtualCamera:
 
     def _open(self, module_host_table: object) -> None:
         access = self._control_node.access()
-        door_taken = virtual_camera_door_taken(self._door, access)
-        platform_refusal = door_refusal_for_the_platform_or_none(self._camera_name, door_taken)
+        backend_taken = virtual_camera_backend_taken(self._backend, access)
+        platform_refusal = backend_refusal_for_the_platform_or_none(self._camera_name, backend_taken)
         if platform_refusal is not None:
             self._refuse_to_open(platform_refusal, access)
-        if door_taken == MACOS_DOOR:
-            self._open_the_host_camera(module_host_table, door_taken, access, None)
+        if backend_taken == MACOS_BACKEND:
+            self._open_the_host_camera(module_host_table, backend_taken, access, None)
             return
-        loopback_refusal = loopback_door_refusal_or_none(self._camera_name, access)
-        if door_taken == "v4l2loopback":
+        loopback_refusal = loopback_backend_refusal_or_none(self._camera_name, access)
+        if backend_taken == "v4l2loopback":
             if loopback_refusal is not None:
                 self._refuse_to_open(loopback_refusal, access)
             self._device = create_or_reclaim_device_then(
                 self._control_node, self._camera_name, self._open_the_created_device
             )
             return
-        self._open_the_host_camera(module_host_table, door_taken, access, loopback_refusal)
+        self._open_the_host_camera(module_host_table, backend_taken, access, loopback_refusal)
 
     def _open_the_host_camera(
         self,
         module_host_table: object,
-        door_taken: VirtualCameraDoorTaken,
+        backend_taken: VirtualCameraBackendTaken,
         access: ControlNodeAccess,
         loopback_refusal: "DeviceRefused | None",
     ) -> None:
-        if door_taken == MACOS_DOOR:
+        if backend_taken == MACOS_BACKEND:
             # macOS shows the Camera Extension's one fixed name, whatever was asked.
             self._camera_name = TATO_STUDIO_CAMERA_NAME
         try:
-            host_camera_door = HostCameraDoor(module_host_table, self._camera_name)
+            host_camera_backend = HostCameraBackend(module_host_table, self._camera_name)
         except DeviceRefused as host_refusal:
-            if self._door == "auto" and loopback_refusal is not None:
+            if self._backend == "auto" and loopback_refusal is not None:
                 self._refuse_to_open(
-                    neither_door_opens_refusal(
+                    neither_backend_opens_refusal(
                         self._camera_name, loopback_refusal, str(host_refusal)
                     ),
                     access,
@@ -251,18 +252,18 @@ class VirtualCamera:
             self._refuse_to_open(host_refusal, access)
         except RuntimeError as host_failure:
             self._refuse_to_open(str(host_failure), access)
-        self._host_camera = HostCameraPresentation(host_camera_door)
-        self._host_door_taken = door_taken
-        if door_taken == MACOS_DOOR:
-            reason = f"{MACOS_DOOR} is macOS's one door; the camera is Tato Studio Camera"
-        elif self._door == door_taken:
-            reason = f"door is {door_taken}"
+        self._host_camera = HostCameraPresentation(host_camera_backend)
+        self._host_backend_taken = backend_taken
+        if backend_taken == MACOS_BACKEND:
+            reason = f"{MACOS_BACKEND} is macOS's one backend; the camera is Tato Studio Camera"
+        elif self._backend == backend_taken:
+            reason = f"backend is {backend_taken}"
         else:
             reason = f"{V4L2LOOPBACK_CONTROL_NODE_PATH} is {access.value}, so auto took PipeWire"
         log.info(
             f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: camera created",
             camera=self._camera_name,
-            door=door_taken,
+            backend=backend_taken,
             reason=reason,
         )
 
@@ -274,7 +275,7 @@ class VirtualCamera:
         log.error(
             str(refusal),
             camera=self._camera_name,
-            door=self._door,
+            backend=self._backend,
             control_node=access.value,
         )
         if isinstance(refusal, DeviceRefused):
@@ -317,7 +318,7 @@ class VirtualCamera:
             log.info(
                 f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: close — camera removed",
                 camera=self._camera_name,
-                door=self._host_door_taken,
+                backend=self._host_backend_taken,
                 frames_written=self._frames_written,
                 frames_dropped_no_consumer_is_watching=self._frames_dropped_no_consumer_is_watching,
                 frames_dropped_every_buffer_queued=self._frames_dropped_every_buffer_queued,
@@ -384,7 +385,7 @@ class VirtualCamera:
         log.info(
             f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: camera created",
             camera=self._camera_name,
-            door="v4l2loopback",
+            backend="v4l2loopback",
             reason=(
                 "a device carrying this camera's name was left behind and is reclaimed"
                 if reclaimed
@@ -615,14 +616,15 @@ def VirtualCameraSink(
             ),
         ]
     ] = Input(None),
-    door: Input[
+    backend: Input[
         Annotated[
-            VirtualCameraDoorName,
+            VirtualCameraBackendName,
+            FormerlyNamed("door"),
             Description(
-                "Which door to take: `v4l2loopback` a `/dev/video*` camera every application "
+                "How the camera is delivered: `v4l2loopback` a `/dev/video*` camera every application "
                 "sees, `pipewire` a PipeWire camera portal-based applications select, "
                 "`coremediaio` Tato Studio Camera on macOS, `auto` the platform's: on Linux the "
-                "loopback door where it is permitted and PipeWire otherwise."
+                "loopback backend where it is permitted and PipeWire otherwise."
             ),
         ]
     ] = Input("auto"),
@@ -638,7 +640,7 @@ def VirtualCameraSink(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Each frame's picture, converted to YUYV, as the camera's next picture.
 
-    The open camera is a computed value: a change to the name or the door removes the camera
+    The open camera is a computed value: a change to the name or the backend removes the camera
     and creates it again while the stream plays. A camera that fails to open shows on the
     node, and frames are dropped until the next change.
 
@@ -664,7 +666,7 @@ def VirtualCameraSink(
         # name is never reclaimed while the old camera still writes to it.
         while open_now:
             open_now.pop().close()
-        camera = VirtualCamera(name.get(), door.get(), named_for, module_host_table, control_node)
+        camera = VirtualCamera(name.get(), backend.get(), named_for, module_host_table, control_node)
         open_now.append(camera)
         return camera
 
