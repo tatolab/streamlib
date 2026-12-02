@@ -31,7 +31,7 @@ pub const MODULE_HOST_TABLE_ABI_MAJOR: u32 = 1;
 
 /// The table minor this SDK was built against; a runtime lending an older
 /// minor is refused, a newer one accepted.
-pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 14;
+pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 15;
 
 /// The name of the capsule a node's context hands its Python half the table in.
 pub const MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME: &CStr = c"tatolab.runtime.module_host_table";
@@ -73,6 +73,10 @@ pub const MODULE_HOST_TABLE_STATUS_DEVICE_BUSY: ModuleHostTableStatus = -3;
 /// The verb's device refused it, this runtime not being permitted to open it; the error message
 /// names it and what grants it. Minor 14; a module of an earlier minor reads it as any refusal.
 pub const MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED: ModuleHostTableStatus = -4;
+/// The verb's device could not be looked up, the system having failed a read of its device list;
+/// the error message names the system's failure. Minor 15; a module of an earlier minor reads it
+/// as any refusal.
+pub const MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ: ModuleHostTableStatus = -5;
 
 /// The timestamp a write passes to be stamped with its stream's clock now.
 pub const MODULE_HOST_TABLE_TIMESTAMP_NOW: i64 = i64::MIN;

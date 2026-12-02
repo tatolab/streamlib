@@ -659,6 +659,7 @@ for why, failure in [
     ("missing", "device_missing"),
     ("busy", "device_busy"),
     ("not_permitted", "device_not_permitted"),
+    ("list_not_read", "device_list_not_read"),
 ]:
     declared = NodeScopeBeingDeclared()
 

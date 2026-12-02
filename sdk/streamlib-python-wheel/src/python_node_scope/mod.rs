@@ -362,8 +362,8 @@ pub(crate) struct PythonLastBuildOfANodeScopeComputedValue {
     /// How many builds have run.
     builds: u64,
     /// Of a failed build: `"raised"`, `"device_missing"`, `"device_busy"`,
-    /// `"device_not_permitted"`, `"read_a_computed_value_not_yet_built"`, `"panicked"` or
-    /// `"comparison_panicked"`.
+    /// `"device_not_permitted"`, `"device_list_not_read"`, `"read_a_computed_value_not_yet_built"`,
+    /// `"panicked"` or `"comparison_panicked"`.
     failure: Option<&'static str>,
     /// Of a failed build: why, as the exception or the panic said it.
     why: Option<String>,
@@ -393,6 +393,7 @@ impl From<LastBuild> for PythonLastBuildOfANodeScopeComputedValue {
                         WhyTheDeviceRefused::Missing => "device_missing",
                         WhyTheDeviceRefused::Busy => "device_busy",
                         WhyTheDeviceRefused::NotPermitted => "device_not_permitted",
+                        WhyTheDeviceRefused::ListNotRead => "device_list_not_read",
                     },
                     BuildFailure::ReadAComputedValueNotYetBuilt => {
                         "read_a_computed_value_not_yet_built"

@@ -176,13 +176,14 @@ class LastBuildOfANodeScopeComputedValue:
             "device_missing",
             "device_busy",
             "device_not_permitted",
+            "device_list_not_read",
             "read_a_computed_value_not_yet_built",
             "panicked",
             "comparison_panicked",
         ]
         | None
     ):
-        """Of a failed build: `"raised"`, `"device_missing"`, `"device_busy"`, `"device_not_permitted"`, `"read_a_computed_value_not_yet_built"`, `"panicked"` or `"comparison_panicked"`."""
+        """Of a failed build: `"raised"`, `"device_missing"`, `"device_busy"`, `"device_not_permitted"`, `"device_list_not_read"`, `"read_a_computed_value_not_yet_built"`, `"panicked"` or `"comparison_panicked"`."""
     @property
     def why(self) -> str | None:
         """Of a failed build: why, as the exception or the panic said it."""

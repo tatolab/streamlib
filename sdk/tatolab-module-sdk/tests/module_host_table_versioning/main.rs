@@ -642,25 +642,25 @@ unsafe extern "C" fn refuse_a_device_opened_in_a_frame(
     MODULE_HOST_TABLE_STATUS_OK
 }
 
-unsafe extern "C" fn a_verb_added_at_minor_15(_node_host: *mut c_void) -> u32 {
-    15
+unsafe extern "C" fn a_verb_added_at_minor_16(_node_host: *mut c_void) -> u32 {
+    16
 }
 
-/// v1.14's fields, then one verb a later minor appended.
+/// v1.15's fields, then one verb a later minor appended.
 #[repr(C)]
-struct ModuleHostTableAtMinor15 {
-    fields_of_minor_14: ModuleHostTable,
-    a_verb_added_at_minor_15: unsafe extern "C" fn(*mut c_void) -> u32,
+struct ModuleHostTableAtMinor16 {
+    fields_of_minor_15: ModuleHostTable,
+    a_verb_added_at_minor_16: unsafe extern "C" fn(*mut c_void) -> u32,
 }
 
 fn stood_up_node_host() -> &'static StoodUpNodeHost {
     Box::leak(Box::new(StoodUpNodeHost::default()))
 }
 
-fn v1_14_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
+fn v1_15_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
     ModuleHostTable {
         abi_major: 1,
-        abi_minor: 14,
+        abi_minor: 15,
         table_size_bytes: std::mem::size_of::<ModuleHostTable>() as u64,
         node_host: std::ptr::from_ref(node_host).cast_mut().cast(),
         node_host_retain: retain,

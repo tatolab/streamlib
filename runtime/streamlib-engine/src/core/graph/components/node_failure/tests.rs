@@ -27,9 +27,10 @@ fn no_cause_of_a_nodes_failure_asks_for_its_playback_to_be_restarted() {
 }
 
 /// The runtime retries exactly the causes outside the graph: a helper process that stopped
-/// answering or could not be started again, and a device that refused. A helper process that
-/// keeps dying soon after its start waits for its code, and a port left without its device
-/// stream's format waits for a change of its declaration or its links.
+/// answering or could not be started again, and a device that refused or a device list the
+/// system could not read. A helper process that keeps dying soon after its start waits for its
+/// code, and a port left without its device stream's format waits for a change of its
+/// declaration or its links.
 #[test]
 fn the_runtime_retries_the_causes_outside_the_graph() {
     let retried: Vec<NodeFailureCause> = NodeFailureCause::EVERY
@@ -44,6 +45,7 @@ fn the_runtime_retries_the_causes_outside_the_graph() {
             NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::Missing),
             NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::Busy),
             NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::NotPermitted),
+            NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::ListNotRead),
         ]
     );
 }

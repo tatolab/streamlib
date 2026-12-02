@@ -45,6 +45,9 @@ pub(crate) enum ComputedValueBuildFailureOnTheEscalateWire {
     /// The build raised `DeviceRefused` for a device this runtime is not permitted to open;
     /// `why` is its words.
     DeviceNotPermitted { why: String },
+    /// The build raised `DeviceRefused` for a device that could not be looked up, the system
+    /// having failed a read of its device list; `why` is its words.
+    DeviceListNotRead { why: String },
     /// The build read a computed value that has no value yet.
     ReadAComputedValueNotYetBuilt,
     /// The build panicked in the wheel.

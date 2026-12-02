@@ -157,6 +157,12 @@ fn a_helper_reporting_a_build_its_device_refused_shows_the_devices_own_kind() {
             },
             DiagnosticKindOnTheWire::DeviceNotPermitted,
         ),
+        (
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceListNotRead {
+                why: "CoreAudio could not list this Mac's audio devices".to_string(),
+            },
+            DiagnosticKindOnTheWire::DeviceListNotRead,
+        ),
     ] {
         let what_the_node_reaches = WhatAHelperPlacedNodeReaches::default();
         let state = ObservableNodeState::new(NodeState::Running);
