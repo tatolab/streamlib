@@ -103,14 +103,15 @@ def computed_value_builds_on_the_escalate_wire(
 
 def setup_refusal_reply_for(setup_failure: Exception) -> "dict[str, Any]":
     """The parent's answer to a `setup()` that raised `setup_failure`: its words and traceback,
-    and, for a `tatolab.stream.DeviceRefused`, why the device refused, so the node shows the
-    device's kind rather than a refused setup."""
+    and, for a `tatolab.stream.DeviceRefused`, why the device refused and the device's own words,
+    so the node shows the device's kind rather than a refused setup."""
     reply: "dict[str, Any]" = {
         "rpc": "error",
         "error": f"{setup_failure}\n{traceback.format_exc()}",
     }
     if isinstance(setup_failure, DeviceRefused):
         reply["device_refused"] = setup_failure.why
+        reply["device_refused_words"] = setup_failure.words
     return reply
 
 

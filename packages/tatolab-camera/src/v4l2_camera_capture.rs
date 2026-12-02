@@ -629,8 +629,9 @@ fn the_first_capture_device_of(
     Err(CameraCaptureRefusal::by_the_camera(
         ModuleHostWhyTheDeviceRefused::NotPermitted,
         format!(
-            "no camera found that this user may open: {} refused it. Add the user to the \
-             group that owns them (usually `video`), then log in again",
+            "no camera found that this user may open: {} refused this user, so whether any of \
+             them is a camera could not be checked. Add the user to the group that owns them \
+             (usually `video`), then log in again",
             listing.nodes_not_permitted.join(", ")
         ),
     ))

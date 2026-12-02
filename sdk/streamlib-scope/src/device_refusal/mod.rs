@@ -36,9 +36,12 @@ impl WhyTheDeviceRefused {
     /// names no reason.
     #[must_use]
     pub fn of_the_python_spelling(spelled: &str) -> Option<Self> {
-        Self::EVERY
-            .into_iter()
-            .find(|why| why.as_python_spells_it() == spelled)
+        match spelled {
+            "missing" => Some(Self::Missing),
+            "busy" => Some(Self::Busy),
+            "not_permitted" => Some(Self::NotPermitted),
+            _ => None,
+        }
     }
 }
 

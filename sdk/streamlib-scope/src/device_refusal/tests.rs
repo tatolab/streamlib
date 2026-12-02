@@ -17,3 +17,21 @@ fn each_reason_reads_back_from_its_python_spelling() {
         None
     );
 }
+
+/// Every reason is in `EVERY`, so a reason added later fails this match until it is listed.
+#[test]
+fn every_reason_is_listed() {
+    let listed = |why: WhyTheDeviceRefused| match why {
+        WhyTheDeviceRefused::Missing
+        | WhyTheDeviceRefused::Busy
+        | WhyTheDeviceRefused::NotPermitted => WhyTheDeviceRefused::EVERY.contains(&why),
+    };
+    assert!(WhyTheDeviceRefused::EVERY.into_iter().all(listed));
+    for why in [
+        WhyTheDeviceRefused::Missing,
+        WhyTheDeviceRefused::Busy,
+        WhyTheDeviceRefused::NotPermitted,
+    ] {
+        assert!(listed(why), "{why:?}");
+    }
+}

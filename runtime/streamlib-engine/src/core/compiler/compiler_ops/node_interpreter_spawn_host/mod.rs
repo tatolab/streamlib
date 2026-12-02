@@ -247,22 +247,31 @@ fn reported_reason(reply: &serde_json::Value) -> &str {
 }
 
 /// The refusal of `node_display_name`'s setup its helper answered with `reply`: the device's
-/// refusal where the reply names why the device refused, and the setup's own otherwise.
+/// refusal, in the device's own words, where the reply names why the device refused, and the
+/// setup's own, with its traceback, otherwise.
 fn refusal_of_a_setup_its_helper_answered(
     node_display_name: &str,
     reply: &serde_json::Value,
 ) -> Error {
-    let words = format!(
-        "[{node_display_name}] could not set itself up in its helper process:\n{}",
-        reported_reason(reply)
-    );
-    match reply
+    let why = reply
         .get("device_refused")
         .and_then(|why| why.as_str())
-        .and_then(WhyTheDeviceRefused::of_the_python_spelling)
-    {
-        Some(why) => DeviceRefusal::new(why, words).into(),
-        None => Error::Runtime(words),
+        .and_then(WhyTheDeviceRefused::of_the_python_spelling);
+    let device_words = reply
+        .get("device_refused_words")
+        .and_then(|words| words.as_str());
+    match (why, device_words) {
+        (Some(why), Some(device_words)) => {
+            tracing::warn!(
+                "[{node_display_name}] its device refused its setup in its helper process:\n{}",
+                reported_reason(reply)
+            );
+            DeviceRefusal::new(why, format!("[{node_display_name}] {device_words}")).into()
+        }
+        _ => Error::Runtime(format!(
+            "[{node_display_name}] could not set itself up in its helper process:\n{}",
+            reported_reason(reply)
+        )),
     }
 }
 

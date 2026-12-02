@@ -89,6 +89,7 @@ PIPEWIRE_DOOR_CAMERA_NODE_NAME = f"streamlib-camera-streamlib-pipewire-{os.getpi
 PIPEWIRE_CONSUMER_TIMEOUT_SECONDS = 30.0
 VIRTUAL_CAMERA_SINK_NODE_NAME = "virtualcamerasink"
 DEVICE_MISSING_DIAGNOSTIC_KIND = "device_missing"
+COMPUTED_VALUE_BUILD_FAILED_DIAGNOSTIC_KIND = "computed_value_build_failed"
 CAMERA_CREATED_LINE = "VirtualCameraSink: camera created"
 CAMERA_POLL_INTERVAL_SECONDS = 0.05
 FIRST_LOOPBACK_CAMERA_NAME = f"StreamLib test {os.getpid()}"
@@ -446,8 +447,8 @@ def assert_a_pipewiresrc_consumer_reads_frames_from_the_camera() -> None:
 def the_pipewire_camera_created_or_its_refusal(
     tatolabd: TatolabdUnderTest, stream_id: str
 ) -> "tuple[str | None, dict[str, object] | None]":
-    """The sink's `camera created` line once its camera opens, or its camera's session refused
-    as missing once that fails, whichever comes first; past the timeout raises naming both."""
+    """The sink's `camera created` line once its camera opens, or its camera's refusal once that
+    fails, whichever comes first; past the timeout raises naming both."""
     local_api = tatolabd.local_api_client()
     deadline = time.monotonic() + READINESS_TIMEOUT_SECONDS
     while True:
@@ -460,7 +461,8 @@ def the_pipewire_camera_created_or_its_refusal(
         for diagnostic in listed["condition"]["diagnostics"]:
             place = diagnostic["place"]
             if (
-                diagnostic["kind"] == DEVICE_MISSING_DIAGNOSTIC_KIND
+                diagnostic["kind"]
+                in (DEVICE_MISSING_DIAGNOSTIC_KIND, COMPUTED_VALUE_BUILD_FAILED_DIAGNOSTIC_KIND)
                 and place.get("node_name") == VIRTUAL_CAMERA_SINK_NODE_NAME
             ):
                 return None, diagnostic
@@ -497,6 +499,7 @@ def test_the_pipewire_door_opens_where_a_daemon_answers_and_is_refused_by_name_e
         tatolabd.await_stderr_containing("first frame presented")
     else:
         assert refusal is not None
+        assert refusal["kind"] == DEVICE_MISSING_DIAGNOSTIC_KIND, refusal
         words = str(refusal["words"])
         assert "the PipeWire camera door is not available" in words, refusal
         assert f'"{PIPEWIRE_DOOR_CAMERA_NAME}"' in words, refusal

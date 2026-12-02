@@ -32,6 +32,7 @@ def test_a_node_whose_device_refuses_its_setup_reports_why_the_device_refused(st
     refusal = stand_in_parent.receive()
     assert refusal["rpc"] == "error"
     assert refusal["device_refused"] == "busy"
+    assert refusal["device_refused_words"] == "/dev/video0 is held by another program"
     assert "/dev/video0 is held by another program" in refusal["error"]
 
     stand_in_parent.send({"cmd": "teardown", "capability": "full"})

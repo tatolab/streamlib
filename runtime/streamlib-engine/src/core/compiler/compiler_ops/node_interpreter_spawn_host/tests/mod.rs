@@ -124,8 +124,9 @@ fn a_setup_its_helper_answered_as_its_devices_refusal_is_refused_by_the_device()
             "Camera",
             &serde_json::json!({
                 "rpc": "error",
-                "error": "/dev/video0 refused",
+                "error": "/dev/video0 refused\nTraceback (most recent call last): ...",
                 "device_refused": why.as_python_spells_it(),
+                "device_refused_words": "/dev/video0 refused",
             }),
         );
         let Error::DeviceRefused(device_refusal) = refusal else {
@@ -133,13 +134,13 @@ fn a_setup_its_helper_answered_as_its_devices_refusal_is_refused_by_the_device()
         };
         assert_eq!(device_refusal.why, why);
         assert_eq!(
-            device_refusal.words,
-            "[Camera] could not set itself up in its helper process:\n/dev/video0 refused"
+            device_refusal.words, "[Camera] /dev/video0 refused",
+            "the device's words, without the traceback"
         );
     }
     for reply in [
         serde_json::json!({"rpc": "error", "error": "it raised"}),
-        serde_json::json!({"rpc": "error", "error": "it raised", "device_refused": "unplugged"}),
+        serde_json::json!({"rpc": "error", "error": "it raised", "device_refused": "unplugged", "device_refused_words": "it raised"}),
     ] {
         assert!(
             matches!(
