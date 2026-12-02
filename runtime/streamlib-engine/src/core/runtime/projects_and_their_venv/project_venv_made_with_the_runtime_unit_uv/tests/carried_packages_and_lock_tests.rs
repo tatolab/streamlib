@@ -5,6 +5,10 @@
 
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::{
+    create_directory_and_its_missing_parents_at_the_process_umask,
+    create_directory_at_the_process_umask,
+};
 
 fn first_party_modules_only(
     first_party_module_wheels: &[PathBuf],
@@ -22,7 +26,7 @@ fn a_first_party_module_beside(project: &ProjectAndAStubUv, distribution_name: &
         .parent()
         .unwrap()
         .join("runtime-unit-imports");
-    std::fs::create_dir_all(&imports_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&imports_directory).unwrap();
     let module_wheel = imports_directory.join(format!(
         "{}-0.68.51-py3-none-any.whl",
         distribution_name.replace('-', "_")
@@ -122,7 +126,7 @@ fn an_import_naming_first_party_modules(
     named_wheels: &[(&str, &str)],
 ) -> (PathBuf, String) {
     let import_folder = project.project_directory.join(imports_path);
-    std::fs::create_dir_all(&import_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&import_folder).unwrap();
     let mut import_pyproject = String::from("[project]\nname = \"lib\"\n\n[tool.uv.sources]\n");
     for (distribution_name, wheel_file_name) in named_wheels {
         import_pyproject.push_str(&format!(
@@ -154,7 +158,8 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
         &[("tatolab_stream", "tatolab_stream-0.68.51-py3-none-any.whl")],
     );
     let stale_link = import_folder.join(".tatolab/first-party-imports/tatolab_gone.whl");
-    std::fs::create_dir_all(stale_link.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(stale_link.parent().unwrap())
+        .unwrap();
     std::os::unix::fs::symlink("/an/older/runtime/tatolab_gone.whl", &stale_link).unwrap();
 
     project
@@ -246,7 +251,8 @@ fn the_core_nodes_project_is_linked_as_an_import_and_declared_as_a_uv_path_sourc
         .parent()
         .unwrap()
         .join("core-projects/tatolab-core-nodes");
-    std::fs::create_dir_all(&core_nodes_project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&core_nodes_project_directory)
+        .unwrap();
     std::fs::write(
         core_nodes_project_directory.join("tatolab-project.json"),
         TatolabProjectFile::of_a_new_project("Core Nodes")
@@ -311,7 +317,10 @@ fn a_running_venv_a_command_outside_the_runtime_took_a_first_party_module_out_of
     project.given_a_venv_interpreter_running("exit 0");
     let compositor = a_first_party_module_beside(&project, "tatolab-compositor");
     let site_packages = project.venv().join("lib/python3.12/site-packages");
-    std::fs::create_dir_all(site_packages.join("tatolab_compositor-0.68.41.dist-info")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        site_packages.join("tatolab_compositor-0.68.41.dist-info"),
+    )
+    .unwrap();
     declare_each_first_party_module_in_the_project(
         &project.project_directory,
         std::slice::from_ref(&compositor),
@@ -349,7 +358,7 @@ fn the_first_party_modules_are_each_wheel_in_name_order() {
     ] {
         std::fs::write(modules.path().join(file_name), "").unwrap();
     }
-    std::fs::create_dir(modules.path().join("tatolab-camera")).unwrap();
+    create_directory_at_the_process_umask(modules.path().join("tatolab-camera")).unwrap();
 
     assert_eq!(
         every_first_party_module_wheel_in(modules.path()),
@@ -402,13 +411,17 @@ fn carried_packages_beside(project: &ProjectAndAStubUv) -> PackagesTheRuntimeUni
     let unit_lib = project.project_directory.parent().unwrap().join("unit-lib");
     let carried_wheels_directory = unit_lib.join("carried-wheels");
     let carried_python_downloads_directory = unit_lib.join("python-downloads");
-    std::fs::create_dir_all(&carried_wheels_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&carried_wheels_directory)
+        .unwrap();
     std::fs::write(
         carried_wheels_directory.join("numpy-2.5.4-cp312-cp312-manylinux_2_28_x86_64.whl"),
         "a wheel",
     )
     .unwrap();
-    std::fs::create_dir_all(carried_python_downloads_directory.join("20261013")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        carried_python_downloads_directory.join("20261013"),
+    )
+    .unwrap();
     std::fs::write(
         carried_python_downloads_metadata_file_in(&carried_python_downloads_directory),
         "{}",

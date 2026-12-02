@@ -6,6 +6,7 @@
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A project directory holding only a venv, so `create_project` writes every file of a
 /// new project.
@@ -110,7 +111,8 @@ async fn create_project_over_a_file_a_new_project_starts_with_fails_its_action_w
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let project = a_directory_for_create_project();
-    std::fs::create_dir_all(project.path().join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("streams"))
+        .unwrap();
     std::fs::write(
         project.path().join("streams/main.graph.json"),
         "# the user's own\n",

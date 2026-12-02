@@ -14,6 +14,7 @@ use streamlib_project_repository::{
     StreamGraphOperation, StreamGraphOperationOnAStream, graph_document_as_its_project_reads_it,
     the_file_of_an_imported_asset,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 mod assets_streams_and_node_types_inside_imports_tests;
@@ -43,7 +44,10 @@ impl ProjectWithOneStream {
         )
         .unwrap();
         let stream = Uuid::new_v4();
-        std::fs::create_dir_all(project_directory.join("streams")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project_directory.join("streams"),
+        )
+        .unwrap();
         std::fs::write(
             project_directory.join("streams/main.graph.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),

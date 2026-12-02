@@ -19,6 +19,7 @@ use common::{
     expect_the_runtime_to_crash_on_segv, the_reloads_queued_at_the_start,
     the_stream_action_once_ended,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run_retries_it() {
@@ -95,7 +96,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
 
     std::fs::remove_file(&crash_trigger).unwrap();
     let venv_bin = machine_root.project_directory().join(".venv/bin");
-    std::fs::create_dir_all(&venv_bin).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&venv_bin).unwrap();
     std::os::unix::fs::symlink(
         an_executable_standing_in_for_the_interpreter(),
         venv_bin.join("python"),

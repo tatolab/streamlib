@@ -7,6 +7,7 @@
 
 use super::input_value_set_tests::the_input_named;
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// The UUID the graph document gives its `preview`.
 const PREVIEW_NODE_UUID: &str = "9e7e9e7e-9e7e-4e7e-8e7e-9e7e9e7e9e7e";
@@ -24,7 +25,8 @@ fn a_project_whose_stream_holds_a_preview() -> ProjectWithGraphDocuments {
         "links": [],
     }));
     let folder = project.path().join("views").join("preview");
-    std::fs::create_dir_all(&folder).expect("the view's folder");
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder)
+        .expect("the view's folder");
     std::fs::write(
         folder.join("tatolab_view.json"),
         json!({

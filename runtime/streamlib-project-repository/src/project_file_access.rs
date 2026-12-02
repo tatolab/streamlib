@@ -230,6 +230,7 @@ pub(crate) fn project_files_listed_under_a_checked_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     #[test]
     fn a_path_outside_the_project_or_into_what_the_runtime_keeps_is_refused() {
@@ -280,7 +281,10 @@ mod tests {
             "views/panel/node_modules/left-pad/index.js",
         ] {
             let on_disk = project_directory.path().join(path);
-            std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+            create_directory_and_its_missing_parents_at_the_process_umask(
+                on_disk.parent().unwrap(),
+            )
+            .unwrap();
             std::fs::write(on_disk, path).unwrap();
         }
         let listed_paths = |under: Option<&str>| -> Vec<String> {

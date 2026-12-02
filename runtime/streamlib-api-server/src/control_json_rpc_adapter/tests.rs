@@ -22,6 +22,7 @@ use crate::control_plane_stub_support::{
     LocalApiServedOnAFreshSocket, the_stub_runtimes_description,
 };
 use crate::mcp::tests::{ControlPlaneMcpDispatchStubRuntime, mcp_transport_to};
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A runtime's local API served over a stub runtime, with an MCP client of its own.
 pub(crate) struct ControlServedWithAnMcpClient {
@@ -722,7 +723,8 @@ async fn a_websocket_subscriber_is_sent_a_file_an_editor_saved_in_the_project() 
         &ProjectTransactionAuthor::the_runtime(),
     )
     .unwrap();
-    std::fs::create_dir_all(project_directory.join("nodes")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project_directory.join("nodes"))
+        .unwrap();
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
     let listed = crate::mcp::tests::first_text_block_json(
         &served

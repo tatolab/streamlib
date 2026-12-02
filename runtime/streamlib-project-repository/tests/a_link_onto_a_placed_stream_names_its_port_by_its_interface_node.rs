@@ -10,6 +10,7 @@ use streamlib_project_repository::{
     StreamGraphDocumentLinkEnd, StreamGraphDocumentNode, StreamGraphOperation,
     StreamGraphOperationOnAStream, graph_document_as_its_project_reads_it,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 const MAIN: &str = "0b6a9c1e-2f47-4d83-9e15-6c7a8b9d0e21";
@@ -49,7 +50,10 @@ impl ProjectPlacingTitleInMain {
         let project_directory = project.project_directory();
         std::fs::remove_file(project_directory.join("streams/title_card.graph.json")).unwrap();
         let import_folder = project_directory.join("imports/titles");
-        std::fs::create_dir_all(import_folder.join("streams")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            import_folder.join("streams"),
+        )
+        .unwrap();
         std::fs::write(
             import_folder.join("tatolab-project.json"),
             json!({ "project": IMPORTED_PROJECT, "name": "titles", "dependencies": [] })
@@ -80,7 +84,10 @@ impl ProjectPlacingTitleInMain {
             &ProjectTransactionAuthor::the_runtime(),
         )
         .unwrap();
-        std::fs::create_dir_all(project_directory.join("streams")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project_directory.join("streams"),
+        )
+        .unwrap();
         write_title(&project_directory, video_in_port);
         std::fs::write(
             project_directory.join("streams/main.graph.json"),

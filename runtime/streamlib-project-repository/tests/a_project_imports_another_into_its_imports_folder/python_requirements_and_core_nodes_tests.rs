@@ -5,6 +5,7 @@
 //! an import never carries as its own.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn an_import_is_a_uv_path_source_of_the_project_through_undo_and_redo() {
@@ -185,7 +186,10 @@ fn a_copy_of_core_nodes_inside_the_source_is_never_copied_from_a_folder_or_a_zip
     for from_a_zip in [false, true] {
         let mut imports = CellImportingArm::new();
         let core_nodes_in_the_arm = imports.arm.directory().join("imports/core-nodes");
-        std::fs::create_dir_all(core_nodes_in_the_arm.join("core_nodes")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            core_nodes_in_the_arm.join("core_nodes"),
+        )
+        .unwrap();
         std::fs::write(core_nodes_in_the_arm.join("pyproject.toml"), b"[project]\n").unwrap();
         std::fs::write(core_nodes_in_the_arm.join("core_nodes/color.py"), b"").unwrap();
         let source = if from_a_zip {
@@ -229,7 +233,8 @@ fn the_link_to_core_nodes_the_runtime_makes_in_an_import_is_no_edit_of_it() {
     let mut imports = CellImportingArm::new();
     imports.import_the_arm();
     let core_nodes_the_runtime_carries = imports.root.path().join("unit/core-nodes");
-    std::fs::create_dir_all(&core_nodes_the_runtime_carries).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&core_nodes_the_runtime_carries)
+        .unwrap();
     std::fs::write(
         core_nodes_the_runtime_carries.join("tatolab-project.json"),
         std::fs::read(imports.arm.directory().join("tatolab-project.json")).unwrap(),

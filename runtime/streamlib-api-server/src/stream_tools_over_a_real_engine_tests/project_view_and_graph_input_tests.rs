@@ -7,6 +7,7 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     /// Why `project`'s stream `stream_name` is refused loading from its graph document.
@@ -33,7 +34,8 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
 /// Write `manifest` as the `tatolab_view.json` of `views/<view_folder_name>/` in `project_directory`.
 fn a_view_folder_in(project_directory: &Path, view_folder_name: &str, manifest: &Value) {
     let folder = project_directory.join("views").join(view_folder_name);
-    std::fs::create_dir_all(&folder).expect("the view's folder");
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder)
+        .expect("the view's folder");
     std::fs::write(folder.join("tatolab_view.json"), manifest.to_string()).expect("its manifest");
 }
 
@@ -55,7 +57,8 @@ async fn a_projects_views_and_its_imports_views_are_listed_by_view_type() {
         &json!({ "contract": "1.0", "title": "Meter", "entry": "index.html", "placement": "area" }),
     );
     let broken_folder = levels.path().join("views/broken");
-    std::fs::create_dir_all(&broken_folder).expect("the broken view's folder");
+    create_directory_and_its_missing_parents_at_the_process_umask(&broken_folder)
+        .expect("the broken view's folder");
     std::fs::write(broken_folder.join("tatolab_view.json"), "{").expect("a manifest cut short");
     let cell = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("main"));
     let deck_manifest = json!({

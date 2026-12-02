@@ -153,7 +153,7 @@ mod tests {
     use crate::project_file::PROJECT_FILE_NAME;
 
     fn a_project_named(directory: &Path, name: &str) -> TatolabProjectFile {
-        std::fs::create_dir_all(directory).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(directory).unwrap();
         let project_file = TatolabProjectFile::of_a_new_project(name);
         std::fs::write(
             directory.join(PROJECT_FILE_NAME),
@@ -213,7 +213,7 @@ mod tests {
         let unit_copy = root.path().join("unit/core-nodes");
         let core = a_project_named(&unit_copy, "Core Nodes");
         let opened = root.path().join("packages/tatolab-core-nodes");
-        std::fs::create_dir_all(&opened).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&opened).unwrap();
         std::fs::write(
             opened.join(PROJECT_FILE_NAME),
             core.canonical_bytes().unwrap(),
@@ -298,7 +298,7 @@ mod tests {
         let project_directory = root.path().join("show");
         a_project_named(&project_directory, "show");
         let taken = the_core_project_link_in(&project_directory);
-        std::fs::create_dir_all(&taken).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&taken).unwrap();
         std::fs::write(taken.join("kept.txt"), b"mine").unwrap();
 
         let refusal = link_the_core_project_into(&project_directory, &unit_copy).unwrap_err();

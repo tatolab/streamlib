@@ -6,6 +6,7 @@ use super::*;
 use crate::core::descriptors::NodeDescriptor;
 use streamlib_project_repository::{PROJECT_VIEWS_DIRECTORY, TATOLAB_VIEW_MANIFEST_FILE_NAME};
 use crate::core::runtime::streams_loaded_in_this_runtime::operations_on_the_streams_loaded_in_this_runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A project directory holding only a venv, so a create writes every scaffold file.
 fn a_directory_holding_only_a_venv() -> ProjectWithGraphDocuments {
@@ -100,7 +101,8 @@ fn a_create_over_a_scaffold_file_fails_its_action_with_nothing_written() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = a_directory_holding_only_a_venv();
-    std::fs::create_dir_all(project.path().join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("streams"))
+        .unwrap();
     std::fs::write(
         project.path().join("streams/main.graph.json"),
         "# the user's own\n",
@@ -158,12 +160,16 @@ fn a_runner_whose_unit_carries_two_samples(
     ensure_test_mocks_registered();
     let runtime_unit_root = a_temporary_directory_at_owner_only_mode().unwrap();
     let lend_directory = runtime_unit_root.path().join("lib/tatolab/lend");
-    std::fs::create_dir_all(&lend_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&lend_directory).unwrap();
     let samples_directory = sample_projects_directory_beside_the_lend(&lend_directory).unwrap();
     for (sample_name, title) in [("lens", "Halftone lens"), ("chord", "A chord")] {
         let sample_folder = samples_directory.join(sample_name);
-        std::fs::create_dir_all(sample_folder.join("streams")).unwrap();
-        std::fs::create_dir_all(sample_folder.join("nodes")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            sample_folder.join("streams"),
+        )
+        .unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(sample_folder.join("nodes"))
+            .unwrap();
         let mut project_file = TatolabProjectFile::of_a_new_project(title);
         project_file.description = Some(format!("{title}, as a sample."));
         std::fs::write(
@@ -555,7 +561,8 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
     a_project_opened_and_stopped_on(&runner, &project);
     let opened = runner.loaded_stream_of_the_id(&camera).unwrap();
 
-    std::fs::create_dir_all(project.path().join("nodes")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("nodes"))
+        .unwrap();
     std::fs::write(project.path().join("nodes/blur.py"), "class Blur: pass\n").unwrap();
     the_project_reloaded(&runner, &project);
 
@@ -827,7 +834,7 @@ fn the_node_catalog_of_a_stream_of_a_closed_project_lists_the_native_types_readi
         .project_directory
         .join(PROJECT_VIEWS_DIRECTORY)
         .join("meter");
-    std::fs::create_dir_all(&meter_view_folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&meter_view_folder).unwrap();
     std::fs::write(
         meter_view_folder.join(TATOLAB_VIEW_MANIFEST_FILE_NAME),
         serde_json::to_vec(&serde_json::json!({

@@ -17,6 +17,7 @@ use super::input_value_set_tests::{
     the_input_values_of,
 };
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// The history the project repository recorded, in format 2, at the commit it names: `mixer`,
 /// an [`InputValueTestNode`] by [`MIXER_NODE_UUID`], had its `trim` taken off by
@@ -79,12 +80,16 @@ impl ProjectWithGraphDocuments {
         }
         for (path, bytes) in &files_at_head {
             let on_disk = project.path().join(path);
-            std::fs::create_dir_all(on_disk.parent().expect("a recorded file's folder"))
-                .expect("a recorded file's folder");
+            create_directory_and_its_missing_parents_at_the_process_umask(
+                on_disk.parent().expect("a recorded file's folder"),
+            )
+            .expect("a recorded file's folder");
             std::fs::write(on_disk, bytes).expect("a recorded file");
         }
-        std::fs::create_dir_all(project.interpreter().parent().expect("the venv's bin"))
-            .expect("the venv's bin directory");
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project.interpreter().parent().expect("the venv's bin"),
+        )
+        .expect("the venv's bin directory");
         write_an_executable_script_from_a_child_process(
             &project.interpreter(),
             STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE,

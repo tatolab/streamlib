@@ -9,6 +9,7 @@ use streamlib_project_repository::{
     PROJECT_HISTORY_DIRECTORY, ProjectAssetAction, ProjectAssetImportSource, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 fn a_person() -> ProjectTransactionAuthor {
@@ -34,7 +35,10 @@ impl ZippedProject {
         let mut repository =
             ProjectRepository::create(&project_directory, "robot-cell", &a_person()).unwrap();
         let stream = Uuid::new_v4();
-        std::fs::create_dir_all(project_directory.join("streams")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project_directory.join("streams"),
+        )
+        .unwrap();
         std::fs::write(
             project_directory.join("streams/main.graph.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
@@ -62,7 +66,10 @@ impl ZippedProject {
             .find(|asset| asset.path.as_str() == "luts/grade.cube")
             .unwrap()
             .asset;
-        std::fs::create_dir_all(project_directory.join(".venv/lib")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project_directory.join(".venv/lib"),
+        )
+        .unwrap();
         std::fs::write(project_directory.join(".venv/pyvenv.cfg"), "home = /usr\n").unwrap();
         std::fs::write(project_directory.join(".venv/lib/site.py"), "").unwrap();
         let zipped = Self {
@@ -213,7 +220,7 @@ fn a_zip_holding_no_project_is_refused_with_nothing_left_behind() {
     writer.write_all(b"not a project").unwrap();
     writer.finish().unwrap();
     let parent_directory = root.path().join("imported");
-    std::fs::create_dir_all(&parent_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&parent_directory).unwrap();
 
     let refusal = ProjectRepository::import_from_a_project_archive(
         &parent_directory.join("photos"),
@@ -243,7 +250,7 @@ fn a_file_that_is_no_zip_is_refused_with_nothing_left_behind() {
     let not_a_zip = root.path().join("notes.zip");
     std::fs::write(&not_a_zip, "plain text").unwrap();
     let parent_directory = root.path().join("imported");
-    std::fs::create_dir_all(&parent_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&parent_directory).unwrap();
 
     let refusal = ProjectRepository::import_from_a_project_archive(
         &parent_directory.join("notes"),
@@ -264,7 +271,7 @@ fn a_file_that_is_no_zip_is_refused_with_nothing_left_behind() {
 fn a_project_directory_that_already_exists_is_refused_and_left_as_it_was() {
     let zipped = ZippedProject::zipped_under(None);
     let project_directory = zipped.a_new_project_directory("cell");
-    std::fs::create_dir_all(&project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&project_directory).unwrap();
     std::fs::write(project_directory.join("notes.txt"), "mine").unwrap();
 
     let refusal = ProjectRepository::import_from_a_project_archive(
@@ -344,7 +351,10 @@ fn a_zip_that_followed_the_link_to_core_nodes_unpacks_without_the_copy() {
     let zipped = ZippedProject::zipped_under(None);
     let zipped_project_directory = zipped.root.path().join("robot-cell");
     let core_nodes_copy = zipped_project_directory.join("imports/core-nodes");
-    std::fs::create_dir_all(core_nodes_copy.join("core_nodes")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        core_nodes_copy.join("core_nodes"),
+    )
+    .unwrap();
     std::fs::write(core_nodes_copy.join("tatolab-project.json"), b"{}").unwrap();
     std::fs::write(core_nodes_copy.join("core_nodes/color.py"), b"").unwrap();
     zip_the_folder(&zipped_project_directory, &zipped.archive(), None);

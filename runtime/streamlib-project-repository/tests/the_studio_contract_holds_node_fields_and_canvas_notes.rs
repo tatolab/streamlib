@@ -8,6 +8,7 @@ use streamlib_project_repository::{
     StreamGraphDocument, StreamGraphDocumentNote, StreamGraphNodeStudioFields,
     StreamGraphNoteFields, StreamGraphOperation, StreamGraphOperationOnAStream,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 const A_FREE_STUDIO_MAP_DOCUMENT: &str =
@@ -187,7 +188,10 @@ impl ProjectHoldingOneStream {
         )
         .unwrap();
         let stream = Uuid::new_v4();
-        std::fs::create_dir_all(project_directory.join("streams")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project_directory.join("streams"),
+        )
+        .unwrap();
         std::fs::write(
             project_directory.join("streams/main.graph.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),

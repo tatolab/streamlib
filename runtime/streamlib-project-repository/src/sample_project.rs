@@ -225,14 +225,22 @@ fn every_file_a_sample_copy_carries(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     const MAIN_STREAM_ASSET: &str = "0eaf9ee2-0f73-4154-a3f6-a99c261b850d";
 
     fn a_sample_in(samples_directory: &Path, name: &str, description: Option<&str>) -> PathBuf {
         let sample_folder = samples_directory.join(name);
-        std::fs::create_dir_all(sample_folder.join("streams")).unwrap();
-        std::fs::create_dir_all(sample_folder.join("nodes/__pycache__")).unwrap();
-        std::fs::create_dir_all(sample_folder.join(".venv")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            sample_folder.join("streams"),
+        )
+        .unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            sample_folder.join("nodes/__pycache__"),
+        )
+        .unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(sample_folder.join(".venv"))
+            .unwrap();
         let mut project_file = TatolabProjectFile::of_a_new_project(&format!("{name} title"));
         project_file.description = description.map(str::to_owned);
         std::fs::write(
@@ -261,7 +269,10 @@ mod tests {
             Some("A lens over the pattern."),
         );
         a_sample_in(samples_directory.path(), "chord", None);
-        std::fs::create_dir_all(samples_directory.path().join("not-a-project")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            samples_directory.path().join("not-a-project"),
+        )
+        .unwrap();
 
         let listed: Vec<SampleProjectListed> = every_sample_project_in(samples_directory.path())
             .into_iter()
@@ -352,7 +363,10 @@ mod tests {
         a_sample_in(samples_directory.path(), "lens", None);
         let sample = the_sample_project_named(Some(samples_directory.path()), "lens").unwrap();
         let project_directory = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project_directory.path().join("nodes")).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project_directory.path().join("nodes"),
+        )
+        .unwrap();
         std::fs::write(project_directory.path().join("nodes/lens.py"), "# mine\n").unwrap();
 
         let refusal = sample

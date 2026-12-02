@@ -6,6 +6,7 @@
 //! of the project reads.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn a_media_file_a_usd_scene_and_an_fmu_are_imported_renamed_moved_and_deleted_one_commit_each() {
@@ -313,7 +314,8 @@ fn a_transaction_records_its_author_parent_and_inverse() {
 fn a_project_whose_files_are_already_written_is_committed_whole_as_its_first_commit_once() {
     let fixture = ProjectBesideItsImportSources::new();
     let project_file = streamlib_project_repository::TatolabProjectFile::of_a_new_project("rig");
-    std::fs::create_dir_all(&fixture.project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&fixture.project_directory)
+        .unwrap();
     std::fs::write(
         fixture.project_directory.join(PROJECT_FILE_NAME),
         project_file.canonical_bytes().unwrap(),
@@ -370,7 +372,8 @@ fn the_history_records_the_whole_project_but_what_is_generated_hidden_or_an_asse
         ("media/dropped.wav", b"wav"),
     ] {
         let on_disk = project.join(path);
-        std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(on_disk.parent().unwrap())
+            .unwrap();
         std::fs::write(on_disk, bytes).unwrap();
     }
     std::os::unix::fs::symlink(

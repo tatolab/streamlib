@@ -12,6 +12,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperation
 
 use super::input_value_set_tests::the_input_values_of;
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 const THERMOMETER_TYPE: &str = "nodes.weather:Thermometer";
 const LOGBOOK_TYPE: &str = "nodes.weather:Logbook";
@@ -190,7 +191,8 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
     }));
     let a_gauge = a_bundle_named("Gauge", &["needle"]);
     let folder = project.path().join("views/synth");
-    std::fs::create_dir_all(&folder).expect("the view's folder");
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder)
+        .expect("the view's folder");
     std::fs::write(
         folder.join("tatolab_view.json"),
         json!({ "contract": "1.1", "title": "Synth", "entry": "index.html", "placement": "node",
