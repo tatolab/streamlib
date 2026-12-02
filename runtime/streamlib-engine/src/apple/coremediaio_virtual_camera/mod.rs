@@ -148,8 +148,9 @@ pub enum CoreMediaIoCameraRefusal {
     /// Tato Studio Camera runs but did not add the device a camera of another
     /// name needs, which an extension older than the runtime leaves it in.
     #[error(
-        "{TATO_STUDIO_CAMERA_NAME} could not add the camera \"{camera_name}\". Reinstall Tato \
-         Studio and open it again"
+        "{TATO_STUDIO_CAMERA_NAME} could not add the camera \"{camera_name}\": the camera Tato \
+         Studio installed is older than this runtime. Update Tato Studio and open it again, or \
+         clear the node's name to show on {TATO_STUDIO_CAMERA_NAME}"
     )]
     CameraNotAdded { camera_name: String },
     /// The camera's device is there but offers no stream to feed, which only
