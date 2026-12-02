@@ -13,7 +13,7 @@ fn each_reason_answers_a_status_of_its_own_that_reads_back_as_itself() {
             Some(why)
         );
     }
-    for status in [-1, 0, 1, 2, 3] {
+    for status in [-6, -1, 0, 1, 2, 3] {
         assert_eq!(ModuleHostWhyTheDeviceRefused::of_the_status(status), None);
     }
 }

@@ -690,7 +690,7 @@ export interface DiagnosticOnTheWire {
  * What a problem is. The set grows: a kind a client does not know reads as `other`, shown by
  * its `words` and recovered by its `recovery`.
  */
-export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "start_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_failed" | "node_raising" | "node_not_ready" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "node_start_failed" | "node_failed_itself" | "helper_process_stopped_answering" | "helper_process_keeps_dying" | "helper_process_not_restarted" | "node_paces_itself_in_a_stepped_clock" | "node_setup_refused" | "capture_device_access_never_asked_for" | "device_stream_format_never_settled" | "node_isolation_tier_untrusted" | "shader_node_in_a_cycle" | "node_panicked" | "stream_shutting_down" | "graph_edits_held_open" | "gpu_context_not_made" | "stream_clock_not_runnable" | "stream_clock_board_not_made" | "graph_compile_failed" | "step_coordinator_not_started" | "device_missing" | "device_busy" | "device_not_permitted" | "other";
+export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "start_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_failed" | "node_raising" | "node_not_ready" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "node_start_failed" | "node_failed_itself" | "helper_process_stopped_answering" | "helper_process_keeps_dying" | "helper_process_not_restarted" | "node_paces_itself_in_a_stepped_clock" | "node_setup_refused" | "capture_device_access_never_asked_for" | "device_stream_format_never_settled" | "node_isolation_tier_untrusted" | "shader_node_in_a_cycle" | "node_panicked" | "stream_shutting_down" | "graph_edits_held_open" | "gpu_context_not_made" | "stream_clock_not_runnable" | "stream_clock_board_not_made" | "graph_compile_failed" | "step_coordinator_not_started" | "device_missing" | "device_busy" | "device_not_permitted" | "device_list_not_read" | "other";
 
 /**
  * Where a problem applies.
@@ -7783,7 +7783,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 5;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 8;
+export declare const CONTROL_CONTRACT_REVISION: 9;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

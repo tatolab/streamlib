@@ -291,6 +291,10 @@ fn a_build_its_device_refused_is_the_devices_own_kind_for_each_reason() {
             WhyTheDeviceRefused::NotPermitted,
             DiagnosticKindOnTheWire::DeviceNotPermitted,
         ),
+        (
+            WhyTheDeviceRefused::ListNotRead,
+            DiagnosticKindOnTheWire::DeviceListNotRead,
+        ),
     ] {
         let diagnostics = the_diagnostics_of_the_builds_of(&[BuildsOfAComputedValueShown {
             declared: "open_the_camera".to_owned(),
