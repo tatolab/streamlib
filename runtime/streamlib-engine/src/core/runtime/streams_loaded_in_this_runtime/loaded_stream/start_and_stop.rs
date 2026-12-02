@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::LoadedStreamInThisRuntime;
+use super::{EndedWhenLetGo, LoadedStreamInThisRuntime};
 use crate::core::compiler::PendingOperation;
 use crate::core::compiler::compiler_ops::function_node_island::{
     hand_each_reader_an_island_evaluating_the_nodes_again_when_it_changed,
@@ -583,13 +583,7 @@ impl LoadedStreamInThisRuntime {
         &self,
         starting_it_again: tokio::task::JoinHandle<()>,
     ) {
-        if let Some(earlier) = self
-            .start_again_after_its_refusal
-            .lock()
-            .replace(starting_it_again)
-        {
-            earlier.abort();
-        }
+        *self.start_again_after_its_refusal.lock() = Some(EndedWhenLetGo(starting_it_again));
     }
 
     pub fn pause_node(&self, node_run_id: &NodeRunId) -> Result<()> {
