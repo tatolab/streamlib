@@ -664,7 +664,9 @@ fn a_helper_dying_soon_after_each_start_is_restarted_four_times_then_fails() {
             &id,
             &state,
             &mut restart_backoff,
-            format!("its helper process ended with exit status: {death}"),
+            HelperProcessRunEnd::Died(format!(
+                "its helper process ended with exit status: {death}"
+            )),
             Duration::from_millis(200),
         );
         assert!(next_start.is_some(), "death {death} gave up");
@@ -674,7 +676,7 @@ fn a_helper_dying_soon_after_each_start_is_restarted_four_times_then_fails() {
         &id,
         &state,
         &mut restart_backoff,
-        "its helper process ended with exit status: 5".to_string(),
+        HelperProcessRunEnd::Died("its helper process ended with exit status: 5".to_string()),
         Duration::ZERO,
     );
 
@@ -687,7 +689,8 @@ fn a_helper_dying_soon_after_each_start_is_restarted_four_times_then_fails() {
     );
     let failure_reason = state.failure_reason().expect("the failure is explained");
     assert!(
-        failure_reason.contains("died 5 times in a row")
+        failure_reason.contains("ended 5 times in a row")
+            && failure_reason.contains("last died")
             && failure_reason.ends_with("exit status: 5"),
         "{failure_reason}"
     );
@@ -697,6 +700,46 @@ fn a_helper_dying_soon_after_each_start_is_restarted_four_times_then_fails() {
             .last_exit_reason
             .as_deref(),
         Some("its helper process ended with exit status: 5")
+    );
+}
+
+/// A helper whose last restart the engine could not make fails its node as one not
+/// restarted, not as one that keeps dying. Mental-revert: a restart refusal counted as one
+/// more death answers `helper_process_keeps_dying`.
+#[test]
+fn a_helper_whose_restarts_keep_being_refused_fails_as_not_restarted() {
+    let id = NodeRunId::from("Pblur");
+    let state = ObservableNodeState::new(NodeState::Running);
+    let mut restart_backoff = ChildProcessRestartBackoff::new();
+    for death in 1..=4 {
+        after_a_helper_process_death(
+            &id,
+            &state,
+            &mut restart_backoff,
+            HelperProcessRunEnd::Died(format!("exit status: {death}")),
+            Duration::from_millis(200),
+        )
+        .expect("a helper is restarted before the limit");
+    }
+
+    let fifth = after_a_helper_process_death(
+        &id,
+        &state,
+        &mut restart_backoff,
+        HelperProcessRunEnd::NotRestarted("its venv's python is gone".to_string()),
+        Duration::ZERO,
+    );
+
+    assert!(fifth.is_none());
+    assert_eq!(
+        state.failure().map(|failure| failure.cause.on_the_wire()),
+        Some(DiagnosticKindOnTheWire::HelperProcessNotRestarted)
+    );
+    let failure_reason = state.failure_reason().expect("the failure is explained");
+    assert!(
+        failure_reason.contains("could not be started again")
+            && failure_reason.ends_with("its venv's python is gone"),
+        "{failure_reason}"
     );
 }
 
@@ -711,7 +754,7 @@ fn a_helper_that_ran_healthily_before_dying_starts_again_after_the_first_wait() 
         &id,
         &state,
         &mut restart_backoff,
-        "its helper process ended with signal: 11 (SIGSEGV)".to_string(),
+        HelperProcessRunEnd::Died("its helper process ended with signal: 11 (SIGSEGV)".to_string()),
         Duration::from_secs(3600),
     )
     .expect("a healthy helper is never given up on");

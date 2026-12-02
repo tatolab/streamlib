@@ -8672,7 +8672,7 @@
           {
             "type": "string",
             "const": "start_refused",
-            "description": "The stream loaded, and its start was refused. The runtime never sends it, since each\ncause of a refused start has a kind of its own."
+            "description": "The stream loaded, and its start was refused. A start refused now names its cause's own\nkind; this one is sent only for a stream whose record was written before the causes had\nkinds, until it is loaded again."
           },
           {
             "type": "string",
@@ -8758,6 +8758,11 @@
             "type": "string",
             "const": "helper_process_keeps_dying",
             "description": "A node failed for good: its helper process died too many times in a row, each soon after\nit started. The words name how often, and why it last died."
+          },
+          {
+            "type": "string",
+            "const": "helper_process_not_restarted",
+            "description": "A node failed for good: its helper process died, and too many times in a row the engine\ncould not start a new one. The words name how often, and the last refusal."
           },
           {
             "type": "string",

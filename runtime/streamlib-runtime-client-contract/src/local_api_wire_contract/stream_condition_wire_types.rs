@@ -156,8 +156,9 @@ pub enum DiagnosticKindOnTheWire {
     ProjectVenvNotMade,
     /// The stream's code gave no graph, or its load was refused.
     LoadRefused,
-    /// The stream loaded, and its start was refused. The runtime never sends it, since each
-    /// cause of a refused start has a kind of its own.
+    /// The stream loaded, and its start was refused. A start refused now names its cause's own
+    /// kind; this one is sent only for a stream whose record was written before the causes had
+    /// kinds, until it is loaded again.
     StartRefused,
     /// A node's type is not one its project's node code describes, so the node is held as its
     /// document writes it and runs nothing.
@@ -207,6 +208,9 @@ pub enum DiagnosticKindOnTheWire {
     /// A node failed for good: its helper process died too many times in a row, each soon after
     /// it started. The words name how often, and why it last died.
     HelperProcessKeepsDying,
+    /// A node failed for good: its helper process died, and too many times in a row the engine
+    /// could not start a new one. The words name how often, and the last refusal.
+    HelperProcessNotRestarted,
     /// A node failed for good: it paces its own callbacks, and its stream's clock steps, whose
     /// steps every node runs on.
     NodePacesItselfInASteppedClock,
@@ -267,6 +271,7 @@ impl DiagnosticKindOnTheWire {
             | Self::NodeFailedItself
             | Self::HelperProcessStoppedAnswering
             | Self::HelperProcessKeepsDying
+            | Self::HelperProcessNotRestarted
             | Self::NodePacesItselfInASteppedClock
             | Self::NodeSetupRefused
             | Self::CaptureDeviceAccessNeverAskedFor

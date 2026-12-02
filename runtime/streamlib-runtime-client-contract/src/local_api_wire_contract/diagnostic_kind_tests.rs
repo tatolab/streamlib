@@ -31,6 +31,11 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
             "restart_the_playback",
         ),
         (
+            DiagnosticKindOnTheWire::HelperProcessNotRestarted,
+            "helper_process_not_restarted",
+            "restart_the_playback",
+        ),
+        (
             DiagnosticKindOnTheWire::NodePacesItselfInASteppedClock,
             "node_paces_itself_in_a_stepped_clock",
             "restart_the_playback",

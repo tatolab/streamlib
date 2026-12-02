@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::project_venv_actions::the_project_directory_whose_venv_holds;
 use super::*;
 
 impl Runner {
@@ -350,15 +351,22 @@ impl Runner {
                         refusal: start_refusal.into(),
                     });
                 }
-                Ok((_, Some(start_refusal))) => {
-                    let failed_because =
-                        format!("its start at the runtime's start was refused: {start_refusal}");
-                    tracing::error!(
-                        "the stream `{stream_id}` is held stopped, and is failed: {failed_because}"
+                Ok((stream, Some(start_refusal))) => {
+                    let ended = stream.has_ended();
+                    let then = if ended {
+                        "ending it"
+                    } else {
+                        "holding it stopped"
+                    };
+                    let failed_because = format!(
+                        "its start at the runtime's start was refused, {then}: {start_refusal}"
                     );
+                    tracing::error!("the stream `{stream_id}` is failed: {failed_because}");
                     if let Err(not_written) =
                         stream_records.change_the_record(&stream_id, |recorded| {
-                            recorded.mark_open_with_its_playback_stopped();
+                            if !ended {
+                                recorded.mark_open_with_its_playback_stopped();
+                            }
                             recorded.fail_as(start_refusal.kind, failed_because);
                         })
                     {
@@ -366,7 +374,14 @@ impl Runner {
                             "the stream `{stream_id}` was not recorded failed: {not_written}"
                         );
                     }
-                    reloads.push(StreamReloadAtTheStart::HeldStopped { stream_id });
+                    reloads.push(if ended {
+                        StreamReloadAtTheStart::NotReloaded {
+                            stream_id,
+                            refusal: start_refusal.into(),
+                        }
+                    } else {
+                        StreamReloadAtTheStart::HeldStopped { stream_id }
+                    });
                 }
                 Ok((stream, None)) => {
                     let why_it_cannot_play = why_its_venv_was_not_made
@@ -672,7 +687,7 @@ impl Runner {
     /// Load a recorded stream from `record` and the graph `graph` its document holds, started
     /// or held stopped as `playback_after_the_load` says, its capture devices asking the user
     /// as `capture_device_access_prompting` says, the load abandoned once `is_interrupted`
-    /// reports true. A start that is refused holds the stream stopped, answered beside it.
+    /// reports true. A refused start holds the stream stopped or ends it, answered beside it.
     pub(super) fn load_a_recorded_stream_from_its_record(
         &self,
         record: &StreamRecord,
@@ -697,10 +712,7 @@ impl Runner {
             playback_after_the_load,
         );
         stream.log_route().write_every_record_it_emitted_and_sync();
-        match start_refusal {
-            Some(start_refusal) if stream.has_ended() => Err(start_refusal.into()),
-            start_refusal => Ok((stream, start_refusal)),
-        }
+        Ok((stream, start_refusal))
     }
 
     /// Start `stream` as `playback_after_the_load` says, or hold it stopped when that says so
@@ -853,20 +865,6 @@ pub(super) fn the_graph_the_document_of_the_stream_at_holds(
         &stream_document,
         &asset_uuids_the_project_holds,
     )
-}
-
-/// The project directory whose `.venv/bin/python` is `interpreter`; `None` when
-/// it is not one.
-pub(super) fn the_project_directory_whose_venv_holds(interpreter: &Path) -> Option<PathBuf> {
-    let venv_bin = interpreter.parent()?;
-    let venv = venv_bin.parent()?;
-    if interpreter.file_name()? != "python"
-        || venv_bin.file_name()? != "bin"
-        || venv.file_name()? != ".venv"
-    {
-        return None;
-    }
-    venv.parent().map(Path::to_path_buf)
 }
 
 /// Record `stream_record` failed as `kind` for `refusal`, its load or start refused, and

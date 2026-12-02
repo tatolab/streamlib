@@ -22,6 +22,8 @@ pub enum NodeFailureCause {
     HelperProcessStoppedAnswering,
     /// Its helper process died too many times in a row, each soon after it started.
     HelperProcessKeepsDying,
+    /// Its helper process died, and too many times in a row a new one could not be started.
+    HelperProcessNotRestarted,
     /// It paces its own callbacks in a stream whose clock steps.
     PacesItselfInASteppedClock,
     /// Its `setup()` returned an error.
@@ -42,12 +44,13 @@ pub enum NodeFailureCause {
 impl NodeFailureCause {
     /// Every cause, for the tests that read each one's kind.
     #[cfg(test)]
-    pub(crate) const EVERY: [Self; 12] = [
+    pub(crate) const EVERY: [Self; 13] = [
         Self::TypeNotDescribed,
         Self::StartFailed,
         Self::FailedItself,
         Self::HelperProcessStoppedAnswering,
         Self::HelperProcessKeepsDying,
+        Self::HelperProcessNotRestarted,
         Self::PacesItselfInASteppedClock,
         Self::SetupRefused,
         Self::CaptureDeviceAccessNeverAskedFor(PrivacyGatedCaptureDevice::Camera),
@@ -77,6 +80,7 @@ impl NodeFailureCause {
                 DiagnosticKindOnTheWire::HelperProcessStoppedAnswering
             }
             Self::HelperProcessKeepsDying => DiagnosticKindOnTheWire::HelperProcessKeepsDying,
+            Self::HelperProcessNotRestarted => DiagnosticKindOnTheWire::HelperProcessNotRestarted,
             Self::PacesItselfInASteppedClock => {
                 DiagnosticKindOnTheWire::NodePacesItselfInASteppedClock
             }
