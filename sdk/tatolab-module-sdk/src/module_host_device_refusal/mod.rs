@@ -1,13 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A device that refused a module's open: missing, busy or not permitted, each its own status on
-//! the table, raised to the module's Python half as `tatolab.stream.DeviceRefused` and read
-//! back from it.
+//! A device that refused a module's open: missing, busy, not permitted, or not looked up since the
+//! system could not list its devices, each its own status on the table, raised to the module's
+//! Python half as `tatolab.stream.DeviceRefused` and read back from it.
 
 use crate::module_host_table_abi::{
-    MODULE_HOST_TABLE_STATUS_DEVICE_BUSY, MODULE_HOST_TABLE_STATUS_DEVICE_MISSING,
-    MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED, ModuleHostTableStatus,
+    MODULE_HOST_TABLE_STATUS_DEVICE_BUSY, MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ,
+    MODULE_HOST_TABLE_STATUS_DEVICE_MISSING, MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED,
+    ModuleHostTableStatus,
 };
 
 /// Why a device refused a module's open.
@@ -19,11 +20,18 @@ pub enum ModuleHostWhyTheDeviceRefused {
     Busy,
     /// This runtime is not permitted to open the device.
     NotPermitted,
+    /// The system failed a read of its device list, so the device could not be looked up.
+    ListNotRead,
 }
 
 impl ModuleHostWhyTheDeviceRefused {
     /// Every reason, for the tests that read each one.
-    pub const EVERY: [Self; 3] = [Self::Missing, Self::Busy, Self::NotPermitted];
+    pub const EVERY: [Self; 4] = [
+        Self::Missing,
+        Self::Busy,
+        Self::NotPermitted,
+        Self::ListNotRead,
+    ];
 
     /// The status a verb answers a refusal for this reason with.
     #[must_use]
@@ -32,6 +40,7 @@ impl ModuleHostWhyTheDeviceRefused {
             Self::Missing => MODULE_HOST_TABLE_STATUS_DEVICE_MISSING,
             Self::Busy => MODULE_HOST_TABLE_STATUS_DEVICE_BUSY,
             Self::NotPermitted => MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED,
+            Self::ListNotRead => MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ,
         }
     }
 
@@ -43,14 +52,15 @@ impl ModuleHostWhyTheDeviceRefused {
             .find(|why| why.status_on_the_table() == status)
     }
 
-    /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy` or
-    /// `not_permitted`.
+    /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy`,
+    /// `not_permitted` or `list_not_read`.
     #[must_use]
     pub fn as_python_spells_it(self) -> &'static str {
         match self {
             Self::Missing => "missing",
             Self::Busy => "busy",
             Self::NotPermitted => "not_permitted",
+            Self::ListNotRead => "list_not_read",
         }
     }
 

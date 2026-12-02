@@ -56,7 +56,7 @@
     {
       "id": "26da8196-10ba-4e63-ac2c-f3070909ab2e",
       "input_values": {
-        "door": "auto",
+        "backend": "auto",
         "name": "Tatolab Camera"
       },
       "name": "passthrough-virtual-camera",
@@ -65,7 +65,7 @@
     {
       "id": "6ebff331-7290-4aae-bd52-b24ef7135967",
       "input_values": {
-        "door": "auto",
+        "backend": "auto",
         "name": "Tatolab Camera Inverted"
       },
       "name": "inverted-virtual-camera",

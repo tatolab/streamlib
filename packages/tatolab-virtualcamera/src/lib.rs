@@ -18,13 +18,13 @@ fn refused(refusal: impl std::fmt::Display) -> PyErr {
 
 /// One node's camera opened by the engine in its helper, alive until it is
 /// closed.
-#[pyclass(name = "HostCameraDoor", module = "tatolab.virtualcamera._native")]
-struct HostCameraDoor {
+#[pyclass(name = "HostCameraBackend", module = "tatolab.virtualcamera._native")]
+struct HostCameraBackend {
     camera_name: String,
     virtual_camera_stream: Option<ModuleHostVirtualCameraStream>,
 }
 
-impl HostCameraDoor {
+impl HostCameraBackend {
     fn open_camera(&self) -> PyResult<&ModuleHostVirtualCameraStream> {
         self.virtual_camera_stream.as_ref().ok_or_else(|| {
             refused(format!(
@@ -36,7 +36,7 @@ impl HostCameraDoor {
 }
 
 #[pymethods]
-impl HostCameraDoor {
+impl HostCameraBackend {
     /// Register the camera through the table the node's context lent.
     #[new]
     fn new(module_host_table: &Bound<'_, PyAny>, camera_name: String) -> PyResult<Self> {
@@ -44,7 +44,7 @@ impl HostCameraDoor {
             .map_err(refused)?;
         module_host.refuse_while_a_frame_runs(
             ModuleHostCallTooSlowForAFrame::OpensADevice,
-            "HostCameraDoor",
+            "HostCameraBackend",
         )?;
         let virtual_camera_stream = module_host.open_virtual_camera_stream(&camera_name)?;
         Ok(Self {
@@ -116,6 +116,6 @@ impl HostCameraDoor {
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<HostCameraDoor>()?;
+    module.add_class::<HostCameraBackend>()?;
     Ok(())
 }

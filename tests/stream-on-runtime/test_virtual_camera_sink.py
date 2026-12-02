@@ -84,8 +84,8 @@ READINESS_TIMEOUT_SECONDS = 20.0
 # The camera names carry this test's pid, so each stream is compiled in this
 # process rather than run from a `*_streams.py` module, whose compile has its own.
 REFUSED_CAMERA_NAME = "Refused cam"
-PIPEWIRE_DOOR_CAMERA_NAME = f"StreamLib pipewire {os.getpid()}"
-PIPEWIRE_DOOR_CAMERA_NODE_NAME = f"streamlib-camera-streamlib-pipewire-{os.getpid()}"
+PIPEWIRE_BACKEND_CAMERA_NAME = f"StreamLib pipewire {os.getpid()}"
+PIPEWIRE_BACKEND_CAMERA_NODE_NAME = f"streamlib-camera-streamlib-pipewire-{os.getpid()}"
 PIPEWIRE_CONSUMER_TIMEOUT_SECONDS = 30.0
 VIRTUAL_CAMERA_SINK_NODE_NAME = "virtualcamerasink"
 DEVICE_MISSING_DIAGNOSTIC_KIND = "device_missing"
@@ -102,8 +102,8 @@ def control_node_is_writable() -> bool:
     return CONTROL_NODE.exists() and os.access(CONTROL_NODE, os.W_OK)
 
 
-def the_kind_a_refused_loopback_door_shows() -> str:
-    """The device kind the loopback door is refused with here: the module missing while its
+def the_kind_a_refused_loopback_backend_shows() -> str:
+    """The device kind the loopback backend is refused with here: the module missing while its
     control node is absent, and not permitted while this user may not write it."""
     return DEVICE_MISSING_DIAGNOSTIC_KIND if not CONTROL_NODE.exists() else "device_not_permitted"
 
@@ -299,23 +299,23 @@ def read_yuyv_frames(video_node: Path, count: int):
 def _add_a_test_pattern_into_virtual_cameras(
     stream_builder: StreamBuilder,
     camera_names: "list[str]",
-    door: 'Literal["auto", "v4l2loopback", "pipewire"]',
+    backend: 'Literal["auto", "v4l2loopback", "pipewire"]',
     width: int = 640,
     height: int = 360,
 ) -> None:
-    """The test pattern presented as one virtual camera per name, each taking `door`.
+    """The test pattern presented as one virtual camera per name, each taking `backend`.
 
     Two cameras from one graph is a second `stream_builder.add` and a second
-    `stream_builder.connect`, nothing more. A loopback stream names its door,
+    `stream_builder.connect`, nothing more. A loopback stream names its backend,
     so a machine without the permission refuses by name rather than quietly
-    taking the other door.
+    taking the other backend.
     """
     pattern = stream_builder.add(
         TestPatternSource, input_values={"width": width, "height": height}
     )
     for camera_name in camera_names:
         sink = stream_builder.add(
-            VirtualCameraSink, input_values={"name": camera_name, "door": door}
+            VirtualCameraSink, input_values={"name": camera_name, "backend": backend}
         )
         stream_builder.connect(pattern.output("video"), sink.input("video"))
 
@@ -333,9 +333,9 @@ def a_test_pattern_into_a_loopback_camera_this_machine_may_refuse(
 
 
 @graph_generator
-def a_test_pattern_into_a_camera_on_the_pipewire_door(stream_builder: StreamBuilder) -> None:
+def a_test_pattern_into_a_camera_on_the_pipewire_backend(stream_builder: StreamBuilder) -> None:
     _add_a_test_pattern_into_virtual_cameras(
-        stream_builder, [PIPEWIRE_DOOR_CAMERA_NAME], "pipewire"
+        stream_builder, [PIPEWIRE_BACKEND_CAMERA_NAME], "pipewire"
     )
 
 
@@ -380,13 +380,13 @@ def test_node_name_defaults_to_the_type_name(
 @pytest.mark.requires_gpu
 @pytest.mark.skipif(
     control_node_is_writable(),
-    reason=f"{CONTROL_NODE} is writable here, so the loopback door opens rather than refusing",
+    reason=f"{CONTROL_NODE} is writable here, so the loopback backend opens rather than refusing",
 )
 def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime_keeps_running(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     """The complement of the camera tests: on a machine that has not run the
-    verb, a sink forced onto the loopback door opens no camera: its open camera,
+    verb, a sink forced onto the loopback backend opens no camera: its open camera,
     a computed value, fails its build as the device's refusal — missing without
     the module, not permitted without the grant — with the sink's own text naming
     the verb, while the source runs beside it, and the engine shuts down cleanly
@@ -400,7 +400,7 @@ def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime
     refusal = local_api.await_the_diagnostic_of_a_node(
         stream=stream_id,
         node_name=VIRTUAL_CAMERA_SINK_NODE_NAME,
-        kind=the_kind_a_refused_loopback_door_shows(),
+        kind=the_kind_a_refused_loopback_backend_shows(),
         timeout=READINESS_TIMEOUT_SECONDS,
     )
     node_states = local_api.await_every_node_past_setup(
@@ -423,7 +423,7 @@ def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime
     tatolabd.await_clean_exit()
 
 
-# ---- the PipeWire door: a camera where a daemon answers, refused by name elsewhere
+# ---- the PipeWire backend: a camera where a daemon answers, refused by name elsewhere
 
 
 def assert_a_pipewiresrc_consumer_reads_frames_from_the_camera() -> None:
@@ -433,7 +433,7 @@ def assert_a_pipewiresrc_consumer_reads_frames_from_the_camera() -> None:
         pytest.fail("a PipeWire daemon answers but gst-launch-1.0 is not installed to read it")
     consumer = subprocess.run(
         [
-            gst_launch, "-q", "pipewiresrc", f"target-object={PIPEWIRE_DOOR_CAMERA_NODE_NAME}",
+            gst_launch, "-q", "pipewiresrc", f"target-object={PIPEWIRE_BACKEND_CAMERA_NODE_NAME}",
             "num-buffers=10", "!", "video/x-raw,format=YUY2", "!", "fakesink",
         ],
         capture_output=True,
@@ -476,15 +476,15 @@ def the_pipewire_camera_created_or_its_refusal(
 
 @pytest.mark.linux_only_capability(reason="PipeWire is Linux")
 @pytest.mark.requires_gpu
-def test_the_pipewire_door_opens_where_a_daemon_answers_and_is_refused_by_name_elsewhere(
+def test_the_pipewire_backend_opens_where_a_daemon_answers_and_is_refused_by_name_elsewhere(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     """Where a PipeWire daemon answers the sink creates its camera and a GStreamer
     consumer reads frames from it; where none does — a CI container — its open camera,
-    a computed value, fails its build as its session missing, naming the door and why,
+    a computed value, fails its build as its session missing, naming the backend and why,
     and the source keeps running beside it."""
     tatolabd = start_tatolabd_running_stream(
-        run_graph_generator(a_test_pattern_into_a_camera_on_the_pipewire_door)
+        run_graph_generator(a_test_pattern_into_a_camera_on_the_pipewire_backend)
     )
     stream_id = tatolabd.await_the_latest_stream_loaded()
 
@@ -501,8 +501,8 @@ def test_the_pipewire_door_opens_where_a_daemon_answers_and_is_refused_by_name_e
         assert refusal is not None
         assert refusal["kind"] == DEVICE_MISSING_DIAGNOSTIC_KIND, refusal
         words = str(refusal["words"])
-        assert "the PipeWire camera door is not available" in words, refusal
-        assert f'"{PIPEWIRE_DOOR_CAMERA_NAME}"' in words, refusal
+        assert "the PipeWire camera backend is not available" in words, refusal
+        assert f'"{PIPEWIRE_BACKEND_CAMERA_NAME}"' in words, refusal
 
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

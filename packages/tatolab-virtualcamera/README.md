@@ -2,7 +2,7 @@
 
 A virtual camera for Tatolab streams, built the way a third party builds a node:
 an extension wheel that depends on `tatolab-stream` and on no engine crate, its
-native half reaching the engine's PipeWire camera door through the module host
+native half reaching the engine's PipeWire camera backend through the module host
 table. Linux only.
 
 - `VirtualCameraSink` presents each frame on `video` as the picture of a
@@ -11,17 +11,17 @@ table. Linux only.
   and pulled out.
   - Config: `name`, the camera's name in every picker, at most 31 bytes;
     absent, `StreamLib Camera` plus four characters stable across runs of the
-    same stream and node. `door`: `v4l2loopback`, a `/dev/video*` camera every
+    same stream and node. `backend`: `v4l2loopback`, a `/dev/video*` camera every
     application sees; `pipewire`, a PipeWire camera portal-based applications
     select, with no kernel module and no grant; `auto` (the default), the
     loopback camera where it is permitted and PipeWire otherwise.
   - The engine converts each RGBA frame into YUYV on the GPU; the camera's
     format follows the first frame's extent and colour, and an extent change
     re-negotiates it. A frame of odd width drops every later frame.
-  - Without write access to `/dev/v4l2loopback` the loopback door refuses,
+  - Without write access to `/dev/v4l2loopback` the loopback backend refuses,
     naming `tatolab enable-virtual-camera`, the one-time command that loads the
     module and grants it behind your desktop's password prompt. Without a
-    PipeWire daemon the PipeWire door refuses naming why.
+    PipeWire daemon the PipeWire backend refuses naming why.
 
 ```python
 from tatolab.virtualcamera import VirtualCameraSink
