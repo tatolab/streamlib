@@ -29,6 +29,27 @@ impl PaintedTextureDmaBufIdentity {
             inode: metadata.ino(),
         })
     }
+
+    /// The one DMA-BUF every plane of a painted texture lives in; the runtime
+    /// adopts a texture from one descriptor.
+    #[cfg(target_os = "linux")]
+    pub fn of_every_plane(plane_dma_bufs: &[File]) -> Result<Self, String> {
+        let mut identities = plane_dma_bufs.iter().map(|plane_dma_buf| {
+            Self::of(plane_dma_buf)
+                .map_err(|failure| format!("a painted texture's plane cannot be read: {failure}"))
+        });
+        let Some(first_identity) = identities.next().transpose()? else {
+            return Err("a painted texture was handed over with no plane".to_string());
+        };
+        for identity in identities {
+            if identity? != first_identity {
+                return Err(
+                    "the page painted a texture whose planes live in separate DMA-BUFs".to_string(),
+                );
+            }
+        }
+        Ok(first_identity)
+    }
 }
 
 /// The buffer a painted texture lives in, found again on every handover.

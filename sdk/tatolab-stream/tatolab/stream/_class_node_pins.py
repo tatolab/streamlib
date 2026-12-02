@@ -200,15 +200,14 @@ class PinGroup(Generic[SlotOfTheGroup]):
 
     The slot is a frozen dataclass whose fields are pins, `picture: InputPin[Texture]`, and
     values with their defaults, `opacity: float = 1.0`, read as a class node's own pins and
-    fields are. Each slot's ports are named `<group>.<index>.<field>`, from 0. A group whose
-    slot holds an input that takes a wire has one empty slot after the last wired one; a group
-    whose slot holds only outputs or settings has as many slots as the node's Integer input
-    named after the group says.
+    fields are. Each slot's ports are named `<group>.<index>.<field>`, from 0. A node holds as
+    many slots as a person or an agent adds, each of which may be unwired: the count is the
+    node's Integer input named after the group, which the engine declares for every group.
 
     A node written as one function takes the group as a parameter, and `get()` reads its slots
     in a build or in the per-frame function: each slot the dataclass, its pins bound and its
-    values as set. A slot wired or unwired while the node plays, or a value set on one, gives
-    `get()` the new slots, and builds again each computed value that read them.
+    values as set. A slot added, taken out or moved while the node plays, or a value set on one,
+    gives `get()` the new slots, and builds again each computed value that read them.
 
     On a running class node the attribute holds the slots the node was built with, in order.
     Nothing rebuilds a class node when the count changes, so `len(self.layers)` read in

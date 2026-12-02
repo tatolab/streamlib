@@ -80,10 +80,10 @@ pub use project_lifecycle::{
 };
 
 /// The contract's version: bumped only by a breaking change to an operation already in it.
-pub const CONTROL_CONTRACT_VERSION: u32 = 5;
+pub const CONTROL_CONTRACT_VERSION: u32 = 6;
 
 /// The contract's revision: raised by an addition, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 11;
+pub const CONTROL_CONTRACT_REVISION: u32 = 0;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,

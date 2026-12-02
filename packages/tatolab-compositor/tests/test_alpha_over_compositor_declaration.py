@@ -36,7 +36,7 @@ from tatolab.stream._node_type_source_reader import read_retired_declarations_fr
 PIN_GROUPS_STAMP = "__tatolab_node_pin_groups__"
 
 
-def test_the_node_declares_its_canvas_size_a_group_of_layers_that_grows_as_it_is_wired_and_one_rgba8_texture_output():
+def test_the_node_declares_its_canvas_size_a_group_of_layers_and_one_rgba8_texture_output():
     input_ports = getattr(AlphaOverCompositor, NODE_DECLARATION_INPUT_PORTS_STAMP)
     output_ports = getattr(AlphaOverCompositor, NODE_DECLARATION_OUTPUT_PORTS_STAMP)
     (layers,) = getattr(AlphaOverCompositor, PIN_GROUPS_STAMP)

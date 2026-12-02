@@ -4,10 +4,10 @@
 """A node function's `PinGroup` is built with the slots its `setup` command reaches, each slot's
 ports declared slot by slot.
 
-A group that follows its wires is built with one slot past the last a link or an island
-reaches, and a group whose count is set with as many as its input named after it holds. How each
-slot reads through its own ports and takes a value set live is held by the node function's own
-helper tests.
+A group is built with as many slots as its input named after it holds, never fewer than reach
+the last slot a link or an island reaches; with no count, as many as its links, islands and
+slots' values reach. How each slot reads through its own ports and takes a value set live is
+held by the node function's own helper tests.
 """
 
 from __future__ import annotations
@@ -44,12 +44,13 @@ def LayerMixer(
     """Sums the level each layer reads scaled by its gain."""
 
 
-def test_a_group_following_its_wires_holds_a_slot_past_the_last_a_link_or_an_island_reaches():
+def test_a_group_holds_its_count_and_never_fewer_slots_than_its_links_and_islands_reach():
     """Fail-without-fix: count the links alone and a gap before `layers.2` builds two slots,
-    leaving the wired `layers.2.level` with no slot."""
+    leaving the wired `layers.2.level` with no slot; read the count of a group of wired inputs
+    as none and `layers` set to 5 builds three."""
     pin_groups = class_node_pin_groups_of(LayerMixer)
 
-    assert the_slot_count_of_each_pin_group(pin_groups, {}) == {"layers": 0, "bands": 1}
+    assert the_slot_count_of_each_pin_group(pin_groups, {}) == {"layers": 0, "bands": 0}
     assert the_slot_count_of_each_pin_group(
         pin_groups,
         {
@@ -58,6 +59,23 @@ def test_a_group_following_its_wires_holds_a_slot_past_the_last_a_link_or_an_isl
             "input_values": {"bands": 3, "layers.7.nothing": 1.0},
         },
     ) == {"layers": 3, "bands": 3}
+    assert the_slot_count_of_each_pin_group(
+        pin_groups,
+        {
+            "inputs": [{"name": "layers.2.level"}],
+            "input_values": {"layers": 5, "bands": 1},
+        },
+    ) == {"layers": 5, "bands": 1}
+
+
+def test_a_node_holding_no_count_holds_as_many_slots_as_its_slots_values_reach():
+    """A node saved before groups stored their count opens with the slot its value is set on.
+    Fail-without-fix: read the links alone and `layers.1.gain` has no slot."""
+    pin_groups = class_node_pin_groups_of(LayerMixer)
+
+    assert the_slot_count_of_each_pin_group(
+        pin_groups, {"input_values": {"layers.1.gain": 0.5}}
+    ) == {"layers": 2, "bands": 0}
 
 
 def test_the_slot_ports_of_a_group_are_declared_slot_by_slot():

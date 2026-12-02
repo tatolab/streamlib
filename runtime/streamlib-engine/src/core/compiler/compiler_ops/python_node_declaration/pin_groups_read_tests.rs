@@ -6,7 +6,7 @@
 
 use super::tests::{described_node_type_with_input_ports, read, refusal_of};
 use super::*;
-use crate::core::descriptors::{PinGroupSlotCount, PinType};
+use crate::core::descriptors::PinType;
 
 /// A class node holding `pin_groups`, as bare `@node` stamps them.
 fn a_described_class_node_with_pin_groups(pin_groups: serde_json::Value) -> serde_json::Value {
@@ -52,7 +52,6 @@ fn a_class_nodes_pin_group_reads_into_its_descriptor_typed() {
     };
     assert_eq!(group.name, "layers");
     assert_eq!(group.description, "The layers, the bottom one first.");
-    assert_eq!(group.slot_count(), PinGroupSlotCount::FollowsItsWires);
     let [picture, opacity] = group.inputs.as_slice() else {
         panic!("the slot holds two inputs");
     };
@@ -82,7 +81,7 @@ fn a_class_node_declaring_no_pin_group_reads_with_none() {
 }
 
 #[test]
-fn a_group_holding_only_outputs_has_its_count_set() {
+fn a_group_holding_only_outputs_reads_with_its_count_input() {
     let elements = serde_json::json!({
         "name": "elements", "description": "",
         "inputs": [],
@@ -99,9 +98,13 @@ fn a_group_holding_only_outputs_has_its_count_set() {
     )))
     .expect("the group is read");
 
-    assert_eq!(
-        declaration.descriptor.pin_groups[0].slot_count(),
-        PinGroupSlotCount::SetByItsInput
+    assert!(
+        declaration
+            .descriptor
+            .with_one_slot_in_each_pin_group()
+            .inputs
+            .iter()
+            .any(|input| input.name == "elements")
     );
 }
 

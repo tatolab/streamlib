@@ -157,6 +157,8 @@ pub struct BrowserPagePorts {
     pub data_input_port: ModuleHostInputPort,
     /// The wired video and audio inputs the page takes as tracks.
     pub page_input_ports: Vec<PageInputPort>,
+    /// How many elements each array of page inputs holds, wired or not, by the array's name.
+    pub page_input_element_counts: std::collections::BTreeMap<String, u32>,
 }
 
 /// One wired input the page takes as a track, and the port it is read from.
@@ -634,7 +636,7 @@ impl BrowserHostTabOfOneNode {
         if self.closing.load(Ordering::Acquire) {
             return Ok(None);
         }
-        let dma_buf_identity = the_one_dma_buf_every_plane_lives_in(&plane_dma_bufs)?;
+        let dma_buf_identity = PaintedTextureDmaBufIdentity::of_every_plane(&plane_dma_bufs)?;
         let Some(dma_buf) = plane_dma_bufs.into_iter().next() else {
             return Err("a painted texture was handed over with no plane".to_string());
         };
@@ -1041,29 +1043,6 @@ impl BrowserHostTabOfOneNode {
     }
 }
 
-/// The one DMA-BUF every plane of a painted texture lives in; the runtime
-/// adopts a texture from one descriptor.
-#[cfg(target_os = "linux")]
-fn the_one_dma_buf_every_plane_lives_in(
-    plane_dma_bufs: &[File],
-) -> Result<PaintedTextureDmaBufIdentity, String> {
-    let mut identities = plane_dma_bufs.iter().map(|plane_dma_buf| {
-        PaintedTextureDmaBufIdentity::of(plane_dma_buf)
-            .map_err(|failure| format!("a painted texture's plane cannot be read: {failure}"))
-    });
-    let Some(first_identity) = identities.next().transpose()? else {
-        return Err("a painted texture was handed over with no plane".to_string());
-    };
-    for identity in identities {
-        if identity? != first_identity {
-            return Err(
-                "the page painted a texture whose planes live in separate DMA-BUFs".to_string(),
-            );
-        }
-    }
-    Ok(first_identity)
-}
-
 /// A Mach port checked in under a name no other tab of this process holds,
 /// with the name the browser host looks it up by.
 #[cfg(target_os = "macos")]
@@ -1130,6 +1109,7 @@ impl BrowserPageRendering {
                 .iter()
                 .map(|page_input_port| page_input_port.track.clone())
                 .collect(),
+            page_input_element_counts: ports.page_input_element_counts.clone(),
         };
         tab_request
             .refuse_what_cef_cannot_render()

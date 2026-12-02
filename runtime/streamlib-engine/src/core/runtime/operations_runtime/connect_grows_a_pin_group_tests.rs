@@ -1,17 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A node type's pin group repeats a slot of ports on each node: a group following its wires
-//! holds one empty slot after the last a link reaches, growing as each is wired and giving the
-//! empty slot back as the last link is taken out; a group whose count a person sets holds as
-//! many slots as its count input says, and refuses a count that leaves out a linked slot.
+//! A node type's pin group repeats a slot of ports on each node: as many as its count input, the
+//! input named after the group, says, and never fewer than reach the last linked slot; a node
+//! holding no count holds as many as its links and its slots' values reach, with no empty slot
+//! past them. A count that leaves out a linked slot is refused.
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use streamlib_runtime_client_contract::local_api_wire_contract::{
-    NodeTypePinGroupSlots, PinGroupSlotOnTheWire,
-};
+use streamlib_runtime_client_contract::local_api_wire_contract::PinGroupSlotOnTheWire;
 
 use super::connect_on_a_test_thread::{
     connect_a_link_of_a_saved_graph_on_this_thread, connect_on_this_thread,
@@ -157,40 +155,60 @@ fn take_out(compiler: &Compiler, link: &LinkUniqueId) {
     });
 }
 
-/// Mental-revert: without the growth on a link added, the mixer keeps its one slot, and a second
-/// source has no empty slot to link into.
+fn holding_the_count(count: usize) -> serde_json::Map<String, Value> {
+    serde_json::Map::from_iter([("layers".to_owned(), json!(count))])
+}
+
+/// Mental-revert: with an empty slot held past the last linked one, the mixer just placed holds
+/// one slot, and a link into slot 0 grows it to two.
 #[test]
-fn an_input_group_grows_one_empty_slot_after_each_wired_one() {
+fn a_node_just_placed_holds_no_slot_and_a_link_grows_its_group_to_the_slot_alone() {
     register_the_pin_group_fixture_node_types();
     let compiler = Arc::new(Compiler::new());
     let mixer = a_node_of(&compiler, LAYER_MIXER);
     assert_eq!(
         the_ports_of(&compiler, &mixer, PortDirection::Input),
-        ["layers.0.layer"],
-        "a node just placed shows one empty slot"
+        ["layers"],
+        "a node just placed holds its count input and no slot"
     );
 
     let first = a_node_of(&compiler, FLOAT_SOURCE);
-    let second = a_node_of(&compiler, FLOAT_SOURCE);
     a_link(&compiler, &first, &mixer, "layers.0.layer");
+
     assert_eq!(
         the_ports_of(&compiler, &mixer, PortDirection::Input),
-        ["layers.0.layer", "layers.1.layer"]
-    );
-    a_link(&compiler, &second, &mixer, "layers.1.layer");
-    assert_eq!(
-        the_ports_of(&compiler, &mixer, PortDirection::Input),
-        ["layers.0.layer", "layers.1.layer", "layers.2.layer"]
+        ["layers", "layers.0.layer"]
     );
 }
 
-/// Mental-revert: without the reshape on a link taken out, the empty slot after the last link
-/// stays, and the group holds two empty slots.
+/// Mental-revert: without the count read, the mixer holds only the one slot its link reaches.
 #[test]
-fn taking_out_the_last_slots_link_gives_its_empty_slot_back() {
+fn a_group_holds_as_many_slots_as_its_count_says_each_unwired() {
     register_the_pin_group_fixture_node_types();
     let compiler = Arc::new(Compiler::new());
-    let mixer = a_node_of(&compiler, LAYER_MIXER);
+    let mixer = a_node_with_values(&compiler, LAYER_MIXER, holding_the_count(3));
+    let first = a_node_of(&compiler, FLOAT_SOURCE);
+
+    a_link(&compiler, &first, &mixer, "layers.0.layer");
+
+    assert_eq!(
+        the_ports_of(&compiler, &mixer, PortDirection::Input),
+        [
+            "layers",
+            "layers.0.layer",
+            "layers.1.layer",
+            "layers.2.layer"
+        ]
+    );
+}
+
+/// Mental-revert: with the count followed from the links alone, taking out the second slot's
+/// link gives that slot back though the count holds it.
+#[test]
+fn taking_out_a_link_leaves_the_slot_its_count_holds() {
+    register_the_pin_group_fixture_node_types();
+    let compiler = Arc::new(Compiler::new());
+    let mixer = a_node_with_values(&compiler, LAYER_MIXER, holding_the_count(2));
     let first = a_node_of(&compiler, FLOAT_SOURCE);
     let second = a_node_of(&compiler, FLOAT_SOURCE);
     a_link(&compiler, &first, &mixer, "layers.0.layer");
@@ -200,7 +218,26 @@ fn taking_out_the_last_slots_link_gives_its_empty_slot_back() {
 
     assert_eq!(
         the_ports_of(&compiler, &mixer, PortDirection::Input),
-        ["layers.0.layer", "layers.1.layer"]
+        ["layers", "layers.0.layer", "layers.1.layer"]
+    );
+}
+
+/// A node saved before groups stored their count opens with as many slots as its links and its
+/// slots' values reach. Mental-revert: without the values read, the mixer holds no slot and its
+/// saved value on slot 1 is lost from view.
+#[test]
+fn a_node_holding_no_count_holds_as_many_slots_as_its_slots_values_reach() {
+    register_the_pin_group_fixture_node_types();
+    let compiler = Arc::new(Compiler::new());
+    let mixer = a_node_with_values(
+        &compiler,
+        LAYER_MIXER,
+        serde_json::Map::from_iter([("layers.1.layer".to_owned(), json!(0.5))]),
+    );
+
+    assert_eq!(
+        the_ports_of(&compiler, &mixer, PortDirection::Input),
+        ["layers", "layers.0.layer", "layers.1.layer"]
     );
 }
 
@@ -223,10 +260,10 @@ fn a_saved_graphs_link_into_a_later_slot_grows_the_group_to_it() {
     assert_eq!(
         the_ports_of(&compiler, &mixer, PortDirection::Input),
         [
+            "layers",
             "layers.0.layer",
             "layers.1.layer",
-            "layers.2.layer",
-            "layers.3.layer"
+            "layers.2.layer"
         ]
     );
 }
@@ -237,7 +274,11 @@ fn a_saved_graphs_link_into_a_later_slot_grows_the_group_to_it() {
 fn a_slots_output_follows_the_input_of_its_own_slot() {
     register_the_pin_group_fixture_node_types();
     let compiler = Arc::new(Compiler::new());
-    let lanes = a_node_of(&compiler, PASS_EACH_THROUGH);
+    let lanes = a_node_with_values(
+        &compiler,
+        PASS_EACH_THROUGH,
+        serde_json::Map::from_iter([("lanes".to_owned(), json!(2))]),
+    );
     let source = a_node_of(&compiler, FLOAT_SOURCE);
     a_link(&compiler, &source, &lanes, "lanes.0.in");
 
@@ -263,22 +304,19 @@ fn a_slots_output_follows_the_input_of_its_own_slot() {
     assert_eq!(followed, ["lanes.0.in", "lanes.1.in"]);
 }
 
-/// Mental-revert: without the count input read, the node holds the one slot of a type's ports.
+/// Mental-revert: without the count input read, the node holds no slot.
 #[test]
 fn an_output_group_holds_as_many_slots_as_its_count_input_says() {
     register_the_pin_group_fixture_node_types();
     let compiler = Arc::new(Compiler::new());
-    let one_tap = a_node_of(&compiler, TAPS);
+    let no_tap = a_node_of(&compiler, TAPS);
     let three_taps = a_node_with_values(
         &compiler,
         TAPS,
         serde_json::Map::from_iter([("taps".to_owned(), json!(3))]),
     );
 
-    assert_eq!(
-        the_ports_of(&compiler, &one_tap, PortDirection::Output),
-        ["taps.0.tap"]
-    );
+    assert!(the_ports_of(&compiler, &no_tap, PortDirection::Output).is_empty());
     assert_eq!(
         the_ports_of(&compiler, &three_taps, PortDirection::Output),
         ["taps.0.tap", "taps.1.tap", "taps.2.tap"]
@@ -359,17 +397,17 @@ fn graph_names_the_group_and_slot_of_each_slot_port() {
         )
     });
 
-    let second_slot = rendered
+    let first_slot = rendered
         .ports
         .inputs
         .iter()
-        .find(|port| port.name == "layers.1.layer")
-        .expect("the empty slot is served");
+        .find(|port| port.name == "layers.0.layer")
+        .expect("the linked slot is served");
     assert_eq!(
-        second_slot.pin_group_slot,
+        first_slot.pin_group_slot,
         Some(PinGroupSlotOnTheWire {
             group: "layers".to_owned(),
-            slot: 1,
+            slot: 0,
             pin: "layer".to_owned(),
         })
     );
@@ -396,10 +434,6 @@ fn describe_node_types_lists_each_group_with_its_slots_pins_and_its_count_input(
     };
     assert_eq!(group.name, "taps");
     assert_eq!(
-        group.slots,
-        NodeTypePinGroupSlots::SetByTheInputOfTheGroupsName
-    );
-    assert_eq!(
         group
             .outputs
             .iter()
@@ -422,10 +456,14 @@ fn describe_node_types_lists_each_group_with_its_slots_pins_and_its_count_input(
             .expect("the fixture is registered"),
     );
     assert_eq!(
-        mixer.pin_groups[0].slots,
-        NodeTypePinGroupSlots::FollowTheirWires
+        mixer
+            .inputs
+            .iter()
+            .map(|input| input.port.name.as_str())
+            .collect::<Vec<_>>(),
+        ["layers"],
+        "a group of wired inputs holds its count in an input too"
     );
-    assert!(mixer.inputs.is_empty(), "{:?}", mixer.inputs);
 }
 
 /// Mental-revert: without the facts store reshaped, a grown output has no entry, and a node
@@ -481,12 +519,14 @@ fn a_check_of_a_link_into_a_later_slot_judges_it_as_connect_does_and_changes_not
 
     assert_eq!(
         the_ports_of(&compiler, &mixer, PortDirection::Input),
-        ["layers.0.layer"]
+        ["layers"]
     );
 }
 
+/// A count taken off leaves the node holding as many slots as its links reach, so none is left
+/// out. Mental-revert: with a cleared count read as 1, slot 2's link is refused.
 #[test]
-fn clearing_a_count_whose_default_leaves_out_a_linked_slot_is_refused() {
+fn clearing_a_count_is_taken_and_holds_every_linked_slot() {
     register_the_pin_group_fixture_node_types();
     let compiler = Arc::new(Compiler::new());
     let taps = a_node_with_values(
@@ -506,10 +546,7 @@ fn clearing_a_count_whose_default_leaves_out_a_linked_slot_is_refused() {
         graph.refuse_a_slot_count_leaving_out_a_linked_slot(&taps, "taps", None)
     });
 
-    assert!(
-        matches!(&refused, Err(Error::Configuration(words)) if words.contains("cannot hold 1 slots")),
-        "{refused:?}"
-    );
+    assert!(refused.is_ok(), "{refused:?}");
 }
 
 #[test]

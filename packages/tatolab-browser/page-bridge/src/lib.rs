@@ -27,8 +27,10 @@ const NATIVE_PUBLISH_JSON_FUNCTION_NAME: &str = "__tatolabPublishJson";
 /// [`PageInputChunk`] in the message's shared memory.
 pub const PAGE_INPUT_PROCESS_MESSAGE_NAME: &str = "tatolab.page_input";
 
-/// The key of the browser's extra info the page's wired inputs reach its
-/// renderer under, as JSON text: `[{"input_port_name", "kind"}]`.
+/// The key of the browser's extra info the page's inputs reach its renderer
+/// under, as JSON text: `{"tracks": [{"input_port_name", "kind"}],
+/// "element_counts": {array: count}}`, each wired input a track and each array
+/// holding as many elements, wired or not, as its count says.
 pub const PAGE_INPUT_TRACKS_EXTRA_INFO_KEY: &str = "tatolab_page_input_tracks";
 
 /// The global the bootstrap leaves the page-input deliverer on, for the
@@ -53,9 +55,12 @@ const PAGE_BRIDGE_BOOTSTRAP_SCRIPT: &str = r#"(() => {
     }
     publishJson(json);
   };
-  // Each wired input is element `index` of the array `group`, its port `group.index.member`.
+  // Each wired input is element `index` of the array `group`, its port `group.index.member`;
+  // each array holds as many elements as its count says, an unwired one reading as `null`.
+  const pageInputs = JSON.parse(__TATOLAB_PAGE_INPUT_TRACKS_JSON__);
+  const elementCounts = pageInputs.element_counts ?? {};
   const wiredInputs = new Map();
-  for (const track of JSON.parse(__TATOLAB_PAGE_INPUT_TRACKS_JSON__)) {
+  for (const track of pageInputs.tracks ?? []) {
     const [group, index] = track.input_port_name.split(".");
     if (!wiredInputs.has(group)) {
       wiredInputs.set(group, new Map());
@@ -78,11 +83,7 @@ const PAGE_BRIDGE_BOOTSTRAP_SCRIPT: &str = r#"(() => {
     return openInput.generator;
   };
   const inputTracks = (group) => {
-    const elements = wiredInputs.get(group);
-    if (elements === undefined) {
-      return [];
-    }
-    const elementCount = Math.max(...elements.keys()) + 1;
+    const elementCount = Number.isInteger(elementCounts[group]) ? elementCounts[group] : 0;
     return Array.from({ length: elementCount }, (_, index) => inputTrack(group, index));
   };
   const deliverPageInput = (kind, inputPortName, widthOrSampleRate, heightOrChannelCount, timestampMicroseconds, payload) => {
@@ -496,7 +497,7 @@ wrap_render_process_handler! {
             let page_input_tracks_json = extra_info
                 .filter(|extra_info| extra_info.has_key(Some(&key)) != 0)
                 .map(|extra_info| CefString::from(&extra_info.string(Some(&key))).to_string())
-                .unwrap_or_else(|| "[]".to_string());
+                .unwrap_or_else(|| "{}".to_string());
             page_input_tracks_json_by_browser().insert(browser.identifier(), page_input_tracks_json);
         }
 
@@ -524,7 +525,7 @@ wrap_render_process_handler! {
                         .get(&browser.identifier())
                         .cloned()
                 })
-                .unwrap_or_else(|| "[]".to_string());
+                .unwrap_or_else(|| "{}".to_string());
             let mut publish_handler = PagePublishJsonV8Handler::new();
             let function_name = CefString::from(NATIVE_PUBLISH_JSON_FUNCTION_NAME);
             let Some(mut publish_function) =
@@ -675,14 +676,15 @@ mod tests {
     }
 
     #[test]
-    fn the_bootstrap_carries_the_wired_inputs_as_one_string_it_parses() {
+    fn the_bootstrap_carries_the_inputs_as_one_string_it_parses() {
         let script = page_bridge_bootstrap_script(
-            r#"[{"input_port_name":"video_in.0.video","kind":"video"}]"#,
+            r#"{"tracks":[{"input_port_name":"video_in.0.video","kind":"video"}],"element_counts":{"video_in":2}}"#,
         );
         assert!(!script.contains(PAGE_INPUT_TRACKS_PLACEHOLDER));
         assert!(script.contains(
-            r#"JSON.parse("[{\"input_port_name\":\"video_in.0.video\",\"kind\":\"video\"}]")"#
+            r#"JSON.parse("{\"tracks\":[{\"input_port_name\":\"video_in.0.video\",\"kind\":\"video\"}],\"element_counts\":{\"video_in\":2}}")"#
         ));
+        assert!(script.contains("elementCounts[group]"));
         assert!(script.contains(PAGE_INPUT_DELIVERER_FUNCTION_NAME));
     }
 

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A pin group: a slot of inputs and outputs a node type declares once, which repeats on each
-//! node of the type. A group whose slot holds an input that takes a wire grows with its wires:
-//! one empty slot after the last wired one. A group whose slot holds only outputs, or inputs
-//! that are settings, has as many slots as the node's input named after the group says.
+//! node of the type. Each group has as many slots as the node's input named after it says, an
+//! Integer every node of the type holds, and never fewer than reach the last slot a link reaches;
+//! every slot it holds may be unwired.
 
 use serde::{Deserialize, Serialize};
 
@@ -35,15 +35,6 @@ pub struct PinGroupDescriptor {
     /// names an input of its own slot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<PortDescriptor>,
-}
-
-/// How many slots a pin group has on a node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PinGroupSlotCount {
-    /// One empty slot after the last wired one, never stored.
-    FollowsItsWires,
-    /// The value of the node's input named after the group, which a person sets.
-    SetByItsInput,
 }
 
 /// A port of one slot of a pin group: the group's name, the slot's index from 0, and the pin's
@@ -99,20 +90,6 @@ impl PinGroupDescriptor {
         }
     }
 
-    /// How many slots the group has on a node: following its wires when a slot holds an input
-    /// that is no setting, else set by the node's input named after the group.
-    pub fn slot_count(&self) -> PinGroupSlotCount {
-        if self.inputs.iter().any(|input| {
-            !input
-                .input_mode
-                .is_some_and(NodeInputMode::is_handed_to_its_node)
-        }) {
-            PinGroupSlotCount::FollowsItsWires
-        } else {
-            PinGroupSlotCount::SetByItsInput
-        }
-    }
-
     /// The name of pin `pin` of slot `slot`, as `layers.0.layer`.
     pub fn slot_port_name(&self, slot: usize, pin: &str) -> String {
         format!(
@@ -158,34 +135,56 @@ impl PinGroupDescriptor {
         )
     }
 
-    /// The input named after a group whose count a person sets: an Integer from 0 to
-    /// [`PIN_GROUP_MOST_SLOTS`], a
-    /// setting read at setup, holding 1 until it is set; `None` for a group that follows its
-    /// wires.
-    pub fn the_input_setting_its_slot_count(&self) -> Option<PortDescriptor> {
-        if self.slot_count() != PinGroupSlotCount::SetByItsInput {
-            return None;
-        }
+    /// How many slots a node holding `input_values`, whose links reach the ports `linked_ports`,
+    /// holds in the group: as many as its value of the group's count input says, and never fewer
+    /// than reach the last linked slot; while it holds no count, as many as reach the last slot
+    /// a link or a value of it reaches. At most [`PIN_GROUP_MOST_SLOTS`].
+    pub fn the_slot_count_held<'port>(
+        &self,
+        input_values: &serde_json::Map<String, serde_json::Value>,
+        linked_ports: impl IntoIterator<Item = &'port str>,
+    ) -> usize {
+        let past_the_last_slot_of = |ports: &mut dyn Iterator<Item = &str>| {
+            ports
+                .filter(|port| self.holds_the_slot_port(port))
+                .filter_map(PinGroupSlotPort::named)
+                .map(|port| port.slot + 1)
+                .max()
+                .unwrap_or(0)
+        };
+        let past_the_last_linked = past_the_last_slot_of(&mut linked_ports.into_iter());
+        let set = match input_values
+            .get(&self.name)
+            .and_then(serde_json::Value::as_u64)
+        {
+            Some(count) => usize::try_from(count).unwrap_or(usize::MAX),
+            None => past_the_last_slot_of(&mut input_values.keys().map(String::as_str)),
+        };
+        set.max(past_the_last_linked).min(PIN_GROUP_MOST_SLOTS)
+    }
+
+    /// The input named after the group, holding how many slots it has: an Integer from 0 to
+    /// [`PIN_GROUP_MOST_SLOTS`], a setting read at setup. A node holding no value of it has as
+    /// many as its links and its slots' values reach.
+    pub fn the_input_setting_its_slot_count(&self) -> PortDescriptor {
         let pin_type = PinType::Integer { exact_size: None };
-        Some(
-            PortDescriptor::new(
-                self.name.clone(),
-                format!("How many slots `{}` has", self.name),
-                false,
-                PinDeclaration {
-                    annotations: PinAnnotations {
-                        range: Some(PinNumberRange {
-                            minimum: Some(0.0),
-                            maximum: Some(PIN_GROUP_MOST_SLOTS as f64),
-                        }),
-                        ..PinAnnotations::default()
-                    },
-                    ..PinDeclaration::exactly(pin_type)
+        PortDescriptor::new(
+            self.name.clone(),
+            format!("How many slots `{}` has", self.name),
+            false,
+            PinDeclaration {
+                annotations: PinAnnotations {
+                    range: Some(PinNumberRange {
+                        minimum: Some(0.0),
+                        maximum: Some(PIN_GROUP_MOST_SLOTS as f64),
+                    }),
+                    ..PinAnnotations::default()
                 },
-            )
-            .with_input_mode(NodeInputMode::HandedToItsNode)
-            .with_pin_default(serde_json::json!(1)),
+                may_be_unset: true,
+                ..PinDeclaration::exactly(pin_type)
+            },
         )
+        .with_input_mode(NodeInputMode::HandedToItsNode)
     }
 
     /// Why the group is not one a node type may declare, naming it: no pin, a pin named twice

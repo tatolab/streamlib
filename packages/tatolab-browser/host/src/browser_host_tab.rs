@@ -608,6 +608,7 @@ mod tests {
                     input_port_name: "video_in.0.video".to_string(),
                     kind: PageInputTrackKind::Video,
                 }],
+                page_input_element_counts: [("video_in".to_string(), 1)].into(),
             },
             TabProtocolMessageWriter::over(host_end),
             BrowserHostTabFrameSlots::create(slot_count, 2, 1).unwrap(),
