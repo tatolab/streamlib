@@ -421,7 +421,37 @@ export interface DescribeRuntimeToolResult {
    * `graph` gives every loaded stream's graph under.
    */
   machine: string;
+  /**
+   * Tato Studio Camera's state on this machine, which says what the person must do before a
+   * `VirtualCameraSink` can feed it. Optional on the wire, so a client reads a runtime older
+   * than contract revision 5.4, which leaves it out, as one that carries no camera.
+   */
+  tato_studio_camera?: TatoStudioCameraStateOnTheWire;
 }
+
+/**
+ * Tato Studio Camera's state: macOS's answer to the runtime's request to turn its Camera
+ * Extension on, checked against whether the camera's device is actually there.
+ */
+export type TatoStudioCameraStateOnTheWire = {
+  state: "not_carried";
+} | {
+  state: "turning_on";
+} | {
+  state: "waiting_for_approval";
+} | {
+  state: "waiting_for_restart";
+} | {
+  state: "not_running";
+} | {
+  /**
+   * What macOS said, and what the person can do about it.
+   */
+  because: string;
+  state: "refused";
+} | {
+  state: "running";
+};
 
 /**
  * `list_audio_capture_devices`' params: none.
@@ -6475,6 +6505,7 @@ export interface ControlContractComponents {
   SubscribeProjectLogRecordsResult: SubscribeProjectLogRecordsResult;
   DescribeRuntimeRequest: DescribeRuntimeRequest;
   DescribeRuntimeToolResult: DescribeRuntimeToolResult;
+  TatoStudioCameraStateOnTheWire: TatoStudioCameraStateOnTheWire;
   ListAudioCaptureDevicesRequest: ListAudioCaptureDevicesRequest;
   ListAudioCaptureDevicesToolResult: ListAudioCaptureDevicesToolResult;
   AudioCaptureDeviceOnTheWire: AudioCaptureDeviceOnTheWire;
@@ -6851,9 +6882,9 @@ export interface ControlOperations {
     result: SubscribeProjectLogRecordsResult;
   };
   /**
-   * Describe this runtime: its version, its build id, how long it has been up, where it logs and its machine's name.
+   * Describe this runtime: its version, its build id, how long it has been up, where it logs, its machine's name and Tato Studio Camera's state.
    *
-   * Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under. Names no stream.
+   * Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under, and `tato_studio_camera`, the macOS virtual camera's `state`: `running` when a `VirtualCameraSink` can feed it, `waiting_for_approval` until the person allows it in System Settings, `waiting_for_restart` until the Mac restarts, `not_running` when macOS did not start it even after the runtime turned it off and on again, `turning_on`, `refused` with `because`, or `not_carried` on Linux and outside Tato Studio. Names no stream.
    *
    * Since contract version 1, stable.
    */

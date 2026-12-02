@@ -301,7 +301,8 @@ pub(crate) fn the_stub_machine() -> &'static ::streamlib::sdk::runtime::MachineN
 }
 
 /// The description a stub runtime answers `describe_runtime` with: a fixed
-/// version, build id, uptime and own-log folder, and [`STUB_MACHINE_NAME`].
+/// version, build id, uptime and own-log folder, [`STUB_MACHINE_NAME`], and no Tato Studio
+/// Camera.
 pub(crate) fn the_stub_runtimes_description()
 -> ::streamlib_runtime_client_contract::local_api_wire_contract::DescribeRuntimeToolResult {
     ::streamlib_runtime_client_contract::local_api_wire_contract::DescribeRuntimeToolResult {
@@ -310,6 +311,7 @@ pub(crate) fn the_stub_runtimes_description()
         up_for_ms: 266_400_000,
         runtime_log_directory: Some(::std::path::PathBuf::from("/stub-state/logs")),
         machine: the_stub_machine().name().to_owned(),
+        tato_studio_camera: ::streamlib_runtime_client_contract::local_api_wire_contract::TatoStudioCameraStateOnTheWire::NotCarried,
     }
 }
 
