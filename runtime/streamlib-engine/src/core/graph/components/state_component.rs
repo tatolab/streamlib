@@ -26,9 +26,6 @@ pub struct ObservableNodeState {
     changed: Condvar,
     /// Why the node failed for good, once it did.
     failure: Mutex<Option<NodeFailure>>,
-    /// The capture device whose access was never asked for, when that is why
-    /// `setup()` refused.
-    capture_device_access_never_asked_for: Mutex<Option<PrivacyGatedCaptureDevice>>,
     helper_process_restarts: Mutex<HelperProcessRestartRecord>,
     process_raising_because: Mutex<Option<String>>,
     /// Why the node, running, is not ready, in its own words, while it says
@@ -60,7 +57,6 @@ impl ObservableNodeState {
             current: Mutex::new(initial),
             changed: Condvar::new(),
             failure: Mutex::new(None),
-            capture_device_access_never_asked_for: Mutex::new(None),
             helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
             process_raising_because: Mutex::new(None),
             not_ready_because: Mutex::new(None),
@@ -111,19 +107,24 @@ impl ObservableNodeState {
         *self.current.lock()
     }
 
+    /// Move the node to `state`, any state but `Error`: a node fails only through
+    /// [`Self::fail_as`] or [`Self::fail_with_the_setup_refusal`], which name its cause, so a
+    /// move to `Error` is refused and the node stays as it was.
     pub fn transition_to(&self, state: NodeState) {
+        if refuse_a_failure_without_its_cause(state) {
+            return;
+        }
         self.write_the_state_and_publish_the_change(&mut self.current.lock(), state);
     }
 
     /// Fail the node for good for `cause`, in the runtime's `words`.
     pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
-        self.fail_with_its_failure_and_capture_device(
-            NodeFailure {
-                cause,
-                words: words.into(),
-            },
-            None,
-        );
+        let mut current = self.current.lock();
+        *self.failure.lock() = Some(NodeFailure {
+            cause,
+            words: words.into(),
+        });
+        self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
     }
 
     /// Fail the node for good as a placeholder, its type not described by its project's node
@@ -159,8 +160,6 @@ impl ObservableNodeState {
             .why_the_node_is_not_ready()
             .map(|words| diagnostic(DiagnosticKindOnTheWire::NodeNotReady, words));
         if self.current() == NodeState::Error {
-            // Every way the runtime fails a node names its cause, and a node moves to `Error`
-            // only through one of them.
             let diagnostics = self
                 .failure()
                 .map(|failure| diagnostic(failure.cause.on_the_wire(), failure.words))
@@ -206,28 +205,10 @@ impl ObservableNodeState {
 
     /// Fail the node for good for `setup_refusal`, its `setup()`'s error.
     pub fn fail_with_the_setup_refusal(&self, setup_refusal: &Error) {
-        let capture_device_access_never_asked_for = match setup_refusal {
-            Error::CaptureDeviceAccessNeverAskedFor { device, .. } => Some(*device),
-            _ => None,
-        };
-        self.fail_with_its_failure_and_capture_device(
-            NodeFailure {
-                cause: NodeFailureCause::of_the_setup_refusal(setup_refusal),
-                words: format!("setup failed: {setup_refusal}"),
-            },
-            capture_device_access_never_asked_for,
+        self.fail_as(
+            NodeFailureCause::of_the_setup_refusal(setup_refusal),
+            format!("setup failed: {setup_refusal}"),
         );
-    }
-
-    fn fail_with_its_failure_and_capture_device(
-        &self,
-        failure: NodeFailure,
-        capture_device_access_never_asked_for: Option<PrivacyGatedCaptureDevice>,
-    ) {
-        let mut current = self.current.lock();
-        *self.failure.lock() = Some(failure);
-        *self.capture_device_access_never_asked_for.lock() = capture_device_access_never_asked_for;
-        self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
     }
 
     /// Why the node failed for good, once it did.
@@ -243,8 +224,12 @@ impl ObservableNodeState {
             .map(|failure| failure.words.clone())
     }
 
+    /// The capture device whose access was never asked for, when that is why the node failed.
     pub fn capture_device_access_never_asked_for(&self) -> Option<PrivacyGatedCaptureDevice> {
-        *self.capture_device_access_never_asked_for.lock()
+        match self.failure()?.cause {
+            NodeFailureCause::CaptureDeviceAccessNeverAskedFor(device) => Some(device),
+            _ => None,
+        }
     }
 
     pub fn note_a_helper_process_death(&self, exit_reason: String) {
@@ -303,6 +288,9 @@ impl ObservableNodeState {
     }
 
     pub fn transition_to_unless_already_failed(&self, state: NodeState) {
+        if refuse_a_failure_without_its_cause(state) {
+            return;
+        }
         let mut current = self.current.lock();
         if *current == NodeState::Error {
             return;
@@ -310,7 +298,12 @@ impl ObservableNodeState {
         self.write_the_state_and_publish_the_change(&mut current, state);
     }
 
+    /// Move the node to `state` only while it reads `only_from`, answering whether it moved; a
+    /// move to `Error` is refused as [`Self::transition_to`] refuses it.
     pub fn transition_to_only_from(&self, only_from: NodeState, state: NodeState) -> bool {
+        if refuse_a_failure_without_its_cause(state) {
+            return false;
+        }
         let mut current = self.current.lock();
         if *current != only_from {
             return false;
@@ -328,6 +321,17 @@ impl ObservableNodeState {
         }
         *current
     }
+}
+
+/// Whether a move to `state` is refused: `Error` is, since a node fails only with its cause.
+fn refuse_a_failure_without_its_cause(state: NodeState) -> bool {
+    if state != NodeState::Error {
+        return false;
+    }
+    tracing::error!(
+        "a move to `Error` without its cause is refused; a node fails through `fail_as`"
+    );
+    true
 }
 
 pub struct StateComponent(Arc<ObservableNodeState>);
@@ -585,7 +589,7 @@ mod tests {
         let state = Arc::new(ObservableNodeState::new(NodeState::Idle));
 
         let failing = Arc::clone(&state);
-        std::thread::spawn(move || failing.transition_to(NodeState::Error))
+        std::thread::spawn(move || failing.fail_as(NodeFailureCause::SetupRefused, "no camera"))
             .join()
             .expect("the transition thread panicked");
 
@@ -717,6 +721,22 @@ mod tests {
     /// Each cause that fails a node for good is answered as a kind of its own, in the words the
     /// runtime gave, and none as the catch-all `node_failed`.
     ///
+    /// A move to `Error` that names no cause is refused, so a node never reads as failed with
+    /// no diagnostic behind it.
+    ///
+    /// Mental-revert: a move that wrote `Error` leaves a failed node no diagnostic says why.
+    #[test]
+    fn a_move_to_error_without_its_cause_is_refused() {
+        let state = ObservableNodeState::new(NodeState::Running);
+
+        state.transition_to(NodeState::Error);
+        assert!(!state.transition_to_only_from(NodeState::Running, NodeState::Error));
+        state.transition_to_unless_already_failed(NodeState::Error);
+
+        assert_eq!(state.current(), NodeState::Running);
+        assert!(state.failure().is_none());
+    }
+
     /// Mental-revert: a failure that kept one kind for every cause would answer every node
     /// failed alike, and the kinds would not all differ.
     #[test]

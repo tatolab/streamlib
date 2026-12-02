@@ -12,11 +12,10 @@ use crate::core::compiler::NodeThreadKind;
 use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::insert_loss_counts_on_graph_node_once;
 use crate::core::compiler::scheduling::{SchedulingStrategy, scheduling_strategy_for_node};
 
-use crate::core::context::{
-    FullAccessGrant, GpuContext, IsolationTier, RuntimeContext, RuntimeContextFullAccess,
-};
+use crate::core::context::{GpuContext, IsolationTier, RuntimeContext, RuntimeContextFullAccess};
 use crate::core::descriptors::NodeRuntime;
 use crate::core::error::{Error, Result};
+use crate::core::execution::thread_runner::full_access_grant_or_fail_the_node_as_untrusted;
 use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
     Graph, GraphNodeWithComponents, NodeFailureCause, NodeInstanceWithItsOutOfProcessLinkWiring,
@@ -386,7 +385,9 @@ fn spawn_dedicated_thread(
             }; // Lock released here
 
             let its_state_failed_on_a_panic = Arc::clone(&state_arc);
+            let its_id_named_on_a_panic = proc_id_clone.clone();
             fail_the_node_as_panicked_when_its_thread_panics(
+                &its_id_named_on_a_panic,
                 &its_state_failed_on_a_panic,
                 move || {
                     if execution_the_node_runs_in == ProcessExecution::Manual
@@ -424,11 +425,14 @@ fn spawn_dedicated_thread(
                         .with_node_state(Arc::clone(&state_arc));
                     {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
-                        let Some(full_access_grant) = full_access_grant_or_mark_untrusted_error(
-                            isolation_tier,
-                            &state_arc,
-                            &proc_id_clone,
-                        ) else {
+                        let Some(full_access_grant) =
+                            full_access_grant_or_fail_the_node_as_untrusted(
+                                isolation_tier,
+                                &state_arc,
+                                &proc_id_clone,
+                                "setup()",
+                            )
+                        else {
                             return;
                         };
                         let full_ctx =
@@ -539,6 +543,7 @@ fn refuse_a_port_setup_left_awaiting_its_device_stream_format(
 /// Run `the_nodes_thread`, the node's setup and loop, and fail the node for good as panicked
 /// when it panics, so a node whose thread ended in a panic never reads as running.
 fn fail_the_node_as_panicked_when_its_thread_panics(
+    node_run_id: &NodeRunId,
     state: &ObservableNodeState,
     the_nodes_thread: impl FnOnce(),
 ) {
@@ -548,39 +553,11 @@ fn fail_the_node_as_panicked_when_its_thread_panics(
         return;
     };
     let what_it_said = what_a_panic_said(panic_payload.as_ref());
-    tracing::error!("the node's thread panicked: {what_it_said}");
+    tracing::error!("[{node_run_id}] the node's thread panicked: {what_it_said}");
     state.fail_as(
         NodeFailureCause::Panicked,
         format!("its thread panicked: {what_it_said}"),
     );
-}
-
-fn full_access_grant_or_mark_untrusted_error(
-    isolation_tier: IsolationTier,
-    state_arc: &Arc<ObservableNodeState>,
-    node_run_id: &NodeRunId,
-) -> Option<FullAccessGrant> {
-    match isolation_tier.grant_full_access() {
-        Some(grant) => Some(grant),
-        None => {
-            tracing::warn!(
-                "[{}] Untrusted isolation tier ({}): in-process FullAccess denied by \
-                 construction — refusing privileged setup() (belongs behind the \
-                 subprocess sandbox)",
-                node_run_id,
-                isolation_tier.as_str(),
-            );
-            state_arc.fail_as(
-                NodeFailureCause::IsolationTierUntrusted,
-                format!(
-                    "refused: untrusted isolation tier {} — privileged setup() belongs behind \
-                     the subprocess sandbox",
-                    isolation_tier.as_str()
-                ),
-            );
-            None
-        }
-    }
 }
 
 fn run_setup_phase<F>(runtime: NodeRuntime, gpu: &GpuContext, setup_body: F) -> Result<()>
@@ -736,8 +713,12 @@ mod tests {
     fn untrusted_tier_gate_refuses_and_marks_error() {
         let state = Arc::new(ObservableNodeState::new(NodeState::Idle));
         let proc_id = NodeRunId::from("test.untrusted");
-        let grant =
-            full_access_grant_or_mark_untrusted_error(IsolationTier::Untrusted, &state, &proc_id);
+        let grant = full_access_grant_or_fail_the_node_as_untrusted(
+            IsolationTier::Untrusted,
+            &state,
+            &proc_id,
+            "setup()",
+        );
         assert!(
             grant.is_none(),
             "untrusted tier must not yield a FullAccess grant"
@@ -761,9 +742,11 @@ mod tests {
     #[test]
     fn a_node_whose_thread_panics_fails_as_panicked() {
         let state = ObservableNodeState::new(NodeState::Running);
-        fail_the_node_as_panicked_when_its_thread_panics(&state, || {
-            panic!("index out of bounds: the len is 3 but the index is 7")
-        });
+        fail_the_node_as_panicked_when_its_thread_panics(
+            &NodeRunId::from("Pcamera"),
+            &state,
+            || panic!("index out of bounds: the len is 3 but the index is 7"),
+        );
         assert_eq!(state.current(), NodeState::Error);
         let failure = state.failure().expect("the panic is the failure");
         assert_eq!(
@@ -776,7 +759,11 @@ mod tests {
         );
 
         let ended_cleanly = ObservableNodeState::new(NodeState::Running);
-        fail_the_node_as_panicked_when_its_thread_panics(&ended_cleanly, || {});
+        fail_the_node_as_panicked_when_its_thread_panics(
+            &NodeRunId::from("Pcamera"),
+            &ended_cleanly,
+            || {},
+        );
         assert_eq!(ended_cleanly.current(), NodeState::Running);
         assert_eq!(ended_cleanly.failure(), None);
     }
@@ -785,10 +772,11 @@ mod tests {
     fn trusted_tier_gate_yields_grant_and_leaves_state() {
         let state = Arc::new(ObservableNodeState::new(NodeState::Idle));
         let proc_id = NodeRunId::from("test.trusted");
-        let grant = full_access_grant_or_mark_untrusted_error(
+        let grant = full_access_grant_or_fail_the_node_as_untrusted(
             IsolationTier::TrustedInstalled,
             &state,
             &proc_id,
+            "setup()",
         );
         assert!(
             grant.is_some(),

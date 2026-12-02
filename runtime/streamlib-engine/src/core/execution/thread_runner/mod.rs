@@ -15,7 +15,9 @@ use crate::core::child_process_restart_backoff::{
     CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, ChildProcessRestartBackoff,
 };
 use crate::core::context::StreamClock;
-use crate::core::context::{IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess};
+use crate::core::context::{
+    FullAccessGrant, IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
+};
 use crate::core::execution::node_scheduling_loop::{
     NodeSchedulingCallback, NodeSchedulingLoopControl, NodeSchedulingLoopHost,
     run_continuous_scheduling_loop_on_its_stream_clock,
@@ -273,22 +275,9 @@ fn run_manual_mode(
     runtime_ctx: &RuntimeContext,
     isolation_tier: IsolationTier,
 ) {
-    let Some(start_grant) = isolation_tier.grant_full_access() else {
-        tracing::warn!(
-            "[{}] Untrusted isolation tier ({}): in-process FullAccess denied by \
-             construction — refusing privileged start() (belongs behind the \
-             subprocess sandbox)",
-            id,
-            isolation_tier.as_str(),
-        );
-        state.fail_as(
-            NodeFailureCause::IsolationTierUntrusted,
-            format!(
-                "refused: untrusted isolation tier {} — privileged start() belongs behind the \
-                 subprocess sandbox",
-                isolation_tier.as_str()
-            ),
-        );
+    let Some(start_grant) =
+        full_access_grant_or_fail_the_node_as_untrusted(isolation_tier, state, id, "start()")
+    else {
         return;
     };
     tracing::info!("[{}] Invoking start()...", id);
@@ -517,6 +506,35 @@ fn run_manual_mode(
 /// it is taken to have stopped answering rather than to be dying.
 const GRACE_FOR_A_HELPER_PROCESS_TO_EXIT_AFTER_ITS_ESCALATE_SOCKET_CLOSED: Duration =
     Duration::from_secs(5);
+
+/// The full access `isolation_tier` grants the node `node_run_id` for its privileged
+/// `privileged_call`, or none, the node failed for good as untrusted, when the tier grants none:
+/// an in-process privileged call belongs behind the subprocess sandbox.
+pub(crate) fn full_access_grant_or_fail_the_node_as_untrusted(
+    isolation_tier: IsolationTier,
+    state: &ObservableNodeState,
+    node_run_id: &NodeRunId,
+    privileged_call: &str,
+) -> Option<FullAccessGrant> {
+    let grant = isolation_tier.grant_full_access();
+    if grant.is_none() {
+        tracing::warn!(
+            "[{node_run_id}] Untrusted isolation tier ({}): in-process FullAccess denied by \
+             construction — refusing privileged {privileged_call} (belongs behind the subprocess \
+             sandbox)",
+            isolation_tier.as_str(),
+        );
+        state.fail_as(
+            NodeFailureCause::IsolationTierUntrusted,
+            format!(
+                "refused: untrusted isolation tier {} — privileged {privileged_call} belongs \
+                 behind the subprocess sandbox",
+                isolation_tier.as_str()
+            ),
+        );
+    }
+    grant
+}
 
 fn restart_the_out_of_process_helper_that_died(
     id: &NodeRunId,

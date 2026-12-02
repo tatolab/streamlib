@@ -6,7 +6,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
-use crate::core::error::Error;
+use crate::core::error::{Error, PrivacyGatedCaptureDevice};
 
 /// What failed a node for good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,8 +26,8 @@ pub enum NodeFailureCause {
     PacesItselfInASteppedClock,
     /// Its `setup()` returned an error.
     SetupRefused,
-    /// Its `setup()` needs a capture device whose access was never asked for.
-    CaptureDeviceAccessNeverAskedFor,
+    /// Its `setup()` needs this capture device, whose access was never asked for.
+    CaptureDeviceAccessNeverAskedFor(PrivacyGatedCaptureDevice),
     /// An input port that takes its format from its device's stream had none once its setup
     /// ended.
     DeviceStreamFormatNeverSettled,
@@ -50,7 +50,7 @@ impl NodeFailureCause {
         Self::HelperProcessKeepsDying,
         Self::PacesItselfInASteppedClock,
         Self::SetupRefused,
-        Self::CaptureDeviceAccessNeverAskedFor,
+        Self::CaptureDeviceAccessNeverAskedFor(PrivacyGatedCaptureDevice::Camera),
         Self::DeviceStreamFormatNeverSettled,
         Self::IsolationTierUntrusted,
         Self::ShaderNodeInACycle,
@@ -60,8 +60,8 @@ impl NodeFailureCause {
     /// The cause of a node failed for `setup_refusal`, its `setup()`'s error.
     pub fn of_the_setup_refusal(setup_refusal: &Error) -> Self {
         match setup_refusal {
-            Error::CaptureDeviceAccessNeverAskedFor { .. } => {
-                Self::CaptureDeviceAccessNeverAskedFor
+            Error::CaptureDeviceAccessNeverAskedFor { device, .. } => {
+                Self::CaptureDeviceAccessNeverAskedFor(*device)
             }
             _ => Self::SetupRefused,
         }
@@ -81,7 +81,7 @@ impl NodeFailureCause {
                 DiagnosticKindOnTheWire::NodePacesItselfInASteppedClock
             }
             Self::SetupRefused => DiagnosticKindOnTheWire::NodeSetupRefused,
-            Self::CaptureDeviceAccessNeverAskedFor => {
+            Self::CaptureDeviceAccessNeverAskedFor(_) => {
                 DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor
             }
             Self::DeviceStreamFormatNeverSettled => {

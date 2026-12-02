@@ -75,6 +75,14 @@ impl fmt::Display for StreamStartRefusal {
     }
 }
 
+/// Its message is the refusal's own, so its source is the refusal's source, never the refusal,
+/// which a reader of the chain would print twice.
+impl std::error::Error for StreamStartRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.refusal)
+    }
+}
+
 impl From<StreamStartRefusal> for Error {
     fn from(start_refusal: StreamStartRefusal) -> Self {
         start_refusal.refusal

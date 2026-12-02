@@ -8672,7 +8672,7 @@
           {
             "type": "string",
             "const": "start_refused",
-            "description": "The stream loaded, and its start was refused. The runtime no longer sends it: each cause\nof a refused start has a kind of its own."
+            "description": "The stream loaded, and its start was refused. The runtime never sends it, since each\ncause of a refused start has a kind of its own."
           },
           {
             "type": "string",
@@ -8697,7 +8697,7 @@
           {
             "type": "string",
             "const": "node_failed",
-            "description": "A node failed. The runtime no longer sends it: each cause of a node's failure has a kind\nof its own."
+            "description": "A node failed. The runtime never sends it, since each cause of a node's failure has a\nkind of its own."
           },
           {
             "type": "string",

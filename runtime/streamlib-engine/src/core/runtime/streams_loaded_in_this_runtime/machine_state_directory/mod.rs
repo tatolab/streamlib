@@ -39,8 +39,8 @@ pub enum StreamFailureKind {
     ProjectVenvNotMade,
     /// Its code gave no graph, or its load was refused.
     LoadRefused,
-    /// It loaded, and its start was refused, as a record written before each cause of a
-    /// refused start had a kind of its own says; never written now.
+    /// It loaded, and its start was refused. The runtime never writes it, since each cause of
+    /// a refused start has a kind of its own; an older record may still carry it.
     StartRefused,
     /// Its start was refused: its shutdown had been requested.
     StreamShuttingDown,

@@ -156,8 +156,8 @@ pub enum DiagnosticKindOnTheWire {
     ProjectVenvNotMade,
     /// The stream's code gave no graph, or its load was refused.
     LoadRefused,
-    /// The stream loaded, and its start was refused. The runtime no longer sends it: each cause
-    /// of a refused start has a kind of its own.
+    /// The stream loaded, and its start was refused. The runtime never sends it, since each
+    /// cause of a refused start has a kind of its own.
     StartRefused,
     /// A node's type is not one its project's node code describes, so the node is held as its
     /// document writes it and runs nothing.
@@ -168,8 +168,8 @@ pub enum DiagnosticKindOnTheWire {
     KeepsCrashingTheRuntime,
     /// An earlier runtime recorded the stream in a form this one does not load.
     RecordedByAnEarlierRuntime,
-    /// A node failed. The runtime no longer sends it: each cause of a node's failure has a kind
-    /// of its own.
+    /// A node failed. The runtime never sends it, since each cause of a node's failure has a
+    /// kind of its own.
     NodeFailed,
     /// A node's `process()` or function body keeps raising.
     NodeRaising,

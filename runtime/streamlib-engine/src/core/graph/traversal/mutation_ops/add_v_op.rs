@@ -101,11 +101,7 @@ impl<'a> TraversalSourceMut<'a> {
         crate::core::graph::reshape_the_pin_group_slots_of(self.graph, node_idx);
 
         if let Some(node_mut) = self.graph.node_weight_mut(node_idx) {
-            let state = StateComponent::new(if registry_miss {
-                NodeState::Error
-            } else {
-                NodeState::Pending
-            });
+            let state = StateComponent::new(NodeState::Pending);
             if let Some(placeholder) = &placeholder_of_its_type {
                 state.hold_as_a_placeholder(format!(
                     "its type `{}` was not described, so the node is held as written and runs \
@@ -289,6 +285,7 @@ mod tests {
     use crate::core::graph::Graph;
     use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
     use crate::core::test_support::{MockSourceTakingOneSetting, ensure_test_mocks_registered};
+    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
     #[test]
     fn a_built_in_that_moved_to_a_module_is_refused_and_nothing_is_added() {
@@ -375,6 +372,49 @@ mod tests {
         assert_eq!(
             defaulted_name.as_deref(),
             Some("mocksourcetakingonesetting-2")
+        );
+    }
+
+    /// A node added straight to a graph whose type no node type of its stream knows is held as
+    /// written and reads as `node_type_not_described`, naming its type.
+    ///
+    /// Mental-revert: a registry miss that is not held as a placeholder leaves the node pending
+    /// with no diagnostic at all.
+    #[test]
+    fn a_node_of_a_type_no_node_type_knows_reads_as_node_type_not_described() {
+        let mut graph = Graph::new();
+        let unknown_type = NodeClassImportPath::new("nodes.nobody:NodeNobodyWrote").unwrap();
+
+        let added = graph
+            .traversal_mut()
+            .add_v(NodeSpec::new(unknown_type, serde_json::json!({})))
+            .unwrap()
+            .first()
+            .map(|node| node.id.clone())
+            .expect("the node is added");
+
+        let (_, diagnostics) = graph
+            .traversal()
+            .v(added)
+            .first()
+            .and_then(|node| node.health_and_diagnostics())
+            .expect("the node keeps a state");
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.kind)
+                .collect::<Vec<_>>(),
+            [DiagnosticKindOnTheWire::NodeTypeNotDescribed],
+            "{diagnostics:?}"
+        );
+        assert!(
+            diagnostics[0]
+                .words
+                .contains("nodes.nobody:NodeNobodyWrote")
+                && diagnostics[0]
+                    .words
+                    .contains("not one its stream's node types know"),
+            "{diagnostics:?}"
         );
     }
 }

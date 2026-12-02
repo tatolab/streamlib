@@ -32,16 +32,22 @@ enum HowTheNodeFails {
     ItsStartFails,
     /// Its `start()` panics.
     ItsStartPanics,
+    /// It says it failed once it started.
+    ItSaysItFailed,
+    /// It reads as failed unrecoverably, as one whose helper process stopped answering does.
+    ItStopsAnswering,
     /// Nothing fails it: it runs its own callbacks, which a stepped clock refuses.
     Never,
 }
 
 impl HowTheNodeFails {
-    const EVERY: [Self; 5] = [
+    const EVERY: [Self; 7] = [
         Self::ItsSetupIsRefused,
         Self::ItsSetupNeedsACameraNeverAskedFor,
         Self::ItsStartFails,
         Self::ItsStartPanics,
+        Self::ItSaysItFailed,
+        Self::ItStopsAnswering,
         Self::Never,
     ];
 
@@ -109,6 +115,15 @@ impl DynGeneratedNode for NodeFailingAsItsTypeSays {
 
     fn descriptor(&self) -> Option<NodeDescriptor> {
         Some(self.descriptor.clone())
+    }
+
+    fn failure_the_node_reported_of_itself(&self) -> Option<String> {
+        (self.how_it_fails == HowTheNodeFails::ItSaysItFailed)
+            .then(|| "its encoder ran out of buffers".to_owned())
+    }
+
+    fn has_failed_unrecoverably(&self) -> bool {
+        self.how_it_fails == HowTheNodeFails::ItStopsAnswering
     }
 
     fn execution_config(&self) -> ExecutionConfig {
@@ -203,6 +218,16 @@ fn the_failure_of_a_node_that(
     stream_clock: StreamClockSpec,
 ) -> DiagnosticOnTheWire {
     register_the_failing_node_types_once();
+    the_failure_of_the_one_node_of_type(how_it_fails.node_type(), stream_clock)
+        .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"))
+}
+
+/// A node of `node_type` in a playing stream holding it alone, whose clock is `stream_clock`,
+/// and the diagnostic its failure is answered as, or `None` when it did not fail.
+fn the_failure_of_the_one_node_of_type(
+    node_type: NodeClassImportPath,
+    stream_clock: StreamClockSpec,
+) -> Option<DiagnosticOnTheWire> {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "failing");
@@ -210,13 +235,12 @@ fn the_failure_of_a_node_that(
         .compiler
         .scope(|graph, _tx| graph.set_stream_clock_spec(stream_clock));
     stream
-        .add_node(NodeSpec::new(how_it_fails.node_type(), Value::Null))
+        .add_node(NodeSpec::new(node_type, Value::Null))
         .expect("the node is added");
     stream
         .start()
         .expect("a stream starts whatever its nodes do");
-    let failure = the_failure_of_the_one_node_of(&stream)
-        .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"));
+    let failure = the_failure_of_the_one_node_of(&stream);
     runner.shut_down().expect("the engine shuts down");
     failure
 }
@@ -255,6 +279,18 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
             "a callback thread was never made",
         ),
         (
+            HowTheNodeFails::ItSaysItFailed,
+            StreamClockSpec::Real,
+            DiagnosticKindOnTheWire::NodeFailedItself,
+            "its encoder ran out of buffers",
+        ),
+        (
+            HowTheNodeFails::ItStopsAnswering,
+            StreamClockSpec::Real,
+            DiagnosticKindOnTheWire::HelperProcessStoppedAnswering,
+            "stopped answering",
+        ),
+        (
             HowTheNodeFails::Never,
             StreamClockSpec::Stepped {
                 step_ns: 1_000_000,
@@ -273,4 +309,52 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
             "{how_it_fails:?}: {failure:?}"
         );
     }
+}
+
+/// A node whose input port takes its format from its device's stream, which nothing settled
+/// by the end of its setup, fails as `device_stream_format_never_settled`.
+///
+/// Mental-revert: a node failure that kept one kind for every cause answers it as
+/// `node_failed`.
+#[test]
+#[serial]
+fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
+    use crate::core::graph::{InputLinkPortRef, OutputLinkPortRef};
+    use crate::core::test_support::{MockChannelsSourceNode, MockDeviceMatchedAudioConsumerNode};
+
+    crate::core::test_support::ensure_test_mocks_registered();
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "unsettled");
+    let source = stream
+        .add_node(NodeSpec::new(
+            MockChannelsSourceNode::node_class_import_path(),
+            Value::Null,
+        ))
+        .expect("the source is added");
+    let reader = stream
+        .add_node(NodeSpec::new(
+            MockDeviceMatchedAudioConsumerNode::node_class_import_path(),
+            Value::Null,
+        ))
+        .expect("the reader is added");
+    stream
+        .connect(
+            OutputLinkPortRef::new(source.as_str(), "audio"),
+            InputLinkPortRef::new(reader.as_str(), "audio"),
+        )
+        .expect("the link is queued");
+    stream
+        .start()
+        .expect("a stream starts whatever its nodes do");
+    let failure = the_failure_of_the_one_node_of(&stream);
+    runner.shut_down().expect("the engine shuts down");
+    let failure = failure.expect("a node left awaiting its device's stream format fails");
+
+    assert_eq!(
+        failure.kind,
+        DiagnosticKindOnTheWire::DeviceStreamFormatNeverSettled,
+        "{failure:?}"
+    );
+    assert!(failure.words.contains("match_device"), "{failure:?}");
 }
