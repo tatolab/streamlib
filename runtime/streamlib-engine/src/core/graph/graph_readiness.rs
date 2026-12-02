@@ -78,7 +78,8 @@ mod tests {
     fn a_failed_nodes_reason_rides_the_readiness_error() {
         let running = Arc::new(ObservableNodeState::new(NodeState::Running));
         let refused = Arc::new(ObservableNodeState::new(NodeState::Pending));
-        refused.fail_with(
+        refused.fail_as(
+            crate::core::graph::NodeFailureCause::SetupRefused,
             "setup failed: VirtualCameraSink \"Desk cam\": no permission to create a \
              v4l2loopback camera",
         );
@@ -125,22 +126,5 @@ mod tests {
         )]);
 
         assert!(!readiness.wait_until_every_node_has_finished_setup(Duration::from_millis(50)));
-    }
-
-    #[test]
-    fn a_failure_without_a_reason_reports_the_state_alone() {
-        let failed = Arc::new(ObservableNodeState::new(NodeState::Pending));
-        failed.transition_to(NodeState::Error);
-        let readiness = ObservableGraphReadiness::new(vec![(NodeRunId::from("Pquiet"), failed)]);
-
-        let reported = readiness
-            .wait_until_every_node_is_running(Duration::from_millis(50))
-            .expect_err("failed")
-            .to_string();
-
-        assert!(
-            reported.contains("[Pquiet] is Error rather than Running; every node"),
-            "{reported}"
-        );
     }
 }

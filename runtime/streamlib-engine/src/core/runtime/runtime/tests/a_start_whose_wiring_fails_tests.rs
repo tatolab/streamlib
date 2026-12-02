@@ -10,6 +10,7 @@ use super::*;
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
 use crate::core::test_support::{MockInputOnlyNode, ensure_test_mocks_registered};
 use crate::core::{InputLinkPortRef, OutputLinkPortRef};
+use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
 /// How many times the body of a [`SourceCountingItsBodyRuns`] has run.
 static BODY_RUNS_OF_THE_SOURCE: AtomicUsize = AtomicUsize::new(0);
@@ -74,8 +75,13 @@ fn a_start_whose_channel_cannot_open_is_refused_by_name_and_sets_up_no_node() {
 
     let refusal = stream
         .start()
-        .expect_err("a start whose link's channel cannot open is refused")
-        .to_string();
+        .expect_err("a start whose link's channel cannot open is refused");
+    assert_eq!(
+        refusal.kind.on_the_wire(),
+        DiagnosticKindOnTheWire::GraphCompileFailed,
+        "a start whose graph does not compile is refused as one: {refusal}"
+    );
+    let refusal = refusal.to_string();
 
     assert!(
         refusal.contains(&format!("'{refused_channel}'")),

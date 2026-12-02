@@ -19,9 +19,9 @@ use super::shader_node_program::ShaderNodeInputValueType;
 use crate::core::descriptors::NodeKind;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{
-    Graph, GraphNode, GraphNodeWithComponents, InputLinkPortRef, Link, LinkUniqueId, NodeRunId,
-    ShaderNodeFusedGroupComponent, ShaderNodeFusedGroupOfAnIsland, StateComponent,
-    cast_exposed_name_to_url_safe,
+    Graph, GraphNode, GraphNodeWithComponents, InputLinkPortRef, Link, LinkUniqueId,
+    NodeFailureCause, NodeRunId, ShaderNodeFusedGroupComponent, ShaderNodeFusedGroupOfAnIsland,
+    StateComponent, cast_exposed_name_to_url_safe,
 };
 
 /// The island a shader node evaluates, on the node whose Image leaves it, with where its
@@ -489,10 +489,14 @@ pub(crate) fn place_each_shader_node_island_on_its_host(
                     .first()
                     .and_then(|node| node.get::<StateComponent>())
                 {
-                    state.fail_with(format!(
-                        "shader node `{node_id}` reads its own Image through the shader nodes \
-                         it feeds, so no node evaluates their island. To fix: break the cycle"
-                    ));
+                    state.fail_as(
+                        NodeFailureCause::ShaderNodeInACycle,
+                        format!(
+                            "shader node `{node_id}` reads its own Image through the shader \
+                             nodes it feeds, so no node evaluates their island. To fix: break \
+                             the cycle"
+                        ),
+                    );
                 }
                 placed.in_a_cycle_no_node_evaluates.push(node_id.clone());
                 continue;

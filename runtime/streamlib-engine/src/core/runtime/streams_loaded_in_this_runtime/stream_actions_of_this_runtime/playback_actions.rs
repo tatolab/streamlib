@@ -216,7 +216,7 @@ impl Runner {
     pub(super) fn start_the_stream_paused_while_its_project_is(
         &self,
         stream: &Arc<LoadedStreamInThisRuntime>,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), StreamStartRefusal> {
         let directories_of_the_paused_projects = self
             .stream_actions
             .directories_of_the_paused_projects
@@ -633,10 +633,7 @@ impl Runner {
                             if still_held {
                                 record.mark_open_with_its_playback_stopped();
                             }
-                            record.fail_as(
-                                StreamFailureKind::StartRefused,
-                                start_refusal.to_string(),
-                            );
+                            record.fail_as(start_refusal.kind, start_refusal.to_string());
                         })
                     {
                         tracing::error!("{not_recorded}");

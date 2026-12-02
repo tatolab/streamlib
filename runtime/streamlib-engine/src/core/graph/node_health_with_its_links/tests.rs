@@ -138,7 +138,10 @@ fn a_failed_reader_with_a_link_not_wired_stays_failed() {
         .first()
         .and_then(|node| node.get::<StateComponent>())
         .expect("the reader keeps a state")
-        .fail_with("setup failed: no device");
+        .fail_as(
+            crate::core::graph::NodeFailureCause::SetupRefused,
+            "setup failed: no device",
+        );
 
     let (health, diagnostics) = the_health_and_diagnostics_of_the_reader(&graph, &reader);
 
@@ -149,7 +152,7 @@ fn a_failed_reader_with_a_link_not_wired_stays_failed() {
             .map(|diagnostic| diagnostic.kind)
             .collect::<Vec<_>>(),
         [
-            DiagnosticKindOnTheWire::NodeFailed,
+            DiagnosticKindOnTheWire::NodeSetupRefused,
             DiagnosticKindOnTheWire::LinkNotWired
         ]
     );

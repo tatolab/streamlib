@@ -16,7 +16,7 @@ use crate::core::compiler::compiler_ops::function_node_island::{
 };
 use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::deliver_the_unlinked_input_values_of_each_node;
 use crate::core::context::{
-    GpuContext, RuntimeContext, StreamClock, StreamClockReading,
+    GpuContext, RuntimeContext, StreamClock, StreamClockReading, StreamClockSpec,
     platform_audio_clock_for_one_stream,
 };
 use crate::core::error::PrivacyGatedCaptureDevice;
@@ -34,6 +34,8 @@ use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_
     the_live_nodes_as_given_of,
 };
 use crate::core::runtime::runtime::EngineResourcesSharedByEveryStream;
+use crate::core::runtime::streams_loaded_in_this_runtime::machine_state_directory::StreamFailureKind;
+use crate::core::runtime::streams_loaded_in_this_runtime::stream_condition::StreamStartRefusal;
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_step_coordinator::StreamStepCoordinatorOfOneStream;
 use crate::core::runtime::{RuntimeOperations, RuntimeStatus};
 use crate::core::runtime::operations_runtime::ALifecycleChange;
@@ -45,12 +47,8 @@ impl LoadedStreamInThisRuntime {
     fn this_streams_clock_starting_now(
         &self,
         engine: &EngineResourcesSharedByEveryStream,
+        stream_clock_spec: StreamClockSpec,
     ) -> Result<StreamClock> {
-        let stream_clock_spec = self.compiler.scope(|graph, _tx| graph.stream_clock_spec());
-        crate::core::context::refuse_a_stream_clock_this_runtime_cannot_run(
-            &stream_clock_spec,
-            self.stream_id(),
-        )?;
         let stream_clock = StreamClock::starting_now(stream_clock_spec);
         if stream_clock_spec.is_real() {
             return Ok(stream_clock);
@@ -129,11 +127,14 @@ impl LoadedStreamInThisRuntime {
     /// Start the stream: the engine's GPU context — created now when no stream
     /// has started — viewed through this stream's surface store and pipeline
     /// cache, its own runtime context, then a commit of every queued change.
-    pub fn start(self: &Arc<Self>) -> Result<()> {
+    ///
+    /// A refused start answers what its failure is beside the refusal.
+    pub fn start(self: &Arc<Self>) -> std::result::Result<(), StreamStartRefusal> {
         self.start_with_the_graph_state(GraphState::Running)
     }
 
-    pub fn start_paused(self: &Arc<Self>) -> Result<()> {
+    /// [`Self::start`], its graph paused.
+    pub fn start_paused(self: &Arc<Self>) -> std::result::Result<(), StreamStartRefusal> {
         self.start_with_the_graph_state(GraphState::Paused)
     }
 
@@ -141,26 +142,43 @@ impl LoadedStreamInThisRuntime {
     fn start_with_the_graph_state(
         self: &Arc<Self>,
         graph_state_at_the_start: GraphState,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), StreamStartRefusal> {
         let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
-        let _no_graph_edits_open =
-            self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Start)?;
+        let _no_graph_edits_open = self
+            .hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Start)
+            .map_err(StreamStartRefusal::as_a(
+                StreamFailureKind::GraphEditsHeldOpen,
+            ))?;
         let _one_start_or_stop_at_a_time = self.one_start_or_stop_at_a_time.lock();
         if self.this_streams_shutdown_escalation().is_requested() {
-            return Err(Error::Runtime(format!(
-                "the stream `{}` was not started: its shutdown has been requested, and a stream \
-                 that shut down is loaded again rather than restarted",
-                self.stream_id()
-            )));
+            return Err(StreamStartRefusal {
+                kind: StreamFailureKind::StreamShuttingDown,
+                refusal: Error::Runtime(format!(
+                    "the stream `{}` was not started: its shutdown has been requested, and a \
+                     stream that shut down is loaded again rather than restarted",
+                    self.stream_id()
+                )),
+            });
         }
         if let Some(why_it_cannot_play) =
             self.why_its_graph_as_held_keeps_this_stream_from_playing()
         {
-            return Err(Error::Runtime(format!(
-                "the stream `{}` was not started: {why_it_cannot_play}",
-                self.stream_id()
-            )));
+            return Err(StreamStartRefusal {
+                kind: why_it_cannot_play.kind,
+                refusal: Error::Runtime(format!(
+                    "the stream `{}` was not started: {why_it_cannot_play}",
+                    self.stream_id()
+                )),
+            });
         }
+        let stream_clock_spec = self.compiler.scope(|graph, _tx| graph.stream_clock_spec());
+        crate::core::context::refuse_a_stream_clock_this_runtime_cannot_run(
+            &stream_clock_spec,
+            self.stream_id(),
+        )
+        .map_err(StreamStartRefusal::as_a(
+            StreamFailureKind::StreamClockNotRunnable,
+        ))?;
         *self.status.lock() = RuntimeStatus::Starting;
         self.is_held_stopped.store(false, Ordering::Release);
         tracing::info!("[start] Starting the stream `{}`", self.stream_id());
@@ -171,11 +189,17 @@ impl LoadedStreamInThisRuntime {
             .gpu_context_view_for_a_starting_stream(|engine_gpu_context| {
                 self.this_streams_view_of_the_engines_gpu_context(engine_gpu_context)
             })
-            .map_err(|engine_refusal| {
-                Error::EngineResourceRefusedAtAStreamsStart(engine_refusal.to_string())
+            .map_err(|engine_refusal| StreamStartRefusal {
+                kind: StreamFailureKind::GpuContextNotMade,
+                refusal: Error::EngineResourceRefusedAtAStreamsStart(engine_refusal.to_string()),
             })?;
 
-        let stream_clock = Arc::new(self.this_streams_clock_starting_now(engine)?);
+        let stream_clock = Arc::new(
+            self.this_streams_clock_starting_now(engine, stream_clock_spec)
+                .map_err(StreamStartRefusal::as_a(
+                    StreamFailureKind::StreamClockBoardNotMade,
+                ))?,
+        );
         if graph_state_at_the_start == GraphState::Paused {
             stream_clock.hold_where_it_stands_for_a_pause();
         }
@@ -211,7 +235,11 @@ impl LoadedStreamInThisRuntime {
         *self.status.lock() = RuntimeStatus::Started;
 
         tracing::info!("[start] Committing pending graph operations");
-        self.compiler.commit(&this_streams_runtime_context)?;
+        self.compiler
+            .commit(&this_streams_runtime_context)
+            .map_err(StreamStartRefusal::as_a(
+                StreamFailureKind::GraphCompileFailed,
+            ))?;
         self.start_the_hand_over_of_what_wires_into_settings_carry(&this_streams_runtime_context);
 
         if !this_streams_runtime_context.stream_clock.spec().is_real() {
@@ -219,11 +247,16 @@ impl LoadedStreamInThisRuntime {
             if let Some(earlier_step_coordinator) = earlier_step_coordinator {
                 earlier_step_coordinator.stop();
             }
-            *self.step_coordinator.lock() = Some(StreamStepCoordinatorOfOneStream::start(
-                Weak::clone(&self.this_stream),
-                self.stream_id(),
-                Arc::clone(&this_streams_runtime_context.stream_clock),
-            )?);
+            *self.step_coordinator.lock() = Some(
+                StreamStepCoordinatorOfOneStream::start(
+                    Weak::clone(&self.this_stream),
+                    self.stream_id(),
+                    Arc::clone(&this_streams_runtime_context.stream_clock),
+                )
+                .map_err(StreamStartRefusal::as_a(
+                    StreamFailureKind::StepCoordinatorNotStarted,
+                ))?,
+            );
         }
 
         tracing::info!("[start] The stream `{}` started", self.stream_id());

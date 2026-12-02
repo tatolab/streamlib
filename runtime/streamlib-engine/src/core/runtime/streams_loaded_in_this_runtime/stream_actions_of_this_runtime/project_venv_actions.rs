@@ -217,3 +217,17 @@ fn move_the_unrecorded_import_folders_of_the_project_to_the_trash(
     }
     Ok(())
 }
+
+/// The project directory whose `.venv/bin/python` is `interpreter`; `None` when
+/// it is not one.
+pub(super) fn the_project_directory_whose_venv_holds(interpreter: &Path) -> Option<PathBuf> {
+    let venv_bin = interpreter.parent()?;
+    let venv = venv_bin.parent()?;
+    if interpreter.file_name()? != "python"
+        || venv_bin.file_name()? != "bin"
+        || venv.file_name()? != ".venv"
+    {
+        return None;
+    }
+    venv.parent().map(Path::to_path_buf)
+}
