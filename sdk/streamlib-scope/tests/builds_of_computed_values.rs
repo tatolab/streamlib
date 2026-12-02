@@ -120,8 +120,7 @@ fn the_builds_of_a_closed_scope_read_none_and_keep_no_value_alive() {
 }
 
 /// A build its device refused is built again by the worker on its own, with no write, once the
-/// device is free, whether the device was busy or the system could not read its device list,
-/// and a build that returned an error is not.
+/// device is free, whether the device was busy or the system could not read its device list.
 ///
 /// Mental-revert: a worker that builds a failed value again only on a write leaves the camera
 /// refused for good once the device frees, and this test times out on the frame that reads it.
@@ -130,7 +129,11 @@ fn a_build_its_device_refused_is_built_again_on_its_own_once_the_device_is_free(
     for refused_because in [WhyTheDeviceRefused::Busy, WhyTheDeviceRefused::ListNotRead] {
         a_build_refused_for_this_reason_is_built_again_once_the_device_is_free(refused_because);
     }
+}
 
+/// A build that returned an error is built again only on a write, never on its own.
+#[test]
+fn a_build_that_returned_an_error_waits_for_a_write() {
     let errors = Arc::new(AtomicUsize::new(0));
     let mut declared = ScopeBeingDeclared::new();
     let level = declared.input(2_u32);

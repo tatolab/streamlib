@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A device that refused a module's open: missing, busy, not permitted, or not looked up since the
-//! system could not list its devices, each its own status on the table, raised to the module's Python half as `tatolab.stream.DeviceRefused` and read
-//! back from it.
+//! system could not list its devices, each its own status on the table, raised to the module's
+//! Python half as `tatolab.stream.DeviceRefused` and read back from it.
 
 use crate::module_host_table_abi::{
     MODULE_HOST_TABLE_STATUS_DEVICE_BUSY, MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ,

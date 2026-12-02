@@ -21,8 +21,9 @@ class DeviceRefused(OSError):
     its devices.
 
     Raised in a build, the node shows `device_missing`, `device_busy`, `device_not_permitted` or
-    `device_list_not_read`, and the runtime builds it again by itself, instead of the `computed_value_build_failed` a refusal over one of its values shows.
-    `words` name the device and what to change.
+    `device_list_not_read`, and the runtime builds it again by itself, instead of the
+    `computed_value_build_failed` a refusal over one of its values shows. `words` name the device
+    and what to change.
     """
 
     why: WhyTheDeviceRefused
