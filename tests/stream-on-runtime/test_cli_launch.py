@@ -95,7 +95,7 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_stop
 ):
     """The MVP minute's observable half, for both verbs.
 
-    `open --play` returns once the open and playback are accepted and `dev` is ended by a Ctrl-C;
+    `open --play` returns once the open is accepted and `dev` is ended by a Ctrl-C;
     neither ends the stream, which the runtime records and runs on until
     `tatolab stop` — so a divergence in load, listing or persistence between
     them is a defect in the load path itself.
@@ -581,9 +581,9 @@ def test_a_projects_log_holds_every_stream_and_its_failed_syncs_uv_lines_read_by
     app_directory = make_tatolab_project({"stream.py": STREAM_PY_WITH_TWO_STREAMS})
     project_directory = str(app_directory.resolve())
     opened = client.call_tool("open_project", {"project_directory": project_directory})
-    assert client.stream_action_once_ended(opened["action"])["state"] == "done"
-    run = client.call_tool("start_playback", {"project_directory": project_directory})
-    loaded_streams = client.stream_action_once_ended(run["action"])["streams"]
+    opened_once_ended = client.stream_action_once_ended(opened["action"])
+    assert opened_once_ended["state"] == "done", opened_once_ended
+    loaded_streams = opened_once_ended["streams"]
     assert [loaded["state"] for loaded in loaded_streams] == ["running", "running"], loaded_streams
     running_ids = {loaded["stream"] for loaded in loaded_streams}
     assert (app_directory / ".tatolab" / "logs" / "project.jsonl").is_file()
@@ -626,21 +626,19 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document
 
     stream_run = load_the_projects_stream(tatolabd, app_directory)
 
-    ended_playback = stream_run.action_once_ended(timeout=NODE_READY_TIMEOUT_SECONDS)
-    assert ended_playback["state"] == "done", ended_playback
-    assert {stream["stream"]: stream["state"] for stream in ended_playback["streams"]} == {
+    ended_open = stream_run.action_once_ended(timeout=NODE_READY_TIMEOUT_SECONDS)
+    assert ended_open["state"] == "done", ended_open
+    assert {stream["stream"]: stream["state"] for stream in ended_open["streams"]} == {
         stream_id_of("camera"): "running",
         stream_id_of("preview"): "running",
-    }, ended_playback
-    open_action = stream_run.stdout_text.split(" ", 1)[0]
+        stream_id_of("broken"): "failed",
+    }, ended_open
     assert stream_run.stdout_text == (
-        f"{open_action} queued: open of {app_directory.resolve()}\n"
-        "  follow it: tatolab logs -f\n"
-        f"{ended_playback['action']} queued: start_playback of {app_directory.resolve()}\n"
+        f"{ended_open['action']} queued: open of {app_directory.resolve()}\n"
         "  follow it: tatolab logs -f\n"
     ), stream_run.stdout_text
     failed_stream = stream_run.failed_stream()
-    assert failed_stream is not None, ended_playback
+    assert failed_stream is not None, ended_open
     assert failed_stream[0] == stream_id_of("broken"), failed_stream
     assert "`streams/broken.graph.json` does not load" in failed_stream[1], failed_stream[1]
 

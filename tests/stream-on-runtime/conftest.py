@@ -91,7 +91,7 @@ QUEUED_STREAM_ACTION_LINE_PATTERN = re.compile(
     r"^(?:tatolab dev: )?(?P<action>\S+) queued: (?P<kind>\S+) of ", re.MULTILINE
 )
 
-#: The verb `run_stream` starts a stream with: the open of its project, its playback queued behind.
+#: The verb `run_stream` starts a stream with: the open of its project, which runs it.
 OPEN_AND_PLAY_VERB = "open"
 
 TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS = 120.0
@@ -267,13 +267,12 @@ class StartedRuntimeProcesses:
 
 class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     """A started `tatolab open --play` or `tatolab dev`. `open --play` prints `<action> queued:
-    open of <project>`, then `<action> queued: start_playback of <project>`, and exits 0 once
-    both are queued, and 1 with its refusal on standard error. `dev` writes those lines as notes
-    on standard error — its open, its playback, then a load per settled save — and follows the
-    project's log on standard output; a Ctrl-C to it ends the following and leaves the streams
-    loaded. The playback is the load a test follows: what it did is its action's, read with
-    `describe_stream_action`, and its streams' listing; a stream the open failed is read from the
-    open's action."""
+    open of <project>` — the open runs the project, and `--play` adds nothing — and exits 0 once
+    it is queued, and 1 with its refusal on standard error. `dev` writes that line as a note on
+    standard error — its open, or a load when the project is already open, then a load per
+    settled save — and follows the project's log on standard output; a Ctrl-C to it ends the
+    following and leaves the streams loaded. The open is the load a test follows: what it did is
+    its action's, read with `describe_stream_action`, and its streams' listing."""
 
     def __init__(
         self,
@@ -305,8 +304,8 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def _actions_open_and_play_queued(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS
     ) -> "list[re.Match[str]]":
-        """Each action `open --play` queued, the open's first, once it exited 0; a refused one
-        fails the test with the refusal."""
+        """Each action `open --play` queued — its open — once it exited 0; a refused one fails
+        the test with the refusal."""
         exit_status = self.await_exit(timeout=timeout)
         assert exit_status == 0, (
             f"`{self.command_description}` exited {exit_status}, its load refused: "
@@ -322,18 +321,18 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def queued_action(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> str:
-        """The id of the `occurrence`-th load this verb queued, the playback first. `open --play`
+        """The id of the `occurrence`-th load this verb queued, the open first. `open --play`
         queues one: it is waited to its exit, and a refused load fails the test with the
         refusal."""
         if self.verb != "dev":
-            assert occurrence == 1, "`tatolab open --play` queues one playback"
+            assert occurrence == 1, "`tatolab open --play` queues one open"
             return self._actions_open_and_play_queued(timeout=timeout)[-1].group("action")
         queued_note_count = 0
 
         def observe(line: str) -> Any:
             nonlocal queued_note_count
             queued_note = QUEUED_STREAM_ACTION_LINE_PATTERN.match(line.rstrip("\n"))
-            if queued_note is None or queued_note.group("kind") == "open":
+            if queued_note is None:
                 return NOT_YET_SEEN
             queued_note_count += 1
             return queued_note.group("action") if queued_note_count == occurrence else NOT_YET_SEEN
@@ -394,7 +393,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "list[dict[str, Any]]":
         """`describe_stream_action` of the `occurrence`-th load — or, for `open --play`, of its
-        open and its playback, the open first — once each ended."""
+        open — once each ended."""
         if self.verb == "dev":
             return [self.action_once_ended(timeout=timeout, occurrence=occurrence)]
         return [
@@ -405,8 +404,8 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def failed_stream(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "tuple[str, str] | None":
-        """The stream the `occurrence`-th load — or, for `open --play`, its open or its
-        playback — recorded failed and why, as the runtime lists it; `None` when it took in
+        """The stream the `occurrence`-th load — or, for `open --play`, its open — recorded
+        failed and why, as the runtime lists it; `None` when it took in
         none failed."""
         ended_actions = self.actions_once_ended(timeout=timeout, occurrence=occurrence)
         failed_stream_ids = [

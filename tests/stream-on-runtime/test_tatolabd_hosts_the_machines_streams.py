@@ -413,11 +413,8 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     def open_and_play_project(
         agent: McpJsonRpcClientOverTheVerb, project_directory: Path
     ) -> "dict[str, Any]":
-        """The one stream of `project_directory` once `open_project` holds it stopped and
-        `start_playback` plays it."""
-        opened = the_one_stream_of_the_project_action_once_done(agent, project_directory, "open_project")
-        assert opened["state"] == "stopped", opened
-        return the_one_stream_of_the_project_action_once_done(agent, project_directory, "start_playback")
+        """The one stream of `project_directory` once `open_project`, which plays it, is done."""
+        return the_one_stream_of_the_project_action_once_done(agent, project_directory, "open_project")
 
     # Two projects run, both running.
     agent = start_mcp_session_over_the_verb()

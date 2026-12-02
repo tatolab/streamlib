@@ -171,7 +171,7 @@ def test_the_scaffolded_app_reaches_a_running_graph(
     """What `tatolab new` writes must actually run, frame after frame.
 
     Run exactly as scaffolded: `new` has the runtime write the starter, one test
-    pattern source, and open it held stopped, and `start_playback` plays it. A
+    pattern source, and open it, which plays it. A
     listed stream alone proves almost nothing here: it is listed whether or not
     the source ever writes, so the assertion that carries this test is the count
     of frames the source wrote on `video` while a viewer read it, which catches a
@@ -180,10 +180,6 @@ def test_the_scaffolded_app_reaches_a_running_graph(
     tatolabd = start_tatolabd()
     app_directory = make_scaffolded_tatolab_project(tatolabd)
     local_api = tatolabd.local_api_client()
-    queued_playback = local_api.call_tool(
-        "start_playback", {"project_directory": str(app_directory)}
-    )
-    assert local_api.stream_action_once_ended(queued_playback["action"])["state"] == "done"
 
     stream_id = stream_id_of_the_project(app_directory)
     live_graph = local_api.await_every_node_running(stream=stream_id)

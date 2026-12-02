@@ -335,15 +335,9 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
         f"{example} did not open: {json.dumps(opened)}\n{tatolabd.recent_stderr()}"
     )
 
-    queued = local_api.call_tool(
-        "start_playback", {"project_directory": project_directory}
-    )
-    played = local_api.stream_action_once_ended(
-        queued["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
-    )
-    states = {stream["stream"]: stream["state"] for stream in played["streams"]}
-    assert played["state"] == "done" and set(states.values()) == {"running"}, (
-        f"{example} did not play: {json.dumps(played)}\n{tatolabd.recent_stderr()}"
+    states = {stream["stream"]: stream["state"] for stream in opened["streams"]}
+    assert set(states.values()) == {"running"}, (
+        f"{example} did not play: {json.dumps(opened)}\n{tatolabd.recent_stderr()}"
     )
 
     for stream_id in states:
