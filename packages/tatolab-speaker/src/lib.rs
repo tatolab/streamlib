@@ -23,7 +23,7 @@ use pyo3::prelude::*;
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioBlockRequestedByDevice, ModuleHostAudioPlaybackStream,
     ModuleHostAudioPlaybackStreamRequest, ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat,
-    ModuleHostCallTooSlowForAFrame, ModuleHostLogLevel,
+    ModuleHostCallTooSlowForAFrame, ModuleHostError, ModuleHostLogLevel,
 };
 
 use audio_block_draining::{AudioBlockDraining, SPEAKER_LOG_TARGET};
@@ -155,7 +155,7 @@ impl SpeakerPlayback {
                     sample_format: Some(sample_format),
                 })
             })
-            .map_err(|refusal| PyRuntimeError::new_err(format!("SpeakerSink: {refusal}")))?;
+            .map_err(raised_by_the_speaker)?;
         Ok(Self {
             module_host,
             stream_format: playback_stream.stream_format(),
@@ -259,7 +259,7 @@ impl SpeakerPlayback {
         let audio_input_port = self
             .module_host
             .open_input_port(AUDIO_INPUT_PORT)
-            .map_err(|refusal| PyRuntimeError::new_err(format!("SpeakerSink: {refusal}")))?;
+            .map_err(raised_by_the_speaker)?;
         let playback_stream_format = self.stream_format;
         let sizing = SpeakerSizingFromTheDevicePeriod::for_format_and_reported_period(
             playback_stream_format,
@@ -310,7 +310,7 @@ impl SpeakerPlayback {
         });
         if let Err(refusal) = started {
             self.close(python);
-            return Err(PyRuntimeError::new_err(format!("SpeakerSink: {refusal}")));
+            return Err(raised_by_the_speaker(refusal));
         }
         Ok(())
     }
@@ -319,6 +319,16 @@ impl SpeakerPlayback {
     /// back and log what the playback played. Idempotent.
     fn close(&mut self, python: Python<'_>) {
         python.detach(|| self.stop_playing_and_draining());
+    }
+}
+
+/// What `refusal`, the module host's, raises in Python: a device's refusal as
+/// `tatolab.stream.DeviceRefused`, so the node shows its device's kind, and any other as the
+/// speaker's own error.
+fn raised_by_the_speaker(refusal: ModuleHostError) -> PyErr {
+    match refusal {
+        ModuleHostError::DeviceRefused { .. } => PyErr::from(refusal),
+        refusal => PyRuntimeError::new_err(format!("SpeakerSink: {refusal}")),
     }
 }
 

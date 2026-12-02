@@ -46,9 +46,7 @@ impl HostCameraDoor {
             ModuleHostCallTooSlowForAFrame::OpensADevice,
             "HostCameraDoor",
         )?;
-        let virtual_camera_stream = module_host
-            .open_virtual_camera_stream(&camera_name)
-            .map_err(refused)?;
+        let virtual_camera_stream = module_host.open_virtual_camera_stream(&camera_name)?;
         Ok(Self {
             camera_name,
             virtual_camera_stream: Some(virtual_camera_stream),

@@ -608,42 +608,95 @@ pub fn the_capture_device_at_or_the_first_found(
         Some(path) => Ok(std::fs::canonicalize(path)
             .map(|resolved| resolved.to_string_lossy().into_owned())
             .unwrap_or_else(|_| path.to_string())),
-        None => list_v4l2_capture_devices()
-            .into_iter()
-            .next()
-            .map(|(path, _)| path)
-            .ok_or_else(|| {
-                CameraCaptureRefusal::by_the_camera(
-                    ModuleHostWhyTheDeviceRefused::Missing,
-                    "no camera found: nothing under /dev/video* reports video capture",
-                )
-            }),
+        None => the_first_capture_device_of(list_v4l2_capture_nodes()),
+    }
+}
+
+/// The first capture device `listing` holds; refused by the camera as not permitted when none
+/// is listed and a node refused this user, and as missing otherwise.
+fn the_first_capture_device_of(
+    listing: V4l2CaptureNodeListing,
+) -> Result<String, CameraCaptureRefusal> {
+    if let Some((path, _)) = listing.capture_devices.into_iter().next() {
+        return Ok(path);
+    }
+    if listing.nodes_not_permitted.is_empty() {
+        return Err(CameraCaptureRefusal::by_the_camera(
+            ModuleHostWhyTheDeviceRefused::Missing,
+            "no camera found: nothing under /dev/video* reports video capture",
+        ));
+    }
+    Err(CameraCaptureRefusal::by_the_camera(
+        ModuleHostWhyTheDeviceRefused::NotPermitted,
+        format!(
+            "no camera found that this user may open: {} refused this user, so whether any of \
+             them is a camera could not be checked. Add the user to the group that owns them \
+             (usually `video`), then log in again",
+            listing.nodes_not_permitted.join(", ")
+        ),
+    ))
+}
+
+/// The `/dev/video*` nodes, by node index: those that report video capture, as `(path, card
+/// name)`, and the paths of those that refused this user.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct V4l2CaptureNodeListing {
+    capture_devices: Vec<(String, String)>,
+    nodes_not_permitted: Vec<String>,
+}
+
+fn list_v4l2_capture_nodes() -> V4l2CaptureNodeListing {
+    let Ok(entries) = std::fs::read_dir("/dev") else {
+        return V4l2CaptureNodeListing::default();
+    };
+    let mut nodes: Vec<(u32, String)> = entries
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            let file_name = entry.file_name().into_string().ok()?;
+            let node_index = file_name.strip_prefix("video")?.parse::<u32>().ok()?;
+            Some((node_index, entry.path().to_string_lossy().into_owned()))
+        })
+        .collect();
+    nodes.sort_by_key(|(node_index, _)| *node_index);
+    let mut listing = V4l2CaptureNodeListing::default();
+    for (_, path) in nodes {
+        let probed = v4l::Device::with_path(&path).map(|device| {
+            device
+                .query_caps()
+                .ok()
+                .filter(|capabilities| {
+                    capabilities
+                        .capabilities
+                        .contains(v4l::capability::Flags::VIDEO_CAPTURE)
+                })
+                .map(|capabilities| capabilities.card)
+        });
+        listing.note(path, probed);
+    }
+    listing
+}
+
+impl V4l2CaptureNodeListing {
+    /// Note the node at `path` as `probed`: its card name where it reports video capture, nothing
+    /// where it does not, or the failure to open it, kept when it refused this user.
+    fn note(&mut self, path: String, probed: std::io::Result<Option<String>>) {
+        match probed {
+            Ok(Some(card_name)) => self.capture_devices.push((path, card_name)),
+            Ok(None) => {}
+            Err(open_failure) => {
+                if why_the_camera_refused(&open_failure)
+                    == Some(ModuleHostWhyTheDeviceRefused::NotPermitted)
+                {
+                    self.nodes_not_permitted.push(path);
+                }
+            }
+        }
     }
 }
 
 /// Every `/dev/video*` node that reports video capture, as `(path, card name)`, by node index.
 pub fn list_v4l2_capture_devices() -> Vec<(String, String)> {
-    let Ok(entries) = std::fs::read_dir("/dev") else {
-        return Vec::new();
-    };
-    let mut devices: Vec<(u32, String, String)> = entries
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| {
-            let file_name = entry.file_name().into_string().ok()?;
-            let node_index = file_name.strip_prefix("video")?.parse::<u32>().ok()?;
-            let path = entry.path().to_string_lossy().into_owned();
-            let capabilities = v4l::Device::with_path(&path).ok()?.query_caps().ok()?;
-            capabilities
-                .capabilities
-                .contains(v4l::capability::Flags::VIDEO_CAPTURE)
-                .then_some((node_index, path, capabilities.card))
-        })
-        .collect();
-    devices.sort_by_key(|(node_index, _, _)| *node_index);
-    devices
-        .into_iter()
-        .map(|(_, path, card_name)| (path, card_name))
-        .collect()
+    list_v4l2_capture_nodes().capture_devices
 }
 
 /// Why the camera itself refused, read off the errno of `failure`; `None` for a failure that
@@ -824,6 +877,77 @@ mod tests {
         assert_eq!(
             why_the_camera_refused(&open_failure),
             Some(ModuleHostWhyTheDeviceRefused::Missing)
+        );
+    }
+
+    /// A node that refused this user is kept as not permitted, a capture node is listed by its
+    /// card, and a node that is missing or reports no capture is left out.
+    ///
+    /// Mental revert: drop every node that fails to open, and a user outside the `video` group
+    /// is told no camera is attached.
+    #[test]
+    fn a_node_that_refused_this_user_is_kept_and_a_capture_node_listed() {
+        let mut listing = V4l2CaptureNodeListing::default();
+        listing.note(
+            "/dev/video0".to_owned(),
+            Err(std::io::Error::from_raw_os_error(libc::EACCES)),
+        );
+        listing.note(
+            "/dev/video1".to_owned(),
+            Err(std::io::Error::from_raw_os_error(libc::EPERM)),
+        );
+        listing.note(
+            "/dev/video2".to_owned(),
+            Err(std::io::Error::from_raw_os_error(libc::ENOENT)),
+        );
+        listing.note("/dev/video3".to_owned(), Ok(None));
+        listing.note("/dev/video4".to_owned(), Ok(Some("Desk cam".to_owned())));
+        assert_eq!(
+            listing,
+            V4l2CaptureNodeListing {
+                capture_devices: vec![("/dev/video4".to_owned(), "Desk cam".to_owned())],
+                nodes_not_permitted: vec!["/dev/video0".to_owned(), "/dev/video1".to_owned()],
+            }
+        );
+    }
+
+    /// With no capture device listed, a node that refused this user makes the camera not
+    /// permitted rather than missing; with none refused it is missing, and a listed device is
+    /// the one taken.
+    ///
+    /// Mental revert: decide missing whatever refused, and a user outside the `video` group is
+    /// told no camera is attached.
+    #[test]
+    fn no_camera_this_user_may_open_is_not_permitted_and_no_camera_at_all_is_missing() {
+        let not_permitted = the_first_capture_device_of(V4l2CaptureNodeListing {
+            capture_devices: Vec::new(),
+            nodes_not_permitted: vec!["/dev/video0".to_owned(), "/dev/video1".to_owned()],
+        })
+        .expect_err("no device is listed");
+        assert_eq!(
+            not_permitted.why_the_camera_refused,
+            Some(ModuleHostWhyTheDeviceRefused::NotPermitted)
+        );
+        assert!(
+            not_permitted.words.contains("/dev/video0, /dev/video1"),
+            "{}",
+            not_permitted.words
+        );
+
+        let missing = the_first_capture_device_of(V4l2CaptureNodeListing::default())
+            .expect_err("no device is listed");
+        assert_eq!(
+            missing.why_the_camera_refused,
+            Some(ModuleHostWhyTheDeviceRefused::Missing)
+        );
+
+        assert_eq!(
+            the_first_capture_device_of(V4l2CaptureNodeListing {
+                capture_devices: vec![("/dev/video2".to_owned(), "Desk cam".to_owned())],
+                nodes_not_permitted: vec!["/dev/video0".to_owned()],
+            })
+            .expect("a device is listed"),
+            "/dev/video2"
         );
     }
 

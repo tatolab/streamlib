@@ -17,6 +17,7 @@ use crate::core::context::{
     AudioCaptureStream, AudioClockConfig, AudioDeviceStreamRequest, CaptureDeviceAccessPrompting,
     CapturedAudioBlockFromDevice, RequestedAudioStreamFormat, SoftwareAudioClock,
 };
+use crate::core::error::{DeviceRefusal, Error, WhyTheDeviceRefused};
 
 use super::audio_objects_and_device_discovery::{
     CoreAudioStreamDirection, default_device_object_id,
@@ -182,4 +183,16 @@ fn a_stream_the_user_refused_reports_the_microphone_refusal_and_never_hands_off(
     let restart = stream.start_delivering_to(Box::new(|_block| {}));
     let refusal = restart.expect_err("starting a stream the user refused fails");
     assert!(refusal.to_string().contains("Microphone"), "{refusal}");
+    // Mental revert: refuse the start as a bad configuration, and a microphone the person
+    // must allow in System Settings reads as a value of the node to change.
+    assert!(
+        matches!(
+            refusal,
+            Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::NotPermitted,
+                ..
+            })
+        ),
+        "the person's refusal is the device's, not permitted: {refusal:?}"
+    );
 }
