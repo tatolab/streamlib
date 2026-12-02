@@ -85,7 +85,7 @@ fn a_monitor_of_it_opens(sink_name: &str) -> bool {
 /// One audio node the session's registry holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PipeWireAudioNode {
-    /// `node.name`: what a capture stream targets.
+    /// `node.name`: what a stream in either direction targets.
     pub(super) node_name: String,
     /// `node.description`, else `node.nick`.
     pub(super) node_description: Option<String>,
