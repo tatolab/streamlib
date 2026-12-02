@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 8
+    "x-contract-revision": 9
   },
   "methods": [
     {
@@ -8956,6 +8956,11 @@
             "type": "string",
             "const": "device_not_permitted",
             "description": "A node's setup or the build of one of its computed values was refused by its device,\nwhich this runtime is not permitted to open. The words name the device and what grants\nit."
+          },
+          {
+            "type": "string",
+            "const": "device_list_not_read",
+            "description": "A node's setup or the build of one of its computed values could not look up its device,\nsince the system failed a read of its device list. The words name the system's failure."
           },
           {
             "type": "string",

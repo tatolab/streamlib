@@ -135,10 +135,11 @@ pub fn list_a_projects_node_types_and_graph_generators_from_source(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     #[test]
     fn the_listing_runs_its_entry_isolated_in_the_projects_venv() {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
 
         let command = project_node_type_listing_command(project_directory.path());
 
@@ -159,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_listing_whose_interpreter_cannot_start_is_refused_naming_the_project() {
-        let project_directory = tempfile::tempdir().unwrap();
+        let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
 
         let refusal = list_a_projects_node_types_and_graph_generators_from_source(
             project_directory.path(),

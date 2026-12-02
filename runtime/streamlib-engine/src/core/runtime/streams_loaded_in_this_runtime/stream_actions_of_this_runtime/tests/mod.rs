@@ -729,6 +729,7 @@ mod playback;
 mod project_lifecycle;
 mod project_removal;
 mod project_venv;
+mod projects_opened_running;
 mod recorded_stream_reload;
 mod refused_starts_made_again;
 mod run_refusals;

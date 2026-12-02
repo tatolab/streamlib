@@ -4,6 +4,7 @@
 //! A venv sync followed package by package through the stream action resources.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// A run whose venv the runtime's uv makes is followed live through the resource of the actions
 /// under way: a listen on it is told as uv starts each download, the resource then holds each
@@ -14,7 +15,8 @@ async fn a_venv_sync_is_followed_package_by_package_through_the_stream_action_re
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
-    let uv_directory = tempfile::tempdir().expect("a directory for the runtime unit's uv");
+    let uv_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a directory for the runtime unit's uv");
     let downloads_released = uv_directory.path().join("released");
     let uv_writing_what_uv_writes = uv_directory.path().join("uv");
     write_an_executable_script_from_a_child_process(

@@ -1,8 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A device that refused a node: missing, busy or not permitted, a cause outside the node's
-//! graph, told apart from a refusal over one of the node's values.
+//! A device that refused a node: missing, busy, not permitted, or not looked up since the system
+//! could not list its devices, a cause outside the node's graph, told apart from a refusal over
+//! one of the node's values.
 
 use std::fmt;
 
@@ -15,20 +16,28 @@ pub enum WhyTheDeviceRefused {
     Busy,
     /// This runtime is not permitted to open the device.
     NotPermitted,
+    /// The system failed a read of its device list, so the device could not be looked up.
+    ListNotRead,
 }
 
 impl WhyTheDeviceRefused {
     /// Every reason.
-    pub const EVERY: [Self; 3] = [Self::Missing, Self::Busy, Self::NotPermitted];
+    pub const EVERY: [Self; 4] = [
+        Self::Missing,
+        Self::Busy,
+        Self::NotPermitted,
+        Self::ListNotRead,
+    ];
 
-    /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy` or
-    /// `not_permitted`.
+    /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy`,
+    /// `not_permitted` or `list_not_read`.
     #[must_use]
     pub const fn as_python_spells_it(self) -> &'static str {
         match self {
             Self::Missing => "missing",
             Self::Busy => "busy",
             Self::NotPermitted => "not_permitted",
+            Self::ListNotRead => "list_not_read",
         }
     }
 
@@ -36,12 +45,9 @@ impl WhyTheDeviceRefused {
     /// names no reason.
     #[must_use]
     pub fn of_the_python_spelling(spelled: &str) -> Option<Self> {
-        match spelled {
-            "missing" => Some(Self::Missing),
-            "busy" => Some(Self::Busy),
-            "not_permitted" => Some(Self::NotPermitted),
-            _ => None,
-        }
+        Self::EVERY
+            .into_iter()
+            .find(|why| why.as_python_spells_it() == spelled)
     }
 }
 

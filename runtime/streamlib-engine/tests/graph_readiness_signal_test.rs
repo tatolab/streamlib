@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
 use streamlib::sdk::descriptors::{
@@ -60,7 +61,8 @@ fn register_test_type(short: &str) -> NodeClassImportPath {
 #[test]
 #[serial]
 fn a_graph_with_no_nodes_has_nothing_to_wait_for() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
 
@@ -72,7 +74,8 @@ fn a_graph_with_no_nodes_has_nothing_to_wait_for() {
 #[test]
 #[serial]
 fn a_graph_that_was_never_started_is_not_reported_as_running() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
     let node_run_id = stream
@@ -100,7 +103,8 @@ fn a_graph_that_was_never_started_is_not_reported_as_running() {
 #[test]
 #[serial]
 fn a_failure_behind_a_node_that_never_starts_is_still_reported() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
     stream
@@ -130,7 +134,8 @@ fn a_failure_behind_a_node_that_never_starts_is_still_reported() {
 #[test]
 #[serial]
 fn a_node_that_failed_ends_the_wait_without_burning_the_timeout() {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
     let _ = stream.add_node(NodeSpec::new(

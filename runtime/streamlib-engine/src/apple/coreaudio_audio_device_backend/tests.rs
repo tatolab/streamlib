@@ -213,16 +213,21 @@ fn a_named_device_is_missing_only_when_the_listing_holds_none_by_its_id() {
     );
 }
 
-/// A read of the device list CoreAudio failed is refused as itself, naming the status, and
-/// never as a device missing; a read that worked passes its devices on.
+/// A read of the device list CoreAudio failed is refused as the device list not read, naming
+/// the status, and never as a device missing; a read that worked passes its devices on.
 ///
 /// Mental revert: read a failed list as an empty one, and a named microphone is reported missing
-/// without anything having been listed.
+/// without anything having been listed; refuse it as a runtime error, and a computed value
+/// opening the microphone shows `computed_value_build_failed`, which the runtime never retries.
 #[test]
 fn a_device_list_coreaudio_could_not_read_is_its_own_refusal() {
     let refusal = the_system_devices_as_read(Err(-1)).expect_err("the read failed");
-    let Error::Runtime(words) = &refusal else {
-        panic!("its own refusal, not {refusal:?}");
+    let Error::DeviceRefused(DeviceRefusal {
+        why: WhyTheDeviceRefused::ListNotRead,
+        words,
+    }) = &refusal
+    else {
+        panic!("the device list not read, not {refusal:?}");
     };
     assert!(
         words.contains("could not list") && words.contains(&osstatus_text(-1)),

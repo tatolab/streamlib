@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
 fn an_action_whose_body_panics_is_recorded_failed_and_its_projects_next_action_runs() {
     let runner = a_runner_recording_its_streams_in(None);
-    let project = tempfile::tempdir().unwrap();
+    let project = a_temporary_directory_at_owner_only_mode().unwrap();
     let queue_of_each_project = &runner.stream_actions.stream_action_queue_of_each_project;
     let an_action_of_the_project = |action_id: &str| StreamAction {
         action_id: action_id.to_string(),
@@ -51,7 +52,7 @@ fn an_action_whose_body_panics_is_recorded_failed_and_its_projects_next_action_r
 #[test]
 #[serial]
 fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let waiting_on_its_venv =
         ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -156,7 +157,7 @@ fn an_action_never_held_is_refused_naming_it() {
 #[test]
 #[serial]
 fn a_stop_then_a_run_of_the_project_each_finish_in_order_behind_the_run_ahead_of_them() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -210,7 +211,7 @@ fn a_stop_then_a_run_of_the_project_each_finish_in_order_behind_the_run_ahead_of
 #[test]
 #[serial]
 fn a_stop_queued_behind_a_run_queued_behind_a_stop_stops_the_project_last() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -273,7 +274,7 @@ fn a_stop_queued_behind_a_run_queued_behind_a_stop_stops_the_project_last() {
 #[test]
 #[serial]
 fn a_queued_stop_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_leaves_none() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -347,7 +348,7 @@ fn a_running_stop_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
 #[test]
 #[serial]
 fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its_reloads() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let records = records_in(state_directory.path());
     project.hold_the_streams(&["camera", "mic"], &[]);
@@ -408,7 +409,7 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
 #[test]
 #[serial]
 fn a_stop_queued_behind_a_load_shows_its_stream_stopping_once_the_load_has_run() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");

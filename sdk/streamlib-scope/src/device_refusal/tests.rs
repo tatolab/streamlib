@@ -24,13 +24,15 @@ fn every_reason_is_listed() {
     let listed = |why: WhyTheDeviceRefused| match why {
         WhyTheDeviceRefused::Missing
         | WhyTheDeviceRefused::Busy
-        | WhyTheDeviceRefused::NotPermitted => WhyTheDeviceRefused::EVERY.contains(&why),
+        | WhyTheDeviceRefused::NotPermitted
+        | WhyTheDeviceRefused::ListNotRead => WhyTheDeviceRefused::EVERY.contains(&why),
     };
     assert!(WhyTheDeviceRefused::EVERY.into_iter().all(listed));
     for why in [
         WhyTheDeviceRefused::Missing,
         WhyTheDeviceRefused::Busy,
         WhyTheDeviceRefused::NotPermitted,
+        WhyTheDeviceRefused::ListNotRead,
     ] {
         assert!(listed(why), "{why:?}");
     }

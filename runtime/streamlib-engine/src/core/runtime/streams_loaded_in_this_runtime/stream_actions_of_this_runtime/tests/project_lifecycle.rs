@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use super::*;
 use crate::core::descriptors::NodeDescriptor;
 use streamlib_project_repository::{PROJECT_VIEWS_DIRECTORY, TATOLAB_VIEW_MANIFEST_FILE_NAME};
@@ -17,7 +18,7 @@ fn a_directory_holding_only_a_venv() -> ProjectWithGraphDocuments {
 #[test]
 #[serial]
 fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_the_folders_name() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let first_commits = Arc::new(Mutex::new(Vec::new()));
     let first_commits_made = Arc::clone(&first_commits);
@@ -96,7 +97,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
 #[test]
 #[serial]
 fn a_create_over_a_scaffold_file_fails_its_action_with_nothing_written() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = a_directory_holding_only_a_venv();
     std::fs::create_dir_all(project.path().join("streams")).unwrap();
@@ -155,7 +156,7 @@ fn a_runner_whose_unit_carries_two_samples(
     streams_directory: &Path,
 ) -> (Arc<Runner>, tempfile::TempDir) {
     ensure_test_mocks_registered();
-    let runtime_unit_root = tempfile::tempdir().unwrap();
+    let runtime_unit_root = a_temporary_directory_at_owner_only_mode().unwrap();
     let lend_directory = runtime_unit_root.path().join("lib/tatolab/lend");
     std::fs::create_dir_all(&lend_directory).unwrap();
     let samples_directory = sample_projects_directory_beside_the_lend(&lend_directory).unwrap();
@@ -198,7 +199,7 @@ fn a_runner_whose_unit_carries_two_samples(
 #[test]
 #[serial]
 fn the_samples_the_runtime_unit_carries_are_listed_in_name_order() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let (runner, _runtime_unit_root) =
         a_runner_whose_unit_carries_two_samples(state_directory.path());
 
@@ -231,7 +232,7 @@ fn the_samples_the_runtime_unit_carries_are_listed_in_name_order() {
 #[test]
 #[serial]
 fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_stream() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let (runner, runtime_unit_root) =
         a_runner_whose_unit_carries_two_samples(state_directory.path());
     let first_commits = Arc::new(Mutex::new(Vec::new()));
@@ -305,7 +306,7 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_strea
 #[test]
 #[serial]
 fn a_create_from_a_sample_the_unit_does_not_carry_is_refused_naming_the_ones_it_does() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let (runner, _runtime_unit_root) =
         a_runner_whose_unit_carries_two_samples(state_directory.path());
     let project = a_directory_holding_only_a_venv();
@@ -330,7 +331,7 @@ fn a_create_from_a_sample_the_unit_does_not_carry_is_refused_naming_the_ones_it_
 #[serial]
 fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_its_streams_running()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     project.hold_the_streams(&["camera", "preview"], &[]);
@@ -428,134 +429,11 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     assert!(!record.stopped && !record.is_failed(), "{record:?}");
 }
 
-/// A queued open counts as a start: a pause and a stop sent while it waits are taken, and the
-/// stop, queued behind the open, leaves each stream it started held stopped.
-///
-/// Mental-revert: only a queued `start_playback` counting as a start refuses the pause and drops
-/// the stop's marks on records that read stopped.
-#[test]
-#[serial]
-fn a_pause_and_a_stop_sent_while_an_open_is_queued_are_taken() {
-    let state_directory = tempfile::tempdir().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    let mut closed_record = a_record_of(&project, "camera");
-    closed_record.closed = true;
-    closed_record.stopped = true;
-    records_in(state_directory.path())
-        .write(&closed_record)
-        .expect("the record is written");
-    let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
-    stub_uv.handed_to(&runner);
-
-    let queued_open = runner
-        .open_project(project_open_or_reload_request_of(project.path()))
-        .unwrap();
-    runner
-        .pause_playback(project.path())
-        .expect("a pause behind a queued open is taken");
-    let queued_stop = runner
-        .stop_playback(project.path())
-        .expect("a stop behind a queued open is taken");
-    std::fs::write(&gate, "").unwrap();
-    let opened = the_stream_action_once_finished(&runner, &queued_open.action_id);
-    let stopped = the_stream_action_once_finished(&runner, &queued_stop.action_id);
-
-    assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
-    assert_eq!(stopped.state, StreamActionState::Done, "{stopped:?}");
-    assert_eq!(
-        stopped
-            .streams
-            .iter()
-            .map(|stream| stream.stream_id.as_str())
-            .collect::<Vec<_>>(),
-        [camera.as_str()],
-        "{stopped:?}"
-    );
-    assert!(
-        runner
-            .loaded_stream_of_the_id(&camera)
-            .unwrap()
-            .is_held_stopped()
-    );
-    assert!(the_record_of(state_directory.path(), &camera).stopped);
-}
-
-/// A pause sent while the first open of a project is queued holds each stream the open starts
-/// paused, and its record says so, so the runtime's next start brings it back paused.
-///
-/// Mental-revert: a new stream recorded not paused comes back playing after the restart.
-#[test]
-#[serial]
-fn a_pause_sent_behind_a_first_open_is_recorded_and_kept_across_a_restart() {
-    let state_directory = tempfile::tempdir().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
-    stub_uv.handed_to(&runner);
-
-    let queued_open = runner
-        .open_project(project_open_or_reload_request_of(project.path()))
-        .unwrap();
-    runner
-        .pause_playback(project.path())
-        .expect("a pause behind a queued open is taken");
-    std::fs::write(&gate, "").unwrap();
-    let opened = the_stream_action_once_finished(&runner, &queued_open.action_id);
-
-    assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
-    assert!(the_record_of(state_directory.path(), &camera).comes_back_paused_at_a_restart());
-    drop(runner);
-    let restarted = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    restarted.reload_every_recorded_stream_not_closed_at_once();
-    assert_eq!(
-        restarted.list_streams()[0].state,
-        StreamListingState::Paused,
-        "{:?}",
-        restarted.list_streams()
-    );
-}
-
-/// A project left open when the runtime ends is loaded running at its next start, with no
-/// `start_playback` sent to either runtime.
-///
-/// Mental-revert: an open that records its streams stopped re-loads them held stopped.
-#[test]
-#[serial]
-fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
-    let state_directory = tempfile::tempdir().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
-    drop(runner);
-
-    let restarted = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let reloads: Vec<(&str, String)> = restarted
-        .reload_every_recorded_stream_not_closed_at_once()
-        .into_iter()
-        .map(|reload| match reload {
-            StreamReloadAtTheStart::Reloaded { stream_id } => ("reloaded", stream_id),
-            other => ("not started", format!("{other:?}")),
-        })
-        .collect();
-
-    assert_eq!(reloads, [("reloaded", camera.clone())]);
-    let reloaded = restarted.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(!reloaded.is_held_stopped() && reloaded.runtime_context.lock().is_some());
-    assert_eq!(
-        restarted.list_streams()[0].state,
-        StreamListingState::Running
-    );
-}
-
 #[test]
 #[serial]
 fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_leaves_them_unloaded()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -596,7 +474,7 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
 #[test]
 #[serial]
 fn a_reload_of_an_open_stopped_project_keeps_its_streams_held_stopped() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     a_project_opened_and_stopped_on(&runner, &project);
@@ -638,7 +516,7 @@ fn the_graph_of_a_stream_named_holding_a_second_node(stream_name: &str) -> serde
 #[serial]
 fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_it_to_its_document()
 {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -670,7 +548,7 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_
 #[test]
 #[serial]
 fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -692,7 +570,7 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
 #[test]
 #[serial]
 fn a_reload_whose_document_no_longer_loads_records_the_kept_stream_failed() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -759,7 +637,7 @@ fn an_open_project_of_a_folder_that_is_no_project_fails_its_action_saying_why() 
 #[test]
 #[serial]
 fn a_queued_open_of_a_project_holding_no_graph_document_is_done_with_no_stream() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
 
@@ -777,7 +655,7 @@ fn a_queued_open_of_a_project_holding_no_graph_document_is_done_with_no_stream()
 #[serial]
 fn a_stream_whose_project_is_preparing_is_held_from_its_document_alone_and_loads_the_document_as_edited()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -832,7 +710,7 @@ fn a_stream_whose_project_is_preparing_is_held_from_its_document_alone_and_loads
 #[test]
 #[serial]
 fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -880,7 +758,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
 #[serial]
 fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares_refuses_the_load()
 {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
@@ -914,7 +792,7 @@ fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares
 #[test]
 #[serial]
 fn a_stream_of_a_closed_project_is_held_from_its_document_alone() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -942,7 +820,7 @@ fn a_stream_of_a_closed_project_is_held_from_its_document_alone() {
 #[serial]
 fn the_node_catalog_of_a_stream_of_a_closed_project_lists_the_native_types_reading_none_of_its_node_code()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let meter_view_folder = project
@@ -1003,7 +881,7 @@ fn the_node_catalog_of_a_stream_of_a_closed_project_lists_the_native_types_readi
 #[test]
 #[serial]
 fn the_node_catalog_of_a_stream_this_runtime_does_not_hold_is_refused_naming_it() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
 
     let refusal = runner
@@ -1022,7 +900,9 @@ fn the_node_catalog_of_a_stream_this_runtime_does_not_hold_is_refused_naming_it(
 #[test]
 #[serial]
 fn a_stream_this_runtime_does_not_list_is_not_held_from_any_document() {
-    let runner = a_runner_recording_its_streams_in(Some(tempfile::tempdir().unwrap().path()));
+    let runner = a_runner_recording_its_streams_in(Some(
+        a_temporary_directory_at_owner_only_mode().unwrap().path(),
+    ));
 
     let refusal = runner
         .the_streams_to_read_or_edit(&["nowhere".to_owned()])

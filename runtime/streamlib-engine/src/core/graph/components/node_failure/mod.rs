@@ -49,7 +49,7 @@ pub enum NodeFailureCause {
 impl NodeFailureCause {
     /// Every cause, for the tests that read each one's kind.
     #[cfg(test)]
-    pub(crate) const EVERY: [Self; 16] = [
+    pub(crate) const EVERY: [Self; 17] = [
         Self::TypeNotDescribed,
         Self::StartFailed,
         Self::FailedItself,
@@ -62,6 +62,7 @@ impl NodeFailureCause {
         Self::DeviceRefused(WhyTheDeviceRefused::Missing),
         Self::DeviceRefused(WhyTheDeviceRefused::Busy),
         Self::DeviceRefused(WhyTheDeviceRefused::NotPermitted),
+        Self::DeviceRefused(WhyTheDeviceRefused::ListNotRead),
         Self::DeviceStreamFormatNeverSettled,
         Self::IsolationTierUntrusted,
         Self::ShaderNodeInACycle,
@@ -141,6 +142,7 @@ pub(crate) const fn the_kind_of_a_device_refusal(
         WhyTheDeviceRefused::Missing => DiagnosticKindOnTheWire::DeviceMissing,
         WhyTheDeviceRefused::Busy => DiagnosticKindOnTheWire::DeviceBusy,
         WhyTheDeviceRefused::NotPermitted => DiagnosticKindOnTheWire::DeviceNotPermitted,
+        WhyTheDeviceRefused::ListNotRead => DiagnosticKindOnTheWire::DeviceListNotRead,
     }
 }
 

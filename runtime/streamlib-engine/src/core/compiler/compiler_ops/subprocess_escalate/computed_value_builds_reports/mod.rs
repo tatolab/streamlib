@@ -30,6 +30,9 @@ impl From<ComputedValueBuildFailureOnTheEscalateWire> for BuildFailure {
             ComputedValueBuildFailureOnTheEscalateWire::DeviceNotPermitted { why } => {
                 DeviceRefusal::new(WhyTheDeviceRefused::NotPermitted, why).into()
             }
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceListNotRead { why } => {
+                DeviceRefusal::new(WhyTheDeviceRefused::ListNotRead, why).into()
+            }
             ComputedValueBuildFailureOnTheEscalateWire::ReadAComputedValueNotYetBuilt => {
                 BuildFailure::ReadAComputedValueNotYetBuilt
             }

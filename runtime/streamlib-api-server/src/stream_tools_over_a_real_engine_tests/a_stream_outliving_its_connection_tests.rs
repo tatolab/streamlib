@@ -5,6 +5,7 @@
 //! an engine whose run loads an empty stream without starting it.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// The action the runtime [`AnEngineWhoseRunLoadsAnEmptyStreamWithoutStartingIt`]
 /// answers every run with.
@@ -23,7 +24,8 @@ impl AnEngineWhoseRunLoadsAnEmptyStreamWithoutStartingIt {
     fn new() -> Self {
         Self {
             engine: Runner::new().expect("the engine builds"),
-            project_directory: tempfile::tempdir().expect("a project directory"),
+            project_directory: a_temporary_directory_at_owner_only_mode()
+                .expect("a project directory"),
         }
     }
 }

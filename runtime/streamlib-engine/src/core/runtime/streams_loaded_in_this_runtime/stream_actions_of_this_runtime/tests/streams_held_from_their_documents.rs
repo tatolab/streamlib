@@ -3,11 +3,12 @@
 
 use super::*;
 use crate::core::descriptors::{PinDeclaration, PinType};
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
 fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_from_its_document() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_naming_a_type_not_described("camera"),
@@ -69,7 +70,7 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
 #[test]
 #[serial]
 fn a_link_between_two_nodes_of_types_not_described_is_held_with_its_exposed_field() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut graph = the_graph_of_a_stream_naming_a_type_not_described("camera");
     let mut second_absent = graph["nodes"][1].clone();
@@ -108,7 +109,7 @@ fn a_link_between_two_nodes_of_types_not_described_is_held_with_its_exposed_fiel
 #[test]
 #[serial]
 fn a_node_of_a_type_not_described_renders_each_value_not_known_as_config_on_an_input() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut graph = the_graph_of_a_stream_naming_a_type_not_described("camera");
     graph["nodes"][1]["exposed_config_fields"] = serde_json::json!(["strength"]);
@@ -145,7 +146,7 @@ fn a_node_of_a_type_not_described_renders_each_value_not_known_as_config_on_an_i
 #[test]
 #[serial]
 fn a_play_of_a_stream_held_from_its_document_is_refused_and_keeps_it_held() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_naming_a_type_not_described("camera"),
@@ -178,7 +179,7 @@ fn a_play_of_a_stream_held_from_its_document_is_refused_and_keeps_it_held() {
 #[test]
 #[serial]
 fn a_play_behind_a_queued_open_is_refused_and_the_open_names_the_stream_and_how_it_ended() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_naming_a_type_not_described("camera"),
@@ -248,7 +249,7 @@ fn the_graph_of_a_source_linked_into_a_sink(
 #[test]
 #[serial]
 fn a_stream_whose_graph_holds_a_link_its_validation_refuses_plays_with_that_link_shown_failed() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_source_linked_into_a_sink(
         "camera", true,
@@ -310,7 +311,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_plays_with_that_link
 #[serial]
 fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_its_validation_refuses()
  {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_source_linked_into_a_sink(
         "camera", true,
@@ -371,7 +372,7 @@ fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_
 #[test]
 #[serial]
 fn a_play_whose_start_is_refused_keeps_the_stream_loaded_and_records_it_failed_waiting_to_start() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -439,7 +440,7 @@ fn a_play_whose_start_is_refused_keeps_the_stream_loaded_and_records_it_failed_w
 #[test]
 #[serial]
 fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_plays() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -498,7 +499,7 @@ fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_plays
 #[test]
 #[serial]
 fn a_reload_once_its_document_names_only_described_types_loads_the_failed_stream_again() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_naming_a_type_not_described("camera"),
@@ -532,7 +533,7 @@ fn a_reload_once_its_document_names_only_described_types_loads_the_failed_stream
 #[test]
 #[serial]
 fn a_recorded_stream_linking_into_a_graph_inputs_value_is_held_with_that_link_set_aside() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut graph = the_graph_of_a_source_linked_into_a_sink("camera", false);
     graph["nodes"]
@@ -586,7 +587,7 @@ fn a_recorded_stream_linking_into_a_graph_inputs_value_is_held_with_that_link_se
 #[test]
 #[serial]
 fn a_stream_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_node_code() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut graph = the_graph_of_a_stream_named("camera");
     graph["nodes"] = serde_json::json!([{
@@ -675,7 +676,7 @@ fn a_native_function_node_type_of_records() -> NodeClassImportPath {
 #[test]
 #[serial]
 fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_and_plays() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut document = the_graph_of_a_source_linked_into_a_sink("camera", false);
     document["nodes"]
@@ -764,7 +765,7 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_plays() {
     use crate::core::compiler::compiler_ops::shader_node_island_program::tests::shader_program;
     use crate::core::descriptors::{NodeClassShortName, NodeDescriptor, NodeKind, PortDescriptor};
     use crate::core::{InputLinkPortRef, OutputLinkPortRef};
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_source_linked_into_a_sink(
         "camera", false,
@@ -930,7 +931,7 @@ fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error
         "tatolab.stream:ChannelsToRecords",
         "tatolab.stream:RecordsToChannels",
     ] {
-        let state_directory = tempfile::tempdir().unwrap();
+        let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
         let mut graph = the_graph_of_a_stream_named("camera");
         graph["nodes"]

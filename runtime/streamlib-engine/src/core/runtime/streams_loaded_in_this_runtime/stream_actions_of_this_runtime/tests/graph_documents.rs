@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_placements_uuids() {
-    let project_directory = tempfile::tempdir().expect("a temporary project");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a temporary project");
     let main =
         crate::core::runtime::a_project_on_disk_for_a_test::the_location_of_a_stream_of_the_test_project_at(
             project_directory.path(),
@@ -46,7 +48,7 @@ fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_pla
 #[test]
 #[serial]
 fn a_graph_document_that_does_not_load_is_recorded_failed_naming_the_document() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_an_unloadable_graph_document("camera");
@@ -83,7 +85,7 @@ fn a_graph_document_that_does_not_load_is_recorded_failed_naming_the_document() 
 #[test]
 #[serial]
 fn a_graph_document_holding_an_integer_wider_than_64_bits_is_recorded_failed_naming_it() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     let mut graph = the_graph_of_a_stream_named("camera");
@@ -113,7 +115,7 @@ fn a_graph_document_holding_an_integer_wider_than_64_bits_is_recorded_failed_nam
 #[test]
 #[serial]
 fn a_graph_document_holding_a_node_with_no_uuid_is_recorded_failed_naming_the_node() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     let mut graph = the_graph_of_a_stream_named("camera");
@@ -136,7 +138,7 @@ fn a_graph_document_holding_a_node_with_no_uuid_is_recorded_failed_naming_the_no
 #[test]
 #[serial]
 fn a_project_two_of_whose_graph_documents_share_a_node_uuid_is_refused_naming_both() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
@@ -164,7 +166,7 @@ fn a_project_two_of_whose_graph_documents_share_a_node_uuid_is_refused_naming_bo
 #[test]
 #[serial]
 fn a_stream_placed_twice_in_one_stream_and_again_in_another_shares_no_node_uuid() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("look"));
@@ -218,7 +220,7 @@ fn the_graph_of_a_stream_reading_the_image_asset(
 #[test]
 #[serial]
 fn a_node_referencing_an_asset_the_project_does_not_hold_fails_its_stream_naming_both() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     let image = Uuid::new_v4();
@@ -243,7 +245,7 @@ fn a_node_referencing_an_asset_the_project_does_not_hold_fails_its_stream_naming
 #[test]
 #[serial]
 fn a_node_referencing_an_imported_image_asset_loads() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     let image = streamlib_project_repository::ProjectAsset {
@@ -282,7 +284,7 @@ fn a_node_referencing_an_imported_image_asset_loads() {
 #[test]
 #[serial]
 fn a_graph_document_naming_no_stream_asset_is_recorded_failed_under_one_derived_from_its_path() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document_bytes("camera", "{\"nodes\": [], \"links\": []}");
@@ -309,7 +311,7 @@ fn a_graph_document_naming_no_stream_asset_is_recorded_failed_under_one_derived_
 #[test]
 #[serial]
 fn a_running_stream_whose_graph_document_no_longer_loads_is_unloaded_and_recorded_failed() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -339,7 +341,7 @@ fn a_running_stream_whose_graph_document_no_longer_loads_is_unloaded_and_recorde
 #[test]
 #[serial]
 fn a_project_whose_graph_documents_are_gone_unloads_and_forgets_its_streams() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
@@ -364,7 +366,7 @@ fn a_project_whose_graph_documents_are_gone_unloads_and_forgets_its_streams() {
 #[test]
 #[serial]
 fn a_stream_another_stream_of_the_project_places_runs_only_inside_it() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.hold_the_streams(&["look", "main"], &[]);
@@ -426,7 +428,7 @@ fn a_stream_another_stream_of_the_project_places_runs_only_inside_it() {
 #[test]
 #[serial]
 fn a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document_is_gone() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.hold_the_streams(&["camera", "preview"], &["broken"]);
@@ -490,7 +492,7 @@ fn a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document_is_go
 #[test]
 #[serial]
 fn a_project_moved_to_another_directory_keeps_each_streams_id_and_display_name() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut graph_shown_as_front_camera = the_graph_of_a_stream_named("camera");
     graph_shown_as_front_camera["display_name"] = serde_json::json!("Front camera");

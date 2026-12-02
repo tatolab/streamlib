@@ -5,13 +5,15 @@
 //! rendered as a reference edge, and loaded back in any order.
 
 use super::*;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 #[test]
 #[serial]
 fn a_live_add_or_config_update_naming_a_node_the_graph_does_not_hold_is_refused_and_a_reference_renders_cast()
  {
     let (gateway, track_import_path) = register_a_gateway_and_a_track_naming_one();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "live-references");
     stream
@@ -87,7 +89,8 @@ fn a_load_listing_a_referrer_before_the_node_it_names_loads() {
         ]
     });
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = load(&runner, project_directory.path(), graph)
         .expect("a referrer listed before the node it names loads");
@@ -115,7 +118,8 @@ fn a_reference_edge_in_a_config_renders_beside_the_links_and_loads_back() {
         ]
     });
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
     let first = load(&first_runner, project_directory.path(), graph).expect("the stream loads");
     let rendered = the_graph_document_of(&first);

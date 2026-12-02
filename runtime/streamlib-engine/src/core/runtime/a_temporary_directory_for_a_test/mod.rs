@@ -1,0 +1,35 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A test's temporary directory that a test running beside it cannot make
+//! unenterable.
+//!
+//! iceoryx2 binds each listener's socket under a process-wide umask of 0o177,
+//! so a `tempfile::tempdir()` another test's thread makes in that window comes
+//! out 0o600: without its owner search bit, every path inside it is refused
+//! with a permission error, even to the user who made it.
+
+/// A temporary directory at exactly owner-only mode, even when it was made
+/// while another test's thread was binding an iceoryx2 listener under its
+/// process-wide umask.
+pub fn a_temporary_directory_at_owner_only_mode() -> std::io::Result<tempfile::TempDir> {
+    at_owner_only_mode(tempfile::tempdir()?)
+}
+
+/// Give `temporary_directory` exactly owner-only mode, whatever umask it was
+/// made under.
+pub fn at_owner_only_mode(
+    temporary_directory: tempfile::TempDir,
+) -> std::io::Result<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(
+        temporary_directory.path(),
+        std::fs::Permissions::from_mode(
+            streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
+        ),
+    )?;
+    Ok(temporary_directory)
+}
+
+#[cfg(test)]
+mod tests;

@@ -7,6 +7,7 @@
 //! loads with the link kept, since both its ends travel as one kind of message.
 
 use std::sync::Arc;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use streamlib::sdk::descriptors::{
     NodeClassImportPath, NodeClassShortName, NodeDescriptor, PinDeclaration, PinType,
@@ -78,7 +79,8 @@ fn the_refusal_of(refused: Result<impl std::fmt::Debug, impl std::fmt::Display>)
 #[test]
 fn connect_refuses_a_float_into_audio_to_tensor() {
     let (float_source, _) = the_float_source_and_sink_registered();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("a runtime constructs");
     let stream = an_empty_stream(&runner, project_directory.path());
     let source = stream
@@ -105,7 +107,8 @@ fn connect_refuses_a_float_into_audio_to_tensor() {
 #[test]
 fn connect_refuses_tensor_to_audio_into_a_float() {
     let (_, float_sink) = the_float_source_and_sink_registered();
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("a runtime constructs");
     let stream = an_empty_stream(&runner, project_directory.path());
     let to_audio = stream
@@ -148,7 +151,8 @@ fn the_links_a_saved_graph_loads_with(
         }]
     }))
     .expect("the saved graph reads");
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let stream = Runner::new()
         .expect("a runtime constructs")
         .load_stream_from_graph_snapshot(

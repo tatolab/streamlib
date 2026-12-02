@@ -15,6 +15,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
 use streamlib::sdk::nodes::NodeSpec;
@@ -58,7 +59,8 @@ pub fn node_that_paces_on_the_audio_clock(ctx: &RuntimeContextFullAccess<'_>) ->
 }
 
 fn run_a_graph_of(node: NodeSpec) {
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(

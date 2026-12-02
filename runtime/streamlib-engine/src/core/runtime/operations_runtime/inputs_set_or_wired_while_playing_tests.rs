@@ -5,6 +5,7 @@
 //! it runs: its setup runs once, at the stream's start, and the stream stays started. A burst a
 //! wire carries ends on its last value, and a wire taken off hands the node its set value back.
 
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -161,7 +162,7 @@ fn the_kernel_size_once_handed_within(
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let playing = a_playing_stream(project_directory.path());
 
     set(
@@ -192,7 +193,7 @@ fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_value_with_no_setup() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let playing = a_playing_stream(project_directory.path());
     let reader = playing.reader_uuid;
 
@@ -237,7 +238,7 @@ fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_valu
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the_stream_started() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let playing = a_playing_stream(project_directory.path());
     let reader = playing.reader_uuid;
     playing.wire_the_source_into_the_kernel_size();
@@ -267,7 +268,7 @@ fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
-    let project_directory = tempfile::tempdir().unwrap();
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let playing = a_playing_stream(project_directory.path());
     let layered_uuid = Uuid::new_v4();
     let layered = playing
