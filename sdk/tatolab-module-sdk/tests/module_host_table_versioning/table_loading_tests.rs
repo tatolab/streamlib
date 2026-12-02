@@ -7,36 +7,36 @@
 use super::*;
 
 #[test]
-fn this_sdk_reads_table_1_13() {
+fn this_sdk_reads_table_1_14() {
     assert_eq!(
         (MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR),
-        (1, 13)
+        (1, 14)
     );
 }
 
 #[test]
-fn a_module_built_against_1_13_loads_on_a_runtime_lending_1_14_and_reaches_its_ports() {
+fn a_module_built_against_1_14_loads_on_a_runtime_lending_1_15_and_reaches_its_ports() {
     let node_host = stood_up_node_host();
-    let mut fields_of_minor_13 = v1_13_table_over(node_host);
-    fields_of_minor_13.abi_minor = 14;
-    fields_of_minor_13.table_size_bytes = std::mem::size_of::<ModuleHostTableAtMinor14>() as u64;
-    let table_at_minor_14 = ModuleHostTableAtMinor14 {
-        fields_of_minor_13,
-        a_verb_added_at_minor_14,
+    let mut fields_of_minor_14 = v1_14_table_over(node_host);
+    fields_of_minor_14.abi_minor = 15;
+    fields_of_minor_14.table_size_bytes = std::mem::size_of::<ModuleHostTableAtMinor15>() as u64;
+    let table_at_minor_15 = ModuleHostTableAtMinor15 {
+        fields_of_minor_14,
+        a_verb_added_at_minor_15,
     };
     assert_eq!(
-        unsafe { (table_at_minor_14.a_verb_added_at_minor_14)(std::ptr::null_mut()) },
-        14
+        unsafe { (table_at_minor_15.a_verb_added_at_minor_15)(std::ptr::null_mut()) },
+        15
     );
 
     let module_host = unsafe {
         ModuleHost::from_module_host_table_pointer(
-            std::ptr::from_ref(&table_at_minor_14).cast::<ModuleHostTable>(),
+            std::ptr::from_ref(&table_at_minor_15).cast::<ModuleHostTable>(),
         )
     }
-    .expect("a 1.13 module loads on a 1.14 runtime");
+    .expect("a 1.14 module loads on a 1.15 runtime");
 
-    assert_eq!(module_host.module_host_table_version(), (1, 14));
+    assert_eq!(module_host.module_host_table_version(), (1, 15));
     let output_port = module_host
         .open_output_port("lent")
         .expect("the lent port opens");
@@ -64,7 +64,7 @@ fn a_module_built_against_1_13_loads_on_a_runtime_lending_1_14_and_reaches_its_p
 #[test]
 fn a_runtime_of_another_major_is_refused_naming_both_versions() {
     let node_host = stood_up_node_host();
-    let mut table = v1_13_table_over(node_host);
+    let mut table = v1_14_table_over(node_host);
     table.abi_major = 2;
     table.abi_minor = 0;
 
@@ -76,11 +76,11 @@ fn a_runtime_of_another_major_is_refused_naming_both_versions() {
             runtime_major: 2,
             runtime_minor: 0,
             module_major: 1,
-            module_minor: 13,
+            module_minor: 14,
         }
     );
     let message = refusal.to_string();
-    assert!(message.contains("module host table 1.13"), "{message}");
+    assert!(message.contains("module host table 1.14"), "{message}");
     assert!(message.contains("lends 2.0"), "{message}");
     assert_eq!(
         node_host.references.load(Ordering::SeqCst),
@@ -101,9 +101,9 @@ fn a_runtime_older_than_the_minor_a_module_needs_is_refused_naming_the_update() 
 }
 
 #[test]
-fn a_1_13_module_is_refused_on_a_runtime_lending_1_1() {
+fn a_1_14_module_is_refused_on_a_runtime_lending_1_1() {
     let node_host = stood_up_node_host();
-    let mut table = v1_13_table_over(node_host);
+    let mut table = v1_14_table_over(node_host);
     table.abi_minor = 1;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
@@ -112,7 +112,7 @@ fn a_1_13_module_is_refused_on_a_runtime_lending_1_1() {
         refusal,
         ModuleHostError::ModuleHostTableOlderThanTheModuleNeeds {
             runtime_minor: 1,
-            module_minor: 13,
+            module_minor: 14,
             ..
         }
     ));
@@ -121,7 +121,7 @@ fn a_1_13_module_is_refused_on_a_runtime_lending_1_1() {
 #[test]
 fn a_table_smaller_than_its_minor_states_is_refused() {
     let node_host = stood_up_node_host();
-    let mut table = v1_13_table_over(node_host);
+    let mut table = v1_14_table_over(node_host);
     table.table_size_bytes = 16;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
@@ -145,7 +145,7 @@ fn a_null_table_is_refused() {
 #[test]
 fn every_handle_on_the_node_host_holds_one_reference_until_it_drops() {
     let node_host = stood_up_node_host();
-    let table = v1_13_table_over(node_host);
+    let table = v1_14_table_over(node_host);
 
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let output_port = module_host.open_output_port("lent").unwrap();
@@ -157,31 +157,32 @@ fn every_handle_on_the_node_host_holds_one_reference_until_it_drops() {
 }
 
 #[test]
-fn a_module_built_against_1_13_is_refused_on_a_runtime_lending_1_0() {
+fn a_module_built_against_1_14_is_refused_on_a_runtime_lending_1_0() {
     let node_host = stood_up_node_host();
-    let mut table = v1_13_table_over(node_host);
+    let mut table = v1_14_table_over(node_host);
     table.abi_minor = 0;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
 
     assert_eq!(
         refusal.to_string(),
-        "this module needs module host table 1.13, and this runtime lends 1.0 — update the runtime"
+        "this module needs module host table 1.14, and this runtime lends 1.0 — update the runtime"
     );
 }
 
-/// A runtime lending 1.12 has no refusal of a module's own call in a frame,
-/// so a module built against 1.13 never reads past the end of its table.
+/// A runtime lending 1.13 answers no device's own refusal, so a module built
+/// against 1.14 is told to update the runtime rather than lose why its device
+/// refused.
 #[test]
-fn a_module_built_against_1_13_is_refused_on_a_runtime_lending_1_12() {
+fn a_module_built_against_1_14_is_refused_on_a_runtime_lending_1_13() {
     let node_host = stood_up_node_host();
-    let mut table = v1_13_table_over(node_host);
-    table.abi_minor = 12;
+    let mut table = v1_14_table_over(node_host);
+    table.abi_minor = 13;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
 
     assert_eq!(
         refusal.to_string(),
-        "this module needs module host table 1.13, and this runtime lends 1.12 — update the runtime"
+        "this module needs module host table 1.14, and this runtime lends 1.13 — update the runtime"
     );
 }

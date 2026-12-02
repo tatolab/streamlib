@@ -20,10 +20,12 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use streamlib_scope::{
-    BuildFailure, Computed, ComputedValueDeclared, FrameView, Input, LastBuild, ReadRefused, Scope,
-    ScopeBeingDeclared, computed_declared_as, fail_this_build_on_a_computed_value_not_yet_built,
+    BuildFailure, Computed, ComputedValueDeclared, DeviceRefusal, FrameView, Input, LastBuild,
+    ReadRefused, Scope, ScopeBeingDeclared, WhyTheDeviceRefused, computed_declared_as,
+    fail_this_build_on_a_computed_value_not_yet_built,
 };
 
+use crate::device_refusal_reasons::the_engines_reason;
 use crate::python_attached_from_any_thread::attached_from_any_thread;
 pub(crate) use calls_refused_in_a_frame::{raised_while_a_frame_runs, worded_while_a_frame_runs};
 use python_value_in_a_node_scope::PythonValueInANodeScope;
@@ -138,6 +140,7 @@ enum PythonBuildEnded {
     Built(PythonValueInANodeScope),
     ReadAComputedValueNotYetBuilt,
     Raised(String),
+    DeviceRefused(DeviceRefusal),
     InterpreterGone,
 }
 
@@ -155,7 +158,7 @@ impl Drop for PythonBuildFunction {
 
 fn build_with_the_python_function(
     build: &PythonBuildFunction,
-) -> Result<PythonValueInANodeScope, String> {
+) -> Result<PythonValueInANodeScope, BuildFailure> {
     let build = build
         .0
         .as_ref()
@@ -167,7 +170,10 @@ fn build_with_the_python_function(
         Err(raised) if raised.is_instance_of::<NodeScopeComputedValueNotYetBuilt>(python) => {
             PythonBuildEnded::ReadAComputedValueNotYetBuilt
         }
-        Err(raised) => PythonBuildEnded::Raised(raised.to_string()),
+        Err(raised) => match the_device_refusal_raised(python, &raised) {
+            Some(refusal) => PythonBuildEnded::DeviceRefused(refusal),
+            None => PythonBuildEnded::Raised(raised.to_string()),
+        },
     })
     .unwrap_or(PythonBuildEnded::InterpreterGone);
     match ended {
@@ -175,11 +181,18 @@ fn build_with_the_python_function(
         PythonBuildEnded::ReadAComputedValueNotYetBuilt => {
             fail_this_build_on_a_computed_value_not_yet_built()
         }
-        PythonBuildEnded::Raised(why) => Err(why),
-        PythonBuildEnded::InterpreterGone => {
-            Err("the Python interpreter is shutting down".to_string())
-        }
+        PythonBuildEnded::Raised(why) => Err(BuildFailure::Returned(why)),
+        PythonBuildEnded::DeviceRefused(refusal) => Err(BuildFailure::DeviceRefused(refusal)),
+        PythonBuildEnded::InterpreterGone => Err(BuildFailure::Returned(
+            "the Python interpreter is shutting down".to_string(),
+        )),
     }
+}
+
+/// The device refusal `raised` carries when it is a `tatolab.stream.DeviceRefused`.
+fn the_device_refusal_raised(python: Python<'_>, raised: &PyErr) -> Option<DeviceRefusal> {
+    let (why, words) = tatolab_module_sdk::the_device_refusal_raised(python, raised)?;
+    Some(DeviceRefusal::new(the_engines_reason(why), words))
 }
 
 /// An input of a Python node's scope, read with `get()` in a build or a frame.
@@ -348,7 +361,8 @@ pub(crate) struct PythonLastBuildOfANodeScopeComputedValue {
     state: &'static str,
     /// How many builds have run.
     builds: u64,
-    /// Of a failed build: `"raised"`, `"read_a_computed_value_not_yet_built"`, `"panicked"` or
+    /// Of a failed build: `"raised"`, `"device_missing"`, `"device_busy"`,
+    /// `"device_not_permitted"`, `"read_a_computed_value_not_yet_built"`, `"panicked"` or
     /// `"comparison_panicked"`.
     failure: Option<&'static str>,
     /// Of a failed build: why, as the exception or the panic said it.
@@ -375,6 +389,11 @@ impl From<LastBuild> for PythonLastBuildOfANodeScopeComputedValue {
                 builds,
                 failure: Some(match &why {
                     BuildFailure::Returned(_) => "raised",
+                    BuildFailure::DeviceRefused(refusal) => match refusal.why {
+                        WhyTheDeviceRefused::Missing => "device_missing",
+                        WhyTheDeviceRefused::Busy => "device_busy",
+                        WhyTheDeviceRefused::NotPermitted => "device_not_permitted",
+                    },
                     BuildFailure::ReadAComputedValueNotYetBuilt => {
                         "read_a_computed_value_not_yet_built"
                     }
@@ -385,6 +404,7 @@ impl From<LastBuild> for PythonLastBuildOfANodeScopeComputedValue {
                     BuildFailure::Returned(why)
                     | BuildFailure::Panicked(why)
                     | BuildFailure::ComparisonPanicked(why) => why,
+                    BuildFailure::DeviceRefused(refusal) => refusal.words,
                     BuildFailure::ReadAComputedValueNotYetBuilt => why.to_string(),
                 }),
             },

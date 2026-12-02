@@ -43,7 +43,7 @@ impl Runner {
                     Some(record) => {
                         refuse_a_stream_whose_project_removal_is_queued(stream_id, record)?;
                         if !the_project_runs_once_its_queued_actions_run
-                            && (record.is_failed()
+                            && (record.is_held_stopped_by_its_failure()
                                 || record.is_stopped_once_its_pending_stream_actions_run())
                         {
                             return Ok(None);
@@ -278,7 +278,8 @@ impl Runner {
     /// Run the stop the stream action `action_id` queued of the streams `stream_ids` of one
     /// project, and finish the action done with each stream stopped, or failed naming each
     /// stream unloaded and not recorded stopped. A stream that is no longer loaded and is
-    /// recorded failed or stopped when the stop reaches it is left as it is.
+    /// recorded stopped, or failed for more than a refused start the runtime makes again, when
+    /// the stop reaches it is left as it is.
     pub(super) fn stop_the_project_for_its_stream_action(
         &self,
         action_id: &str,
@@ -296,7 +297,9 @@ impl Runner {
                     .current_stream_record_of_the_id(stream_id)
                     .ok()
                     .flatten()
-                    .is_some_and(|record| record.is_failed() || record.stopped);
+                    .is_some_and(|record| {
+                        (record.is_failed() && !record.waits_to_start_again()) || record.stopped
+                    });
             if left_as_it_is {
                 self.finish_the_pending_stream_action_on_the_record(stream_id, action_id);
                 continue;
@@ -365,12 +368,14 @@ impl Runner {
         };
         match (loaded, record) {
             (None, None) => Err(self.a_stream_this_runtime_does_not_hold(stream_id)),
-            (None, Some(record)) if record.is_failed() => Err(Error::Runtime(format!(
-                "the stream `{stream_id}` is failed, so it is not loaded to stop: {}. \
+            (None, Some(record)) if record.is_failed() && !record.waits_to_start_again() => {
+                Err(Error::Runtime(format!(
+                    "the stream `{stream_id}` is failed, so it is not loaded to stop: {}. \
                  `reload_project` \
                  retries it, `rm` forgets its project",
-                record.failed_because.as_deref().unwrap_or_default()
-            ))),
+                    record.failed_because.as_deref().unwrap_or_default()
+                )))
+            }
             (None, Some(record)) if record.stopped => Err(Error::Runtime(format!(
                 "the stream `{stream_id}` is already stopped; `start_playback` plays its project"
             ))),
@@ -551,8 +556,9 @@ impl Runner {
     /// `project_directory`: name the held stopped streams as the ones it takes in — an open
     /// queued ahead of it loads them only after this action is queued — bring each to its
     /// document when that holds edits it did not take, record each running and start it, and
-    /// finish the action. A stream whose start is refused is held stopped and recorded failed with the
-    /// reason; a project holding no stream stopped fails the action.
+    /// finish the action. A stream whose start is refused is recorded failed with the reason and
+    /// held loaded, and the runtime starts it again by itself; a project holding no stream stopped
+    /// fails the action.
     pub(super) fn start_the_playback_of_the_held_project(
         &self,
         action_id: &str,
@@ -626,18 +632,22 @@ impl Runner {
                     held.log_route().run_entered(|| {
                         tracing::error!("the stream `{stream_id}` failed: {start_refusal}")
                     });
-                    hold_a_stream_whose_start_was_refused_stopped(&held);
-                    let still_held = !held.has_ended();
+                    let ended = held.has_ended();
                     if let Err(not_recorded) =
                         self.change_the_record_of_the_stream(&stream_id, |record| {
-                            if still_held {
-                                record.mark_open_with_its_playback_stopped();
-                            }
-                            record.fail_as(start_refusal.kind, start_refusal.to_string());
+                            record.record_its_refused_start(
+                                start_refusal.kind,
+                                start_refusal.to_string(),
+                                ended,
+                            );
                         })
                     {
                         tracing::error!("{not_recorded}");
                     }
+                    self.hold_a_stream_whose_start_was_refused_and_start_it_again(
+                        &held,
+                        start_refusal.kind,
+                    );
                     states.push((stream_id, StreamListingState::Failed));
                 }
             }
@@ -659,10 +669,6 @@ impl Runner {
     }
 }
 
-/// Ask `stream` for its shutdown, wait until it has ended, and log a failing
-/// end in its own log — the action that unloaded it goes on regardless.
-/// Hold `stream`, whose start was refused, stopped with its graph kept to read and edit;
-/// unloaded instead while the machine shuts down, or when its graph is not put back.
 /// `stream` as an action names it before taking it in.
 pub(super) fn stream_of_a_stream_action_not_yet_taken_in(
     stream: &LoadedStreamInThisRuntime,

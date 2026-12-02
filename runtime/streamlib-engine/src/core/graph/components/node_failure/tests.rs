@@ -26,8 +26,8 @@ fn no_cause_of_a_nodes_failure_asks_for_its_playback_to_be_restarted() {
     }
 }
 
-/// The runtime retries exactly the causes outside the graph: a helper process and a device's
-/// stream.
+/// The runtime retries exactly the causes outside the graph: a helper process, a device that
+/// refused, and a device's stream.
 #[test]
 fn the_runtime_retries_the_causes_outside_the_graph() {
     let retried: Vec<NodeFailureCause> = NodeFailureCause::EVERY
@@ -40,6 +40,9 @@ fn the_runtime_retries_the_causes_outside_the_graph() {
             NodeFailureCause::HelperProcessStoppedAnswering,
             NodeFailureCause::HelperProcessKeepsDying,
             NodeFailureCause::HelperProcessNotRestarted,
+            NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::Missing),
+            NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::Busy),
+            NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::NotPermitted),
             NodeFailureCause::DeviceStreamFormatNeverSettled,
         ]
     );

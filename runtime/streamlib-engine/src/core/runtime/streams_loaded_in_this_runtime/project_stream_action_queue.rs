@@ -286,6 +286,11 @@ impl StreamActionQueueOfEachProject {
         let _ = self.runner_the_workers_run_actions_on.set(runner);
     }
 
+    /// The runner the workers run each action's body on, once the queues were handed it.
+    pub(crate) fn the_runner_actions_run_on(&self) -> Option<Weak<Runner>> {
+        self.runner_the_workers_run_actions_on.get().cloned()
+    }
+
     /// The next action id of the runtime `runtime_id`.
     pub(crate) fn next_action_id(&self, runtime_id: &str) -> String {
         let action_number = self

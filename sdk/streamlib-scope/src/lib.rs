@@ -17,6 +17,7 @@ use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, TryLockError};
+use std::time::Instant;
 
 /// What the scope's threads meet through: std's locks and threads, or loom's in a loom model
 /// build.
@@ -29,25 +30,42 @@ mod sync {
     pub(crate) use std::sync::{Mutex, MutexGuard};
     #[cfg(not(loom))]
     pub(crate) use std::thread::{Builder, JoinHandle, Thread, park};
+
+    /// Park the worker until an unpark, or until `due` when it is set; loom keeps no time, so
+    /// its model parks until an unpark.
+    pub(crate) fn park_until(due: Option<std::time::Instant>) {
+        match due {
+            #[cfg(not(loom))]
+            Some(due) => {
+                std::thread::park_timeout(due.saturating_duration_since(std::time::Instant::now()))
+            }
+            _ => park(),
+        }
+    }
 }
 
 use sync::{Mutex, MutexGuard, Thread};
 
+mod builds_a_device_refused;
 mod builds_of_computed_values;
 mod call_refused_in_a_frame;
+mod device_refusal;
 mod read_refusal;
+mod worker_builds;
 mod written_before_the_scope_starts;
 
+use builds_a_device_refused::BuiltAgainAfterItsDeviceRefused;
 use builds_of_computed_values::BuildsReported;
 pub use builds_of_computed_values::{
     BuildFailure, BuildsOfAComputedValue, BuildsOfAScope, ComputedValueDeclared, LastBuild,
 };
 pub use call_refused_in_a_frame::{CallRefusedInAFrame, CallTooSlowForAFrame};
+pub use device_refusal::{DeviceRefusal, WhyTheDeviceRefused};
 use read_refusal::{ReadOfAComputedValueNotYetBuilt, Refusal, refuse, refuse_the_read};
 pub use read_refusal::{ReadRefused, fail_this_build_on_a_computed_value_not_yet_built};
 
 type AnyValue = Arc<dyn Any + Send + Sync>;
-type BuildOfAnyValue = Arc<dyn Fn() -> Result<AnyValue, String> + Send + Sync>;
+type BuildOfAnyValue = Arc<dyn Fn() -> Result<AnyValue, BuildFailure> + Send + Sync>;
 type EqualityOfAnyValues = fn(&dyn Any, &dyn Any) -> bool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,29 +248,26 @@ where
             holding: std::any::type_name::<T>(),
             at: Location::caller(),
         },
-        build,
+        move || build().map_err(|error| BuildFailure::Returned(error.to_string())),
     )
 }
 
 /// [`computed`], for a binding that names the value in its node's diagnostics itself, as
-/// `declared` says.
-pub fn computed_declared_as<T, E, B>(declared: ComputedValueDeclared, build: B) -> Computed<T>
+/// `declared` says, and words why a build failed itself: as an error it returned, or as a
+/// device that refused it.
+pub fn computed_declared_as<T, B>(declared: ComputedValueDeclared, build: B) -> Computed<T>
 where
     T: PartialEq + Send + Sync + 'static,
-    E: fmt::Display,
-    B: Fn() -> Result<T, E> + Send + Sync + 'static,
+    B: Fn() -> Result<T, BuildFailure> + Send + Sync + 'static,
 {
-    let build: BuildOfAnyValue = Arc::new(move || {
-        build()
-            .map(|value| Arc::new(value) as AnyValue)
-            .map_err(|error| error.to_string())
-    });
+    let build: BuildOfAnyValue = Arc::new(move || build().map(|value| Arc::new(value) as AnyValue));
     let slot = Slot {
         role: SlotRole::Computed {
             build,
             read_at: Vec::new(),
             last_build: LastBuild::NotYetBuilt,
             declared,
+            built_again: BuiltAgainAfterItsDeviceRefused::default(),
         },
         value: None,
         changed_at: 0,
@@ -282,6 +297,7 @@ enum SlotRole {
         read_at: Vec<Read>,
         last_build: LastBuild,
         declared: ComputedValueDeclared,
+        built_again: BuiltAgainAfterItsDeviceRefused,
     },
 }
 
@@ -358,9 +374,25 @@ impl ScopeSlots {
             SlotRole::Computed {
                 read_at,
                 last_build,
+                built_again,
                 ..
-            } => *last_build == LastBuild::NotYetBuilt || self.any_changed_since(read_at),
+            } => {
+                *last_build == LastBuild::NotYetBuilt
+                    || self.any_changed_since(read_at)
+                    || built_again.is_due(Instant::now())
+            }
         }
+    }
+
+    /// The soonest a build its device refused is built again.
+    fn soonest_built_again(&self) -> Option<Instant> {
+        self.slots
+            .iter()
+            .filter_map(|slot| match &slot.role {
+                SlotRole::Computed { built_again, .. } => built_again.due(),
+                SlotRole::Input => None,
+            })
+            .min()
     }
 
     fn is_settled(&self) -> bool {
@@ -409,7 +441,8 @@ impl ScopeSlots {
     }
 
     /// Record how the build of slot `index` went, and return its value to hand over when it
-    /// changed. A failure keeps the previous value, built again only when what it read changes.
+    /// changed. A failure keeps the previous value, built again when what it read changes, or,
+    /// refused by its device, after a wait.
     fn record_build(
         &mut self,
         index: usize,
@@ -444,11 +477,13 @@ impl ScopeSlots {
         let SlotRole::Computed {
             read_at: recorded_read_at,
             last_build: recorded_last_build,
+            built_again,
             ..
         } = &mut self.slots[index].role
         else {
             unreachable!("only a computed slot is built")
         };
+        built_again.after_a_build(built, Instant::now());
         *recorded_read_at = read_at;
         *recorded_last_build = last_build;
         handed_over
@@ -615,7 +650,7 @@ impl ScopeBeingDeclared {
             Some(
                 sync::Builder::new()
                     .name("scope-builds".into())
-                    .spawn(move || build_until_closed(&shared))?,
+                    .spawn(move || worker_builds::build_until_closed(&shared))?,
             )
         } else {
             None
@@ -802,35 +837,6 @@ fn message_of_a_panic(payload: &(dyn Any + Send)) -> String {
     }
 }
 
-/// Run `build` with its `.get()` reads served from `values` and recorded, and return its result
-/// and the slots it read.
-fn run_a_build(
-    scope_id: ScopeId,
-    build: &BuildOfAnyValue,
-    values: Vec<Option<AnyValue>>,
-) -> (Result<AnyValue, BuildFailure>, Vec<usize>) {
-    let previous = replace_reading(Some(Reading::Build {
-        scope_id,
-        values,
-        read: Vec::new(),
-    }));
-    let built = catch_unwind(AssertUnwindSafe(|| build()));
-    let Some(Reading::Build { mut read, .. }) = replace_reading(previous) else {
-        unreachable!("the worker's reading is the build's own")
-    };
-    read.sort_unstable();
-    read.dedup();
-    let built = match built {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(why)) => Err(BuildFailure::Returned(why)),
-        Err(payload) if payload.is::<ReadOfAComputedValueNotYetBuilt>() => {
-            Err(BuildFailure::ReadAComputedValueNotYetBuilt)
-        }
-        Err(payload) => Err(BuildFailure::Panicked(message_of_a_panic(payload.as_ref()))),
-    };
-    (built, read)
-}
-
 impl ScopeAcrossThreads {
     /// Hand each changed value over to the frame view, all under one lock, in place of what its
     /// slot's cell held: a value the view has not taken yet, or one it replaced. Return those,
@@ -865,61 +871,6 @@ impl ScopeAcrossThreads {
             .collect();
         drop(hand_over);
         drop(released);
-    }
-}
-
-fn build_until_closed(shared: &ScopeAcrossThreads) {
-    // After a build is thrown away, the next search starts past it, so a value whose inputs
-    // change faster than it builds does not starve the others.
-    let mut first = 0;
-    loop {
-        shared.release_replaced();
-        let slots = lock(&shared.slots);
-        if slots.closing {
-            return;
-        }
-        let Some(next) = slots.next_build(first) else {
-            drop(slots);
-            // A value dropped above may have taken the unpark of a flush that replaced another,
-            // so look before parking.
-            let replaced_left = lock(&shared.hand_over)
-                .iter()
-                .any(|cell| matches!(cell, HandOver::Replaced(_)));
-            if !replaced_left {
-                // A write, a flush that replaced a value or the close unparks the worker; an
-                // unpark that lands before the park makes it return at once.
-                sync::park();
-            }
-            continue;
-        };
-        drop(slots);
-        let (built, read) = run_a_build(shared.scope_id, &next.build, next.values);
-        let read_at: Vec<Read> = read
-            .into_iter()
-            .map(|slot| Read {
-                slot,
-                seen: next.changed_at[slot],
-            })
-            .collect();
-        let mut slots = lock(&shared.slots);
-        // The newest inputs win: the loop builds again from the newest values.
-        if slots.any_changed_since(&read_at) {
-            drop(slots);
-            drop(built);
-            first = next.index + 1;
-            continue;
-        }
-        first = 0;
-        let superseded = slots
-            .record_build(next.index, read_at, &built)
-            .map(|value| shared.hand_over(std::iter::once((next.index, value))));
-        let report = slots.take_a_report_of_the_builds();
-        drop(slots);
-        shared.publish(report);
-        // An equal, superseded or thrown-away value is released only after the lock, in case its
-        // Drop is slow.
-        drop(superseded);
-        drop(built);
     }
 }
 

@@ -9,12 +9,15 @@ use std::sync::Arc;
 
 use super::lock;
 use super::sync::Mutex;
+use crate::DeviceRefusal;
 
 /// Why the last build of a computed value failed. The previous value keeps serving.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuildFailure {
     /// The build returned this error.
     Returned(String),
+    /// A device the build opens refused it.
+    DeviceRefused(DeviceRefusal),
     /// The build read a computed value that has no value yet; it builds again once that value
     /// is built.
     ReadAComputedValueNotYetBuilt,
@@ -29,6 +32,7 @@ impl fmt::Display for BuildFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             BuildFailure::Returned(why) => f.write_str(why),
+            BuildFailure::DeviceRefused(refusal) => f.write_str(&refusal.words),
             BuildFailure::ReadAComputedValueNotYetBuilt => {
                 f.write_str("it reads a computed value that is not built yet")
             }
@@ -40,6 +44,12 @@ impl fmt::Display for BuildFailure {
                 )
             }
         }
+    }
+}
+
+impl From<DeviceRefusal> for BuildFailure {
+    fn from(refusal: DeviceRefusal) -> Self {
+        Self::DeviceRefused(refusal)
     }
 }
 

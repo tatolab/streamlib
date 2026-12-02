@@ -421,7 +421,37 @@ export interface DescribeRuntimeToolResult {
    * `graph` gives every loaded stream's graph under.
    */
   machine: string;
+  /**
+   * Tato Studio Camera's state on this machine, which says what the person must do before a
+   * `VirtualCameraSink` can feed it. Optional on the wire, so a client reads a runtime older
+   * than contract revision 5.4, which leaves it out, as one that carries no camera.
+   */
+  tato_studio_camera?: TatoStudioCameraStateOnTheWire;
 }
+
+/**
+ * Tato Studio Camera's state: macOS's answer to the runtime's request to turn its Camera
+ * Extension on, checked against whether the camera's device is actually there.
+ */
+export type TatoStudioCameraStateOnTheWire = {
+  state: "not_carried";
+} | {
+  state: "turning_on";
+} | {
+  state: "waiting_for_approval";
+} | {
+  state: "waiting_for_restart";
+} | {
+  state: "not_running";
+} | {
+  /**
+   * What macOS said, and what the person can do about it.
+   */
+  because: string;
+  state: "refused";
+} | {
+  state: "running";
+};
 
 /**
  * `list_audio_capture_devices`' params: none.
@@ -660,7 +690,7 @@ export interface DiagnosticOnTheWire {
  * What a problem is. The set grows: a kind a client does not know reads as `other`, shown by
  * its `words` and recovered by its `recovery`.
  */
-export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "start_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_failed" | "node_raising" | "node_not_ready" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "node_start_failed" | "node_failed_itself" | "helper_process_stopped_answering" | "helper_process_keeps_dying" | "helper_process_not_restarted" | "node_paces_itself_in_a_stepped_clock" | "node_setup_refused" | "capture_device_access_never_asked_for" | "device_stream_format_never_settled" | "node_isolation_tier_untrusted" | "shader_node_in_a_cycle" | "node_panicked" | "stream_shutting_down" | "graph_edits_held_open" | "gpu_context_not_made" | "stream_clock_not_runnable" | "stream_clock_board_not_made" | "graph_compile_failed" | "step_coordinator_not_started" | "other";
+export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "start_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_failed" | "node_raising" | "node_not_ready" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "node_start_failed" | "node_failed_itself" | "helper_process_stopped_answering" | "helper_process_keeps_dying" | "helper_process_not_restarted" | "node_paces_itself_in_a_stepped_clock" | "node_setup_refused" | "capture_device_access_never_asked_for" | "device_stream_format_never_settled" | "node_isolation_tier_untrusted" | "shader_node_in_a_cycle" | "node_panicked" | "stream_shutting_down" | "graph_edits_held_open" | "gpu_context_not_made" | "stream_clock_not_runnable" | "stream_clock_board_not_made" | "graph_compile_failed" | "step_coordinator_not_started" | "device_missing" | "device_busy" | "device_not_permitted" | "other";
 
 /**
  * Where a problem applies.
@@ -701,7 +731,7 @@ export type DiagnosticPlaceOnTheWire = {
  * What recovers from a problem. The set grows: a recovery a client does not know reads as
  * `retry_the_load`.
  */
-export type DiagnosticRecoveryOnTheWire = "fix_the_code" | "fix_the_dependencies" | "fix_the_link" | "restart_the_playback" | "remove_the_stream" | "wait_for_the_node" | "change_an_input_the_build_read" | "change_an_input" | "wait_while_the_runtime_retries" | "close_and_open_the_project" | "retry_the_load";
+export type DiagnosticRecoveryOnTheWire = "fix_the_code" | "fix_the_dependencies" | "fix_the_link" | "restart_the_playback" | "remove_the_stream" | "wait_for_the_node" | "change_an_input_the_build_read" | "change_an_input" | "wait_while_the_runtime_retries" | "close_and_open_the_project" | "wait_for_the_start" | "retry_the_load";
 
 /**
  * A capture device the platform gates behind a privacy prompt, as `list_streams` spells it.
@@ -6475,6 +6505,7 @@ export interface ControlContractComponents {
   SubscribeProjectLogRecordsResult: SubscribeProjectLogRecordsResult;
   DescribeRuntimeRequest: DescribeRuntimeRequest;
   DescribeRuntimeToolResult: DescribeRuntimeToolResult;
+  TatoStudioCameraStateOnTheWire: TatoStudioCameraStateOnTheWire;
   ListAudioCaptureDevicesRequest: ListAudioCaptureDevicesRequest;
   ListAudioCaptureDevicesToolResult: ListAudioCaptureDevicesToolResult;
   AudioCaptureDeviceOnTheWire: AudioCaptureDeviceOnTheWire;
@@ -6851,9 +6882,9 @@ export interface ControlOperations {
     result: SubscribeProjectLogRecordsResult;
   };
   /**
-   * Describe this runtime: its version, its build id, how long it has been up, where it logs and its machine's name.
+   * Describe this runtime: its version, its build id, how long it has been up, where it logs, its machine's name and Tato Studio Camera's state.
    *
-   * Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under. Names no stream.
+   * Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under, and `tato_studio_camera`, the macOS virtual camera's `state`: `running` when a `VirtualCameraSink` can feed it, `waiting_for_approval` until the person allows it in System Settings, `waiting_for_restart` until the Mac restarts, `not_running` when macOS did not start it even after the runtime turned it off and on again, `turning_on`, `refused` with `because`, or `not_carried` on Linux and outside Tato Studio. Names no stream.
    *
    * Since contract version 1, stable.
    */
@@ -6886,7 +6917,7 @@ export interface ControlOperations {
   /**
    * List every stream the runtime holds, by stream id, with its location and state.
    *
-   * List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (playing, or recorded playing and re-loaded playing at the runtime's next start), `stopped` (open with its playback stopped, its graph loaded to read and edit while its node count is set, until `start_playback`), `paused` (open with its playback paused by `pause_playback`, until `resume_playback`), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project`, `reload_project` or `start_playback` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `stopping` (a `stop_playback`, `close_project` or `remove_project` of its project is queued or under way on it, named by `action`, on the step `stopping`, `null` while it waits), or `failed` (its code, its venv, its load or its start failed, and held stopped from its document when that reads, its graph there to read and edit, until a play or a `reload_project` retries it; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load, playback and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, failed or not — or `unloading`), `playback` (`stopped`, `starting`, `playing`, `paused` or `stopping`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, whatever its playback, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{"on": "stream"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project, or a `start_playback` while its graph is loaded), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `restart_the_playback`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime makes the failed node anew in place by itself, waiting twice as long after each failure) or `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `stopped`, `failed` and `retry_the_load` for the rest.
+   * List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (playing, or recorded playing and re-loaded playing at the runtime's next start), `stopped` (open with its playback stopped, its graph loaded to read and edit while its node count is set, until `start_playback`), `paused` (open with its playback paused by `pause_playback`, until `resume_playback`), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project`, `reload_project` or `start_playback` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `stopping` (a `stop_playback`, `close_project` or `remove_project` of its project is queued or under way on it, named by `action`, on the step `stopping`, `null` while it waits), or `failed` (its code, its venv or its load failed, and held stopped from its document when that reads, its graph there to read and edit, until a play or a `reload_project` retries it; its start was refused, and held loaded with its graph to read and edit while the runtime starts it again by itself, after doubling waits and on each edit, at its next start too, until a start lands or a `stop_playback` or `close_project` ends the tries; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load, playback and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, failed or not — or `unloading`), `playback` (`stopped`, `starting`, `playing`, `paused` or `stopping`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, whatever its playback, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{"on": "stream"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project, or a `start_playback` while its graph is loaded), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `restart_the_playback`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime makes the failed node anew in place by itself, waiting twice as long after each failure), `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access) or `wait_for_the_start` (nothing: the runtime starts the stream again by itself, and an edit that removes what the words name starts it at once). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `stopped`, `failed` and `retry_the_load` for the rest.
    *
    * Since contract version 1, stable.
    */
@@ -7752,7 +7783,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 5;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 5;
+export declare const CONTROL_CONTRACT_REVISION: 8;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

@@ -9,6 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyCapsule, PyCapsuleMethods, PyType};
 
 use crate::module_host::{ModuleHost, ModuleHostError};
+use crate::module_host_device_refusal::raised_as_a_device_refusal;
 use crate::module_host_table_abi::{MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME, ModuleHostTable};
 
 impl ModuleHost {
@@ -56,6 +57,9 @@ impl From<ModuleHostError> for PyErr {
         match module_host_error {
             ModuleHostError::CallRefusedInAFrame { does, refusal } => {
                 raised_as_the_hosts_own(does.python_exception_name(), does.code(), refusal)
+            }
+            ModuleHostError::DeviceRefused { why, refusal, .. } => {
+                raised_as_a_device_refusal(why, refusal)
             }
             module_host_error => PyRuntimeError::new_err(module_host_error.to_string()),
         }

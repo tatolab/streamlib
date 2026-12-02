@@ -123,6 +123,8 @@ from ._node_context_protocols import (
 from ._node_context_protocols import (
     gpu_limited_access_of_the_typed_read_in_progress as gpu_limited_access_of_the_typed_read_in_progress,
 )
+from ._device_refused import DeviceRefused as DeviceRefused
+from ._device_refused import WhyTheDeviceRefused as WhyTheDeviceRefused
 from ._message import Message as Message
 from ._node_declaration import AudioWindowContract as AudioWindowContract
 from ._node_declaration import node as node
@@ -261,6 +263,8 @@ __all__ = [
     "Audio",
     "EncodedAudio",
     "EncodedVideo",
+    "DeviceRefused",
+    "WhyTheDeviceRefused",
     "Input",
     "InputPin",
     "InputValueLifetime",

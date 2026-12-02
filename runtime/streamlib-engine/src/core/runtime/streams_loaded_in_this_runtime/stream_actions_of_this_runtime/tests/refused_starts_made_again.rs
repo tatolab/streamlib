@@ -1,0 +1,368 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A stream whose start was refused stays loaded and starts again by itself: after doubling
+//! waits, at once on an edit, and at the runtime's next start; a stream crashing the runtime never
+//! does.
+
+use super::*;
+use crate::core::descriptors::{NodeClassShortName, NodeDescriptor};
+use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeSpec};
+use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticRecoveryOnTheWire;
+
+/// How long a test waits for the runtime to start a stream again by itself: past the first
+/// wait of one second, with room for a slow start.
+const A_START_AGAIN_TEST_DEADLINE: Duration = Duration::from_secs(20);
+
+/// The type of a node whose constructor refuses, so a start whose graph holds one fails its
+/// compile.
+const NODE_TYPE_WHOSE_CONSTRUCTOR_REFUSES: &str = "test_nodes:ConstructorRefuses";
+
+/// Install on `runner`, before any start, a setup hook that refuses the engine's GPU context
+/// once: the GPU is not ready for the first start and is for every one after it.
+fn the_gpu_refused_to_the_first_start_of(runner: &Runner) {
+    runner
+        .install_setup_hook(|_| Err(Error::Configuration("the GPU is not ready yet".into())))
+        .expect("a hook installed before any start is queued");
+}
+
+/// The listing of the stream `stream_id` on `runner`.
+fn the_listing_of(runner: &Runner, stream_id: &str) -> StreamListing {
+    runner
+        .list_streams()
+        .into_iter()
+        .find(|listed| listed.stream_id == stream_id)
+        .unwrap_or_else(|| panic!("`{stream_id}` is listed"))
+}
+
+/// Whether `stream` runs: started, not held stopped.
+fn runs(stream: &LoadedStreamInThisRuntime) -> bool {
+    !stream.is_held_stopped() && stream.runtime_context.lock().is_some()
+}
+
+/// Wait until `stream` runs and its record, in `streams_directory`, has forgotten its refused
+/// start, which the start again writes once the stream runs, and answer how long that took; fail
+/// the test past `deadline`.
+fn the_time_until_it_runs(
+    stream: &LoadedStreamInThisRuntime,
+    streams_directory: &Path,
+    deadline: Duration,
+) -> Duration {
+    let waited_from = Instant::now();
+    while !runs(stream) || the_record_of(streams_directory, stream.stream_id()).is_failed() {
+        assert!(
+            waited_from.elapsed() < deadline,
+            "the stream `{}` was never started again",
+            stream.stream_id()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    waited_from.elapsed()
+}
+
+/// A play whose start the GPU refuses leaves the stream loaded, its graph there to read, and
+/// listed failed as `gpu_context_not_made`, whose recovery is to wait for the start; once the GPU
+/// is ready the runtime starts it by itself, with no `start_playback` or `reload_project` sent,
+/// and forgets the refusal.
+///
+/// Mental-revert: a refused start parked stopped never runs again until someone plays it.
+#[test]
+#[serial]
+fn a_play_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    the_gpu_refused_to_the_first_start_of(&runner);
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let camera = project.stream_id_of("camera");
+    a_project_opened_on(&runner, &project);
+    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
+
+    let queued = runner.start_playback(project.path()).unwrap();
+    let played = the_stream_action_once_finished(&runner, &queued.action_id);
+
+    assert_eq!(
+        played
+            .streams
+            .iter()
+            .map(|stream| (stream.stream_id.as_str(), stream.state))
+            .collect::<Vec<_>>(),
+        [(camera.as_str(), Some(StreamListingState::Failed))],
+        "{played:?}"
+    );
+    assert!(held.is_held_stopped(), "the refused stream stays loaded");
+    assert_eq!(held.node_count(), 1);
+    let record = the_record_of(state_directory.path(), &camera);
+    assert!(
+        !record.stopped && record.starts_again_by_itself(),
+        "a refused start is not parked stopped: {record:?}"
+    );
+    let listed = the_listing_of(&runner, &camera);
+    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(
+        listed
+            .condition
+            .diagnostics
+            .iter()
+            .map(|diagnostic| (diagnostic.kind, diagnostic.recovery))
+            .collect::<Vec<_>>(),
+        [(
+            DiagnosticKindOnTheWire::GpuContextNotMade,
+            DiagnosticRecoveryOnTheWire::WaitForTheStart
+        )],
+        "{listed:?}"
+    );
+
+    the_time_until_it_runs(&held, state_directory.path(), A_START_AGAIN_TEST_DEADLINE);
+
+    let still_loaded = runner.loaded_stream_of_the_id(&camera).unwrap();
+    assert!(Arc::ptr_eq(&held, &still_loaded), "started in place");
+    assert!(!the_record_of(state_directory.path(), &camera).is_failed());
+    let listed = the_listing_of(&runner, &camera);
+    assert_eq!(listed.state, StreamListingState::Running, "{listed:?}");
+    assert!(listed.condition.diagnostics.is_empty(), "{listed:?}");
+}
+
+/// A stream recorded refused its start is started again at the runtime's next start, and one
+/// the GPU refuses then is held loaded and running once the GPU is, with nothing sent.
+///
+/// Mental-revert: a record held failed at the next start, as any other failure is, leaves the
+/// stream stopped.
+#[test]
+#[serial]
+fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_the_gpu_is_ready() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
+    let refused = project.stream_id_of("refused");
+    let mut record = a_record_of(&project, "refused");
+    record.fail_as(
+        StreamFailureKind::GpuContextNotMade,
+        "the GPU was not ready".to_owned(),
+    );
+    records_in(state_directory.path()).write(&record).unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    the_gpu_refused_to_the_first_start_of(&runner);
+
+    runner.count_the_previous_runtime_runs_end_against_the_recorded_streams(
+        &HowThePreviousRuntimeRunEnded::Cleanly,
+    );
+    let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
+
+    assert!(
+        matches!(
+            reloads.as_slice(),
+            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == refused
+        ),
+        "the stream refused again is held loaded: {reloads:?}"
+    );
+    let held = runner.loaded_stream_of_the_id(&refused).unwrap();
+    assert!(held.is_held_stopped());
+    let recorded = the_record_of(state_directory.path(), &refused);
+    assert!(recorded.starts_again_by_itself(), "{recorded:?}");
+    assert!(
+        recorded
+            .failed_because
+            .as_deref()
+            .is_some_and(|why| why.contains("the GPU is not ready yet")),
+        "the record keeps the refusal of this start: {recorded:?}"
+    );
+
+    the_time_until_it_runs(&held, state_directory.path(), A_START_AGAIN_TEST_DEADLINE);
+
+    assert!(!the_record_of(state_directory.path(), &refused).is_failed());
+}
+
+/// A stream recorded refused its start whose start lands at the runtime's next start is
+/// re-loaded running, and the refusal is forgotten.
+#[test]
+#[serial]
+fn a_stream_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
+    let refused = project.stream_id_of("refused");
+    let mut record = a_record_of(&project, "refused");
+    record.fail_as(
+        StreamFailureKind::GpuContextNotMade,
+        "the GPU was not ready".to_owned(),
+    );
+    records_in(state_directory.path()).write(&record).unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+
+    let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
+
+    assert!(
+        matches!(
+            reloads.as_slice(),
+            [StreamReloadAtTheStart::Reloaded { stream_id }] if *stream_id == refused
+        ),
+        "{reloads:?}"
+    );
+    assert!(runs(&runner.loaded_stream_of_the_id(&refused).unwrap()));
+    assert!(!the_record_of(state_directory.path(), &refused).is_failed());
+}
+
+/// A play refused because a node of its graph cannot be built stays refused while that node
+/// stays, through the runtime's timed starts; the edit that removes the node starts it at once,
+/// before the next timed start is due.
+///
+/// Mental-revert: starting a refused stream again only after its waits leaves it refused until
+/// the next wait has passed, seconds after the edit that cured it.
+#[test]
+#[serial]
+fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let camera = project.stream_id_of("camera");
+    a_project_opened_on(&runner, &project);
+    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
+    let node_type = NodeClassImportPath::new(NODE_TYPE_WHOSE_CONSTRUCTOR_REFUSES).unwrap();
+    held.node_types_this_stream_resolves()
+        .register_a_type_described_in_this_streams_node_interpreter(
+            NodeDescriptor::new(
+                NodeClassShortName::new("ConstructorRefuses").unwrap(),
+                node_type.clone(),
+                "a node type whose constructor refuses, for a test",
+            ),
+            HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|node| {
+                Err(Error::Configuration(format!(
+                    "`{}` cannot be built in this test",
+                    node.id
+                )))
+            })),
+        )
+        .unwrap();
+    let unbuildable = held
+        .add_node(NodeSpec::new(node_type, serde_json::Value::Null))
+        .unwrap();
+
+    let queued = runner.start_playback(project.path()).unwrap();
+    let played = the_stream_action_once_finished(&runner, &queued.action_id);
+    let refused_at = Instant::now();
+
+    assert_eq!(
+        played.streams.first().and_then(|stream| stream.state),
+        Some(StreamListingState::Failed),
+        "{played:?}"
+    );
+    assert_eq!(
+        the_listing_of(&runner, &camera)
+            .condition
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.kind)
+            .collect::<Vec<_>>(),
+        [DiagnosticKindOnTheWire::GraphCompileFailed]
+    );
+    // Past the timed starts at one and three seconds, each refused again; the next is due at
+    // seven.
+    std::thread::sleep(Duration::from_millis(3_500).saturating_sub(refused_at.elapsed()));
+    assert!(
+        held.is_held_stopped(),
+        "the cause stays, so the stream does"
+    );
+    assert!(
+        the_record_of(state_directory.path(), &camera).starts_again_by_itself(),
+        "it still waits to start"
+    );
+    // The refused start put the graph back with nodes of its own, so the node is found again.
+    let unbuildable = held
+        .compiler
+        .scope(|graph, _tx| {
+            graph
+                .traversal()
+                .v(())
+                .iter()
+                .find(|node| node.node_type.as_str() == NODE_TYPE_WHOSE_CONSTRUCTOR_REFUSES)
+                .map(|node| node.id.clone())
+        })
+        .unwrap_or_else(|| panic!("the held graph keeps `{unbuildable}`"));
+
+    held.remove_node(&unbuildable).unwrap();
+    let edited_at = refused_at.elapsed();
+
+    the_time_until_it_runs(&held, state_directory.path(), A_START_AGAIN_TEST_DEADLINE);
+    let started_at = refused_at.elapsed();
+    assert!(
+        started_at < Duration::from_millis(6_500),
+        "the edit at {edited_at:?} started the stream at {started_at:?}, after the timed start \
+         due at seven seconds would have"
+    );
+    assert!(!the_record_of(state_directory.path(), &camera).is_failed());
+}
+
+/// A stream that keeps crashing the runtime is held at the runtime's start, none of its node code
+/// read, and the runtime never starts it by itself, past the waits a refused start is tried again
+/// after.
+///
+/// Mental-revert: a stream crashing the runtime retried like a refused start crashes it again.
+#[test]
+#[serial]
+fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.write_the_graph_document(the_graph_of_a_stream_named("crasher"));
+    let crasher = project.stream_id_of("crasher");
+    records_in(state_directory.path())
+        .write(&a_record_of(&project, "crasher"))
+        .unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    for _ in 0..RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM {
+        runner.count_the_previous_runtime_runs_end_against_the_recorded_streams(
+            &a_crash_pinned_on(&[crasher.as_str()]),
+        );
+    }
+    let failed = the_record_of(state_directory.path(), &crasher);
+    assert!(failed.is_failed_for_crashing_the_runtime(), "{failed:?}");
+    assert!(!failed.starts_again_by_itself(), "{failed:?}");
+
+    let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
+
+    assert!(
+        matches!(
+            reloads.as_slice(),
+            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == crasher
+        ),
+        "{reloads:?}"
+    );
+    let held = runner.loaded_stream_of_the_id(&crasher).unwrap();
+    std::thread::sleep(Duration::from_millis(3_500));
+    assert!(
+        held.is_held_stopped() && held.runtime_context.lock().is_none(),
+        "the runtime never starts a stream crashing it by itself"
+    );
+    let listed = the_listing_of(&runner, &crasher);
+    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(the_record_of(state_directory.path(), &crasher), failed);
+}
+
+/// A stop reaches a stream waiting to start again: it is stopped, and the runtime starts it no
+/// more.
+///
+/// Mental-revert: a stop that skipped a failed stream left the runtime starting it behind the
+/// stop.
+#[test]
+#[serial]
+fn a_stop_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
+    let state_directory = tempfile::tempdir().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    the_gpu_refused_to_the_first_start_of(&runner);
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let camera = project.stream_id_of("camera");
+    a_project_opened_on(&runner, &project);
+    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
+    let queued = runner.start_playback(project.path()).unwrap();
+    the_stream_action_once_finished(&runner, &queued.action_id);
+
+    let stopped = runner.stop_playback(project.path()).unwrap();
+    let stopped = the_stream_action_once_finished(&runner, &stopped.action_id);
+
+    assert_eq!(stopped.state, StreamActionState::Done, "{stopped:?}");
+    assert!(the_record_of(state_directory.path(), &camera).stopped);
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert!(
+        held.is_held_stopped() && held.runtime_context.lock().is_none(),
+        "a stopped stream is not started again"
+    );
+}

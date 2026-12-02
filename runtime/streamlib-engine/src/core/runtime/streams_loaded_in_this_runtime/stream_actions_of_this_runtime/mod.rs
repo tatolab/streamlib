@@ -798,6 +798,8 @@ fn refuse_a_stream_whose_project_removal_is_queued(
     Ok(())
 }
 
+/// Hold `stream`, whose start was refused, stopped with its graph kept to read and edit;
+/// unloaded instead while the machine shuts down, or when its graph is not put back.
 fn hold_a_stream_whose_start_was_refused_stopped(stream: &Arc<LoadedStreamInThisRuntime>) {
     if is_the_machines_shutdown_requested() {
         unload_a_stream_an_action_took_back(stream, "its start was refused");
@@ -847,6 +849,7 @@ mod project_removal_actions;
 mod project_runs;
 mod project_venv_actions;
 mod recorded_stream_reload;
+mod refused_starts_made_again;
 mod stream_action_queue;
 mod stream_records;
 mod streams_to_read_or_edit;

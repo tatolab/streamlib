@@ -37,6 +37,14 @@ pub(crate) struct ComputedValueBuildsOnTheEscalateWire {
 pub(crate) enum ComputedValueBuildFailureOnTheEscalateWire {
     /// The build raised; `why` is the exception as Python words it.
     Raised { why: String },
+    /// The build raised `DeviceRefused` for a device that is not attached; `why` is its words.
+    DeviceMissing { why: String },
+    /// The build raised `DeviceRefused` for a device another holder has open; `why` is its
+    /// words.
+    DeviceBusy { why: String },
+    /// The build raised `DeviceRefused` for a device this runtime is not permitted to open;
+    /// `why` is its words.
+    DeviceNotPermitted { why: String },
     /// The build read a computed value that has no value yet.
     ReadAComputedValueNotYetBuilt,
     /// The build panicked in the wheel.

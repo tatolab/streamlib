@@ -248,6 +248,16 @@ pub enum DiagnosticKindOnTheWire {
     GraphCompileFailed,
     /// A start was refused: the coordinator that steps the stream's clock did not start.
     StepCoordinatorNotStarted,
+    /// A node's setup or the build of one of its computed values was refused by its device,
+    /// which is not attached, or no device of its kind is. The words name the device.
+    DeviceMissing,
+    /// A node's setup or the build of one of its computed values was refused by its device,
+    /// which another holder has open. The words name the device.
+    DeviceBusy,
+    /// A node's setup or the build of one of its computed values was refused by its device,
+    /// which this runtime is not permitted to open. The words name the device and what grants
+    /// it.
+    DeviceNotPermitted,
     /// A problem of a kind this client does not know; the runtime never sends it. Its `words`
     /// say what it is, and its `recovery` what recovers from it.
     // `#[serde(other)]` holds only on the last variant, so a new kind goes above this one.
@@ -287,7 +297,10 @@ impl DiagnosticKindOnTheWire {
             | Self::GpuContextNotMade
             | Self::StreamClockBoardNotMade
             | Self::GraphCompileFailed
-            | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::RestartThePlayback,
+            | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::WaitForTheStart,
+            Self::DeviceMissing | Self::DeviceBusy | Self::DeviceNotPermitted => {
+                DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
+            }
             Self::LinkRefused
             | Self::LinkNotWired
             | Self::LinkPinTypesDiffer
@@ -342,6 +355,10 @@ pub enum DiagnosticRecoveryOnTheWire {
     /// asks the machine's person for the capture device's access, which a stream re-loaded on
     /// the runtime's own never asks for.
     CloseAndOpenTheProject,
+    /// Nothing: the stream stays loaded, its graph there to read and edit, and the runtime starts
+    /// it again by itself, after waits that double up to half a minute and at once on each edit
+    /// of it, from the graph it holds then. An edit that removes what the words name starts it.
+    WaitForTheStart,
     /// Load the stream again with `reload_project` of its project; a stream whose graph is
     /// loaded is retried by `start_playback` too.
     // `#[serde(other)]` holds only on the last variant, so a new recovery goes above this one.

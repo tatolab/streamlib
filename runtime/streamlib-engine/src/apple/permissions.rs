@@ -8,6 +8,7 @@ use std::time::Duration;
 use crate::apple::responsible_gui_application::responsible_gui_application_name;
 use crate::core::context::CaptureDeviceAccessPrompting;
 pub(crate) use crate::core::error::PrivacyGatedCaptureDevice;
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::{Error, Result};
 
 /// How long a request may sit unanswered before the user is told where the
@@ -243,12 +244,16 @@ fn authorize_the_capture_device_reminding_the_user_through(
             }));
             Ok(CaptureDeviceAuthorizationAtOpen::AwaitingTheUsersAnswer)
         }
-        CaptureDeviceAuthorizationStatus::Denied => Err(Error::Configuration(
+        CaptureDeviceAuthorizationStatus::Denied => Err(DeviceRefusal::new(
+            WhyTheDeviceRefused::NotPermitted,
             capture_device_refusal_for_the_user(device, CaptureDeviceRefusal::DeniedByTheUser),
-        )),
-        CaptureDeviceAuthorizationStatus::Restricted => Err(Error::Configuration(
+        )
+        .into()),
+        CaptureDeviceAuthorizationStatus::Restricted => Err(DeviceRefusal::new(
+            WhyTheDeviceRefused::NotPermitted,
             capture_device_refusal_for_the_user(device, CaptureDeviceRefusal::RestrictedOnThisMac),
-        )),
+        )
+        .into()),
     }
 }
 
@@ -651,19 +656,36 @@ mod tests {
         assert_eq!(authority.requests.load(Ordering::SeqCst), 0);
     }
 
+    /// A camera denied or restricted is refused by its device as not permitted, without asking
+    /// again.
+    ///
+    /// Mental revert: refuse it as a bad configuration, and a camera the person must allow in
+    /// System Settings reads as a value of the node to change.
     #[test]
     fn a_denied_camera_is_refused_without_asking_again() {
-        let authority =
-            AUserWhoAnswersOnlyWhenTold::with_status(CaptureDeviceAuthorizationStatus::Denied);
-        assert!(
-            authorize_the_capture_device_without_waiting_for_the_user(
+        for status in [
+            CaptureDeviceAuthorizationStatus::Denied,
+            CaptureDeviceAuthorizationStatus::Restricted,
+        ] {
+            let authority = AUserWhoAnswersOnlyWhenTold::with_status(status);
+            let refusal = authorize_the_capture_device_without_waiting_for_the_user(
                 &authority,
                 CaptureDeviceAccessPrompting::MayAskTheUser,
-                Box::new(|_| {})
+                Box::new(|_| {}),
             )
-            .is_err()
-        );
-        assert_eq!(authority.requests.load(Ordering::SeqCst), 0);
+            .expect_err("a camera this process may not use is refused");
+            assert!(
+                matches!(
+                    refusal,
+                    Error::DeviceRefused(DeviceRefusal {
+                        why: WhyTheDeviceRefused::NotPermitted,
+                        ..
+                    })
+                ),
+                "{status:?}: {refusal:?}"
+            );
+            assert_eq!(authority.requests.load(Ordering::SeqCst), 0);
+        }
     }
 
     /// The user acts on this text in System Settings, where the entry is the

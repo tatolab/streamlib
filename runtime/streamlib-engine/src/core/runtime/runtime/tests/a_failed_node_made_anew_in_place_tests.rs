@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess};
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::descriptors::{
     NodeClassImportPath, NodeClassShortName, NodeDescriptor, NodeInputMode, PinDeclaration,
     PinType, PortDescriptor,
@@ -42,8 +43,11 @@ static STUB_DEVICES_NOT_ANSWERING: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
 /// Each node whose stub device refuses its setup, whatever the node holds.
 static STUB_DEVICES_REFUSING_THE_SETUP: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
 
-/// A node that opens the stub device its `device` input names at setup, refusing a negative one
-/// and one whose stub device refuses it, and reads as failed unrecoverably while its stub device
+/// Each node whose stub device is busy, open in another app, as a camera another app holds is.
+static STUB_DEVICES_BUSY: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+
+/// A node that opens the stub device its `device` input names at setup, refusing a negative one,
+/// one whose stub device refuses it and one whose stub device is busy, and reads as failed unrecoverably while its stub device
 /// stops answering.
 struct NodeOnAStubDevice {
     node_uuid: Uuid,
@@ -54,6 +58,12 @@ struct NodeOnAStubDevice {
 impl DynGeneratedNode for NodeOnAStubDevice {
     fn __generated_setup(&mut self, _ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
         SETUPS_RUN.lock().push(self.node_uuid);
+        if STUB_DEVICES_BUSY.lock().contains(&self.node_uuid) {
+            return Err(Error::DeviceRefused(DeviceRefusal::new(
+                WhyTheDeviceRefused::Busy,
+                "the stub device is open in another app",
+            )));
+        }
         if STUB_DEVICES_REFUSING_THE_SETUP
             .lock()
             .contains(&self.node_uuid)
@@ -466,6 +476,53 @@ fn a_reload_keeping_a_failed_node_makes_it_anew() {
     assert!(
         runs_again,
         "the failed node the reload kept never ran again"
+    );
+    assert_eq!(node_run_ids_after, node_run_ids_before);
+    assert_eq!(
+        setups_of_the_others_after, setups_of_the_others_before,
+        "no other node is set up again"
+    );
+}
+
+/// A node whose stub device is busy, open in another app, as a camera can be, is made anew by
+/// the runtime itself once the device is free, with no stop, no edit and no other node set up
+/// again; every node keeps its node run id.
+///
+/// Mental-revert: with `device_busy` taking `restart_the_playback` again the runtime never retries
+/// it, and the node stays failed until the stream is stopped and played again.
+#[test]
+#[serial]
+fn a_node_whose_stub_device_was_busy_runs_again_once_the_device_is_free() {
+    let played = ThreeNodesOnStubDevices::played(0, |failing| {
+        STUB_DEVICES_BUSY.lock().push(failing);
+    });
+    let failure = played
+        .the_diagnostic_once_answered(A_STREAM_ENDS_WITHIN)
+        .expect("the node whose device is busy fails");
+    assert_eq!(failure.kind, DiagnosticKindOnTheWire::DeviceBusy);
+    assert_eq!(
+        failure.recovery,
+        DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
+    );
+    let node_run_ids_before = played.the_node_run_id_of_each_node();
+    let setups_of_the_others_before = played.the_setups_of_the_others_once_each_ran_one();
+
+    STUB_DEVICES_BUSY
+        .lock()
+        .retain(|node_uuid| *node_uuid != played.failing.0);
+
+    let runs_again = played.every_node_runs_again_within(RUNS_AGAIN_WITHIN);
+    let node_run_ids_after = played.the_node_run_id_of_each_node();
+    let setups_of_the_others_after: Vec<usize> = played
+        .others
+        .iter()
+        .map(|(node_uuid, _)| setups_run_by(*node_uuid))
+        .collect();
+    played.shut_down();
+
+    assert!(
+        runs_again,
+        "the node whose device is free again was never made anew"
     );
     assert_eq!(node_run_ids_after, node_run_ids_before);
     assert_eq!(

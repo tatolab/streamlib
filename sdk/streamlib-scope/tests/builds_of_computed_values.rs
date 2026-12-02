@@ -6,15 +6,15 @@
 //! build went, and nothing once the scope closes.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 mod common;
 
 use common::Counted;
 use streamlib_scope::{
-    BuildFailure, BuildsOfAComputedValue, ComputedValueDeclared, FrameView, LastBuild,
-    ScopeBeingDeclared, computed,
+    BuildFailure, BuildsOfAComputedValue, ComputedValueDeclared, DeviceRefusal, FrameView,
+    LastBuild, ScopeBeingDeclared, WhyTheDeviceRefused, computed, computed_declared_as,
 };
 
 /// A kernel built for a tap count, standing in for a compiled blur shader.
@@ -117,4 +117,85 @@ fn the_builds_of_a_closed_scope_read_none_and_keep_no_value_alive() {
         "the reader keeps no built value alive"
     );
     assert!(builds.of_each_computed_value().is_empty());
+}
+
+/// A build its device refused is built again by the worker on its own, with no write, once the
+/// device is free, and a build that returned an error is not.
+///
+/// Mental-revert: a worker that builds a failed value again only on a write leaves the camera
+/// refused for good once the device frees, and this test times out on the frame that reads it.
+#[test]
+fn a_build_its_device_refused_is_built_again_on_its_own_once_the_device_is_free() {
+    let device_busy = Arc::new(AtomicBool::new(true));
+    let builds_run = Arc::new(AtomicUsize::new(0));
+    let mut declared = ScopeBeingDeclared::new();
+    let taps = declared.input(5_u32);
+    let kernel = declared.declare(|| {
+        let device_busy = Arc::clone(&device_busy);
+        let builds_run = Arc::clone(&builds_run);
+        computed_declared_as(
+            ComputedValueDeclared::InRust {
+                holding: "BlurKernel",
+                at: std::panic::Location::caller(),
+            },
+            move || {
+                builds_run.fetch_add(1, Ordering::SeqCst);
+                if device_busy.load(Ordering::SeqCst) {
+                    return Err(DeviceRefusal::new(
+                        WhyTheDeviceRefused::Busy,
+                        "the stub camera is open in another app",
+                    )
+                    .into());
+                }
+                Ok(BlurKernel { taps: *taps.get() })
+            },
+        )
+    });
+    let (scope, mut view) = declared.start().unwrap();
+    let builds = scope.builds();
+    assert!(scope.wait_until_settled(SETTLE));
+    let [refused] = builds.of_each_computed_value().try_into().unwrap();
+    assert!(
+        matches!(
+            refused.last_build,
+            LastBuild::Failed {
+                why: BuildFailure::DeviceRefused(DeviceRefusal {
+                    why: WhyTheDeviceRefused::Busy,
+                    ..
+                }),
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+
+    device_busy.store(false, Ordering::SeqCst);
+    run_frames_until(&mut view, || {
+        kernel.try_get().is_ok_and(|kernel| kernel.taps == 5)
+    });
+    assert!(builds_run.load(Ordering::SeqCst) >= 2);
+    let [built] = builds.of_each_computed_value().try_into().unwrap();
+    assert!(
+        matches!(built.last_build, LastBuild::Built { .. }),
+        "{built:?}"
+    );
+
+    let errors = Arc::new(AtomicUsize::new(0));
+    let mut declared = ScopeBeingDeclared::new();
+    let level = declared.input(2_u32);
+    let _refused_by_its_value = declared.declare(|| {
+        let errors = Arc::clone(&errors);
+        computed(move || {
+            errors.fetch_add(1, Ordering::SeqCst);
+            Err::<u32, _>(format!("level {} is out of range", *level.get()))
+        })
+    });
+    let (scope, _view) = declared.start().unwrap();
+    assert!(scope.wait_until_settled(SETTLE));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(
+        errors.load(Ordering::SeqCst),
+        1,
+        "an error it returned waits for a write"
+    );
 }

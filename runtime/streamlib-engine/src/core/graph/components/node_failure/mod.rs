@@ -9,7 +9,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     DiagnosticKindOnTheWire, DiagnosticRecoveryOnTheWire,
 };
 
-use crate::core::error::{Error, PrivacyGatedCaptureDevice};
+use crate::core::error::{Error, PrivacyGatedCaptureDevice, WhyTheDeviceRefused};
 
 /// What failed a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,6 +33,8 @@ pub enum NodeFailureCause {
     SetupRefused,
     /// Its `setup()` needs this capture device, whose access was never asked for.
     CaptureDeviceAccessNeverAskedFor(PrivacyGatedCaptureDevice),
+    /// Its `setup()` was refused by its device, for this reason.
+    DeviceRefused(WhyTheDeviceRefused),
     /// An input port that takes its format from its device's stream had none once its setup
     /// ended.
     DeviceStreamFormatNeverSettled,
@@ -47,7 +49,7 @@ pub enum NodeFailureCause {
 impl NodeFailureCause {
     /// Every cause, for the tests that read each one's kind.
     #[cfg(test)]
-    pub(crate) const EVERY: [Self; 13] = [
+    pub(crate) const EVERY: [Self; 16] = [
         Self::TypeNotDescribed,
         Self::StartFailed,
         Self::FailedItself,
@@ -57,6 +59,9 @@ impl NodeFailureCause {
         Self::PacesItselfInASteppedClock,
         Self::SetupRefused,
         Self::CaptureDeviceAccessNeverAskedFor(PrivacyGatedCaptureDevice::Camera),
+        Self::DeviceRefused(WhyTheDeviceRefused::Missing),
+        Self::DeviceRefused(WhyTheDeviceRefused::Busy),
+        Self::DeviceRefused(WhyTheDeviceRefused::NotPermitted),
         Self::DeviceStreamFormatNeverSettled,
         Self::IsolationTierUntrusted,
         Self::ShaderNodeInACycle,
@@ -69,6 +74,7 @@ impl NodeFailureCause {
             Error::CaptureDeviceAccessNeverAskedFor { device, .. } => {
                 Self::CaptureDeviceAccessNeverAskedFor(*device)
             }
+            Error::DeviceRefused(refusal) => Self::DeviceRefused(refusal.why),
             _ => Self::SetupRefused,
         }
     }
@@ -106,6 +112,7 @@ impl NodeFailureCause {
             Self::CaptureDeviceAccessNeverAskedFor(_) => {
                 DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor
             }
+            Self::DeviceRefused(why) => the_kind_of_a_device_refusal(why),
             Self::DeviceStreamFormatNeverSettled => {
                 DiagnosticKindOnTheWire::DeviceStreamFormatNeverSettled
             }
@@ -123,6 +130,18 @@ pub struct NodeFailure {
     pub cause: NodeFailureCause,
     /// The runtime's words for it.
     pub words: String,
+}
+
+/// The diagnostic kind a device's refusal for `why` is answered as, from a node's setup or the
+/// build of one of its computed values.
+pub(crate) const fn the_kind_of_a_device_refusal(
+    why: WhyTheDeviceRefused,
+) -> DiagnosticKindOnTheWire {
+    match why {
+        WhyTheDeviceRefused::Missing => DiagnosticKindOnTheWire::DeviceMissing,
+        WhyTheDeviceRefused::Busy => DiagnosticKindOnTheWire::DeviceBusy,
+        WhyTheDeviceRefused::NotPermitted => DiagnosticKindOnTheWire::DeviceNotPermitted,
+    }
 }
 
 #[cfg(test)]

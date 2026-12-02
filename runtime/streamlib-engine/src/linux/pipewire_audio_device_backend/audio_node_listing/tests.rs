@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::Error;
 use crate::core::context::DEFAULT_OUTPUT_MONITOR_DEVICE_ID;
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::linux::pipewire_audio_device_backend::refuse_a_capture_device_id_the_session_does_not_list;
 
 fn a_node(node_name: &str, node_description: Option<&str>, media_class: &str) -> PipeWireAudioNode {
@@ -329,6 +331,35 @@ fn a_source_the_session_does_not_hold_is_refused_naming_the_ones_it_does() {
         "alsa_output.usb-headset.analog-stereo.monitor (Monitor of USB Headset)",
     ] {
         assert!(refusal.contains(expected), "{expected} in: {refusal}");
+    }
+}
+
+/// A capture device the session does not list is a missing device, listed devices or none, and
+/// never a refusal over a value of the node.
+///
+/// Mental revert: refuse it as a bad configuration, and an unplugged microphone reads as a value
+/// the person must change.
+#[test]
+fn a_capture_device_the_session_does_not_list_is_refused_as_missing() {
+    for listing in [
+        a_session().capture_device_listing(),
+        PipeWireAudioNodesListed::default().capture_device_listing(),
+    ] {
+        let refusal = refuse_a_capture_device_id_the_session_does_not_list(
+            "alsa_input.usb-gone.mono",
+            &listing,
+        )
+        .expect_err("the source is not in the session");
+        assert!(
+            matches!(
+                refusal,
+                Error::DeviceRefused(DeviceRefusal {
+                    why: WhyTheDeviceRefused::Missing,
+                    ..
+                })
+            ),
+            "{refusal:?}"
+        );
     }
 }
 

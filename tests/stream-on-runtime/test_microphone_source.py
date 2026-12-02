@@ -167,24 +167,24 @@ def test_a_slow_motion_stream_stamps_each_block_on_its_stream_clock(
 
 
 @pytest.mark.requires_gpu
-def test_a_device_that_was_named_and_cannot_be_opened_fails_its_build(
+def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     """Landing on a different device than the one named would be worse than failing, so the
-    source's open device, a computed value, fails its build: the node runs no frame, and the
-    stream's condition names the device that was asked for."""
+    source's open device, a computed value, fails its build as the device's refusal: the node
+    runs no frame, and the stream's condition shows the device missing and names it."""
     tatolabd = start_tatolabd_running_stream(microphone_source_naming_an_unopenable_device)
     stream_id = tatolabd.await_the_latest_stream_loaded()
     diagnostic = tatolabd.local_api_client().await_the_diagnostic_of_a_node(
         stream=stream_id,
         node_name=MICROPHONE_NODE_NAME,
-        kind="computed_value_build_failed",
+        kind="device_missing",
         timeout=READINESS_TIMEOUT_SECONDS,
     )
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
     assert UNOPENABLE_DEVICE_ID in diagnostic["words"], (
-        f"the failed build must name the device that was asked for: {diagnostic}"
+        f"the refusal must name the device that was asked for: {diagnostic}"
     )
-    assert diagnostic["recovery"] == "change_an_input_the_build_read", diagnostic
+    assert diagnostic["recovery"] == "wait_while_the_runtime_retries", diagnostic

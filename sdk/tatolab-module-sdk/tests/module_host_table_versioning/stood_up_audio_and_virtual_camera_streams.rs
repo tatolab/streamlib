@@ -20,6 +20,10 @@ pub(super) unsafe extern "C" fn audio_capture_stream_open(
         unsafe { (*error_message).write("audio device 'unplugged' is not attached") };
         return MODULE_HOST_TABLE_STATUS_REFUSED;
     }
+    if let Some(why) = ModuleHostWhyTheDeviceRefused::of_the_python_spelling(&device_id) {
+        unsafe { (*error_message).write(&format!("audio device '{device_id}' refused")) };
+        return why.status_on_the_table();
+    }
     let mut audio_capture = node_host_of(node_host).audio_capture.lock().unwrap();
     audio_capture.requested_device_id = Some(device_id);
     audio_capture.requested_format = Some((

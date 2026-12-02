@@ -5,7 +5,7 @@
     "version": "5",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 5,
-    "x-contract-revision": 5
+    "x-contract-revision": 8
   },
   "methods": [
     {
@@ -370,8 +370,8 @@
     },
     {
       "name": "describe_runtime",
-      "summary": "Describe this runtime: its version, its build id, how long it has been up, where it logs and its machine's name.",
-      "description": "Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under. Names no stream.",
+      "summary": "Describe this runtime: its version, its build id, how long it has been up, where it logs, its machine's name and Tato Studio Camera's state.",
+      "description": "Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under, and `tato_studio_camera`, the macOS virtual camera's `state`: `running` when a `VirtualCameraSink` can feed it, `waiting_for_approval` until the person allows it in System Settings, `waiting_for_restart` until the Mac restarts, `not_running` when macOS did not start it even after the runtime turned it off and on again, `turning_on`, `refused` with `because`, or `not_carried` on Linux and outside Tato Studio. Names no stream.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -626,7 +626,7 @@
     {
       "name": "list_streams",
       "summary": "List every stream the runtime holds, by stream id, with its location and state.",
-      "description": "List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (playing, or recorded playing and re-loaded playing at the runtime's next start), `stopped` (open with its playback stopped, its graph loaded to read and edit while its node count is set, until `start_playback`), `paused` (open with its playback paused by `pause_playback`, until `resume_playback`), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project`, `reload_project` or `start_playback` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `stopping` (a `stop_playback`, `close_project` or `remove_project` of its project is queued or under way on it, named by `action`, on the step `stopping`, `null` while it waits), or `failed` (its code, its venv, its load or its start failed, and held stopped from its document when that reads, its graph there to read and edit, until a play or a `reload_project` retries it; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load, playback and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, failed or not — or `unloading`), `playback` (`stopped`, `starting`, `playing`, `paused` or `stopping`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, whatever its playback, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{\"on\": \"stream\"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project, or a `start_playback` while its graph is loaded), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `restart_the_playback`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime makes the failed node anew in place by itself, waiting twice as long after each failure) or `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `stopped`, `failed` and `retry_the_load` for the rest.",
+      "description": "List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (playing, or recorded playing and re-loaded playing at the runtime's next start), `stopped` (open with its playback stopped, its graph loaded to read and edit while its node count is set, until `start_playback`), `paused` (open with its playback paused by `pause_playback`, until `resume_playback`), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project`, `reload_project` or `start_playback` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `stopping` (a `stop_playback`, `close_project` or `remove_project` of its project is queued or under way on it, named by `action`, on the step `stopping`, `null` while it waits), or `failed` (its code, its venv or its load failed, and held stopped from its document when that reads, its graph there to read and edit, until a play or a `reload_project` retries it; its start was refused, and held loaded with its graph to read and edit while the runtime starts it again by itself, after doubling waits and on each edit, at its next start too, until a start lands or a `stop_playback` or `close_project` ends the tries; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load, playback and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, failed or not — or `unloading`), `playback` (`stopped`, `starting`, `playing`, `paused` or `stopping`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, whatever its playback, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{\"on\": \"stream\"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project, or a `start_playback` while its graph is loaded), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `restart_the_playback`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime makes the failed node anew in place by itself, waiting twice as long after each failure), `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access) or `wait_for_the_start` (nothing: the runtime starts the stream again by itself, and an edit that removes what the words name starts it at once). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `stopped`, `failed` and `retry_the_load` for the rest.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8222,6 +8222,13 @@
           "machine": {
             "type": "string",
             "description": "The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`: the name\n`graph` gives every loaded stream's graph under."
+          },
+          "tato_studio_camera": {
+            "$ref": "#/components/schemas/TatoStudioCameraStateOnTheWire",
+            "description": "Tato Studio Camera's state on this machine, which says what the person must do before a\n`VirtualCameraSink` can feed it. Optional on the wire, so a client reads a runtime older\nthan contract revision 5.4, which leaves it out, as one that carries no camera.",
+            "default": {
+              "state": "not_carried"
+            }
           }
         },
         "required": [
@@ -8231,6 +8238,107 @@
           "machine"
         ],
         "description": "The `describe_runtime` tool's result."
+      },
+      "TatoStudioCameraStateOnTheWire": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "not_carried"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "This runtime carries no Camera Extension: it runs on Linux, or outside Tato Studio's\nhelper on macOS."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "turning_on"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "macOS is still turning it on, or the runtime is turning it off and on again because its\ndevice did not appear."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "waiting_for_approval"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "macOS waits for the person to allow it in System Settings."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "waiting_for_restart"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "macOS turns it on only after the Mac restarts."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "not_running"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "macOS said it is on, yet its device never appeared, even after the runtime turned it off\nand on again; the person turns it off and on in System Settings."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "because": {
+                "type": "string",
+                "description": "What macOS said, and what the person can do about it."
+              },
+              "state": {
+                "type": "string",
+                "const": "refused"
+              }
+            },
+            "required": [
+              "state",
+              "because"
+            ],
+            "description": "macOS refused to turn it on."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "running"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "Its device is there, so a `VirtualCameraSink` can feed it."
+          }
+        ],
+        "description": "Tato Studio Camera's state: macOS's answer to the runtime's request to turn its Camera\nExtension on, checked against whether the camera's device is actually there."
       },
       "ListAudioCaptureDevicesRequest": {
         "type": "object",
@@ -8836,6 +8944,21 @@
           },
           {
             "type": "string",
+            "const": "device_missing",
+            "description": "A node's setup or the build of one of its computed values was refused by its device,\nwhich is not attached, or no device of its kind is. The words name the device."
+          },
+          {
+            "type": "string",
+            "const": "device_busy",
+            "description": "A node's setup or the build of one of its computed values was refused by its device,\nwhich another holder has open. The words name the device."
+          },
+          {
+            "type": "string",
+            "const": "device_not_permitted",
+            "description": "A node's setup or the build of one of its computed values was refused by its device,\nwhich this runtime is not permitted to open. The words name the device and what grants\nit."
+          },
+          {
+            "type": "string",
             "const": "other",
             "description": "A problem of a kind this client does not know; the runtime never sends it. Its `words`\nsay what it is, and its `recovery` what recovers from it."
           }
@@ -8968,6 +9091,11 @@
             "type": "string",
             "const": "close_and_open_the_project",
             "description": "Close the project with `close_project` and open it again with `open_project`: an open\nasks the machine's person for the capture device's access, which a stream re-loaded on\nthe runtime's own never asks for."
+          },
+          {
+            "type": "string",
+            "const": "wait_for_the_start",
+            "description": "Nothing: the stream stays loaded, its graph there to read and edit, and the runtime starts\nit again by itself, after waits that double up to half a minute and at once on each edit\nof it, from the graph it holds then. An edit that removes what the words name starts it."
           },
           {
             "type": "string",
