@@ -202,6 +202,71 @@ fn a_record_answers_its_playback_paused_stopped_or_playing_and_stopped_while_fai
     assert_eq!(record.playback(), StreamPlaybackOnTheWire::Stopped);
 }
 
+/// A record whose start was refused starts again by itself while it is open and nobody stopped
+/// it; one whose shutdown was requested, one failed for another reason, one crashing the runtime,
+/// and one stopped, closed or being removed does not. A start that lands forgets only a refused
+/// start.
+///
+/// Mental-revert: a refused start recorded as any other failure is held stopped at the runtime's
+/// next start and never tried again.
+#[test]
+fn a_record_whose_start_was_refused_starts_again_by_itself_until_it_is_stopped_or_closed() {
+    for kind in [
+        StreamFailureKind::StartRefused,
+        StreamFailureKind::GraphEditsHeldOpen,
+        StreamFailureKind::GpuContextNotMade,
+        StreamFailureKind::StreamClockNotRunnable,
+        StreamFailureKind::StreamClockBoardNotMade,
+        StreamFailureKind::GraphCompileFailed,
+        StreamFailureKind::StepCoordinatorNotStarted,
+    ] {
+        let mut record = a_record_of("camera-app", "preview");
+        record.fail_as(kind, "refused".to_owned());
+        assert!(record.starts_again_by_itself(), "{kind:?}");
+        record.forget_its_refused_start();
+        assert_eq!(record.failure(), None, "{kind:?}");
+    }
+    for kind in [
+        StreamFailureKind::ProjectVenvNotMade,
+        StreamFailureKind::LoadRefused,
+        StreamFailureKind::StreamShuttingDown,
+        StreamFailureKind::NodeTypeNotDescribed,
+        StreamFailureKind::LinkRefused,
+        StreamFailureKind::KeepsCrashingTheRuntime,
+    ] {
+        let mut record = a_record_of("camera-app", "preview");
+        record.fail_as(kind, "failed".to_owned());
+        assert!(!record.starts_again_by_itself(), "{kind:?}");
+        record.forget_its_refused_start();
+        assert!(record.is_failed(), "{kind:?}");
+    }
+
+    let refused = || {
+        let mut record = a_record_of("camera-app", "preview");
+        record.fail_as(StreamFailureKind::GpuContextNotMade, "refused".to_owned());
+        record
+    };
+    let mut stopped = refused();
+    stopped.mark_open_with_its_playback_stopped();
+    let mut closed = refused();
+    closed.mark_closed();
+    let mut stopping = refused();
+    stopping.queue_the_pending_stream_action("action-1", PendingStreamActionKind::Stop);
+    let mut being_removed = refused();
+    being_removed.queue_the_pending_stream_action("action-2", PendingStreamActionKind::Remove);
+    assert!(
+        stopping.waits_to_start_again(),
+        "a queued stop may yet be cancelled: {stopping:?}"
+    );
+    for record in [&stopped, &closed, &being_removed] {
+        assert!(!record.waits_to_start_again(), "{record:?}");
+    }
+    for record in [stopped, closed, stopping, being_removed] {
+        assert!(!record.starts_again_by_itself(), "{record:?}");
+    }
+    assert!(!a_record_of("camera-app", "preview").starts_again_by_itself());
+}
+
 #[test]
 fn a_record_whose_id_begins_with_a_dot_is_read_like_any_other() {
     let state_directory = tempfile::tempdir().unwrap();

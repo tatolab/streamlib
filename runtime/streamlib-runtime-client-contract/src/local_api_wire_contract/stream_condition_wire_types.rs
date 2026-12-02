@@ -267,8 +267,7 @@ impl DiagnosticKindOnTheWire {
             | Self::ComputedValueComparisonPanicked
             | Self::NodePanicked
             | Self::StreamClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
-            Self::StartRefused
-            | Self::NodeFailed
+            Self::NodeFailed
             | Self::NodeStartFailed
             | Self::NodeFailedItself
             | Self::HelperProcessStoppedAnswering
@@ -278,12 +277,13 @@ impl DiagnosticKindOnTheWire {
             | Self::NodeSetupRefused
             | Self::CaptureDeviceAccessNeverAskedFor
             | Self::DeviceStreamFormatNeverSettled
-            | Self::NodeIsolationTierUntrusted
+            | Self::NodeIsolationTierUntrusted => DiagnosticRecoveryOnTheWire::RestartThePlayback,
+            Self::StartRefused
             | Self::GraphEditsHeldOpen
             | Self::GpuContextNotMade
             | Self::StreamClockBoardNotMade
             | Self::GraphCompileFailed
-            | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::RestartThePlayback,
+            | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::WaitForTheStart,
             Self::LinkRefused
             | Self::LinkNotWired
             | Self::LinkPinTypesDiffer
@@ -326,6 +326,10 @@ pub enum DiagnosticRecoveryOnTheWire {
     /// Set or wire a new value on an input the failed build read, or fix the code the words
     /// name; the build runs again from the new value.
     ChangeAnInputTheBuildRead,
+    /// Nothing: the stream stays loaded, its graph there to read and edit, and the runtime starts
+    /// it again by itself, after waits that double up to half a minute and at once on each edit
+    /// of it, from the graph it holds then. An edit that removes what the words name starts it.
+    WaitForTheStart,
     /// Load the stream again with `reload_project` of its project; a stream whose graph is
     /// loaded is retried by `start_playback` too.
     // `#[serde(other)]` holds only on the last variant, so a new recovery goes above this one.

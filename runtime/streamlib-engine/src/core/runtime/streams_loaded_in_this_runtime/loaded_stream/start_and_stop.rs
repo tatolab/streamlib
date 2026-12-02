@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::LoadedStreamInThisRuntime;
+use super::{EndedWhenLetGo, LoadedStreamInThisRuntime};
 use crate::core::compiler::PendingOperation;
 use crate::core::compiler::compiler_ops::function_node_island::{
     hand_each_reader_an_island_evaluating_the_nodes_again_when_it_changed,
@@ -575,6 +575,15 @@ impl LoadedStreamInThisRuntime {
     /// Hold this stream, loaded and never started, stopped until its start.
     pub fn hold_stopped_without_a_start(&self) {
         self.is_held_stopped.store(true, Ordering::Release);
+    }
+
+    /// Hand this stream `starting_it_again`, the task that starts it again by itself after its
+    /// refused start, ending the one an earlier refusal handed it.
+    pub(in crate::core::runtime) fn start_again_by(
+        &self,
+        starting_it_again: tokio::task::JoinHandle<()>,
+    ) {
+        *self.start_again_after_its_refusal.lock() = Some(EndedWhenLetGo(starting_it_again));
     }
 
     pub fn pause_node(&self, node_run_id: &NodeRunId) -> Result<()> {
