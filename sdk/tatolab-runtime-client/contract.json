@@ -371,7 +371,7 @@
     {
       "name": "describe_runtime",
       "summary": "Describe this runtime: its version, its build id, how long it has been up, where it logs, its machine's name and Tato Studio Camera's state.",
-      "description": "Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under, and `tato_studio_camera`, the macOS virtual camera's `state`: `running` when a `VirtualCameraSink` can feed it, `waiting_for_approval` until the person allows it in System Settings, `waiting_for_restart` or `not_running` until the Mac restarts, `turning_on`, `refused` with `because`, or `not_carried` on Linux and outside Tato Studio. Names no stream.",
+      "description": "Describe this runtime: its crate `version`, its `build_id` (`<version>+<git sha>.<per-build nonce>`, telling two builds of one version apart), `up_for_ms`, the monotonic milliseconds since its engine started — a restart resets it — `runtime_log_directory`, the folder its own log is written to, `null` when it keeps none, and `machine`, the machine's name, the first part of `<machine>/<stream id>/<node>/<port>`, which `graph` gives every loaded stream's graph under, and `tato_studio_camera`, the macOS virtual camera's `state`: `running` when a `VirtualCameraSink` can feed it, `waiting_for_approval` until the person allows it in System Settings, `waiting_for_restart` until the Mac restarts, `not_running` when macOS did not start it even after the runtime turned it off and on again, `turning_on`, `refused` with `because`, or `not_carried` on Linux and outside Tato Studio. Names no stream.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8265,7 +8265,7 @@
             "required": [
               "state"
             ],
-            "description": "macOS is still turning it on."
+            "description": "macOS is still turning it on, or the runtime is turning it off and on again because its\ndevice did not appear."
           },
           {
             "type": "object",
@@ -8304,7 +8304,7 @@
             "required": [
               "state"
             ],
-            "description": "macOS said it is on, yet its device is not there; a restart starts it."
+            "description": "macOS said it is on, yet its device never appeared, even after the runtime turned it off\nand on again; the person turns it off and on in System Settings."
           },
           {
             "type": "object",
