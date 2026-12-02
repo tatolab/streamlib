@@ -37,6 +37,18 @@ fn a_runtime_description_names_its_log_folder_or_null_and_its_machine() {
 }
 
 #[test]
+fn a_description_from_a_runtime_older_than_the_camera_reads_as_carrying_none() {
+    let described: DescribeRuntimeToolResult = serde_json::from_str(
+        r#"{"version":"0.55.1","build_id":"0.55.1+0123abc.9f8e7d","up_for_ms":1,"runtime_log_directory":null,"machine":"rig"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        described.tato_studio_camera,
+        TatoStudioCameraStateOnTheWire::NotCarried
+    );
+}
+
+#[test]
 fn tato_studio_cameras_state_is_tagged_and_a_refusal_carries_why() {
     for (state, expected_wire_text) in [
         (

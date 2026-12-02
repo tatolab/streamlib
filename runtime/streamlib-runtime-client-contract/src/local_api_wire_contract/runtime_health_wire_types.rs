@@ -22,18 +22,21 @@ pub struct DescribeRuntimeToolResult {
     /// `graph` gives every loaded stream's graph under.
     pub machine: String,
     /// Tato Studio Camera's state on this machine, which says what the person must do before a
-    /// `VirtualCameraSink` can feed it.
+    /// `VirtualCameraSink` can feed it. Optional on the wire, so a client reads a runtime older
+    /// than contract revision 5.4, which leaves it out, as one that carries no camera.
+    #[serde(default)]
     pub tato_studio_camera: TatoStudioCameraStateOnTheWire,
 }
 
 /// Tato Studio Camera's state: macOS's answer to the runtime's request to turn its Camera
 /// Extension on, checked against whether the camera's device is actually there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum TatoStudioCameraStateOnTheWire {
     /// This runtime carries no Camera Extension: it runs on Linux, or outside Tato Studio's
     /// helper on macOS.
+    #[default]
     NotCarried,
     /// macOS is still turning it on.
     TurningOn,

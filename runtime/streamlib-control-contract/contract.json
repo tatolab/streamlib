@@ -8225,15 +8225,17 @@
           },
           "tato_studio_camera": {
             "$ref": "#/components/schemas/TatoStudioCameraStateOnTheWire",
-            "description": "Tato Studio Camera's state on this machine, which says what the person must do before a\n`VirtualCameraSink` can feed it."
+            "description": "Tato Studio Camera's state on this machine, which says what the person must do before a\n`VirtualCameraSink` can feed it. Optional on the wire, so a client reads a runtime older\nthan contract revision 5.4, which leaves it out, as one that carries no camera.",
+            "default": {
+              "state": "not_carried"
+            }
           }
         },
         "required": [
           "version",
           "build_id",
           "up_for_ms",
-          "machine",
-          "tato_studio_camera"
+          "machine"
         ],
         "description": "The `describe_runtime` tool's result."
       },

@@ -423,9 +423,10 @@ export interface DescribeRuntimeToolResult {
   machine: string;
   /**
    * Tato Studio Camera's state on this machine, which says what the person must do before a
-   * `VirtualCameraSink` can feed it.
+   * `VirtualCameraSink` can feed it. Optional on the wire, so a client reads a runtime older
+   * than contract revision 5.4, which leaves it out, as one that carries no camera.
    */
-  tato_studio_camera: TatoStudioCameraStateOnTheWire;
+  tato_studio_camera?: TatoStudioCameraStateOnTheWire;
 }
 
 /**
