@@ -173,9 +173,11 @@ fn a_play_of_a_stream_held_from_its_document_is_refused_and_keeps_it_held() {
     assert!(the_record_of(state_directory.path(), &camera).is_failed());
 }
 
+/// A play sent while the open that loads the stream is queued is refused, since the open plays
+/// the project, and the open's action names the stream and how it ended.
 #[test]
 #[serial]
-fn a_play_queued_behind_the_open_that_loads_the_stream_names_the_stream_and_how_it_ended() {
+fn a_play_behind_a_queued_open_is_refused_and_the_open_names_the_stream_and_how_it_ended() {
     let state_directory = tempfile::tempdir().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(
@@ -187,23 +189,22 @@ fn a_play_queued_behind_the_open_that_loads_the_stream_names_the_stream_and_how_
     let open = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .unwrap();
-    let play = runner.start_playback(project.path()).unwrap();
+    let refusal = refusal_of(runner.start_playback(project.path()));
+    assert!(refusal.contains("already plays"), "{refusal}");
     assert!(runner.loaded_stream_of_the_id(&camera).is_err());
     std::fs::write(&gate, "").unwrap();
 
     let opened = the_stream_action_once_finished(&runner, &open.action_id);
-    let played = the_stream_action_once_finished(&runner, &play.action_id);
 
     assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
-    assert_eq!(played.state, StreamActionState::Done, "{played:?}");
     assert_eq!(
-        played
+        opened
             .streams
             .iter()
             .map(|stream| (stream.stream_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(StreamListingState::Failed))],
-        "{played:?}"
+        "{opened:?}"
     );
 }
 
@@ -253,7 +254,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_plays_with_that_link
         "camera", true,
     ));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
 
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(held.is_held_stopped());
@@ -374,7 +375,7 @@ fn a_play_whose_start_is_refused_keeps_the_stream_loaded_and_records_it_failed_w
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     held.compiler.scope(|graph, _tx| {
         graph.set_stream_clock_spec(crate::core::context::StreamClockSpec::Scaled {
@@ -515,7 +516,10 @@ fn a_reload_once_its_document_names_only_described_types_loads_the_failed_stream
         loaded_again.why_its_graph_as_held_keeps_this_stream_from_playing(),
         None
     );
-    assert!(loaded_again.is_held_stopped());
+    assert!(
+        !loaded_again.is_held_stopped(),
+        "a stream that failed in a project its open runs is loaded again running"
+    );
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
 
@@ -549,7 +553,7 @@ fn a_recorded_stream_linking_into_a_graph_inputs_value_is_held_with_that_link_se
         }));
     let project = ProjectWithGraphDocuments::holding(graph);
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
 
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(held.is_held_stopped());
@@ -700,7 +704,7 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_a
     let project = ProjectWithGraphDocuments::holding(document);
     crate::core::test_support::a_view_reading_records_in(project.path(), "program");
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
 
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     let the_island_link_is_shown_failed = |graph: &serde_json::Value| {
@@ -766,7 +770,7 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_plays() {
         "camera", false,
     ));
     let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
+    a_project_opened_and_stopped_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     let mut blur = NodeDescriptor::new(
         NodeClassShortName::new("blur").unwrap(),

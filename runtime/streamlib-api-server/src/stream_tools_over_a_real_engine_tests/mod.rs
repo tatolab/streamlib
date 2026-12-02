@@ -578,7 +578,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             .expect("the graph renders")
     }
 
-    /// `project` opened and its stream `main` started, served over a fresh socket; answers the
+    /// `project` opened, which starts its stream `main`, served over a fresh socket; answers the
     /// stream id and the control plane serving it.
     async fn the_stream_main_of_the_project_started_and_served(
         &self,
@@ -588,25 +588,14 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient,
     ) {
         let operations_on_the_loaded_streams = self.operations_on_the_loaded_streams();
-        the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
-            .await;
+        let opened =
+            the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
+                .await;
+        assert_eq!(opened["state"], "done", "{opened}");
         let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
             Arc::clone(&operations_on_the_loaded_streams),
         )
         .await;
-        let queued = served
-            .control_call(
-                "start_playback",
-                json!({ "project_directory": project.path() }),
-            )
-            .await;
-        let action = queued["result"]["action"]
-            .as_str()
-            .unwrap_or_else(|| panic!("start_playback is queued: {queued}"))
-            .to_owned();
-        let started =
-            the_stream_action_once_finished(&operations_on_the_loaded_streams, &action).await;
-        assert_eq!(started["state"], "done", "{started}");
         (project.stream_id_of("main"), served)
     }
 }

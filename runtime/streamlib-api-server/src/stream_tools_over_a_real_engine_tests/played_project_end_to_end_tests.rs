@@ -42,7 +42,7 @@ async fn the_run_over_the_connection_once_finished(
     .await
 }
 
-/// A project opened and played over a `/mcp/stdio` connection is recorded and plays on once
+/// A project opened over a `/mcp/stdio` connection, which plays it, is recorded and plays on once
 /// the connection drops, and `stop_playback`, `start_playback`, `close_project` and
 /// `remove_project` act on it through the tools.
 #[tokio::test(flavor = "multi_thread")]
@@ -64,17 +64,9 @@ async fn a_played_project_end_to_end_outlives_its_connection_through_stop_play_c
         project.path(),
     )
     .await;
-    assert_eq!(opened["streams"][0]["state"], "stopped", "{opened}");
-    let run = the_run_over_the_connection_once_finished(
-        "start_playback",
-        &client,
-        &engine.operations_on_the_loaded_streams(),
-        project.path(),
-    )
-    .await;
-    assert_eq!(run["state"], "done", "{run}");
+    assert_eq!(opened["state"], "done", "{opened}");
     assert_eq!(
-        run["streams"],
+        opened["streams"],
         json!([{
             "stream": camera_stream_id,
             "display_name": "camera",
@@ -169,13 +161,6 @@ async fn a_run_of_a_recorded_location_replaces_its_stream_from_any_connection() 
 
     the_run_over_the_connection_once_finished(
         "open_project",
-        &first_connection,
-        &operations_on_the_loaded_streams,
-        project.path(),
-    )
-    .await;
-    the_run_over_the_connection_once_finished(
-        "start_playback",
         &first_connection,
         &operations_on_the_loaded_streams,
         project.path(),

@@ -32,13 +32,13 @@ impl Runner {
     }
 
     /// Whether the last action under way on the project in `project_directory` that opens or
-    /// closes it or starts or stops its playback is a playback start.
-    pub(super) fn is_a_playback_start_the_last_action_queued_on_the_project(
+    /// closes it or starts or stops its playback starts its streams: an open or a playback start.
+    pub(super) fn is_a_start_the_last_action_queued_on_the_project(
         &self,
         project_directory: &Path,
     ) -> bool {
         self.the_last_lifecycle_or_playback_action_queued_on_the_project(project_directory)
-            == Some(StreamActionKind::StartPlayback)
+            .is_some_and(StreamActionKind::starts_its_projects_streams)
     }
 
     /// Whether the project in `project_directory` is open once the actions queued on it have
@@ -81,11 +81,11 @@ impl Runner {
     /// the project's `.venv`, and loads each stream running, asking the user for a capture
     /// device it claims; a stream whose document gives no graph or whose load is refused is
     /// recorded failed, and one whose start is refused starts again by itself as any refused
-    /// start does. A `request` from scratch brings the project to
-    /// this runtime from nothing first, as [`ProjectLoadedFromScratch`] says. The project stays open across the runtime's
-    /// restarts until a `close_project`. Refused, with nothing queued, for a directory not named
-    /// by its absolute path and for a project already open once its queued actions run, naming
-    /// [`Self::reload_project`].
+    /// start does. A `request` from scratch brings the project to this runtime from nothing
+    /// first, as [`ProjectLoadedFromScratch`] says. The project stays open and running across
+    /// the runtime's restarts until a `close_project`. Refused, with nothing queued, for a
+    /// directory not named by its absolute path and for a project already open once its queued
+    /// actions run, naming [`Self::reload_project`].
     pub fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued> {
         let project_directory =
             the_absolute_project_directory_resolved(&request.project_directory)?;
@@ -364,18 +364,15 @@ impl Runner {
     }
 
     /// Whether the project in `project_directory` plays once the actions queued on it have
-    /// run: the last of them that opens, closes or plays it is an open or a playback start, or, with none
-    /// queued, a loaded stream of it is not held stopped or a record of it not loaded is
-    /// running.
+    /// run: the last of them that opens, closes or plays it is an open or a playback start, or,
+    /// with none queued, a loaded stream of it is not held stopped or a record of it not loaded
+    /// is running.
     pub(super) fn the_project_runs_once_its_queued_actions_run(
         &self,
         project_directory: &Path,
     ) -> bool {
         match self.the_last_lifecycle_or_playback_action_queued_on_the_project(project_directory) {
-            Some(kind) => matches!(
-                kind,
-                StreamActionKind::Open | StreamActionKind::StartPlayback
-            ),
+            Some(kind) => kind.starts_its_projects_streams(),
             None => {
                 let loaded_streams_of_the_project =
                     self.loaded_streams_of_the_project(project_directory);

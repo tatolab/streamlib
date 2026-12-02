@@ -116,12 +116,6 @@ async fn a_start_given_no_gpu_context_is_listed_as_gpu_context_not_made() {
     }));
     let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
     the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path()).await;
-    the_project_action_once_finished(
-        "start_playback",
-        &operations_on_the_loaded_streams,
-        project.path(),
-    )
-    .await;
 
     let listing = the_listing_of(
         &operations_on_the_loaded_streams,

@@ -68,6 +68,11 @@ impl StreamActionKind {
         }
     }
 
+    /// Whether the action starts its project's streams: an open or a playback start.
+    pub fn starts_its_projects_streams(self) -> bool {
+        matches!(self, Self::Open | Self::StartPlayback)
+    }
+
     /// Whether the action unloads the streams it works on, so a listing shows
     /// them stopping rather than preparing.
     pub fn unloads_its_streams(self) -> bool {

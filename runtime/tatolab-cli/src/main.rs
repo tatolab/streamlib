@@ -148,7 +148,7 @@ enum TatolabVerb {
         project_directory: Option<PathBuf>,
         /// Taken and ignored: the open runs the project.
         #[arg(long = "play")]
-        _play_once_open: bool,
+        play_once_open: bool,
     },
     /// Close this project: end its playback and unload its streams, deleting nothing.
     #[command(
@@ -212,8 +212,8 @@ enum TatolabVerb {
     /// Queue a load of this project, follow its log, and queue another on every saved edit.
     #[command(
         long_about = "`open`, which runs the project — or `reload`, when the project is already \
-                      open, keeping its playback — then the project's log followed — each record under the project's \
-                      folder name — plus a watch on the project's .py files, graph documents, \
+                      open, keeping its playback — then the project's log followed — each \
+                      record under the project's folder name — plus a watch on the project's .py files, graph documents, \
                       tatolab-project.json and pyproject.toml: each settled save queues a \
                       reload, which replaces each stream and keeps the project's playback, and \
                       is refused once the project is closed; a saved .py file first refreshes \
@@ -466,8 +466,7 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
             )
         }),
         TatolabVerb::Open {
-            project_directory,
-            _play_once_open: _,
+            project_directory, ..
         } => caller_working_directory().and_then(|caller_working_directory| {
             stream_actions_on_the_runtime::queue_a_project_stream_action(
                 StreamActionTool::OpenProject,
