@@ -13,6 +13,7 @@ use std::thread::JoinHandle;
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostColorInfo, ModuleHostForeignDmaBuf, ModuleHostLogLevel,
     ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort, ModuleHostSurface,
+    ModuleHostWhyTheDeviceRefused,
 };
 use v4l::FourCC;
 use v4l::buffer::Type;
@@ -162,7 +163,10 @@ impl V4l2ZeroCopyCameraCapture {
         output_pool_rotation_depth: u32,
     ) -> Result<Self, CameraCaptureRefusal> {
         let device = v4l::Device::with_path(device_path).map_err(|open_failure| {
-            CameraCaptureRefusal(format!("could not open {device_path}: {open_failure}"))
+            refused_by_the_camera_when_it_says_so(
+                &open_failure,
+                format!("could not open {device_path}: {open_failure}"),
+            )
         })?;
         let card_name = device
             .query_caps()
@@ -172,7 +176,7 @@ impl V4l2ZeroCopyCameraCapture {
             negotiate_nv12_or_yuyv(&device, device_path, card_name, max_width, max_height)?;
         let video_output_port = module_host
             .open_output_port(video_output_port_name)
-            .map_err(|refusal| CameraCaptureRefusal(refusal.to_string()))?;
+            .map_err(|refusal| CameraCaptureRefusal::new(refusal.to_string()))?;
         let adopted_driver_buffers =
             export_and_adopt_every_driver_buffer(&device, &format, &module_host)?;
 
@@ -208,7 +212,7 @@ impl V4l2ZeroCopyCameraCapture {
             .name("v4l2-zero-copy-camera".to_string())
             .spawn(move || capture_loop.run_until_stopped())
             .map_err(|spawn_failure| {
-                CameraCaptureRefusal(format!(
+                CameraCaptureRefusal::new(format!(
                     "could not start the capture thread: {spawn_failure}"
                 ))
             })?;
@@ -443,10 +447,13 @@ fn export_and_adopt_every_driver_buffer(
         )
     }
     .map_err(|request_failure| {
-        CameraCaptureRefusal(format!(
-            "{} refused {V4L2_DRIVER_BUFFER_COUNT} MMAP buffers: {request_failure}",
-            format.device_path
-        ))
+        refused_by_the_camera_when_it_says_so(
+            &request_failure,
+            format!(
+                "{} refused {V4L2_DRIVER_BUFFER_COUNT} MMAP buffers: {request_failure}",
+                format.device_path
+            ),
+        )
     })?;
     let (plane_offsets_bytes, plane_strides_bytes) = format.plane_offsets_and_strides_bytes();
     (0..requested_buffers.count)
@@ -461,7 +468,9 @@ fn export_and_adopt_every_driver_buffer(
                 )
             }
             .map_err(|query_failure| {
-                CameraCaptureRefusal(format!("VIDIOC_QUERYBUF {index} failed: {query_failure}"))
+                CameraCaptureRefusal::new(format!(
+                    "VIDIOC_QUERYBUF {index} failed: {query_failure}"
+                ))
             })?;
             let mut export = v4l2_exportbuffer {
                 type_: Type::VideoCapture as u32,
@@ -480,7 +489,7 @@ fn export_and_adopt_every_driver_buffer(
                 )
             }
             .map_err(|export_failure| {
-                CameraCaptureRefusal(format!(
+                CameraCaptureRefusal::new(format!(
                     "{} cannot export buffer {index} as a DMA-BUF (VIDIOC_EXPBUF): \
                      {export_failure}",
                     format.device_path
@@ -500,7 +509,7 @@ fn export_and_adopt_every_driver_buffer(
                     drm_format_modifier: 0,
                 })
                 .map_err(|refusal| {
-                    CameraCaptureRefusal(format!(
+                    CameraCaptureRefusal::new(format!(
                         "the runtime could not adopt buffer {index}: {refusal}"
                     ))
                 })?;
@@ -530,7 +539,7 @@ fn queue_every_driver_buffer_and_stream_on(
 ) -> Result<(), CameraCaptureRefusal> {
     for index in 0..buffer_count {
         queue_a_driver_buffer(device, index).map_err(|queue_failure| {
-            CameraCaptureRefusal(format!("VIDIOC_QBUF {index} failed: {queue_failure}"))
+            CameraCaptureRefusal::new(format!("VIDIOC_QBUF {index} failed: {queue_failure}"))
         })?;
     }
     let mut buffer_type = Type::VideoCapture as u32;
@@ -543,7 +552,10 @@ fn queue_every_driver_buffer_and_stream_on(
         )
     }
     .map_err(|stream_on_failure| {
-        CameraCaptureRefusal(format!("VIDIOC_STREAMON failed: {stream_on_failure}"))
+        refused_by_the_camera_when_it_says_so(
+            &stream_on_failure,
+            format!("VIDIOC_STREAMON failed: {stream_on_failure}"),
+        )
     })
 }
 
@@ -601,8 +613,9 @@ pub fn the_capture_device_at_or_the_first_found(
             .next()
             .map(|(path, _)| path)
             .ok_or_else(|| {
-                CameraCaptureRefusal(
-                    "no camera found: nothing under /dev/video* reports video capture".to_string(),
+                CameraCaptureRefusal::by_the_camera(
+                    ModuleHostWhyTheDeviceRefused::Missing,
+                    "no camera found: nothing under /dev/video* reports video capture",
                 )
             }),
     }
@@ -633,6 +646,28 @@ pub fn list_v4l2_capture_devices() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Why the camera itself refused, read off the errno of `failure`; `None` for a failure that
+/// names no refusal of the camera's: missing, busy or not permitted.
+fn why_the_camera_refused(failure: &std::io::Error) -> Option<ModuleHostWhyTheDeviceRefused> {
+    match failure.raw_os_error()? {
+        libc::ENOENT | libc::ENODEV | libc::ENXIO => Some(ModuleHostWhyTheDeviceRefused::Missing),
+        libc::EBUSY => Some(ModuleHostWhyTheDeviceRefused::Busy),
+        libc::EACCES | libc::EPERM => Some(ModuleHostWhyTheDeviceRefused::NotPermitted),
+        _ => None,
+    }
+}
+
+/// `words` for `failure`, as the camera's own refusal when its errno says the camera refused.
+fn refused_by_the_camera_when_it_says_so(
+    failure: &std::io::Error,
+    words: String,
+) -> CameraCaptureRefusal {
+    match why_the_camera_refused(failure) {
+        Some(why) => CameraCaptureRefusal::by_the_camera(why, words),
+        None => CameraCaptureRefusal::new(words),
+    }
+}
+
 /// NV12 first, then YUYV, each at the largest frame size within the cap.
 fn negotiate_nv12_or_yuyv(
     device: &v4l::Device,
@@ -642,7 +677,7 @@ fn negotiate_nv12_or_yuyv(
     max_height: u32,
 ) -> Result<NegotiatedCaptureFormat, CameraCaptureRefusal> {
     let current_format = device.format().map_err(|query_failure| {
-        CameraCaptureRefusal(format!(
+        CameraCaptureRefusal::new(format!(
             "{device_path} refused VIDIOC_G_FMT: {query_failure}"
         ))
     })?;
@@ -665,9 +700,10 @@ fn negotiate_nv12_or_yuyv(
         let negotiated = match device.set_format(&requested_format) {
             Ok(negotiated) => negotiated,
             Err(busy) if busy.kind() == std::io::ErrorKind::ResourceBusy => {
-                return Err(CameraCaptureRefusal(format!(
-                    "{device_path} is busy: another process is capturing from it ({busy})"
-                )));
+                return Err(CameraCaptureRefusal::by_the_camera(
+                    ModuleHostWhyTheDeviceRefused::Busy,
+                    format!("{device_path} is busy: another process is capturing from it ({busy})"),
+                ));
             }
             Err(_) => continue,
         };
@@ -689,7 +725,7 @@ fn negotiate_nv12_or_yuyv(
             nominal_frames_per_second,
         });
     }
-    Err(CameraCaptureRefusal(format!(
+    Err(CameraCaptureRefusal::new(format!(
         "{device_path} offers neither NV12 nor YUYV within {max_width}x{max_height}; the \
          conversion kernel reads only those two"
     )))
@@ -728,7 +764,7 @@ fn query_colour_fields(
             &mut v4l2_format,
         ) != 0
         {
-            return Err(CameraCaptureRefusal(format!(
+            return Err(CameraCaptureRefusal::new(format!(
                 "VIDIOC_G_FMT failed: {}",
                 std::io::Error::last_os_error()
             )));
@@ -746,6 +782,50 @@ fn query_colour_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A camera's open refused for being missing, busy or not permitted is the camera's own
+    /// refusal, and any other failure stays the capture's.
+    ///
+    /// Mental revert: refuse every open as the capture's, and a camera another program holds
+    /// reads as a value of the node the person must change.
+    #[test]
+    fn a_camera_refused_by_its_errno_says_whether_it_is_missing_busy_or_not_permitted() {
+        for (errno, why) in [
+            (libc::ENOENT, Some(ModuleHostWhyTheDeviceRefused::Missing)),
+            (libc::ENODEV, Some(ModuleHostWhyTheDeviceRefused::Missing)),
+            (libc::ENXIO, Some(ModuleHostWhyTheDeviceRefused::Missing)),
+            (libc::EBUSY, Some(ModuleHostWhyTheDeviceRefused::Busy)),
+            (
+                libc::EACCES,
+                Some(ModuleHostWhyTheDeviceRefused::NotPermitted),
+            ),
+            (
+                libc::EPERM,
+                Some(ModuleHostWhyTheDeviceRefused::NotPermitted),
+            ),
+            (libc::EINVAL, None),
+            (libc::EIO, None),
+        ] {
+            let refusal = refused_by_the_camera_when_it_says_so(
+                &std::io::Error::from_raw_os_error(errno),
+                "its words".to_owned(),
+            );
+            assert_eq!(refusal.why_the_camera_refused, why, "errno {errno}");
+            assert_eq!(refusal.words, "its words");
+        }
+    }
+
+    /// Opening a camera path nothing is at is refused by the camera as missing.
+    #[test]
+    fn a_camera_path_nothing_is_at_is_refused_as_missing() {
+        let Err(open_failure) = v4l::Device::with_path("/dev/video-nothing-is-here") else {
+            panic!("nothing is at the path");
+        };
+        assert_eq!(
+            why_the_camera_refused(&open_failure),
+            Some(ModuleHostWhyTheDeviceRefused::Missing)
+        );
+    }
 
     #[test]
     fn an_nv12_frame_carries_half_again_as_many_rows_as_its_height() {

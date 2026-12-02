@@ -14,6 +14,7 @@ use streamlib::sdk::context::{
     RequestedAudioStreamFormat, SharedAudioClock, open_capture_stream_in_requested_format,
     platform_audio_clock_for_one_stream, probe_audio_device_backend,
 };
+use streamlib::sdk::error::Error;
 use streamlib_scope::CallTooSlowForAFrame;
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_ANY, MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_F32,
@@ -27,7 +28,7 @@ use tatolab_module_sdk::module_host_table_abi::{
 use super::audio_stream_on_a_device::{
     AudioStreamOnADevice, refusal_of_a_stream_taken_over, take_the_device_over_from,
 };
-use super::{node_host_of, refuse, refused_while_a_frame_runs};
+use super::{node_host_of, refuse, refuse_as_the_engine_refused, refused_while_a_frame_runs};
 
 /// The capture streams one node's native code opened, by handle.
 pub(super) struct AudioCaptureStreamsOpenedForOneNode {
@@ -90,7 +91,7 @@ impl AudioCaptureStreamsOpenedForOneNode {
         node_id: &str,
         device_id: Option<String>,
         requested_stream_format: RequestedAudioStreamFormat,
-    ) -> Result<(ModuleHostTableAudioStreamHandle, AudioStreamFormat), String> {
+    ) -> Result<(ModuleHostTableAudioStreamHandle, AudioStreamFormat), Error> {
         take_the_device_over_from(
             &self.opened_streams,
             device_id.as_deref(),
@@ -107,8 +108,7 @@ impl AudioCaptureStreamsOpenedForOneNode {
                 capture_device_access_prompting: self.capture_device_access_prompting,
                 requested_format: requested_stream_format,
             },
-        )
-        .map_err(|refusal| refusal.to_string())?;
+        )?;
         let stream_format = capture_stream.stream_format();
         tracing::info!(
             node_id,
@@ -264,22 +264,21 @@ pub(super) unsafe extern "C" fn audio_capture_stream_open(
             return unsafe { refuse(error_message, &format!("a device id is UTF-8: {not_utf8}")) };
         }
     };
-    let opened = requested_audio_stream_format_of(request.requested_format).and_then(
-        |requested_stream_format| {
-            node_host.audio_capture_streams.open(
-                &node_host.node_id,
-                device_id,
-                requested_stream_format,
-            )
-        },
-    );
-    match opened {
+    let requested_stream_format = match requested_audio_stream_format_of(request.requested_format) {
+        Ok(requested_stream_format) => requested_stream_format,
+        Err(refusal) => return unsafe { refuse(error_message, &refusal) },
+    };
+    match node_host.audio_capture_streams.open(
+        &node_host.node_id,
+        device_id,
+        requested_stream_format,
+    ) {
         Ok((handle, stream_format)) => {
             *opened_stream = handle;
             *opened_format = module_host_table_audio_stream_format_of(stream_format);
             MODULE_HOST_TABLE_STATUS_OK
         }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+        Err(refusal) => unsafe { refuse_as_the_engine_refused(error_message, &refusal) },
     }
 }
 

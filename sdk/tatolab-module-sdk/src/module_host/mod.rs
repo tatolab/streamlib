@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use crate::module_host_call_refused_in_a_frame::ModuleHostCallTooSlowForAFrame;
+use crate::module_host_device_refusal::ModuleHostWhyTheDeviceRefused;
 
 use crate::module_host_table_abi::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR,
@@ -64,6 +65,12 @@ pub enum ModuleHostError {
     },
     /// What the Python half handed over is not the module host table capsule.
     NotAModuleHostTableCapsule { refusal: String },
+    /// A verb's device refused it, for `why`, in the host's words, which name the device.
+    DeviceRefused {
+        verb: &'static str,
+        why: ModuleHostWhyTheDeviceRefused,
+        refusal: String,
+    },
 }
 
 impl std::fmt::Display for ModuleHostError {
@@ -107,7 +114,8 @@ impl std::fmt::Display for ModuleHostError {
             ),
             Self::VerbRefused { verb, refusal } => write!(formatter, "{verb}: {refusal}"),
             Self::CallRefusedInAFrame { refusal, .. }
-            | Self::NotAModuleHostTableCapsule { refusal } => formatter.write_str(refusal),
+            | Self::NotAModuleHostTableCapsule { refusal }
+            | Self::DeviceRefused { refusal, .. } => formatter.write_str(refusal),
         }
     }
 }
@@ -846,6 +854,9 @@ pub(crate) fn refuse_unless_ok(
         return Ok(());
     }
     let refusal = error_message.message();
+    if let Some(why) = ModuleHostWhyTheDeviceRefused::of_the_status(status) {
+        return Err(ModuleHostError::DeviceRefused { verb, why, refusal });
+    }
     if status == MODULE_HOST_TABLE_STATUS_REFUSED
         && let Some(does) = ModuleHostCallTooSlowForAFrame::leading(&refusal)
     {

@@ -315,6 +315,7 @@ impl RefusalCodeAndPlace {
             | Error::StreamFactsOfAnotherPinType(_)
             | Error::Configuration(_)
             | Error::CaptureDeviceAccessNeverAskedFor { .. }
+            | Error::DeviceRefused(_)
             | Error::CallRefusedInAFrame(_)
             | Error::Config(_)
             | Error::NotSupported(_)

@@ -53,6 +53,7 @@ pub use link_read_through_the_reader_of_its_function_node_island_component::{
     ReadOfALinkByTheReaderOfAFunctionNodeIsland,
 };
 pub use link_state_component::LinkStateComponent;
+pub(crate) use node_failure::the_kind_of_a_device_refusal;
 pub use node_failure::{NodeFailure, NodeFailureCause};
 pub use node_instance_component::NodeInstanceComponent;
 pub use node_metrics::{LossCountsOfPortsInThisProcess, NodeLossCounts, NodeMetrics};

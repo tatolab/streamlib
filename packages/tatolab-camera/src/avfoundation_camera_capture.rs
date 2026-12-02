@@ -34,6 +34,7 @@ use objc2_io_surface::{IOSurfaceID, IOSurfaceRef};
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostColorInfo, ModuleHostForeignIOSurface, ModuleHostLogLevel,
     ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort, ModuleHostSurface,
+    ModuleHostWhyTheDeviceRefused,
 };
 
 use crate::camera_frame_publication::{
@@ -130,8 +131,9 @@ fn open_requested_avfoundation_device(
     let devices = avfoundation_capture_devices_in_default_order();
     match device_id {
         None => devices.into_iter().next().ok_or_else(|| {
-            CameraCaptureRefusal(
-                "no camera found: AVFoundation lists no video capture device".to_string(),
+            CameraCaptureRefusal::by_the_camera(
+                ModuleHostWhyTheDeviceRefused::Missing,
+                "no camera found: AVFoundation lists no video capture device",
             )
         }),
         Some(device_id) => devices
@@ -147,10 +149,13 @@ fn open_requested_avfoundation_device(
                         format!("{name} ({id})")
                     })
                     .collect();
-                CameraCaptureRefusal(format!(
-                    "camera {device_id:?} is not attached; attached: [{}]",
-                    attached.join(", ")
-                ))
+                CameraCaptureRefusal::by_the_camera(
+                    ModuleHostWhyTheDeviceRefused::Missing,
+                    format!(
+                        "camera {device_id:?} is not attached; attached: [{}]",
+                        attached.join(", ")
+                    ),
+                )
             }),
     }
 }
@@ -313,7 +318,7 @@ enum CameraAccess {
 fn camera_access_refusal(status: AVAuthorizationStatus) -> CameraCaptureRefusal {
     let launched_by =
         "the application that launched the runtime, such as your terminal, never Python";
-    CameraCaptureRefusal(match status {
+    let words = match status {
         AVAuthorizationStatus::Denied => format!(
             "Camera access is denied for {launched_by}. Turn it on in System Settings › Privacy \
              & Security › Camera and run again. An application macOS never lets ask, such as a \
@@ -331,7 +336,12 @@ fn camera_access_refusal(status: AVAuthorizationStatus) -> CameraCaptureRefusal 
             "Camera access is restricted on this Mac — a device-management profile or Screen \
              Time forbids it — so {launched_by} cannot be allowed the camera here."
         ),
-    })
+    };
+    if status == AVAuthorizationStatus::NotDetermined {
+        CameraCaptureRefusal::new(words)
+    } else {
+        CameraCaptureRefusal::by_the_camera(ModuleHostWhyTheDeviceRefused::NotPermitted, words)
+    }
 }
 
 /// The camera a capture opened, in the format it negotiated. Messaged only on
@@ -396,7 +406,7 @@ impl AvFoundationCaptureSessionControl {
             started = Some(session_request.into_value().configure_and_start());
         });
         let running_session = started.unwrap_or_else(|| {
-            Err(CameraCaptureRefusal(
+            Err(CameraCaptureRefusal::new(
                 "the camera's control queue never ran the session's start".to_string(),
             ))
         })?;
@@ -458,7 +468,7 @@ impl AvFoundationCaptureSessionRequest<'_> {
     ) -> Result<AvFoundationRunningCaptureSession, CameraCaptureRefusal> {
         let format = &self.frame_delivery.format;
         let refused = |what_failed: String| {
-            CameraCaptureRefusal(format!("camera {:?}: {what_failed}", format.device_name))
+            CameraCaptureRefusal::new(format!("camera {:?}: {what_failed}", format.device_name))
         };
         let CaptureDeviceConfiguredOnItsControlQueue {
             device,
@@ -942,7 +952,7 @@ impl AvFoundationZeroCopyCameraCapture {
             .collect();
         let chosen = index_of_the_format_to_capture_in(&candidates, max_width, max_height)
             .ok_or_else(|| {
-                CameraCaptureRefusal(format!(
+                CameraCaptureRefusal::new(format!(
                     "camera {device_name:?} ({device_id}) offers no video format to capture in"
                 ))
             })?;
@@ -962,7 +972,7 @@ impl AvFoundationZeroCopyCameraCapture {
         };
         let video_output_port = module_host
             .open_output_port(video_output_port_name)
-            .map_err(|refusal| CameraCaptureRefusal(refusal.to_string()))?;
+            .map_err(|refusal| CameraCaptureRefusal::new(refusal.to_string()))?;
         let camera_access_prompting = CameraAccessPrompting::stated_by(&module_host);
 
         let frame_delivery = Arc::new(AvFoundationFrameDelivery {
@@ -1046,7 +1056,7 @@ impl Drop for AvFoundationZeroCopyCameraCapture {
 }
 
 fn poisoned_control_lock() -> CameraCaptureRefusal {
-    CameraCaptureRefusal("the capture's control lock is poisoned".to_string())
+    CameraCaptureRefusal::new("the capture's control lock is poisoned".to_string())
 }
 
 /// Make sure camera access has been requested, never waiting on the user: a
@@ -1115,7 +1125,7 @@ fn the_users_camera_answer_arrived(
         module_host.log(
             ModuleHostLogLevel::Error,
             CAMERA_LOG_TARGET,
-            &camera_access_refusal(AVAuthorizationStatus::Denied).0,
+            &camera_access_refusal(AVAuthorizationStatus::Denied).words,
         );
         return;
     }

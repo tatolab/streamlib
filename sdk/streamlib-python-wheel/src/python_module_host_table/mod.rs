@@ -24,8 +24,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 use streamlib::sdk::context::CaptureDeviceAccessPrompting;
+use streamlib::sdk::error::{Error, WhyTheDeviceRefused};
 use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 use streamlib_scope::CallTooSlowForAFrame;
+use tatolab_module_sdk::ModuleHostWhyTheDeviceRefused;
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR,
     MODULE_HOST_TABLE_CALL_CREATES_A_KERNEL, MODULE_HOST_TABLE_CALL_OPENS_A_DEVICE,
@@ -298,6 +300,28 @@ unsafe fn refuse(
         error_message.write(refusal);
     }
     MODULE_HOST_TABLE_STATUS_REFUSED
+}
+
+/// Write the engine's `refusal` into the caller's buffer, answering a device's refusal with the
+/// status of its reason, and any other refusal as refused.
+///
+/// # Safety
+///
+/// `error_message` is null or points at a live buffer.
+unsafe fn refuse_as_the_engine_refused(
+    error_message: *mut ModuleHostTableErrorMessage,
+    refusal: &Error,
+) -> ModuleHostTableStatus {
+    let refused = unsafe { refuse(error_message, &refusal.to_string()) };
+    match refusal {
+        Error::DeviceRefused(device_refusal) => match device_refusal.why {
+            WhyTheDeviceRefused::Missing => ModuleHostWhyTheDeviceRefused::Missing,
+            WhyTheDeviceRefused::Busy => ModuleHostWhyTheDeviceRefused::Busy,
+            WhyTheDeviceRefused::NotPermitted => ModuleHostWhyTheDeviceRefused::NotPermitted,
+        }
+        .status_on_the_table(),
+        _ => refused,
+    }
 }
 
 /// The refusal of `call` a verb answers while a frame of the node's runs on this thread, written

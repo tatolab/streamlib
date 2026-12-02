@@ -640,3 +640,49 @@ fn a_panicked_build_says_why_in_the_panics_own_words() {
         assert_eq!(last_build.why.as_deref(), Some("the device is gone"));
     }
 }
+
+/// A build that raises `tatolab.stream.DeviceRefused` fails as its device's own refusal, missing,
+/// busy or not permitted, in the refusal's own words; any other exception fails as raised.
+///
+/// Mental revert: read every exception a build raises as raised, and a camera another program
+/// holds reads as a value of the node the person must change.
+#[test]
+fn a_build_its_device_refused_fails_as_the_devices_refusal_for_each_reason() {
+    let stream_distribution_source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-stream");
+    run_against_the_node_scope(&format!(
+        r#"
+import sys
+sys.path.insert(0, {stream_distribution_source_root:?})
+from tatolab.stream import DeviceRefused
+
+for why, failure in [
+    ("missing", "device_missing"),
+    ("busy", "device_busy"),
+    ("not_permitted", "device_not_permitted"),
+]:
+    declared = NodeScopeBeingDeclared()
+
+    def open_the_camera(why=why):
+        raise DeviceRefused(why, f"/dev/video0 refused: {{why}}")
+
+    camera = declared.declare(lambda: computed(open_the_camera))
+    scope = declared.start()
+    assert scope.wait_until_settled(5.0)
+    last_build = scope.last_build_of(camera)
+    assert (last_build.state, last_build.failure) == ("failed", failure), last_build.failure
+    assert last_build.why == f"/dev/video0 refused: {{why}}", last_build.why
+    scope.close()
+
+declared = NodeScopeBeingDeclared()
+
+def open_with_a_bad_value():
+    raise OSError("the camera does not take a 0 x 0 frame")
+
+camera = declared.declare(lambda: computed(open_with_a_bad_value))
+scope = declared.start()
+assert scope.wait_until_settled(5.0)
+assert scope.last_build_of(camera).failure == "raised", scope.last_build_of(camera).failure
+scope.close()
+"#
+    ));
+}

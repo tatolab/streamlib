@@ -3,6 +3,6 @@
 
 pub use streamlib_error::{
     AMemberTheLinkEndDoesNotHold, ChannelTrustTierLabel, DeviceMemoryHeapBudgetSource,
-    DeviceMemoryHeapLocality, Error, OutputPortNotExposedToTheReader, PortDirection,
-    PrivacyGatedCaptureDevice, Result, WhyANodeOfAStreamIsNotRunning,
+    DeviceMemoryHeapLocality, DeviceRefusal, Error, OutputPortNotExposedToTheReader, PortDirection,
+    PrivacyGatedCaptureDevice, Result, WhyANodeOfAStreamIsNotRunning, WhyTheDeviceRefused,
 };

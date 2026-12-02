@@ -4,7 +4,7 @@
 //! A helper-placed node function reporting how the builds of its computed values stand: held
 //! from the helper's report, which the node's health reads, until the next report replaces it.
 
-use streamlib_scope::BuildFailure;
+use streamlib_scope::{BuildFailure, DeviceRefusal, WhyTheDeviceRefused};
 
 use super::port_stream_facts::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
@@ -21,6 +21,15 @@ impl From<ComputedValueBuildFailureOnTheEscalateWire> for BuildFailure {
             ComputedValueBuildFailureOnTheEscalateWire::Raised { why } => {
                 BuildFailure::Returned(why)
             }
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceMissing { why } => {
+                refused_by_its_device(WhyTheDeviceRefused::Missing, why)
+            }
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceBusy { why } => {
+                refused_by_its_device(WhyTheDeviceRefused::Busy, why)
+            }
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceNotPermitted { why } => {
+                refused_by_its_device(WhyTheDeviceRefused::NotPermitted, why)
+            }
             ComputedValueBuildFailureOnTheEscalateWire::ReadAComputedValueNotYetBuilt => {
                 BuildFailure::ReadAComputedValueNotYetBuilt
             }
@@ -32,6 +41,10 @@ impl From<ComputedValueBuildFailureOnTheEscalateWire> for BuildFailure {
             }
         }
     }
+}
+
+fn refused_by_its_device(why: WhyTheDeviceRefused, words: String) -> BuildFailure {
+    BuildFailure::DeviceRefused(DeviceRefusal { why, words })
 }
 
 impl From<ComputedValueBuildsOnTheEscalateWire> for BuildsOfAComputedValueShown {

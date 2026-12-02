@@ -266,3 +266,45 @@ fn a_failed_first_build_building_again_from_a_new_input_shows_as_building() {
         (NodeHealthOnTheWire::Healthy, Vec::new())
     );
 }
+
+/// A build its device refused shows the node raising with the device's own kind for each reason,
+/// in the device's words, apart from a build that returned an error.
+///
+/// Mental-revert: answer every failed build as `computed_value_build_failed`, and a camera
+/// another program holds reads as a value of the node the person must change.
+#[test]
+fn a_build_its_device_refused_is_the_devices_own_kind_for_each_reason() {
+    use streamlib_scope::{BuildFailure, DeviceRefusal, WhyTheDeviceRefused};
+
+    use super::{BuildsOfAComputedValueShown, the_diagnostics_of_the_builds_of};
+
+    for (why, kind) in [
+        (
+            WhyTheDeviceRefused::Missing,
+            DiagnosticKindOnTheWire::DeviceMissing,
+        ),
+        (
+            WhyTheDeviceRefused::Busy,
+            DiagnosticKindOnTheWire::DeviceBusy,
+        ),
+        (
+            WhyTheDeviceRefused::NotPermitted,
+            DiagnosticKindOnTheWire::DeviceNotPermitted,
+        ),
+    ] {
+        let diagnostics = the_diagnostics_of_the_builds_of(&[BuildsOfAComputedValueShown {
+            declared: "open_the_camera".to_owned(),
+            has_a_value: false,
+            latest_build_failed: Some(BuildFailure::DeviceRefused(DeviceRefusal {
+                why,
+                words: "/dev/video0 refused".to_owned(),
+            })),
+            building_again: false,
+        }]);
+        let [(health, (shown_kind, words))] = diagnostics.try_into().expect("one diagnostic");
+        assert_eq!(health, NodeHealthOnTheWire::Raising, "{why:?}");
+        assert_eq!(shown_kind, kind, "{why:?}");
+        assert!(words.contains("open_the_camera"), "{words}");
+        assert!(words.contains("/dev/video0 refused"), "{words}");
+    }
+}

@@ -16,7 +16,7 @@ use crate::core::context::{
     RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamClockSpec,
 };
 use crate::core::descriptors::{NodeClassImportPath, NodeClassShortName, NodeDescriptor};
-use crate::core::error::PrivacyGatedCaptureDevice;
+use crate::core::error::{DeviceRefusal, PrivacyGatedCaptureDevice, WhyTheDeviceRefused};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::graph::GraphNode;
 use crate::core::nodes::{DynGeneratedNode, NODE_REGISTRY, NodeSpec};
@@ -28,6 +28,12 @@ enum HowTheNodeFails {
     ItsSetupIsRefused,
     /// Its setup needs a camera whose access was never asked for.
     ItsSetupNeedsACameraNeverAskedFor,
+    /// Its setup is refused by its camera, which is not attached.
+    ItsCameraIsMissing,
+    /// Its setup is refused by its camera, which another holder has open.
+    ItsCameraIsBusy,
+    /// Its setup is refused by its camera, which it is not permitted to open.
+    ItsCameraIsNotPermitted,
     /// Its `start()` returns an error.
     ItsStartFails,
     /// Its `start()` panics.
@@ -41,9 +47,12 @@ enum HowTheNodeFails {
 }
 
 impl HowTheNodeFails {
-    const EVERY: [Self; 7] = [
+    const EVERY: [Self; 10] = [
         Self::ItsSetupIsRefused,
         Self::ItsSetupNeedsACameraNeverAskedFor,
+        Self::ItsCameraIsMissing,
+        Self::ItsCameraIsBusy,
+        Self::ItsCameraIsNotPermitted,
         Self::ItsStartFails,
         Self::ItsStartPanics,
         Self::ItSaysItFailed,
@@ -75,6 +84,18 @@ impl DynGeneratedNode for NodeFailingAsItsTypeSays {
                     refusal: "Camera access has not been asked for yet".to_owned(),
                 })
             }
+            HowTheNodeFails::ItsCameraIsMissing => Err(Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::Missing,
+                words: "no camera at /dev/video9".to_owned(),
+            })),
+            HowTheNodeFails::ItsCameraIsBusy => Err(Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::Busy,
+                words: "/dev/video9 is busy".to_owned(),
+            })),
+            HowTheNodeFails::ItsCameraIsNotPermitted => Err(Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::NotPermitted,
+                words: "/dev/video9 is not permitted".to_owned(),
+            })),
             _ => Ok(()),
         }
     }
@@ -265,6 +286,24 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
             StreamClockSpec::Real,
             DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor,
             "Camera access has not been asked for yet",
+        ),
+        (
+            HowTheNodeFails::ItsCameraIsMissing,
+            StreamClockSpec::Real,
+            DiagnosticKindOnTheWire::DeviceMissing,
+            "no camera at /dev/video9",
+        ),
+        (
+            HowTheNodeFails::ItsCameraIsBusy,
+            StreamClockSpec::Real,
+            DiagnosticKindOnTheWire::DeviceBusy,
+            "/dev/video9 is busy",
+        ),
+        (
+            HowTheNodeFails::ItsCameraIsNotPermitted,
+            StreamClockSpec::Real,
+            DiagnosticKindOnTheWire::DeviceNotPermitted,
+            "/dev/video9 is not permitted",
         ),
         (
             HowTheNodeFails::ItsStartFails,

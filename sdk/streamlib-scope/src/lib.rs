@@ -35,6 +35,7 @@ use sync::{Mutex, MutexGuard, Thread};
 
 mod builds_of_computed_values;
 mod call_refused_in_a_frame;
+mod device_refusal;
 mod read_refusal;
 mod written_before_the_scope_starts;
 
@@ -43,11 +44,12 @@ pub use builds_of_computed_values::{
     BuildFailure, BuildsOfAComputedValue, BuildsOfAScope, ComputedValueDeclared, LastBuild,
 };
 pub use call_refused_in_a_frame::{CallRefusedInAFrame, CallTooSlowForAFrame};
+pub use device_refusal::{DeviceRefusal, WhyTheDeviceRefused};
 use read_refusal::{ReadOfAComputedValueNotYetBuilt, Refusal, refuse, refuse_the_read};
 pub use read_refusal::{ReadRefused, fail_this_build_on_a_computed_value_not_yet_built};
 
 type AnyValue = Arc<dyn Any + Send + Sync>;
-type BuildOfAnyValue = Arc<dyn Fn() -> Result<AnyValue, String> + Send + Sync>;
+type BuildOfAnyValue = Arc<dyn Fn() -> Result<AnyValue, BuildFailure> + Send + Sync>;
 type EqualityOfAnyValues = fn(&dyn Any, &dyn Any) -> bool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,23 +232,19 @@ where
             holding: std::any::type_name::<T>(),
             at: Location::caller(),
         },
-        build,
+        move || build().map_err(|error| BuildFailure::Returned(error.to_string())),
     )
 }
 
 /// [`computed`], for a binding that names the value in its node's diagnostics itself, as
-/// `declared` says.
-pub fn computed_declared_as<T, E, B>(declared: ComputedValueDeclared, build: B) -> Computed<T>
+/// `declared` says, and words why a build failed itself: as an error it returned, or as a
+/// device that refused it.
+pub fn computed_declared_as<T, B>(declared: ComputedValueDeclared, build: B) -> Computed<T>
 where
     T: PartialEq + Send + Sync + 'static,
-    E: fmt::Display,
-    B: Fn() -> Result<T, E> + Send + Sync + 'static,
+    B: Fn() -> Result<T, BuildFailure> + Send + Sync + 'static,
 {
-    let build: BuildOfAnyValue = Arc::new(move || {
-        build()
-            .map(|value| Arc::new(value) as AnyValue)
-            .map_err(|error| error.to_string())
-    });
+    let build: BuildOfAnyValue = Arc::new(move || build().map(|value| Arc::new(value) as AnyValue));
     let slot = Slot {
         role: SlotRole::Computed {
             build,
@@ -822,7 +820,7 @@ fn run_a_build(
     read.dedup();
     let built = match built {
         Ok(Ok(value)) => Ok(value),
-        Ok(Err(why)) => Err(BuildFailure::Returned(why)),
+        Ok(Err(why)) => Err(why),
         Err(payload) if payload.is::<ReadOfAComputedValueNotYetBuilt>() => {
             Err(BuildFailure::ReadAComputedValueNotYetBuilt)
         }

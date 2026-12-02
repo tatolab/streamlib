@@ -130,3 +130,45 @@ fn a_helper_reporting_a_panicked_build_words_it_as_the_host_does() {
         assert!(!shown.words.contains("it panicked"), "{}", shown.words);
     }
 }
+
+/// Each device refusal a helper reports a build failed for shows the node raising by the
+/// device's own kind, in the words the build raised.
+///
+/// Mental-revert: map a device's refusal off the wire to a raised build, and a camera another
+/// program holds shows as `computed_value_build_failed`.
+#[test]
+fn a_helper_reporting_a_build_its_device_refused_shows_the_devices_own_kind() {
+    for (failed, kind) in [
+        (
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceMissing {
+                why: "no camera found".to_string(),
+            },
+            DiagnosticKindOnTheWire::DeviceMissing,
+        ),
+        (
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceBusy {
+                why: "/dev/video0 is busy".to_string(),
+            },
+            DiagnosticKindOnTheWire::DeviceBusy,
+        ),
+        (
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceNotPermitted {
+                why: "Camera access is denied".to_string(),
+            },
+            DiagnosticKindOnTheWire::DeviceNotPermitted,
+        ),
+    ] {
+        let what_the_node_reaches = WhatAHelperPlacedNodeReaches::default();
+        let state = ObservableNodeState::new(NodeState::Running);
+        state.read_the_builds_of_its_computed_values_from(
+            BuildsOfItsComputedValues::AsItsHelperReports(Arc::clone(
+                &what_the_node_reaches.computed_value_builds_its_helper_reports,
+            )),
+        );
+        report(&what_the_node_reaches, vec![the_scene(false, Some(failed))]);
+        let (health, diagnostics) = state.the_health_of_the_node(&DiagnosticPlaceOnTheWire::Stream);
+        assert_eq!(health, NodeHealthOnTheWire::Raising);
+        let [refused] = diagnostics.try_into().expect("one diagnostic");
+        assert_eq!(refused.kind, kind);
+    }
+}

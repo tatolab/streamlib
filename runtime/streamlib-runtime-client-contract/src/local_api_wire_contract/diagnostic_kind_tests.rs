@@ -105,6 +105,21 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
             "step_coordinator_not_started",
             "restart_the_playback",
         ),
+        (
+            DiagnosticKindOnTheWire::DeviceMissing,
+            "device_missing",
+            "restart_the_playback",
+        ),
+        (
+            DiagnosticKindOnTheWire::DeviceBusy,
+            "device_busy",
+            "restart_the_playback",
+        ),
+        (
+            DiagnosticKindOnTheWire::DeviceNotPermitted,
+            "device_not_permitted",
+            "restart_the_playback",
+        ),
     ];
     for (kind, kind_spelled, recovery_spelled) in spelled {
         let diagnostic = DiagnosticOnTheWire::of(

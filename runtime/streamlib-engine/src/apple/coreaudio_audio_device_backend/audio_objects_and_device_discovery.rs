@@ -27,6 +27,7 @@ use crate::core::context::{
     AudioCaptureDevice, AudioCaptureDeviceKind, AudioDeviceStreamRequest, AudioSampleFormat,
     AudioStreamFormat, moved_to_the_front,
 };
+use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::{Error, Result};
 
 use super::{AUHAL_INPUT_ELEMENT, AUHAL_OUTPUT_ELEMENT, NO_ERR};
@@ -375,11 +376,14 @@ pub(super) fn resolve_requested_device(
         return default_device_object_id(direction)
             .map(describe_device)
             .ok_or_else(|| {
-                Error::Configuration(format!(
-                    "no default audio {} device is set on this Mac. Choose one in System \
-                     Settings › Sound, or name one by device_id.",
-                    direction.lowercase_direction_name()
-                ))
+                Error::DeviceRefused(DeviceRefusal {
+                    why: WhyTheDeviceRefused::Missing,
+                    words: format!(
+                        "no default audio {} device is set on this Mac. Choose one in System \
+                         Settings › Sound, or name one by device_id.",
+                        direction.lowercase_direction_name()
+                    ),
+                })
             });
     };
     let attached = devices_carrying(direction);
@@ -388,9 +392,12 @@ pub(super) fn resolve_requested_device(
         .find(|device| device.uid == device_id)
         .cloned()
         .ok_or_else(|| {
-            Error::Configuration(refusal_for_a_named_audio_device_that_is_not_attached(
-                device_id, direction, &attached,
-            ))
+            Error::DeviceRefused(DeviceRefusal {
+                why: WhyTheDeviceRefused::Missing,
+                words: refusal_for_a_named_audio_device_that_is_not_attached(
+                    device_id, direction, &attached,
+                ),
+            })
         })
 }
 
