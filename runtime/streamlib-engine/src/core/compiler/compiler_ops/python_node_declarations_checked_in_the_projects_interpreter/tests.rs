@@ -6,13 +6,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A project whose venv's interpreter is a shell script running `script`, standing in for the
 /// check entry so the runtime's side is tested without Python.
 fn a_project_whose_interpreter_runs(script: &str) -> tempfile::TempDir {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let interpreter = the_projects_venv_interpreter(project_directory.path());
-    std::fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(interpreter.parent().unwrap())
+        .unwrap();
     std::fs::write(&interpreter, format!("#!/bin/sh\n{script}")).unwrap();
     std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o755)).unwrap();
     project_directory

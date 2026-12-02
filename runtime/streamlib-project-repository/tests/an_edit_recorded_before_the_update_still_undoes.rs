@@ -19,6 +19,7 @@ use streamlib_project_repository::{
     ProjectTransactionAuthorKind, ProjectTransactionUndoState, StreamGraphAction,
     StreamGraphOperation, StreamGraphOperationOnAStream,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 /// The recorded history: each commit, oldest first, with its message and every file it holds.
@@ -45,7 +46,7 @@ const MIXER: &str = "6b6b6b6b-6b6b-4b6b-8b6b-6b6b6b6b6b6b";
 fn the_recorded_project_under(root: &std::path::Path, recording: &str) -> ProjectRepository {
     let recorded: Value = serde_json::from_str(recording).unwrap();
     let project_directory = root.join("rig");
-    std::fs::create_dir_all(&project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&project_directory).unwrap();
     let history = ProjectHistoryRepository::create_for_project(&project_directory).unwrap();
     let trailer_prefix = format!("{PROJECT_TRANSACTION_COMMIT_TRAILER}: ");
     let mut files_at_head = BTreeMap::new();
@@ -71,7 +72,8 @@ fn the_recorded_project_under(root: &std::path::Path, recording: &str) -> Projec
     }
     for (path, bytes) in &files_at_head {
         let on_disk = project_directory.join(path);
-        std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(on_disk.parent().unwrap())
+            .unwrap();
         std::fs::write(on_disk, bytes).unwrap();
     }
     ProjectRepository::open(&project_directory).unwrap()

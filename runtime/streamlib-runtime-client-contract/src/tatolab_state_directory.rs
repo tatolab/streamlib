@@ -218,6 +218,7 @@ fn tatolab_state_directory_present_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process_umask_kept_from_iceoryx2_listener_binds::create_directory_at_the_process_umask;
     use crate::test_support::a_temporary_directory_at_owner_only_mode;
     use std::os::unix::fs::PermissionsExt;
 
@@ -338,7 +339,7 @@ mod tests {
     fn a_state_directory_that_already_exists_is_taken_as_it_is() {
         let state_home = a_temporary_directory_at_owner_only_mode().unwrap();
         let path = state_home.path().join("tatolab");
-        std::fs::create_dir(&path).unwrap();
+        create_directory_at_the_process_umask(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
         std::fs::write(path.join("left-by-an-earlier-run"), b"").unwrap();
 

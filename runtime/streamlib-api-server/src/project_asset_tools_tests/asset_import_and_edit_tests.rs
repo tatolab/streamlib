@@ -6,6 +6,7 @@
 //! lands, and the refusals that write nothing.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[tokio::test]
 async fn media_usd_and_an_fmu_are_imported_renamed_moved_and_deleted_one_commit_each() {
@@ -219,7 +220,8 @@ async fn an_import_of_an_upload_moves_it_to_the_assets_path_by_its_hash() {
         &served.project_directory(),
         &content_sha256,
     );
-    std::fs::create_dir_all(upload.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(upload.parent().unwrap())
+        .unwrap();
     std::fs::write(&upload, b"video bytes").unwrap();
 
     let second = served
@@ -282,7 +284,10 @@ async fn each_refusal_is_the_runtimes_own_words_and_writes_nothing() {
     );
     assert!(bad_source.contains("`source` must be"), "{bad_source}");
 
-    std::fs::create_dir_all(served.project_directory().join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        served.project_directory().join("streams"),
+    )
+    .unwrap();
     std::fs::write(
         served.project_directory().join("streams/main.graph.json"),
         serde_json::to_vec(

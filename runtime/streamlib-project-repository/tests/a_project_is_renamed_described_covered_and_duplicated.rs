@@ -11,6 +11,7 @@ use streamlib_project_repository::{
     StreamGraphOperation, StreamGraphOperationOnAStream, TatolabProjectFile,
     every_view_a_project_and_its_imports_bring, the_view_type_of,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 struct ProjectInATemporaryRoot {
@@ -236,13 +237,19 @@ fn last_edited_is_the_newest_commit_of_history() {
 fn a_duplicate_carries_the_files_and_history_under_a_new_uuid_and_leaves_the_runtime_folder() {
     let (project, mut repository) = ProjectInATemporaryRoot::created();
     import_an_image(&mut repository, project.root.path());
-    std::fs::create_dir_all(project.project_directory.join(".venv")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project.project_directory.join(".venv"),
+    )
+    .unwrap();
     std::fs::write(
         project.project_directory.join(".venv/pyvenv.cfg"),
         b"home = /x",
     )
     .unwrap();
-    std::fs::create_dir_all(project.project_directory.join(".tatolab/logs")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project.project_directory.join(".tatolab/logs"),
+    )
+    .unwrap();
     std::fs::write(
         project
             .project_directory
@@ -283,13 +290,19 @@ fn a_duplicate_carries_the_files_and_history_under_a_new_uuid_and_leaves_the_run
 /// Give the project at `project_directory` a view `stage` and a stream `show` placing it by the
 /// type `stage_placed_as`.
 fn a_stage_view_and_a_stream_placing_it_as(project_directory: &Path, stage_placed_as: &str) {
-    std::fs::create_dir_all(project_directory.join("views/stage")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project_directory.join("views/stage"),
+    )
+    .unwrap();
     std::fs::write(
         project_directory.join("views/stage/tatolab_view.json"),
         br#"{"contract": "1.1", "title": "Stage", "entry": "index.html", "placement": "node"}"#,
     )
     .unwrap();
-    std::fs::create_dir_all(project_directory.join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project_directory.join("streams"),
+    )
+    .unwrap();
     std::fs::write(
         project_directory.join("streams/show.graph.json"),
         serde_json::to_vec_pretty(&serde_json::json!({
@@ -458,7 +471,7 @@ fn an_edit_of_the_duplicate_leaves_the_original_as_it_was() {
 fn a_duplicate_into_an_existing_path_or_inside_the_project_is_refused_leaving_nothing() {
     let (project, repository) = ProjectInATemporaryRoot::created();
     let existing = project.beside_the_project("taken");
-    std::fs::create_dir_all(&existing).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&existing).unwrap();
     assert!(matches!(
         repository.duplicate_into(&existing, &person()),
         Err(ProjectRepositoryRefusal::DuplicateIntoAnExistingPath { .. })

@@ -12,6 +12,7 @@ use streamlib_project_repository::{
     ProjectStreamDocumentOperation, ProjectTransaction, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, the_file_of_an_asset, the_upload_file_of,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 mod asset_import_paths_and_refusals_tests;
@@ -29,7 +30,8 @@ impl ProjectBesideItsImportSources {
         let root = tempfile::tempdir().unwrap();
         let project_directory = root.path().join("robot-cell");
         let import_sources_directory = root.path().join("downloads");
-        std::fs::create_dir_all(&import_sources_directory).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&import_sources_directory)
+            .unwrap();
         Self {
             _root: root,
             project_directory,
@@ -88,6 +90,7 @@ fn transactions_in_history(repository: &ProjectRepository) -> Vec<ProjectTransac
 
 fn write_stream_document(project_directory: &Path, path: &str, document: &serde_json::Value) {
     let on_disk = project_directory.join(path);
-    std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(on_disk.parent().unwrap())
+        .unwrap();
     std::fs::write(on_disk, serde_json::to_vec_pretty(document).unwrap()).unwrap();
 }

@@ -4,6 +4,7 @@
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_project_repository::the_runtime_version_the_project_was_last_updated_with;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 #[serial]
@@ -377,7 +378,8 @@ fn the_runtime_version_last_updated_with(project: &ProjectWithGraphDocuments) ->
 /// `project` given a folder under its `imports/` that its project file records no import in.
 fn an_unrecorded_import_folder_in(project: &ProjectWithGraphDocuments) -> PathBuf {
     let folder = project.path().join("imports").join("left-behind");
-    std::fs::create_dir_all(&folder).expect("the unrecorded import folder");
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder)
+        .expect("the unrecorded import folder");
     std::fs::write(folder.join("node.py"), "").expect("a file in it");
     folder
 }

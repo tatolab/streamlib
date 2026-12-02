@@ -5,13 +5,17 @@
 //! import, delete or create leaves behind.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn a_file_already_in_the_project_is_imported_in_place() {
     let fixture = ProjectBesideItsImportSources::new();
     let mut repository =
         ProjectRepository::create(&fixture.project_directory, "robot-cell", &agent()).unwrap();
-    std::fs::create_dir_all(fixture.project_directory.join("media")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        fixture.project_directory.join("media"),
+    )
+    .unwrap();
     let in_place = fixture.project_directory.join("media/dropped.wav");
     std::fs::write(&in_place, b"wav").unwrap();
 
@@ -66,7 +70,10 @@ fn an_import_with_no_path_is_numbered_past_a_name_an_asset_or_another_file_takes
         ProjectRepository::create(&fixture.project_directory, "robot-cell", &agent()).unwrap();
     let take = fixture.import_source("take.wav", b"take");
     let readme = fixture.import_source("README", b"notes");
-    std::fs::create_dir_all(fixture.project_directory.join("media")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        fixture.project_directory.join("media"),
+    )
+    .unwrap();
     std::fs::write(
         fixture.project_directory.join("media/take.wav"),
         b"untracked",
@@ -170,7 +177,8 @@ fn an_upload_is_moved_to_its_assets_path_by_its_hash_and_leaves_the_uploads() {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let upload = the_upload_file_of(&fixture.project_directory, &content_sha256);
-    std::fs::create_dir_all(upload.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(upload.parent().unwrap())
+        .unwrap();
     std::fs::write(&upload, b"uploaded weights").unwrap();
     let import_the_upload =
         |content_sha256: &str, asset_path: &str| ProjectAssetAction::ImportAsset {
@@ -412,7 +420,10 @@ fn an_unreadable_graph_document_refuses_every_delete() {
             .unwrap()
             .into_applied_transaction(),
     );
-    std::fs::create_dir_all(fixture.project_directory.join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        fixture.project_directory.join("streams"),
+    )
+    .unwrap();
     std::fs::write(
         fixture.project_directory.join("streams/main.graph.json"),
         b"{ half written",
@@ -432,7 +443,8 @@ fn an_unreadable_graph_document_refuses_every_delete() {
 #[test]
 fn a_create_that_fails_leaves_no_project_behind() {
     let fixture = ProjectBesideItsImportSources::new();
-    std::fs::create_dir_all(&fixture.project_directory).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&fixture.project_directory)
+        .unwrap();
     std::fs::write(fixture.project_directory.join(".tatolab"), b"in the way").unwrap();
     assert!(ProjectRepository::create(&fixture.project_directory, "robot-cell", &agent()).is_err());
     assert!(!fixture.project_directory.join(PROJECT_FILE_NAME).exists());
@@ -501,7 +513,10 @@ fn an_asset_a_graph_document_references_cannot_be_deleted() {
             .unwrap()
             .into_applied_transaction(),
     );
-    std::fs::create_dir_all(fixture.project_directory.join("streams")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        fixture.project_directory.join("streams"),
+    )
+    .unwrap();
     std::fs::write(
         fixture.project_directory.join("streams/main.graph.json"),
         serde_json::to_vec(

@@ -8,14 +8,11 @@ note: >-
   `create_directory_and_its_missing_parents_at_the_process_umask` and
   `create_directory_at_the_process_umask` make it while no bind runs;
   `create_directory_and_its_missing_parents_at_mode` sets an exact mode after
-  `mkdir`. Test code is not checked.
+  `mkdir`. Test code is checked too, since a test binary that runs an engine
+  binds listeners on its other threads.
 files:
   - runtime/**/*.rs
 ignores:
-  - "**/*_tests.rs"
-  - "**/tests.rs"
-  - "**/tests/**"
-  - "**/*_tests/**"
   - "**/benches/**"
   - "**/examples/**"
   - "**/build.rs"
@@ -27,6 +24,9 @@ ignores:
   # clients that bind no iceoryx2 listener
   - runtime/tatolab-cli/**
   - runtime/tatolab-read-track/**
+  # tests of crates that bind no iceoryx2 listener and can't reach the helpers
+  - runtime/streamlib-slang-shader-compiler/src/tests.rs
+  - runtime/tatolab-video-poster-frame/tests/**
 rule:
   any:
     - kind: scoped_identifier
@@ -36,5 +36,3 @@ rule:
       inside:
         kind: use_declaration
         stopBy: end
-  not:
-    matches: inside-rust-test-code

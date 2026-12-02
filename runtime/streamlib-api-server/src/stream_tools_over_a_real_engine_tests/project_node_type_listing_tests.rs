@@ -5,6 +5,7 @@
 //! they change.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A venv interpreter whose node type listing keeps the request it was sent in
 /// `listing-request.json` and prints `listing.json`, which a test writes first.
@@ -18,7 +19,8 @@ pub(super) const STUB_VENV_INTERPRETER_PRINTING_THE_PROJECTS_NODE_TYPE_LISTING: 
 async fn a_projects_node_types_are_listed_with_each_imports_python_sources_in_its_folder() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let arm = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("main"));
-    std::fs::create_dir_all(arm.path().join("nodes")).expect("the arm's nodes directory");
+    create_directory_and_its_missing_parents_at_the_process_umask(arm.path().join("nodes"))
+        .expect("the arm's nodes directory");
     std::fs::write(
         arm.path().join("nodes/gripper.py"),
         "from tatolab.stream import node\n",

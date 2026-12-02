@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 fn a_project_holding_the_node_ui_manifest(manifest: &str) -> tempfile::TempDir {
     let project_directory = tempfile::tempdir().unwrap();
     let folder = project_directory.path().join(NODE_UI_DIRECTORY);
-    std::fs::create_dir_all(&folder).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&folder).unwrap();
     std::fs::write(folder.join(NODE_UI_MANIFEST_FILE_NAME), manifest).unwrap();
     project_directory
 }

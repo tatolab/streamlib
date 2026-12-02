@@ -432,6 +432,7 @@ fn the_record_names(record: &serde_json::Value, field: &str, wanted: Option<&str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
     use crate::runtime_log_file_paths::project_log_directory;
 
     fn a_record(stream: Option<&str>, action: &str, message: &str) -> String {
@@ -452,7 +453,10 @@ mod tests {
     #[test]
     fn records_are_read_oldest_segment_first_filtered_and_paged_from_the_cursor() {
         let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project_log_directory(project.path())).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(project_log_directory(
+            project.path(),
+        ))
+        .unwrap();
         let active = project_log_path(project.path());
         std::fs::write(
             rotated_runtime_log_segment_path(&active, 1),
@@ -516,7 +520,10 @@ mod tests {
     #[test]
     fn a_cursor_retention_overtook_resumes_at_the_oldest_held_saying_so() {
         let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project_log_directory(project.path())).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(project_log_directory(
+            project.path(),
+        ))
+        .unwrap();
         let active = project_log_path(project.path());
         std::fs::write(
             rotated_runtime_log_segment_path(&active, 5),
@@ -535,7 +542,10 @@ mod tests {
     #[test]
     fn a_cursor_the_active_segment_no_longer_fits_resumes_at_its_start_saying_so() {
         let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project_log_directory(project.path())).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(project_log_directory(
+            project.path(),
+        ))
+        .unwrap();
         let active = project_log_path(project.path());
         std::fs::write(&active, a_record(None, "R-1", "after the rotation")).unwrap();
 
@@ -561,7 +571,10 @@ mod tests {
     #[test]
     fn a_listed_segment_gone_when_opened_ends_the_page_before_it_without_passing_it() {
         let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project_log_directory(project.path())).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(project_log_directory(
+            project.path(),
+        ))
+        .unwrap();
         let active = project_log_path(project.path());
         let first_line = a_record(None, "R-1", "in the first rotated");
         std::fs::write(rotated_runtime_log_segment_path(&active, 1), &first_line).unwrap();
@@ -620,7 +633,10 @@ mod tests {
     #[test]
     fn a_read_until_a_cursor_stops_there_across_segments_and_reads_nothing_from_past_it() {
         let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project_log_directory(project.path())).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(project_log_directory(
+            project.path(),
+        ))
+        .unwrap();
         let active = project_log_path(project.path());
         std::fs::write(
             rotated_runtime_log_segment_path(&active, 1),
@@ -681,7 +697,10 @@ mod tests {
             "1:0"
         );
 
-        std::fs::create_dir_all(project_log_directory(project.path())).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(project_log_directory(
+            project.path(),
+        ))
+        .unwrap();
         let active = project_log_path(project.path());
         std::fs::write(
             rotated_runtime_log_segment_path(&active, 1),

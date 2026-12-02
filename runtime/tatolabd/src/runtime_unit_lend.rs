@@ -102,11 +102,13 @@ fn no_lend_refusal_naming_where_it_looked(lend_directories_looked_at: &[PathBuf]
 mod tests {
     use super::*;
     use streamlib::sdk::node_interpreter::BINARY_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT;
+    use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
     fn a_runtime_unit_with_its_lend(runtime_unit_root: &Path) -> PathBuf {
         let bootstrap =
             node_interpreter_bootstrap_path(&lend_directory_in_the_runtime_unit(runtime_unit_root));
-        std::fs::create_dir_all(bootstrap.parent().unwrap()).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(bootstrap.parent().unwrap())
+            .unwrap();
         std::fs::write(&bootstrap, "").unwrap();
         tatolabd_in_the_runtime_unit(runtime_unit_root)
     }
@@ -114,7 +116,7 @@ mod tests {
     fn tatolabd_in_the_runtime_unit(runtime_unit_root: &Path) -> PathBuf {
         let binary_directory =
             runtime_unit_root.join(BINARY_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT);
-        std::fs::create_dir_all(&binary_directory).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&binary_directory).unwrap();
         binary_directory.join("tatolabd")
     }
 
@@ -159,7 +161,8 @@ mod tests {
             .join("Tatolab.app")
             .join(APP_BUNDLE_CONTENTS_DIRECTORY_NAME);
         let executable_directory = app_bundle_contents.join(APP_BUNDLE_EXECUTABLE_DIRECTORY_NAME);
-        std::fs::create_dir_all(&executable_directory).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&executable_directory)
+            .unwrap();
         (app_bundle_contents, executable_directory.join("tatolabd"))
     }
 
@@ -168,7 +171,8 @@ mod tests {
         let bootstrap = node_interpreter_bootstrap_path(
             &lend_directory_in_the_app_bundle_contents(app_bundle_contents),
         );
-        std::fs::create_dir_all(bootstrap.parent().unwrap()).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(bootstrap.parent().unwrap())
+            .unwrap();
         std::fs::write(&bootstrap, "").unwrap();
     }
 
@@ -233,7 +237,8 @@ mod tests {
             .path()
             .join("Elsewhere")
             .join(APP_BUNDLE_EXECUTABLE_DIRECTORY_NAME);
-        std::fs::create_dir_all(&executable_directory).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&executable_directory)
+            .unwrap();
 
         let refusal =
             the_lend_beside_the_executable(&executable_directory.join("tatolabd")).unwrap_err();
@@ -249,7 +254,7 @@ mod tests {
     fn a_lend_directory_without_the_bootstrap_is_refused() {
         let runtime_unit = tempfile::TempDir::new().unwrap();
         let lend_directory = lend_directory_in_the_runtime_unit(runtime_unit.path());
-        std::fs::create_dir_all(
+        create_directory_and_its_missing_parents_at_the_process_umask(
             node_interpreter_bootstrap_path(&lend_directory)
                 .parent()
                 .unwrap(),

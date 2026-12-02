@@ -16,6 +16,7 @@ use super::link_checked_before_it_is_made_tests::{
     register_the_link_check_node_types_once, the_link,
 };
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// `check_link_candidates`' params: the placed end `from`, `{ direction: (node, port) }`, among
 /// `among`, in `stream`.
@@ -421,7 +422,8 @@ async fn a_project_node_type_nothing_placed_is_not_checked_and_leaves_the_catalo
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_function_nodes();
     let nodes = project.path().join("nodes");
-    std::fs::create_dir_all(&nodes).expect("the nodes folder is made");
+    create_directory_and_its_missing_parents_at_the_process_umask(&nodes)
+        .expect("the nodes folder is made");
     std::fs::write(nodes.join("__init__.py"), "").expect("the nodes package is written");
     std::fs::write(nodes.join("watcher.py"), WATCHER_SOURCE).expect("the node file is written");
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");

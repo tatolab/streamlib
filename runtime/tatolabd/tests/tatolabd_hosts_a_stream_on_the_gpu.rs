@@ -25,6 +25,7 @@ use common::{
     expect_the_runtime_to_crash_on_segv, the_local_apis_answer_to, the_location_of_the_stream,
     the_reloads_queued_at_the_start, the_stream_action_once_ended,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// One engine on the GPU at a time, so the tests' runs never contend for it.
 static ONE_STREAM_ON_THE_GPU_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -201,7 +202,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
         the_listed_streams_once_the_reloads_ended(&runtime, &machine_root.local_api_socket_path());
     std::fs::remove_file(&crash_trigger).unwrap();
     let venv_bin = machine_root.project_directory().join(".venv/bin");
-    std::fs::create_dir_all(&venv_bin).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&venv_bin).unwrap();
     std::os::unix::fs::symlink(
         an_executable_standing_in_for_the_interpreter(),
         venv_bin.join("python"),

@@ -152,7 +152,7 @@ mod tests {
         let trash = root.path().join("Trash");
         for round in ["first", "second"] {
             let folder = root.path().join("robot cell");
-            std::fs::create_dir_all(&folder).unwrap();
+            create_directory_and_its_missing_parents_at_the_process_umask(&folder).unwrap();
             std::fs::write(folder.join("tatolab-project.json"), round).unwrap();
             move_the_folder_into_the_trash_at(&folder, &trash, "2026-11-10T01:02:03").unwrap();
             assert!(!folder.exists());

@@ -333,7 +333,7 @@ mod tests {
         let cache = AssetMediaFactsCacheOfAProject::of_the_project_at(project.path());
         let lut = project.path().join("film.cube");
         let folder = cache.folder_of(SHA256_OF_SOMETHING, &lut).unwrap();
-        std::fs::create_dir_all(&folder).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&folder).unwrap();
         std::fs::write(
             folder.join(FACTS_FILE_NAME),
             r#"{"reader_format_version":0,"media_facts_state":"unreadable","media_facts_unreadable_because":"old"}"#,

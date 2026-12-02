@@ -53,6 +53,7 @@ pub fn create_directory_and_its_missing_parents_at_mode(path: &Path, mode: u32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process_umask_kept_from_iceoryx2_listener_binds::create_directory_at_the_process_umask;
     use crate::test_support::{UMASK_WHILE_ICEORYX2_BINDS_A_LISTENER, mode_of};
 
     /// Set only in the child process the umask test re-runs itself in.
@@ -82,7 +83,7 @@ mod tests {
             unsafe { libc::umask(UMASK_WHILE_ICEORYX2_BINDS_A_LISTENER) };
 
             let plain = scratch_directory.join("plain");
-            std::fs::create_dir(&plain).unwrap();
+            create_directory_at_the_process_umask(&plain).unwrap();
             assert_eq!(
                 mode_of(&plain),
                 0o600,
@@ -125,7 +126,7 @@ mod tests {
         let scratch_directory =
             crate::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
         let already_there = scratch_directory.path().join("already-there");
-        std::fs::create_dir(&already_there).unwrap();
+        create_directory_at_the_process_umask(&already_there).unwrap();
         std::fs::set_permissions(&already_there, std::fs::Permissions::from_mode(0o500)).unwrap();
 
         create_directory_and_its_missing_parents_at_mode(&already_there, OWNER_ONLY_DIRECTORY_MODE)

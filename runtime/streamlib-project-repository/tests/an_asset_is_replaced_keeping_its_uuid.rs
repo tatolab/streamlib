@@ -10,6 +10,7 @@ use streamlib_project_repository::{
     ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, the_file_of_an_asset, the_upload_file_of,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 struct AProjectHoldingOneClip {
@@ -25,7 +26,8 @@ impl AProjectHoldingOneClip {
         let root = tempfile::tempdir().unwrap();
         let project_directory = root.path().join("studio");
         let import_sources_directory = root.path().join("downloads");
-        std::fs::create_dir_all(&import_sources_directory).unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(&import_sources_directory)
+            .unwrap();
         let mut repository =
             ProjectRepository::create(&project_directory, "studio", &a_person()).unwrap();
         let take_one = import_sources_directory.join("take-one.mp4");
@@ -210,7 +212,8 @@ fn an_upload_replaces_an_asset_by_its_hash_and_leaves_the_uploads() {
         &project.project_directory,
         &content_of(b"uploaded take").content_sha256,
     );
-    std::fs::create_dir_all(upload.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(upload.parent().unwrap())
+        .unwrap();
     std::fs::write(&upload, b"uploaded take").unwrap();
 
     project

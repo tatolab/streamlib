@@ -44,6 +44,7 @@ use uuid::Uuid;
 use crate::control_plane_stub_support::LocalApiServedOnAFreshSocket;
 use crate::mcp::tests::{first_text_block_json, tool_call_result};
 use crate::mcp_stdio_upgrade::tests::rmcp_client_over_the_upgraded_stream;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 mod a_stream_outliving_its_connection_tests;
 mod an_edit_a_placement_refuses_tests;
@@ -168,8 +169,10 @@ impl ProjectWithGraphDocuments {
     /// A project with a venv holding one graph document, `graph`'s, named after its `stream`.
     fn holding(graph: Value) -> Self {
         let project = Self::with_no_venv();
-        std::fs::create_dir_all(project.interpreter().parent().expect("the venv's bin"))
-            .expect("the venv's bin directory");
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            project.interpreter().parent().expect("the venv's bin"),
+        )
+        .expect("the venv's bin directory");
         write_an_executable_script_from_a_child_process(
             &project.interpreter(),
             STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE,
@@ -227,7 +230,8 @@ impl ProjectWithGraphDocuments {
 
     fn write_the_graph_document_text(&self, stream_name: &str, document: &str) {
         let streams_directory = self.path().join("streams");
-        std::fs::create_dir_all(&streams_directory).expect("the streams directory");
+        create_directory_and_its_missing_parents_at_the_process_umask(&streams_directory)
+            .expect("the streams directory");
         std::fs::write(
             streams_directory.join(format!("{stream_name}.graph.json")),
             document,

@@ -9,6 +9,7 @@ use streamlib_project_repository::{
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
     ProjectTransactionReversal, content_sha256_of,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 const A_PNG_HEADER_AND_HIGH_BYTES: &[u8] = &[
     0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80, 0x00,
@@ -441,7 +442,7 @@ fn an_undo_is_refused_once_the_file_it_would_take_out_is_gone() {
 fn a_path_outside_the_project_or_through_a_link_is_refused_for_every_verb() {
     let mut project = AProjectWithNodeCode::new();
     let outside = project.root.path().join("outside");
-    std::fs::create_dir_all(&outside).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&outside).unwrap();
     std::fs::write(outside.join("secret.txt"), b"secret").unwrap();
     std::os::unix::fs::symlink(&outside, project.project_directory.join("linked")).unwrap();
 
@@ -541,7 +542,10 @@ fn a_read_and_a_listing_pass_through_the_link_to_the_core_project_and_no_link_be
         .read_the_core_project_the_runtime_carries_at(std::sync::Arc::new(move || {
             Some(carried_by_the_runtime.clone())
         }));
-    std::fs::create_dir_all(core_project_directory.join("views/program")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        core_project_directory.join("views/program"),
+    )
+    .unwrap();
     let outside = project.root.path().join("outside.txt");
     std::fs::write(&outside, b"not the project's").unwrap();
     std::fs::write(
@@ -606,7 +610,7 @@ fn a_read_and_a_listing_pass_through_the_link_to_the_core_project_and_no_link_be
 fn a_read_or_a_listing_passes_through_no_link_that_points_anywhere_but_the_runtimes_core_project() {
     let mut project = AProjectWithNodeCode::new();
     let another_project = project.root.path().join("another-project");
-    std::fs::create_dir_all(&another_project).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&another_project).unwrap();
     std::fs::write(
         another_project.join("tatolab-project.json"),
         streamlib_project_repository::TatolabProjectFile::of_a_new_project("another")
@@ -616,9 +620,10 @@ fn a_read_or_a_listing_passes_through_no_link_that_points_anywhere_but_the_runti
     .unwrap();
     std::fs::write(another_project.join("secret.txt"), b"not the project's").unwrap();
     let link = streamlib_project_repository::the_core_project_link_in(&project.project_directory);
-    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(link.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&another_project, &link).unwrap();
-    std::fs::create_dir_all(another_project.join("private")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(another_project.join("private"))
+        .unwrap();
     std::fs::write(
         another_project.join("private/secret.txt"),
         b"not the project's",

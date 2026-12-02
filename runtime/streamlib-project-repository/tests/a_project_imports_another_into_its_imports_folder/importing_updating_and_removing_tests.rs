@@ -6,11 +6,15 @@
 //! and an import updated, removed, undone and redone.
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
 fn a_module_is_copied_whole_into_its_imports_folder_and_recorded_with_its_version() {
     let mut imports = CellImportingArm::new();
-    std::fs::create_dir_all(imports.arm.directory().join("__pycache__")).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        imports.arm.directory().join("__pycache__"),
+    )
+    .unwrap();
     std::fs::write(imports.arm.directory().join("__pycache__/x.pyc"), b"cache").unwrap();
 
     imports.import_the_arm();
@@ -79,7 +83,7 @@ fn a_zip_and_a_github_archive_of_a_module_are_imported_like_its_folder() {
 fn a_source_holding_no_project_file_or_no_project_uuid_is_refused_by_what_is_missing() {
     let mut imports = CellImportingArm::new();
     let not_a_project = imports.root.path().join("loose-files");
-    std::fs::create_dir_all(&not_a_project).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(&not_a_project).unwrap();
     std::fs::write(not_a_project.join("readme.txt"), b"hello").unwrap();
 
     let refusal = imports
