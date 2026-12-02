@@ -157,6 +157,29 @@ fn a_streams_kernel_caches_under_its_stream_unless_the_env_override_is_set() {
 
 #[test]
 #[serial(streamlib_pipeline_cache_env)]
+fn a_kernel_built_for_no_stream_caches_under_the_state_directory_not_the_working_directory() {
+    let prev = std::env::var(PIPELINE_CACHE_DIR_ENV).ok();
+    // SAFETY: serialized via `#[serial(streamlib_pipeline_cache_env)]`.
+    unsafe { std::env::remove_var(PIPELINE_CACHE_DIR_ENV) };
+    let resolved = pipeline_cache_dir(None);
+    // SAFETY: as above.
+    unsafe {
+        if let Some(v) = &prev {
+            std::env::set_var(PIPELINE_CACHE_DIR_ENV, v);
+        }
+    }
+    let state_directory =
+        streamlib_runtime_client_contract::tatolab_state_directory::TatolabStateDirectory::resolve_for_a_reader_without_creating()
+            .expect("the test process names a state directory");
+    assert_eq!(resolved, state_directory.pipeline_cache_directory());
+    assert!(
+        !resolved.starts_with(std::env::current_dir().expect("a working directory")),
+        "a kernel built for no stream cached under the working directory, which is `/` for a runtime Tato Studio starts"
+    );
+}
+
+#[test]
+#[serial(streamlib_pipeline_cache_env)]
 fn empty_env_var_falls_through_to_xdg_default() {
     // Whatever the XDG default resolves to is platform-dependent — what we
     // assert is that an explicitly-empty override does NOT short-circuit

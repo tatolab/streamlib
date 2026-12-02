@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
     OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
 };
+use streamlib_runtime_client_contract::tatolab_state_directory::TatolabStateDirectory;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
@@ -50,8 +51,13 @@ impl PipelineCacheKernelKind {
 /// Resolve the cache directory.
 ///
 /// Order: `STREAMLIB_PIPELINE_CACHE_DIR` env override → the building stream's
-/// own directory under its project → the streamlib data directory's
-/// `cache/pipeline-cache` for a kernel the engine builds for no stream.
+/// own directory under its project → the machine runtime's state directory's
+/// `cache/pipeline-cache` for a kernel the engine builds for no stream, such as
+/// a colour converter every stream shares → the streamlib data directory's
+/// `cache/pipeline-cache` only when no state directory resolves (neither
+/// `$HOME` nor, on Linux, `$XDG_STATE_HOME` is set). The state directory comes
+/// before the streamlib home because the home is the working directory, which
+/// is `/` for a runtime Tato Studio starts.
 pub(crate) fn pipeline_cache_dir(pipeline_cache_directory_of_its_stream: Option<&Path>) -> PathBuf {
     if let Ok(dir) = std::env::var(PIPELINE_CACHE_DIR_ENV)
         && !dir.is_empty()
@@ -61,13 +67,12 @@ pub(crate) fn pipeline_cache_dir(pipeline_cache_directory_of_its_stream: Option<
     if let Some(stream_directory) = pipeline_cache_directory_of_its_stream {
         return stream_directory.to_path_buf();
     }
-    // Co-located under the streamlib home (`<STREAMLIB_HOME>/.streamlib/cache/`),
-    // NOT the XDG cache dir — every built/cached artifact lives under the
-    // streamlib working tree per the home contract. See
-    // `streamlib_runtime_client_contract::streamlib_home`.
-    streamlib_runtime_client_contract::streamlib_home::get_streamlib_data_dir()
-        .join("cache")
-        .join("pipeline-cache")
+    match TatolabStateDirectory::resolve_for_a_reader_without_creating() {
+        Ok(state_directory) => state_directory.pipeline_cache_directory(),
+        Err(_) => streamlib_runtime_client_contract::streamlib_home::get_streamlib_data_dir()
+            .join("cache")
+            .join("pipeline-cache"),
+    }
 }
 
 /// The cache file a `kernel_kind` pipeline keyed by `cache_key_hex` reads and
