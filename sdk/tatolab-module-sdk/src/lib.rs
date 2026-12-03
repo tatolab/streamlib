@@ -54,7 +54,8 @@ pub use module_host_audio_playback::{
 };
 pub use module_host_call_refused_in_a_frame::ModuleHostCallTooSlowForAFrame;
 pub use module_host_computed_value_end::{
-    ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
+    ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostDeviceStreamEnded,
+    ModuleHostEndOfADevicesValue,
 };
 pub use module_host_device_refusal::{DEVICE_REFUSED_PYTHON_MODULE, ModuleHostWhyTheDeviceRefused};
 #[cfg(feature = "pyo3")]

@@ -6189,7 +6189,7 @@ dependencies = [
 
 [[package]]
 name = "tatolab-module-sdk"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "pyo3",
  "tatolab-module-sdk-macros",
@@ -6198,7 +6198,7 @@ dependencies = [
 
 [[package]]
 name = "tatolab-module-sdk-macros"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "proc-macro2",
  "quote",

@@ -631,6 +631,10 @@ fn a_panicked_build_says_why_in_the_panics_own_words() {
             BuildFailure::ComparisonPanicked("the device is gone".to_owned()),
             "comparison_panicked",
         ),
+        (
+            BuildFailure::DeviceStreamEndedByTheRuntime("the device is gone".to_owned()),
+            "device_stream_ended_by_the_runtime",
+        ),
     ] {
         let last_build = PythonLastBuildOfANodeScopeComputedValue::from(LastBuild::Failed {
             builds: 1,

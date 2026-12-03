@@ -22,7 +22,7 @@ use pyo3::prelude::*;
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioCaptureStream, ModuleHostAudioCaptureStreamRequest,
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
-    ModuleHostCapturedAudioBlock, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
+    ModuleHostCapturedAudioBlock, ModuleHostDeviceStreamEnded, ModuleHostEndOfADevicesValue,
     ModuleHostError, ModuleHostLogLevel,
 };
 
@@ -58,8 +58,8 @@ struct MicrophoneCapture {
     /// `None` once closed, its device given back.
     capture_stream: Option<ModuleHostAudioCaptureStream>,
     stream_format: ModuleHostAudioStreamFormat,
-    /// Why the device stopped serving the capture, as it stood when the capture closed.
-    failure_that_ended_the_closed_capture: Option<ModuleHostDeviceStoppedServing>,
+    /// What ended the capture, its device or the host, as it stood when the capture closed.
+    failure_that_ended_the_closed_capture: Option<ModuleHostDeviceStreamEnded>,
     /// The end of the node's computed value whose build opened this capture, which a device that
     /// stops serving the capture ends; `None` for a capture opened outside a build.
     end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
@@ -148,7 +148,8 @@ impl MicrophoneCapture {
                 .map_or(0, |delivery| delivery.hand_off_ring.dropped_block_count())
     }
 
-    /// Why the device stopped serving the capture, or `None` while it serves it.
+    /// What ended the capture, in the host's words: its device stopping serving it, or the host;
+    /// `None` while it is served.
     #[getter]
     fn failure_that_ended_the_capture(&self) -> PyResult<Option<String>> {
         let stopped = match &self.capture_stream {
@@ -157,7 +158,7 @@ impl MicrophoneCapture {
                 .failure_that_ended_the_stream()
                 .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?,
         };
-        Ok(stopped.map(|stopped| stopped.words))
+        Ok(stopped.map(|ended| ended.words().to_owned()))
     }
 
     /// Begin capturing and publishing; a capture already started is left as it is, and a closed
@@ -257,7 +258,7 @@ impl MicrophoneCapture {
                 self.failure_that_ended_the_closed_capture = stopped;
                 self.failure_that_ended_the_closed_capture
                     .as_ref()
-                    .map_or("None", |stopped| stopped.words.as_str())
+                    .map_or("None", ModuleHostDeviceStreamEnded::words)
                     .to_owned()
             }
             Err(refusal) => format!("unknown, the host refused to say: {refusal}"),

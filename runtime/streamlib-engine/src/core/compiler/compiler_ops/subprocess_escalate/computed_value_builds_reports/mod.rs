@@ -33,6 +33,9 @@ impl From<ComputedValueBuildFailureOnTheEscalateWire> for BuildFailure {
             ComputedValueBuildFailureOnTheEscalateWire::DeviceListNotRead { why } => {
                 DeviceRefusal::new(WhyTheDeviceRefused::ListNotRead, why).into()
             }
+            ComputedValueBuildFailureOnTheEscalateWire::DeviceStreamEndedByTheRuntime { why } => {
+                BuildFailure::DeviceStreamEndedByTheRuntime(why)
+            }
             ComputedValueBuildFailureOnTheEscalateWire::ReadAComputedValueNotYetBuilt => {
                 BuildFailure::ReadAComputedValueNotYetBuilt
             }

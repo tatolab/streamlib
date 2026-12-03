@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Safe Rust over the end of a computed value's built value: what a build opens, such as a device,
-//! holds it, and once its device stops serving it, ends the value, so its node shows the device's
-//! kind and the value is built again after the runtime's doubling wait.
+//! holds it, and once its device stops serving it or the host ends its stream, ends the value, so
+//! its node shows that kind and the value is built again after the runtime's doubling wait.
 
 use crate::module_host::{ModuleHost, ModuleHostError, ModuleHostLogLevel, refuse_unless_ok};
 use crate::module_host_device_refusal::ModuleHostWhyTheDeviceRefused;
 use crate::module_host_table_abi::{
-    MODULE_HOST_TABLE_STATUS_EMPTY, ModuleHostTableComputedValueEndHandle,
-    ModuleHostTableErrorMessage, ModuleHostTableStatus, ModuleHostTableUtf8,
+    MODULE_HOST_TABLE_STATUS_EMPTY, MODULE_HOST_TABLE_STATUS_ENDED,
+    ModuleHostTableComputedValueEndHandle, ModuleHostTableErrorMessage, ModuleHostTableStatus,
+    ModuleHostTableUtf8,
 };
 
 /// Why a device stopped serving what a module opened on it, after it opened.
@@ -21,18 +22,46 @@ pub struct ModuleHostDeviceStoppedServing {
     pub words: String,
 }
 
-/// What a liveness verb's `status` says: `None` while the device serves the stream, and why it
-/// stopped once a device status says it did.
-pub(crate) fn the_device_stopped_serving(
+/// What ended a device stream a module opened, after it opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModuleHostDeviceStreamEnded {
+    /// Its device stopped serving it.
+    ItsDeviceStoppedServing(ModuleHostDeviceStoppedServing),
+    /// The host ended it while its device still served it: it could not carry, convert or keep
+    /// up with what the device delivered. These are the host's words for what failed.
+    TheHostEndedIt(String),
+}
+
+impl ModuleHostDeviceStreamEnded {
+    /// The host's words for what ended the stream.
+    pub fn words(&self) -> &str {
+        match self {
+            Self::ItsDeviceStoppedServing(stopped) => &stopped.words,
+            Self::TheHostEndedIt(words) => words,
+        }
+    }
+}
+
+/// What a liveness verb's `status` says: `None` while the stream is served, why its device stopped
+/// serving it once a device status says it did, and that the host ended it once the status is
+/// [`MODULE_HOST_TABLE_STATUS_ENDED`].
+pub(crate) fn what_ended_the_device_stream(
     verb: &'static str,
     status: ModuleHostTableStatus,
     error_message: &ModuleHostTableErrorMessage,
-) -> Result<Option<ModuleHostDeviceStoppedServing>, ModuleHostError> {
+) -> Result<Option<ModuleHostDeviceStreamEnded>, ModuleHostError> {
     if let Some(why) = ModuleHostWhyTheDeviceRefused::of_the_status(status) {
-        return Ok(Some(ModuleHostDeviceStoppedServing {
-            why,
-            words: error_message.message(),
-        }));
+        return Ok(Some(ModuleHostDeviceStreamEnded::ItsDeviceStoppedServing(
+            ModuleHostDeviceStoppedServing {
+                why,
+                words: error_message.message(),
+            },
+        )));
+    }
+    if status == MODULE_HOST_TABLE_STATUS_ENDED {
+        return Ok(Some(ModuleHostDeviceStreamEnded::TheHostEndedIt(
+            error_message.message(),
+        )));
     }
     refuse_unless_ok(verb, status, error_message)?;
     Ok(None)
@@ -83,6 +112,16 @@ impl ModuleHostComputedValueEnd {
         &self,
         stopped: &ModuleHostDeviceStoppedServing,
     ) -> Result<bool, ModuleHostError> {
+        self.ended(stopped.why.status_on_the_table(), &stopped.words)
+    }
+
+    /// End the value, the host having ended its device stream in `words` while its device still
+    /// served it, from any thread; whether it ended it, as [`Self::ended_by_its_device`] says.
+    pub fn ended_by_the_host(&self, words: &str) -> Result<bool, ModuleHostError> {
+        self.ended(MODULE_HOST_TABLE_STATUS_ENDED, words)
+    }
+
+    fn ended(&self, status: ModuleHostTableStatus, words: &str) -> Result<bool, ModuleHostError> {
         let table = &self.module_host.module_host_table;
         let mut error_message = ModuleHostTableErrorMessage::empty();
         // SAFETY: the node host is retained; the handle is this value's own and the views are
@@ -91,8 +130,8 @@ impl ModuleHostComputedValueEnd {
             (table.computed_value_end_by_its_device)(
                 table.node_host,
                 self.handle,
-                stopped.why.status_on_the_table(),
-                ModuleHostTableUtf8::of(&stopped.words),
+                status,
+                ModuleHostTableUtf8::of(words),
                 &mut error_message,
             )
         };
@@ -113,8 +152,8 @@ impl Drop for ModuleHostComputedValueEnd {
 }
 
 /// What a device a module opens in a build of its node's computed value ends once the device
-/// stops serving it: the value that build returns, so the node shows the device's kind and the
-/// runtime opens the device again. It logs as it ends the value, under the module's own log
+/// stops serving it or the host ends its stream: the value that build returns, so the node shows
+/// that kind and the runtime opens the device again. It logs as it ends the value, under the module's own log
 /// target.
 #[derive(Debug)]
 pub struct ModuleHostEndOfADevicesValue {
@@ -153,6 +192,18 @@ impl ModuleHostEndOfADevicesValue {
         }
     }
 
+    /// `device`'s stream ended as `ended` says: log it and end the value.
+    pub fn ended(&self, device: &str, ended: &ModuleHostDeviceStreamEnded) {
+        match ended {
+            ModuleHostDeviceStreamEnded::ItsDeviceStoppedServing(stopped) => {
+                self.ended_by_its_device(device, stopped);
+            }
+            ModuleHostDeviceStreamEnded::TheHostEndedIt(words) => {
+                self.ended_by_the_host(device, words);
+            }
+        }
+    }
+
     /// `device`'s device stopped serving it as `stopped` says: log it and end the value. A device
     /// taken over by a later open of it by the same node ends nothing: that open is the value's
     /// next build, already under way.
@@ -168,19 +219,44 @@ impl ModuleHostEndOfADevicesValue {
             );
             return;
         }
+        self.log_and_end(
+            device,
+            &format!(
+                "its device stopped serving this node, and the runtime opens it again: {}",
+                stopped.words
+            ),
+            |end| end.ended_by_its_device(stopped),
+        );
+    }
+
+    /// The host ended `device`'s stream in `words` while its device still served it: log it and
+    /// end the value.
+    pub fn ended_by_the_host(&self, device: &str, words: &str) {
+        self.log_and_end(
+            device,
+            &format!(
+                "the host ended its stream while its device still served it, and the runtime \
+                 opens it again: {words}"
+            ),
+            |end| end.ended_by_the_host(words),
+        );
+    }
+
+    fn log_and_end(
+        &self,
+        device: &str,
+        what_ended_it: &str,
+        end_the_value: impl FnOnce(&ModuleHostComputedValueEnd) -> Result<bool, ModuleHostError>,
+    ) {
         self.module_host.log(
             ModuleHostLogLevel::Error,
             self.log_target,
-            &format!(
-                "{device}: its device stopped serving this node, and the runtime opens it again: \
-                 {}",
-                stopped.words
-            ),
+            &format!("{device}: {what_ended_it}"),
         );
         let Some(end) = &self.end else {
             return;
         };
-        if let Err(refusal) = end.ended_by_its_device(stopped) {
+        if let Err(refusal) = end_the_value(end) {
             self.module_host.log(
                 ModuleHostLogLevel::Error,
                 self.log_target,

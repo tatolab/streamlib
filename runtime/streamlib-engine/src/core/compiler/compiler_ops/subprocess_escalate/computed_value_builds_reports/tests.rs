@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DiagnosticKindOnTheWire, DiagnosticPlaceOnTheWire, NodeHealthOnTheWire,
+    DiagnosticKindOnTheWire, DiagnosticPlaceOnTheWire, DiagnosticRecoveryOnTheWire,
+    NodeHealthOnTheWire,
 };
 
 use super::*;
@@ -177,4 +178,52 @@ fn a_helper_reporting_a_build_its_device_refused_shows_the_devices_own_kind() {
         let [refused] = diagnostics.try_into().expect("one diagnostic");
         assert_eq!(refused.kind, kind);
     }
+}
+
+/// A helper reporting a value whose device stream the runtime ended shows the node raising by
+/// that kind of its own, retried by the runtime, in words that name what failed and say its
+/// device still serves it, rather than as a device's refusal.
+///
+/// Mental-revert: map it off the wire to a device's refusal, and a microphone that is still
+/// plugged in shows as missing; map it to a raised build, and the person is told to change an
+/// input that has nothing to do with it.
+#[test]
+fn a_helper_reporting_a_stream_the_runtime_ended_shows_the_node_failed_by_that_kind() {
+    let what_the_node_reaches = WhatAHelperPlacedNodeReaches::default();
+    let state = ObservableNodeState::new(NodeState::Running);
+    state.read_the_builds_of_its_computed_values_from(
+        BuildsOfItsComputedValues::AsItsHelperReports(Arc::clone(
+            &what_the_node_reaches.computed_value_builds_its_helper_reports,
+        )),
+    );
+    report(
+        &what_the_node_reaches,
+        vec![ComputedValueBuildsOnTheEscalateWire {
+            declared: "`open_the_microphone` declared at microphone.py:92".to_string(),
+            has_a_value: true,
+            building_again: false,
+            latest_build_failed: Some(
+                ComputedValueBuildFailureOnTheEscalateWire::DeviceStreamEndedByTheRuntime {
+                    why: "the capture's block hand-off panicked".to_string(),
+                },
+            ),
+        }],
+    );
+    let (health, diagnostics) = state.the_health_of_the_node(&DiagnosticPlaceOnTheWire::Stream);
+    assert_eq!(health, NodeHealthOnTheWire::Raising);
+    let [ended] = diagnostics.try_into().expect("one diagnostic");
+    assert_eq!(
+        ended.kind,
+        DiagnosticKindOnTheWire::DeviceStreamEndedByTheRuntime
+    );
+    assert_eq!(
+        ended.recovery,
+        DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
+    );
+    assert_eq!(
+        ended.words,
+        "the runtime ended the device stream its computed value `open_the_microphone` declared \
+         at microphone.py:92 held, its device still serving it: the capture's block hand-off \
+         panicked; the node runs on its previous value"
+    );
 }

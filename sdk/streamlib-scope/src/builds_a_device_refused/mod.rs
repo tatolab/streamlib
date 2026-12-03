@@ -1,12 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A build of a computed value its device refused, or a value its device ended, is built again by
-//! the worker on its own, a second after the first refusal and twice as long after each refusal in
-//! a row, up to thirty seconds, with the [`DoublingWait`] the runtime makes anew a node its device
-//! refused with; a write of a value it read builds it at once, and a build that ends any other way
-//! ends the waits. A value its device ends before it has served for the longest wait counts as a
-//! refusal in a row, so a device that opens and stops at once is not opened again every second.
+//! A build of a computed value its device refused, or a value its device or the runtime ended, is
+//! built again by the worker on its own, a second after the first refusal and twice as long after
+//! each refusal in a row, up to thirty seconds, with the [`DoublingWait`] the runtime makes anew a
+//! node its device refused with; a write of a value it read builds it at once, and a build that
+//! ends any other way ends the waits. A value ended before it has served for the longest wait
+//! counts as a refusal in a row, so a device that opens and stops at once is not opened again
+//! every second.
 
 use std::time::Instant;
 
@@ -37,8 +38,9 @@ impl BuiltAgainAfterItsDeviceRefused {
         }
     }
 
-    /// Record that its device refused it at `now`, at a build or by ending the value it built:
-    /// it is built again after the wait, and the wait after it doubles. A value that served for
+    /// Record that its device refused it at `now`, at a build or by ending the value it built, or
+    /// that the runtime ended the device stream the value held: it is built again after the
+    /// wait, and the wait after it doubles. A value that served for
     /// the longest wait before its device ended it waits the first wait again.
     pub(crate) fn after_its_device_refused(&mut self, now: Instant) {
         let served_for_the_longest_wait = self.built_at.take().is_some_and(|built_at| {

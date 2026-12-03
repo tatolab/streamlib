@@ -39,8 +39,8 @@ pub(crate) struct AudioBlockDraining {
     pub(crate) module_host: ModuleHost,
     pub(crate) audio_input_port: ModuleHostInputPort,
     pub(crate) playback_stream_liveness: ModuleHostAudioPlaybackStreamLiveness,
-    /// What a device that stops serving the playback ends, so the node shows its device's kind
-    /// and the runtime opens the device again.
+    /// What a device that stops serving the playback, or the host ending it, ends, so the node
+    /// shows that kind and the runtime opens the device again.
     pub(crate) end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
     pub(crate) playback_stream_format: ModuleHostAudioStreamFormat,
     pub(crate) samples_awaiting_playback: Arc<AudioSamplesAwaitingPlaybackRing>,
@@ -64,13 +64,12 @@ impl AudioBlockDraining {
                 .failure_that_ended_the_stream()
             {
                 Ok(None) => {}
-                Ok(Some(stopped)) => {
-                    self.end_of_its_value
-                        .ended_by_its_device("SpeakerSink", &stopped);
+                Ok(Some(ended)) => {
+                    self.end_of_its_value.ended("SpeakerSink", &ended);
                     break;
                 }
                 Err(refusal) => {
-                    self.log_a_playback_the_host_ended(&refusal);
+                    self.log_a_liveness_the_host_refused(&refusal);
                     break;
                 }
             }
@@ -123,15 +122,15 @@ impl AudioBlockDraining {
         }
     }
 
-    /// The host ended the playback, its device still serving it, or refused to say why.
-    fn log_a_playback_the_host_ended(&self, refusal: &ModuleHostError) {
+    /// The host refused to say whether the playback is still served.
+    fn log_a_liveness_the_host_refused(&self, refusal: &ModuleHostError) {
         self.module_host.log(
             ModuleHostLogLevel::Error,
             SPEAKER_LOG_TARGET,
             &format!(
-                "SpeakerSink: the host ended this node's playback, so nothing further will be \
-                 played. Blocks still arriving on `audio` are dropped by the link's own ring: \
-                 {refusal}"
+                "SpeakerSink: the host refused to say whether this node's playback is still \
+                 served, so nothing further will be played. Blocks still arriving on `audio` are \
+                 dropped by the link's own ring: {refusal}"
             ),
         );
     }

@@ -75,8 +75,9 @@ def MicrophoneSource(
     The open capture stream is a computed value: setting `device_id` while the
     stream runs closes the capture it has, then opens the device named, so two
     devices never publish on `audio` at once. A device that fails to open, or
-    stops serving the node after it opened, shows on the node, and the runtime
-    opens it again with doubling waits until it is back.
+    stops serving the node after it opened, shows on the node, as does a capture
+    the runtime ends while its device still serves it, and the runtime opens it
+    again with doubling waits until it is back.
 
     On macOS the backend is CoreAudio and `device_id` is a CoreAudio device UID;
     naming one that is not attached is refused with the UIDs that are. Only a

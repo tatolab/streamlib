@@ -230,6 +230,10 @@ pub enum DiagnosticKindOnTheWire {
     /// A node's setup or the build of one of its computed values could not look up its device,
     /// since the system failed a read of its device list. The words name the system's failure.
     DeviceListNotRead,
+    /// The runtime ended the device stream a computed value of a node held while its device still
+    /// served it, since it could not carry, convert or keep up with what the device delivered. The
+    /// words say what failed; the runtime opens the stream again with doubling waits.
+    DeviceStreamEndedByTheRuntime,
     /// A problem of a kind this client does not know; the runtime never sends it. Its `words`
     /// say what it is, and its `recovery` what recovers from it.
     // `#[serde(other)]` holds only on the last variant, so a new kind goes above this one.
@@ -270,7 +274,10 @@ impl DiagnosticKindOnTheWire {
             Self::DeviceMissing
             | Self::DeviceBusy
             | Self::DeviceNotPermitted
-            | Self::DeviceListNotRead => DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries,
+            | Self::DeviceListNotRead
+            | Self::DeviceStreamEndedByTheRuntime => {
+                DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
+            }
             Self::LinkRefused
             | Self::LinkNotWired
             | Self::LinkPinTypesDiffer

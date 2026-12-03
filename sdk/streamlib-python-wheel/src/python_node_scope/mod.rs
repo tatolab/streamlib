@@ -362,10 +362,10 @@ pub(crate) struct PythonLastBuildOfANodeScopeComputedValue {
     /// How many builds have run.
     builds: u64,
     /// Of a failed build: `"raised"`, `"device_missing"`, `"device_busy"`,
-    /// `"device_not_permitted"`, `"device_list_not_read"`, `"read_a_computed_value_not_yet_built"`,
-    /// `"panicked"` or `"comparison_panicked"`.
+    /// `"device_not_permitted"`, `"device_list_not_read"`, `"device_stream_ended_by_the_runtime"`,
+    /// `"read_a_computed_value_not_yet_built"`, `"panicked"` or `"comparison_panicked"`.
     failure: Option<&'static str>,
-    /// Of a failed build: why, as the exception or the panic said it.
+    /// Of a failed build: why, as the exception, the panic or the runtime said it.
     why: Option<String>,
 }
 
@@ -395,6 +395,9 @@ impl From<LastBuild> for PythonLastBuildOfANodeScopeComputedValue {
                         WhyTheDeviceRefused::NotPermitted => "device_not_permitted",
                         WhyTheDeviceRefused::ListNotRead => "device_list_not_read",
                     },
+                    BuildFailure::DeviceStreamEndedByTheRuntime(_) => {
+                        "device_stream_ended_by_the_runtime"
+                    }
                     BuildFailure::ReadAComputedValueNotYetBuilt => {
                         "read_a_computed_value_not_yet_built"
                     }
@@ -404,7 +407,8 @@ impl From<LastBuild> for PythonLastBuildOfANodeScopeComputedValue {
                 why: Some(match why {
                     BuildFailure::Returned(why)
                     | BuildFailure::Panicked(why)
-                    | BuildFailure::ComparisonPanicked(why) => why,
+                    | BuildFailure::ComparisonPanicked(why)
+                    | BuildFailure::DeviceStreamEndedByTheRuntime(why) => why,
                     BuildFailure::DeviceRefused(refusal) => refusal.words,
                     BuildFailure::ReadAComputedValueNotYetBuilt => why.to_string(),
                 }),
