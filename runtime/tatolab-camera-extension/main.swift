@@ -146,8 +146,9 @@ final class TatoStudioCameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             : [.deviceTransportType, .deviceModel, addDeviceProperty]
     }
 
-    /// Whether a client feeds this device now.
-    var isFed: Bool { sinkStreamSource.isOwned }
+    /// Whether a client feeds this device now, or stopped feeding it less than
+    /// `unfedDeviceRemovedAfter` ago and may start again.
+    var isFedOrRecentlyFed: Bool { sinkStreamSource.isOwnedOrReleasedWithin(unfedDeviceRemovedAfter) }
 
     func deviceProperties(forProperties properties: Set<CMIOExtensionProperty>) throws
         -> CMIOExtensionDeviceProperties
@@ -414,11 +415,16 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
     // Guarded by `ownershipLock`, since CoreMediaIO calls in on its own queue.
     private let ownershipLock = NSLock()
     private var owningClient: CMIOExtensionClient?
+    private var releasedAt: DispatchTime?
 
-    var isOwned: Bool {
+    /// Whether a client owns the sink, or the last owner released it less than
+    /// `interval` ago; read under the same lock that releases it.
+    func isOwnedOrReleasedWithin(_ interval: DispatchTimeInterval) -> Bool {
         ownershipLock.lock()
         defer { ownershipLock.unlock() }
-        return owningClient != nil
+        if owningClient != nil { return true }
+        guard let releasedAt else { return false }
+        return releasedAt + interval > .now()
     }
 
     init(
@@ -490,11 +496,13 @@ final class TatoStudioCameraSinkStreamSource: NSObject, CMIOExtensionStreamSourc
         defer { ownershipLock.unlock() }
         guard owningClient?.clientID == client.clientID else { return false }
         owningClient = nil
+        releasedAt = .now()
         return true
     }
 
     func stopStream() throws {
         ownershipLock.lock()
+        if owningClient != nil { releasedAt = .now() }
         owningClient = nil
         ownershipLock.unlock()
         deviceSource.stopSinkStream()
@@ -508,8 +516,8 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
     /// Every field below is read and written on this queue only.
     private let addedDevicesQueue = DispatchQueue(label: "com.tatolab.runtime.camera.added-devices")
     private var addedDeviceSources: [UUID: TatoStudioCameraDeviceSource] = [:]
-    /// When each added device was last asked for or its sink last stopped, so a
-    /// camera asked for again, or whose stream restarts in time, stays.
+    /// When each added device was last asked for, so one asked for again stays;
+    /// its sink keeps when it last stopped.
     private var addedDeviceLastWanted: [UUID: DispatchTime] = [:]
 
     init(clientQueue: DispatchQueue?) {
@@ -542,12 +550,7 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
                 sinkStreamID: streamUUID(of: deviceID, lastByte: 0x02),
                 addDeviceRequested: nil)
             addedDeviceSource.sinkReleased = { [weak self] in
-                guard let self else { return }
-                self.addedDevicesQueue.async {
-                    // A sink that stops gets the whole wait to start again.
-                    self.addedDeviceLastWanted[deviceID] = .now()
-                    self.removeDeviceUnlessFed(deviceID: deviceID)
-                }
+                self?.removeDeviceUnlessFed(deviceID: deviceID)
             }
             do {
                 try self.provider.addDevice(addedDeviceSource.device)
@@ -563,7 +566,7 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
     private func removeDeviceUnlessFed(deviceID: UUID) {
         addedDevicesQueue.asyncAfter(deadline: .now() + unfedDeviceRemovedAfter) { [weak self] in
             guard let self, let addedDeviceSource = self.addedDeviceSources[deviceID],
-                !addedDeviceSource.isFed
+                !addedDeviceSource.isFedOrRecentlyFed
             else { return }
             if let lastWanted = self.addedDeviceLastWanted[deviceID],
                 lastWanted + unfedDeviceRemovedAfter > .now()
