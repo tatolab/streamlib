@@ -421,6 +421,25 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
     );
 }
 
+#[test]
+fn a_loads_record_keeps_the_stream_time_held_as_a_close_and_open_of_its_project_leaves_it() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
+    let mut held_before_it_closed = a_record_of("camera-app", "preview");
+    held_before_it_closed.stream_time_held = true;
+    records.write(&held_before_it_closed).unwrap();
+
+    let written = records
+        .write_the_record_a_load_made(a_record_of("camera-app", "preview"))
+        .unwrap();
+
+    assert!(written.stream_time_held);
+    assert_eq!(
+        records.read(&written.stream_id).unwrap(),
+        Some(current(written))
+    );
+}
+
 /// Write `record` as an earlier runtime of the current schema did, `retired` laid over its
 /// fields, and answer what this runtime reads back.
 fn read_back_as_written_with(

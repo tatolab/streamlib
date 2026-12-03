@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! List, close and remove against an engine recording its streams: each stream listed by its id,
-//! `open_viewer` and `set_stream_clock_scale` refused where they cannot act, the stream tools acting
+//! `open_viewer` and `set_stream_clock_scale` refused where they cannot act, a stream's time held
+//! and released, the stream tools acting
 //! on graph documents and loaded streams, and the records an earlier runtime wrote or a failed run
 //! leaves.
 
@@ -88,9 +89,9 @@ async fn list_streams_lists_each_stream_by_id_and_every_tool_resolves_that_id_ex
 
     let location_of = |stream_name: &str| project.location_on_the_wire_of(stream_name);
     let mut expected_streams = vec![
-        json!({ "stream": live, "display_name": "live", "location": location_of("live"), "state": "running", "condition": { "load": "loaded", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null }),
-        json!({ "stream": parked, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null }),
-        json!({ "stream": waiting, "display_name": "waiting", "location": location_of("waiting"), "state": "running", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null }),
+        json!({ "stream": live, "display_name": "live", "location": location_of("live"), "state": "running", "condition": { "load": "loaded", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": parked, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": waiting, "display_name": "waiting", "location": location_of("waiting"), "state": "running", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
     ];
     expected_streams.sort_by_key(|listed| listed["stream"].as_str().unwrap().to_string());
     assert_eq!(listed, json!({ "streams": expected_streams }));
@@ -231,6 +232,58 @@ async fn set_stream_clock_scale_refuses_a_stream_with_no_clock_running() {
         )
         .await,
     )
+    .expect_err("a stream that is not loaded is refused");
+    assert!(
+        not_loaded.contains("nowhere") && not_loaded.contains(&live),
+        "{not_loaded}"
+    );
+}
+
+/// `set_stream_time_held` holds a loaded stream's time and releases it, answering whether it is
+/// held, and `list_streams` says so; a stream the runtime has not loaded is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn set_stream_time_held_holds_and_releases_a_loaded_streams_time_and_lists_it() {
+    let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("live"));
+    let live = engine.a_stream_its_host_loaded_without_its_start(&project, "live");
+    let call = |name: &'static str, arguments: Value| {
+        let operations = engine.operations_on_the_loaded_streams();
+        async move { tool_answer(&tool_call_result(operations, name, arguments).await) }
+    };
+    let time_held_as_listed = |listed: &Value| listed["streams"][0]["time_held"].clone();
+
+    assert_eq!(
+        call(
+            "set_stream_time_held",
+            json!({ "stream": live, "held": true })
+        )
+        .await
+        .expect("a loaded stream's time is held"),
+        json!({ "stream": live, "time_held": true })
+    );
+    assert_eq!(
+        time_held_as_listed(&call("list_streams", json!({})).await.unwrap()),
+        json!(true)
+    );
+    assert_eq!(
+        call(
+            "set_stream_time_held",
+            json!({ "stream": live, "held": false })
+        )
+        .await
+        .expect("a held stream's time is released"),
+        json!({ "stream": live, "time_held": false })
+    );
+    assert_eq!(
+        time_held_as_listed(&call("list_streams", json!({})).await.unwrap()),
+        json!(false)
+    );
+
+    let not_loaded = call(
+        "set_stream_time_held",
+        json!({ "stream": "nowhere", "held": true }),
+    )
+    .await
     .expect_err("a stream that is not loaded is refused");
     assert!(
         not_loaded.contains("nowhere") && not_loaded.contains(&live),

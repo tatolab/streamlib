@@ -142,6 +142,10 @@ pub struct StreamRecord {
     /// finished, in queue order; each is finalised only by its own action.
     #[serde(default)]
     pub pending_stream_actions: Vec<PendingStreamActionOnTheRecord>,
+    /// Whether its stream time is held, so every load of it, the runtime's next start's
+    /// included, runs it held.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stream_time_held: bool,
 }
 
 /// A stream action queued on a record, which the runtime's start finishes when
@@ -183,6 +187,7 @@ impl StreamRecord {
             failed_as: None,
             runtime_crashes_in_a_row_implicating_it: 0,
             pending_stream_actions: Vec::new(),
+            stream_time_held: false,
         }
     }
 
@@ -362,9 +367,11 @@ impl StreamRecord {
     }
 
     /// Take the record's attributes from `current`, the record as it is on
-    /// disk: the pending actions, which a load does not change.
+    /// disk: the pending actions and whether its stream time is held, which a load does not
+    /// change.
     pub fn keep_the_attributes_of(&mut self, current: &StreamRecord) {
         self.pending_stream_actions = current.pending_stream_actions.clone();
+        self.stream_time_held = current.stream_time_held;
     }
 }
 

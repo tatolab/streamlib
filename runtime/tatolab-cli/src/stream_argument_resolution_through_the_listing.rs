@@ -189,6 +189,7 @@ mod tests {
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
             action: None,
             step: None,
+            time_held: false,
         }
     }
 

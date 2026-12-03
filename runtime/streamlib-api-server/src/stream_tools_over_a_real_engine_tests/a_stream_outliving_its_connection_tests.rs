@@ -269,6 +269,13 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
             scale,
         )
     }
+    fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
+        OperationsOnTheStreamsLoadedInThisRuntime::set_stream_time_held(
+            self.engine.as_ref(),
+            stream_id,
+            held,
+        )
+    }
     fn lock_the_python_requirements_of_the_project_in(
         &self,
         project_directory: &Path,

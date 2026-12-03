@@ -128,6 +128,7 @@ impl ControlOperationDispatcher {
                     action: listing
                         .stream_action_under_way
                         .map(|working_on_it| working_on_it.action_id),
+                    time_held: listing.stream_time_held,
                 })
                 .collect(),
         })

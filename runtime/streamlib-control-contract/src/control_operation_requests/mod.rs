@@ -62,6 +62,7 @@ pub use project_lifecycle_requests::{
 pub use stream_action_requests::{
     OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,
     STREAM_ACTION_STREAM_ARGUMENT_DESCRIPTION, SetStreamClockScaleRequest,
+    SetStreamTimeHeldRequest,
 };
 
 /// What a graph edit's `mode` argument says.

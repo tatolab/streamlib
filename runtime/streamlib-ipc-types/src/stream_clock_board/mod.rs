@@ -31,9 +31,11 @@ pub const STREAM_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 
 /// A stream's clock as its engine last wrote it, copied whole by every reader.
 ///
-/// Stream time is `base_ns + scale × (machine monotonic now − anchor_ns)` when
-/// scaled, and `base_ns + step_index × step_ns` when stepped; both are in the
-/// machine's monotonic epoch. The two `f64` fields travel as their IEEE-754 bits.
+/// The clock's pace time is `base_ns + scale × (machine monotonic now − anchor_ns)` when
+/// scaled, `base_ns + step_index × step_ns` when stepped, and the machine's monotonic now when
+/// real; all are in the machine's monotonic epoch, and every node's scheduling runs on it.
+/// Stream time is `held_at_stream_ns` while `time_is_held`, and the pace time less
+/// `stream_ns_behind_the_pace` otherwise. The two `f64` fields travel as their IEEE-754 bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
 #[type_name("StreamClockBoardEntry")]
 #[repr(C)]
@@ -54,6 +56,20 @@ pub struct StreamClockBoardEntry {
     pub scale_f64_bits: u64,
     /// Steps paced to this multiple of real time, as `f64::to_bits`; zero when unpaced.
     pub pace_f64_bits: u64,
+    /// Stream time while it is held, in nanoseconds; zero unless held.
+    pub held_at_stream_ns: i64,
+    /// How far stream time runs behind the pace time: the pace time that passed while stream
+    /// time was held, in nanoseconds.
+    pub stream_ns_behind_the_pace: i64,
+    /// One while stream time is held, zero otherwise.
+    pub time_is_held: u32,
+}
+
+impl StreamClockBoardEntry {
+    /// Whether stream time is held.
+    pub fn stream_time_is_held(&self) -> bool {
+        self.time_is_held != 0
+    }
 }
 
 #[cfg(test)]

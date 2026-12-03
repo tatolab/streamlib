@@ -421,46 +421,51 @@ fn no_node_is_admitted_while_the_clock_steps() {
 }
 
 #[test]
-fn a_held_scaled_clock_stands_still_and_carries_on_from_where_it_was_held() {
+fn a_held_scaled_clock_stands_still_while_its_pace_runs_on_and_carries_on_from_where_it_was_held() {
     let clock = a_half_speed_clock_started_at(1_000);
     clock.hold_where_it_stands_at(3_000);
     assert!(clock.is_held());
     assert_eq!(clock.stream_time_ns_at(3_000), 2_000);
     assert_eq!(clock.stream_time_ns_at(90_000), 2_000);
-    assert_eq!(clock.published().scale_f64_bits, 0.0f64.to_bits());
+    assert_eq!(clock.pace_time_ns_at(90_000), 45_500);
     assert_eq!(clock.reading().scale, 0.5);
 
     clock.carry_on_from_where_it_was_held_at(90_000);
     assert!(!clock.is_held());
     assert_eq!(clock.stream_time_ns_at(90_000), 2_000);
     assert_eq!(clock.stream_time_ns_at(92_000), 3_000);
+    assert_eq!(clock.pace_time_ns_at(92_000), 46_500);
 }
 
 #[test]
-fn a_rescale_while_held_keeps_the_clock_held_and_it_carries_on_at_the_new_scale() {
+fn a_rescale_while_held_keeps_stream_time_held_and_it_carries_on_at_the_new_scale() {
     let clock = a_half_speed_clock_started_at(0);
     clock.hold_where_it_stands_at(2_000);
     let reading = clock.rescale_at("warped", 0.25, 5_000).unwrap();
     assert_eq!(reading.scale, 0.25);
+    assert!(clock.is_held());
     assert_eq!(clock.stream_time_ns_at(9_000), 1_000);
 
     clock.carry_on_from_where_it_was_held_at(10_000);
+    assert_eq!(clock.stream_time_ns_at(10_000), 1_000);
     assert_eq!(clock.stream_time_ns_at(14_000), 2_000);
 }
 
 #[test]
-fn a_held_clock_behind_the_step_barrier_opens_no_step_and_paces_the_next_from_its_release() {
+fn a_held_clock_behind_the_step_barrier_still_opens_every_step_while_its_stream_time_stands() {
     let clock = a_clock_at_four_times_real_time_started_at(0);
     assert_eq!(clock.open_the_waiting_step_at(0), Some(0));
     clock.hold_where_it_stands_at(10);
-    assert!(!clock.open_the_step_after_at(0, 1_000_000));
-    assert_eq!(clock.step_open_behind_the_barrier(), Some(0));
+    assert!(clock.open_the_step_after_at(0, 1_000_000));
+    assert!(clock.open_the_step_after_at(1, 1_000_000));
+    assert_eq!(clock.step_open_behind_the_barrier(), Some(2));
     assert_eq!(clock.stream_time_ns_at(1_000_000), 0);
+    assert_eq!(clock.pace_time_ns_at(1_000_000), 200);
 
     clock.carry_on_from_where_it_was_held_at(1_000_000);
-    assert_eq!(clock.machine_time_ns_the_step_opens(1), Some(1_000_000));
-    assert!(clock.open_the_step_after_at(0, 1_000_000));
-    assert_eq!(clock.machine_time_ns_the_step_opens(2), Some(1_000_025));
+    assert_eq!(clock.stream_time_ns_at(1_000_000), 0);
+    assert!(clock.open_the_step_after_at(2, 1_000_000));
+    assert_eq!(clock.stream_time_ns_at(1_000_000), 100);
 
     let stepped = StreamClock::starting_at(
         StreamClockSpec::Stepped {
@@ -471,19 +476,61 @@ fn a_held_clock_behind_the_step_barrier_opens_no_step_and_paces_the_next_from_it
         0,
     );
     stepped.hold_where_it_stands_at(0);
-    assert_eq!(stepped.open_the_waiting_step_at(0), None);
-    stepped.carry_on_from_where_it_was_held_at(5_000);
-    assert_eq!(stepped.open_the_waiting_step_at(5_000), Some(0));
+    assert_eq!(stepped.open_the_waiting_step_at(0), Some(0));
     assert!(stepped.open_the_step_after_at(0, 5_000));
-    assert_eq!(stepped.machine_time_ns_the_step_opens(2), Some(5_050));
+    assert_eq!(stepped.stream_time_ns_at(5_000), 0);
+    stepped.carry_on_from_where_it_was_held_at(5_000);
+    assert!(stepped.open_the_step_after_at(1, 5_000));
+    assert_eq!(stepped.stream_time_ns_at(5_000), 100);
 }
 
 #[test]
-fn holding_leaves_a_real_time_clock_on_the_machine_clock() {
-    let clock = StreamClock::starting_now(StreamClockSpec::Real);
-    clock.hold_where_it_stands();
+fn a_held_real_time_clock_stands_still_while_the_machine_clock_runs_on_then_runs_behind_it() {
+    let clock = StreamClock::starting_at(StreamClockSpec::Real, 1_000);
+    clock.hold_where_it_stands_at(4_000);
+    assert!(clock.is_held());
+    assert_eq!(clock.stream_time_ns_at(9_000), 4_000);
+    assert_eq!(clock.pace_time_ns_at(9_000), 9_000);
+    assert_eq!(clock.reading().mode, "real");
+
+    clock.carry_on_from_where_it_was_held_at(10_000);
     assert!(!clock.is_held());
-    let before = machine_monotonic_now_ns();
-    let stream_now = clock.now_ns();
-    assert!(before <= stream_now && stream_now <= machine_monotonic_now_ns());
+    assert_eq!(clock.stream_time_ns_at(10_000), 4_000);
+    assert_eq!(clock.stream_time_ns_at(10_500), 4_500);
+    assert_eq!(clock.pace_time_ns_at(10_500), 10_500);
+}
+
+#[test]
+fn a_held_clock_publishes_its_held_stream_time_to_every_reader() {
+    let clock = a_half_speed_clock_started_at(0);
+    clock.hold_where_it_stands_at(2_000);
+    let published = clock.published();
+    assert_eq!(published.time_is_held, 1);
+    assert_eq!(
+        stream_time_ns_on_a_published_clock(&published, 50_000),
+        1_000
+    );
+    assert_eq!(
+        pace_time_ns_on_a_published_clock(&published, 50_000),
+        25_000
+    );
+
+    clock.carry_on_from_where_it_was_held_at(50_000);
+    let published = clock.published();
+    assert_eq!(published.time_is_held, 0);
+    assert_eq!(
+        stream_time_ns_on_a_published_clock(&published, 52_000),
+        2_000
+    );
+}
+
+#[test]
+fn holding_or_releasing_twice_changes_nothing_the_first_did_not() {
+    let clock = a_half_speed_clock_started_at(0);
+    clock.hold_where_it_stands_at(2_000);
+    clock.hold_where_it_stands_at(8_000);
+    assert_eq!(clock.stream_time_ns_at(9_000), 1_000);
+    clock.carry_on_from_where_it_was_held_at(10_000);
+    clock.carry_on_from_where_it_was_held_at(20_000);
+    assert_eq!(clock.stream_time_ns_at(20_000), 6_000);
 }

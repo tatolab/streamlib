@@ -133,6 +133,7 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_clos
         "capture_devices_whose_access_was_never_asked_for": [],
         "action": None,
         "step": None,
+        "time_held": False,
     }
     assert listed_streams == [listed_running]
     assert running_graph["stream"] == stream_id

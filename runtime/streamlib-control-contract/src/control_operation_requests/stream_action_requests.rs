@@ -36,3 +36,17 @@ pub struct SetStreamClockScaleRequest {
     )]
     pub scale: f64,
 }
+
+/// `set_stream_time_held`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetStreamTimeHeldRequest {
+    /// The stream, by the stream id `list_streams` reports.
+    #[schemars(description = "The stream, by the stream id `list_streams` reports; it is loaded.")]
+    pub stream: String,
+    /// Whether its time is held from now on.
+    #[schemars(
+        description = "True holds the stream's time where it stands while every node keeps running; false carries it on from where it was held."
+    )]
+    pub held: bool,
+}

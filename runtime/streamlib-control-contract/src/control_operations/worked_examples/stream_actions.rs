@@ -26,3 +26,10 @@ pub(in crate::control_operations) const SET_STREAM_CLOCK_SCALE: ControlOperation
         answer: None,
         refusal: None,
     };
+
+pub(in crate::control_operations) const SET_STREAM_TIME_HELD: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "stream": STREAM, "held": true }),
+        answer: None,
+        refusal: None,
+    };

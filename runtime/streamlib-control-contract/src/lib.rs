@@ -81,10 +81,11 @@ pub use control_operation_requests::{
     SetAssetSettingsRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
     SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectCoverRequest,
     SetProjectDescriptionRequest, SetStreamClockScaleRequest, SetStreamDisplayNameRequest,
-    SetStudioFieldsRequest, SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
-    SubscribeStreamGraphChangesRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyStreamRequest, WriteProjectFileRequest,
+    SetStreamTimeHeldRequest, SetStudioFieldsRequest, SubscribeInputValueChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeStreamActionChangesRequest, SubscribeStreamGraphChangesRequest, TransactRequest,
+    UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyStreamRequest,
+    WriteProjectFileRequest,
 };
 pub use control_operation_results::{
     ControlContractVersionMismatch, DiscoverResult, OlderSide, SubscribeInputValueChangesResult,
@@ -105,10 +106,10 @@ pub use control_operations::{
     ReloadProject, RelocateAsset, RemoveDependency, RemoveGroup, RemoveNode, RemoveNote,
     RemoveProject, RenameNode, RenameProject, ReplaceAsset, SetAssetSettings, SetGroupFields,
     SetNodeInputValue, SetNodeTypeGroup, SetNoteFields, SetProjectCover, SetProjectDescription,
-    SetStreamClockScale, SetStreamDisplayName, SetStudioFields, SubscribeInputValueChanges,
-    SubscribeProjectChanges, SubscribeProjectLogRecords, SubscribeStreamActionChanges,
-    SubscribeStreamGraphChanges, Transact, Undo, UnlockSubgraph, UpdateDependency,
-    UseDependencyStream, WriteProjectFile,
+    SetStreamClockScale, SetStreamDisplayName, SetStreamTimeHeld, SetStudioFields,
+    SubscribeInputValueChanges, SubscribeProjectChanges, SubscribeProjectLogRecords,
+    SubscribeStreamActionChanges, SubscribeStreamGraphChanges, Transact, Undo, UnlockSubgraph,
+    UpdateDependency, UseDependencyStream, WriteProjectFile,
 };
 pub use control_rest_openapi_document::{
     OPENAPI_DOCUMENT_VERSION, control_rest_openapi_document, the_http_status_of_a_control_error,

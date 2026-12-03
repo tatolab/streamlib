@@ -5,23 +5,23 @@
 //! implicit write stamp and `ctx.stream_clock` read it.
 //!
 //! A helper process hosts one node of one stream, so the clock it adopts at
-//! `setup` is the process's own. Before it adopts one, and in a real-time
-//! stream, stream time is the machine's monotonic clock.
+//! `setup` is the process's own. Before it adopts one, stream time is the
+//! machine's monotonic clock.
 
 use std::sync::OnceLock;
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
     StreamClockReading, machine_time_ns_a_published_clock_reaches,
-    stream_clock_reading_of_a_published_clock, stream_time_ns_on_a_published_clock,
+    pace_time_ns_on_a_published_clock, stream_clock_reading_of_a_published_clock,
+    stream_time_ns_on_a_published_clock,
 };
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
-use streamlib::sdk::iceoryx2::StreamClockBoardReader;
+use streamlib::sdk::iceoryx2::{StreamClockBoardEntry, StreamClockBoardReader};
 
 use crate::python_logging::monotonic_clock_now_ns;
 
-/// The board this helper reads its stream's clock off; unset in a real-time
-/// stream.
+/// The board this helper reads its stream's clock off; unset until `setup` adopts it.
 static STREAM_CLOCK_BOARD_THIS_HELPER_READS: OnceLock<StreamClockBoardReader> = OnceLock::new();
 
 /// Read this helper's stream clock off `board` from now on.
@@ -39,29 +39,62 @@ pub(crate) fn adopt_the_stream_clock_board(board: StreamClockBoardReader) -> Res
 
 /// Stream time now, in nanoseconds.
 pub(crate) fn helper_stream_clock_now_ns() -> i64 {
-    helper_stream_time_ns_of_a_machine_instant(monotonic_clock_now_ns() as i64)
+    on_the_adopted_board_or_the_machine_clock(
+        machine_monotonic_now_ns,
+        stream_time_ns_on_a_published_clock,
+    )
 }
 
 /// Stream time at `machine_instant_ns`, a reading of the machine's monotonic
 /// clock, as the clock runs now.
 pub(crate) fn helper_stream_time_ns_of_a_machine_instant(machine_instant_ns: i64) -> i64 {
+    on_the_adopted_board_or_the_machine_clock(
+        || machine_instant_ns,
+        stream_time_ns_on_a_published_clock,
+    )
+}
+
+/// Pace time now, in nanoseconds: what this helper's scheduling runs on, which a held stream
+/// time does not stop.
+fn helper_stream_clock_pace_now_ns() -> i64 {
+    on_the_adopted_board_or_the_machine_clock(
+        machine_monotonic_now_ns,
+        pace_time_ns_on_a_published_clock,
+    )
+}
+
+/// `on_the_board` of the board this helper adopted at the machine time `machine_ns` reads, or
+/// that machine time itself before it adopts one, when its stream time is the machine's clock.
+/// The machine time is read after the board, so a hold or release published meanwhile can never
+/// set a reading of now back.
+fn on_the_adopted_board_or_the_machine_clock(
+    machine_ns: impl FnOnce() -> i64,
+    on_the_board: impl Fn(&StreamClockBoardEntry, i64) -> i64,
+) -> i64 {
     match STREAM_CLOCK_BOARD_THIS_HELPER_READS.get() {
-        Some(board) => stream_time_ns_on_a_published_clock(&board.read(), machine_instant_ns),
-        None => machine_instant_ns,
+        Some(board) => {
+            let published = board.read();
+            on_the_board(&published, machine_ns())
+        }
+        None => machine_ns(),
     }
 }
 
-/// Machine nanoseconds until this helper's stream clock reaches stream time
-/// `stream_deadline_ns`, as the clock runs now; zero or less once it has.
-fn machine_nanoseconds_until_this_helpers_stream_clock_reaches(stream_deadline_ns: i64) -> i64 {
+fn machine_monotonic_now_ns() -> i64 {
+    monotonic_clock_now_ns() as i64
+}
+
+/// Machine nanoseconds until this helper's stream clock reaches pace time
+/// `pace_deadline_ns`, as the clock runs now; zero or less once it has.
+fn machine_nanoseconds_until_this_helpers_stream_clock_reaches(pace_deadline_ns: i64) -> i64 {
     let machine_now_ns = monotonic_clock_now_ns() as i64;
     let machine_time_ns_reaching_the_deadline = match STREAM_CLOCK_BOARD_THIS_HELPER_READS.get() {
         Some(board) => machine_time_ns_a_published_clock_reaches(
             &board.read(),
-            stream_deadline_ns,
+            pace_deadline_ns,
             machine_now_ns,
         ),
-        None => stream_deadline_ns,
+        None => pace_deadline_ns,
     };
     machine_time_ns_reaching_the_deadline.saturating_sub(machine_now_ns)
 }
@@ -70,8 +103,8 @@ fn machine_nanoseconds_until_this_helpers_stream_clock_reaches(stream_deadline_n
 pub(crate) struct HelperProcessStreamClock;
 
 impl ClockANodeSchedulingLoopPacesOn for HelperProcessStreamClock {
-    fn now_ns(&self) -> i64 {
-        helper_stream_clock_now_ns()
+    fn pace_now_ns(&self) -> i64 {
+        helper_stream_clock_pace_now_ns()
     }
 
     fn machine_ns_until(&self, deadline_ns: i64) -> i64 {

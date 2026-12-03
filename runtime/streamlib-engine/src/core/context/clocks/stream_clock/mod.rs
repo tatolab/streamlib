@@ -98,11 +98,26 @@ pub(crate) fn a_published_clock_runs_behind_the_step_barrier(
     }
 }
 
-/// Stream time on a published clock, at machine monotonic time `machine_now_ns`.
+/// Stream time on a published clock, at machine monotonic time `machine_now_ns`: where it
+/// was held while it is held, and its pace time less the time it spent held otherwise.
 ///
 /// The one arithmetic the engine and every helper share, so a stamp taken in
 /// either process lands on the same stream time.
 pub fn stream_time_ns_on_a_published_clock(
+    published: &StreamClockBoardEntry,
+    machine_now_ns: i64,
+) -> i64 {
+    if published.stream_time_is_held() {
+        return published.held_at_stream_ns;
+    }
+    pace_time_ns_on_a_published_clock(published, machine_now_ns)
+        .saturating_sub(published.stream_ns_behind_the_pace)
+}
+
+/// Pace time on a published clock, at machine monotonic time `machine_now_ns`: where its scale
+/// and steps have run it, whether or not its stream time is held. Every node's scheduling runs
+/// on it, so a held stream time stops no node.
+pub fn pace_time_ns_on_a_published_clock(
     published: &StreamClockBoardEntry,
     machine_now_ns: i64,
 ) -> i64 {
@@ -157,44 +172,43 @@ fn anchor_ns_pacing_the_step_to_open_at(
     machine_now_ns.saturating_sub(machine_ns_of_steps_paced_at(step_index, step_ns, pace))
 }
 
-/// The machine monotonic time at which `published` reaches stream time
-/// `stream_deadline_ns`; `machine_now_ns` plus the stream time still to go when
+/// The machine monotonic time at which `published` reaches pace time
+/// `pace_deadline_ns`; `machine_now_ns` plus the pace time still to go when
 /// the clock is not scaled.
 pub fn machine_time_ns_a_published_clock_reaches(
     published: &StreamClockBoardEntry,
-    stream_deadline_ns: i64,
+    pace_deadline_ns: i64,
     machine_now_ns: i64,
 ) -> i64 {
     match published.mode {
         STREAM_CLOCK_BOARD_MODE_SCALED => {
             let scale = f64::from_bits(published.scale_f64_bits);
-            let stream_ns_from_base = stream_deadline_ns.saturating_sub(published.base_ns);
+            let pace_ns_from_base = pace_deadline_ns.saturating_sub(published.base_ns);
             published
                 .anchor_ns
-                .saturating_add((stream_ns_from_base as f64 / scale).ceil() as i64)
+                .saturating_add((pace_ns_from_base as f64 / scale).ceil() as i64)
         }
-        _ => machine_now_ns.saturating_add(stream_deadline_ns.saturating_sub(
-            stream_time_ns_on_a_published_clock(published, machine_now_ns),
-        )),
+        _ => machine_now_ns.saturating_add(
+            pace_deadline_ns
+                .saturating_sub(pace_time_ns_on_a_published_clock(published, machine_now_ns)),
+        ),
     }
 }
 
 /// The clock one loaded stream runs on, built at its start.
 ///
-/// Stream time is in the machine's monotonic epoch, derived from
-/// [`MediaClock`] readings and step counts alone. In a real-time stream it is
-/// [`MediaClock::now`] itself.
+/// Its pace time is in the machine's monotonic epoch, derived from
+/// [`MediaClock`] readings and step counts alone; in a real-time stream it is
+/// [`MediaClock::now`] itself. Stream time, which nodes read and stamp with, is
+/// the pace time until it is held, and stands where it was held while every node
+/// keeps running on the pace.
 pub struct StreamClock {
     spec: RwLock<StreamClockSpec>,
-    runs_on_the_machine_clock: bool,
     published: RwLock<StreamClockBoardEntry>,
     board_read_by_helpers: Option<StreamClockBoard>,
     /// Mirrors [`a_published_clock_runs_behind_the_step_barrier`] on
     /// `published`, read without its lock.
     runs_behind_the_step_barrier: AtomicBool,
-    /// Whether this clock is held where it stands: a free-running clock
-    /// publishes no advance and a clock behind the step barrier opens no step.
-    held: AtomicBool,
     step_barrier_position: Mutex<StepBarrierPosition>,
     a_step_opened: Condvar,
     /// How many times a node noted progress on its step, so the step
@@ -273,11 +287,9 @@ impl StreamClock {
         };
         Self {
             spec: RwLock::new(spec),
-            runs_on_the_machine_clock: spec.is_real(),
             runs_behind_the_step_barrier: AtomicBool::new(
                 a_published_clock_runs_behind_the_step_barrier(&published),
             ),
-            held: AtomicBool::new(false),
             published: RwLock::new(published),
             board_read_by_helpers: None,
             step_barrier_position: Mutex::new(StepBarrierPosition::default()),
@@ -297,7 +309,7 @@ impl StreamClock {
     }
 
     /// The service name of the board the stream's helpers read this clock off;
-    /// `None` for a real-time stream, whose helpers read the machine clock.
+    /// `None` until it is published on one.
     pub fn board_service_name_for_helpers(&self) -> Option<&str> {
         self.board_read_by_helpers
             .as_ref()
@@ -310,7 +322,8 @@ impl StreamClock {
     }
 
     /// Run a scaled clock at `scale` from now on, publishing it to the
-    /// stream's helpers; stream time carries on from where it stands.
+    /// stream's helpers; its pace and stream time carry on from where they stand,
+    /// and a held stream time stays held.
     ///
     /// Crossing 1× moves the clock behind the step barrier or out of it: above
     /// 1× it runs in steps of its `step_ns`, paced at the scale, and the next
@@ -369,14 +382,14 @@ impl StreamClock {
         let rescaled = {
             let mut published = self.published.write();
             let mut step_barrier_position = self.step_barrier_position.lock();
-            let stream_now_ns = stream_time_ns_on_a_published_clock(&published, machine_now_ns);
+            let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_now_ns);
             let goes_behind_the_step_barrier = scale > 1.0;
             let rescaled = match (
                 a_published_clock_runs_behind_the_step_barrier(&published),
                 goes_behind_the_step_barrier,
             ) {
                 (false, false) => StreamClockBoardEntry {
-                    base_ns: stream_now_ns,
+                    base_ns: pace_now_ns,
                     anchor_ns: machine_now_ns,
                     scale_f64_bits: scale.to_bits(),
                     ..*published
@@ -384,8 +397,7 @@ impl StreamClock {
                 (false, true) => {
                     let next_step = step_barrier_position.steps_opened;
                     StreamClockBoardEntry {
-                        base_ns: stream_now_ns
-                            .saturating_sub(stream_ns_of_steps(next_step, step_ns)),
+                        base_ns: pace_now_ns.saturating_sub(stream_ns_of_steps(next_step, step_ns)),
                         anchor_ns: anchor_ns_pacing_the_step_to_open_at(
                             machine_now_ns,
                             next_step,
@@ -411,7 +423,7 @@ impl StreamClock {
                 (true, false) => {
                     step_barrier_position.step_open_now = None;
                     StreamClockBoardEntry {
-                        base_ns: stream_now_ns,
+                        base_ns: pace_now_ns,
                         anchor_ns: machine_now_ns,
                         a_step_is_open: 0,
                         scale_f64_bits: scale.to_bits(),
@@ -419,18 +431,10 @@ impl StreamClock {
                     }
                 }
             };
-            let rescaled_as_published = if self.is_held() && !goes_behind_the_step_barrier {
-                StreamClockBoardEntry {
-                    scale_f64_bits: 0.0f64.to_bits(),
-                    ..rescaled
-                }
-            } else {
-                rescaled
-            };
             if let Some(board) = &self.board_read_by_helpers {
-                board.publish(rescaled_as_published);
+                board.publish(rescaled);
             }
-            *published = rescaled_as_published;
+            *published = rescaled;
             self.runs_behind_the_step_barrier
                 .store(goes_behind_the_step_barrier, Ordering::Release);
             *spec = rescaled_spec;
@@ -441,24 +445,23 @@ impl StreamClock {
         Ok(stream_clock_reading_of_a_published_clock(&rescaled))
     }
 
-    /// The machine monotonic time at which this clock reaches stream time
-    /// `stream_deadline_ns`, as it runs now; at or before `machine_now_ns`
+    /// The machine monotonic time at which this clock reaches pace time
+    /// `pace_deadline_ns`, as it runs now; at or before `machine_now_ns`
     /// when it already has.
-    pub fn machine_time_ns_reaching(&self, stream_deadline_ns: i64, machine_now_ns: i64) -> i64 {
+    pub fn machine_time_ns_reaching(&self, pace_deadline_ns: i64, machine_now_ns: i64) -> i64 {
         machine_time_ns_a_published_clock_reaches(
             &self.published.read(),
-            stream_deadline_ns,
+            pace_deadline_ns,
             machine_now_ns,
         )
     }
 
-    /// Stream time now, in nanoseconds.
+    /// Stream time now, in nanoseconds. The machine clock is read under the published lock, so
+    /// a hold or release landing meanwhile can never set the reading back.
     #[inline]
     pub fn now_ns(&self) -> i64 {
-        if self.runs_on_the_machine_clock {
-            return machine_monotonic_now_ns();
-        }
-        stream_time_ns_on_a_published_clock(&self.published.read(), machine_monotonic_now_ns())
+        let published = self.published.read();
+        stream_time_ns_on_a_published_clock(&published, machine_monotonic_now_ns())
     }
 
     /// Stream time at machine monotonic `machine_now_ns`.
@@ -466,109 +469,92 @@ impl StreamClock {
         stream_time_ns_on_a_published_clock(&self.published.read(), machine_now_ns)
     }
 
-    /// Which clock this is and where it stands; a held scaled clock reads at
-    /// the scale it carries on at.
+    /// Pace time now, in nanoseconds: what every node's scheduling runs on.
+    pub fn pace_now_ns(&self) -> i64 {
+        let published = self.published.read();
+        pace_time_ns_on_a_published_clock(&published, machine_monotonic_now_ns())
+    }
+
+    /// Pace time at machine monotonic `machine_now_ns`.
+    pub fn pace_time_ns_at(&self, machine_now_ns: i64) -> i64 {
+        pace_time_ns_on_a_published_clock(&self.published.read(), machine_now_ns)
+    }
+
+    /// Which clock this is and where it stands.
     pub fn reading(&self) -> StreamClockReading {
-        let mut reading = stream_clock_reading_of_a_published_clock(&self.published.read());
-        if let StreamClockSpec::Scaled { scale, .. } = self.spec() {
-            reading.scale = scale;
-        }
-        reading
+        stream_clock_reading_of_a_published_clock(&self.published.read())
     }
 
-    /// Whether this clock is held where it stands.
+    /// Whether this clock's stream time is held where it stands.
     pub fn is_held(&self) -> bool {
-        self.held.load(Ordering::Acquire)
+        self.published.read().stream_time_is_held()
     }
 
-    /// Hold this clock where it stands: stream time stops, the
-    /// stream's helpers read it stopped, and no step opens until
-    /// [`Self::carry_on_from_where_it_was_held`]. A real-time clock is
-    /// the machine's own and runs on.
+    /// Hold this clock's stream time where it stands, and publish it held to the
+    /// stream's helpers: every node reads and stamps that time until
+    /// [`Self::carry_on_from_where_it_was_held`], while its pace runs on, so
+    /// every node keeps running and every step still opens. A real-time clock
+    /// holds its stream time while the machine's clock runs on.
     pub fn hold_where_it_stands(&self) {
-        self.hold_where_it_stands_at(machine_monotonic_now_ns());
+        self.hold_where_it_stands_when(machine_monotonic_now_ns);
     }
 
     /// [`Self::hold_where_it_stands`] at machine monotonic `machine_now_ns`.
     pub fn hold_where_it_stands_at(&self, machine_now_ns: i64) {
-        if self.runs_on_the_machine_clock {
-            return;
-        }
-        let _no_rescale_meanwhile = self.spec.read();
+        self.hold_where_it_stands_when(|| machine_now_ns);
+    }
+
+    /// Hold stream time where it stands at the machine time `machine_now_ns` reads, read under
+    /// the published lock so no reader can have read a later stream time first.
+    fn hold_where_it_stands_when(&self, machine_now_ns: impl FnOnce() -> i64) {
         let mut published = self.published.write();
-        if self.held.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        if a_published_clock_runs_behind_the_step_barrier(&published) {
+        let machine_now_ns = machine_now_ns();
+        if published.stream_time_is_held() {
             return;
         }
         let held = StreamClockBoardEntry {
-            base_ns: stream_time_ns_on_a_published_clock(&published, machine_now_ns),
-            anchor_ns: machine_now_ns,
-            scale_f64_bits: 0.0f64.to_bits(),
+            time_is_held: 1,
+            held_at_stream_ns: stream_time_ns_on_a_published_clock(&published, machine_now_ns),
             ..*published
         };
-        if let Some(board) = &self.board_read_by_helpers {
-            board.publish(held);
-        }
-        *published = held;
+        self.publish(&mut published, held);
     }
 
-    /// Carry this clock on from the stream time it was held at: a
-    /// free-running clock advances from now at its scale, and the next step
-    /// of a paced clock behind the step barrier opens no earlier than its pace
-    /// from now.
+    /// Carry this clock's stream time on from where it was held: from now it
+    /// advances with the pace again, never jumping or running backwards, and
+    /// runs behind the pace by the pace time that passed while it was held.
     pub fn carry_on_from_where_it_was_held(&self) {
-        self.carry_on_from_where_it_was_held_at(machine_monotonic_now_ns());
+        self.carry_on_from_where_it_was_held_when(machine_monotonic_now_ns);
     }
 
     /// [`Self::carry_on_from_where_it_was_held`] at machine monotonic `machine_now_ns`.
     pub fn carry_on_from_where_it_was_held_at(&self, machine_now_ns: i64) {
-        let spec = self.spec.read();
-        {
-            let mut published = self.published.write();
-            if !self.held.swap(false, Ordering::AcqRel) {
-                return;
-            }
-            let carried_on = if a_published_clock_runs_behind_the_step_barrier(&published) {
-                match pace_of_a_published_clocks_steps(&published) {
-                    Some(pace) => {
-                        let next_step = if published.a_step_is_open != 0 {
-                            published.step_index.saturating_add(1)
-                        } else {
-                            published.step_index
-                        };
-                        StreamClockBoardEntry {
-                            anchor_ns: anchor_ns_pacing_the_step_to_open_at(
-                                machine_now_ns,
-                                next_step,
-                                published.step_ns,
-                                pace,
-                            ),
-                            ..*published
-                        }
-                    }
-                    None => *published,
-                }
-            } else {
-                let scale = match *spec {
-                    StreamClockSpec::Scaled { scale, .. } => scale,
-                    _ => 1.0,
-                };
-                StreamClockBoardEntry {
-                    anchor_ns: machine_now_ns,
-                    scale_f64_bits: scale.to_bits(),
-                    ..*published
-                }
-            };
-            if let Some(board) = &self.board_read_by_helpers {
-                board.publish(carried_on);
-            }
-            *published = carried_on;
+        self.carry_on_from_where_it_was_held_when(|| machine_now_ns);
+    }
+
+    /// Carry stream time on from the machine time `machine_now_ns` reads, read under the
+    /// published lock so no reader can have read an earlier machine time against the release.
+    fn carry_on_from_where_it_was_held_when(&self, machine_now_ns: impl FnOnce() -> i64) {
+        let mut published = self.published.write();
+        let machine_now_ns = machine_now_ns();
+        if !published.stream_time_is_held() {
+            return;
         }
-        drop(spec);
-        self.a_step_opened.notify_all();
-        self.note_step_progress();
+        let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_now_ns);
+        let carried_on = StreamClockBoardEntry {
+            time_is_held: 0,
+            held_at_stream_ns: 0,
+            stream_ns_behind_the_pace: pace_now_ns.saturating_sub(published.held_at_stream_ns),
+            ..*published
+        };
+        self.publish(&mut published, carried_on);
+    }
+
+    fn publish(&self, published: &mut StreamClockBoardEntry, next: StreamClockBoardEntry) {
+        if let Some(board) = &self.board_read_by_helpers {
+            board.publish(next);
+        }
+        *published = next;
     }
 
     /// The clock as its board carries it to the stream's helpers.
@@ -597,7 +583,6 @@ impl StreamClock {
             let mut published = self.published.write();
             if !a_published_clock_runs_behind_the_step_barrier(&published)
                 || published.a_step_is_open != 0
-                || self.is_held()
             {
                 return None;
             }
@@ -636,7 +621,6 @@ impl StreamClock {
             if !a_published_clock_runs_behind_the_step_barrier(&published)
                 || published.a_step_is_open == 0
                 || published.step_index != step_index
-                || self.is_held()
             {
                 return false;
             }

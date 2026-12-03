@@ -306,6 +306,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("set_stream_clock_scale", params, callOptions);
   }
 
+  set_stream_time_held(params, callOptions) {
+    return this.call("set_stream_time_held", params, callOptions);
+  }
+
   create_project(params = {}, callOptions) {
     return this.call("create_project", params, callOptions);
   }

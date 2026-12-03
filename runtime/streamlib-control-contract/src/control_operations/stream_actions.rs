@@ -3,6 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CancelStreamActionToolResult, DescribeStreamActionToolResult, SetStreamClockScaleToolResult,
+    SetStreamTimeHeldToolResult,
 };
 
 use super::EVERY_SURFACE;
@@ -12,7 +13,9 @@ use crate::control_operation::{
     ControlOperationExample, ControlOperationExposure, ControlOperationGroup,
     ControlOperationStability,
 };
-use crate::control_operation_requests::{OneStreamActionRequest, SetStreamClockScaleRequest};
+use crate::control_operation_requests::{
+    OneStreamActionRequest, SetStreamClockScaleRequest, SetStreamTimeHeldRequest,
+};
 
 /// `describe_stream_action`: describe one stream action by its id: its state, its step and each stream it reached.
 pub struct DescribeStreamAction;
@@ -72,4 +75,25 @@ impl ControlOperation for SetStreamClockScale {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_STREAM_CLOCK_SCALE);
+}
+
+/// `set_stream_time_held`: hold a loaded stream's time while every node keeps running, or
+/// release it.
+pub struct SetStreamTimeHeld;
+
+impl ControlOperation for SetStreamTimeHeld {
+    type Request = SetStreamTimeHeldRequest;
+    type Result = SetStreamTimeHeldToolResult;
+    const METHOD_NAME: &'static str = "set_stream_time_held";
+    const ONE_LINE_DOC: &'static str =
+        "Hold a loaded stream's time while every node keeps running, or release it.";
+    const AGENT_USAGE_NOTE: &'static str = "Hold the stream's time where it stands when `held` is true, or carry it on from where it was held when false. While it is held every node keeps running each frame: `ctx.time` and every write stamp stand at the stream time the hold landed on, a continuous node keeps its pace and a node fed by a live device keeps writing new frames, and every input set, link and graph edit applies at once. The stream still lists `running`, with `time_held` true. Released, stream time carries on from where it stood, never jumping or running backwards, and from then on runs behind the clock's pace by the time it was held; on a real-time stream that pace is the machine's clock, which runs on while its stream time is held, so once released the stream's time trails the machine's clock by the time it was held. The hold is recorded, so the stream stays held across the runtime's restarts and a close and open of its project until it is released. Holding a held stream or releasing one that runs changes nothing. Refused for a stream that is not loaded.";
+    const SINCE_CONTRACT_VERSION: u32 = 6;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Stream;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_STREAM_TIME_HELD);
 }

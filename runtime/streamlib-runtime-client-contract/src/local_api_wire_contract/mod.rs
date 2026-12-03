@@ -118,8 +118,9 @@ pub use stream_wire_types::{
     ProjectStreamActionQueuedToolResult, ProjectVenvSyncOnTheWire,
     ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
-    SetStreamClockScaleToolResult, StreamActionKindOnTheWire, StreamActionStateOnTheWire,
-    StreamActionStepOnTheWire, StreamActionsUnderWayResourceContents, StreamLocationOnTheWire,
+    SetStreamClockScaleToolResult, SetStreamTimeHeldToolResult, StreamActionKindOnTheWire,
+    StreamActionStateOnTheWire, StreamActionStepOnTheWire, StreamActionsUnderWayResourceContents,
+    StreamLocationOnTheWire,
 };
 pub use video_capture_device_wire_types::{
     ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,
