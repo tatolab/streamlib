@@ -539,17 +539,21 @@ fn refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
     if the_first_port_still_awaiting().is_none() {
         return Ok(());
     }
+    // Looked at, never taken: the node's loop takes the shutdown and tears the node down.
+    let shut_down = || !shutdown_rx.is_empty();
     loop {
+        if shut_down() {
+            return Ok(());
+        }
         match state.first_builds_of_its_computed_values() {
             FirstBuildsOfItsComputedValues::EveryOneLanded => break,
             FirstBuildsOfItsComputedValues::OneFailed => return Ok(()),
             FirstBuildsOfItsComputedValues::StillBuilding => {}
         }
-        // Looked at, never taken: the node's loop takes the shutdown and tears the node down.
-        if !shutdown_rx.is_empty() {
-            return Ok(());
-        }
         std::thread::sleep(A_LOOK_AT_THE_FIRST_BUILDS_EVERY);
+    }
+    if shut_down() {
+        return Ok(());
     }
     match the_first_port_still_awaiting() {
         Some(port) => Err(crate::iceoryx2::refuse_an_unsettled_match_device_sentinel(

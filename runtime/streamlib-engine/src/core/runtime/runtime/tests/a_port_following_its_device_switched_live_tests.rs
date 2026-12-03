@@ -301,6 +301,12 @@ fn a_node_whose_first_build_lands_without_settling_its_port_fails_as_never_settl
 /// shutdown its test sends while the node waits for it.
 const THE_SLOW_DEVICE_OPENS_IN: Duration = Duration::from_secs(2);
 
+/// Whether the slow stub device began opening, and whether it opened.
+static THE_SLOW_DEVICE_BEGAN_OPENING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static THE_SLOW_DEVICE_OPENED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// A node whose `audio` port takes its window from its device, whose one computed value opens a
 /// slow stub device without settling the port.
 #[crate::sdk::node(
@@ -310,8 +316,12 @@ const THE_SLOW_DEVICE_OPENS_IN: Duration = Duration::from_secs(2);
 fn a_node_whose_device_opens_slowly(
     inputs: InputMailboxes,
 ) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
+    use std::sync::atomic::Ordering;
+
     let device = computed(move |_ctx| {
+        THE_SLOW_DEVICE_BEGAN_OPENING.store(true, Ordering::SeqCst);
         std::thread::sleep(THE_SLOW_DEVICE_OPENS_IN);
+        THE_SLOW_DEVICE_OPENED.store(true, Ordering::SeqCst);
         Ok::<_, crate::core::error::Error>(a_stub_device_format(48_000, 2))
     });
     Ok(move |_ctx: &RuntimeContextLimitedAccess<'_>| {
@@ -404,26 +414,35 @@ fn the_state_of(stream: &LoadedStreamInThisRuntime, node: &NodeRunId) -> Arc<Obs
 #[test]
 #[serial]
 fn a_node_shut_down_while_its_first_build_opens_its_device_stops_unrefused() {
+    use std::sync::atomic::Ordering;
+
+    THE_SLOW_DEVICE_BEGAN_OPENING.store(false, Ordering::SeqCst);
+    THE_SLOW_DEVICE_OPENED.store(false, Ordering::SeqCst);
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let started_at = Instant::now();
     let (stream, reader) = a_started_stream_feeding_a_node_of(
         &runner,
         project_directory.path(),
         the_node_whose_device_opens_slowly(),
     );
     let state = the_state_of(&stream, &reader);
-    let shut_down_before_the_device_opened = started_at.elapsed() < THE_SLOW_DEVICE_OPENS_IN;
+    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    while !THE_SLOW_DEVICE_BEGAN_OPENING.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let shut_down_while_the_device_opened = THE_SLOW_DEVICE_BEGAN_OPENING.load(Ordering::SeqCst)
+        && !THE_SLOW_DEVICE_OPENED.load(Ordering::SeqCst);
     runner.shut_down().expect("the engine shuts down");
     // Past the device opening, so a wait that missed the shutdown has refused the port by now.
-    std::thread::sleep(
-        (THE_SLOW_DEVICE_OPENS_IN + Duration::from_millis(500))
-            .saturating_sub(started_at.elapsed()),
-    );
+    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    while !THE_SLOW_DEVICE_OPENED.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(200));
 
     assert!(
-        shut_down_before_the_device_opened,
-        "the test shut the engine down after the device opened, so it proves nothing"
+        shut_down_while_the_device_opened,
+        "the engine must shut down while the device opens, or the test proves nothing"
     );
     assert_eq!(
         state.failure(),
