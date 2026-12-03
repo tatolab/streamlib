@@ -7,6 +7,7 @@
 //! stream resolves its stream argument to an id through `list_streams` first. `open`, `reload` and
 //! `dev` share the project load request.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -15,7 +16,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     CancelStreamActionToolResult, CreateProjectToolResult, DiagnosticOnTheWire,
     DiagnosticPlaceOnTheWire, ListStreamsToolResult, ListStreamsToolResultStream,
     ListedStreamState, ProjectStreamActionQueuedToolResult, RemoveProjectToolResult,
-    SetStreamClockScaleToolResult, StreamActionStateOnTheWire, StreamHealthOnTheWire,
+    SetStreamClockScaleToolResult, StreamActionStateOnTheWire, StreamConditionOnTheWire,
+    StreamHealthOnTheWire,
 };
 
 use crate::TatolabCommandFailure;
@@ -426,33 +428,29 @@ pub(crate) fn list_streams() -> Result<u8, TatolabCommandFailure> {
     write_verb_standard_output(&rendered_streams_table(&list_streams_result.streams))
 }
 
-/// The `ID  NAME  STATE  NODES  PROJECT  ASSET` table, each column as wide as its widest cell,
-/// then an `<id> <step>` line per preparing stream, a line per failed stream saying why it
-/// failed and a line per stream waiting for capture-device access nobody has asked for; one line
-/// when there is no stream.
-/// Whether `listed_stream` is degraded: a node of it failed, keeps raising or is not ready, or a
-/// link of it is not wired. A failed stream is not: the line under the table says its failure.
-fn is_degraded(listed_stream: &ListStreamsToolResultStream) -> bool {
-    listed_stream.state != ListedStreamState::Failed
-        && listed_stream
-            .condition
-            .as_ref()
-            .is_some_and(|condition| condition.health == StreamHealthOnTheWire::Degraded)
+/// The condition of `listed_stream` while it is degraded: a node of it failed, keeps raising or
+/// is not ready, or a link of it is not wired. A failed stream is not: the line under the table
+/// says its failure.
+fn condition_of_a_degraded_stream(
+    listed_stream: &ListStreamsToolResultStream,
+) -> Option<&StreamConditionOnTheWire> {
+    listed_stream.condition.as_ref().filter(|condition| {
+        listed_stream.state != ListedStreamState::Failed
+            && condition.health == StreamHealthOnTheWire::Degraded
+    })
 }
 
 /// The diagnostics behind `listed_stream`'s health while it is degraded; none otherwise.
 fn diagnostics_of_a_degraded_stream(
     listed_stream: &ListStreamsToolResultStream,
 ) -> &[DiagnosticOnTheWire] {
-    match &listed_stream.condition {
-        Some(condition) if is_degraded(listed_stream) => &condition.diagnostics,
-        _ => &[],
-    }
+    condition_of_a_degraded_stream(listed_stream)
+        .map_or(&[], |condition| condition.diagnostics.as_slice())
 }
 
 /// `listed_stream`'s STATE cell: its state, with `(degraded)` after it while it is degraded.
 fn stream_state_cell(listed_stream: &ListStreamsToolResultStream) -> String {
-    if is_degraded(listed_stream) {
+    if condition_of_a_degraded_stream(listed_stream).is_some() {
         format!("{} (degraded)", listed_stream.state)
     } else {
         listed_stream.state.to_string()
@@ -462,23 +460,28 @@ fn stream_state_cell(listed_stream: &ListStreamsToolResultStream) -> String {
 /// The line under the streams table saying where in `stream_id` `diagnostic` applies and the
 /// runtime's words for it.
 fn rendered_degraded_stream_line(stream_id: &str, diagnostic: &DiagnosticOnTheWire) -> String {
-    let words = &diagnostic.words;
-    match &diagnostic.place {
-        DiagnosticPlaceOnTheWire::Stream => format!("{stream_id} is degraded: {words}.\n"),
+    let place: Cow<'_, str> = match &diagnostic.place {
+        DiagnosticPlaceOnTheWire::Stream => Cow::Borrowed(""),
         DiagnosticPlaceOnTheWire::Node { node_name, .. } => {
-            format!("{stream_id} is degraded: node {node_name}: {words}.\n")
+            Cow::Owned(format!("node {node_name}: "))
         }
         DiagnosticPlaceOnTheWire::Link {
             from_node,
             from_port,
             to_node,
             to_port,
-        } => format!(
-            "{stream_id} is degraded: link {from_node}.{from_port} -> {to_node}.{to_port}: {words}.\n"
-        ),
-    }
+        } => Cow::Owned(format!(
+            "link {from_node}.{from_port} -> {to_node}.{to_port}: "
+        )),
+    };
+    format!("{stream_id} is degraded: {place}{}.\n", diagnostic.words)
 }
 
+/// The `ID  NAME  STATE  NODES  PROJECT  ASSET` table, each column as wide as its widest cell,
+/// then an `<id> <step>` line per preparing stream, a line per failed stream saying why it
+/// failed, a line per diagnostic of a degraded stream saying where it applies, and a line per
+/// stream waiting for capture-device access nobody has asked for; one line when there is no
+/// stream.
 fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> String {
     if listed_streams.is_empty() {
         return NO_STREAMS_IN_THIS_RUNTIME_LINE.to_owned();
