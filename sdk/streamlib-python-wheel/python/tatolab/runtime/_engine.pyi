@@ -66,6 +66,7 @@ __all__ = [
     "run_the_scheduling_loop_of_this_helper",
     "stop_feeding_an_input_port_from_a_function_node_island",
     "take_each_function_node_raise_newly_noted",
+    "wait_until_readable",
     "why_each_function_node_its_islands_call_is_raising",
     "write_the_named_value_on_an_output_port",
     "write_the_stored_value_on_an_output_port",
@@ -427,6 +428,13 @@ def note_stop_request_from_parent_on_runtime_context(
     full_access_context: _stream_protocols.RuntimeContextFullAccess, stop_requested: bool
 ) -> None:
     """Record on a helper's context whether its parent asked the node to stop."""
+
+def wait_until_readable(fd: int, longest_wait_seconds: float | None = None) -> bool:
+    """Wait up to `longest_wait_seconds`, forever when `None`, for `fd` to
+    become readable, with the GIL released; whether it did. On macOS the main
+    thread does what CoreMediaIO hands it meanwhile."""
+    ...
+
 
 def run_the_scheduling_loop_of_this_helper(
     *,
