@@ -28,10 +28,11 @@ use crate::control_operation_requests::{
     SetAssetSettingsRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
     SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectCoverRequest,
     SetProjectDescriptionRequest, SetStreamClockScaleRequest, SetStreamDisplayNameRequest,
-    SetStudioFieldsRequest, SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
-    SubscribeStreamGraphChangesRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyStreamRequest, WriteProjectFileRequest,
+    SetStreamTimeHeldRequest, SetStudioFieldsRequest, SubscribeInputValueChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeStreamActionChangesRequest, SubscribeStreamGraphChangesRequest, TransactRequest,
+    UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyStreamRequest,
+    WriteProjectFileRequest,
 };
 
 mod assets_and_streams;
@@ -66,7 +67,8 @@ pub use graph_edits::{
 };
 pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeTypeGroup};
 pub use playback_and_stream_actions::{
-    CancelStreamAction, DescribeStreamAction, SetStreamClockScale, StartPlayback, StopPlayback,
+    CancelStreamAction, DescribeStreamAction, SetStreamClockScale, SetStreamTimeHeld,
+    StartPlayback, StopPlayback,
 };
 pub use project_files_and_views::{
     CheckProjectCode, CloseViewer, CreateNodeFile, CreateNodeUiElement, ListProjectFiles,
@@ -83,7 +85,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 6;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 1;
+pub const CONTROL_CONTRACT_REVISION: u32 = 2;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -175,6 +177,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<OpenViewer>(),
     ControlOperationDeclaration::of::<CloseViewer>(),
     ControlOperationDeclaration::of::<SetStreamClockScale>(),
+    ControlOperationDeclaration::of::<SetStreamTimeHeld>(),
     ControlOperationDeclaration::of::<CreateProject>(),
     ControlOperationDeclaration::of::<ListSamples>(),
     ControlOperationDeclaration::of::<RefreshFragments>(),
@@ -340,6 +343,8 @@ pub enum ControlOperationCall {
     CloseViewer(CloseViewerRequest),
     /// A `set_stream_clock_scale` call.
     SetStreamClockScale(SetStreamClockScaleRequest),
+    /// A `set_stream_time_held` call.
+    SetStreamTimeHeld(SetStreamTimeHeldRequest),
     /// A `create_project` call.
     CreateProject(CreateProjectRequest),
     /// A `list_samples` call.
@@ -608,6 +613,9 @@ impl ControlOperationCall {
             SetStreamClockScale::METHOD_NAME => {
                 the_request_of::<SetStreamClockScale>(params).map(Self::SetStreamClockScale)
             }
+            SetStreamTimeHeld::METHOD_NAME => {
+                the_request_of::<SetStreamTimeHeld>(params).map(Self::SetStreamTimeHeld)
+            }
             CreateProject::METHOD_NAME => {
                 the_request_of::<CreateProject>(params).map(Self::CreateProject)
             }
@@ -705,6 +713,7 @@ impl ControlOperationCall {
             Self::OpenViewer(_) => OpenViewer::METHOD_NAME,
             Self::CloseViewer(_) => CloseViewer::METHOD_NAME,
             Self::SetStreamClockScale(_) => SetStreamClockScale::METHOD_NAME,
+            Self::SetStreamTimeHeld(_) => SetStreamTimeHeld::METHOD_NAME,
             Self::CreateProject(_) => CreateProject::METHOD_NAME,
             Self::ListSamples(_) => ListSamples::METHOD_NAME,
             Self::RefreshFragments(_) => RefreshFragments::METHOD_NAME,

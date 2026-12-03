@@ -74,8 +74,8 @@ pub use context::{
     VideoCaptureDevice, VideoCaptureStream, VideoCaptureStreamFormat, VideoDeviceBackend,
     VideoDeviceStreamRequest, list_audio_capture_devices,
     machine_time_ns_a_published_clock_reaches, open_capture_stream_in_requested_format,
-    open_playback_stream_in_requested_format, platform_audio_clock_for_one_stream,
-    probe_audio_device_backend, probe_video_device_backend,
+    open_playback_stream_in_requested_format, pace_time_ns_on_a_published_clock,
+    platform_audio_clock_for_one_stream, probe_audio_device_backend, probe_video_device_backend,
     stream_clock_reading_of_a_published_clock, stream_time_ns_on_a_published_clock, texture_pool,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]

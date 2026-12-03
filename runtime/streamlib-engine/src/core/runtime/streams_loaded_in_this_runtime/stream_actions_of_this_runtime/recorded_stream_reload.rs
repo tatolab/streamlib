@@ -792,6 +792,7 @@ impl Runner {
             stream_environment,
             capture_device_access_prompting,
             why_none_of_its_node_code_is_read,
+            stream_time_held,
             is_interrupted,
         } = stream_to_load;
         let load_options = OptionsForLoadingOneStream::at_stream_location(
@@ -800,7 +801,8 @@ impl Runner {
         )
         .in_stream_environment(stream_environment)
         .with_display_name(display_name)
-        .with_capture_device_access_prompting(capture_device_access_prompting);
+        .with_capture_device_access_prompting(capture_device_access_prompting)
+        .with_its_stream_time_held(stream_time_held);
         let load_options = match why_none_of_its_node_code_is_read {
             Some(why_none_of_it_is_read) => {
                 load_options.reading_none_of_its_node_code(why_none_of_it_is_read)

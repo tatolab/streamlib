@@ -154,6 +154,7 @@ def listing_of(
         "capture_devices_whose_access_was_never_asked_for": [],
         "action": None,
         "step": None,
+        "time_held": False,
     }
 
 

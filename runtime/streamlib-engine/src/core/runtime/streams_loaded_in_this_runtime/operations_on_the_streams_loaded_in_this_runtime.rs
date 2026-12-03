@@ -211,6 +211,9 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// [`Runner::set_stream_clock_scale`].
     fn set_stream_clock_scale(&self, stream_id: &str, scale: f64) -> Result<StreamClockReading>;
 
+    /// [`Runner::set_stream_time_held`].
+    fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()>;
+
     /// [`Runner::lock_the_python_requirements_of_the_project_in`].
     fn lock_the_python_requirements_of_the_project_in(
         &self,
@@ -455,6 +458,10 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn set_stream_clock_scale(&self, stream_id: &str, scale: f64) -> Result<StreamClockReading> {
         Runner::set_stream_clock_scale(self, stream_id, scale)
+    }
+
+    fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
+        Runner::set_stream_time_held(self, stream_id, held)
     }
 
     fn lock_the_python_requirements_of_the_project_in(

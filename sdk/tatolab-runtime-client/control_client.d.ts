@@ -324,6 +324,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   set_stream_clock_scale(params: ControlOperations["set_stream_clock_scale"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_stream_clock_scale"]["result"]>;
   /**
+   * Hold a loaded stream's time while every node keeps running, or release it.
+   */
+  set_stream_time_held(params: ControlOperations["set_stream_time_held"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_stream_time_held"]["result"]>;
+  /**
    * Queue the creation of a project from the starter or a sample.
    */
   create_project(params?: ControlOperations["create_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["create_project"]["result"]>;

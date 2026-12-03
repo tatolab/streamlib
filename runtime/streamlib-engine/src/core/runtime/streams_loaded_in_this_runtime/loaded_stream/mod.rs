@@ -44,6 +44,7 @@ pub(crate) use live_graph_edits::InputValueSetOnANode;
 mod live_input_values_at_load_and_stop;
 mod shutdown_and_teardown;
 mod start_and_stop;
+mod stream_time_hold;
 
 pub(in crate::core::runtime) use live_graph_edits::{
     SavedValuesOfAKeptNode, set_the_saved_values_of_each_kept_node_and_hand_them_over,
@@ -158,6 +159,9 @@ pub struct LoadedStreamInThisRuntime {
     display_name: RwLock<String>,
     /// The project and stream asset the stream is.
     stream_location: StreamLocation,
+    /// Whether its stream time is held, which every clock it starts on takes; held across a
+    /// change of it and the start that applies it to the clock it starts on.
+    stream_time_held: Mutex<bool>,
     /// The task that hands each node what a Value wire into one of its settings carried, or
     /// the setting's own value once its wire is taken off, while the stream is started.
     pub(in crate::core::runtime) hand_over_of_what_wires_into_settings_carry:
@@ -248,6 +252,7 @@ impl LoadedStreamInThisRuntime {
         capture_device_access_prompting: CaptureDeviceAccessPrompting,
         teardown_watchdog_budget: Duration,
         holding: LoadedStreamHolding,
+        stream_time_held: bool,
     ) -> Result<Arc<Self>> {
         let LoadedStreamNaming {
             stream_id,
@@ -363,6 +368,7 @@ impl LoadedStreamInThisRuntime {
             holding,
             display_name: RwLock::new(display_name),
             stream_location,
+            stream_time_held: Mutex::new(stream_time_held),
         }))
     }
 

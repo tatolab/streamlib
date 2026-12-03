@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The operations on the streams a runtime loads and on what they log: a project's log records
-//! read, a viewer of an output port opened and closed, and a stream's clock rescaled.
+//! read, a viewer of an output port opened and closed, and a stream's clock rescaled or its time
+//! held.
 
 use std::sync::Arc;
 
 use streamlib::sdk::runtime::OutputPortViewerHeldOpen;
 use streamlib_control_contract::{
     CloseViewerRequest, LogsRequest, OpenViewerRequest, SetStreamClockScaleRequest,
+    SetStreamTimeHeldRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CloseViewerToolResult, LogsToolResult, OpenViewerToolResult, SetStreamClockScaleToolResult,
+    SetStreamTimeHeldToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::{
     ProjectLogRecordsPage, project_log_records_between,
@@ -222,6 +225,21 @@ impl ControlOperationDispatcher {
         Ok(SetStreamClockScaleToolResult {
             stream: stream_for_the_result,
             scale: rescaled.scale,
+        })
+    }
+
+    pub(crate) async fn set_stream_time_held(
+        &self,
+        SetStreamTimeHeldRequest { stream, held }: SetStreamTimeHeldRequest,
+    ) -> Result<SetStreamTimeHeldToolResult, ControlOperationRefusal> {
+        let stream_for_the_result = stream.clone();
+        self.a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
+            operations_on_the_loaded_streams.set_stream_time_held(&stream, held)
+        })
+        .await?;
+        Ok(SetStreamTimeHeldToolResult {
+            stream: stream_for_the_result,
+            time_held: held,
         })
     }
 }

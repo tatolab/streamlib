@@ -387,6 +387,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
         condition,
         capture_devices_whose_access_was_never_asked_for: Vec::new(),
         stream_action_under_way: None,
+        stream_time_held: false,
     };
     let mut expected = [
         StreamListing {
@@ -688,6 +689,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             ),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
             stream_action_under_way: None,
+            stream_time_held: false,
         },
         StreamListing {
             stream_id: preview.clone(),
@@ -702,6 +704,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             ),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
             stream_action_under_way: None,
+            stream_time_held: false,
         },
     ];
     expected_listing.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));

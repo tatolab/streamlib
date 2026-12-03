@@ -129,6 +129,7 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     ],
                     action: None,
                     step: None,
+                    time_held: true,
                 },
                 ListStreamsToolResultStream {
                     stream: "main".to_owned(),
@@ -150,6 +151,7 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
                     action: None,
                     step: None,
+                    time_held: false,
                 },
                 ListStreamsToolResultStream {
                     stream: "desk-0a1b2c".to_owned(),
@@ -171,10 +173,11 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
                     action: Some("Rabc-3".to_owned()),
                     step: Some(StreamActionStepOnTheWire::MakingTheVenv),
+                    time_held: false,
                 },
             ],
         }),
-        r#"{"streams":[{"stream":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001","stream_asset":"00000000-0000-0000-0000-000000000002"},"state":"running","condition":{"load":"loaded","playback":"playing","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null},{"stream":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","playback":"stopped","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"stream"},"words":"an earlier runtime recorded it","recovery":"remove_the_stream"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null},{"stream":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003","stream_asset":"00000000-0000-0000-0000-000000000004"},"state":"preparing","condition":{"load":"loading","playback":"stopped","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv"}]}"#
+        r#"{"streams":[{"stream":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001","stream_asset":"00000000-0000-0000-0000-000000000002"},"state":"running","condition":{"load":"loaded","playback":"playing","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null,"time_held":true},{"stream":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","playback":"stopped","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"stream"},"words":"an earlier runtime recorded it","recovery":"remove_the_stream"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null,"time_held":false},{"stream":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003","stream_asset":"00000000-0000-0000-0000-000000000004"},"state":"preparing","condition":{"load":"loading","playback":"stopped","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv","time_held":false}]}"#
     );
     assert_eq!(
         wire_text(&ProjectStreamActionQueuedToolResult {

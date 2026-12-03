@@ -139,6 +139,8 @@ pub struct OptionsForLoadingOneStream {
     /// Why none of the stream's node code is read: every node is held as a placeholder of its
     /// type, drawn from the graph as written; `None` reads its node code as a load does.
     pub why_none_of_its_node_code_is_read: Option<String>,
+    /// Whether the stream's time is held from its first start.
+    pub stream_time_held: bool,
 }
 
 impl OptionsForLoadingOneStream {
@@ -153,6 +155,7 @@ impl OptionsForLoadingOneStream {
             stream_environment: None,
             capture_device_access_prompting: CaptureDeviceAccessPrompting::default(),
             why_none_of_its_node_code_is_read: None,
+            stream_time_held: false,
         }
     }
 
@@ -179,6 +182,14 @@ impl OptionsForLoadingOneStream {
     ) -> Self {
         Self {
             capture_device_access_prompting,
+            ..self
+        }
+    }
+
+    /// These options, holding the stream's time from its first start when `stream_time_held`.
+    pub fn with_its_stream_time_held(self, stream_time_held: bool) -> Self {
+        Self {
+            stream_time_held,
             ..self
         }
     }

@@ -125,3 +125,4 @@ pub use read_mode::ReadMode;
 pub use stream_clock_board::{
     StreamClockBoard, StreamClockBoardPublishListener, StreamClockBoardReader,
 };
+pub use streamlib_ipc_types::StreamClockBoardEntry;

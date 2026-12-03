@@ -16,8 +16,8 @@ fn the_stream_clock_board_key_is_one_u32_under_its_pinned_name() {
 }
 
 #[test]
-fn a_stream_clock_board_entry_is_two_u32s_and_six_eight_byte_fields_under_its_pinned_name() {
-    assert_eq!(std::mem::size_of::<StreamClockBoardEntry>(), 56);
+fn a_stream_clock_board_entry_is_its_u32s_and_eight_byte_fields_under_its_pinned_name() {
+    assert_eq!(std::mem::size_of::<StreamClockBoardEntry>(), 80);
     assert_eq!(std::mem::align_of::<StreamClockBoardEntry>(), 8);
     assert_eq!(std::mem::offset_of!(StreamClockBoardEntry, mode), 0);
     assert_eq!(
@@ -35,6 +35,18 @@ fn a_stream_clock_board_entry_is_two_u32s_and_six_eight_byte_fields_under_its_pi
     assert_eq!(
         std::mem::offset_of!(StreamClockBoardEntry, pace_f64_bits),
         48
+    );
+    assert_eq!(
+        std::mem::offset_of!(StreamClockBoardEntry, held_at_stream_ns),
+        56
+    );
+    assert_eq!(
+        std::mem::offset_of!(StreamClockBoardEntry, stream_ns_behind_the_pace),
+        64
+    );
+    assert_eq!(
+        std::mem::offset_of!(StreamClockBoardEntry, time_is_held),
+        72
     );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.

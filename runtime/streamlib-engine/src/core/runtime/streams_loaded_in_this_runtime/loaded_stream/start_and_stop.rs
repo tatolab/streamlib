@@ -42,17 +42,14 @@ use crate::core::runtime::operations_runtime::ALifecycleChange;
 use crate::core::{Error, InputLinkPortRef, OutputLinkPortRef, Result};
 
 impl LoadedStreamInThisRuntime {
-    /// The clock this stream's graph names, started now — published on a board
-    /// its helpers read when it is not the machine's own clock.
+    /// The clock this stream's graph names, started now and published on a board
+    /// its helpers read.
     fn this_streams_clock_starting_now(
         &self,
         engine: &EngineResourcesSharedByEveryStream,
         stream_clock_spec: StreamClockSpec,
     ) -> Result<StreamClock> {
         let stream_clock = StreamClock::starting_now(stream_clock_spec);
-        if stream_clock_spec.is_real() {
-            return Ok(stream_clock);
-        }
         let board_service_name = format!(
             "streamlib/{}/stream-clock/{}",
             self.stream_id(),
@@ -211,6 +208,9 @@ impl LoadedStreamInThisRuntime {
             Arc::clone(&self.this_streams_identity_and_handles),
         ));
         *self.runtime_context.lock() = Some(Arc::clone(&this_streams_runtime_context));
+        self.hold_the_stream_time_of_the_clock_it_starts_on_when_held(
+            &this_streams_runtime_context.stream_clock,
+        );
 
         self.compiler.scope(|graph, _tx| {
             graph.set_state(GraphState::Running);

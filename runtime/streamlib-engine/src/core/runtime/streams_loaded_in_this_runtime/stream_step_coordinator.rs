@@ -350,16 +350,6 @@ fn run_the_step_barrier(
         let Some(stream_now) = stream.upgrade() else {
             return;
         };
-        if stream_clock.is_held() {
-            drop(stream_now);
-            if !matches!(
-                stop_request_arrival.recv_timeout(STEP_COORDINATOR_CLOCK_RECHECK),
-                Err(crossbeam_channel::RecvTimeoutError::Timeout)
-            ) {
-                return;
-            }
-            continue;
-        }
         let Some(step_index) = stream_clock.step_open_behind_the_barrier() else {
             if !stream_clock
                 .wait_until_it_runs_behind_the_step_barrier(STEP_COORDINATOR_CLOCK_RECHECK)
@@ -417,15 +407,6 @@ fn run_the_step_barrier(
         loop {
             if stream_clock.step_open_behind_the_barrier() != Some(step_index) {
                 break;
-            }
-            if stream_clock.is_held() {
-                if !matches!(
-                    stop_request_arrival.recv_timeout(STEP_COORDINATOR_CLOCK_RECHECK),
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout)
-                ) {
-                    return;
-                }
-                continue;
             }
             let Some(opens_at_ns) =
                 stream_clock.machine_time_ns_the_step_opens(step_index.saturating_add(1))

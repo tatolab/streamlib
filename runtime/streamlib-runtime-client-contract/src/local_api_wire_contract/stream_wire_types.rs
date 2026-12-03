@@ -60,6 +60,11 @@ pub struct ListStreamsToolResultStream {
     /// The step that action is on; `null` while it waits in its project's queue, and unless the
     /// stream is `preparing`.
     pub step: Option<StreamActionStepOnTheWire>,
+    /// Whether its time is held while its nodes keep running, as `set_stream_time_held` set it;
+    /// kept on its record while it is not loaded. Absent from the listing of a runtime older than
+    /// contract 6 revision 2, which reads as not held.
+    #[serde(default)]
+    pub time_held: bool,
 }
 
 /// A capture device the platform gates behind a privacy prompt, as `list_streams` spells it.
@@ -427,4 +432,14 @@ pub struct SetStreamClockScaleToolResult {
     pub stream: String,
     /// Stream seconds per machine second from now on.
     pub scale: f64,
+}
+
+/// The `set_stream_time_held` tool's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct SetStreamTimeHeldToolResult {
+    /// The stream's id.
+    pub stream: String,
+    /// Whether its time is held from now on.
+    pub time_held: bool,
 }

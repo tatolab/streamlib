@@ -171,6 +171,7 @@ impl Runner {
                     capture_devices_whose_access_was_never_asked_for: stream
                         .capture_devices_whose_access_was_never_asked_for(),
                     stream_action_under_way: None,
+                    stream_time_held: stream.stream_time_is_held(),
                 }
             })
             .collect();
@@ -179,6 +180,7 @@ impl Runner {
                 let listing = match read {
                     Ok(StreamRecordAsRead::Current(record)) => StreamListing {
                         state: record.listing_state(),
+                        stream_time_held: record.stream_time_held,
                         condition: the_condition_of_a_stream_recorded_not_loaded(&record),
                         display_name: the_display_name_of_the_stream_at(
                             &record.location,
@@ -210,6 +212,7 @@ impl Runner {
                         node_count: None,
                         capture_devices_whose_access_was_never_asked_for: Vec::new(),
                         stream_action_under_way: None,
+                        stream_time_held: false,
                     },
                     Err(unreadable) => {
                         tracing::warn!("{unreadable}; it is left out of the stream listing");

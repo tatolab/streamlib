@@ -41,7 +41,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectSettingsTransactionToolResult, ProjectStreamActionQueuedToolResult,
     ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
     ReadProjectFileToolResult, RemoveProjectToolResult, SetNodeTypeGroupToolResult,
-    SetStreamClockScaleToolResult, UpdateDependencyToolResult,
+    SetStreamClockScaleToolResult, SetStreamTimeHeldToolResult, UpdateDependencyToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -185,6 +185,8 @@ pub(crate) enum ControlOperationAnswer {
     CloseViewer(CloseViewerToolResult),
     /// `set_stream_clock_scale`'s.
     SetStreamClockScale(SetStreamClockScaleToolResult),
+    /// `set_stream_time_held`'s.
+    SetStreamTimeHeld(SetStreamTimeHeldToolResult),
     /// `create_project`'s.
     CreateProject(CreateProjectToolResult),
     /// `list_samples`'s.
@@ -691,6 +693,10 @@ impl ControlOperationDispatcher {
                 .set_stream_clock_scale(request)
                 .await
                 .map(ControlOperationAnswer::SetStreamClockScale),
+            ControlOperationCall::SetStreamTimeHeld(request) => self
+                .set_stream_time_held(request)
+                .await
+                .map(ControlOperationAnswer::SetStreamTimeHeld),
             ControlOperationCall::CreateProject(request) => self
                 .create_project(request)
                 .await
