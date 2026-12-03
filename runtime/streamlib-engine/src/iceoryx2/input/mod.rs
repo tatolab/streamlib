@@ -38,10 +38,14 @@ mod function_node_island_feeding;
 mod inbound_link_accounting;
 mod input_port_mailbox_reads;
 mod input_port_setup;
+mod installed_input_port_audio_windowing;
 mod member_put_at_the_read;
 mod member_taken_at_the_read;
 mod queued_trigger_fires;
 
+use installed_input_port_audio_windowing::{
+    InstalledInputPortAudioWindowing, WindowContractResolvedFrom,
+};
 use member_put_at_the_read::NewestOfEachMemberPutAtTheRead;
 pub use member_put_at_the_read::{
     BundleMembersAtTheRead, ClaimOfThePooledGpuFrameAMessageNames, MemberPutAtTheRead,
@@ -249,11 +253,16 @@ impl PortReadiness {
             InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat => {
                 PortReadiness::NothingIsWaiting
             }
-            InstalledInputPortAudioWindowing::Windowed(stage) => PortReadiness::AWindowedPort {
-                stage: Arc::clone(stage),
-                queued_output_frame_equivalents: port_config.mailbox.queued_frame_measure_total(),
-                the_mailbox_is_full: port_config.mailbox.len() >= port_config.mailbox.capacity(),
-            },
+            InstalledInputPortAudioWindowing::Windowed { stage, .. } => {
+                PortReadiness::AWindowedPort {
+                    stage: Arc::clone(stage),
+                    queued_output_frame_equivalents: port_config
+                        .mailbox
+                        .queued_frame_measure_total(),
+                    the_mailbox_is_full: port_config.mailbox.len()
+                        >= port_config.mailbox.capacity(),
+                }
+            }
         }
     }
 
@@ -294,49 +303,6 @@ struct PortConfig {
     /// The newest of each member the links ending at members of the bundle this port reads have
     /// carried; empty for a port no such link feeds.
     newest_of_each_member_put_at_the_read: NewestOfEachMemberPutAtTheRead,
-}
-
-/// How one port windows what arrives on it.
-///
-/// `Clone` bumps the stage's `Arc`, which is what lets a read carry the
-/// windowing out of the `ports` lock and run a resampler pass with that mutex
-/// released.
-#[derive(Clone)]
-enum InstalledInputPortAudioWindowing {
-    /// The port declared no window contract. Unchanged in every respect: bags
-    /// reach the reader exactly as they were published.
-    NotWindowed,
-    AwaitingItsDeviceStreamFormat,
-    /// The port windows through this stage.
-    Windowed(SharedAudioWindowStage),
-}
-
-impl InstalledInputPortAudioWindowing {
-    /// Whether this port reads through `stage` itself, not one installed since.
-    fn installs_stage(&self, stage: &SharedAudioWindowStage) -> bool {
-        matches!(self, InstalledInputPortAudioWindowing::Windowed(installed) if Arc::ptr_eq(installed, stage))
-    }
-
-    /// Whether the port declared a window contract, settled or not.
-    fn is_windowed(&self) -> bool {
-        !matches!(self, InstalledInputPortAudioWindowing::NotWindowed)
-    }
-
-    /// Why this port cannot take a contract settled from a device stream, or
-    /// `None` when it is waiting for exactly that.
-    ///
-    /// The state, not a bare bool: the difference between "you declared no
-    /// contract" and "this is already settled" is the whole of what a caller
-    /// needs to fix it.
-    fn why_it_cannot_be_settled(&self) -> Option<&'static str> {
-        match self {
-            InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat => None,
-            InstalledInputPortAudioWindowing::NotWindowed => Some("it declares no window contract"),
-            InstalledInputPortAudioWindowing::Windowed(_) => {
-                Some("its contract is already settled")
-            }
-        }
-    }
 }
 
 pub struct InputMailboxesInner {
@@ -938,9 +904,11 @@ impl InputMailboxes {
         }
     }
 
+    /// Window `port`, which declares `audio_window = match_device`, by the device stream its
+    /// node opened: in its body, or in the computed value that opens the device again when the
+    /// device changes, whose new format replaces the one settled before.
     pub fn settle_a_ports_device_matched_audio_window_contract(
         &self,
-        _full_access_gate: &crate::core::context::RuntimeContextFullAccess<'_>,
         port: &str,
         matching: &AudioWindowContractMatchingADeviceStream,
     ) -> Result<()> {

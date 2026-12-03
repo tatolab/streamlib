@@ -98,6 +98,49 @@ fn scalars_of_one_window(window: &MessageReadFromInputPort) -> (Vec<f32>, u32, u
     )
 }
 
+/// Port `"in"`, awaiting its device's stream format, and the publisher of the one link feeding it.
+fn a_port_awaiting_its_device_fed_by_one_link(
+    tag: &str,
+) -> (TestChannelPublisherNumberingItsSends, InputMailboxesInner) {
+    let (publisher, subscriber) = open_channel_for_one_link_loaning(tag, 16, 16_384);
+    let mailboxes = InputMailboxesInner::new();
+    mailboxes.add_port_awaiting_its_device_stream_format(
+        "in",
+        crate::iceoryx2::DeliveryProfile::ORDERED_DEPTH,
+        ReadMode::ReadNextInOrder,
+    );
+    mailboxes.add_channel_subscriber(
+        "in",
+        "L-only",
+        &InboundLinkName::from("ponly/out"),
+        subscriber,
+        crate::iceoryx2::BundleMembersAtTheRead::default(),
+    );
+    (publisher, mailboxes)
+}
+
+/// Publish the 16 kHz mono blocks numbered `blocks`, 480 samples each, and draw them into port
+/// `"in"`'s mailbox.
+fn publish_mono_blocks_into(
+    publisher: &TestChannelPublisherNumberingItsSends,
+    mailboxes: &InputMailboxesInner,
+    blocks: std::ops::Range<u64>,
+) {
+    for block in blocks {
+        publish_one_mono_channels_block(publisher, 480, 16_000, (block * 30_000_000) as i64);
+    }
+    mailboxes.receive_pending();
+}
+
+/// Every window port `"in"` hands back now: its samples, rate and channel count.
+fn every_window_read_out_of(mailboxes: &InputMailboxesInner) -> Vec<(Vec<f32>, u32, u32)> {
+    let mut windows = Vec::new();
+    while let Some(message) = mailboxes.read_raw("in").expect("the port reads") {
+        windows.push(scalars_of_one_window(&message));
+    }
+    windows
+}
+
 #[test]
 fn a_port_awaiting_its_device_hands_a_reader_nothing_however_much_is_queued() {
     let (publisher, subscriber) = open_channel_for_one_link_loaning("window/awaiting", 8, 16_384);
@@ -378,7 +421,7 @@ fn only_a_port_still_holding_the_sentinel_is_listed_as_awaiting_its_device() {
 }
 
 #[test]
-fn only_a_port_awaiting_its_device_can_be_settled_and_the_refusal_says_which_it_is() {
+fn only_a_port_matching_its_device_can_be_settled_and_the_refusal_says_which_it_is() {
     let mailboxes = InputMailboxesInner::new();
     mailboxes.add_port("plain", 4, ReadMode::ReadNextInOrder);
     mailboxes.add_windowed_port(
@@ -395,11 +438,11 @@ fn only_a_port_awaiting_its_device_can_be_settled_and_the_refusal_says_which_it_
 
     for (port, expected) in [
         ("plain", "declares no window contract"),
-        ("declared", "already settled"),
+        ("declared", "states its values outright"),
     ] {
         let refusal = mailboxes
             .settle_a_ports_device_matched_audio_window_contract(port, &matching)
-            .expect_err("only a waiting port is settled")
+            .expect_err("only a port matching its device is settled")
             .to_string();
         assert!(
             refusal.contains(port) && refusal.contains(expected),
@@ -410,14 +453,12 @@ fn only_a_port_awaiting_its_device_can_be_settled_and_the_refusal_says_which_it_
     mailboxes
         .settle_a_ports_device_matched_audio_window_contract("matched", &matching)
         .expect("the waiting port settles");
-    let settled_twice = mailboxes
-        .settle_a_ports_device_matched_audio_window_contract("matched", &matching)
-        .expect_err("a settled port is not settled again")
-        .to_string();
-    assert!(
-        settled_twice.contains("already settled"),
-        "a second settle must say the contract is already settled; got {settled_twice}"
-    );
+    mailboxes
+        .settle_a_ports_device_matched_audio_window_contract(
+            "matched",
+            &a_device_stream_matching(44_100, 1, 441),
+        )
+        .expect("a device opened anew settles the port again");
 }
 
 /// A link wired after `setup()` already ran — a live-graph edit — finds the
@@ -471,5 +512,141 @@ fn a_device_format_the_stage_cannot_honour_is_refused_at_the_settle_naming_the_p
         mailboxes.input_ports_still_awaiting_their_device_stream_format(),
         vec!["in".to_string()],
         "a refused settle leaves the port where it was rather than half-settled"
+    );
+}
+
+/// A device switched live, to one of another rate and channel count: the port
+/// windows by the new device from then on, as it would had the stream opened on
+/// it, and `graph` renders the new device's values.
+///
+/// Mental-revert: a port settled once refuses the second settle, and keeps
+/// handing back 48 kHz stereo windows of 480 after the device became 44.1 kHz
+/// mono.
+#[test]
+fn a_port_settled_again_by_a_new_device_windows_in_the_new_devices_format() {
+    /// The rate, channel count and per-channel size of every window the port hands back now.
+    fn window_shapes(mailboxes: &InputMailboxesInner) -> Vec<(u32, u32, usize)> {
+        every_window_read_out_of(mailboxes)
+            .into_iter()
+            .map(|(scalars, sample_rate, channels)| {
+                (sample_rate, channels, scalars.len() / channels as usize)
+            })
+            .collect()
+    }
+
+    let (publisher, mailboxes) = a_port_awaiting_its_device_fed_by_one_link("window/switched");
+    mailboxes
+        .settle_a_ports_device_matched_audio_window_contract(
+            "in",
+            &a_device_stream_matching(48_000, 2, 480),
+        )
+        .expect("the first device settles the port");
+    publish_mono_blocks_into(&publisher, &mailboxes, 0..4);
+    let on_the_first_device = window_shapes(&mailboxes);
+
+    mailboxes
+        .settle_a_ports_device_matched_audio_window_contract(
+            "in",
+            &a_device_stream_matching(44_100, 1, 441),
+        )
+        .expect("the device switched to settles the port again");
+    publish_mono_blocks_into(&publisher, &mailboxes, 4..8);
+    let on_the_device_switched_to = window_shapes(&mailboxes);
+
+    assert!(
+        !on_the_first_device.is_empty()
+            && on_the_first_device
+                .iter()
+                .all(|window| *window == (48_000, 2, 480)),
+        "the first device's windows are 48 kHz stereo of 480; got {on_the_first_device:?}"
+    );
+    assert!(
+        !on_the_device_switched_to.is_empty()
+            && on_the_device_switched_to
+                .iter()
+                .all(|window| *window == (44_100, 1, 441)),
+        "after the switch every window is 44.1 kHz mono of 441; got {on_the_device_switched_to:?}"
+    );
+    let rendered = mailboxes
+        .device_matched_audio_window_contracts()
+        .settled_declaration_for_input_port("in")
+        .expect("the port renders what its device settled");
+    assert_eq!(
+        (
+            rendered.sample_rate,
+            rendered.channels,
+            rendered.window_size
+        ),
+        (44_100, Some(1), 441),
+        "`graph` renders the device switched to"
+    );
+}
+
+/// A port wired after its device settled — a link made onto a running node — windows by its
+/// device too, so a device opened anew settles it again rather than being refused as a port
+/// stating its values outright.
+#[test]
+fn a_port_wired_by_a_contract_its_device_settled_is_settled_again_by_a_new_device() {
+    let mailboxes = InputMailboxesInner::new();
+    mailboxes.add_port_windowed_by_its_device(
+        "in",
+        ReadMode::ReadNextInOrder,
+        ResolvedAudioWindowContract::from_a_device_stream_format(&a_device_stream_matching(
+            48_000, 2, 480,
+        ))
+        .expect("a contract the stage can honour"),
+    );
+
+    mailboxes
+        .settle_a_ports_device_matched_audio_window_contract(
+            "in",
+            &a_device_stream_matching(44_100, 1, 441),
+        )
+        .expect("the device switched to settles the port again");
+}
+
+/// A device opened again in the format it had — a computed value rebuilt for an input that did
+/// not change the device — leaves the port as it was: the part of a window its stage holds is
+/// not thrown away.
+///
+/// Mental-revert: a settle that always installs a fresh stage drops what the old one held, and
+/// the port that was settled twice hands back fewer windows than its control.
+#[test]
+fn a_device_opened_again_in_its_format_keeps_what_the_port_holds() {
+    fn windows_after_eight_blocks(tag: &str, settle_again_after_four: bool) -> Vec<Vec<f32>> {
+        let (publisher, mailboxes) = a_port_awaiting_its_device_fed_by_one_link(tag);
+        let matching = a_device_stream_matching(48_000, 2, 1_000);
+        mailboxes
+            .settle_a_ports_device_matched_audio_window_contract("in", &matching)
+            .expect("the device settles the port");
+        let mut windows = Vec::new();
+        for block in 0..8u64 {
+            if settle_again_after_four && block == 4 {
+                mailboxes
+                    .settle_a_ports_device_matched_audio_window_contract("in", &matching)
+                    .expect("the same device settles the port again");
+            }
+            publish_mono_blocks_into(&publisher, &mailboxes, block..block + 1);
+            windows.extend(
+                every_window_read_out_of(&mailboxes)
+                    .into_iter()
+                    .map(|(scalars, _, _)| scalars),
+            );
+        }
+        windows
+    }
+
+    let settled_once = windows_after_eight_blocks("window/settled-once", false);
+    let settled_twice = windows_after_eight_blocks("window/settled-twice", true);
+
+    assert!(
+        settled_once.len() >= 8,
+        "3 840 mono frames at 16 kHz are 11 520 at 48 kHz, most of eleven 1 000-sample \
+         windows; got {}",
+        settled_once.len()
+    );
+    assert_eq!(
+        settled_twice, settled_once,
+        "the same format settled again must hand back the same windows"
     );
 }

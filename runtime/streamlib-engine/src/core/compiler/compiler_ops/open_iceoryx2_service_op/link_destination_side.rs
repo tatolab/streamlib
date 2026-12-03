@@ -287,9 +287,11 @@ pub(super) fn wire_rust_dest(
                     .device_matched_audio_window_contracts()
                     .settled_for_input_port(dest_port)
                 {
-                    Some(contract) => {
-                        input_inner.add_windowed_port(dest_port, drain_order, contract)
-                    }
+                    Some(contract) => input_inner.add_port_windowed_by_its_device(
+                        dest_port,
+                        drain_order,
+                        contract,
+                    ),
                     None => input_inner.add_port_awaiting_its_device_stream_format(
                         dest_port,
                         input_port_ring_depth,
