@@ -17,7 +17,7 @@ fn refused() -> Result<(), BuildFailure> {
 /// again every second, for ever.
 #[test]
 fn a_value_its_device_ends_as_soon_as_it_is_built_waits_twice_as_long_each_time() {
-    let mut built_again = BuiltAgainAfterItsDeviceRefused::default();
+    let mut built_again = BuiltAgainAfterAFailureOutsideTheGraph::default();
     let mut now = Instant::now();
     let mut waits = Vec::new();
     for _ in 0..4 {
@@ -44,7 +44,7 @@ fn a_value_its_device_ends_as_soon_as_it_is_built_waits_twice_as_long_each_time(
 /// long as the last of a string of refusals before it was opened again.
 #[test]
 fn a_value_that_served_for_the_longest_wait_waits_the_first_wait_once_its_device_ends_it() {
-    let mut built_again = BuiltAgainAfterItsDeviceRefused::default();
+    let mut built_again = BuiltAgainAfterAFailureOutsideTheGraph::default();
     let mut now = Instant::now();
     for _ in 0..3 {
         built_again.after_a_build(&refused(), now);

@@ -13,16 +13,17 @@ use std::time::Instant;
 
 use crate::{BuildFailure, DoublingWait, LONGEST_DOUBLING_WAIT};
 
-/// When a computed value its device refused is built again, and the wait after the next refusal.
+/// When a computed value a failure from outside the graph ended is built again, and the wait
+/// after the next such failure.
 #[derive(Default)]
-pub(crate) struct BuiltAgainAfterItsDeviceRefused {
+pub(crate) struct BuiltAgainAfterAFailureOutsideTheGraph {
     wait: DoublingWait,
     due: Option<Instant>,
     /// When the value it holds was built, while one is.
     built_at: Option<Instant>,
 }
 
-impl BuiltAgainAfterItsDeviceRefused {
+impl BuiltAgainAfterAFailureOutsideTheGraph {
     /// Record how a build went at `now`: a refusal by its device sets when it is built again and
     /// doubles the wait after it; a value built is built again only on a write or once its device
     /// ends it; any other end leaves it to be built again only on a write, and the next refusal

@@ -56,7 +56,7 @@ mod read_refusal;
 mod worker_builds;
 mod written_before_the_scope_starts;
 
-use builds_a_device_refused::BuiltAgainAfterItsDeviceRefused;
+use builds_a_device_refused::BuiltAgainAfterAFailureOutsideTheGraph;
 use builds_of_computed_values::BuildsReported;
 pub use builds_of_computed_values::{
     BuildFailure, BuildsOfAComputedValue, BuildsOfAScope, ComputedValueDeclared, LastBuild,
@@ -275,7 +275,7 @@ where
             read_at: Vec::new(),
             last_build: LastBuild::NotYetBuilt,
             declared,
-            built_again: BuiltAgainAfterItsDeviceRefused::default(),
+            built_again: BuiltAgainAfterAFailureOutsideTheGraph::default(),
             value_built_by: None,
         },
         value: None,
@@ -306,7 +306,7 @@ enum SlotRole {
         read_at: Vec<Read>,
         last_build: LastBuild,
         declared: ComputedValueDeclared,
-        built_again: BuiltAgainAfterItsDeviceRefused,
+        built_again: BuiltAgainAfterAFailureOutsideTheGraph,
         /// The build whose value the slot holds, until its device ends it.
         value_built_by: Option<BuildNumber>,
     },
