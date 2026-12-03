@@ -5,12 +5,12 @@ use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 impl Runner {
-    /// The kind of the last action under way on the project in `project_directory` that
-    /// opens or closes it; `None` when none is.
-    pub(super) fn the_last_lifecycle_action_queued_on_the_project(
+    /// Whether the last action under way on the project in `project_directory` that opens or
+    /// closes it opens it; `None` when none is under way.
+    fn the_last_lifecycle_action_queued_on_the_project_opens_it(
         &self,
         project_directory: &Path,
-    ) -> Option<StreamActionKind> {
+    ) -> Option<bool> {
         self.stream_actions
             .stream_action_queue_of_each_project
             .actions_under_way()
@@ -26,7 +26,7 @@ impl Runner {
                             | StreamActionKind::Delete
                     )
             })
-            .map(|action| action.kind)
+            .map(|action| action.kind == StreamActionKind::Open)
     }
 
     /// Whether the project in `project_directory` is open once the actions queued on it have
@@ -36,12 +36,8 @@ impl Runner {
         &self,
         project_directory: &Path,
     ) -> bool {
-        match self.the_last_lifecycle_action_queued_on_the_project(project_directory) {
-            Some(StreamActionKind::Open) => true,
-            Some(StreamActionKind::Close | StreamActionKind::Remove | StreamActionKind::Delete) => {
-                false
-            }
-            _ => {
+        self.the_last_lifecycle_action_queued_on_the_project_opens_it(project_directory)
+            .unwrap_or_else(|| {
                 !self
                     .loaded_streams_of_the_project(project_directory)
                     .is_empty()
@@ -49,8 +45,7 @@ impl Runner {
                         .current_records_of_the_project(project_directory)
                         .iter()
                         .any(|record| !record.closed)
-            }
-        }
+            })
     }
 
     /// [`Self::the_project_is_open_once_its_queued_actions_run`] for the project a caller names

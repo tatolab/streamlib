@@ -181,7 +181,8 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
         .hold_from_its_document_without_a_start();
     let held_result = tool_call_over_the_connection(&client, "open_viewer", the_ports_viewer).await;
     assert_eq!(
-        held_result["structuredContent"]["refusal"]["not_running_because"], "stream_failed",
+        held_result["structuredContent"]["refusal"]["not_running_because"],
+        "held_from_its_document",
         "{held_result}"
     );
     let unknown = tool_answer(

@@ -31,7 +31,6 @@ use crate::core::graph::input_values::{
     the_words_of_an_input_set_twice_live,
 };
 use crate::core::graph::{Graph, GraphNode, NodeRunId};
-
 use crate::core::pin_value_packing::channel_count_of;
 use crate::core::pubsub::RuntimeEvent;
 
@@ -111,9 +110,9 @@ pub(crate) struct InputValuesHeldLive {
 /// on its values, its helper or itself with the lock released and its islands under the write
 /// lock; `None`, with nothing set, when one is held on the graph. A value its input does not
 /// take, and a fire no node reads since it does not run for `why_a_node_not_built_does_not_run`
-/// or its own failure, is refused before any is set, and a node or island not handed its values leaves every live value as it was. Each fire
-/// is queued once every value is handed over; a fire not queued puts the values back, though a
-/// fire queued before it stays queued.
+/// or its own failure, is refused before any is set, and a node or island not handed its values
+/// leaves every live value as it was. Each fire is queued once every value is handed over; a
+/// fire not queued puts the values back, though a fire queued before it stays queued.
 pub(crate) fn set_the_input_values_live_and_hand_each_node_its_own(
     graph: &RwLock<Graph>,
     sets: &[InputValueToSetLive],

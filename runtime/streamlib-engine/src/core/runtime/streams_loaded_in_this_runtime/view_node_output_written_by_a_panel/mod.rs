@@ -21,8 +21,8 @@ use streamlib_project_repository::{TatolabViewPortFamily, a_panel_writes};
 impl LoadedStreamInThisRuntime {
     /// The UUID of the running view node whose UUID, as the stream's graph lists it under `id`, is
     /// `node_id`, and one of whose outputs a panel writes `value` onto, as `port_name`: the node
-    /// whose input of that output's name a write sets. Refused for a stream whose project is
-    /// stopped; a node that is not of a view type, that does not run, or that has no such output;
+    /// whose input of that output's name a write sets. Refused for a stream held from its
+    /// document; a node that is not of a view type, that does not run, or that has no such output;
     /// and a value no panel writes there: any onto a Texture or encoded output, one its type does
     /// not take, and `null`. The stream's graph lock is held across a compile, so the read waits
     /// off the async workers.
@@ -35,10 +35,10 @@ impl LoadedStreamInThisRuntime {
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_stream_that_has_not_failed_does_not_run();
         if why_a_node_that_has_not_failed_does_not_run
-            == WhyANodeOfAStreamIsNotRunning::StreamFailed
+            == WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
         {
             return Err(Error::NodeOfAStreamIsNotRunning {
-                not_running_because: WhyANodeOfAStreamIsNotRunning::StreamFailed,
+                not_running_because: WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument,
                 runtime_words: format!(
                     "the stream `{}` in {} failed and is held from its document, so no node of \
                      it runs to publish on `{port_name}`; its condition in `list_streams` says \

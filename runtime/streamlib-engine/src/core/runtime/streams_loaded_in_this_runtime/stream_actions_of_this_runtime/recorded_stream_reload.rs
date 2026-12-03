@@ -299,12 +299,9 @@ impl Runner {
                 )),
                 _ => None,
             };
-            let start_after_the_load = if held_by_its_failure || why_its_venv_was_not_made.is_some()
-            {
-                StreamStartAfterItsLoad::HeldFromItsDocument
-            } else {
-                StreamStartAfterItsLoad::Starts
-            };
+            let start_after_the_load = StreamStartAfterItsLoad::held_when(
+                held_by_its_failure || why_its_venv_was_not_made.is_some(),
+            );
             let venv_made_outside_the_lock = match venv_made_outside_the_lock {
                 Err(_) if why_its_venv_was_not_made.is_some() => Ok(()),
                 made_or_interrupted => made_or_interrupted,

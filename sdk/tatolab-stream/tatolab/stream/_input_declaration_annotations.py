@@ -5,7 +5,7 @@
 
 `HandedToItsNode()` declares an input of one of the runtime's own nodes whose value the engine
 hands its node, from its set value or from a Value wire. `WireOnly()` declares an input that
-takes only a wire, and `InputValueLifetime("reset")` one whose live value is forgotten at Stop. `voice: InputPin[Annotated[Audio,
+takes only a wire, and `InputValueLifetime("reset")` one whose live value is forgotten at the project's close. `voice: InputPin[Annotated[Audio,
 StreamDelivery("ordered")]]` declares how a Stream input reads its messages. None of them is a
 pin annotation of the contract: each says how the engine serves the input, so each is sent as a
 key of the port beside its pin declaration.
@@ -83,7 +83,7 @@ class PublishedOnAnOutput(_InputModeAnnotation):
 @final
 class InputValueLifetime:
     """How long a field's value lasts: `InputValueLifetime("kept")` keeps it in the project's
-    store, and `InputValueLifetime("reset")` forgets its live value at Stop."""
+    store, and `InputValueLifetime("reset")` forgets its live value at the project's close."""
 
     __slots__ = ("_lifetime",)
 

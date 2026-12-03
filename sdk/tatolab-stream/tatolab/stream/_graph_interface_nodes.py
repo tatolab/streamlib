@@ -90,8 +90,8 @@ class GraphInput(BuiltInNode):
         Literal["kept", "reset"],
         HandedToItsNode(),
         Description(
-            "How long a value a client sets lasts: kept through Stop and a restart, or reset "
-            "at Stop"
+            "How long a value a client sets lasts: kept through the project's close and a restart, "
+            "or reset at the close"
         ),
     ] = "kept"
     value: Annotated[

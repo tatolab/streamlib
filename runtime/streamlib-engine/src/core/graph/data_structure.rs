@@ -75,7 +75,7 @@ pub struct Graph {
     live_input_values: Arc<LiveInputValuesOfAStream>,
 
     /// The values the Value wires into this graph's settings read at setup carry, held apart
-    /// from its nodes and kept across a Stop.
+    /// from its nodes and kept across a restart of its run.
     values_wires_carry_into_settings: Arc<ValuesWiresCarryIntoSettings>,
 }
 

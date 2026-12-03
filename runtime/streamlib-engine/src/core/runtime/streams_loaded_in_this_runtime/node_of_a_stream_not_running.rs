@@ -13,7 +13,7 @@ impl LoadedStreamInThisRuntime {
         &self,
     ) -> WhyANodeOfAStreamIsNotRunning {
         if self.is_held_from_its_document() {
-            WhyANodeOfAStreamIsNotRunning::StreamFailed
+            WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
         } else {
             WhyANodeOfAStreamIsNotRunning::Preparing
         }
@@ -49,9 +49,9 @@ fn what_a_node_not_running_waits_on(
     not_running_because: WhyANodeOfAStreamIsNotRunning,
 ) -> &'static str {
     match not_running_because {
-        WhyANodeOfAStreamIsNotRunning::StreamFailed => {
-            "its stream failed and is held from its document, and the stream's condition in \
-             `list_streams` says what recovers it"
+        WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument => {
+            "its stream is held from its document: it failed, or its project is closed or still \
+             being prepared, and `list_streams` says which and what runs it again"
         }
         WhyANodeOfAStreamIsNotRunning::Preparing => {
             "its stream is starting, or has not compiled the node yet"

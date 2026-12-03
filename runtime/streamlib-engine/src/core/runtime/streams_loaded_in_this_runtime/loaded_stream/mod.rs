@@ -123,8 +123,9 @@ pub struct LoadedStreamInThisRuntime {
     /// start or a stop on it would wait for itself on.
     pub(in crate::core::runtime) thread_holding_a_graph_edit_batch:
         Mutex<Option<std::thread::ThreadId>>,
-    /// Whether it failed before or at its start, and is held from its document — its graph
-    /// there to read and edit, nothing running — until its next start.
+    /// Whether it is held from its document — its graph there to read and edit, nothing
+    /// running — because it failed before or at its start, until its next start, or because
+    /// its project is closed or still being prepared and it is held to be read or edited alone.
     is_held_from_its_document: AtomicBool,
     /// The task that starts this stream again by itself while its start was refused, until a
     /// start lands or nothing is left to start; `None` before its first refusal. Ended with the

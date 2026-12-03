@@ -38,8 +38,8 @@ pub struct PortInfo {
     /// resolves to.
     #[serde(skip)]
     pub declared_pin_type: Option<PinTypeAsDeclared>,
-    /// Whether a value set live on this input is kept across Stop and a restart of the runtime,
-    /// or reset at Stop. Mirrors the field on [`crate::core::descriptors::PortDescriptor`].
+    /// Whether a value set live on this input is kept across the project's close and a restart of
+    /// the runtime, or reset at the close. Mirrors the field on [`crate::core::descriptors::PortDescriptor`].
     #[serde(
         default,
         skip_serializing_if = "crate::core::descriptors::NodeValueLifetime::is_kept"

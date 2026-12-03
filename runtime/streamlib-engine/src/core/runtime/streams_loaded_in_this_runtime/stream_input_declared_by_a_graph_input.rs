@@ -48,7 +48,7 @@ impl LoadedStreamInThisRuntime {
                     let node = the_graph_input_declaring_the_input(graph, &stream_id, &input_name)?;
                     let refusal_while_its_node_does_not_run =
                         (why_a_node_that_has_not_failed_does_not_run
-                            != WhyANodeOfAStreamIsNotRunning::StreamFailed
+                            != WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
                             && node.get::<NodeInstanceComponent>().is_none())
                         .then(|| {
                             the_refusal_of_a_reach_for_a_node_not_running(

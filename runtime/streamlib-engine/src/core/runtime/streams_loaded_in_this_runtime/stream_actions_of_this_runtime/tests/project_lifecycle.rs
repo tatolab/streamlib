@@ -955,8 +955,8 @@ fn a_reload_retyping_a_running_graph_input_hands_it_the_new_type_and_value() {
     runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
-    let playing = runner.loaded_stream_of_the_id(&levels).unwrap();
-    assert_eq!(playing.status(), RuntimeStatus::Started);
+    let running = runner.loaded_stream_of_the_id(&levels).unwrap();
+    assert_eq!(running.status(), RuntimeStatus::Started);
 
     project.write_the_graph_document(the_graph_of_a_stream_holding_a_graph_input_saving(
         serde_json::json!({ "type": "string" }),

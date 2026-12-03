@@ -91,7 +91,7 @@ impl Drop for StreamsToReadOrEdit<'_> {
 /// A stream the runtime lists and has not loaded — its project still preparing, closed, or
 /// its load given up — held from its graph document, reading none of its node code,
 /// so each node is held as a placeholder of its type, drawn from the graph as written. It is
-/// never entered in the stream table and plays nothing.
+/// never entered in the stream table and runs nothing.
 struct StreamHeldFromItsDocumentAlone {
     stream: Arc<LoadedStreamInThisRuntime>,
 }

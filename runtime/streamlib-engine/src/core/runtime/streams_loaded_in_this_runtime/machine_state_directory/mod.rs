@@ -673,7 +673,7 @@ fn is_a_stream_record_file_name(path: &Path) -> bool {
 /// Take off `record_fields` what an earlier runtime recorded of a stream paused, stopped or
 /// refused a start of no kind of its own, so the record reads back running: the retired playback
 /// fields, each pending stop, and a failure of the retired kind with its words.
-fn forget_what_an_earlier_runtime_recorded_of_a_playback(
+fn forget_what_an_earlier_runtime_recorded_that_this_one_does_not(
     record_fields: &mut serde_json::Map<String, serde_json::Value>,
 ) {
     for retired_field in RETIRED_PLAYBACK_FIELDS {
@@ -746,7 +746,7 @@ fn read_a_stream_record(
         }
     }
     if let Some(record_fields) = record_document.as_object_mut() {
-        forget_what_an_earlier_runtime_recorded_of_a_playback(record_fields);
+        forget_what_an_earlier_runtime_recorded_that_this_one_does_not(record_fields);
     }
     let mut record = StreamRecord::deserialize(&record_document)
         .map_err(|not_a_record| failure(format!("it is not a stream record: {not_a_record}")))?;

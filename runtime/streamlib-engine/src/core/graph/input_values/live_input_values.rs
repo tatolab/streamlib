@@ -212,16 +212,19 @@ impl LiveInputValuesOfAStream {
         why: WhyTheNodeLeaves,
         inputs_kept: &HashSet<String>,
     ) {
+        if why == WhyTheNodeLeaves::TornDownWithItsStreamsRun {
+            return;
+        }
         let forgotten = {
             let mut values = self.values.write();
-            match why {
-                WhyTheNodeLeaves::Removed if inputs_kept.is_empty() => values.remove(&node),
-                WhyTheNodeLeaves::Removed => values.get_mut(&node).map(|values_of_the_node| {
+            if inputs_kept.is_empty() {
+                values.remove(&node)
+            } else {
+                values.get_mut(&node).map(|values_of_the_node| {
                     values_of_the_node
                         .extract_if(.., |input, _| !inputs_kept.contains(input))
                         .collect()
-                }),
-                WhyTheNodeLeaves::TornDownWithItsStreamsRun => None,
+                })
             }
         };
         let Some(project_store) = self.kept_values_mirrored_into.as_ref() else {

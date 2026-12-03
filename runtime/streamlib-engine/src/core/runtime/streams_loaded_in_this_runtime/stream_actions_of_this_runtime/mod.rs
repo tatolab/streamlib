@@ -165,6 +165,17 @@ enum StreamStartAfterItsLoad {
     Starts,
 }
 
+impl StreamStartAfterItsLoad {
+    /// Held from its document when `held`, else started.
+    fn held_when(held: bool) -> Self {
+        if held {
+            Self::HeldFromItsDocument
+        } else {
+            Self::Starts
+        }
+    }
+}
+
 /// A project as a load reads it: where it sits, its project file, and each stream asset's
 /// graph document, read as it is on disk.
 struct ProjectAsALoadReadsIt {

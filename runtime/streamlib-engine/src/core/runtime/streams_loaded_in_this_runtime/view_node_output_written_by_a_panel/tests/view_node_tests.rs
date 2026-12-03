@@ -134,7 +134,7 @@ fn a_write_the_port_or_node_does_not_take_is_refused_naming_why() {
 
 #[test]
 #[serial]
-fn a_write_onto_a_view_node_of_a_held_stream_says_it_failed_and_where_its_recovery_is_named() {
+fn a_write_onto_a_view_node_of_a_held_stream_says_it_is_held_from_its_document() {
     let stream = AStreamOfAProjectBringingViews::load();
     let deck_id = stream.add_a_node(DECK_VIEW_TYPE, "deck").unwrap();
     let deck_uuid = stream.run(&deck_id);

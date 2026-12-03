@@ -498,11 +498,8 @@ impl Runner {
             why_the_projects_venv_was_not_made,
             is_interrupted,
         } = read;
-        let start_after_the_load = if why_the_projects_venv_was_not_made.is_some() {
-            StreamStartAfterItsLoad::HeldFromItsDocument
-        } else {
-            StreamStartAfterItsLoad::Starts
-        };
+        let start_after_the_load =
+            StreamStartAfterItsLoad::held_when(why_the_projects_venv_was_not_made.is_some());
         let (previous_record, previously_loaded) =
             self.the_recorded_stream_a_run_of_its_location_replaces(&stream_id, &stream_location)?;
         let mut stream_record =

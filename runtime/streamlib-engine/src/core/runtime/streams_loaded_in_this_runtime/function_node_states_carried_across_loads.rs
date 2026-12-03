@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The state of every stateful function node of a stream, by node UUID, as the
-//! runtime carries it across a helper restart, a promotion, a reload, a Stop and
-//! a restart of the runtime.
+//! runtime carries it across a helper restart, a promotion, a reload and a
+//! restart of the runtime.
 //!
 //! A helper writes each stateful node's state on its own spawn's board, the
 //! one writer an iceoryx2 board admits. What a stream holds here is where each
 //! node's state is written now, and what was read of it when the helper
 //! writing it went away; a new helper of the stream resumes each node from
 //! that. Each state read off a board is kept in the node's own keys of its
-//! project's store, so a reload and a restart resume it; Stop forgets it.
+//! project's store, so a reload and a restart resume it; the project's close forgets it.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
@@ -311,7 +311,7 @@ impl FunctionNodeStatesCarriedForOneStream {
         };
         if let Err(not_removed) = store.remove(FUNCTION_NODE_STATE_STORE_KEY) {
             tracing::warn!(
-                "function node {function_node_uuid}'s state returns to its defaults at Stop and \
+                "function node {function_node_uuid}'s state returns to its defaults at the close \
                  its project's store did not forget it: {not_removed}"
             );
         }
