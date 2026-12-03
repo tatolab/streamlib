@@ -10,18 +10,18 @@ mod dependencies;
 mod discovery_and_subscriptions;
 mod graph_edits;
 mod node_types;
-mod stream_actions;
 mod project_files_and_views;
 mod project_lifecycle;
+mod stream_actions;
 
 pub(super) use assets_and_streams::*;
 pub(super) use dependencies::*;
 pub(super) use discovery_and_subscriptions::*;
 pub(super) use graph_edits::*;
 pub(super) use node_types::*;
-pub(super) use stream_actions::*;
 pub(super) use project_files_and_views::*;
 pub(super) use project_lifecycle::*;
+pub(super) use stream_actions::*;
 
 /// The project's folder.
 const PROJECT_DIRECTORY: &str = "/home/ada/Tatolab/night-show";

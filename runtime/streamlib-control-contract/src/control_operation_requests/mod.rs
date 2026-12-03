@@ -13,9 +13,9 @@ mod dependency_requests;
 mod discovery_and_subscription_requests;
 mod graph_edit_requests;
 mod node_type_requests;
-mod stream_action_requests;
 mod project_file_and_view_requests;
 mod project_lifecycle_requests;
+mod stream_action_requests;
 
 pub use asset_and_stream_requests::{
     ASSET_ARGUMENT_DESCRIPTION, CreateStreamRequest, DeleteAssetRequest, DeleteStreamRequest,
@@ -48,10 +48,6 @@ pub use graph_edit_requests::{
 pub use node_type_requests::{
     DescribeNodeTypesRequest, ListNodeTypesRequest, ListPinTypesRequest, SetNodeTypeGroupRequest,
 };
-pub use stream_action_requests::{
-    OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,
-    STREAM_ACTION_STREAM_ARGUMENT_DESCRIPTION, SetStreamClockScaleRequest,
-};
 pub use project_file_and_view_requests::{
     CheckProjectCodeRequest, CloseViewerRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,
     ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
@@ -62,6 +58,10 @@ pub use project_lifecycle_requests::{
     CreateProjectRequest, DuplicateProjectRequest, ImportProjectRequest, ListSamplesRequest,
     OpenOrReloadProjectRequest, RenameProjectRequest, SetProjectCoverRequest,
     SetProjectDescriptionRequest,
+};
+pub use stream_action_requests::{
+    OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,
+    STREAM_ACTION_STREAM_ARGUMENT_DESCRIPTION, SetStreamClockScaleRequest,
 };
 
 /// What a graph edit's `mode` argument says.

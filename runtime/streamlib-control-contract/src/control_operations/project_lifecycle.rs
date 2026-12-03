@@ -47,8 +47,7 @@ impl ControlOperation for ReloadProject {
     type Request = OpenOrReloadProjectRequest;
     type Result = ProjectStreamActionQueuedToolResult;
     const METHOD_NAME: &'static str = "reload_project";
-    const ONE_LINE_DOC: &'static str =
-        "Queue a soft reload of an open project from disk.";
+    const ONE_LINE_DOC: &'static str = "Queue a soft reload of an open project from disk.";
     const AGENT_USAGE_NOTE: &'static str = "Softly reload the open project in `project_directory` from disk: queue the load on its stream action queue and answer at once with the action's id as `action`. It re-reads every stream asset's graph document. While the project's node code — its `.py` files, `pyproject.toml`, `uv.lock` and views' `tatolab_view.json` — is as it was at a stream's load, the stream stays loaded and its graph is brought to its document in place, each node matched by its UUID, so only the nodes and links that changed change; otherwise the stream is loaded again under its same id, keeping its display name. A stream whose graph document is gone is unloaded and forgotten, a failed stream is loaded again, and the project's `.venv` is synced only when its dependency files changed or its `.venv/bin/python` does not run. Given `from_scratch`, it brings the project to this runtime from nothing first, as `open_project` given it does, and loads every stream again whatever its node code. `tatolab dev` asks for it on each save. A hard reload, which starts every stream from scratch, is `close_project` then `open_project`. Follow it as `open_project`'s open. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open, which `open_project` opens, and `remove_unrecorded_import_folders` without `from_scratch`.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;

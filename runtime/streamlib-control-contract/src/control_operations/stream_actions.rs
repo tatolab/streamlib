@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CancelStreamActionToolResult, DescribeStreamActionToolResult,
-    SetStreamClockScaleToolResult,
+    CancelStreamActionToolResult, DescribeStreamActionToolResult, SetStreamClockScaleToolResult,
 };
 
 use super::EVERY_SURFACE;
@@ -13,9 +12,7 @@ use crate::control_operation::{
     ControlOperationExample, ControlOperationExposure, ControlOperationGroup,
     ControlOperationStability,
 };
-use crate::control_operation_requests::{
-    OneStreamActionRequest, SetStreamClockScaleRequest,
-};
+use crate::control_operation_requests::{OneStreamActionRequest, SetStreamClockScaleRequest};
 
 /// `describe_stream_action`: describe one stream action by its id: its state, its step and each stream it reached.
 pub struct DescribeStreamAction;

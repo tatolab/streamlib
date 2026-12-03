@@ -431,8 +431,8 @@ fn start_the_probe_stream_and_accept_its_handoff(
     }
 
     let tatolab_run_output_capture_path = run_state_directory.path().join("tatolab-run.log");
-    let tatolab_run_output_capture = File::create(&tatolab_run_output_capture_path)
-        .expect("create the tatolab open capture");
+    let tatolab_run_output_capture =
+        File::create(&tatolab_run_output_capture_path).expect("create the tatolab open capture");
     let tatolab_run_process = Command::new(&tatolab)
         .arg("open")
         .arg("--dir")
