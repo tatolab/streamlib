@@ -88,6 +88,10 @@ pub use clocks::stream_clock::{
     refuse_a_stream_clock_this_runtime_cannot_run, stream_clock_reading_of_a_published_clock,
     stream_time_ns_on_a_published_clock,
 };
+#[cfg(test)]
+pub(crate) use clocks::stream_clock::{
+    assert_stream_time_never_steps_back_while, machine_monotonic_now_ns,
+};
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,
 };

@@ -564,39 +564,16 @@ fn stream_time_never_steps_back_in_the_engine_while_its_clock_is_rescaled_slower
         scale: 0.5,
         step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
     });
-    let rescaling = std::sync::atomic::AtomicBool::new(true);
 
-    let (first_step_back, reads_taken) = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            while rescaling.load(Ordering::Relaxed) {
-                clock
-                    .rescale("warped", 0.25)
-                    .expect("a scaled clock rescales");
-                clock
-                    .rescale("warped", 0.5)
-                    .expect("a scaled clock rescales");
-            }
-        });
-        let mut last_read = i64::MIN;
-        let mut first_step_back = None;
-        let mut reads_taken = 0;
-        let reading_until = std::time::Instant::now() + Duration::from_millis(300);
-        while first_step_back.is_none() && std::time::Instant::now() < reading_until {
-            let read = clock.now_ns();
-            if read < last_read {
-                first_step_back = Some((last_read, read));
-            }
-            last_read = read;
-            reads_taken += 1;
-        }
-        rescaling.store(false, Ordering::Relaxed);
-        (first_step_back, reads_taken)
-    });
-
-    assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
-    assert!(
-        reads_taken > 100,
-        "a node read stream time {reads_taken} times while its clock was rescaled, too few to \
-         have raced a rescale"
+    assert_stream_time_never_steps_back_while(
+        || {
+            clock
+                .rescale("warped", 0.25)
+                .expect("a scaled clock rescales");
+            clock
+                .rescale("warped", 0.5)
+                .expect("a scaled clock rescales");
+        },
+        || clock.now_ns(),
     );
 }

@@ -815,8 +815,48 @@ pub fn stream_clock_reading_of_a_published_clock(
     }
 }
 
-fn machine_monotonic_now_ns() -> i64 {
+/// The machine's monotonic time now, in nanoseconds: the epoch every stream clock's pace runs in.
+pub(crate) fn machine_monotonic_now_ns() -> i64 {
     MediaClock::now().as_nanos() as i64
+}
+
+/// Read stream time with `read_stream_time` over and over for 300 ms while another thread
+/// changes the clock with `the_engine_changes_the_clock`, and assert no read is earlier than
+/// the one before it, over enough reads to have raced the changes.
+#[cfg(test)]
+pub(crate) fn assert_stream_time_never_steps_back_while(
+    the_engine_changes_the_clock: impl Fn() + Sync,
+    mut read_stream_time: impl FnMut() -> i64,
+) {
+    let the_engine_changes_it = AtomicBool::new(true);
+    let (first_step_back, reads_taken) = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while the_engine_changes_it.load(Ordering::Relaxed) {
+                the_engine_changes_the_clock();
+            }
+        });
+        let mut last_read = i64::MIN;
+        let mut first_step_back = None;
+        let mut reads_taken = 0;
+        let reading_until = std::time::Instant::now() + Duration::from_millis(300);
+        while first_step_back.is_none() && std::time::Instant::now() < reading_until {
+            let read = read_stream_time();
+            if read < last_read {
+                first_step_back = Some((last_read, read));
+            }
+            last_read = read;
+            reads_taken += 1;
+        }
+        the_engine_changes_it.store(false, Ordering::Relaxed);
+        (first_step_back, reads_taken)
+    });
+
+    assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
+    assert!(
+        reads_taken > 100,
+        "stream time was read {reads_taken} times while the engine changed the clock, too few to \
+         have raced a change"
+    );
 }
 
 /// Stream time now on `stream_clock`, in nanoseconds; media time where no stream clock is

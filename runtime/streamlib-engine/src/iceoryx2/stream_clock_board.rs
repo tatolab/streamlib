@@ -303,6 +303,7 @@ impl StreamClockBoardPublishListener {
 mod tests {
     use crate::core::context::{
         DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClock, StreamClockSpec,
+        assert_stream_time_never_steps_back_while, machine_monotonic_now_ns,
         stream_clock_reading_of_a_published_clock, stream_time_ns_on_a_published_clock,
     };
     use crate::iceoryx2::Iceoryx2Node;
@@ -409,18 +410,37 @@ mod tests {
         );
     }
 
-    fn a_real_time_clock_on_a_board_and_a_helper_reading_it(
+    fn a_clock_on_a_board_and_a_helper_reading_it(
+        spec: StreamClockSpec,
         started_at: i64,
     ) -> (StreamClock, super::StreamClockBoardReader) {
         let service_name = a_board_service_name();
-        let clock = StreamClock::starting_at(StreamClockSpec::Real, started_at);
+        let clock = StreamClock::starting_at(spec, started_at);
         let board = Iceoryx2Node::for_this_test_process()
             .create_stream_clock_board(&service_name, clock.published())
-            .expect("the engine creates a real-time stream's clock board");
+            .expect("the engine creates its stream's clock board");
         let reader = Iceoryx2Node::for_this_test_process()
             .open_stream_clock_board_reader(&service_name)
             .expect("a helper opens the board its engine named");
         (clock.published_on(board), reader)
+    }
+
+    fn a_real_time_clock_on_a_board_and_a_helper_reading_it(
+        started_at: i64,
+    ) -> (StreamClock, super::StreamClockBoardReader) {
+        a_clock_on_a_board_and_a_helper_reading_it(StreamClockSpec::Real, started_at)
+    }
+
+    fn a_half_speed_clock_on_a_board_and_a_helper_reading_it(
+        started_at: i64,
+    ) -> (StreamClock, super::StreamClockBoardReader) {
+        a_clock_on_a_board_and_a_helper_reading_it(
+            StreamClockSpec::Scaled {
+                scale: 0.5,
+                step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+            },
+            started_at,
+        )
     }
 
     #[test]
@@ -480,61 +500,21 @@ mod tests {
 
     #[test]
     fn a_helpers_stream_time_never_steps_back_while_its_engine_holds_and_releases_it() {
-        let machine_now_ns = || crate::core::media_clock::MediaClock::now().as_nanos() as i64;
         let (clock, reader) =
-            a_real_time_clock_on_a_board_and_a_helper_reading_it(machine_now_ns());
-        let engine_holds_and_releases = std::sync::atomic::AtomicBool::new(true);
+            a_real_time_clock_on_a_board_and_a_helper_reading_it(machine_monotonic_now_ns());
 
-        let (first_step_back, reads_taken) = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while engine_holds_and_releases.load(std::sync::atomic::Ordering::Relaxed) {
-                    clock.hold_where_it_stands();
-                    clock.carry_on_from_where_it_was_held();
-                }
-            });
-            let mut last_read = i64::MIN;
-            let mut first_step_back = None;
-            let mut reads_taken = 0;
-            let reading_until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-            while first_step_back.is_none() && std::time::Instant::now() < reading_until {
-                let read = reader
-                    .read_at_a_machine_time(machine_now_ns, stream_time_ns_on_a_published_clock);
-                if read < last_read {
-                    first_step_back = Some((last_read, read));
-                }
-                last_read = read;
-                reads_taken += 1;
-            }
-            engine_holds_and_releases.store(false, std::sync::atomic::Ordering::Relaxed);
-            (first_step_back, reads_taken)
-        });
-
-        assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
-        assert!(
-            reads_taken > 100,
-            "the helper read stream time {reads_taken} times while its engine held and released \
-             it, too few to have raced a publish"
-        );
-    }
-
-    fn a_half_speed_clock_on_a_board_and_a_helper_reading_it(
-        started_at: i64,
-    ) -> (StreamClock, super::StreamClockBoardReader) {
-        let service_name = a_board_service_name();
-        let clock = StreamClock::starting_at(
-            StreamClockSpec::Scaled {
-                scale: 0.5,
-                step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+        assert_stream_time_never_steps_back_while(
+            || {
+                clock.hold_where_it_stands();
+                clock.carry_on_from_where_it_was_held();
             },
-            started_at,
+            || {
+                reader.read_at_a_machine_time(
+                    machine_monotonic_now_ns,
+                    stream_time_ns_on_a_published_clock,
+                )
+            },
         );
-        let board = Iceoryx2Node::for_this_test_process()
-            .create_stream_clock_board(&service_name, clock.published())
-            .expect("the engine creates a scaled stream's clock board");
-        let reader = Iceoryx2Node::for_this_test_process()
-            .open_stream_clock_board_reader(&service_name)
-            .expect("a helper opens the board its engine named");
-        (clock.published_on(board), reader)
     }
 
     #[test]
@@ -579,44 +559,24 @@ mod tests {
 
     #[test]
     fn a_helpers_stream_time_never_steps_back_while_its_engine_rescales_it_slower_and_faster() {
-        let machine_now_ns = || crate::core::media_clock::MediaClock::now().as_nanos() as i64;
         let (clock, reader) =
-            a_half_speed_clock_on_a_board_and_a_helper_reading_it(machine_now_ns());
-        let engine_rescales = std::sync::atomic::AtomicBool::new(true);
+            a_half_speed_clock_on_a_board_and_a_helper_reading_it(machine_monotonic_now_ns());
 
-        let (first_step_back, reads_taken) = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while engine_rescales.load(std::sync::atomic::Ordering::Relaxed) {
-                    clock
-                        .rescale("warped", 0.25)
-                        .expect("a scaled clock rescales");
-                    clock
-                        .rescale("warped", 0.5)
-                        .expect("a scaled clock rescales");
-                }
-            });
-            let mut last_read = i64::MIN;
-            let mut first_step_back = None;
-            let mut reads_taken = 0;
-            let reading_until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-            while first_step_back.is_none() && std::time::Instant::now() < reading_until {
-                let read = reader
-                    .read_at_a_machine_time(machine_now_ns, stream_time_ns_on_a_published_clock);
-                if read < last_read {
-                    first_step_back = Some((last_read, read));
-                }
-                last_read = read;
-                reads_taken += 1;
-            }
-            engine_rescales.store(false, std::sync::atomic::Ordering::Relaxed);
-            (first_step_back, reads_taken)
-        });
-
-        assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
-        assert!(
-            reads_taken > 100,
-            "the helper read stream time {reads_taken} times while its engine rescaled it, too \
-             few to have raced a publish"
+        assert_stream_time_never_steps_back_while(
+            || {
+                clock
+                    .rescale("warped", 0.25)
+                    .expect("a scaled clock rescales");
+                clock
+                    .rescale("warped", 0.5)
+                    .expect("a scaled clock rescales");
+            },
+            || {
+                reader.read_at_a_machine_time(
+                    machine_monotonic_now_ns,
+                    stream_time_ns_on_a_published_clock,
+                )
+            },
         );
     }
 
