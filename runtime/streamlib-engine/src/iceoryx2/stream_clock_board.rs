@@ -210,7 +210,7 @@ impl StreamClockBoardReader {
     /// `on_the_clock` of the stream's clock at the machine time `machine_ns` reads, read between
     /// two reads of the board that find the same entry, none of it about to be replaced.
     ///
-    /// The engine marks the entry before it reads the machine time a hold or release
+    /// The engine marks the entry before it reads the machine time a hold, release or rescale
     /// lands on, and publishes the replacement after, so a machine time read while the board
     /// holds one unmarked entry is earlier than any replacement's: stream time read here never
     /// runs past where a replacement published meanwhile puts it, and never steps back.

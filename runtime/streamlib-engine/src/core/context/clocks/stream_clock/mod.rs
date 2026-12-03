@@ -468,7 +468,7 @@ impl StreamClock {
     }
 
     /// Stream time now, in nanoseconds. The machine clock is read under the published lock, so
-    /// a hold or release landing meanwhile can never set the reading back.
+    /// a hold, release or rescale landing meanwhile can never set the reading back.
     #[inline]
     pub fn now_ns(&self) -> i64 {
         let published = self.published.read();
