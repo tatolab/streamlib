@@ -36,8 +36,12 @@ pub const STREAM_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 /// real; all are in the machine's monotonic epoch, and every node's scheduling runs on it.
 /// Stream time is `held_at_stream_ns` while `time_is_held`, and the pace time less
 /// `stream_ns_behind_the_pace` otherwise. The two `f64` fields travel as their IEEE-754 bits.
+///
+/// Pinned under a type name of its own that no build before `about_to_be_replaced` used, so a
+/// helper and an engine that disagree about those bytes are refused the board rather than share
+/// it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("StreamClockBoardEntry")]
+#[type_name("StreamClockBoardEntryWithItsReplacementMark")]
 #[repr(C)]
 pub struct StreamClockBoardEntry {
     /// One of the `STREAM_CLOCK_BOARD_MODE_*` values.
@@ -63,12 +67,21 @@ pub struct StreamClockBoardEntry {
     pub stream_ns_behind_the_pace: i64,
     /// One while stream time is held, zero otherwise.
     pub time_is_held: u32,
+    /// One while the engine is about to replace this entry with one taken at a machine time it
+    /// reads after marking it, zero otherwise; a reader waits for the replacement rather than
+    /// read a machine time against this entry that the replacement may already lie behind.
+    pub about_to_be_replaced: u32,
 }
 
 impl StreamClockBoardEntry {
     /// Whether stream time is held.
     pub fn stream_time_is_held(&self) -> bool {
         self.time_is_held != 0
+    }
+
+    /// Whether the engine is about to replace this entry.
+    pub fn is_about_to_be_replaced(&self) -> bool {
+        self.about_to_be_replaced != 0
     }
 }
 
