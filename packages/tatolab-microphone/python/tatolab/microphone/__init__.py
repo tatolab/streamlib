@@ -73,16 +73,17 @@ def MicrophoneSource(
     device's instant of its first sample.
 
     The open capture stream is a computed value: setting `device_id` while the
-    stream plays closes the capture it has, then opens the device named, so two
+    stream runs closes the capture it has, then opens the device named, so two
     devices never publish on `audio` at once. A device that fails to open shows
     on the node, and nothing publishes until the next set.
 
     On macOS the backend is CoreAudio and `device_id` is a CoreAudio device UID;
     naming one that is not attached is refused with the UIDs that are. Only a
     stream that holds this node opens a microphone, so only such a stream can
-    put the platform's access prompt in front of the user, and it asks only when
-    the stream's load allows: a stream the runtime re-loads on its own never
-    asks, and its microphone fails to open until access has been answered.
+    put the platform's access prompt in front of the user. A project someone
+    opens asks without waiting; a project the runtime opens again on its own as
+    it starts never asks, and its microphone fails to open until access has been
+    answered.
     """
     del audio  # Lent to the native half, which publishes on it.
     module_host_table = ctx.open_module_host_table(output_ports=[AUDIO_OUTPUT_PORT])

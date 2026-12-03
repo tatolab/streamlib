@@ -213,7 +213,7 @@ pub(crate) fn mock_source_refusing_an_access_nobody_asked_for(
 
 /// What [`MockSourceRefusingAnAccessNobodyAskedFor`] refuses with.
 pub(crate) const MOCK_REFUSAL_OF_AN_ACCESS_NOBODY_ASKED_FOR: &str =
-    "mock camera access has not been asked for yet: restart this stream to be asked";
+    "mock camera access has not been asked for yet: close this project and open it again";
 
 pub(crate) fn ensure_test_mocks_registered() {
     static REGISTER: Once = Once::new();

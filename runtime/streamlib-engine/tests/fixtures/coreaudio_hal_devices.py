@@ -4,9 +4,9 @@
 """The Core Audio HAL as the audio fixtures read it on macOS, through ctypes alone.
 
 The frameworks loaded once, the property selectors and the structures the HAL
-hands back, each device's streams, formats and data source, and the Mac's
-built-in speaker and microphone named by UID. `coreaudio_process_tap` builds its
-taps and aggregate devices on this.
+hands back, each device's streams, formats and data source, the Mac's default
+input, which a test may move, and its built-in speaker and microphone named by
+UID. `coreaudio_process_tap` builds its taps and aggregate devices on this.
 """
 
 import ctypes
@@ -47,6 +47,7 @@ PROPERTY_SCOPE_OUTPUT = four_char_code("outp")
 
 HARDWARE_PROPERTY_DEVICES = four_char_code("dev#")
 HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE = four_char_code("dOut")
+HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE = four_char_code("dIn ")
 HARDWARE_PROPERTY_TRANSLATE_PID_TO_PROCESS_OBJECT = four_char_code("id2p")
 DEVICE_PROPERTY_DEVICE_UID = four_char_code("uid ")
 OBJECT_PROPERTY_NAME = four_char_code("lnam")
@@ -199,6 +200,15 @@ class _MacFrameworks:
             ctypes.c_void_p,
         ]
         core_audio.AudioObjectGetPropertyData.restype = ctypes.c_int32
+        core_audio.AudioObjectSetPropertyData.argtypes = [
+            ctypes.c_uint32,
+            address,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+        ]
+        core_audio.AudioObjectSetPropertyData.restype = ctypes.c_int32
         core_audio.AudioHardwareCreateProcessTap.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_uint32),
@@ -473,6 +483,32 @@ def device_with_uid(uid: str) -> Optional[CoreAudioDevice]:
 def default_output_device() -> Optional[CoreAudioDevice]:
     object_id = _uint32_property(AUDIO_SYSTEM_OBJECT_ID, HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE)
     return describe_device(object_id) if object_id else None
+
+
+def default_input_device() -> Optional[CoreAudioDevice]:
+    object_id = _uint32_property(AUDIO_SYSTEM_OBJECT_ID, HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE)
+    return describe_device(object_id) if object_id else None
+
+
+def make_the_default_input_device(device: CoreAudioDevice) -> None:
+    """Make `device` the Mac's default input, as System Settings › Sound does."""
+    address = _AudioObjectPropertyAddress(
+        HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE, PROPERTY_SCOPE_GLOBAL, PROPERTY_ELEMENT_MAIN
+    )
+    object_id = ctypes.c_uint32(device.object_id)
+    status = mac_frameworks().core_audio.AudioObjectSetPropertyData(
+        AUDIO_SYSTEM_OBJECT_ID,
+        ctypes.byref(address),
+        0,
+        None,
+        ctypes.sizeof(object_id),
+        ctypes.byref(object_id),
+    )
+    if status != 0:
+        raise CoreAudioFixtureError(
+            f"the default input could not be made {device.name} ({device.uid}): "
+            f"{four_char_code_text(status)}"
+        )
 
 
 def built_in_speaker_among(devices) -> Optional[CoreAudioDevice]:

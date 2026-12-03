@@ -64,10 +64,10 @@ def _log_the_camera_opened(capture: "_CameraCapture") -> None:
 @node.meta(
     description=(
         "Captures a camera — V4L2 on Linux, AVFoundation on macOS — and converts each frame "
-        "on the GPU, with no CPU copy. On macOS a stream someone loads or starts asks for camera "
-        "access without waiting, and frames begin once the user allows it; a stream the runtime "
-        "re-loads on its own never asks, and its camera fails to open until access has been "
-        "answered."
+        "on the GPU, with no CPU copy. On macOS a project someone opens asks for camera access "
+        "without waiting, and frames begin once the user allows it; a project the runtime opens "
+        "again on its own as it starts never asks, and its camera fails to open until access has "
+        "been answered."
     ),
 )
 @node(execution="manual", paced_by_real_time=True)
@@ -112,7 +112,7 @@ def CameraSource(
     """A camera, published as RGBA pictures.
 
     The open camera is a computed value: a change to any input closes the capture it has and
-    opens the camera again while the stream plays, so two captures never publish on `video` at
+    opens the camera again while the stream runs, so two captures never publish on `video` at
     once. A camera that fails to open shows on the node, and nothing publishes until the next
     set.
     """
