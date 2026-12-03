@@ -143,7 +143,7 @@ def test_a_helper_dying_soon_after_every_start_is_restarted_four_times_then_left
     restarts = exits_soon["components"]["helper_process_restarts"]
     assert restarts["restart_count"] == 4, restarts
     assert "exit status: 17" in restarts["last_exit_reason"], restarts
-    tatolabd.await_stderr_containing("died 5 times in a row")
+    tatolabd.await_stderr_containing("ended 5 times in a row")
     assert node_named(graph(), "keeps-running")["components"]["state"] == "Running"
     time.sleep(3.0)
     assert node_named(graph(), "exits-soon")["components"]["state"] == "Error", (
