@@ -17,7 +17,7 @@ use super::connect_on_a_test_thread::{
 use crate::core::compiler::Compiler;
 use crate::core::descriptors::{
     DeclaredPinType, NodeClassImportPath, NodeClassShortName, NodeDescriptor, PinDeclaration,
-    PinGroupDescriptor, PinType, PortDescriptor,
+    PinGroupDescriptor, PinLinkOutcome, PinLinkVerdict, PinType, PortDescriptor,
 };
 use crate::core::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
@@ -556,7 +556,13 @@ fn a_check_of_a_link_into_a_slot_of_a_node_type_grows_its_group_as_connect_does(
         panic!("one verdict for the one port: {verdicts:?}");
     };
     assert!(
-        matches!(verdict, Ok(None)),
+        matches!(
+            verdict,
+            Ok(Some(PinLinkVerdict {
+                outcome: PinLinkOutcome::Connects,
+                ..
+            }))
+        ),
         "a Float into a Float slot connects: {verdict:?}"
     );
     assert_eq!(
