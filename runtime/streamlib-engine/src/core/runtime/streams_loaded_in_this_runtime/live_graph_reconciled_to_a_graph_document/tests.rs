@@ -815,7 +815,7 @@ fn a_saved_link_the_engine_cannot_wire_is_set_aside_and_the_stream_plays_without
         "{set_aside:?}"
     );
     assert_eq!(
-        stream.why_its_graph_as_held_keeps_this_stream_from_playing(),
+        stream.why_its_graph_as_held_keeps_this_stream_from_running(),
         None
     );
 

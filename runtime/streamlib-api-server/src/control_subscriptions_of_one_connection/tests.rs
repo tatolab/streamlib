@@ -23,7 +23,7 @@ fn a_follower_of_input_values_alone_is_sent_missed_and_no_other_graph_change() {
     for change in [
         StreamGraphChangeKindOnTheWire::Edited,
         StreamGraphChangeKindOnTheWire::NodeStateChanged,
-        StreamGraphChangeKindOnTheWire::PlaybackStateChanged,
+        StreamGraphChangeKindOnTheWire::StartedOrEnded,
         StreamGraphChangeKindOnTheWire::Missed,
     ] {
         assert!(graph.is_sent_the_graph_change(change), "{change:?}");

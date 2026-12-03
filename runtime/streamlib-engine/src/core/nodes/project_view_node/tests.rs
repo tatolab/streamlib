@@ -198,7 +198,7 @@ fn each_output_a_panel_writes_is_a_value_publishing_its_same_named_setting_read_
     assert_eq!(
         setting.lifetime,
         NodeValueLifetime::Reset,
-        "what a panel writes is live data, which no Stop keeps"
+        "what a panel writes is live data, which no close keeps"
     );
     assert!(
         descriptor.outputs[0].flows_as_a_value(),

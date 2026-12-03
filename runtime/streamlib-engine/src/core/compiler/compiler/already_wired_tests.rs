@@ -101,8 +101,14 @@ fn a_node_removed_and_torn_down_at_a_stop_in_one_batch_leaves_once_removed() {
     use crate::core::graph::WhyTheNodeLeaves;
 
     for reasons in [
-        [WhyTheNodeLeaves::Removed, WhyTheNodeLeaves::TornDownAtAStop],
-        [WhyTheNodeLeaves::TornDownAtAStop, WhyTheNodeLeaves::Removed],
+        [
+            WhyTheNodeLeaves::Removed,
+            WhyTheNodeLeaves::TornDownWithItsStreamsRun,
+        ],
+        [
+            WhyTheNodeLeaves::TornDownWithItsStreamsRun,
+            WhyTheNodeLeaves::Removed,
+        ],
     ] {
         let node_run_id = NodeRunId::new();
 

@@ -4,7 +4,7 @@
 //! Hosting the machine's streams: the engine built over the state directory,
 //! the previous run's crash counted against the recorded streams, the local
 //! API served at its fixed socket, every recorded
-//! stream neither stopped nor failed re-loaded, the run until a machine shutdown is
+//! stream neither closed nor failed re-loaded, the run until a machine shutdown is
 //! requested and every stream has ended, and a teardown that drops the engine
 //! — or leaves it beneath the threads a stream abandoned.
 

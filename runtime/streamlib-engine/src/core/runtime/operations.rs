@@ -353,8 +353,8 @@ pub trait RuntimeOperations: Send + Sync {
     ) -> BoxFuture<'_, Result<uuid::Uuid>>;
 
     /// The top-level `GraphInput` declaring the stream's input `input_name`, whose `value` input
-    /// a set naming no node sets, and why its node does not run while the stream's playback is
-    /// not stopped. Refused for a name no top-level `GraphInput` declares, naming the stream's
+    /// a set naming no node sets, and why its node does not run while the stream is not held
+    /// from its document. Refused for a name no top-level `GraphInput` declares, naming the stream's
     /// inputs.
     fn the_top_level_graph_input_declaring(
         &self,

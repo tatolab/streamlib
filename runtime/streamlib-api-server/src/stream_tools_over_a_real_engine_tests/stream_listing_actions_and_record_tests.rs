@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! List, stop and remove against an engine recording its streams: each stream listed by its id,
+//! List, close and remove against an engine recording its streams: each stream listed by its id,
 //! `open_viewer` and `set_stream_clock_scale` refused where they cannot act, a stream's time held
 //! and released, the stream tools acting
 //! on graph documents and loaded streams, and the records an earlier runtime wrote or a failed run
@@ -34,13 +34,13 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         stream_id
     }
 
-    /// Record `project`'s stream `stream_name` with its graph document, stopped when
-    /// `stopped` says so, and not loaded; returns its id.
+    /// Record `project`'s stream `stream_name` with its graph document, closed when `closed`
+    /// says so, and not loaded; returns its id.
     fn a_stream_recorded_and_not_loaded(
         &self,
         project: &ProjectWithGraphDocuments,
         stream_name: &str,
-        stopped: bool,
+        closed: bool,
     ) -> String {
         project.write_the_graph_document(the_graph_of_a_stream_named(stream_name));
         let mut record = StreamRecord::of_a_running_stream(
@@ -48,7 +48,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             project.location_of(stream_name),
             &project.stream_environment(),
         );
-        record.stopped = stopped;
+        record.closed = closed;
         self.stream_records()
             .write(&record)
             .expect("the record is written");
@@ -89,9 +89,9 @@ async fn list_streams_lists_each_stream_by_id_and_every_tool_resolves_that_id_ex
 
     let location_of = |stream_name: &str| project.location_on_the_wire_of(stream_name);
     let mut expected_streams = vec![
-        json!({ "stream": live, "display_name": "live", "location": location_of("live"), "state": "running", "condition": { "load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
-        json!({ "stream": parked, "display_name": "parked", "location": location_of("parked"), "state": "stopped", "condition": { "load": "not_loaded", "playback": "stopped", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
-        json!({ "stream": waiting, "display_name": "waiting", "location": location_of("waiting"), "state": "running", "condition": { "load": "not_loaded", "playback": "playing", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": live, "display_name": "live", "location": location_of("live"), "state": "running", "condition": { "load": "loaded", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": parked, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": waiting, "display_name": "waiting", "location": location_of("waiting"), "state": "running", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
     ];
     expected_streams.sort_by_key(|listed| listed["stream"].as_str().unwrap().to_string());
     assert_eq!(listed, json!({ "streams": expected_streams }));
@@ -179,12 +179,12 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
         .engine
         .loaded_stream_of_the_id(&live)
         .expect("the stream is loaded")
-        .hold_stopped_without_a_start();
-    let stopped_result =
-        tool_call_over_the_connection(&client, "open_viewer", the_ports_viewer).await;
+        .hold_from_its_document_without_a_start();
+    let held_result = tool_call_over_the_connection(&client, "open_viewer", the_ports_viewer).await;
     assert_eq!(
-        stopped_result["structuredContent"]["refusal"]["not_running_because"], "playback_stopped",
-        "{stopped_result}"
+        held_result["structuredContent"]["refusal"]["not_running_because"],
+        "held_from_its_document",
+        "{held_result}"
     );
     let unknown = tool_answer(
         &tool_call_over_the_connection(
@@ -291,11 +291,11 @@ async fn set_stream_time_held_holds_and_releases_a_loaded_streams_time_and_lists
     );
 }
 
-/// Stop and remove a project through the tools: each queues its action and
+/// Close and remove a project through the tools: each queues its action and
 /// answers it at once, refuses what it cannot do naming why with nothing
 /// queued, and its action leaves the state directory as it says.
 #[tokio::test(flavor = "multi_thread")]
-async fn stop_playback_and_remove_project_queue_actions_on_the_streams_the_runtime_holds() {
+async fn close_project_and_remove_project_queue_actions_on_the_streams_the_runtime_holds() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("live"));
     let live = engine.a_stream_its_host_loaded_without_its_start(&project, "live");
@@ -310,49 +310,50 @@ async fn stop_playback_and_remove_project_queue_actions_on_the_streams_the_runti
     };
 
     let refusal = call(
-        "stop_playback",
+        "close_project",
         json!({ "project_directory": "relative/project" }),
     )
     .await
-    .expect_err("a relative project directory does not stop");
+    .expect_err("a relative project directory does not close");
     assert!(refusal.contains("absolute"), "{refusal}");
 
-    let stop = call(
-        "stop_playback",
+    let close = call(
+        "close_project",
         json!({ "project_directory": project.path() }),
     )
     .await
     .unwrap();
     assert_eq!(
-        stop["project_directory"],
+        close["project_directory"],
         std::fs::canonicalize(project.path())
             .unwrap()
             .display()
             .to_string(),
-        "{stop}"
+        "{close}"
     );
-    let stopped = the_stream_action_once_finished(
+    let closed = the_stream_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
-        stop["action"].as_str().unwrap(),
+        close["action"].as_str().unwrap(),
     )
     .await;
-    assert_eq!(stopped["kind"], "stop", "{stopped}");
-    assert_eq!(stopped["state"], "done", "{stopped}");
-    assert_eq!(
-        stopped["streams"].as_array().unwrap().len(),
-        1,
-        "the stopped `parked` is left out of the stop: {stopped}"
+    assert_eq!(closed["kind"], "close", "{closed}");
+    assert_eq!(closed["state"], "done", "{closed}");
+    assert!(
+        closed["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|stream| stream["stream"] == live.as_str() && stream["state"] == "closed"),
+        "{closed}"
     );
-    assert_eq!(stopped["streams"][0]["stream"], live.as_str(), "{stopped}");
-    assert_eq!(stopped["streams"][0]["state"], "stopped", "{stopped}");
     assert!(engine.engine.ids_of_the_loaded_streams().is_empty());
     let refusal = call(
-        "stop_playback",
+        "close_project",
         json!({ "project_directory": project.path() }),
     )
     .await
-    .expect_err("a project none of whose streams runs does not stop again");
-    assert!(refusal.contains("none to stop"), "{refusal}");
+    .expect_err("a closed project does not close again");
+    assert!(refusal.contains("is not open"), "{refusal}");
 
     let removal = call(
         "remove_project",

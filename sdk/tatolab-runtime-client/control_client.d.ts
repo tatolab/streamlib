@@ -140,7 +140,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   open_project(params: ControlOperations["open_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["open_project"]["result"]>;
   /**
-   * Queue a soft reload of an open project from disk, keeping its playback.
+   * Queue a soft reload of an open project from disk.
    */
   reload_project(params: ControlOperations["reload_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["reload_project"]["result"]>;
   /**
@@ -148,17 +148,9 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   close_project(params: ControlOperations["close_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["close_project"]["result"]>;
   /**
-   * Queue the removal of a project from the runtime: its streams are stopped and their records forgotten.
+   * Queue the removal of a project from the runtime: its streams are unloaded and their records forgotten.
    */
   remove_project(params: ControlOperations["remove_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_project"]["result"]>;
-  /**
-   * Queue the start of an open project's playback.
-   */
-  start_playback(params: ControlOperations["start_playback"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["start_playback"]["result"]>;
-  /**
-   * Queue the stop of a project's playback, its streams staying loaded.
-   */
-  stop_playback(params: ControlOperations["stop_playback"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["stop_playback"]["result"]>;
   /**
    * Describe one stream action by its id: its state, its step and each stream it reached.
    */
@@ -352,7 +344,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   on_project_changed(listener: (params: ControlNotifications["project_changed"]) => void): () => void;
   /**
-   * Hear each `stream_graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a playback change, new drops, raises or link states, or `missed`.
+   * Hear each `stream_graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.
    */
   on_stream_graph_changed(listener: (params: ControlNotifications["stream_graph_changed"]) => void): () => void;
   /**

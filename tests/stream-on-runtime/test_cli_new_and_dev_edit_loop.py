@@ -198,8 +198,8 @@ def test_the_scaffolded_app_reaches_a_running_graph(
         STARTER_SOURCE_OUTPUT_PORT,
         SCAFFOLD_OBSERVATION_WINDOW_SECONDS,
     )
-    queued_stop = local_api.call_tool("stop_playback", {"project_directory": str(app_directory)})
-    assert local_api.stream_action_once_ended(queued_stop["action"])["state"] == "done"
+    queued_close = local_api.call_tool("close_project", {"project_directory": str(app_directory)})
+    assert local_api.stream_action_once_ended(queued_close["action"])["state"] == "done"
 
     stream_output = the_first_streams_output(tatolabd, stream_id)
     assert_the_stream_carried_live_video(
@@ -278,7 +278,7 @@ def test_every_helper_interpreter_goes_live_inside_the_startup_budget(
     )
     fleet.interrupt()
     assert fleet.await_exit(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0, fleet.recent_stderr()
-    assert fleet.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0, (
+    assert fleet.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0, (
         f"a graph of {HELPER_PLACED_NODE_COUNT} helpers must still unload cleanly"
     )
     tatolabd.await_stderr_containing(

@@ -41,7 +41,7 @@ use crate::core::{Error, Result};
 mod input_values_set_live;
 mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;
-mod live_input_values_at_load_and_stop;
+mod live_input_values_at_load;
 mod shutdown_and_teardown;
 mod start_and_stop;
 mod stream_time_hold;
@@ -124,9 +124,10 @@ pub struct LoadedStreamInThisRuntime {
     /// start or a stop on it would wait for itself on.
     pub(in crate::core::runtime) thread_holding_a_graph_edit_batch:
         Mutex<Option<std::thread::ThreadId>>,
-    /// Whether its playback is stopped and its graph held to read and edit, until its next
-    /// start.
-    is_held_stopped: AtomicBool,
+    /// Whether it is held from its document — its graph there to read and edit, nothing
+    /// running — because it failed before or at its start, until its next start, or because
+    /// its project is closed or still being prepared and it is held to be read or edited alone.
+    is_held_from_its_document: AtomicBool,
     /// The task that starts this stream again by itself while its start was refused, until a
     /// start lands or nothing is left to start; `None` before its first refusal. Ended with the
     /// stream, or when a later refusal hands it another.
@@ -349,7 +350,7 @@ impl LoadedStreamInThisRuntime {
             graph_only_nodes_as_drawn: Mutex::new(GraphOnlyNodesAsDrawn::default()),
             one_writer_of_the_graph_at_a_time: Arc::new(tokio::sync::Mutex::new(())),
             thread_holding_a_graph_edit_batch: Mutex::new(None),
-            is_held_stopped: AtomicBool::new(false),
+            is_held_from_its_document: AtomicBool::new(false),
             start_again_after_its_refusal: Mutex::new(None),
             hand_over_of_what_wires_into_settings_carry: Mutex::new(None),
             engine_resources_shared_by_every_stream,

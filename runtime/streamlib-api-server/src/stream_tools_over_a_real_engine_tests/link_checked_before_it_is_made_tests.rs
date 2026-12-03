@@ -767,7 +767,7 @@ async fn check_link_refuses_unchecked_a_link_reaching_a_fragment_node() {
     );
 }
 
-/// A saved graph holding a second link into a port an island feeds loads into a stopped stream,
+/// A saved graph holding a second link into a port an island feeds loads into a stream not started,
 /// as a saved graph's link is judged leniently so the graph opens, while a fresh `connect` of
 /// that same link, once it is taken out, is refused.
 ///

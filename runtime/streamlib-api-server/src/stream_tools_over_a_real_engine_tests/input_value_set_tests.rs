@@ -239,7 +239,7 @@ async fn a_setting_is_set_by_its_name_with_set_node_input_value() {
 /// A live set on a loaded stream that is not started reaches its node and leaves the document
 /// and the history as they were; a live set with no value takes the live value off.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_live_input_value_on_a_stopped_stream_reaches_its_node_and_is_not_saved() {
+async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_saved() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");

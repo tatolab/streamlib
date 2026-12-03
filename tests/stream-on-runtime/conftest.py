@@ -84,7 +84,7 @@ STREAM_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN = re.compile(
     r"\[stop\] Queued removal of (?P<node_count>\d+) node\(s\)"
 )
 
-#: The line `tatolab open`, `play`, `reload`, `stop` and `rm` print for the stream action they
+#: The line `tatolab open`, `reload`, `close` and `rm` print for the stream action they
 #: queued, and `tatolab dev`'s note on standard error for each action it queues, prefixed
 #: `tatolab dev: `.
 QUEUED_STREAM_ACTION_LINE_PATTERN = re.compile(
@@ -92,7 +92,7 @@ QUEUED_STREAM_ACTION_LINE_PATTERN = re.compile(
 )
 
 #: The verb `run_stream` starts a stream with: the open of its project, which runs it.
-OPEN_AND_PLAY_VERB = "open"
+OPEN_VERB = "open"
 
 TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS = 120.0
 
@@ -266,8 +266,8 @@ class StartedRuntimeProcesses:
 
 
 class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
-    """A started `tatolab open --play` or `tatolab dev`. `open --play` prints `<action> queued:
-    open of <project>` — the open runs the project, and `--play` adds nothing — and exits 0 once
+    """A started `tatolab open` or `tatolab dev`. `open` prints `<action> queued:
+    open of <project>` — the open runs the project — and exits 0 once
     it is queued, and 1 with its refusal on standard error. `dev` writes that line as a note on
     standard error — its open, or a load when the project is already open, then a load per
     settled save — and follows the project's log on standard output; a Ctrl-C to it ends the
@@ -301,10 +301,10 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
             self._tatolab_commands.private_machine_directories.machine_directories.local_api_socket_path
         )
 
-    def _actions_open_and_play_queued(
+    def _actions_open_queued(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS
     ) -> "list[re.Match[str]]":
-        """Each action `open --play` queued — its open — once it exited 0; a refused one fails
+        """Each action `open` queued — its open — once it exited 0; a refused one fails
         the test with the refusal."""
         exit_status = self.await_exit(timeout=timeout)
         assert exit_status == 0, (
@@ -321,12 +321,12 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def queued_action(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> str:
-        """The id of the `occurrence`-th load this verb queued, the open first. `open --play`
+        """The id of the `occurrence`-th load this verb queued, the open first. `open`
         queues one: it is waited to its exit, and a refused load fails the test with the
         refusal."""
         if self.verb != "dev":
-            assert occurrence == 1, "`tatolab open --play` queues one open"
-            return self._actions_open_and_play_queued(timeout=timeout)[-1].group("action")
+            assert occurrence == 1, "`tatolab open` queues one open"
+            return self._actions_open_queued(timeout=timeout)[-1].group("action")
         queued_note_count = 0
 
         def observe(line: str) -> Any:
@@ -392,19 +392,19 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def actions_once_ended(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "list[dict[str, Any]]":
-        """`describe_stream_action` of the `occurrence`-th load — or, for `open --play`, of its
+        """`describe_stream_action` of the `occurrence`-th load — or, for `open`, of its
         open — once each ended."""
         if self.verb == "dev":
             return [self.action_once_ended(timeout=timeout, occurrence=occurrence)]
         return [
             self._local_api().stream_action_once_ended(queued.group("action"), timeout=timeout)
-            for queued in self._actions_open_and_play_queued(timeout=timeout)
+            for queued in self._actions_open_queued(timeout=timeout)
         ]
 
     def failed_stream(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "tuple[str, str] | None":
-        """The stream the `occurrence`-th load — or, for `open --play`, its open — recorded
+        """The stream the `occurrence`-th load — or, for `open`, its open — recorded
         failed and why, as the runtime lists it; `None` when it took in
         none failed."""
         ended_actions = self.actions_once_ended(timeout=timeout, occurrence=occurrence)
@@ -426,33 +426,33 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         failed_stream = self.failed_stream()
         return failed_stream[1] if failed_stream is not None else None
 
-    def stop_the_stream(self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS) -> int:
-        """Run `tatolab stop --dir <dir>` on the project this load ran, once its stream is
-        loaded, to its exit, and follow the stop it queued to its end; return its exit status.
-        Every stream of the project is unloaded and recorded stopped."""
+    def close_the_project(self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS) -> int:
+        """Run `tatolab close --dir <dir>` on the project this load ran, once its stream is
+        loaded, to its exit, and follow the close it queued to its end; return its exit status.
+        Every stream of the project is unloaded and recorded closed."""
         self.await_loaded(timeout=timeout)
-        stop = self._tatolab_commands.start_tatolab(
-            "stop", "--dir", self.project_dir_argument, working_directory=self.working_directory
+        close = self._tatolab_commands.start_tatolab(
+            "close", "--dir", self.project_dir_argument, working_directory=self.working_directory
         )
-        exit_status = stop.await_exit(timeout=timeout)
+        exit_status = close.await_exit(timeout=timeout)
         assert exit_status == 0, (
-            f"`tatolab stop --dir {self.project_dir_argument}` exited {exit_status}; "
+            f"`tatolab close --dir {self.project_dir_argument}` exited {exit_status}; "
             f"standard error:\n"
-            f"{stop.recent_stderr()}"
+            f"{close.recent_stderr()}"
         )
-        queued_stop = QUEUED_STREAM_ACTION_LINE_PATTERN.search(stop.stdout_text)
-        assert queued_stop is not None, f"`tatolab stop` printed no action: {stop.stdout_text}"
-        stop_once_ended = self._local_api().stream_action_once_ended(
-            queued_stop.group("action"), timeout=timeout
+        queued_close = QUEUED_STREAM_ACTION_LINE_PATTERN.search(close.stdout_text)
+        assert queued_close is not None, f"`tatolab close` printed no action: {close.stdout_text}"
+        close_once_ended = self._local_api().stream_action_once_ended(
+            queued_close.group("action"), timeout=timeout
         )
-        assert stop_once_ended["state"] == "done", stop_once_ended
+        assert close_once_ended["state"] == "done", close_once_ended
         return exit_status
 
 
 @dataclass
 class TatolabCommandsOfThisTest:
     """Starts the runtime unit's `tatolab` in this test's machine environment, and
-    turns what a test hands a loading fixture into the project `tatolab open --play` loads."""
+    turns what a test hands a loading fixture into the project `tatolab open` loads."""
 
     runtime_unit: RuntimeUnitUnderTest
     private_machine_directories: PrivateMachineDirectories
@@ -497,7 +497,7 @@ class TatolabCommandsOfThisTest:
         project_directory: "Path | None" = None,
         node_interpreter: "Path | None" = None,
     ) -> TatolabRunOfAProject:
-        """The `tatolab open --play` that loads `stream_or_graph`; see the module docstring."""
+        """The `tatolab open` that loads `stream_or_graph`; see the module docstring."""
         if isinstance(stream_or_graph, TatolabRunOfAProject):
             assert project_directory is None and node_interpreter is None, (
                 "a project run as it is names its own project"
@@ -523,7 +523,7 @@ class TatolabCommandsOfThisTest:
 
 class TatolabdUnderTest(RuntimeProcessUnderTest):
     """This test's started `tatolabd`, its local API at `<root>/run/local-api.sock`,
-    and the streams run on it with `tatolab open --play`."""
+    and the streams run on it with `tatolab open`."""
 
     def __init__(
         self,
@@ -536,7 +536,7 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
         )
         self._tatolab_commands = tatolab_commands
         self.machine_directories = tatolab_commands.private_machine_directories.machine_directories
-        #: Each `tatolab open --play` or `dev` started on this `tatolabd`, in order.
+        #: Each `tatolab open` or `dev` started on this `tatolabd`, in order.
         self.stream_runs: "list[TatolabRunOrDevOnTheRuntime]" = []
 
     @property
@@ -575,9 +575,9 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
     def await_the_latest_stream_loaded(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS
     ) -> str:
-        """Follow the latest `tatolab open --play`'s load to its end; return the id of the stream it
+        """Follow the latest `tatolab open`'s load to its end; return the id of the stream it
         loaded."""
-        assert self.stream_runs, "no `tatolab open --play` was started on this tatolabd"
+        assert self.stream_runs, "no `tatolab open` was started on this tatolabd"
         return self.stream_runs[-1].await_loaded(timeout=timeout)["stream_id"]
 
     def run_stream(
@@ -587,7 +587,7 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
         project_directory: "Path | None" = None,
         node_interpreter: "Path | None" = None,
         extra_environment: "dict[str, str | None] | None" = None,
-        verb: str = OPEN_AND_PLAY_VERB,
+        verb: str = OPEN_VERB,
     ) -> TatolabRunOrDevOnTheRuntime:
         tatolab_run = self._tatolab_commands.tatolab_run_of(
             stream_or_graph,
@@ -595,7 +595,7 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
             node_interpreter=node_interpreter,
         )
         stream_run = self._tatolab_commands.start_tatolab(
-            *([verb, "--play"] if verb == OPEN_AND_PLAY_VERB else [verb]),
+            verb,
             "--dir",
             tatolab_run.dir_argument,
             working_directory=tatolab_run.working_directory,
@@ -614,7 +614,7 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
 
 @dataclass(frozen=True)
 class StreamRunWithNoVulkanDriverOutcome:
-    """How one `tatolab open --play` on a `tatolabd` that reaches no Vulkan driver ended."""
+    """How one `tatolab open` on a `tatolabd` that reaches no Vulkan driver ended."""
 
     #: Whether the stream's graph loaded — its start then refused at the GPU.
     loaded: bool
@@ -625,14 +625,14 @@ class StreamRunWithNoVulkanDriverOutcome:
     #: recorded failed.
     failed_or_refused: bool
     #: Why: the failed stream's `failed_because` as the runtime listed it, the failed load's
-    #: `failed_because`, or `tatolab open --play`'s refusal, from its `error: <reason>` line on.
+    #: `failed_because`, or `tatolab open`'s refusal, from its `error: <reason>` line on.
     failed_or_refused_because: "str | None"
     tatolab_run_stderr_text: str
-    #: `tatolabd`'s standard error from the moment `tatolab open --play` started.
+    #: `tatolabd`'s standard error from the moment `tatolab open` started.
     tatolabd_stderr_text_during_the_run: str
     #: The runtime it ran on, still serving.
     tatolabd: TatolabdUnderTest
-    #: The `tatolab open --play` that loaded it: for a hand-written graph, its project's
+    #: The `tatolab open` that loaded it: for a hand-written graph, its project's
     #: `working_directory/.venv/bin/python` is the wrapper the runtime started.
     tatolab_run: TatolabRunOfAProject
     #: The graph of each stream the run took in, by stream id, as the runtime served it once

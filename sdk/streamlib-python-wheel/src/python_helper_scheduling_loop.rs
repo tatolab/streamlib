@@ -126,53 +126,6 @@ impl NodeSchedulingLoopHostInThisHelper {
         }
     }
 
-    /// Wait on `fds` for up to `longest_wait`, each readable entry marked.
-    ///
-    /// On macOS the helper's main thread also does what CoreMediaIO hands it
-    /// at least every [`MAIN_RUN_LOOP_SERVED_EVERY`], so a camera a node adds
-    /// or that comes back later reaches the node's lookup on another thread.
-    #[cfg(target_os = "macos")]
-    fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
-        use streamlib::sdk::engine::apple_main_run_loop::{
-            on_the_main_thread, run_what_the_main_run_loop_holds,
-        };
-        if !on_the_main_thread() {
-            return Self::poll_readable_once(fds, longest_wait);
-        }
-        let waiting_since = std::time::Instant::now();
-        loop {
-            run_what_the_main_run_loop_holds();
-            let left = longest_wait.saturating_sub(waiting_since.elapsed());
-            let ready_count = Self::poll_readable_once(fds, left.min(MAIN_RUN_LOOP_SERVED_EVERY))?;
-            if ready_count > 0 || left <= MAIN_RUN_LOOP_SERVED_EVERY {
-                return Ok(ready_count);
-            }
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
-        Self::poll_readable_once(fds, longest_wait)
-    }
-
-    fn poll_readable_once(
-        fds: &mut [libc::pollfd],
-        longest_wait: Duration,
-    ) -> std::io::Result<usize> {
-        let timeout_ms = longest_wait
-            .as_nanos()
-            .div_ceil(1_000_000)
-            .min(i32::MAX as u128) as libc::c_int;
-        // SAFETY: `fds` is a valid, exclusively borrowed array of pollfd for
-        // the duration of the call.
-        let ready_count =
-            unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) };
-        if ready_count < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(ready_count as usize)
-    }
-
     fn lifecycle_command_arrival_pollfd(&self) -> libc::pollfd {
         libc::pollfd {
             fd: self.lifecycle_command_arrival_fd,
@@ -188,7 +141,7 @@ impl NodeSchedulingLoopHostInThisHelper {
         longest_wait: Duration,
     ) -> NodeSchedulingLoopControl {
         let mut fds = [self.lifecycle_command_arrival_pollfd()];
-        match Self::poll_readable(&mut fds, longest_wait) {
+        match poll_readable(&mut fds, longest_wait) {
             Ok(0) => self.control_after_what_arrived(),
             Ok(_) => self.take_the_control_its_fd_announced(),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
@@ -322,7 +275,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             },
             self.lifecycle_command_arrival_pollfd(),
         ];
-        match Self::poll_readable(&mut fds, longest_wait) {
+        match poll_readable(&mut fds, longest_wait) {
             Ok(_) => {
                 if fds[0].revents & libc::POLLIN != 0 {
                     publish_listener.take_every_publish_noted();
@@ -342,5 +295,77 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             }
         }
         a_step_opened_after(helper_stream_clock_open_step_index())
+    }
+}
+
+/// Wait on `fds` for up to `longest_wait`, each readable entry marked.
+///
+/// On macOS the helper's main thread also does what CoreMediaIO hands it
+/// at least every [`MAIN_RUN_LOOP_SERVED_EVERY`], so a camera a node adds
+/// or that comes back later reaches the node's lookup on another thread.
+#[cfg(target_os = "macos")]
+fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
+    use streamlib::sdk::engine::apple_main_run_loop::{
+        on_the_main_thread, run_what_the_main_run_loop_holds,
+    };
+    if !on_the_main_thread() {
+        return poll_readable_once(fds, longest_wait);
+    }
+    let waiting_since = std::time::Instant::now();
+    loop {
+        run_what_the_main_run_loop_holds();
+        let left = longest_wait.saturating_sub(waiting_since.elapsed());
+        let ready_count = poll_readable_once(fds, left.min(MAIN_RUN_LOOP_SERVED_EVERY))?;
+        if ready_count > 0 || left <= MAIN_RUN_LOOP_SERVED_EVERY {
+            return Ok(ready_count);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
+    poll_readable_once(fds, longest_wait)
+}
+
+fn poll_readable_once(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
+    let timeout_ms = longest_wait
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .min(i32::MAX as u128) as libc::c_int;
+    // SAFETY: `fds` is a valid, exclusively borrowed array of pollfd for
+    // the duration of the call.
+    let ready_count =
+        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) };
+    if ready_count < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(ready_count as usize)
+}
+
+/// Wait up to `longest_wait_seconds` (forever when `None`) for `fd` to become
+/// readable, with the GIL released; whether it did. On macOS the main thread
+/// does what CoreMediaIO hands it meanwhile, so a helper whose main thread
+/// waits here between lifecycle commands still sees a camera a node adds.
+#[pyfunction]
+#[pyo3(signature = (fd, longest_wait_seconds=None))]
+pub(crate) fn wait_until_readable(
+    python: Python<'_>,
+    fd: RawFd,
+    longest_wait_seconds: Option<f64>,
+) -> PyResult<bool> {
+    let longest_wait = longest_wait_seconds
+        .map(|seconds| Duration::from_secs_f64(seconds.max(0.0)))
+        .unwrap_or(Duration::from_millis(i32::MAX as u64));
+    let mut fds = [libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    }];
+    loop {
+        match python.detach(|| poll_readable(&mut fds, longest_wait)) {
+            Ok(ready_count) => return Ok(ready_count > 0),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => python.check_signals()?,
+            Err(e) => return Err(e.into()),
+        }
     }
 }

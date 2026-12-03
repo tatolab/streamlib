@@ -23,12 +23,11 @@ enum AStartAgain {
     Landed,
     /// It was refused again, and the stream still waits to start.
     RefusedAgain,
-    /// It was not tried, and the stream still waits to start: a stop, close or removal queued on it
-    /// may yet be cancelled, or its record could not be read.
+    /// It was not tried, and the stream still waits to start: a close or removal queued on it may
+    /// yet be cancelled, or its record could not be read.
     NotYet,
-    /// Nothing is left to start: the stream ended or was taken out of the runtime, a stop or a
-    /// close reached it, a start of its owner's landed, or it was refused for a reason a start
-    /// again does not cure.
+    /// Nothing is left to start: the stream ended or was taken out of the runtime, a close reached
+    /// it, or it was refused for a reason a start again does not cure.
     NothingLeftToStart,
 }
 
@@ -42,7 +41,7 @@ impl Runner {
         stream: &Arc<LoadedStreamInThisRuntime>,
         refused_as: StreamFailureKind,
     ) {
-        hold_a_stream_whose_start_was_refused_stopped(stream);
+        hold_a_stream_whose_start_was_refused_from_its_document(stream);
         if stream.has_ended() || !refused_as.is_a_refused_start_the_runtime_makes_again() {
             return;
         }
@@ -66,7 +65,7 @@ impl Runner {
     }
 
     /// Start `stream` again, its start refused, unless nothing is left to start: it is the
-    /// stream of its id this runtime holds, held stopped, and its record says the runtime starts
+    /// stream of its id this runtime holds, held from its document, and its record says the runtime starts
     /// it again by itself. A start that lands forgets the refused start on its record; one
     /// refused again holds the stream as its first refusal did and records the new refusal.
     fn start_again_a_stream_whose_start_was_refused(
@@ -81,7 +80,7 @@ impl Runner {
         if !still_this_stream
             || is_the_machines_shutdown_requested()
             || stream.has_ended()
-            || !stream.is_held_stopped()
+            || !stream.is_held_from_its_document()
         {
             return AStartAgain::NothingLeftToStart;
         }
@@ -130,7 +129,7 @@ impl Runner {
                         }
                     )
                 });
-                hold_a_stream_whose_start_was_refused_stopped(stream);
+                hold_a_stream_whose_start_was_refused_from_its_document(stream);
                 let ended = stream.has_ended();
                 if let Err(not_recorded) =
                     self.change_the_record_of_the_stream(&stream_id, |record| {

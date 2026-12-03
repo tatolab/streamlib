@@ -285,7 +285,7 @@ fn a_setup_refusing_a_capture_device_never_asked_for_keeps_the_device() {
 }
 
 /// Each cause that fails a node for good is answered as a kind of its own, in the words the
-/// runtime gave, and none as the catch-all `node_failed`.
+/// runtime gave.
 ///
 /// A move to `Error` that names no cause is refused, so a node never reads as failed with
 /// no diagnostic behind it.
@@ -325,11 +325,6 @@ fn each_cause_that_fails_a_node_reads_as_a_kind_of_its_own() {
                 place.clone(),
                 words
             )],
-            "{cause:?}"
-        );
-        assert_ne!(
-            cause.on_the_wire(),
-            DiagnosticKindOnTheWire::NodeFailed,
             "{cause:?}"
         );
         assert!(

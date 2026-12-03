@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import select
 import sys
 import traceback
 from typing import Any, Optional
@@ -29,6 +28,7 @@ from tatolab.runtime._engine import (
     read_each_unlinked_input_port_as_its_pin_value,
     run_the_scheduling_loop_of_this_helper,
     take_each_function_node_raise_newly_noted,
+    wait_until_readable,
     why_each_function_node_its_islands_call_is_raising,
 )
 from tatolab.runtime._function_node_compilation import (
@@ -189,7 +189,7 @@ class HelperProcessLifecycle:
             self._take_the_new_values_at_a_tick()
             self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
             self._send_transparent_frames_while_the_node_is_not_ready()
-            select.select([self._bridge.lifecycle_command_arrival_fd()], [], [], tick_seconds)
+            wait_until_readable(self._bridge.lifecycle_command_arrival_fd(), tick_seconds)
         return self._bridge.next_lifecycle_command()
 
     def _take_the_new_values_at_a_tick(self) -> None:

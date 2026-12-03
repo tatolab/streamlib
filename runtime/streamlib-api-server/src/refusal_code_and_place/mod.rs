@@ -186,8 +186,8 @@ impl RefusalCodeAndPlace {
                 ..
             } => Self {
                 not_running_because: Some(match not_running_because {
-                    WhyANodeOfAStreamIsNotRunning::PlaybackStopped => {
-                        NodeNotRunningBecauseOnTheWire::PlaybackStopped
+                    WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument => {
+                        NodeNotRunningBecauseOnTheWire::HeldFromItsDocument
                     }
                     WhyANodeOfAStreamIsNotRunning::Preparing => {
                         NodeNotRunningBecauseOnTheWire::Preparing

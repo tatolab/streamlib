@@ -89,7 +89,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
     );
     assert_eq!(record.location.project, project_file.project);
     assert!(
-        !record.stopped,
+        !record.closed,
         "a created project is opened running: {record:?}"
     );
     assert_eq!(*first_commits.lock(), [project_directory]);
@@ -420,19 +420,11 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
         runner
             .every_loaded_stream()
             .iter()
-            .all(|held| !held.is_held_stopped() && held.runtime_context.lock().is_some()),
-        "an open starts every stream, with no `start_playback` sent"
-    );
-    assert!(
-        runner
-            .stream_actions_under_way()
-            .iter()
-            .all(|action| action.kind != StreamActionKind::StartPlayback),
-        "{:?}",
-        runner.stream_actions_under_way()
+            .all(|held| !held.is_held_from_its_document() && held.runtime_context.lock().is_some()),
+        "an open starts every stream"
     );
     let record = the_record_of(state_directory.path(), &project.stream_id_of("camera"));
-    assert!(!record.stopped && !record.is_failed(), "{record:?}");
+    assert!(!record.closed && !record.is_failed(), "{record:?}");
 }
 
 #[test]
@@ -454,7 +446,7 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
     assert_eq!(closed.kind, StreamActionKind::Close);
     assert!(runner.ids_of_the_loaded_streams().is_empty());
     let record = the_record_of(state_directory.path(), &camera);
-    assert!(record.closed && record.stopped, "{record:?}");
+    assert!(record.closed, "{record:?}");
     assert!(record.pending_stream_actions.is_empty(), "{record:?}");
     assert!(
         project.path().join(".venv").exists(),
@@ -477,37 +469,6 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
     );
 }
 
-#[test]
-#[serial]
-fn a_reload_of_an_open_stopped_project_keeps_its_streams_held_stopped() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    a_project_opened_and_stopped_on(&runner, &project);
-
-    let queued = runner
-        .reload_project(project_open_or_reload_request_of(project.path()))
-        .expect("a reload of an open project is queued");
-    let reloaded = the_stream_action_once_finished(&runner, &queued.action_id);
-
-    assert_eq!(reloaded.state, StreamActionState::Done, "{reloaded:?}");
-    assert_eq!(reloaded.kind, StreamActionKind::Load);
-    assert!(
-        reloaded
-            .streams
-            .iter()
-            .all(|stream| stream.state == Some(StreamListingState::Stopped)),
-        "{reloaded:?}"
-    );
-    let held = runner.every_loaded_stream();
-    assert!(!held.is_empty());
-    assert!(
-        held.iter()
-            .all(|held| held.is_held_stopped() && held.runtime_context.lock().is_none()),
-        "a reload starts nothing"
-    );
-}
-
 /// The graph of a stream named `stream_name` holding two nodes, `source` and `second`.
 fn the_graph_of_a_stream_named_holding_a_second_node(stream_name: &str) -> serde_json::Value {
     let mut graph = the_graph_of_a_stream_named(stream_name);
@@ -526,7 +487,7 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
+    a_project_opened_on(&runner, &project);
     let opened = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert_eq!(opened.node_count(), 1);
 
@@ -539,14 +500,14 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_
         "the stream is kept, not loaded again"
     );
     assert_eq!(kept.node_count(), 2, "the second node is reconciled in");
-    assert!(kept.is_held_stopped() && kept.runtime_context.lock().is_none());
+    assert!(!kept.is_held_from_its_document() && kept.runtime_context.lock().is_some());
     assert_eq!(
         reloaded
             .streams
             .iter()
             .map(|stream| (stream.stream_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Stopped))],
+        [(camera.as_str(), Some(StreamListingState::Running))],
         "{reloaded:?}"
     );
 }
@@ -558,7 +519,7 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
+    a_project_opened_on(&runner, &project);
     let opened = runner.loaded_stream_of_the_id(&camera).unwrap();
 
     create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("nodes"))
@@ -571,7 +532,7 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
         !Arc::ptr_eq(&opened, &loaded_again),
         "the stream is loaded again"
     );
-    assert!(loaded_again.is_held_stopped());
+    assert!(!loaded_again.is_held_from_its_document());
 }
 
 #[test]
@@ -917,4 +878,106 @@ fn a_stream_this_runtime_does_not_list_is_not_held_from_any_document() {
         .expect("a stream not listed is refused");
 
     assert!(matches!(refusal, Error::NotFound(_)), "{refusal}");
+}
+
+#[test]
+#[serial]
+fn a_lifecycle_verb_on_a_project_in_another_state_is_refused_naming_the_verb_that_fits() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let never_opened = ProjectWithGraphDocuments::with_no_venv();
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    a_recorded_stream_loaded_without_its_start(
+        &runner,
+        state_directory.path(),
+        &a_record_of(&project, "camera"),
+    );
+
+    for relative_refusal in [
+        refusal_of(runner.open_project(project_open_or_reload_request_of(Path::new("relative")))),
+        refusal_of(runner.reload_project(project_open_or_reload_request_of(Path::new("relative")))),
+        refusal_of(runner.close_project(Path::new("relative"))),
+    ] {
+        assert!(relative_refusal.contains("absolute"), "{relative_refusal}");
+    }
+    let not_open_refusal =
+        refusal_of(runner.reload_project(project_open_or_reload_request_of(never_opened.path())));
+    assert!(
+        not_open_refusal.contains("is not open") && not_open_refusal.contains("`open_project`"),
+        "{not_open_refusal}"
+    );
+    let refusal = refusal_of(runner.close_project(never_opened.path()));
+    assert!(refusal.contains("is not open"), "{refusal}");
+    let refusal =
+        refusal_of(runner.open_project(project_open_or_reload_request_of(project.path())));
+    assert!(
+        refusal.contains("already open") && refusal.contains("`reload_project`"),
+        "{refusal}"
+    );
+}
+
+const LEVEL_NODE_UUID: &str = "9e9e9e9e-9e9e-4e9e-8e9e-9e9e9e9e9e9e";
+
+/// The graph of a stream `levels` holding one `GraphInput`, `level`, of `pin_type` saving
+/// `value`.
+fn the_graph_of_a_stream_holding_a_graph_input_saving(
+    pin_type: serde_json::Value,
+    value: serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({
+        "stream": "levels",
+        "nodes": [{ "id": LEVEL_NODE_UUID, "name": "level", "type": "tatolab.stream:GraphInput",
+                    "input_values": { "port": "level", "pin_type": pin_type, "value": value } }],
+        "links": [],
+    })
+}
+
+/// A reload keeping a running stream whose document now gives its Graph Input another type and
+/// a value of it hands the running Input the new type and value.
+///
+/// Mental-revert: leaving a kept node whose setting changed unhanded keeps the running Input
+/// holding its Float.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+#[serial]
+fn a_reload_retyping_a_running_graph_input_hands_it_the_new_type_and_value() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project =
+        ProjectWithGraphDocuments::holding(the_graph_of_a_stream_holding_a_graph_input_saving(
+            serde_json::json!({ "type": "float" }),
+            serde_json::json!(0.1),
+        ));
+    let levels = project.stream_id_of("levels");
+    runner
+        .load_the_project_off_its_queue(project.run_request())
+        .unwrap();
+    let running = runner.loaded_stream_of_the_id(&levels).unwrap();
+    assert_eq!(running.status(), RuntimeStatus::Started);
+
+    project.write_the_graph_document(the_graph_of_a_stream_holding_a_graph_input_saving(
+        serde_json::json!({ "type": "string" }),
+        serde_json::json!("x"),
+    ));
+    the_project_reloaded(&runner, &project);
+
+    let reloaded = runner.loaded_stream_of_the_id(&levels).unwrap();
+    let level = reloaded
+        .the_live_nodes()
+        .into_iter()
+        .find(|node| node.display_name == "level")
+        .expect("the stream holds its Input");
+    assert_eq!(
+        (
+            level.input_values.get("pin_type"),
+            level.input_values.get("value")
+        ),
+        (
+            Some(&serde_json::json!({ "type": "string" })),
+            Some(&serde_json::json!("x"))
+        )
+    );
 }

@@ -182,7 +182,7 @@ async fn a_constant_holding_a_string_hands_it_to_the_node_reading_it() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }
 

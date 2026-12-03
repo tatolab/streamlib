@@ -152,6 +152,6 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
         .collect();
     assert_eq!(states, [&json!("wired")], "{links}");
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }

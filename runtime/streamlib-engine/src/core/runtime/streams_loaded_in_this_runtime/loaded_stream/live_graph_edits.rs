@@ -327,11 +327,11 @@ impl LoadedStreamInThisRuntime {
         Ok(why_its_node_code_did_not_describe)
     }
 
-    /// Why this stream cannot play: a node of its graph is of a type its node code did not
+    /// Why this stream cannot run: a node of its graph is of a type its node code did not
     /// describe, held as a placeholder; `None` when none is. A link of its document set aside,
-    /// which the engine does not wire, keeps nothing from playing: the stream plays without it.
-    pub fn why_its_graph_as_held_keeps_this_stream_from_playing(&self) -> Option<StreamFailure> {
-        self.why_a_node_of_a_type_not_described_keeps_this_stream_from_playing()
+    /// which the engine does not wire, keeps nothing from running: the stream runs without it.
+    pub fn why_its_graph_as_held_keeps_this_stream_from_running(&self) -> Option<StreamFailure> {
+        self.why_a_node_of_a_type_not_described_keeps_this_stream_from_running()
     }
 
     /// Each diagnostic a node of this stream's graph carries, in the order the graph holds them.
@@ -348,8 +348,8 @@ impl LoadedStreamInThisRuntime {
     }
 
     /// Why a node of a type its node code did not describe, held as a placeholder, keeps
-    /// this stream from playing.
-    fn why_a_node_of_a_type_not_described_keeps_this_stream_from_playing(
+    /// this stream from running.
+    fn why_a_node_of_a_type_not_described_keeps_this_stream_from_running(
         &self,
     ) -> Option<StreamFailure> {
         if let Some(why_none_of_its_node_code_is_read) = self
@@ -393,7 +393,7 @@ impl LoadedStreamInThisRuntime {
     /// resolves, each node added under its name, and each link connected by
     /// name as a saved graph's link, each from a function node after the
     /// others. A link the engine cannot wire is set aside, so the stream opens
-    /// and plays without it.
+    /// and runs without it.
     ///
     /// The load is made as graph edits held for one commit, so it is compiled and announced
     /// once every node and link stands.

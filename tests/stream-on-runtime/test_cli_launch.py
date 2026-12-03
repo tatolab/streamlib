@@ -1,13 +1,13 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`tatolab open --play` / `dev` loading a project's stream into the machine's runtime, end to end.
+"""`tatolab open` / `dev` loading a project's stream into the machine's runtime, end to end.
 
 The runtime reads each graph document of the project, runs its Python nodes in
 the project's own venv — here a symlink to the suite venv, holding
 `tatolab-stream` and nothing of the runtime — loads each stream and records it: the local API names it by its stream id, every
 observation verb reaches it through the one socket, and it runs on once the
-`tatolab` that loaded it has returned or been stopped, until `tatolab stop`.
+`tatolab` that loaded it has returned or been stopped, until `tatolab close`.
 Starting a stream initializes a GPU context, so the module needs a device.
 """
 
@@ -88,16 +88,16 @@ def assert_only_its_owner_can_open(local_api_socket_path: Path) -> None:
 
 
 @pytest.mark.parametrize("verb", ["open", "dev"])
-def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_stop(
+def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_close(
     verb: str,
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     """The MVP minute's observable half, for both verbs.
 
-    `open --play` returns once the open is accepted and `dev` is ended by a Ctrl-C;
+    `open` returns once the open is accepted and `dev` is ended by a Ctrl-C;
     neither ends the stream, which the runtime records and runs on until
-    `tatolab stop` — so a divergence in load, listing or persistence between
+    `tatolab close` — so a divergence in load, listing or persistence between
     them is a defect in the load path itself.
     """
     app_directory = make_tatolab_project({"stream.py": STREAM_WITH_ONE_TEST_PATTERN_SOURCE})
@@ -127,7 +127,7 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_stop
             "stream_asset": stream_asset,
         },
         "state": "running",
-        "condition": {"load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": []},
+        "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
         "node_count": 1,
         "failed_because": None,
         "capture_devices_whose_access_was_never_asked_for": [],
@@ -152,17 +152,18 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_stop
     )
     assert the_stream_stopped_log_line(stream_id) not in tatolabd.stderr_text
 
-    assert stream_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert stream_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
     tatolabd.await_stderr_containing(
         the_stream_stopped_log_line(stream_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
     )
-    listed_stopped = {
+    listed_closed = {
         **listed_running,
-        "state": "stopped",
-        "condition": {**listed_running["condition"], "playback": "stopped"},
+        "state": "closed",
+        "condition": {**listed_running["condition"], "load": "not_loaded"},
+        "node_count": None,
     }
-    assert local_api.list_streams() == [listed_stopped], (
-        "`tatolab stop` holds the stream stopped with its graph and records it stopped"
+    assert local_api.list_streams() == [listed_closed], (
+        "`tatolab close` unloads the stream and records it closed"
     )
     assert tatolabd.process.poll() is None, "the runtime outlives the stream it unloaded"
 
@@ -346,7 +347,7 @@ def test_the_runtime_listens_on_tcp_at_its_loopback_http_alone(
         f"standard error ended:\n{tatolabd.recent_stderr()}"
     )
 
-    assert stream_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert stream_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 def succeeded(completed: "subprocess.CompletedProcess[str]") -> str:
@@ -404,7 +405,7 @@ def test_every_observation_verb_reaches_a_loaded_stream_through_the_local_api_so
 
     succeeded(run_tatolab_observation_verb("logs", "--stream", stream_id))
 
-    assert stream_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert stream_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 def iceoryx2_node_details_in(iceoryx2_domain_root: Path) -> "set[Path]":
@@ -438,7 +439,7 @@ def test_the_runtime_and_its_node_interpreter_share_the_runtime_directorys_iceor
     assert len(iceoryx2_node_details_before) == 1, sorted(map(str, iceoryx2_node_details_before))
     assert len(list(runtime_directory.glob("surface-share-*.sock"))) == 1
 
-    assert stream_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert stream_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 def test_a_native_block_added_without_config_reaches_a_running_graph(
@@ -475,7 +476,7 @@ def test_a_native_block_added_without_config_reaches_a_running_graph(
     )
     assert [node["type"] for node in running_graph["nodes"]].count(TEST_PATTERN_SOURCE_NODE_TYPE) == 1
 
-    assert stream_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert stream_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 def test_a_bad_config_is_reported_without_a_launcher_traceback(

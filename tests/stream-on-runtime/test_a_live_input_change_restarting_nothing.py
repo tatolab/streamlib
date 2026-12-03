@@ -293,13 +293,13 @@ def test_a_node_written_as_one_function_rebuilds_only_what_read_an_input_set_whi
         local_api.graph(stream=stream_id),
     )
 
-    stopped = local_api.call_tool(
-        "stop_playback", {"project_directory": listed["location"]["project_directory"]}
+    closed = local_api.call_tool(
+        "close_project", {"project_directory": listed["location"]["project_directory"]}
     )
-    assert local_api.stream_action_once_ended(stopped["action"])["state"] == "done"
+    assert local_api.stream_action_once_ended(closed["action"])["state"] == "done"
 
-    closed_at_the_stop = tatolabd.await_marker("LEVEL_CLOSED", occurrence=2)
-    assert closed_at_the_stop == {
+    closed_at_the_close = tatolabd.await_marker("LEVEL_CLOSED", occurrence=2)
+    assert closed_at_the_close == {
         "pid": first_read["pid"],
         "level": pytest.approx(0.75),
-    }, f"stopping the node closes the value its build made: {closed_at_the_stop}"
+    }, f"closing the project closes the value its build made: {closed_at_the_close}"

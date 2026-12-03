@@ -31,8 +31,9 @@ pub struct OutputPortNotExposedToTheReader {
 /// Why a node of a stream does not run, as a refusal names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhyANodeOfAStreamIsNotRunning {
-    /// Its project's playback is stopped.
-    PlaybackStopped,
+    /// Its stream holds its graph from its document with nothing running: it failed, or its
+    /// project is closed or still being prepared.
+    HeldFromItsDocument,
     /// Its stream is starting, or a compile has not reached the node yet.
     Preparing,
     /// The node failed.
@@ -43,7 +44,7 @@ impl WhyANodeOfAStreamIsNotRunning {
     /// The name the local API's wire spells it with.
     pub fn wire_name(self) -> &'static str {
         match self {
-            Self::PlaybackStopped => "playback_stopped",
+            Self::HeldFromItsDocument => "held_from_its_document",
             Self::Preparing => "preparing",
             Self::NodeFailed => "node_failed",
         }

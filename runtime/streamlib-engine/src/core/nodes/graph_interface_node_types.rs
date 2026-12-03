@@ -98,8 +98,8 @@ pub(crate) fn the_node_type_of_a_graph_input() -> Result<NodeDescriptor> {
         ),
         setting(
             GRAPH_INPUT_LIFETIME_CONFIG_KEY,
-            "How long a value a client sets lasts: kept through Stop and a restart, or reset at \
-             Stop.",
+            "How long a value a client sets lasts: kept through the project's close and a restart, \
+             or reset at the close.",
             PinType::Menu {
                 option_names: NodeValueLifetime::EVERY_LIFETIME
                     .map(|lifetime| lifetime.wire_name().to_string())

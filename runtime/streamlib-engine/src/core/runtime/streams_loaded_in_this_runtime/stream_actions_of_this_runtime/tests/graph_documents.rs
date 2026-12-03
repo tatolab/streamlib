@@ -504,9 +504,8 @@ fn a_project_moved_to_another_directory_keeps_each_streams_id_and_display_name()
     runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
-    runner
-        .stop_the_stream_finishing_its_pending_stop(&camera, None)
-        .unwrap();
+    let closed = runner.close_project(project.path()).unwrap();
+    the_stream_action_once_finished(&runner, &closed.action_id);
     let moved_to = project.path().with_file_name(format!(
         "{}-moved",
         project.path().file_name().unwrap().to_string_lossy()

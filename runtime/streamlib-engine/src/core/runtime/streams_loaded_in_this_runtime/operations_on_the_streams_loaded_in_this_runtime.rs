@@ -35,8 +35,8 @@ use crate::core::runtime::{
 /// stream a call names, a stream's node catalog, and the stream
 /// actions.
 ///
-/// `open_project`, `reload_project`, `close_project`, `remove_project` and the
-/// `start_playback` and `stop_playback` calls answer at once, their actions running on the project's stream action queue; every
+/// `open_project`, `reload_project`, `close_project` and `remove_project` answer at once, their
+/// actions running on the project's stream action queue; every
 /// other call may block on the stream table, so the local API calls each from a
 /// blocking task.
 ///
@@ -133,9 +133,6 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// [`Runner::close_project`].
     fn close_project(&self, project_directory: &Path) -> Result<StreamActionQueued>;
 
-    /// [`Runner::start_playback`].
-    fn start_playback(&self, project_directory: &Path) -> Result<StreamActionQueued>;
-
     /// [`Runner::make_the_projects_venv_current`].
     fn make_the_projects_venv_current(
         &self,
@@ -166,9 +163,6 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
         project: Uuid,
         stream_asset: Uuid,
     ) -> Result<Option<String>>;
-
-    /// [`Runner::stop_playback`].
-    fn stop_playback(&self, project_directory: &Path) -> Result<StreamActionQueued>;
 
     /// [`Runner::remove_project`].
     fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued>;
@@ -357,10 +351,6 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         Runner::close_project(self, project_directory)
     }
 
-    fn start_playback(&self, project_directory: &Path) -> Result<StreamActionQueued> {
-        Runner::start_playback(self, project_directory)
-    }
-
     fn make_the_projects_venv_current(
         &self,
         project_directory: &Path,
@@ -397,10 +387,6 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         stream_asset: Uuid,
     ) -> Result<Option<String>> {
         Runner::forget_the_stream_of_a_deleted_stream_asset(self, project, stream_asset)
-    }
-
-    fn stop_playback(&self, project_directory: &Path) -> Result<StreamActionQueued> {
-        Runner::stop_playback(self, project_directory)
     }
 
     fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {

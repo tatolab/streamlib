@@ -1,22 +1,21 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Why a stream cannot play, typed by what it is and where it applies, and a stream's condition
-//! as a listing answers it: its load, playback and health apart, with each diagnostic behind its
-//! health.
+//! Why a stream cannot run, typed by what it is and where it applies, and a stream's condition
+//! as a listing answers it: its load and health apart, with each diagnostic behind its health.
 
 use std::fmt;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, StreamConditionOnTheWire, StreamHealthOnTheWire,
-    StreamLoadOnTheWire, StreamPlaybackOnTheWire,
+    StreamLoadOnTheWire,
 };
 
 use super::machine_state_directory::StreamFailureKind;
 use super::project_stream_action_queue::StreamActionKind;
 use crate::core::Error;
 
-/// Why a stream cannot play: what its failure is, where it applies, in the runtime's words.
+/// Why a stream cannot run: what its failure is, where it applies, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamFailure {
     /// What the failure is.
@@ -89,13 +88,12 @@ impl From<StreamStartRefusal> for Error {
     }
 }
 
-/// The condition of a stream with `load` and `playback`: failed for `failure` when it has one,
+/// The condition of a stream with `load`: failed for `failure` when it has one,
 /// its diagnostic first, else degraded while any of `diagnostics_while_loaded`, each of its
 /// nodes', holds, else healthy. A failure a node already carries as its own diagnostic is
 /// answered by that node's alone.
 pub(crate) fn the_condition_of_a_stream(
     load: StreamLoadOnTheWire,
-    playback: StreamPlaybackOnTheWire,
     failure: Option<DiagnosticOnTheWire>,
     diagnostics_while_loaded: Vec<DiagnosticOnTheWire>,
 ) -> StreamConditionOnTheWire {
@@ -118,54 +116,28 @@ pub(crate) fn the_condition_of_a_stream(
         .collect();
     StreamConditionOnTheWire {
         load,
-        playback,
         health,
         diagnostics,
     }
 }
 
 /// The condition of a stream `listed` so while a stream action of `kind` works on it: loading
-/// or unloading, starting or stopping, as the action does. An action that loads, starts or
-/// unloads it retries or ends what failed, so it shows healthy; a stop keeps the listed health
-/// and diagnostics.
+/// or unloading, as the action does. An action that loads or unloads it retries or ends what
+/// failed, so it shows healthy.
 pub(crate) fn the_condition_while_an_action_works_on_it(
     kind: StreamActionKind,
     listed: StreamConditionOnTheWire,
 ) -> StreamConditionOnTheWire {
-    let loaded = listed.load == StreamLoadOnTheWire::Loaded;
-    let plays = matches!(
-        listed.playback,
-        StreamPlaybackOnTheWire::Playing | StreamPlaybackOnTheWire::Starting
-    );
     match kind {
         StreamActionKind::Open | StreamActionKind::Load | StreamActionKind::ReloadAtStart => {
-            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loading, listed.playback)
+            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loading)
         }
-        StreamActionKind::StartPlayback => StreamConditionOnTheWire::healthy(
-            if loaded {
-                StreamLoadOnTheWire::Loaded
-            } else {
-                StreamLoadOnTheWire::Loading
-            },
-            StreamPlaybackOnTheWire::Starting,
-        ),
-        StreamActionKind::Stop => StreamConditionOnTheWire {
-            playback: StreamPlaybackOnTheWire::Stopping,
-            ..listed
-        },
         StreamActionKind::Close | StreamActionKind::Remove | StreamActionKind::Delete => {
-            StreamConditionOnTheWire::healthy(
-                if loaded {
-                    StreamLoadOnTheWire::Unloading
-                } else {
-                    listed.load
-                },
-                if plays {
-                    StreamPlaybackOnTheWire::Stopping
-                } else {
-                    listed.playback
-                },
-            )
+            StreamConditionOnTheWire::healthy(if listed.load == StreamLoadOnTheWire::Loaded {
+                StreamLoadOnTheWire::Unloading
+            } else {
+                listed.load
+            })
         }
         StreamActionKind::MakeTheVenvCurrent => listed,
     }

@@ -199,7 +199,7 @@ impl LiveInputValuesOfAStream {
 
     /// Forget the values set live on inputs of `node` as it leaves the graph, as `why` it
     /// leaves says: removed, every one, the project's store forgetting each `kept` one; torn
-    /// down at a Stop, to be put back, each on a `reset` input, the `kept` ones held across.
+    /// down with its stream's run, none, each held for the node put back.
     pub fn forget_the_node(&self, node: Uuid, why: WhyTheNodeLeaves) {
         self.forget_the_node_but_the_inputs(node, why, &HashSet::new());
     }
@@ -212,26 +212,19 @@ impl LiveInputValuesOfAStream {
         why: WhyTheNodeLeaves,
         inputs_kept: &HashSet<String>,
     ) {
+        if why == WhyTheNodeLeaves::TornDownWithItsStreamsRun {
+            return;
+        }
         let forgotten = {
             let mut values = self.values.write();
-            match why {
-                WhyTheNodeLeaves::Removed if inputs_kept.is_empty() => values.remove(&node),
-                WhyTheNodeLeaves::Removed => values.get_mut(&node).map(|values_of_the_node| {
+            if inputs_kept.is_empty() {
+                values.remove(&node)
+            } else {
+                values.get_mut(&node).map(|values_of_the_node| {
                     values_of_the_node
                         .extract_if(.., |input, _| !inputs_kept.contains(input))
                         .collect()
-                }),
-                WhyTheNodeLeaves::TornDownAtAStop => {
-                    if let Some(values_of_the_node) = values.get_mut(&node) {
-                        values_of_the_node.retain(|input, live| {
-                            live.lifetime.is_kept() || inputs_kept.contains(input)
-                        });
-                        if values_of_the_node.is_empty() {
-                            values.remove(&node);
-                        }
-                    }
-                    None
-                }
+                })
             }
         };
         let Some(project_store) = self.kept_values_mirrored_into.as_ref() else {
@@ -244,24 +237,6 @@ impl LiveInputValuesOfAStream {
         {
             project_store.forget(node, &input);
         }
-    }
-
-    /// Forget every value set live on a `reset` input, as the stream stops, answering each
-    /// input forgotten as `(node, input)`.
-    pub(crate) fn forget_every_reset_value(&self) -> Vec<(Uuid, String)> {
-        let mut values = self.values.write();
-        let mut forgotten = Vec::new();
-        values.retain(|node, values_of_the_node| {
-            values_of_the_node.retain(|input, live| {
-                let kept = live.lifetime.is_kept();
-                if !kept {
-                    forgotten.push((*node, input.clone()));
-                }
-                kept
-            });
-            !values_of_the_node.is_empty()
-        });
-        forgotten
     }
 }
 
@@ -611,15 +586,6 @@ pub enum LiveInputValueSetRefusal {
         set_index: usize,
         /// Why its input does not take it.
         refusal: super::InputValueRefusal,
-    },
-    /// The value at `set_index` is on a `reset` input of a stream whose playback is stopped,
-    /// which holds no live value until it plays: its node does not run, because its playback is
-    /// stopped.
-    TheInputIsResetWhileStopped {
-        /// The index of the refused value among those asked.
-        set_index: usize,
-        /// Why, in the runtime's words, naming the node and the input.
-        runtime_words: String,
     },
     /// The value at `set_index` is on an input an earlier value of the same set is on, of the
     /// same node: it would replace the earlier value before the node is handed either, so one set

@@ -75,7 +75,7 @@ pub struct Graph {
     live_input_values: Arc<LiveInputValuesOfAStream>,
 
     /// The values the Value wires into this graph's settings read at setup carry, held apart
-    /// from its nodes and kept across a Stop.
+    /// from its nodes and kept across a restart of its run.
     values_wires_carry_into_settings: Arc<ValuesWiresCarryIntoSettings>,
 }
 
@@ -85,9 +85,10 @@ pub enum WhyTheNodeLeaves {
     /// Removed from the graph: every value set live on its inputs is forgotten, and the
     /// project's store forgets each kept one.
     Removed,
-    /// Torn down as its stream stops, to be put back as the graph held it: each value set live
-    /// on a `reset` input is forgotten, and each on a `kept` input held across.
-    TornDownAtAStop,
+    /// Torn down as its stream's run ends — the stream unloaded, or held from its document
+    /// after a refused start — to be put back as the graph held it: every value set live on its
+    /// inputs is held.
+    TornDownWithItsStreamsRun,
 }
 
 impl Default for Graph {

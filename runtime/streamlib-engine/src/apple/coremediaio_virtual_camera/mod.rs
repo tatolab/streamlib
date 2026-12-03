@@ -145,14 +145,21 @@ pub enum CoreMediaIoCameraRefusal {
     ///     crate::apple::camera_extension_activation::what_the_person_does_while_the_camera_is_not_running
     #[error("{TATO_STUDIO_CAMERA_NAME} is not running. {what_to_do}")]
     CameraNotRunning { what_to_do: String },
-    /// Tato Studio Camera runs but did not add the device a camera of another
-    /// name needs, which an extension older than the runtime leaves it in.
+    /// Tato Studio Camera runs but refused to add the device a camera of
+    /// another name needs, which an extension older than the runtime does.
     #[error(
         "{TATO_STUDIO_CAMERA_NAME} could not add the camera \"{camera_name}\": the camera Tato \
          Studio installed is older than this runtime. Update Tato Studio and open it again, or \
          clear the node's name to show on {TATO_STUDIO_CAMERA_NAME}"
     )]
     CameraNotAdded { camera_name: String },
+    /// Tato Studio Camera took the request to add the device, but the device
+    /// did not reach this process in time; playing again looks for it again.
+    #[error(
+        "{TATO_STUDIO_CAMERA_NAME} added the camera \"{camera_name}\", but it did not appear \
+         here in time. It is looked for again"
+    )]
+    CameraAddedButNotSeen { camera_name: String },
     /// The camera's device is there but offers no stream to feed, which only
     /// a damaged install leaves it in.
     #[error(
@@ -163,8 +170,8 @@ pub enum CoreMediaIoCameraRefusal {
     /// The extension refused to start the sink: another stream feeds the
     /// camera, and only one does at a time.
     #[error(
-        "{camera_name} is already showing another stream. Stop that stream, or give this \
-         camera another name, then play again"
+        "{camera_name} is already showing another stream. Close that stream's project, or give \
+         this camera another name, then open the project again"
     )]
     CameraFedByAnotherStream { camera_name: String },
     /// A CoreMediaIO, CoreVideo or CoreMedia call failed.
@@ -176,12 +183,14 @@ pub enum CoreMediaIoCameraRefusal {
 }
 
 impl From<CoreMediaIoCameraRefusal> for crate::core::Error {
-    /// The camera absent or fed by another stream is the device's refusal, missing or busy;
+    /// The camera absent, added but not yet seen, or fed by another stream is the device's
+    /// refusal, missing or busy;
     /// a damaged install, a failed call and a refused frame stay the camera's own.
     fn from(refusal: CoreMediaIoCameraRefusal) -> Self {
         let words = refusal.to_string();
         match refusal {
-            CoreMediaIoCameraRefusal::CameraNotRunning { .. } => {
+            CoreMediaIoCameraRefusal::CameraNotRunning { .. }
+            | CoreMediaIoCameraRefusal::CameraAddedButNotSeen { .. } => {
                 DeviceRefusal::new(WhyTheDeviceRefused::Missing, words).into()
             }
             CoreMediaIoCameraRefusal::CameraFedByAnotherStream { .. } => {
@@ -373,7 +382,9 @@ fn device_for_camera(camera_name: &str, device_uid: &str) -> Result<CmioObjectId
             return Ok(device);
         }
         if asked_at.elapsed() >= ADDED_DEVICE_APPEARS_WITHIN {
-            return Err(not_added());
+            return Err(CoreMediaIoCameraRefusal::CameraAddedButNotSeen {
+                camera_name: camera_name.to_string(),
+            });
         }
         crate::apple::main_run_loop::wait_running_the_main_run_loop(ADDED_DEVICE_LOOKUP_INTERVAL);
     }

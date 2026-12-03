@@ -34,7 +34,7 @@ const STOP_SIGNAL_EXIT_BOUND: Duration = Duration::from_secs(5);
 
 /// What `dev` notes when a stop signal ends its following.
 const STOPPED_FOLLOWING_NOTE: &str = "tatolab dev: stopped following; the project's streams keep \
-    running — `tatolab stop` stops one, `tatolab rm` removes the project";
+    running — `tatolab close` stops them, `tatolab rm` removes the project";
 
 /// A project directory of a test's own, holding a `stream.py`, and its canonical path.
 struct ScratchProject {
@@ -278,7 +278,7 @@ fn dev_queues_a_load_of_the_project_and_prints_each_record_under_its_folder_name
     drop(running_tatolab);
 }
 
-/// Ctrl-C ends `dev`'s following and leaves the project's streams loaded: no `stop_playback`, no
+/// Ctrl-C ends `dev`'s following and leaves the project's streams loaded: no `close_project`, no
 /// `remove_project`, exit 0.
 #[test]
 fn ctrl_c_on_dev_ends_the_following_and_never_stops_a_stream() {
@@ -414,8 +414,8 @@ fn dev_follows_on_after_a_refused_load_and_queues_another_load_for_each_save() {
     assert_every_call_rode_the_mcp_stdio_connection(&stub_local_api_server, "reload_project");
 }
 
-/// A project that is already open refuses `dev`'s open, so `dev` reloads it, asks for no
-/// playback of its own, and keeps reloading on each save.
+/// A project that is already open refuses `dev`'s open, so `dev` reloads it, queues nothing
+/// else of its own, and keeps reloading on each save.
 #[test]
 fn dev_reloads_a_project_already_open_and_reloads_it_on_each_save() {
     let isolated_machine_directories = IsolatedMachineDirectories::new();
@@ -639,7 +639,7 @@ fn dev_waits_for_a_save_when_the_runtime_answers_logs_with_a_page_it_cannot_read
     let (exit_status, standard_error_lines) =
         signal_and_wait_for_a_prompt_exit(running_tatolab, libc::SIGINT);
     assert_eq!(exit_status.code(), Some(0), "{standard_error_lines:?}");
-    assert_eq!(calls_to(&stub_local_api_server, "stop_playback"), 0);
+    assert_eq!(calls_to(&stub_local_api_server, "close_project"), 0);
 }
 
 /// The runtime closing `dev`'s connection is a crash: `dev` names it and the log folder the
@@ -833,7 +833,7 @@ fn the_stream_listed_running_from(project_directory: &Path) -> StubToolAnswer {
             "stream": STREAM_ID, "display_name": "main", "state": "running",
             "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
             "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
-            "condition": {"load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": []},
+            "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
         }]})
         .to_string(),
     )
@@ -888,7 +888,7 @@ fn ctrl_c_on_logs_follow_exits_zero_and_never_stops_the_stream() {
         signal_and_wait_for_a_prompt_exit(running_tatolab, libc::SIGINT);
 
     assert_eq!(exit_status.code(), Some(0), "{standard_error_lines:?}");
-    assert_eq!(calls_to(&stub_local_api_server, "stop_playback"), 0);
+    assert_eq!(calls_to(&stub_local_api_server, "close_project"), 0);
     assert_eq!(
         tool_calls_besides_logs(&stub_local_api_server),
         ["list_streams"]

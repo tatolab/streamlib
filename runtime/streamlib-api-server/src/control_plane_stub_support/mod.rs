@@ -580,14 +580,6 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     "close_project",
                 ))
             }
-            fn start_playback(
-                &self,
-                _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "start_playback",
-                ))
-            }
             fn make_the_projects_venv_current(
                 &self,
                 _project_directory: &::std::path::Path,
@@ -654,14 +646,6 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     "delete_asset",
                 ))
             }
-            fn stop_playback(
-                &self,
-                _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "stop_playback",
-                ))
-            }
             fn remove_project(
                 &self,
                 _project_directory: &::std::path::Path,
@@ -724,7 +708,6 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     failed_because: None,
                     condition: ::streamlib_runtime_client_contract::local_api_wire_contract::StreamConditionOnTheWire::healthy(
                         ::streamlib_runtime_client_contract::local_api_wire_contract::StreamLoadOnTheWire::Loaded,
-                        ::streamlib_runtime_client_contract::local_api_wire_contract::StreamPlaybackOnTheWire::Playing,
                     ),
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
                     stream_action_under_way: None,

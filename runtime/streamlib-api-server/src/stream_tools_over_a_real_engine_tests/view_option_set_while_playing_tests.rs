@@ -135,6 +135,6 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &stream_id).await;
     assert_eq!(listing["state"], "running", "{listing}");
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }

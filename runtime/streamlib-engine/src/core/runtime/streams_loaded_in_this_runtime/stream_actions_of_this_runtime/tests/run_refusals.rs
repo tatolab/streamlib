@@ -111,7 +111,7 @@ fn a_run_whose_id_a_record_of_another_location_holds_is_refused_naming_both_what
     assert_eq!(other_project.stream_id_of("camera"), camera);
 
     let holder_states: [(&str, fn(&mut StreamRecord)); 3] = [
-        ("stopped", |record| record.stopped = true),
+        ("closed", |record| record.closed = true),
         ("failed", |record| {
             record.failed_because = Some("it crashed the runtime".to_string())
         }),

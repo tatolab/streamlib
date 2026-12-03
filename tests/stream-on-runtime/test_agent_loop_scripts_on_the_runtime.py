@@ -207,4 +207,4 @@ def test_an_agent_loop_script_plays_through_on_a_runtime_unit(
     )
 
     assert list(answers) == [step.name for step in script.steps]
-    assert tatolab_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0

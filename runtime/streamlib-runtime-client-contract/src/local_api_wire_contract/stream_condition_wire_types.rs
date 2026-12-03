@@ -2,20 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A stream's condition as `list_streams` and `graph` answer it, each part apart: whether its
-//! graph is loaded, whether it plays, and whether it is healthy; and each problem a stream or a
-//! node has, as a typed diagnostic naming its kind, where it applies, the runtime's words and the
+//! graph is loaded and whether it is healthy; and each problem a stream or a node has, as a typed diagnostic naming its kind, where it applies, the runtime's words and the
 //! recovery that applies.
 
 use serde::{Deserialize, Serialize};
 
-/// A stream's load, playback and health, and every diagnostic that explains its health.
+/// A stream's load and health, and every diagnostic that explains its health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct StreamConditionOnTheWire {
     /// Whether its graph is loaded in the runtime.
     pub load: StreamLoadOnTheWire,
-    /// Whether it plays.
-    pub playback: StreamPlaybackOnTheWire,
     /// Whether it is healthy.
     pub health: StreamHealthOnTheWire,
     /// Each problem behind its health: the stream's own, then each of its nodes'. Empty while it
@@ -24,11 +21,10 @@ pub struct StreamConditionOnTheWire {
 }
 
 impl StreamConditionOnTheWire {
-    /// The condition of a healthy stream with `load` and `playback`.
-    pub fn healthy(load: StreamLoadOnTheWire, playback: StreamPlaybackOnTheWire) -> Self {
+    /// The condition of a healthy stream with `load`.
+    pub fn healthy(load: StreamLoadOnTheWire) -> Self {
         Self {
             load,
-            playback,
             health: StreamHealthOnTheWire::Healthy,
             diagnostics: Vec::new(),
         }
@@ -44,8 +40,8 @@ impl StreamConditionOnTheWire {
 pub enum StreamLoadOnTheWire {
     /// A stream action of its project loads it, or loads it again.
     Loading,
-    /// Loaded: its graph is held in the runtime to read and edit, whatever its playback and
-    /// health. A failed stream that is loaded holds its graph from its document.
+    /// Loaded: its graph is held in the runtime to read and edit, and it runs unless it is
+    /// failed. A failed stream that is loaded holds its graph from its document.
     Loaded,
     /// A stream action of its project unloads it.
     Unloading,
@@ -54,24 +50,6 @@ pub enum StreamLoadOnTheWire {
     // `#[serde(other)]` holds only on the last variant, so a new value goes above this one.
     #[serde(other)]
     NotLoaded,
-}
-
-/// Whether a stream plays. The set grows: a value a client does not know reads as `stopped`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
-#[serde(rename_all = "snake_case")]
-pub enum StreamPlaybackOnTheWire {
-    /// A stream action of its project starts its playback.
-    Starting,
-    /// Playing; or recorded playing, and played again once it loads at the runtime's start.
-    Playing,
-    /// A stream action of its project stops its playback.
-    Stopping,
-    /// Stopped: its nodes run nothing until `start_playback`.
-    // `#[serde(other)]` holds only on the last variant, so a new value goes above this one.
-    #[serde(other)]
-    Stopped,
 }
 
 /// Whether a stream is healthy. The set grows: a value a client does not know reads as
@@ -84,9 +62,9 @@ pub enum StreamHealthOnTheWire {
     /// Nothing is wrong with it.
     Healthy,
     /// A node of it failed, keeps raising or is not ready, or its graph document holds an edit its
-    /// running graph did not take, whatever its playback.
+    /// running graph did not take.
     Degraded,
-    /// It cannot play until the recovery its diagnostic names is made.
+    /// It cannot run until the recovery its diagnostic names is made, or the runtime retries it.
     // `#[serde(other)]` holds only on the last variant, so a new value goes above this one.
     #[serde(other)]
     Failed,
@@ -154,10 +132,6 @@ pub enum DiagnosticKindOnTheWire {
     ProjectVenvNotMade,
     /// The stream's code gave no graph, or its load was refused.
     LoadRefused,
-    /// The stream loaded, and its start was refused. A start refused now names its cause's own
-    /// kind; this one is sent only for a stream whose record was written before the causes had
-    /// kinds, until it is loaded again.
-    StartRefused,
     /// A node's type is not one its project's node code describes, so the node is held as its
     /// document writes it and runs nothing.
     NodeTypeNotDescribed,
@@ -167,9 +141,6 @@ pub enum DiagnosticKindOnTheWire {
     KeepsCrashingTheRuntime,
     /// An earlier runtime recorded the stream in a form this one does not load.
     RecordedByAnEarlierRuntime,
-    /// A node failed. The runtime never sends it, since each cause of a node's failure has a
-    /// kind of its own.
-    NodeFailed,
     /// A node's `process()` or function body keeps raising.
     NodeRaising,
     /// A running node says it is not ready yet.
@@ -278,8 +249,7 @@ impl DiagnosticKindOnTheWire {
             | Self::ComputedValueComparisonPanicked
             | Self::NodePanicked
             | Self::StreamClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
-            Self::NodeFailed
-            | Self::NodePacesItselfInASteppedClock
+            Self::NodePacesItselfInASteppedClock
             | Self::NodeIsolationTierUntrusted
             | Self::HelperProcessKeepsDying => DiagnosticRecoveryOnTheWire::FixTheCode,
             Self::NodeStartFailed
@@ -292,8 +262,7 @@ impl DiagnosticKindOnTheWire {
             Self::CaptureDeviceAccessNeverAskedFor => {
                 DiagnosticRecoveryOnTheWire::CloseAndOpenTheProject
             }
-            Self::StartRefused
-            | Self::GraphEditsHeldOpen
+            Self::GraphEditsHeldOpen
             | Self::GpuContextNotMade
             | Self::StreamClockBoardNotMade
             | Self::GraphCompileFailed
@@ -334,8 +303,6 @@ pub enum DiagnosticRecoveryOnTheWire {
     FixTheDependencies,
     /// Remove or reconnect the link the place names.
     FixTheLink,
-    /// Stop the stream's playback and start it again.
-    RestartThePlayback,
     /// Forget the stream with `remove_project` of the project directory its record names; this
     /// runtime never loads it. A record that names no project directory is not reached that way.
     RemoveTheStream,
@@ -361,8 +328,7 @@ pub enum DiagnosticRecoveryOnTheWire {
     /// it again by itself, after waits that double up to half a minute and at once on each edit
     /// of it, from the graph it holds then. An edit that removes what the words name starts it.
     WaitForTheStart,
-    /// Load the stream again with `reload_project` of its project; a stream whose graph is
-    /// loaded is retried by `start_playback` too.
+    /// Load the stream again with `reload_project` of its project.
     // `#[serde(other)]` holds only on the last variant, so a new recovery goes above this one.
     #[serde(other)]
     RetryTheLoad,
