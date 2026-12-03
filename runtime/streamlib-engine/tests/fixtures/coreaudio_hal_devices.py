@@ -5,8 +5,8 @@
 
 The frameworks loaded once, the property selectors and the structures the HAL
 hands back, each device's streams, formats and data source, the Mac's default
-input, which a test may move, and its built-in speaker and microphone named by UID. `coreaudio_process_tap` builds its
-taps and aggregate devices on this.
+input, which a test may move, and its built-in speaker and microphone named by
+UID. `coreaudio_process_tap` builds its taps and aggregate devices on this.
 """
 
 import ctypes

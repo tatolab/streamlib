@@ -5,11 +5,12 @@
 real device through `transact`, and no other node of their stream restarts; and a camera node that
 failed because its camera was unplugged runs once it is plugged in again.
 
-Attended: these open the Mac's real cameras and audio devices, so they run on a Mac that has two
-of the kind switched, from an application allowed the camera and the microphone (Terminal, say).
-Nothing is played: the speaker is wired to nothing. The default-input test moves the Mac's default
-input and puts it back. The camera plugged in is one Tato Studio Camera adds, so that test needs
-the camera extension allowed.
+Attended: these open the Mac's own camera and real audio devices, so they run from an application
+allowed the camera and the microphone (Terminal, say). They never open a camera or a microphone
+an iPhone carries over by Continuity, which would take over the person's phone. Nothing is
+played: the speaker is wired to nothing. The default-input test moves the Mac's default input and
+puts it back. The camera switched to and the camera plugged in are ones Tato Studio Camera adds
+for the suite, so those tests need the camera extension allowed.
 """
 
 from __future__ import annotations
@@ -30,7 +31,9 @@ from device_nodes_on_a_mac_streams import (
     SPEAKER_NODE_NAME,
     REPLUGGED_CAMERA_DEVICE_ID,
     REPLUGGED_CAMERA_NAME,
-    a_camera_a_microphone_and_a_speaker,
+    SECOND_CAMERA_DEVICE_ID,
+    TEST_PATTERN_EXTENT,
+    a_camera_a_microphone_a_speaker_and_a_second_camera,
     a_camera_naming_the_replugged_camera,
     a_microphone_and_a_speaker,
 )
@@ -73,9 +76,9 @@ CAMERA_ACCESS_DENIED = "Camera access is denied"
 TRANSPORT_TYPE_CONTINUITY_WIRELESS = "ccwl"
 #: Past the runtime's longest doubling wait between two opens of a missing device.
 REPLUGGED_CAMERA_OPENED_TIMEOUT_SECONDS = 45.0
-#: The size the replugged camera's test pattern is drawn at, small enough to cost nothing.
-REPLUGGED_CAMERA_PATTERN_EXTENT = {"width": 320, "height": 180}
-HELPER_PROCESS_STARTED = re.compile(r"\[(?P<node>[^\]]+)\] helper process started: pid=(?P<pid>\d+)")
+HELPER_PROCESS_STARTED = re.compile(
+    r"\[(?P<node>[^\]]+)\] helper process started: pid=(?P<pid>\d+)"
+)
 
 
 def the_devices_each_node_opened(stderr_text: str) -> "dict[str, list[str]]":
@@ -148,20 +151,19 @@ class DeviceStreamOnAMac:
         )
 
     def assert_frames_reach_the_next_node(self, node_name: str) -> None:
-        """Wait for the probe counting `node_name`'s frames to report more than it had."""
+        """Wait for the probe counting `node_name`'s frames to report twice more than it had: once
+        could still be frames the device switched from left queued on the link."""
         marker = FRAMES_READ_MARKER_BY_NODE_NAME[node_name]
         reported = self.tatolabd.stderr_text.count(marker)
         self.tatolabd.await_stderr_containing(
-            marker, occurrence=reported + 1, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
+            marker, occurrence=reported + 2, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
         )
 
     def assert_healthy_with_no_node_restarted_but(self, switched_node_name: str) -> None:
         """Every node runs in the one helper process it started in, has opened its device only
         at the start but the switched node, and the stream is healthy."""
         (listed,) = [
-            listed
-            for listed in self.local_api.list_streams()
-            if listed["stream"] == self.stream_id
+            listed for listed in self.local_api.list_streams() if listed["stream"] == self.stream_id
         ]
         assert listed["condition"]["health"] == "healthy", listed["condition"]
         assert listed["condition"]["diagnostics"] == [], listed["condition"]
@@ -208,26 +210,39 @@ def another_device_than(devices: "list[str]", opened: str, what: str) -> str:
     return others[0]
 
 
-def the_cameras(device_stream: DeviceStreamOnAMac) -> "list[str]":
-    listed = device_stream.local_api.call_tool("list_video_capture_devices", {})
-    return [device["id"] for device in listed["devices"]]
+def carried_from_an_iphone(uid: str) -> bool:
+    device = coreaudio_hal_devices.device_with_uid(uid)
+    return device is not None and device.transport_type == TRANSPORT_TYPE_CONTINUITY_WIRELESS
 
 
 def the_microphones(device_stream: DeviceStreamOnAMac) -> "list[str]":
-    """The microphones the runtime lists, the Mac's own first and one carried over the air from
-    an iPhone last: Continuity's link can take seconds to deliver, which is no switch's doing."""
+    """The microphones the runtime lists, the Mac's own first, and never one an iPhone carries
+    over by Continuity."""
     listed = device_stream.local_api.call_tool("list_audio_capture_devices", {})
-    microphones = [device["id"] for device in listed["devices"] if device["kind"] == "input"]
+    microphones = [
+        device["id"]
+        for device in listed["devices"]
+        if device["kind"] == "input" and not carried_from_an_iphone(device["id"])
+    ]
 
-    def steadiness(uid: str) -> int:
+    def built_in_first(uid: str) -> bool:
         device = coreaudio_hal_devices.device_with_uid(uid)
-        transport_type = device.transport_type if device is not None else ""
-        return {
-            coreaudio_hal_devices.TRANSPORT_TYPE_BUILT_IN: 0,
-            TRANSPORT_TYPE_CONTINUITY_WIRELESS: 2,
-        }.get(transport_type, 1)
+        return (
+            device is None or device.transport_type != coreaudio_hal_devices.TRANSPORT_TYPE_BUILT_IN
+        )
 
-    return sorted(microphones, key=steadiness)
+    return sorted(microphones, key=built_in_first)
+
+
+def the_default_input_unless_an_iphone_carries_it() -> "coreaudio_hal_devices.CoreAudioDevice":
+    """The Mac's default input, which a microphone left unnamed opens."""
+    default = coreaudio_hal_devices.default_input_device()
+    assert default is not None, "this Mac has no default input"
+    if default.transport_type == TRANSPORT_TYPE_CONTINUITY_WIRELESS:
+        pytest.skip(
+            "the Mac's default input is an iPhone's microphone, which the suite never opens"
+        )
+    return default
 
 
 def the_speakers() -> "list[coreaudio_hal_devices.CoreAudioDevice]":
@@ -241,20 +256,27 @@ def the_speakers() -> "list[coreaudio_hal_devices.CoreAudioDevice]":
 def test_a_running_camera_switched_to_another_camera_restarts_no_other_node(
     start_a_device_stream_on_a_mac: "Callable[[Any], DeviceStreamOnAMac]",
 ):
-    """Mental-revert: a switch that rebuilds the node or its stream starts a helper process again
+    """The camera starts on the Mac's own camera and switches to one Tato Studio Camera adds for
+    the suite.
+
+    Mental-revert: a switch that rebuilds the node or its stream starts a helper process again
     and reopens the microphone and the speaker; one that leaves the old capture open publishes
     from two cameras, which the capture's own takeover refuses."""
-    device_stream = start_a_device_stream_on_a_mac(a_camera_a_microphone_and_a_speaker)
+    device_stream = start_a_device_stream_on_a_mac(
+        a_camera_a_microphone_a_speaker_and_a_second_camera
+    )
     (first,) = device_stream.opened_at_the_start[CAMERA_NODE_NAME]
+    assert first != SECOND_CAMERA_DEVICE_ID, "the camera opened the suite's own camera first"
     device_stream.assert_frames_reach_the_next_node(CAMERA_NODE_NAME)
-    other = another_device_than(the_cameras(device_stream), first, "camera")
+    device_stream.tatolabd.await_stderr_containing("VirtualCameraSink: camera created")
 
-    device_stream.switch(CAMERA_NODE_NAME, other)
+    device_stream.switch(CAMERA_NODE_NAME, SECOND_CAMERA_DEVICE_ID)
     device_stream.await_opened(CAMERA_NODE_NAME, occurrence=2)
 
-    assert the_devices_each_node_opened(device_stream.tatolabd.stderr_text)[
-        CAMERA_NODE_NAME
-    ] == [first, other]
+    assert the_devices_each_node_opened(device_stream.tatolabd.stderr_text)[CAMERA_NODE_NAME] == [
+        first,
+        SECOND_CAMERA_DEVICE_ID,
+    ]
     device_stream.assert_frames_reach_the_next_node(CAMERA_NODE_NAME)
     device_stream.assert_healthy_with_no_node_restarted_but(CAMERA_NODE_NAME)
 
@@ -268,8 +290,7 @@ def test_a_running_microphone_switched_to_another_microphone_restarts_no_other_n
     and reopens the speaker; one that never closes the old capture leaves the node on it."""
     device_stream = start_a_device_stream_on_a_mac(a_microphone_and_a_speaker)
     device_stream.assert_frames_reach_the_next_node(MICROPHONE_NODE_NAME)
-    default = coreaudio_hal_devices.default_input_device()
-    assert default is not None, "this Mac has no default input"
+    default = the_default_input_unless_an_iphone_carries_it()
     other = another_device_than(the_microphones(device_stream), default.uid, "microphone")
 
     device_stream.switch(MICROPHONE_NODE_NAME, other)
@@ -299,9 +320,10 @@ def test_a_running_speaker_switched_to_another_output_restarts_no_other_node(
     device_stream.switch(SPEAKER_NODE_NAME, other)
     device_stream.await_opened(SPEAKER_NODE_NAME, occurrence=2)
 
-    assert the_devices_each_node_opened(device_stream.tatolabd.stderr_text)[
-        SPEAKER_NODE_NAME
-    ] == ["<default>", other]
+    assert the_devices_each_node_opened(device_stream.tatolabd.stderr_text)[SPEAKER_NODE_NAME] == [
+        "<default>",
+        other,
+    ]
     device_stream.assert_healthy_with_no_node_restarted_but(SPEAKER_NODE_NAME)
 
 
@@ -316,8 +338,7 @@ def test_the_default_input_moving_across_a_microphone_switch_fails_no_node(
     Mental-revert: a capture that took the default's move for its device going away ends, and the
     node stops publishing."""
     device_stream = start_a_device_stream_on_a_mac(a_microphone_and_a_speaker)
-    default = coreaudio_hal_devices.default_input_device()
-    assert default is not None, "this Mac has no default input"
+    default = the_default_input_unless_an_iphone_carries_it()
     microphones = the_microphones(device_stream)
     others = [uid for uid in microphones if uid != default.uid]
     if len(others) < 2:
@@ -366,7 +387,7 @@ def plug_the_replugged_camera_in(local_api: Any, stream_id: str) -> None:
                         "input": input_name,
                         "value": value,
                     }
-                    for input_name, value in REPLUGGED_CAMERA_PATTERN_EXTENT.items()
+                    for input_name, value in TEST_PATTERN_EXTENT.items()
                 ),
                 {
                     "operation": "add_node",

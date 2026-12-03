@@ -264,8 +264,8 @@ pub(crate) enum CaptureDeviceRefusal {
     DeniedByTheUser,
     /// A device-management profile or Screen Time forbids it.
     RestrictedOnThisMac,
-    /// Nobody has asked yet, and nobody loaded or started the stream, so the
-    /// user was not asked out of nowhere.
+    /// Nobody has asked yet, and nobody opened the project: the runtime opened
+    /// it on its own as it started, so the user was not asked out of nowhere.
     NeverAskedForAndNobodyActed,
 }
 
