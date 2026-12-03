@@ -17,9 +17,7 @@ use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
 use streamlib_runtime_client_contract::owner_only_file_written_whole::write_an_owner_only_file_whole;
 
 use crate::core::graph::is_in_exposed_name_cast_form;
-use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DiagnosticKindOnTheWire, StreamPlaybackOnTheWire,
-};
+use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
 use super::stream_condition::StreamFailure;
 use crate::core::runtime::{StreamEnvironment, StreamListingState, StreamLocation};
@@ -28,9 +26,19 @@ use crate::core::{Error, Result};
 /// The schema version of a stream record this runtime writes and reads.
 pub const STREAM_RECORD_SCHEMA_VERSION: u32 = 9;
 
-/// A field a record of this schema may carry from an earlier runtime: it is removed before the
-/// record is checked against its fields, so the record reads back playing.
-const RETIRED_PAUSED_FIELD: &str = "paused";
+/// Fields a record of this schema may carry from an earlier runtime, which held a stream paused
+/// or stopped: each is removed before the record is checked against its fields, so the record
+/// reads back running.
+const RETIRED_PLAYBACK_FIELDS: [&str; 2] = ["paused", "stopped"];
+
+/// The kind a pending stop an earlier runtime queued carries on a record: it is taken off before
+/// the record is read, since a stream is stopped only by its project's close.
+const RETIRED_PENDING_STOP_KIND: &str = "stop";
+
+/// The failure kind an earlier runtime gave every refused start, before each cause had its own:
+/// the failure is forgotten as the record is read, so the stream starts and a refusal names its
+/// own cause.
+const RETIRED_START_REFUSED_KIND: &str = "start_refused";
 
 /// The extension every stream record's file name carries.
 const STREAM_RECORD_FILE_EXTENSION: &str = "json";
@@ -43,9 +51,6 @@ pub enum StreamFailureKind {
     ProjectVenvNotMade,
     /// Its code gave no graph, or its load was refused.
     LoadRefused,
-    /// It loaded, and its start was refused. The runtime never writes it, since each cause of
-    /// a refused start has a kind of its own; an older record may still carry it.
-    StartRefused,
     /// Its start was refused: its shutdown had been requested.
     StreamShuttingDown,
     /// Its start was refused: its caller held graph edits of it open.
@@ -74,7 +79,6 @@ impl StreamFailureKind {
         match self {
             Self::ProjectVenvNotMade => DiagnosticKindOnTheWire::ProjectVenvNotMade,
             Self::LoadRefused => DiagnosticKindOnTheWire::LoadRefused,
-            Self::StartRefused => DiagnosticKindOnTheWire::StartRefused,
             Self::StreamShuttingDown => DiagnosticKindOnTheWire::StreamShuttingDown,
             Self::GraphEditsHeldOpen => DiagnosticKindOnTheWire::GraphEditsHeldOpen,
             Self::GpuContextNotMade => DiagnosticKindOnTheWire::GpuContextNotMade,
@@ -94,8 +98,7 @@ impl StreamFailureKind {
     /// diagnostic says to fix the code, and the start again its edit brings picks the fix up.
     pub fn is_a_refused_start_the_runtime_makes_again(self) -> bool {
         match self {
-            Self::StartRefused
-            | Self::GraphEditsHeldOpen
+            Self::GraphEditsHeldOpen
             | Self::GpuContextNotMade
             | Self::StreamClockNotRunnable
             | Self::StreamClockBoardNotMade
@@ -122,12 +125,9 @@ pub struct StreamRecord {
     pub location: StreamLocation,
     /// The project's venv interpreter, as it was spelled at the load.
     pub interpreter: PathBuf,
-    /// Whether its playback is stopped, so a restart holds it loaded and stopped.
-    pub stopped: bool,
-    /// Whether its project is closed, so a restart leaves it unloaded; a closed stream is
-    /// stopped too.
+    /// Whether its project is closed, so a restart leaves it unloaded.
     pub closed: bool,
-    /// Why the stream is failed, so the runtime's start holds it stopped until an
+    /// Why the stream is failed, so the runtime's start holds it from its document until an
     /// `open_project` or `reload_project` retries it — unless its start was refused, which the
     /// runtime makes again by itself; `None` when it is not failed.
     pub failed_because: Option<String>,
@@ -138,7 +138,7 @@ pub struct StreamRecord {
     /// How many of the runtime's crashes in a row, the last included, the
     /// stream was implicated in.
     pub runtime_crashes_in_a_row_implicating_it: u32,
-    /// The stop and remove actions queued on the stream and not yet
+    /// The close and remove actions queued on the stream and not yet
     /// finished, in queue order; each is finalised only by its own action.
     #[serde(default)]
     pub pending_stream_actions: Vec<PendingStreamActionOnTheRecord>,
@@ -159,8 +159,6 @@ pub struct PendingStreamActionOnTheRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PendingStreamActionKind {
-    /// Records the stream stopped.
-    Stop,
     /// Records the stream's project closed.
     Close,
     /// Forgets the record.
@@ -169,7 +167,7 @@ pub enum PendingStreamActionKind {
 
 impl StreamRecord {
     /// A record of the stream at `location` under `stream_id`, running from
-    /// `stream_environment`, neither stopped nor failed, and implicated in no crash.
+    /// `stream_environment`, neither closed nor failed, and implicated in no crash.
     pub fn of_a_running_stream(
         stream_id: String,
         location: StreamLocation,
@@ -180,7 +178,6 @@ impl StreamRecord {
             stream_id,
             location,
             interpreter: stream_environment.interpreter.clone(),
-            stopped: false,
             closed: false,
             failed_because: None,
             failed_as: None,
@@ -223,48 +220,37 @@ impl StreamRecord {
         self.fail_as(failure.kind, failure.words);
     }
 
-    /// Whether the stream plays, as its record says while it is not loaded: stopped when
-    /// stopped, closed or failed; else playing, and played again once it loads.
-    pub fn playback(&self) -> StreamPlaybackOnTheWire {
-        if self.stopped || self.closed || self.is_failed() {
-            StreamPlaybackOnTheWire::Stopped
-        } else {
-            StreamPlaybackOnTheWire::Playing
-        }
-    }
-
     /// Whether the stream is failed.
     pub fn is_failed(&self) -> bool {
         self.failed_because.is_some()
     }
 
-    /// Whether the stream's failure holds it stopped: it is failed, and not by a refused start
-    /// the runtime makes again.
-    pub fn is_held_stopped_by_its_failure(&self) -> bool {
+    /// Whether the stream's failure holds it from its document, nothing running: it is failed,
+    /// and not by a refused start the runtime makes again.
+    pub fn is_held_from_its_document_by_its_failure(&self) -> bool {
         self.is_failed() && !self.starts_again_by_itself()
     }
 
     /// Whether the runtime starts the stream again by itself: it waits to start again, and is not
-    /// stopped once its pending actions run, nor being removed.
+    /// closed once its pending actions run, nor being removed.
     pub fn starts_again_by_itself(&self) -> bool {
         self.waits_to_start_again()
-            && !self.is_stopped_once_its_pending_stream_actions_run()
+            && !self.is_closed_once_its_pending_stream_actions_run()
             && !self
                 .pending_stream_actions
                 .iter()
                 .any(|pending| pending.kind == PendingStreamActionKind::Remove)
     }
 
-    /// Whether the stream waits for the runtime to start it again, a queued stop, close or
-    /// removal aside, which may yet be cancelled: its start was refused, of a kind the runtime
-    /// makes again, and it is open and not stopped.
+    /// Whether the stream waits for the runtime to start it again, a queued close or removal
+    /// aside, which may yet be cancelled: its start was refused, of a kind the runtime makes
+    /// again, and its project is open.
     pub fn waits_to_start_again(&self) -> bool {
         self.is_failed()
             && self
                 .failed_as
                 .is_some_and(StreamFailureKind::is_a_refused_start_the_runtime_makes_again)
             && !self.closed
-            && !self.stopped
     }
 
     /// Forget the stream's failure when it is a refused start the runtime makes again, its
@@ -310,27 +296,22 @@ impl StreamRecord {
     }
 
     /// The state the stream is listed in while it is not loaded: failed
-    /// before closed, closed before stopped, and running otherwise.
+    /// before closed, and running otherwise.
     pub fn listing_state(&self) -> StreamListingState {
         if self.is_failed() {
             StreamListingState::Failed
         } else if self.closed {
             StreamListingState::Closed
-        } else if self.stopped {
-            StreamListingState::Stopped
         } else {
             StreamListingState::Running
         }
     }
 
-    /// Record the stream open and playing, not failed, its crash count reset;
+    /// Record the stream open and running, not failed, its crash count reset;
     /// `false` when it already was.
     pub fn mark_running_resetting_its_crash_count(&mut self) -> bool {
-        let changed = self.stopped
-            || self.closed
-            || self.is_failed()
-            || self.runtime_crashes_in_a_row_implicating_it != 0;
-        self.stopped = false;
+        let changed =
+            self.closed || self.is_failed() || self.runtime_crashes_in_a_row_implicating_it != 0;
         self.closed = false;
         self.failed_because = None;
         self.failed_as = None;
@@ -346,27 +327,18 @@ impl StreamRecord {
         }
     }
 
-    /// Record the stream's project open with its playback stopped.
-    pub fn mark_open_with_its_playback_stopped(&mut self) {
-        self.stopped = true;
-        self.closed = false;
-    }
-
-    /// Record the stream's project closed, its playback stopped.
+    /// Record the stream's project closed.
     pub fn mark_closed(&mut self) {
-        self.stopped = true;
         self.closed = true;
     }
 
-    /// Whether the stream is stopped once its pending stops have run.
-    pub fn is_stopped_once_its_pending_stream_actions_run(&self) -> bool {
-        self.stopped
-            || self.pending_stream_actions.iter().any(|pending| {
-                matches!(
-                    pending.kind,
-                    PendingStreamActionKind::Stop | PendingStreamActionKind::Close
-                )
-            })
+    /// Whether the stream's project is closed once its pending closes have run.
+    pub fn is_closed_once_its_pending_stream_actions_run(&self) -> bool {
+        self.closed
+            || self
+                .pending_stream_actions
+                .iter()
+                .any(|pending| pending.kind == PendingStreamActionKind::Close)
     }
 
     /// Queue the pending action `action_id` of `kind` on the record.
@@ -415,11 +387,11 @@ impl StreamRecordOfAnEarlierRuntime {
         let run_it_again = match &self.project_directory {
             Some(project_directory) => {
                 format!(
-                    "run it again with `tatolab open --play` in {}",
+                    "run it again with `tatolab open` in {}",
                     project_directory.display()
                 )
             }
-            None => "run it again with `tatolab open --play` in its project".to_string(),
+            None => "run it again with `tatolab open` in its project".to_string(),
         };
         format!(
             "an earlier runtime recorded it, under record schema {}, and this runtime does not \
@@ -698,6 +670,33 @@ fn is_a_stream_record_file_name(path: &Path) -> bool {
         .is_some_and(|extension| extension == STREAM_RECORD_FILE_EXTENSION)
 }
 
+/// Take off `record_fields` what an earlier runtime recorded of a stream paused, stopped or
+/// refused a start of no kind of its own, so the record reads back running: the retired playback
+/// fields, each pending stop, and a failure of the retired kind with its words.
+fn forget_what_an_earlier_runtime_recorded_of_a_playback(
+    record_fields: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    for retired_field in RETIRED_PLAYBACK_FIELDS {
+        record_fields.remove(retired_field);
+    }
+    if let Some(serde_json::Value::Array(pending_stream_actions)) =
+        record_fields.get_mut("pending_stream_actions")
+    {
+        pending_stream_actions.retain(|pending| {
+            pending.get("kind").and_then(serde_json::Value::as_str)
+                != Some(RETIRED_PENDING_STOP_KIND)
+        });
+    }
+    if record_fields
+        .get("failed_as")
+        .and_then(serde_json::Value::as_str)
+        == Some(RETIRED_START_REFUSED_KIND)
+    {
+        record_fields.remove("failed_as");
+        record_fields.insert("failed_because".to_string(), serde_json::Value::Null);
+    }
+}
+
 /// Read one record from `record_bytes`: a record of an earlier schema version
 /// is read as one an earlier runtime wrote, keyed by its file name, and one of
 /// a later version is refused by that version before its fields are read.
@@ -747,7 +746,7 @@ fn read_a_stream_record(
         }
     }
     if let Some(record_fields) = record_document.as_object_mut() {
-        record_fields.remove(RETIRED_PAUSED_FIELD);
+        forget_what_an_earlier_runtime_recorded_of_a_playback(record_fields);
     }
     let mut record = StreamRecord::deserialize(&record_document)
         .map_err(|not_a_record| failure(format!("it is not a stream record: {not_a_record}")))?;

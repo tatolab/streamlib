@@ -129,7 +129,7 @@ impl Runner {
     /// Queue the making current of the `.venv` of the project in `project_directory` on its
     /// stream action queue, answering the action's id at once: the venv is made, or synced
     /// again when what it was synced with changed, as a load makes it, and no stream is read,
-    /// loaded, started or stopped. Refused, with nothing queued, for a directory not named by
+    /// loaded, started or unloaded. Refused, with nothing queued, for a directory not named by
     /// its absolute path.
     pub fn make_the_projects_venv_current(
         &self,

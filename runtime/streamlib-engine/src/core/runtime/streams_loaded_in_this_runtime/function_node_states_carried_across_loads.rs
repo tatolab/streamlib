@@ -231,7 +231,7 @@ impl FunctionNodeStatesCarriedForOneStream {
         }
     }
 
-    /// Forget every state, in memory and in the store, as the stream's playback ends.
+    /// Forget every state, in memory and in the store, as the stream's project closes.
     pub fn forget_every_state(&self) {
         let carried_by_function_node_uuid = std::mem::take(&mut *self.by_function_node_uuid.lock());
         for function_node_uuid in carried_by_function_node_uuid.into_keys() {
@@ -336,7 +336,7 @@ impl FunctionNodeStatesCarriedForEveryStream {
         )
     }
 
-    /// Forget every state of the stream `stream_id`, as its playback ends or its record
+    /// Forget every state of the stream `stream_id`, as its project closes or its record
     /// is forgotten.
     pub fn forget_every_state_of_the_stream(&self, stream_id: &str) {
         if let Some(states) = self.by_stream_id.lock().get(stream_id).cloned() {

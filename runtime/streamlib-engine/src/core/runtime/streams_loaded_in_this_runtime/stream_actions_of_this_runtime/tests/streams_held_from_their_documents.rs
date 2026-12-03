@@ -37,7 +37,7 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
         "the replace unloaded the previous stream"
     );
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_stopped() && held.runtime_context.lock().is_none());
+    assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     assert_eq!(held.node_count(), 2, "every node of its document is held");
     assert!(
         held.node_types_this_stream_resolves()
@@ -94,7 +94,7 @@ fn a_link_between_two_nodes_of_types_not_described_is_held_with_its_exposed_fiel
     a_project_opened_on(&runner, &project);
 
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_stopped());
+    assert!(held.is_held_from_its_document());
     assert_eq!(held.node_count(), 3);
     assert_eq!(
         held.to_json().unwrap()["links"].as_array().unwrap().len(),
@@ -154,7 +154,7 @@ fn a_play_of_a_stream_held_from_its_document_is_refused_and_keeps_it_held() {
     let camera = project.stream_id_of("camera");
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_stopped());
+    assert!(held.is_held_from_its_document());
 
     let queued = runner.start_playback(project.path()).unwrap();
     let played = the_stream_action_once_finished(&runner, &queued.action_id);
@@ -170,7 +170,7 @@ fn a_play_of_a_stream_held_from_its_document_is_refused_and_keeps_it_held() {
     );
     let still_held = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(Arc::ptr_eq(&held, &still_held), "the stream stays held");
-    assert!(still_held.is_held_stopped() && still_held.runtime_context.lock().is_none());
+    assert!(still_held.is_held_from_its_document() && still_held.runtime_context.lock().is_none());
     assert!(the_record_of(state_directory.path(), &camera).is_failed());
 }
 
@@ -258,7 +258,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_plays_with_that_link
     a_project_opened_and_stopped_on(&runner, &project);
 
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_stopped());
+    assert!(held.is_held_from_its_document());
     assert_eq!(held.node_count(), 2);
     let the_link_set_aside_is_shown_failed = |graph: &serde_json::Value| {
         let links = graph["links"].as_array().unwrap();
@@ -277,7 +277,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_plays_with_that_link
     };
     the_link_set_aside_is_shown_failed(&held.to_json().unwrap());
     assert_eq!(
-        held.why_its_graph_as_held_keeps_this_stream_from_playing(),
+        held.why_its_graph_as_held_keeps_this_stream_from_running(),
         None
     );
     let listed = runner
@@ -302,7 +302,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_plays_with_that_link
         "{played:?}"
     );
     let playing = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(!playing.is_held_stopped());
+    assert!(!playing.is_held_from_its_document());
     the_link_set_aside_is_shown_failed(&playing.to_json().unwrap());
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
@@ -399,7 +399,7 @@ fn a_play_whose_start_is_refused_keeps_the_stream_loaded_and_records_it_failed_w
     );
     let still_held = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(Arc::ptr_eq(&held, &still_held), "the stream stays held");
-    assert!(still_held.is_held_stopped() && still_held.runtime_context.lock().is_none());
+    assert!(still_held.is_held_from_its_document() && still_held.runtime_context.lock().is_none());
     assert_eq!(still_held.node_count(), 1);
     let record = the_record_of(state_directory.path(), &camera);
     assert!(
@@ -514,11 +514,11 @@ fn a_reload_once_its_document_names_only_described_types_loads_the_failed_stream
     let loaded_again = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(!Arc::ptr_eq(&held, &loaded_again));
     assert_eq!(
-        loaded_again.why_its_graph_as_held_keeps_this_stream_from_playing(),
+        loaded_again.why_its_graph_as_held_keeps_this_stream_from_running(),
         None
     );
     assert!(
-        !loaded_again.is_held_stopped(),
+        !loaded_again.is_held_from_its_document(),
         "a stream that failed in a project its open runs is loaded again running"
     );
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
@@ -557,10 +557,10 @@ fn a_recorded_stream_linking_into_a_graph_inputs_value_is_held_with_that_link_se
     a_project_opened_and_stopped_on(&runner, &project);
 
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_stopped());
+    assert!(held.is_held_from_its_document());
     assert_eq!(held.node_count(), 3);
     assert_eq!(
-        held.why_its_graph_as_held_keeps_this_stream_from_playing(),
+        held.why_its_graph_as_held_keeps_this_stream_from_running(),
         None,
         "a link set aside keeps nothing from playing"
     );
@@ -608,7 +608,7 @@ fn a_stream_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_
     let held = runner
         .loaded_stream_of_the_id(&camera)
         .expect("the stream is held from its document, its graph there to read and edit");
-    assert!(held.is_held_stopped() && held.runtime_context.lock().is_none());
+    assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     assert_eq!(held.node_count(), 1, "every node of its document is held");
     assert!(
         held.node_types_this_stream_resolves()
@@ -950,7 +950,7 @@ fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error
         let held = runner
             .loaded_stream_of_the_id(&camera)
             .expect("the stream is held from its document");
-        assert!(held.is_held_stopped(), "{removed_node_type}");
+        assert!(held.is_held_from_its_document(), "{removed_node_type}");
         let render = held.to_json().unwrap();
         let removed = render["nodes"]
             .as_array()

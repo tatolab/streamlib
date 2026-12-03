@@ -384,7 +384,6 @@ impl ProjectWithGraphDocuments {
         ProjectStreamsToReadAndLoad {
             project_directory: self.path().to_path_buf(),
             only_the_stream_assets: None,
-            playback_after_the_load: ProjectPlaybackAfterItsLoad::Playing,
             keeps_each_loaded_stream_whose_node_code_is_unchanged: false,
             from_scratch: None,
         }
@@ -729,7 +728,6 @@ fn the_pending_stream_actions_on(
 
 mod graph_documents;
 mod node_types_their_describe_refuses;
-mod playback;
 mod project_lifecycle;
 mod project_removal;
 mod project_venv;

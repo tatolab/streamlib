@@ -17,7 +17,8 @@ use crate::core::graph::{
     GraphNodeWithComponents, NodeInstanceComponent, OutOfProcessLinkWiringComponent,
 };
 use crate::core::nodes::{
-    HowANodeOfADescribedTypeRuns, NodeInstance, NodeSpec, OutOfProcessLinkWiringEnvelope,
+    HowANodeOfADescribedTypeRuns, NodeInstance, NodeSpec, NodeTypesOneStreamResolves,
+    OutOfProcessLinkWiringEnvelope,
 };
 use crate::core::test_support::{MockInputOnlyNode, RecordingOutOfProcessFarSideLinkDelivery};
 use crate::iceoryx2::InputMailboxesInner;
@@ -130,18 +131,15 @@ fn a_fire(node: Uuid) -> InputValueToSetLive {
     }
 }
 
-fn while_playing() -> PlaybackOfTheStreamSetOn {
-    PlaybackOfTheStreamSetOn::NotStopped {
-        why_a_node_not_built_does_not_run: WhyANodeOfAStreamIsNotRunning::Preparing,
-    }
-}
-
 fn the_fires(
     graph: &RwLock<Graph>,
     sets: &[InputValueToSetLive],
-    playback: PlaybackOfTheStreamSetOn,
 ) -> std::result::Result<Option<InputValuesHeldLive>, LiveInputValueSetRefusal> {
-    set_the_input_values_live_and_hand_each_node_its_own(graph, sets, playback)
+    set_the_input_values_live_and_hand_each_node_its_own(
+        graph,
+        sets,
+        WhyANodeOfAStreamIsNotRunning::Preparing,
+    )
 }
 
 /// Ten fires of a node in this process queue ten Trigger messages, in order, beside a value set
@@ -166,7 +164,7 @@ fn each_fire_of_a_node_in_this_process_queues_one_message_and_holds_no_value() {
         },
     );
 
-    let held = the_fires(&graph, &sets, while_playing())
+    let held = the_fires(&graph, &sets)
         .unwrap()
         .expect("fires and a value are set apart from the graph");
 
@@ -205,11 +203,11 @@ fn the_fires_of_a_node_in_a_helper_are_handed_to_it_in_order() {
     let graph = RwLock::new(graph);
 
     for _ in 0..10 {
-        the_fires(&graph, &[a_fire(node)], while_playing())
+        the_fires(&graph, &[a_fire(node)])
             .unwrap()
             .expect("set apart from the graph");
     }
-    the_fires(&graph, &[a_fire(node), a_fire(node)], while_playing())
+    the_fires(&graph, &[a_fire(node), a_fire(node)])
         .unwrap()
         .expect("an input fired twice in one transaction fires twice");
 
@@ -242,7 +240,6 @@ fn a_fire_with_a_value_on_a_linked_trigger_or_of_a_node_that_does_not_run_is_ref
             value: Some(json!(true)),
             ..a_fire(node)
         }],
-        while_playing(),
     );
     match with_a_value {
         Err(LiveInputValueSetRefusal::TheInputDoesNotTakeIt { set_index, refusal }) => {
@@ -253,7 +250,7 @@ fn a_fire_with_a_value_on_a_linked_trigger_or_of_a_node_that_does_not_run_is_ref
         other => panic!("a fire with a value is refused: {:?}", other.err()),
     }
 
-    match the_fires(&graph, &[a_fire(node), a_fire(linked)], while_playing()) {
+    match the_fires(&graph, &[a_fire(node), a_fire(linked)]) {
         Err(LiveInputValueSetRefusal::TheInputDoesNotTakeIt { set_index, refusal }) => {
             assert_eq!(set_index, 1);
             assert!(refusal.words.contains("a link feeds"), "{}", refusal.words);
@@ -261,22 +258,7 @@ fn a_fire_with_a_value_on_a_linked_trigger_or_of_a_node_that_does_not_run_is_ref
         other => panic!("a fire of a linked Trigger is refused: {:?}", other.err()),
     }
 
-    match the_fires(&graph, &[a_fire(node)], PlaybackOfTheStreamSetOn::Stopped) {
-        Err(LiveInputValueSetRefusal::TheNodeDoesNotRun {
-            set_index: 0,
-            refusal:
-                Error::NodeOfAStreamIsNotRunning {
-                    not_running_because,
-                    ..
-                },
-        }) => assert_eq!(
-            not_running_because,
-            WhyANodeOfAStreamIsNotRunning::PlaybackStopped
-        ),
-        other => panic!("a fire on a stopped stream is refused: {:?}", other.err()),
-    }
-
-    match the_fires(&graph, &[a_fire(not_built)], while_playing()) {
+    match the_fires(&graph, &[a_fire(not_built)]) {
         Err(LiveInputValueSetRefusal::TheNodeDoesNotRun {
             refusal:
                 Error::NodeOfAStreamIsNotRunning {
@@ -309,7 +291,6 @@ fn a_fire_naming_a_member_is_refused_and_queues_nothing() {
             member: Some("level".to_owned()),
             ..a_fire(node)
         }],
-        while_playing(),
     ) else {
         panic!("a Trigger holds no member to fire");
     };

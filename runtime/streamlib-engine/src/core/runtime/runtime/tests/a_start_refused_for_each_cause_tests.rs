@@ -102,8 +102,7 @@ fn a_start_given_no_gpu_context_is_refused_as_gpu_context_not_made() {
     runner.shut_down().expect("the engine shuts down");
 }
 
-/// Each cause of a refused start is answered as a kind of its own, none as the catch-all
-/// `start_refused`; a record written before the causes had kinds still reads as one.
+/// Each cause of a refused start is answered as a kind of its own.
 #[test]
 fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
     let causes = [
@@ -118,28 +117,16 @@ fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
     let kinds: std::collections::HashSet<DiagnosticKindOnTheWire> =
         causes.iter().map(|cause| cause.on_the_wire()).collect();
     assert_eq!(kinds.len(), causes.len(), "two causes read as one kind");
-    assert!(!kinds.contains(&DiagnosticKindOnTheWire::StartRefused));
-    assert_eq!(
-        StreamFailureKind::StartRefused.on_the_wire(),
-        DiagnosticKindOnTheWire::StartRefused
-    );
 }
 
-/// No kind of a refused start is recovered by restarting the playback: each the runtime starts
-/// again by itself names waiting for that start, or fixing the code that keeps it refused, and a
-/// stream refused because its shutdown was requested is loaded again.
-///
-/// Mental-revert: a refused start that still named `restart_the_playback` sent a person to Stop
-/// and Play a stream the runtime starts again by itself.
+/// Each kind of a refused start the runtime starts again by itself names waiting for that start,
+/// or fixing the code that keeps it refused, and a stream refused because its shutdown was
+/// requested is loaded again.
 #[test]
-fn no_kind_of_a_refused_start_is_recovered_by_restarting_the_playback() {
+fn each_kind_of_a_refused_start_names_its_recovery() {
     use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticRecoveryOnTheWire;
 
     let recoveries = [
-        (
-            StreamFailureKind::StartRefused,
-            DiagnosticRecoveryOnTheWire::WaitForTheStart,
-        ),
         (
             StreamFailureKind::StreamShuttingDown,
             DiagnosticRecoveryOnTheWire::RetryTheLoad,
@@ -171,11 +158,6 @@ fn no_kind_of_a_refused_start_is_recovered_by_restarting_the_playback() {
     ];
     for (kind, recovery) in recoveries {
         assert_eq!(kind.on_the_wire().recovery(), recovery, "{kind:?}");
-        assert_ne!(
-            kind.on_the_wire().recovery(),
-            DiagnosticRecoveryOnTheWire::RestartThePlayback,
-            "{kind:?}"
-        );
         assert_eq!(
             kind.is_a_refused_start_the_runtime_makes_again(),
             kind != StreamFailureKind::StreamShuttingDown,

@@ -38,10 +38,10 @@ pub struct ListStreamsToolResultStream {
     pub display_name: String,
     /// Where the stream's code lives; `null` for a record an earlier runtime wrote.
     pub location: Option<StreamLocationOnTheWire>,
-    /// Whether it is running, stopped or failed, in one word; `condition` answers its load,
-    /// playback and health apart.
+    /// Whether it is running, failed or closed, in one word; `condition` answers its load and
+    /// health apart.
     pub state: ListedStreamState,
-    /// Whether its graph is loaded, whether it plays and whether it is healthy, apart, with
+    /// Whether its graph is loaded and whether it is healthy, apart, with
     /// each diagnostic behind its health. Every runtime of contract revision 9 or later answers
     /// it; absent from an earlier runtime's listing.
     #[serde(default)]
@@ -88,19 +88,18 @@ impl CaptureDeviceOnTheWire {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ListedStreamState {
-    /// Playing; or recorded playing, and re-loaded playing at the runtime's next start.
+    /// Its project is open and it runs; or it is recorded open, and runs again at the runtime's
+    /// next start.
     Running,
-    /// Open with its playback stopped, nothing running, until `start_playback`; its graph is
-    /// loaded to read and edit while `node_count` is set.
-    Stopped,
     /// Closed with its project, not loaded, until `open_project`.
     Closed,
     /// Skipped at the runtime's start until a `reload_project` of its project retries it.
     Failed,
     /// A stream action of its project that loads it is queued or under way on it.
     Preparing,
-    /// A stream action of its project that unloads it is queued or under way on it.
-    Stopping,
+    /// A stream action of its project that unloads it — a close, a removal or a delete — is
+    /// queued or under way on it.
+    Closing,
 }
 
 impl ListedStreamState {
@@ -108,11 +107,10 @@ impl ListedStreamState {
     pub fn wire_spelling(self) -> &'static str {
         match self {
             ListedStreamState::Running => "running",
-            ListedStreamState::Stopped => "stopped",
             ListedStreamState::Closed => "closed",
             ListedStreamState::Failed => "failed",
             ListedStreamState::Preparing => "preparing",
-            ListedStreamState::Stopping => "stopping",
+            ListedStreamState::Closing => "closing",
         }
     }
 }
@@ -123,8 +121,8 @@ impl std::fmt::Display for ListedStreamState {
     }
 }
 
-/// The result of `open_project`, `reload_project`, `start_playback`, `stop_playback` and
-/// `close_project`: the stream action each queued on the project's queue.
+/// The result of `open_project`, `reload_project` and `close_project`: the stream action each
+/// queued on the project's queue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ProjectStreamActionQueuedToolResult {
@@ -139,16 +137,11 @@ pub struct ProjectStreamActionQueuedToolResult {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum StreamActionKindOnTheWire {
-    /// Opens a project, holding each of its streams loaded and stopped.
+    /// Opens a project, loading each of its streams running.
     Open,
-    /// Re-loads graph documents of an open project, keeping its playback as it is.
+    /// Re-loads graph documents of an open project, each stream running.
     Load,
-    /// Starts the playback of an open project's held streams.
-    StartPlayback,
-    /// Ends the playback of every stream of a project, holding each with its graph, and records
-    /// each stopped.
-    Stop,
-    /// Ends a project's playback and unloads every stream of it, recording each closed.
+    /// Unloads every stream of a project, recording each closed.
     Close,
     /// Unloads every stream of a project and forgets every record of it.
     Remove,
@@ -203,7 +196,7 @@ pub enum StreamActionStepOnTheWire {
     /// Loading and starting the streams the graph documents hold.
     Starting,
     /// Unloading the streams it works on.
-    Stopping,
+    Unloading,
 }
 
 impl StreamActionStepOnTheWire {
@@ -213,7 +206,7 @@ impl StreamActionStepOnTheWire {
             StreamActionStepOnTheWire::MakingTheVenv => "making_the_venv",
             StreamActionStepOnTheWire::ReadingTheGraphDocuments => "reading_the_graph_documents",
             StreamActionStepOnTheWire::Starting => "starting",
-            StreamActionStepOnTheWire::Stopping => "stopping",
+            StreamActionStepOnTheWire::Unloading => "unloading",
         }
     }
 }

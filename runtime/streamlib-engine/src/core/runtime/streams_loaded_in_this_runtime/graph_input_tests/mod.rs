@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A stream's graph inputs: the `value` input of each top-level `GraphInput`, a setting read
-//! each run, set live or saved like any input, published on its `value` output at Play and on
-//! each change, and kept or reset across a Stop, a Play and a restart as its `lifetime` says.
+//! each run, set live or saved like any input, published on its `value` output at the stream's
+//! start and on each change, and kept across a close and a restart, or reset at the close, as its
+//! `lifetime` says.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -95,8 +96,8 @@ fn load_the_graph_inputs(stream: &LoadedStreamInThisRuntime, graph_inputs: Vec<V
         .expect("the graph loads");
 }
 
-fn play(stream: &Arc<LoadedStreamInThisRuntime>) {
-    stream.start().expect("the stream plays");
+fn run(stream: &Arc<LoadedStreamInThisRuntime>) {
+    stream.start().expect("the stream starts");
     stream
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("the GraphInput runs");
@@ -289,7 +290,7 @@ fn a_value_set_live_on_a_graph_input_reaches_each_reader_and_leaves_the_saved_va
             json!({ "port": "cue", "pin_type": { "type": "bundle", "members": [{ "name": "track", "member_type": { "type": "string" } }] }, "default": { "track": "intro" } }),
         )],
     );
-    play(&stream);
+    run(&stream);
     let (_left_viewer, mut left_reader) = a_reader_of_the_value_of(&stream, &async_runtime, cue);
     let (_right_viewer, mut right_reader) = a_reader_of_the_value_of(&stream, &async_runtime, cue);
 
@@ -322,7 +323,7 @@ fn a_value_set_live_on_a_graph_input_reaches_each_reader_and_leaves_the_saved_va
 }
 
 /// A document's `default`, a `GraphInput`'s `value` before it was an input, opens as the saved
-/// value of `value`, which a reader opened after the Play is handed with no further publish, and
+/// value of `value`, which a reader opened after the start is handed with no further publish, and
 /// a saved value set later reaches it and renders as the `default`.
 ///
 /// Mental-revert: publishing the start value on a schedule rather than keeping it for a late
@@ -347,7 +348,7 @@ fn a_graph_inputs_saved_value_reaches_a_reader_opened_after_it_was_published() {
         the_saved_value_of(&stream, fader),
         Some(json!({ "level": 0.5 }))
     );
-    play(&stream);
+    run(&stream);
     assert_eq!(
         the_value_a_new_reader_is_handed(&stream, &async_runtime, fader),
         json!({ "level": 0.5 })
@@ -404,7 +405,7 @@ fn an_array_set_on_a_graph_input_reaches_its_reader_as_an_array_frame() {
             json!({ "port": "Fader", "pin_type": {"type": "tensor"}, "range": [0, 1], "default": 0 }),
         )],
     );
-    play(&stream);
+    run(&stream);
     let (_viewer, mut reader) = a_reader_of_the_value_of(&stream, &async_runtime, fader);
 
     set_live(&stream, fader, json!(0.25)).expect("the value is set live");
@@ -450,7 +451,7 @@ fn a_value_a_graph_input_does_not_carry_is_refused_naming_why() {
             ),
         ],
     );
-    play(&stream);
+    run(&stream);
 
     for (node, value, words) in [
         (cue, json!(3), ["`cue`", "takes text"]),
@@ -501,7 +502,7 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
             .refusal_while_its_node_does_not_run
             .is_some()
     );
-    play(&stream);
+    run(&stream);
     assert!(
         async_runtime
             .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string()))
@@ -527,14 +528,14 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
     stream.stop().expect("the stream ends");
 }
 
-/// A `kept` `GraphInput`'s live value is handed to a new reader after a Stop and a Play, and
-/// after a restart of the runtime, from the project's store.
+/// A `kept` `GraphInput`'s live value is handed to a new reader after a restart of the runtime,
+/// from the project's store.
 ///
 /// Mental-revert: a `GraphInput` whose `value` follows the lifetime of a node type's input,
 /// rather than its own `lifetime`, keeps nothing in the store and starts from its `default`.
 #[test]
 #[serial]
-fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_stop_play_and_restart() {
+fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_restart() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let lights = Uuid::new_v4();
@@ -550,16 +551,8 @@ fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_stop_play_and_
         let (_runner, stream) =
             a_runner_holding_the_stream_of_the_project_at(project_directory.path());
         load_the_graph_inputs(&stream, vec![the_lights_input()]);
-        play(&stream);
+        run(&stream);
         set_live(&stream, lights, written.clone()).expect("the value is set live");
-        stream
-            .stop_playback_keeping_the_graph()
-            .expect("the stream stops");
-        play(&stream);
-        assert_eq!(
-            the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
-            written
-        );
         stream.stop().expect("the stream ends");
         the_project_store_of(&stream, project_directory.path())
             .commit_every_waiting_write_now()
@@ -567,7 +560,7 @@ fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_stop_play_and_
     }
     let (_runner, stream) = a_runner_holding_the_stream_of_the_project_at(project_directory.path());
     load_the_graph_inputs(&stream, vec![the_lights_input()]);
-    play(&stream);
+    run(&stream);
     assert_eq!(
         the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
         written
@@ -575,35 +568,43 @@ fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_stop_play_and_
     stream.stop().expect("the stream ends");
 }
 
-/// A `reset` `GraphInput` starts from its saved value after a Stop, and refuses a live value
-/// while stopped, naming the stopped playback.
+/// A `reset` `GraphInput` starts from its saved value at the next open of its project, though
+/// its live value lasted while the stream ran.
+///
+/// Mental-revert: keeping a `reset` input's live value in the project's store hands the new
+/// reader `{ "on": true }`.
 #[test]
 #[serial]
-fn a_reset_graph_input_starts_from_its_saved_value_after_a_stop() {
+fn a_reset_graph_input_starts_from_its_saved_value_at_the_next_open() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let trigger = Uuid::new_v4();
-    let (_runner, stream) = a_runner_holding_the_stream_of_the_project_at(project_directory.path());
-    load_the_graph_inputs(
-        &stream,
-        vec![a_graph_input_in_a_document(
+    let the_trigger_input = || {
+        a_graph_input_in_a_document(
             trigger,
             "trigger",
             json!({ "port": "trigger", "pin_type": { "type": "bundle", "members": [{ "name": "on", "member_type": { "type": "boolean" } }] }, "default": { "on": false },
                     "lifetime": "reset" }),
-        )],
-    );
-    play(&stream);
-    set_live(&stream, trigger, json!({ "on": true })).expect("the value is set live");
-    stream
-        .stop_playback_keeping_the_graph()
-        .expect("the stream stops");
-
-    assert!(matches!(
-        set_live(&stream, trigger, json!({ "on": true })),
-        Err(LiveInputValueSetRefusal::TheInputIsResetWhileStopped { .. })
-    ));
-    play(&stream);
+        )
+    };
+    {
+        let (_runner, stream) =
+            a_runner_holding_the_stream_of_the_project_at(project_directory.path());
+        load_the_graph_inputs(&stream, vec![the_trigger_input()]);
+        run(&stream);
+        set_live(&stream, trigger, json!({ "on": true })).expect("the value is set live");
+        assert_eq!(
+            the_value_a_new_reader_is_handed(&stream, &async_runtime, trigger),
+            json!({ "on": true })
+        );
+        stream.stop().expect("the stream ends");
+        the_project_store_of(&stream, project_directory.path())
+            .commit_every_waiting_write_now()
+            .expect("the store commits");
+    }
+    let (_runner, stream) = a_runner_holding_the_stream_of_the_project_at(project_directory.path());
+    load_the_graph_inputs(&stream, vec![the_trigger_input()]);
+    run(&stream);
     assert_eq!(
         the_value_a_new_reader_is_handed(&stream, &async_runtime, trigger),
         json!({ "on": false })
@@ -649,7 +650,7 @@ fn the_value_a_graph_input_kept_under_its_old_key_is_carried_into_its_live_value
         Some(kept_before.clone())
     );
     assert_eq!(project_store.read(node_store, &old_key).unwrap(), None);
-    play(&stream);
+    run(&stream);
     assert_eq!(
         the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
         kept_before
@@ -674,7 +675,7 @@ fn a_running_graph_input_takes_a_new_lifetime_from_a_change_of_its_config() {
             json!({ "port": "fader", "pin_type": {"type": "tensor"}, "default": 0.0, "lifetime": "reset" }),
         )],
     );
-    play(&stream);
+    run(&stream);
     let project_store = the_project_store_of(&stream, project_directory.path());
     set_live(&stream, fader, json!(0.3)).expect("the value is set live");
     assert_eq!(
@@ -822,53 +823,12 @@ fn a_kept_value_a_graph_inputs_pin_type_no_longer_takes_is_dropped_at_load() {
         the_value_the_project_store_keeps_live(&project_store, fader),
         None
     );
-    play(&stream);
+    run(&stream);
     let (_viewer, mut reader) = a_reader_of_the_value_of(&stream, &async_runtime, fader);
     let message = the_next_message_read(&mut reader);
     assert_eq!(
         message.payload_descriptor.known_kind().ok(),
         Some(DataChannelPayloadDescriptorKind::ChannelsBlock)
-    );
-    stream.stop().expect("the stream ends");
-}
-
-/// A value set live on a `kept` `GraphInput` while its stream is stopped renders as the value it
-/// reads, and reaches a reader at the next Play.
-///
-/// Mental-revert: refusing a live set while stopped, as a `reset` input is refused, leaves the
-/// input at its `default` at the Play.
-#[test]
-#[serial]
-fn a_value_set_live_on_a_stopped_kept_graph_input_renders_and_reaches_the_next_play() {
-    let project_directory = a_project_on_disk();
-    let async_runtime = an_async_runtime();
-    let lights = Uuid::new_v4();
-    let (_runner, stream) = a_runner_holding_the_stream_of_the_project_at(project_directory.path());
-    load_the_graph_inputs(
-        &stream,
-        vec![a_graph_input_in_a_document(
-            lights,
-            "lights",
-            json!({ "port": "lights", "pin_type": { "type": "bundle", "members": [{ "name": "level", "member_type": { "type": "float" } }] }, "default": { "level": 0.0 } }),
-        )],
-    );
-    play(&stream);
-    stream
-        .stop_playback_keeping_the_graph()
-        .expect("the stream stops");
-    let written = json!({ "level": 0.6 });
-
-    set_live(&stream, lights, written.clone()).expect("a kept input takes a value while stopped");
-
-    let rendered = the_rendered_node(&stream, lights);
-    assert_eq!(
-        rendered["components"]["graph_interface"]["current_value"], written,
-        "{rendered}"
-    );
-    play(&stream);
-    assert_eq!(
-        the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
-        written
     );
     stream.stop().expect("the stream ends");
 }

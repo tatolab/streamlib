@@ -267,7 +267,7 @@ fn a_stop_queued_behind_a_run_queued_behind_a_stop_stops_the_project_last() {
         runner
             .loaded_stream_of_the_id(&camera)
             .unwrap()
-            .is_held_stopped()
+            .is_held_from_its_document()
     );
 }
 
@@ -402,7 +402,7 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
         runner
             .loaded_stream_of_the_id(&stopped.stream_id)
             .unwrap()
-            .is_held_stopped()
+            .is_held_from_its_document()
     );
 }
 

@@ -12,7 +12,7 @@ impl Runner {
     /// what a document or the project's environment holds: a document that does not read, or
     /// whose load is refused, records its stream failed with the reason. A stream whose start
     /// is refused, whose project's `.venv` cannot be made, or whose node code does not describe
-    /// a type its graph names is recorded failed and held stopped from its document. A record
+    /// a type its graph names is recorded failed and held from its document. A record
     /// of the project whose stream asset no
     /// document holds any more is unloaded and forgotten.
     ///
@@ -102,7 +102,6 @@ impl Runner {
         let ProjectStreamsToReadAndLoad {
             project_directory,
             only_the_stream_assets,
-            playback_after_the_load,
             keeps_each_loaded_stream_whose_node_code_is_unchanged,
             from_scratch,
         } = request;
@@ -241,7 +240,6 @@ impl Runner {
                     stream_id,
                     stream_asset,
                     stream_environment: &stream_environment,
-                    playback_after_the_load,
                     why_the_projects_venv_was_not_made: why_the_projects_venv_was_not_made
                         .as_deref(),
                     is_interrupted,
@@ -312,23 +310,13 @@ impl Runner {
             "the stream `{stream_id}` is kept loaded and reconciled to its graph document, its \
              project's node code as it was at its load"
         );
-        let stream_tag = loaded.stream_tag();
-        let node_count = loaded.node_count();
-        let state = if loaded.is_held_stopped() {
-            StreamStateAfterItsRun::HeldStopped {
-                stream_tag,
-                node_count,
-            }
-        } else {
-            StreamStateAfterItsRun::Running {
-                stream_tag,
-                node_count,
-            }
-        };
         Some(StreamLoadedOrFailedByARun::of_the_record(
             record,
             stream_asset.display_name.clone(),
-            state,
+            StreamStateAfterItsRun::Running {
+                stream_tag: loaded.stream_tag(),
+                node_count: loaded.node_count(),
+            },
             true,
         ))
     }
@@ -348,7 +336,8 @@ impl Runner {
             StreamStateAfterItsRun::Failed { .. } => {
                 node_code_each_loaded_stream_was_described_from.remove(&loaded_or_failed.stream_id);
             }
-            StreamStateAfterItsRun::Running { .. } | StreamStateAfterItsRun::HeldStopped { .. } => {
+            StreamStateAfterItsRun::Running { .. }
+            | StreamStateAfterItsRun::HeldFromItsDocument { .. } => {
                 node_code_each_loaded_stream_was_described_from
                     .insert(loaded_or_failed.stream_id.clone(), node_code_of_the_project);
             }
@@ -374,9 +363,8 @@ impl Runner {
     }
 
     /// Queue the load of `stream_asset`, a stream asset just created in the project in
-    /// `project_directory`, alone on the project's stream action queue, playing while the
-    /// project plays and held stopped while its playback is stopped; `None`, with nothing
-    /// queued, when the project is not open.
+    /// `project_directory`, alone on the project's stream action queue, running; `None`, with
+    /// nothing queued, when the project is not open.
     pub fn load_the_stream_of_a_created_stream_asset(
         &self,
         project_directory: &Path,
@@ -387,12 +375,9 @@ impl Runner {
         if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
             return None;
         }
-        let playback_after_the_load =
-            self.the_playback_a_load_of_the_open_project_keeps(&project_directory);
         Some(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             Some(BTreeSet::from([stream_asset])),
-            playback_after_the_load,
             StreamActionKind::Load,
             None,
         ))
@@ -446,12 +431,9 @@ impl Runner {
         if stream_assets_to_load.is_empty() {
             return None;
         }
-        let playback_after_the_load =
-            self.the_playback_a_load_of_the_open_project_keeps(&project_directory);
         Some(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             Some(stream_assets_to_load),
-            playback_after_the_load,
             StreamActionKind::Load,
             None,
         ))
@@ -493,8 +475,8 @@ impl Runner {
     }
 
     /// Record the stream asset a run read — failed with the reason when its document gave no
-    /// graph — keeping the display name of the record it replaces, and load its graph, started
-    /// or held stopped as the run's playback says. A replace is recorded first, then the running stream unloaded; a new stream is
+    /// graph — keeping the display name of the record it replaces, and load its graph, started,
+    /// or held from its document when the project's `.venv` was not made. A replace is recorded first, then the running stream unloaded; a new stream is
     /// recorded once loaded, before its start, so a load a machine shutdown abandons leaves
     /// nothing recorded. A load or start that is refused records the stream failed with the
     /// reason. A record that cannot be written leaves the running stream as it was.
@@ -513,22 +495,18 @@ impl Runner {
                     graph_or_why_none,
                 },
             stream_environment,
-            playback_after_the_load,
             why_the_projects_venv_was_not_made,
             is_interrupted,
         } = read;
-        let playback_after_the_load = if why_the_projects_venv_was_not_made.is_some() {
-            ProjectPlaybackAfterItsLoad::HeldStopped
+        let start_after_the_load = if why_the_projects_venv_was_not_made.is_some() {
+            StreamStartAfterItsLoad::HeldFromItsDocument
         } else {
-            playback_after_the_load
+            StreamStartAfterItsLoad::Starts
         };
         let (previous_record, previously_loaded) =
             self.the_recorded_stream_a_run_of_its_location_replaces(&stream_id, &stream_location)?;
         let mut stream_record =
             StreamRecord::of_a_running_stream(stream_id, stream_location, stream_environment);
-        if playback_after_the_load == ProjectPlaybackAfterItsLoad::HeldStopped {
-            stream_record.mark_open_with_its_playback_stopped();
-        }
         let (graph, failed_because_its_document_gave_no_graph) = match graph_or_why_none {
             Ok(graph) => (Some(graph), None),
             Err(failed_because) => {
@@ -552,7 +530,7 @@ impl Runner {
                 &display_name,
                 &graph,
                 a_new_stream_recorded_once_loaded,
-                playback_after_the_load,
+                start_after_the_load,
                 is_interrupted,
             )?,
             (None, failed_because) => StreamStateAfterItsRun::Failed {
@@ -560,7 +538,10 @@ impl Runner {
             },
         };
         let state = match (why_the_projects_venv_was_not_made, state) {
-            (Some(why_the_venv_was_not_made), StreamStateAfterItsRun::HeldStopped { .. })
+            (
+                Some(why_the_venv_was_not_made),
+                StreamStateAfterItsRun::HeldFromItsDocument { .. },
+            )
             | (Some(why_the_venv_was_not_made), StreamStateAfterItsRun::Failed { .. }) => {
                 record_a_stream_held_from_its_document_failed(
                     stream_records,
@@ -779,8 +760,8 @@ pub(super) struct StreamARunRead<'run> {
     stream_id: String,
     stream_asset: StreamAssetRead,
     stream_environment: &'run StreamEnvironment,
-    playback_after_the_load: ProjectPlaybackAfterItsLoad,
-    /// Why the project's `.venv` was not made, which holds the stream stopped and failed.
+    /// Why the project's `.venv` was not made, which holds the stream from its document,
+    /// failed.
     why_the_projects_venv_was_not_made: Option<&'run str>,
     is_interrupted: &'run dyn Fn() -> bool,
 }
@@ -800,14 +781,13 @@ impl Drop for TheProjectsLogEnteredForOneLoad {
 }
 
 /// The state a refusal names a record by, a leading space before it:
-/// ` stopped`, ` closed`, ` failed`, or nothing for one the runtime re-loads playing.
+/// ` closed`, ` failed`, or nothing for one the runtime re-loads running.
 pub(super) fn the_state_a_refusal_names_a_record_by(record: &StreamRecord) -> &'static str {
     match record.listing_state() {
         StreamListingState::Failed => " failed",
-        StreamListingState::Stopped => " stopped",
         StreamListingState::Closed => " closed",
         StreamListingState::Running
         | StreamListingState::Preparing
-        | StreamListingState::Stopping => "",
+        | StreamListingState::Closing => "",
     }
 }

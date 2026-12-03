@@ -150,8 +150,8 @@ pub enum StreamGraphChangeKindOnTheWire {
     Edited,
     /// One node's state changed, named by `node` and `node_state`.
     NodeStateChanged,
-    /// The stream's playback started or stopped, or failed to.
-    PlaybackStateChanged,
+    /// The stream started, its start was refused, or it ended.
+    StartedOrEnded,
     /// A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not
     /// ready, or a link's state changed; sent at most once every 500 ms per stream, and the
     /// client reads the graph again.
@@ -180,7 +180,7 @@ pub struct StreamGraphChanged;
 impl ControlNotification for StreamGraphChanged {
     type Params = StreamGraphChangedNotificationParams;
     const METHOD_NAME: &'static str = "stream_graph_changed";
-    const ONE_LINE_DOC: &'static str = "A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a playback change, new drops, raises or link states, or `missed`.";
+    const ONE_LINE_DOC: &'static str = "A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.";
     const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_stream_graph_changes";
     const SINCE_CONTRACT_VERSION: u32 = 2;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;

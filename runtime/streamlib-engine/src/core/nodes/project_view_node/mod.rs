@@ -119,7 +119,7 @@ fn the_input_of_an_output_a_panel_writes(port: &TatolabViewDeclaredPort) -> Port
 
 /// Whether input `input` of a node of `node_type` is the input of an output a panel writes, on a
 /// view this stream's project brings: a setting of the name of one of the type's outputs.
-pub(crate) fn is_the_input_of_an_output_a_panel_writes(
+fn is_the_input_of_an_output_a_panel_writes(
     node_types: &NodeTypesOneStreamResolves,
     node_type: &NodeClassImportPath,
     input: &str,

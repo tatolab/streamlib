@@ -38,7 +38,7 @@ fn the_listing_of(runner: &Runner, stream_id: &str) -> StreamListing {
 
 /// Whether `stream` runs: started, not held stopped.
 fn runs(stream: &LoadedStreamInThisRuntime) -> bool {
-    !stream.is_held_stopped() && stream.runtime_context.lock().is_some()
+    !stream.is_held_from_its_document() && stream.runtime_context.lock().is_some()
 }
 
 /// Wait until `stream` runs and its record, in `streams_directory`, has forgotten its refused
@@ -88,7 +88,10 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
         [(camera.as_str(), Some(StreamListingState::Failed))],
         "{played:?}"
     );
-    assert!(held.is_held_stopped(), "the refused stream stays loaded");
+    assert!(
+        held.is_held_from_its_document(),
+        "the refused stream stays loaded"
+    );
     assert_eq!(held.node_count(), 1);
     let record = the_record_of(state_directory.path(), &camera);
     assert!(
@@ -150,12 +153,12 @@ fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_t
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == refused
+            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == refused
         ),
         "the stream refused again is held loaded: {reloads:?}"
     );
     let held = runner.loaded_stream_of_the_id(&refused).unwrap();
-    assert!(held.is_held_stopped());
+    assert!(held.is_held_from_its_document());
     let recorded = the_record_of(state_directory.path(), &refused);
     assert!(recorded.starts_again_by_itself(), "{recorded:?}");
     assert!(
@@ -258,7 +261,7 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
     // seven.
     std::thread::sleep(Duration::from_millis(3_500).saturating_sub(refused_at.elapsed()));
     assert!(
-        held.is_held_stopped(),
+        held.is_held_from_its_document(),
         "the cause stays, so the stream does"
     );
     assert!(
@@ -321,14 +324,14 @@ fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself(
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == crasher
+            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == crasher
         ),
         "{reloads:?}"
     );
     let held = runner.loaded_stream_of_the_id(&crasher).unwrap();
     std::thread::sleep(Duration::from_millis(3_500));
     assert!(
-        held.is_held_stopped() && held.runtime_context.lock().is_none(),
+        held.is_held_from_its_document() && held.runtime_context.lock().is_none(),
         "the runtime never starts a stream crashing it by itself"
     );
     let listed = the_listing_of(&runner, &crasher);
@@ -361,7 +364,7 @@ fn a_stop_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
     assert!(the_record_of(state_directory.path(), &camera).stopped);
     std::thread::sleep(Duration::from_millis(2_500));
     assert!(
-        held.is_held_stopped() && held.runtime_context.lock().is_none(),
+        held.is_held_from_its_document() && held.runtime_context.lock().is_none(),
         "a stopped stream is not started again"
     );
 }

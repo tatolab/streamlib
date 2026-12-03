@@ -6,197 +6,25 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 
 #[test]
 #[serial]
-fn a_stopped_recorded_stream_is_held_stopped_and_a_fresh_runtime_holds_it_stopped_again() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    {
-        let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-        let running = a_recorded_stream_loaded_without_its_start(
-            &runner,
-            state_directory.path(),
-            &a_record_of(&project, "camera"),
-        );
-
-        let stopped = runner
-            .stop_the_stream_finishing_its_pending_stop(&camera, None)
-            .expect("the recorded stream stops");
-
-        assert_eq!(
-            stopped,
-            StreamStopOutcome {
-                stream_id: camera.clone(),
-                stop_not_recorded_because: None,
-            }
-        );
-        assert!(!running.has_ended());
-        assert!(running.is_held_stopped());
-        assert_eq!(
-            runner.ids_of_the_loaded_streams(),
-            std::slice::from_ref(&camera)
-        );
-    }
-
-    let fresh_runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-
-    let reloads = fresh_runner.reload_every_recorded_stream_not_closed_at_once();
-    assert!(
-        matches!(
-            reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == camera
-        ),
-        "{reloads:?}"
-    );
-    let held_again = fresh_runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held_again.is_held_stopped());
-    assert!(held_again.runtime_context.lock().is_none());
-    let listings = fresh_runner.list_streams();
-    assert_eq!(listings.len(), 1, "{listings:?}");
-    assert_eq!(listings[0].state, StreamListingState::Stopped);
-    assert_eq!(listings[0].node_count, Some(held_again.node_count()));
-    assert!(the_record_of(state_directory.path(), &camera).stopped);
-}
-
-/// Overwrite the record of `stream_id` in `streams_directory` with a file
-/// of each unreadable kind in turn — not JSON, then a record of a later
-/// schema version — handing each one's bytes to `observe`.
-fn for_each_unreadable_record_of(
-    streams_directory: &Path,
-    stream_id: &str,
-    mut observe: impl FnMut(&Path, &[u8]),
-) {
-    let record_path = records_in(streams_directory)
-        .record_path_of(stream_id)
-        .unwrap();
-    let mut later_schema =
-        serde_json::to_value(the_record_of(streams_directory, stream_id)).unwrap();
-    later_schema["schema_version"] = serde_json::json!(STREAM_RECORD_SCHEMA_VERSION + 1);
-    for unreadable_bytes in [
-        b"{ not json".to_vec(),
-        serde_json::to_vec(&later_schema).unwrap(),
-    ] {
-        std::fs::write(&record_path, &unreadable_bytes).unwrap();
-        observe(&record_path, &unreadable_bytes);
-    }
-}
-
-#[test]
-#[serial]
-fn stopping_a_loaded_recorded_stream_whose_record_is_unreadable_unloads_it_naming_the_record() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::with_no_venv();
-    let camera = project.stream_id_of("camera");
-    let record = a_record_of(&project, "camera");
-    records_in(state_directory.path()).write(&record).unwrap();
-
-    for_each_unreadable_record_of(
-        state_directory.path(),
-        &camera,
-        |record_path, unreadable_bytes| {
-            let running = a_stream_loaded_from_an_unwritten_record(&runner, &record);
-
-            let stopped = runner
-                .stop_the_stream_finishing_its_pending_stop(&camera, None)
-                .expect("the stop succeeds, since the stream is unloaded");
-
-            assert_eq!(stopped.stream_id, camera);
-            let not_recorded = stopped
-                .stop_not_recorded_because
-                .expect("the outcome says the stop was not recorded");
-            assert!(
-                not_recorded.contains(&record_path.display().to_string()),
-                "{not_recorded}"
-            );
-            assert!(running.has_ended());
-            assert!(runner.ids_of_the_loaded_streams().is_empty());
-            assert_eq!(
-                std::fs::read(record_path).unwrap(),
-                unreadable_bytes,
-                "the unreadable record is left as it was"
-            );
-
-            let refusal =
-                refusal_of(runner.stop_the_stream_finishing_its_pending_stop(&camera, None));
-            assert!(
-                refusal.contains(&record_path.display().to_string()),
-                "with nothing loaded, the refusal names the record: {refusal}"
-            );
-        },
-    );
-}
-
-#[test]
-#[serial]
-fn stopping_a_loaded_recorded_stream_whose_record_cannot_be_written_still_ends_its_playback() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let streams_directory = state_directory.path().join("streams");
-    let runner = a_runner_recording_its_streams_in(Some(&streams_directory));
-    let project = ProjectWithGraphDocuments::with_no_venv();
-    let camera = project.stream_id_of("camera");
-    let running = a_recorded_stream_loaded_without_its_start(
-        &runner,
-        &streams_directory,
-        &a_record_of(&project, "camera"),
-    );
-
-    let stopped = {
-        let _refusing_writes = StreamsDirectoryRefusingWrites::from_now_on(&streams_directory);
-        runner.stop_the_stream_finishing_its_pending_stop(&camera, None)
-    }
-    .expect("the stop succeeds, since the stream's playback ends");
-    assert!(
-        stopped.stop_not_recorded_because.is_some(),
-        "the outcome says the stop was not recorded: {stopped:?}"
-    );
-    assert!(!running.has_ended());
-    assert!(running.is_held_stopped());
-    assert!(!the_record_of(&streams_directory, &camera).stopped);
-}
-
-#[test]
-#[serial]
-fn stopping_a_stream_its_host_loaded_unloads_it_and_records_nothing() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::with_no_venv();
-    a_stream_its_host_loaded(&runner, &project, "camera");
-
-    let stopped = runner
-        .stop_the_stream_finishing_its_pending_stop(&project.stream_id_of("camera"), None)
-        .expect("the stream its host loaded stops");
-
-    assert_eq!(stopped.stop_not_recorded_because, None);
-    assert!(runner.ids_of_the_loaded_streams().is_empty());
-    assert!(records_in(state_directory.path()).read_every().is_empty());
-}
-
-#[test]
-#[serial]
 fn an_action_naming_no_stream_the_runtime_holds_is_refused_naming_the_loaded_and_recorded_ones() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     a_stream_its_host_loaded(&runner, &project, "hosted-one");
-    let mut stopped = a_record_of(&project, "recorded-one");
-    stopped.stopped = true;
-    records_in(state_directory.path()).write(&stopped).unwrap();
+    let mut closed = a_record_of(&project, "recorded-one");
+    closed.closed = true;
+    records_in(state_directory.path()).write(&closed).unwrap();
     let hosted_one = project.stream_id_of("hosted-one");
     let recorded_one = project.stream_id_of("recorded-one");
 
-    let refusals = [
-        refusal_of(runner.stop_the_stream_finishing_its_pending_stop("absent", None)),
-        refusal_of(runner.remove_one_stream("absent")),
-    ];
+    let refusal = refusal_of(runner.remove_one_stream("absent"));
 
-    for refusal in refusals {
-        assert!(refusal.contains("`absent`"), "{refusal}");
-        assert!(refusal.contains(&hosted_one), "{refusal}");
-        assert!(
-            refusal.contains(&format!("{recorded_one} (stopped)")),
-            "{refusal}"
-        );
-    }
+    assert!(refusal.contains("`absent`"), "{refusal}");
+    assert!(refusal.contains(&hosted_one), "{refusal}");
+    assert!(
+        refusal.contains(&format!("{recorded_one} (closed)")),
+        "{refusal}"
+    );
 }
 
 #[test]
@@ -207,9 +35,9 @@ fn a_stream_action_finds_a_stream_by_its_exact_id_alone() {
     let project = ProjectWithGraphDocuments::with_no_venv();
     let hosted = a_stream_its_host_loaded(&runner, &project, "camera");
     let camera = project.stream_id_of("camera");
-    let mut stopped = a_record_of(&project, "microphone");
-    stopped.stopped = true;
-    records_in(state_directory.path()).write(&stopped).unwrap();
+    let mut closed = a_record_of(&project, "microphone");
+    closed.closed = true;
+    records_in(state_directory.path()).write(&closed).unwrap();
     let microphone = project.stream_id_of("microphone");
 
     for spelled_otherwise in [
@@ -218,7 +46,7 @@ fn a_stream_action_finds_a_stream_by_its_exact_id_alone() {
         "camera".to_string(),
     ] {
         let refusal =
-            refusal_of(runner.stop_the_stream_finishing_its_pending_stop(&spelled_otherwise, None));
+            refusal_of(runner.remove_one_stream(&spelled_otherwise));
 
         assert!(refusal.contains("no stream with the id"), "{refusal}");
     }
@@ -226,7 +54,7 @@ fn a_stream_action_finds_a_stream_by_its_exact_id_alone() {
     assert_eq!(runner.ids_of_the_loaded_streams(), [camera]);
     assert_eq!(
         the_current_record_in(state_directory.path(), &microphone),
-        Some(stopped)
+        Some(closed)
     );
 }
 
@@ -243,9 +71,9 @@ fn removing_a_recorded_stream_unloads_it_and_forgets_its_record() {
         state_directory.path(),
         &a_record_of(&project, "camera"),
     );
-    let mut stopped = a_record_of(&project, "microphone");
-    stopped.stopped = true;
-    records_in(state_directory.path()).write(&stopped).unwrap();
+    let mut closed = a_record_of(&project, "microphone");
+    closed.closed = true;
+    records_in(state_directory.path()).write(&closed).unwrap();
 
     assert_eq!(
         runner.remove_one_stream(&camera).unwrap(),
@@ -303,9 +131,9 @@ fn a_display_name_its_graph_document_writes_shows_a_stream_loaded_or_not_and_aft
             state_directory.path(),
             &a_record_of(&project, "camera"),
         );
-        let mut stopped = a_record_of(&project, "microphone");
-        stopped.stopped = true;
-        records_in(state_directory.path()).write(&stopped).unwrap();
+        let mut closed = a_record_of(&project, "microphone");
+        closed.closed = true;
+        records_in(state_directory.path()).write(&closed).unwrap();
 
         assert_eq!(running.display_name(), "Hello camera");
         assert_eq!(shown_as(&runner), expected);
@@ -361,7 +189,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
-    for recorded in ["b-recorded", "c-stopped", "d-not-re-loaded"] {
+    for recorded in ["b-recorded", "c-closed", "d-not-re-loaded"] {
         project.write_the_graph_document(the_graph_of_a_stream_named(recorded));
     }
     a_stream_its_host_loaded(&runner, &project, "a-hosted");
@@ -370,9 +198,9 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
         state_directory.path(),
         &a_record_of(&project, "b-recorded"),
     );
-    let mut stopped = a_record_of(&project, "c-stopped");
-    stopped.stopped = true;
-    records_in(state_directory.path()).write(&stopped).unwrap();
+    let mut closed = a_record_of(&project, "c-closed");
+    closed.closed = true;
+    records_in(state_directory.path()).write(&closed).unwrap();
     records_in(state_directory.path())
         .write(&a_record_of(&project, "d-not-re-loaded"))
         .unwrap();
@@ -395,38 +223,26 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
                 "a-hosted",
                 StreamListingState::Running,
                 Some(1),
-                StreamConditionOnTheWire::healthy(
-                    StreamLoadOnTheWire::Loaded,
-                    StreamPlaybackOnTheWire::Playing,
-                ),
+                StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
             )
         },
         listing_of(
             "b-recorded",
             StreamListingState::Running,
             Some(1),
-            StreamConditionOnTheWire::healthy(
-                StreamLoadOnTheWire::Loaded,
-                StreamPlaybackOnTheWire::Playing,
-            ),
+            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
         ),
         listing_of(
-            "c-stopped",
-            StreamListingState::Stopped,
+            "c-closed",
+            StreamListingState::Closed,
             None,
-            StreamConditionOnTheWire::healthy(
-                StreamLoadOnTheWire::NotLoaded,
-                StreamPlaybackOnTheWire::Stopped,
-            ),
+            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded),
         ),
         listing_of(
             "d-not-re-loaded",
             StreamListingState::Running,
             None,
-            StreamConditionOnTheWire::healthy(
-                StreamLoadOnTheWire::NotLoaded,
-                StreamPlaybackOnTheWire::Playing,
-            ),
+            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded),
         ),
     ];
     expected.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
@@ -435,7 +251,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
 
 #[test]
 #[serial]
-fn a_failed_record_not_loaded_is_listed_not_loaded_stopped_and_failed_with_its_kind_and_recovery() {
+fn a_failed_record_not_loaded_is_listed_not_loaded_and_failed_with_its_kind_and_recovery() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
@@ -457,7 +273,6 @@ fn a_failed_record_not_loaded_is_listed_not_loaded_stopped_and_failed_with_its_k
         listed.condition,
         StreamConditionOnTheWire {
             load: StreamLoadOnTheWire::NotLoaded,
-            playback: StreamPlaybackOnTheWire::Stopped,
             health: StreamHealthOnTheWire::Failed,
             diagnostics: vec![DiagnosticOnTheWire::of(
                 DiagnosticKindOnTheWire::KeepsCrashingTheRuntime,
@@ -531,11 +346,6 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
         listed_failed_because.contains("an earlier runtime recorded it")
             && listed_failed_because.contains("/home/someone/hello"),
         "{listed_failed_because}"
-    );
-    let refusal = refusal_of(runner.stop_the_stream_finishing_its_pending_stop("main", None));
-    assert!(
-        refusal.contains("an earlier runtime recorded it"),
-        "{refusal}"
     );
     assert!(runner.ids_of_the_loaded_streams().is_empty());
 
@@ -682,10 +492,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             state: StreamListingState::Running,
             node_count: Some(1),
             failed_because: None,
-            condition: StreamConditionOnTheWire::healthy(
-                StreamLoadOnTheWire::Loaded,
-                StreamPlaybackOnTheWire::Playing,
-            ),
+            condition: StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
             stream_action_under_way: None,
         },
@@ -696,10 +503,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             state: StreamListingState::Running,
             node_count: Some(1),
             failed_because: None,
-            condition: StreamConditionOnTheWire::healthy(
-                StreamLoadOnTheWire::Loaded,
-                StreamPlaybackOnTheWire::Playing,
-            ),
+            condition: StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
             stream_action_under_way: None,
         },
@@ -767,51 +571,7 @@ fn a_run_of_the_records_location_replaces_it_under_its_id_shown_as_its_document_
 )]
 #[test]
 #[serial]
-fn a_stopped_project_runs_again_and_re_loads_at_a_restart() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    {
-        let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-        runner
-            .load_the_project_off_its_queue(project.run_request())
-            .unwrap();
-        runner
-            .stop_the_stream_finishing_its_pending_stop(&camera, None)
-            .unwrap();
-
-        let run = runner
-            .load_the_project_off_its_queue(project.run_request())
-            .expect("the stopped project runs again");
-
-        let (stream, _, node_count) = the_one_running_stream_of(&run);
-        assert_eq!(stream.stream_id, camera);
-        assert_eq!(node_count, 1);
-        assert!(runner.loaded_stream_of_the_id(&camera).is_ok());
-        assert!(!the_record_of(state_directory.path(), &camera).stopped);
-    }
-
-    let restarted = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let reloads = restarted.reload_every_recorded_stream_not_closed_at_once();
-
-    assert!(
-        matches!(
-            reloads.as_slice(),
-            [StreamReloadAtTheStart::Reloaded { stream_id }] if *stream_id == camera
-        ),
-        "{reloads:?}"
-    );
-    assert!(restarted.loaded_stream_of_the_id(&camera).is_ok());
-}
-
-#[cfg_attr(
-    not(feature = "hardware-tests"),
-    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
-)]
-#[test]
-#[serial]
-fn a_run_records_its_stream_before_the_start_and_a_refused_start_holds_it_stopped_recorded_failed()
-{
+fn a_run_records_its_stream_before_the_start_and_a_refused_start_holds_it_recorded_failed() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let records_seen_by_the_start = Arc::new(Mutex::new(None));
@@ -843,7 +603,7 @@ fn a_run_records_its_stream_before_the_start_and_a_refused_start_holds_it_stoppe
         runner
             .loaded_stream_of_the_id(&stream.stream_id)
             .unwrap()
-            .is_held_stopped(),
+            .is_held_from_its_document(),
         "the stream whose start was refused stays held"
     );
     let recorded = the_record_of(state_directory.path(), &stream.stream_id);

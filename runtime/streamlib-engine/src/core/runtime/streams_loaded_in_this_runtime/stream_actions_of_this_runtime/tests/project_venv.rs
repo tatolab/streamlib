@@ -197,7 +197,7 @@ fn a_run_whose_venv_uv_cannot_make_holds_each_stream_stopped_from_its_document_f
         "the half-made venv was left"
     );
     let held = runner.loaded_stream_of_the_id(&stream.stream_id).unwrap();
-    assert!(held.is_held_stopped() && held.runtime_context.lock().is_none());
+    assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     let listed = runner
         .list_streams()
         .into_iter()
@@ -340,7 +340,7 @@ fn a_run_on_a_runtime_given_no_uv_holds_each_stream_stopped_failed_saying_the_un
         runner
             .loaded_stream_of_the_id(&stream.stream_id)
             .unwrap()
-            .is_held_stopped()
+            .is_held_from_its_document()
     );
 }
 

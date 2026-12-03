@@ -25,7 +25,6 @@ fn a_diagnostic(
 fn a_stream_with_no_failure_and_no_node_diagnostic_is_healthy() {
     let condition = the_condition_of_a_stream(
         StreamLoadOnTheWire::Loaded,
-        StreamPlaybackOnTheWire::Playing,
         None,
         Vec::new(),
     );
@@ -33,7 +32,6 @@ fn a_stream_with_no_failure_and_no_node_diagnostic_is_healthy() {
         condition,
         StreamConditionOnTheWire {
             load: StreamLoadOnTheWire::Loaded,
-            playback: StreamPlaybackOnTheWire::Playing,
             health: StreamHealthOnTheWire::Healthy,
             diagnostics: Vec::new(),
         }
@@ -48,7 +46,6 @@ fn a_node_diagnostic_alone_degrades_the_stream_and_is_answered_as_it_is() {
     );
     let condition = the_condition_of_a_stream(
         StreamLoadOnTheWire::Loaded,
-        StreamPlaybackOnTheWire::Playing,
         None,
         vec![not_ready.clone()],
     );
@@ -65,7 +62,6 @@ fn a_failure_fails_the_stream_its_diagnostic_first_whatever_its_nodes_say() {
     let raising = a_diagnostic(DiagnosticKindOnTheWire::NodeRaising, a_node_place("blur"));
     let condition = the_condition_of_a_stream(
         StreamLoadOnTheWire::Loaded,
-        StreamPlaybackOnTheWire::Stopped,
         Some(failure.diagnostic()),
         vec![raising.clone()],
     );
@@ -88,7 +84,6 @@ fn a_failure_a_node_already_carries_is_answered_once_by_that_node() {
     let of_the_node = a_diagnostic(DiagnosticKindOnTheWire::NodeTypeNotDescribed, placeholder);
     let condition = the_condition_of_a_stream(
         StreamLoadOnTheWire::Loaded,
-        StreamPlaybackOnTheWire::Stopped,
         Some(failure.diagnostic()),
         vec![of_the_node.clone()],
     );
@@ -106,10 +101,6 @@ fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
         (
             StreamFailureKind::LoadRefused,
             DiagnosticKindOnTheWire::LoadRefused,
-        ),
-        (
-            StreamFailureKind::StartRefused,
-            DiagnosticKindOnTheWire::StartRefused,
         ),
         (
             StreamFailureKind::StreamShuttingDown,
@@ -157,10 +148,9 @@ fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
 }
 
 #[test]
-fn an_action_that_loads_starts_or_unloads_a_stream_shows_its_change_and_clears_its_diagnostics() {
-    let failed_loaded_and_stopped = the_condition_of_a_stream(
+fn an_action_that_loads_or_unloads_a_stream_shows_its_change_and_clears_its_diagnostics() {
+    let failed_and_loaded = the_condition_of_a_stream(
         StreamLoadOnTheWire::Loaded,
-        StreamPlaybackOnTheWire::Stopped,
         Some(
             StreamFailure::of_the_stream(
                 StreamFailureKind::GpuContextNotMade,
@@ -170,83 +160,52 @@ fn an_action_that_loads_starts_or_unloads_a_stream_shows_its_change_and_clears_i
         ),
         Vec::new(),
     );
-    let playing_and_loaded = StreamConditionOnTheWire::healthy(
-        StreamLoadOnTheWire::Loaded,
-        StreamPlaybackOnTheWire::Playing,
-    );
-    let not_loaded = StreamConditionOnTheWire::healthy(
-        StreamLoadOnTheWire::NotLoaded,
-        StreamPlaybackOnTheWire::Stopped,
-    );
-    for (kind, listed, load, playback) in [
+    let running = StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded);
+    let not_loaded = StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded);
+    for (kind, listed, load) in [
         (
             StreamActionKind::Load,
-            &failed_loaded_and_stopped,
+            &failed_and_loaded,
             StreamLoadOnTheWire::Loading,
-            StreamPlaybackOnTheWire::Stopped,
         ),
         (
             StreamActionKind::Open,
             &not_loaded,
             StreamLoadOnTheWire::Loading,
-            StreamPlaybackOnTheWire::Stopped,
-        ),
-        (
-            StreamActionKind::StartPlayback,
-            &failed_loaded_and_stopped,
-            StreamLoadOnTheWire::Loaded,
-            StreamPlaybackOnTheWire::Starting,
-        ),
-        (
-            StreamActionKind::StartPlayback,
-            &not_loaded,
-            StreamLoadOnTheWire::Loading,
-            StreamPlaybackOnTheWire::Starting,
         ),
         (
             StreamActionKind::Close,
-            &playing_and_loaded,
+            &running,
             StreamLoadOnTheWire::Unloading,
-            StreamPlaybackOnTheWire::Stopping,
         ),
         (
             StreamActionKind::Remove,
-            &failed_loaded_and_stopped,
+            &failed_and_loaded,
             StreamLoadOnTheWire::Unloading,
-            StreamPlaybackOnTheWire::Stopped,
         ),
         (
             StreamActionKind::Delete,
             &not_loaded,
             StreamLoadOnTheWire::NotLoaded,
-            StreamPlaybackOnTheWire::Stopped,
         ),
     ] {
         assert_eq!(
             the_condition_while_an_action_works_on_it(kind, listed.clone()),
-            StreamConditionOnTheWire::healthy(load, playback),
+            StreamConditionOnTheWire::healthy(load),
             "{kind:?} on {listed:?}"
         );
     }
 }
 
 #[test]
-fn a_stop_under_way_shows_the_stream_stopping_and_keeps_its_health() {
+fn a_venv_made_current_under_a_stream_keeps_its_condition() {
     let degraded = the_condition_of_a_stream(
         StreamLoadOnTheWire::Loaded,
-        StreamPlaybackOnTheWire::Playing,
         None,
         vec![a_diagnostic(
             DiagnosticKindOnTheWire::NodeRaising,
             a_node_place("blur"),
         )],
-    );
-    assert_eq!(
-        the_condition_while_an_action_works_on_it(StreamActionKind::Stop, degraded.clone()),
-        StreamConditionOnTheWire {
-            playback: StreamPlaybackOnTheWire::Stopping,
-            ..degraded.clone()
-        }
     );
     assert_eq!(
         the_condition_while_an_action_works_on_it(

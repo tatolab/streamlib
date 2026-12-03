@@ -101,8 +101,8 @@ pub(super) fn refuse_a_fire_no_running_node_reads(
             ),
         })
     };
-    if why_a_node_not_built_does_not_run == WhyANodeOfAStreamIsNotRunning::PlaybackStopped {
-        return does_not_run(WhyANodeOfAStreamIsNotRunning::PlaybackStopped);
+    if why_a_node_not_built_does_not_run == WhyANodeOfAStreamIsNotRunning::StreamFailed {
+        return does_not_run(WhyANodeOfAStreamIsNotRunning::StreamFailed);
     }
     if set_on.get::<OutOfProcessLinkWiringComponent>().is_none()
         && set_on.get::<NodeInstanceComponent>().is_none()

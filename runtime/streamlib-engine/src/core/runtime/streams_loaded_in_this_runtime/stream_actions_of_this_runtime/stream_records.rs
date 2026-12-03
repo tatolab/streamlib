@@ -114,7 +114,7 @@ impl Runner {
     /// Why `stream`, a loaded stream, cannot play: its project's `.venv` not made, which its
     /// record holds and which leaves every node of its graph undescribed, before what its graph as
     /// held says, then any other failure its record holds; `None` when it can play.
-    fn why_a_loaded_stream_cannot_play(
+    fn why_a_loaded_stream_cannot_run(
         &self,
         stream: &LoadedStreamInThisRuntime,
     ) -> Option<StreamFailure> {
@@ -126,7 +126,7 @@ impl Runner {
             return Some(venv_not_made.clone());
         }
         stream
-            .why_its_graph_as_held_keeps_this_stream_from_playing()
+            .why_its_graph_as_held_keeps_this_stream_from_running()
             .or(recorded_failure)
     }
 
@@ -138,26 +138,15 @@ impl Runner {
             .every_loaded_stream()
             .iter()
             .map(|stream| {
-                let why_it_cannot_play = self.why_a_loaded_stream_cannot_play(stream);
-                let held_stopped = stream.is_held_stopped();
-                let failed = why_it_cannot_play.is_some();
-                let (state, playback) = if failed {
-                    (StreamListingState::Failed, StreamPlaybackOnTheWire::Stopped)
-                } else if held_stopped {
-                    (
-                        StreamListingState::Stopped,
-                        StreamPlaybackOnTheWire::Stopped,
-                    )
+                let why_it_cannot_run = self.why_a_loaded_stream_cannot_run(stream);
+                let state = if why_it_cannot_run.is_some() {
+                    StreamListingState::Failed
                 } else {
-                    (
-                        StreamListingState::Running,
-                        StreamPlaybackOnTheWire::Playing,
-                    )
+                    StreamListingState::Running
                 };
                 let condition = the_condition_of_a_stream(
                     StreamLoadOnTheWire::Loaded,
-                    playback,
-                    why_it_cannot_play.as_ref().map(StreamFailure::diagnostic),
+                    why_it_cannot_run.as_ref().map(StreamFailure::diagnostic),
                     stream.diagnostics_of_its_nodes(),
                 );
                 StreamListing {
@@ -166,7 +155,7 @@ impl Runner {
                     stream_location: Some(stream.stream_location().clone()),
                     state,
                     node_count: Some(stream.node_count()),
-                    failed_because: why_it_cannot_play.map(|failure| failure.words),
+                    failed_because: why_it_cannot_run.map(|failure| failure.words),
                     condition,
                     capture_devices_whose_access_was_never_asked_for: stream
                         .capture_devices_whose_access_was_never_asked_for(),
@@ -195,7 +184,6 @@ impl Runner {
                         state: StreamListingState::Failed,
                         condition: the_condition_of_a_stream(
                             StreamLoadOnTheWire::NotLoaded,
-                            StreamPlaybackOnTheWire::Stopped,
                             Some(DiagnosticOnTheWire::of(
                                 DiagnosticKindOnTheWire::RecordedByAnEarlierRuntime,
                                 DiagnosticPlaceOnTheWire::Stream,
@@ -351,14 +339,12 @@ impl Runner {
     }
 }
 
-/// The condition of the stream `record` records, not loaded: its playback and failure as its
-/// record says.
+/// The condition of the stream `record` records, not loaded: its failure as its record says.
 fn the_condition_of_a_stream_recorded_not_loaded(
     record: &StreamRecord,
 ) -> StreamConditionOnTheWire {
     the_condition_of_a_stream(
         StreamLoadOnTheWire::NotLoaded,
-        record.playback(),
         record.failure().as_ref().map(StreamFailure::diagnostic),
         Vec::new(),
     )

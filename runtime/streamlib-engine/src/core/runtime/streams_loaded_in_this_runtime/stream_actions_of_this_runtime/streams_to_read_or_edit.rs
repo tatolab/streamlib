@@ -89,7 +89,7 @@ impl Drop for StreamsToReadOrEdit<'_> {
 }
 
 /// A stream the runtime lists and has not loaded — its project still preparing, closed, or
-/// its load given up — held stopped from its graph document, reading none of its node code,
+/// its load given up — held from its graph document, reading none of its node code,
 /// so each node is held as a placeholder of its type, drawn from the graph as written. It is
 /// never entered in the stream table and plays nothing.
 struct StreamHeldFromItsDocumentAlone {
@@ -181,7 +181,7 @@ impl Runner {
             LoadedStreamHolding::RecordedByTheRuntime,
         )?;
         self.load_the_graph_into_the_stream(&stream, &graph)?;
-        stream.hold_stopped_without_a_start();
+        stream.hold_from_its_document_without_a_start();
         Ok(StreamHeldFromItsDocumentAlone { stream })
     }
 }

@@ -330,8 +330,8 @@ impl LoadedStreamInThisRuntime {
     /// Why this stream cannot play: a node of its graph is of a type its node code did not
     /// describe, held as a placeholder; `None` when none is. A link of its document set aside,
     /// which the engine does not wire, keeps nothing from playing: the stream plays without it.
-    pub fn why_its_graph_as_held_keeps_this_stream_from_playing(&self) -> Option<StreamFailure> {
-        self.why_a_node_of_a_type_not_described_keeps_this_stream_from_playing()
+    pub fn why_its_graph_as_held_keeps_this_stream_from_running(&self) -> Option<StreamFailure> {
+        self.why_a_node_of_a_type_not_described_keeps_this_stream_from_running()
     }
 
     /// Each diagnostic a node of this stream's graph carries, in the order the graph holds them.
@@ -349,7 +349,7 @@ impl LoadedStreamInThisRuntime {
 
     /// Why a node of a type its node code did not describe, held as a placeholder, keeps
     /// this stream from playing.
-    fn why_a_node_of_a_type_not_described_keeps_this_stream_from_playing(
+    fn why_a_node_of_a_type_not_described_keeps_this_stream_from_running(
         &self,
     ) -> Option<StreamFailure> {
         if let Some(why_none_of_its_node_code_is_read) = self

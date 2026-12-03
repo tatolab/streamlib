@@ -152,7 +152,7 @@ fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_acro
         Some(json!(0.3))
     );
     stream
-        .stop_playback_keeping_the_graph()
+        .end_its_run_holding_the_graph()
         .expect("the stream stops");
     assert_eq!(the_live_value_of(&stream, fader), Some(json!(0.3)));
     stream.stop().expect("the stream ends");

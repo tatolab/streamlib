@@ -69,7 +69,7 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
     let mut unreadable_paths = Vec::new();
     for reload in &reloads {
         match reload {
-            StreamReloadAtTheStart::HeldStopped { stream_id } => {
+            StreamReloadAtTheStart::HeldFromItsDocument { stream_id } => {
                 let failed_because = records
                     .read(stream_id)
                     .ok()
@@ -329,12 +329,12 @@ fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == crasher
+            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == crasher
         ),
         "{reloads:?}"
     );
     let held = runner.loaded_stream_of_the_id(&crasher).unwrap();
-    assert!(held.is_held_stopped() && held.runtime_context.lock().is_none());
+    assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     assert_eq!(held.node_count(), 2);
     let source_type = MockOutputOnlyNode::Node::node_class_import_path();
     assert!(
@@ -344,7 +344,7 @@ fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of
         "a native node is held as a placeholder too, its config never checked"
     );
     assert!(
-        held.why_its_graph_as_held_keeps_this_stream_from_playing()
+        held.why_its_graph_as_held_keeps_this_stream_from_running()
             .is_some_and(|why| why.kind == StreamFailureKind::NodeTypeNotDescribed
                 && why.place == DiagnosticPlaceOnTheWire::Stream
                 && why.words.contains("none of its node code read")),
@@ -427,12 +427,12 @@ fn a_stream_failed_for_a_reason_other_than_crashes_is_held_stopped_at_the_start(
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == refused
+            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == refused
         ),
         "{reloads:?}"
     );
     let held = runner.loaded_stream_of_the_id(&refused).unwrap();
-    assert!(held.is_held_stopped() && held.runtime_context.lock().is_none());
+    assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     let listed = runner
         .list_streams()
         .into_iter()
@@ -498,7 +498,7 @@ fn a_recorded_stream_whose_venv_is_gone_is_held_stopped_failed_at_the_start_nami
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == camera
+            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == camera
         ),
         "{reloads:?}"
     );
@@ -514,14 +514,14 @@ fn a_recorded_stream_whose_venv_is_gone_is_held_stopped_failed_at_the_start_nami
         runner
             .loaded_stream_of_the_id(&camera)
             .unwrap()
-            .is_held_stopped()
+            .is_held_from_its_document()
     );
     let fresh_runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     assert!(matches!(
         fresh_runner
             .reload_every_recorded_stream_not_closed_at_once()
             .as_slice(),
-        [StreamReloadAtTheStart::HeldStopped { .. }]
+        [StreamReloadAtTheStart::HeldFromItsDocument { .. }]
     ));
 }
 
@@ -667,7 +667,7 @@ fn the_reload_at_the_start_holds_stopped_and_records_failed_in_uvs_words_a_strea
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldStopped { stream_id }] if *stream_id == camera
+            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == camera
         ),
         "{reloads:?}"
     );

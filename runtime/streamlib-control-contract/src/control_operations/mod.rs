@@ -39,9 +39,9 @@ mod dependencies;
 mod discovery_and_subscriptions;
 mod graph_edits;
 mod node_types;
-mod playback_and_stream_actions;
 mod project_files_and_views;
 mod project_lifecycle;
+mod stream_actions;
 mod worked_examples;
 
 pub use assets_and_streams::{
@@ -65,9 +65,6 @@ pub use graph_edits::{
     UnlockSubgraph,
 };
 pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeTypeGroup};
-pub use playback_and_stream_actions::{
-    CancelStreamAction, DescribeStreamAction, SetStreamClockScale, StartPlayback, StopPlayback,
-};
 pub use project_files_and_views::{
     CheckProjectCode, CloseViewer, CreateNodeFile, CreateNodeUiElement, ListProjectFiles,
     ListProjectNodeUiElements, ListProjectViews, OpenViewer, ReadProjectFile, WriteProjectFile,
@@ -77,13 +74,14 @@ pub use project_lifecycle::{
     OpenProject, ReloadProject, RemoveProject, RenameProject, SetProjectCover,
     SetProjectDescription,
 };
+pub use stream_actions::{CancelStreamAction, DescribeStreamAction, SetStreamClockScale};
 
 /// The contract's version: bumped only by a breaking change to an operation a release served.
 pub const CONTROL_CONTRACT_VERSION: u32 = 6;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 1;
+pub const CONTROL_CONTRACT_REVISION: u32 = 2;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -132,8 +130,6 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ReloadProject>(),
     ControlOperationDeclaration::of::<CloseProject>(),
     ControlOperationDeclaration::of::<RemoveProject>(),
-    ControlOperationDeclaration::of::<StartPlayback>(),
-    ControlOperationDeclaration::of::<StopPlayback>(),
     ControlOperationDeclaration::of::<DescribeStreamAction>(),
     ControlOperationDeclaration::of::<CancelStreamAction>(),
     ControlOperationDeclaration::of::<RenameProject>(),
@@ -254,10 +250,6 @@ pub enum ControlOperationCall {
     CloseProject(OneProjectByItsDirectoryRequest),
     /// A `remove_project` call.
     RemoveProject(OneProjectByItsDirectoryRequest),
-    /// A `start_playback` call.
-    StartPlayback(OneProjectByItsDirectoryRequest),
-    /// A `stop_playback` call.
-    StopPlayback(OneProjectByItsDirectoryRequest),
     /// A `describe_stream_action` call.
     DescribeStreamAction(OneStreamActionRequest),
     /// A `cancel_stream_action` call.
@@ -484,12 +476,6 @@ impl ControlOperationCall {
             RemoveProject::METHOD_NAME => {
                 the_request_of::<RemoveProject>(params).map(Self::RemoveProject)
             }
-            StartPlayback::METHOD_NAME => {
-                the_request_of::<StartPlayback>(params).map(Self::StartPlayback)
-            }
-            StopPlayback::METHOD_NAME => {
-                the_request_of::<StopPlayback>(params).map(Self::StopPlayback)
-            }
             DescribeStreamAction::METHOD_NAME => {
                 the_request_of::<DescribeStreamAction>(params).map(Self::DescribeStreamAction)
             }
@@ -662,8 +648,6 @@ impl ControlOperationCall {
             Self::ReloadProject(_) => ReloadProject::METHOD_NAME,
             Self::CloseProject(_) => CloseProject::METHOD_NAME,
             Self::RemoveProject(_) => RemoveProject::METHOD_NAME,
-            Self::StartPlayback(_) => StartPlayback::METHOD_NAME,
-            Self::StopPlayback(_) => StopPlayback::METHOD_NAME,
             Self::DescribeStreamAction(_) => DescribeStreamAction::METHOD_NAME,
             Self::CancelStreamAction(_) => CancelStreamAction::METHOD_NAME,
             Self::RenameProject(_) => RenameProject::METHOD_NAME,

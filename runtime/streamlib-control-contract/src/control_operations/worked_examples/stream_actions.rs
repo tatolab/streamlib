@@ -3,22 +3,8 @@
 
 use serde_json::json;
 
-use super::{PROJECT_DIRECTORY, STREAM, STREAM_ACTION};
+use super::{STREAM, STREAM_ACTION};
 use crate::control_operation::ControlOperationExample;
-
-pub(in crate::control_operations) const START_PLAYBACK: ControlOperationExample =
-    ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY }),
-        answer: None,
-        refusal: None,
-    };
-
-pub(in crate::control_operations) const STOP_PLAYBACK: ControlOperationExample =
-    ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY }),
-        answer: None,
-        refusal: None,
-    };
 
 pub(in crate::control_operations) const DESCRIBE_STREAM_ACTION: ControlOperationExample =
     ControlOperationExample {

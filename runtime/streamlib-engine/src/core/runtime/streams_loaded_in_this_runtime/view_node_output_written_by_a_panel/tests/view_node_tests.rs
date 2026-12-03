@@ -140,7 +140,7 @@ fn a_write_onto_a_view_node_of_a_stopped_project_says_the_project_is_stopped_and
     let deck_uuid = stream.run(&deck_id);
     stream
         .stream
-        .stop_playback_keeping_the_graph()
+        .end_its_run_holding_the_graph()
         .expect("the stream's playback stops");
 
     let refusal = stream

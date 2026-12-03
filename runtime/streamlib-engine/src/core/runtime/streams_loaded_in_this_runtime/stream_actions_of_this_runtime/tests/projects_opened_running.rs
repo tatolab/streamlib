@@ -53,7 +53,7 @@ fn a_stop_sent_while_an_open_is_queued_is_taken() {
         runner
             .loaded_stream_of_the_id(&camera)
             .unwrap()
-            .is_held_stopped()
+            .is_held_from_its_document()
     );
     assert!(the_record_of(state_directory.path(), &camera).stopped);
 }
@@ -84,7 +84,7 @@ fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
 
     assert_eq!(reloads, [("reloaded", camera.clone())]);
     let reloaded = restarted.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(!reloaded.is_held_stopped() && reloaded.runtime_context.lock().is_some());
+    assert!(!reloaded.is_held_from_its_document() && reloaded.runtime_context.lock().is_some());
     assert_eq!(
         restarted.list_streams()[0].state,
         StreamListingState::Running

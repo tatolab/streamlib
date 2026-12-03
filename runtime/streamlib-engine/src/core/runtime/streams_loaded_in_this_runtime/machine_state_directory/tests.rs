@@ -44,7 +44,7 @@ fn a_written_record_reads_back_whole_from_a_file_named_after_its_stream_id() {
     let records =
         StreamRecordsInTheStateDirectory::open(&state_directory.path().join("streams")).unwrap();
     let mut record = a_record_of("camera-app", "preview");
-    record.stopped = true;
+    record.closed = true;
     let stream_id = record.stream_id.clone();
 
     records.write(&record).unwrap();
@@ -141,7 +141,6 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
     for kind in [
         StreamFailureKind::ProjectVenvNotMade,
         StreamFailureKind::LoadRefused,
-        StreamFailureKind::StartRefused,
         StreamFailureKind::StreamShuttingDown,
         StreamFailureKind::GraphEditsHeldOpen,
         StreamFailureKind::GpuContextNotMade,
@@ -182,28 +181,26 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
 }
 
 #[test]
-fn a_record_answers_its_playback_stopped_or_playing_and_stopped_while_failed() {
+fn a_record_lists_running_until_it_fails_or_its_project_closes() {
     let mut record = a_record_of("camera-app", "preview");
-    assert_eq!(record.playback(), StreamPlaybackOnTheWire::Playing);
+    assert_eq!(record.listing_state(), StreamListingState::Running);
     record.fail_as(StreamFailureKind::GpuContextNotMade, "refused".to_owned());
-    assert_eq!(record.playback(), StreamPlaybackOnTheWire::Stopped);
+    assert_eq!(record.listing_state(), StreamListingState::Failed);
     record.mark_running_resetting_its_crash_count();
-    assert_eq!(record.failure(), None);
-    record.mark_open_with_its_playback_stopped();
-    assert_eq!(record.playback(), StreamPlaybackOnTheWire::Stopped);
+    assert_eq!(record.listing_state(), StreamListingState::Running);
+    record.mark_closed();
+    assert_eq!(record.listing_state(), StreamListingState::Closed);
 }
 
-/// A record whose start was refused starts again by itself while it is open and nobody stopped
-/// it; one whose shutdown was requested, one failed for another reason, one crashing the runtime,
-/// and one stopped, closed or being removed does not. A start that lands forgets only a refused
-/// start.
+/// A record whose start was refused starts again by itself while its project is open; one whose
+/// shutdown was requested, one failed for another reason, one crashing the runtime, and one
+/// closed, closing or being removed does not. A start that lands forgets only a refused start.
 ///
-/// Mental-revert: a refused start recorded as any other failure is held stopped at the runtime's
-/// next start and never tried again.
+/// Mental-revert: a refused start recorded as any other failure is held from its document at the
+/// runtime's next start and never tried again.
 #[test]
-fn a_record_whose_start_was_refused_starts_again_by_itself_until_it_is_stopped_or_closed() {
+fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_closes() {
     for kind in [
-        StreamFailureKind::StartRefused,
         StreamFailureKind::GraphEditsHeldOpen,
         StreamFailureKind::GpuContextNotMade,
         StreamFailureKind::StreamClockNotRunnable,
@@ -237,24 +234,20 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_it_is_stopped_o
         record.fail_as(StreamFailureKind::GpuContextNotMade, "refused".to_owned());
         record
     };
-    let mut stopped = refused();
-    stopped.mark_open_with_its_playback_stopped();
     let mut closed = refused();
     closed.mark_closed();
-    let mut stopping = refused();
-    stopping.queue_the_pending_stream_action("action-1", PendingStreamActionKind::Stop);
+    let mut closing = refused();
+    closing.queue_the_pending_stream_action("action-1", PendingStreamActionKind::Close);
     let mut being_removed = refused();
     being_removed.queue_the_pending_stream_action("action-2", PendingStreamActionKind::Remove);
-    for record in [&stopping, &being_removed] {
+    for record in [&closing, &being_removed] {
         assert!(
             record.waits_to_start_again(),
-            "a queued stop or removal may yet be cancelled: {record:?}"
+            "a queued close or removal may yet be cancelled: {record:?}"
         );
     }
-    for record in [&stopped, &closed] {
-        assert!(!record.waits_to_start_again(), "{record:?}");
-    }
-    for record in [stopped, closed, stopping, being_removed] {
+    assert!(!closed.waits_to_start_again(), "{closed:?}");
+    for record in [closed, closing, being_removed] {
         assert!(!record.starts_again_by_itself(), "{record:?}");
     }
     assert!(!a_record_of("camera-app", "preview").starts_again_by_itself());
@@ -321,13 +314,13 @@ fn a_rewrite_replaces_the_record_whole_and_leaves_no_temporary_file() {
     let first = a_record_of("camera-app", "preview");
     records.write(&first).unwrap();
 
-    let mut stopped = first.clone();
-    stopped.stopped = true;
-    records.write(&stopped).unwrap();
+    let mut closed = first.clone();
+    closed.closed = true;
+    records.write(&closed).unwrap();
 
     assert_eq!(
         records.read(&first.stream_id).unwrap(),
-        Some(current(stopped))
+        Some(current(closed))
     );
     assert_eq!(
         file_names_in(records.streams_directory()),
@@ -388,7 +381,7 @@ fn updates_from_many_threads_each_keep_what_the_others_changed() {
                     .change_the_record(&stream_id, |recorded| {
                         recorded.queue_the_pending_stream_action(
                             &format!("R-{action_number}"),
-                            PendingStreamActionKind::Stop,
+                            PendingStreamActionKind::Close,
                         );
                     })
                     .unwrap();
@@ -408,7 +401,7 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let mut renamed_while_it_loaded = a_record_of("camera-app", "preview");
-    renamed_while_it_loaded.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Stop);
+    renamed_while_it_loaded.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Close);
     records.write(&renamed_while_it_loaded).unwrap();
     let mut what_the_load_made = a_record_of("camera-app", "preview");
     what_the_load_made.failed_because = Some("it raised".to_string());
@@ -428,46 +421,93 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
     );
 }
 
-#[test]
-fn a_record_an_earlier_runtime_wrote_paused_reads_back_playing() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
-    let record = a_record_of("camera-app", "preview");
-    let mut written_paused = serde_json::to_value(&record).unwrap();
-    written_paused
-        .as_object_mut()
-        .unwrap()
-        .insert("paused".to_owned(), serde_json::Value::Bool(true));
+/// Write `record` as an earlier runtime of the current schema did, `retired` laid over its
+/// fields, and answer what this runtime reads back.
+fn read_back_as_written_with(
+    records: &StreamRecordsInTheStateDirectory,
+    record: &StreamRecord,
+    retired: serde_json::Value,
+) -> StreamRecord {
+    let mut written = serde_json::to_value(record).unwrap();
+    for (field, value) in retired.as_object().unwrap() {
+        written[field] = value.clone();
+    }
     std::fs::write(
         records.record_path_of(&record.stream_id).unwrap(),
-        serde_json::to_vec(&written_paused).unwrap(),
+        serde_json::to_vec(&written).unwrap(),
     )
     .unwrap();
-
-    let read_back = records.read(&record.stream_id).unwrap();
-    assert_eq!(read_back, Some(current(record)));
-    let Some(StreamRecordAsRead::Current(read_back)) = read_back else {
-        unreachable!("the record read back is a current one");
+    let Some(StreamRecordAsRead::Current(read_back)) = records.read(&record.stream_id).unwrap()
+    else {
+        panic!("the record reads back current");
     };
-    assert_eq!(read_back.playback(), StreamPlaybackOnTheWire::Playing);
+    read_back
+}
+
+/// A record an earlier runtime wrote paused or stopped, or with a stop queued on it, reads back
+/// running: a stream is stopped only by its project's close.
+///
+/// Mental-revert: reading the retired fields as unknown reports each such record unreadable, so
+/// its stream is never loaded again.
+#[test]
+fn a_record_an_earlier_runtime_wrote_paused_or_stopped_reads_back_running() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
+    let mut record = a_record_of("camera-app", "preview");
+    record.queue_the_pending_stream_action("R-2", PendingStreamActionKind::Remove);
+
+    let read_back = read_back_as_written_with(
+        &records,
+        &record,
+        serde_json::json!({
+            "paused": true,
+            "stopped": true,
+            "pending_stream_actions": [
+                { "action_id": "R-1", "kind": "stop" },
+                { "action_id": "R-2", "kind": "remove" },
+            ],
+        }),
+    );
+
+    assert_eq!(read_back, record);
     assert_eq!(read_back.listing_state(), StreamListingState::Running);
 }
 
+/// A record whose start an earlier runtime refused under the one kind it gave every refused
+/// start reads back with that failure forgotten, so the stream starts and a refusal names its
+/// own cause.
 #[test]
-fn a_record_this_runtime_writes_carries_no_pause() {
-    let record = serde_json::to_value(a_record_of("camera-app", "preview")).unwrap();
-    assert!(record.get("paused").is_none(), "{record}");
+fn a_start_an_earlier_runtime_refused_without_its_cause_reads_back_forgotten() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
+    let record = a_record_of("camera-app", "preview");
+
+    let read_back = read_back_as_written_with(
+        &records,
+        &record,
+        serde_json::json!({ "failed_as": "start_refused", "failed_because": "refused" }),
+    );
+
+    assert_eq!(read_back, record);
+    assert_eq!(read_back.failure(), None);
 }
 
 #[test]
-fn a_pending_stop_records_a_record_stopped_until_its_action_finishes_it() {
-    let mut record = a_record_of("camera-app", "preview");
-    assert!(!record.is_stopped_once_its_pending_stream_actions_run());
+fn a_record_this_runtime_writes_carries_no_pause_and_no_stop() {
+    let record = serde_json::to_value(a_record_of("camera-app", "preview")).unwrap();
+    assert!(record.get("paused").is_none(), "{record}");
+    assert!(record.get("stopped").is_none(), "{record}");
+}
 
-    record.queue_the_pending_stream_action("R-1", PendingStreamActionKind::Stop);
-    assert!(record.is_stopped_once_its_pending_stream_actions_run());
+#[test]
+fn a_pending_close_records_a_record_closed_until_its_action_finishes_it() {
+    let mut record = a_record_of("camera-app", "preview");
+    assert!(!record.is_closed_once_its_pending_stream_actions_run());
+
+    record.queue_the_pending_stream_action("R-1", PendingStreamActionKind::Close);
+    assert!(record.is_closed_once_its_pending_stream_actions_run());
     record.finish_the_pending_stream_action("R-1");
-    assert!(!record.is_stopped_once_its_pending_stream_actions_run());
+    assert!(!record.is_closed_once_its_pending_stream_actions_run());
     assert!(record.pending_stream_actions.is_empty());
 }
 

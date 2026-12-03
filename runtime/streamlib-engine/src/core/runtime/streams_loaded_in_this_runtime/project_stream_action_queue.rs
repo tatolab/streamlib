@@ -30,23 +30,18 @@ pub enum StreamActionKind {
     /// Opens a project: reads its graph documents, makes its venv, and loads each stream
     /// running.
     Open,
-    /// Re-loads graph documents of an open project, keeping its playback as it is.
+    /// Re-loads graph documents of an open project, each stream running.
     Load,
-    /// Starts the playback of an open project's held streams, reading no document.
-    StartPlayback,
-    /// Ends the playback of every stream of a project, holding each with its graph, and
-    /// records each stopped.
-    Stop,
-    /// Closes a project: ends its playback, unloads every stream of it and records each
-    /// closed, deleting nothing.
+    /// Closes a project: unloads every stream of it and records each closed, deleting
+    /// nothing.
     Close,
     /// Unloads every stream of a project and forgets every record of it.
     Remove,
     /// Unloads and forgets every stream of a project as `Remove` does, then moves its folder
     /// to the Trash.
     Delete,
-    /// Re-loads, at the runtime's start, a project's streams neither closed nor failed,
-    /// holding each stopped one stopped.
+    /// Re-loads, at the runtime's start, a project's streams that are not closed, holding
+    /// each failed one from its document.
     ReloadAtStart,
     /// Makes a project's venv current with what it holds now, touching no stream.
     MakeTheVenvCurrent,
@@ -58,8 +53,6 @@ impl StreamActionKind {
         match self {
             Self::Open => "open",
             Self::Load => "load",
-            Self::StartPlayback => "start_playback",
-            Self::Stop => "stop",
             Self::Close => "close",
             Self::Remove => "remove",
             Self::Delete => "delete",
@@ -68,15 +61,10 @@ impl StreamActionKind {
         }
     }
 
-    /// Whether the action starts its project's streams: an open or a playback start.
-    pub fn starts_its_projects_streams(self) -> bool {
-        matches!(self, Self::Open | Self::StartPlayback)
-    }
-
     /// Whether the action unloads the streams it works on, so a listing shows
-    /// them stopping rather than preparing.
+    /// them closing rather than preparing.
     pub fn unloads_its_streams(self) -> bool {
-        matches!(self, Self::Stop | Self::Close | Self::Remove | Self::Delete)
+        matches!(self, Self::Close | Self::Remove | Self::Delete)
     }
 
     /// Whether the action works on its project's streams, so a listing shows
@@ -130,7 +118,7 @@ pub enum StreamActionStep {
     /// Loading and starting the streams the graph documents hold.
     Starting,
     /// Unloading the streams it works on.
-    Stopping,
+    Unloading,
 }
 
 impl StreamActionStep {
@@ -140,7 +128,7 @@ impl StreamActionStep {
             Self::MakingTheVenv => "making_the_venv",
             Self::ReadingTheGraphDocuments => "reading_the_graph_documents",
             Self::Starting => "starting",
-            Self::Stopping => "stopping",
+            Self::Unloading => "unloading",
         }
     }
 }

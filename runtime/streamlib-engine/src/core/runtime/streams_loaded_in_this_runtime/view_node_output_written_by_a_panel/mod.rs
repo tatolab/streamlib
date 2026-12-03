@@ -35,13 +35,14 @@ impl LoadedStreamInThisRuntime {
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_stream_that_has_not_failed_does_not_run();
         if why_a_node_that_has_not_failed_does_not_run
-            == WhyANodeOfAStreamIsNotRunning::PlaybackStopped
+            == WhyANodeOfAStreamIsNotRunning::StreamFailed
         {
             return Err(Error::NodeOfAStreamIsNotRunning {
-                not_running_because: WhyANodeOfAStreamIsNotRunning::PlaybackStopped,
+                not_running_because: WhyANodeOfAStreamIsNotRunning::StreamFailed,
                 runtime_words: format!(
-                    "the project of the stream `{}` in {} is stopped, so no node of it runs to \
-                     publish on `{port_name}`; `start_playback` plays it",
+                    "the stream `{}` in {} failed and is held from its document, so no node of \
+                     it runs to publish on `{port_name}`; its condition in `list_streams` says \
+                     what recovers it",
                     self.stream_id(),
                     self.project_directory().display()
                 ),

@@ -59,7 +59,7 @@ impl Runner {
     /// cancelled. A running load stops at the step it is on and
     /// finishes cancelled once it sees the cancel: a stream it was loading is
     /// recorded failed, and the streams it had not reached stay as recorded.
-    /// Refused for a running stop, close or removal, whose unload cannot be cut
+    /// Refused for a running close, removal or delete, whose unload cannot be cut
     /// short, and for an action already finished or not held.
     pub fn cancel_stream_action(&self, action_id: &str) -> Result<StreamAction> {
         let cancelled = self
@@ -96,7 +96,7 @@ impl Runner {
     }
 
     /// Show each stream an action under way works on `preparing` — or
-    /// `stopping`, for an action that unloads it — with the action and its
+    /// `closing`, for an action that unloads it — with the action and its
     /// step, no `failed_because` and its condition as the action changes it, the earliest
     /// action on a stream winning:
     /// the streams the action names, else the project's listed ones.
@@ -118,7 +118,7 @@ impl Runner {
                 step: action.step,
             };
             let state_it_shows = if action.kind.unloads_its_streams() {
-                StreamListingState::Stopping
+                StreamListingState::Closing
             } else {
                 StreamListingState::Preparing
             };
@@ -188,10 +188,7 @@ impl Runner {
                         failed_because: None,
                         condition: the_condition_while_an_action_works_on_it(
                             action.kind,
-                            StreamConditionOnTheWire::healthy(
-                                StreamLoadOnTheWire::NotLoaded,
-                                StreamPlaybackOnTheWire::Stopped,
-                            ),
+                            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded),
                         ),
                         capture_devices_whose_access_was_never_asked_for: Vec::new(),
                         stream_action_under_way: Some(working_on_it.clone()),

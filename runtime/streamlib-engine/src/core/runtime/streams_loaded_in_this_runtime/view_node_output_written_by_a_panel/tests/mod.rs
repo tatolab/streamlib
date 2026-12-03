@@ -281,8 +281,7 @@ impl AStreamOfAProjectBringingViews {
                 Err(Error::Configuration(refusal.words))
             }
             Err(
-                LiveInputValueSetRefusal::TheInputIsResetWhileStopped { runtime_words, .. }
-                | LiveInputValueSetRefusal::TheInputIsSetTwice { runtime_words, .. },
+                LiveInputValueSetRefusal::TheInputIsSetTwice { runtime_words, .. },
             ) => Err(Error::Configuration(runtime_words)),
             Err(
                 LiveInputValueSetRefusal::TheNodeDoesNotRun {
