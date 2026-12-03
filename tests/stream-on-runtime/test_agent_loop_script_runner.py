@@ -206,7 +206,7 @@ class ContractBackedAgentSession:
                              "project": str(uuid.uuid4()), "stream_asset": self.stream_asset},
                 "state": "running", "node_count": len(self.nodes), "failed_because": None,
                 "capture_devices_whose_access_was_never_asked_for": [],
-                "action": None, "step": None,
+                "action": None, "step": None, "time_held": False,
             }]})
         if operation == "list_node_types":
             assert arguments["project_directory"] == self.project_directory, arguments
