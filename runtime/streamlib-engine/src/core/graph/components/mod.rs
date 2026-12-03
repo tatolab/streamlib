@@ -34,6 +34,7 @@ pub use component_map::{
 };
 pub(crate) use computed_value_build_diagnostics::{
     BuildsOfAComputedValueShown, BuildsOfItsComputedValues, ComputedValueBuildsItsHelperReports,
+    FirstBuildsOfItsComputedValues,
 };
 pub use device_matched_audio_window_contracts_component::DeviceMatchedAudioWindowContractsComponent;
 pub use function_node_host_component::FunctionNodeHostComponent;

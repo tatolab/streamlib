@@ -254,9 +254,9 @@ pub(crate) fn refuse_an_unsettled_match_device_sentinel(
 ) -> Error {
     Error::Configuration(format!(
         "input port '{port_name}' on '{node_type}' declares \
-         `audio_window = match_device`, which resolves at `setup()` from the format \
-         of the device stream the declaring node opened — and nothing has \
-         resolved it. Only a node that opens a device stream can satisfy the \
+         `audio_window = match_device`, which resolves from the format of the \
+         device stream its node opens, in its body or in the first build of a \
+         computed value — and nothing has resolved it. Only a node that opens a device stream can satisfy the \
          sentinel; declare the values outright, or give this port a node \
          that opens one"
     ))
@@ -341,7 +341,7 @@ mod tests {
 
         assert!(
             rendered.contains("match_device")
-                && rendered.contains("setup()")
+                && rendered.contains("first build of a")
                 && rendered.contains("audio"),
             "the refusal must name the sentinel, where it resolves, and the port; \
              got {rendered}"

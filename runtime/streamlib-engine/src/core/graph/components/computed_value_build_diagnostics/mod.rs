@@ -85,6 +85,39 @@ impl BuildsOfItsComputedValues {
     }
 }
 
+/// How the first builds of a node's computed values stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FirstBuildsOfItsComputedValues {
+    /// A computed value has no first value yet, and none of its builds failed.
+    StillBuilding,
+    /// Every computed value has its first value.
+    EveryOneLanded,
+    /// A computed value with no first value yet failed its latest build for a cause of its own,
+    /// not for reading another value not yet built.
+    OneFailed,
+}
+
+impl FirstBuildsOfItsComputedValues {
+    /// How the first builds of `builds`, a node's computed values, stand.
+    pub(crate) fn of(builds: &[BuildsOfAComputedValueShown]) -> Self {
+        if builds.iter().all(|builds| builds.has_a_value) {
+            return Self::EveryOneLanded;
+        }
+        let failed_for_a_cause_of_its_own = |builds: &BuildsOfAComputedValueShown| {
+            !builds.has_a_value
+                && builds
+                    .latest_build_failed
+                    .as_ref()
+                    .is_some_and(|why| !matches!(why, BuildFailure::ReadAComputedValueNotYetBuilt))
+        };
+        if builds.iter().any(failed_for_a_cause_of_its_own) {
+            Self::OneFailed
+        } else {
+            Self::StillBuilding
+        }
+    }
+}
+
 /// The health each computed value of `builds`, a node's, whose builds leave something to report
 /// gives its node, and the diagnostic kind and words: not ready while it has no first value and
 /// none of its builds failed, raising while its latest build failed and no build runs again.

@@ -191,7 +191,7 @@ fn a_match_device_port_on_a_helper_placed_destination_is_refused_at_wire_time() 
 
     assert!(
         refusal.contains("match_device")
-            && refusal.contains("setup()")
+            && refusal.contains("first build of a")
             && refusal.contains("audio"),
         "the refusal must name the sentinel, where it resolves, and the port; got {refusal}"
     );

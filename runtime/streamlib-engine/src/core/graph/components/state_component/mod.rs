@@ -13,7 +13,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::GraphRenders;
 use super::computed_value_build_diagnostics::{
-    BuildsOfItsComputedValues, the_diagnostics_of_the_builds_of,
+    BuildsOfItsComputedValues, FirstBuildsOfItsComputedValues, the_diagnostics_of_the_builds_of,
 };
 use super::node_failure::{NodeFailure, NodeFailureCause};
 use crate::core::child_process_restart_backoff::{
@@ -204,6 +204,17 @@ impl ObservableNodeState {
         builds: BuildsOfItsComputedValues,
     ) {
         *self.builds_of_its_computed_values.lock() = Some(builds);
+    }
+
+    /// How the first builds of the computed values its body declared stand; every one landed
+    /// for a node whose builds were never read, which has none to wait for.
+    pub(crate) fn first_builds_of_its_computed_values(&self) -> FirstBuildsOfItsComputedValues {
+        let builds = self.builds_of_its_computed_values.lock().clone();
+        FirstBuildsOfItsComputedValues::of(
+            &builds
+                .map(|builds| builds.of_each_computed_value())
+                .unwrap_or_default(),
+        )
     }
 
     /// The node's health, read from its state and why, and each diagnostic behind it, placed
