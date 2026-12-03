@@ -590,18 +590,18 @@ fn the_node_opening_its_device_once_asked_settling_its_port()
     ANodeOpeningItsDeviceOnceAskedSettlingItsPort::Node::node_class_import_path()
 }
 
-/// The diagnostics of `stream`'s nodes once one of them is not `shown_until`, or when the wait
-/// ends.
+/// The diagnostics of `stream`'s nodes once one of them is none of `shown_until`, or when the
+/// wait ends.
 fn the_diagnostics_once_one_is_not(
     stream: &LoadedStreamInThisRuntime,
-    shown_until: streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire,
+    shown_until: &[streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire],
 ) -> Vec<streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire> {
     crate::core::runtime::a_stream_of_one_node_for_a_test::once_it_holds(
         || stream.diagnostics_of_its_nodes(),
         |diagnostics| {
             diagnostics
                 .iter()
-                .any(|diagnostic| diagnostic.kind != shown_until)
+                .any(|diagnostic| !shown_until.contains(&diagnostic.kind))
         },
     )
 }
@@ -614,8 +614,10 @@ fn the_device_asked_to_open_after_its_first_build_failed(
 ) {
     use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
-    let first_build =
-        the_diagnostics_once_one_is_not(stream, DiagnosticKindOnTheWire::ComputedValueNotYetBuilt);
+    let first_build = the_diagnostics_once_one_is_not(
+        stream,
+        &[DiagnosticKindOnTheWire::ComputedValueNotYetBuilt],
+    );
     let [failed] = first_build
         .try_into()
         .expect("the first build's failure, and nothing else");
@@ -656,8 +658,14 @@ fn a_node_whose_failed_first_build_lands_without_settling_its_port_fails_as_neve
     );
 
     the_device_asked_to_open_after_its_first_build_failed(&stream, &node);
-    let after_it_landed =
-        the_diagnostics_once_one_is_not(&stream, DiagnosticKindOnTheWire::ComputedValueBuildFailed);
+    // The build failed before shows until the new one runs, which shows building until it lands.
+    let after_it_landed = the_diagnostics_once_one_is_not(
+        &stream,
+        &[
+            DiagnosticKindOnTheWire::ComputedValueBuildFailed,
+            DiagnosticKindOnTheWire::ComputedValueNotYetBuilt,
+        ],
+    );
     let state = the_state_of(&stream, &node);
     runner.shut_down().expect("the engine shuts down");
 
