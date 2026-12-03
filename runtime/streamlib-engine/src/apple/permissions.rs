@@ -759,7 +759,9 @@ mod tests {
             assert_eq!(user.requests.load(Ordering::SeqCst), 0, "{device:?}");
             assert!(reminders.delays_scheduled().is_empty(), "{device:?}");
             assert!(
-                refusal.to_string().contains("close this project and open it again"),
+                refusal
+                    .to_string()
+                    .contains("close this project and open it again"),
                 "{device:?}: {refusal}"
             );
             assert!(
@@ -813,7 +815,10 @@ mod tests {
         );
         assert!(refusal.contains("Microphone access"), "{refusal}");
         assert!(refusal.contains("Tatolab Runtime"), "{refusal}");
-        assert!(refusal.contains("close this project and open it again"), "{refusal}");
+        assert!(
+            refusal.contains("close this project and open it again"),
+            "{refusal}"
+        );
         assert!(!refusal.contains("Camera"), "{refusal}");
         assert!(!refusal.to_lowercase().contains("python"), "{refusal}");
     }

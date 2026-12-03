@@ -69,6 +69,8 @@ DEVICE_OPENED_LINE_BY_NODE_NAME = {
 }
 CAMERA_OPENED = re.compile(r"CameraSource: .* \((?P<device>[^()]+)\) opened in ")
 CAMERA_ACCESS_DENIED = "Camera access is denied"
+#: The Core Audio transport of a microphone carried from an iPhone by Continuity.
+TRANSPORT_TYPE_CONTINUITY_WIRELESS = "ccwl"
 #: Past the runtime's longest doubling wait between two opens of a missing device.
 REPLUGGED_CAMERA_OPENED_TIMEOUT_SECONDS = 45.0
 #: The size the replugged camera's test pattern is drawn at, small enough to cost nothing.
@@ -212,8 +214,20 @@ def the_cameras(device_stream: DeviceStreamOnAMac) -> "list[str]":
 
 
 def the_microphones(device_stream: DeviceStreamOnAMac) -> "list[str]":
+    """The microphones the runtime lists, the Mac's own first and one carried over the air from
+    an iPhone last: Continuity's link can take seconds to deliver, which is no switch's doing."""
     listed = device_stream.local_api.call_tool("list_audio_capture_devices", {})
-    return [device["id"] for device in listed["devices"] if device["kind"] == "input"]
+    microphones = [device["id"] for device in listed["devices"] if device["kind"] == "input"]
+
+    def steadiness(uid: str) -> int:
+        device = coreaudio_hal_devices.device_with_uid(uid)
+        transport_type = device.transport_type if device is not None else ""
+        return {
+            coreaudio_hal_devices.TRANSPORT_TYPE_BUILT_IN: 0,
+            TRANSPORT_TYPE_CONTINUITY_WIRELESS: 2,
+        }.get(transport_type, 1)
+
+    return sorted(microphones, key=steadiness)
 
 
 def the_speakers() -> "list[coreaudio_hal_devices.CoreAudioDevice]":
