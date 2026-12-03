@@ -10,20 +10,11 @@ body,
   margin: 0;
 }
 
-.audio-video-preview {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--studio-area);
-  color: var(--fg);
+body {
   font-family: var(--font-sans);
 }
 
-.preview-header-gap {
-  flex: 1;
-}
-
-.preview-header-field {
+.preview-toolbar-field {
   display: flex;
   align-items: center;
   gap: 6px;
