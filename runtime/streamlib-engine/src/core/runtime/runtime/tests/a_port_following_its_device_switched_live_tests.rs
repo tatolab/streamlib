@@ -596,17 +596,14 @@ fn the_diagnostics_once_one_is_not(
     stream: &LoadedStreamInThisRuntime,
     shown_until: streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire,
 ) -> Vec<streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire> {
-    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
-    loop {
-        let diagnostics = stream.diagnostics_of_its_nodes();
-        let changed = diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.kind != shown_until);
-        if changed || Instant::now() >= deadline {
-            return diagnostics;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    crate::core::runtime::a_stream_of_one_node_for_a_test::once_it_holds(
+        || stream.diagnostics_of_its_nodes(),
+        |diagnostics| {
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.kind != shown_until)
+        },
+    )
 }
 
 /// `stream`'s node `node`, whose first build failed and which runs showing that failure, with its

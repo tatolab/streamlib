@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
@@ -457,8 +458,7 @@ fn spawn_dedicated_thread(
                             &proc_id_clone,
                         ) {
                             Ok(watch) => watch,
-                            Err(e) => {
-                                let words = the_words_of_a_port_left_unsettled(&e);
+                            Err(words) => {
                                 tracing::error!("[{}] {}", proc_id_clone, words);
                                 state_arc.fail_as(
                                     NodeFailureCause::DeviceStreamFormatNeverSettled,
@@ -535,11 +535,11 @@ fn refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
     shutdown_rx: &crossbeam_channel::Receiver<()>,
     node_type: &streamlib_node_schema::NodeClassImportPath,
     node_run_id: &NodeRunId,
-) -> Result<Option<RefusalOnceAFailedFirstBuildLands>> {
+) -> std::result::Result<Option<RefusalOnceAFailedFirstBuildLands>, String> {
     let Some(input_mailboxes) = input_mailboxes else {
         return Ok(None);
     };
-    if the_first_port_still_awaiting_its_device_stream_format(&input_mailboxes).is_none() {
+    if the_refusal_of_a_port_left_unsettled(&input_mailboxes, node_type).is_none() {
         return Ok(None);
     }
     // Looked at, never taken: the node's loop takes the shutdown and tears the node down.
@@ -565,27 +565,27 @@ fn refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
     if shut_down() {
         return Ok(None);
     }
-    match the_first_port_still_awaiting_its_device_stream_format(&input_mailboxes) {
-        Some(port) => Err(crate::iceoryx2::refuse_an_unsettled_match_device_sentinel(
-            node_type, &port,
-        )),
+    match the_refusal_of_a_port_left_unsettled(&input_mailboxes, node_type) {
+        Some(words) => Err(words),
         None => Ok(None),
     }
 }
 
-fn the_first_port_still_awaiting_its_device_stream_format(
+/// The runtime's words for a node of type `node_type` failed for the first port of
+/// `input_mailboxes` still awaiting its device stream's format once every computed value of the
+/// node had its first value; none while no port awaits.
+fn the_refusal_of_a_port_left_unsettled(
     input_mailboxes: &crate::iceoryx2::InputMailboxesInner,
+    node_type: &streamlib_node_schema::NodeClassImportPath,
 ) -> Option<String> {
-    input_mailboxes
+    let port = input_mailboxes
         .input_ports_still_awaiting_their_device_stream_format()
         .into_iter()
-        .min()
-}
-
-/// The runtime's words for a node failed for `refusal`, a port left awaiting its device stream's
-/// format once every computed value of the node had its first value.
-fn the_words_of_a_port_left_unsettled(refusal: &Error) -> String {
-    format!("a port left unsettled once every computed value had its first value: {refusal}")
+        .min()?;
+    Some(format!(
+        "a port left unsettled once every computed value had its first value: {}",
+        crate::iceoryx2::refuse_an_unsettled_match_device_sentinel(node_type, &port)
+    ))
 }
 
 /// The watch on a running node one of whose first builds failed for good and which holds a port
@@ -594,7 +594,7 @@ fn the_words_of_a_port_left_unsettled(refusal: &Error) -> String {
 /// settled. Dropped as the node's thread ends, which ends the watch and waits it out, so it never
 /// outlives the run it watches.
 struct RefusalOnceAFailedFirstBuildLands {
-    run_ended: Arc<std::sync::atomic::AtomicBool>,
+    run_ended: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -608,7 +608,7 @@ impl RefusalOnceAFailedFirstBuildLands {
         node_type: streamlib_node_schema::NodeClassImportPath,
         node_run_id: &NodeRunId,
     ) -> Option<Self> {
-        let run_ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let run_ended = Arc::new(AtomicBool::new(false));
         let watched_until = Arc::clone(&run_ended);
         let watched = node_run_id.clone();
         let spawned = std::thread::Builder::new()
@@ -640,8 +640,7 @@ impl RefusalOnceAFailedFirstBuildLands {
 
 impl Drop for RefusalOnceAFailedFirstBuildLands {
     fn drop(&mut self) {
-        self.run_ended
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.run_ended.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
             let _ = thread.join();
@@ -658,24 +657,25 @@ fn refuse_the_port_once_every_computed_value_has_its_first_value(
     state: &ObservableNodeState,
     node_type: &streamlib_node_schema::NodeClassImportPath,
     node_run_id: &NodeRunId,
-    run_ended: &std::sync::atomic::AtomicBool,
+    run_ended: &AtomicBool,
 ) {
-    while !run_ended.load(std::sync::atomic::Ordering::SeqCst) {
+    while !run_ended.load(Ordering::Acquire) {
         if state.first_builds_of_its_computed_values()
             == FirstBuildsOfItsComputedValues::EveryOneLanded
         {
-            let Some(port) =
-                the_first_port_still_awaiting_its_device_stream_format(input_mailboxes)
+            let Some(words) = the_refusal_of_a_port_left_unsettled(input_mailboxes, node_type)
             else {
                 return;
             };
-            let words = the_words_of_a_port_left_unsettled(
-                &crate::iceoryx2::refuse_an_unsettled_match_device_sentinel(node_type, &port),
-            );
-            // A node not running yet is looked at again once it is.
             if state.fail_as_while_running(NodeFailureCause::DeviceStreamFormatNeverSettled, &words)
             {
                 tracing::error!("[{node_run_id}] {words}");
+                return;
+            }
+            // A node not running yet is looked at again once it is; one stopping or failed for
+            // another cause runs no more in this run.
+            let now = state.current();
+            if !now.is_before_setup_completed() && now != NodeState::Running {
                 return;
             }
         }
@@ -761,8 +761,7 @@ mod tests {
         });
 
         let refusal = the_refusal_once_its_first_builds_landed_of(&node)
-            .expect_err("nothing settled the sentinel")
-            .to_string();
+            .expect_err("nothing settled the sentinel");
 
         assert!(
             refusal.contains("match_device")
@@ -816,7 +815,9 @@ mod tests {
 
     /// What `node`, whose body declared no computed value, is refused for once its first builds
     /// landed, which they did as its body ran.
-    fn the_refusal_once_its_first_builds_landed_of(node: &NodeInstance) -> Result<()> {
+    fn the_refusal_once_its_first_builds_landed_of(
+        node: &NodeInstance,
+    ) -> std::result::Result<(), String> {
         let (_shutdown_tx, shutdown_rx) = crossbeam_channel::bounded(1);
         refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
             node.iceoryx2_input_mailboxes_inner(),
