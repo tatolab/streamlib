@@ -142,6 +142,8 @@ impl StreamClockBoard {
                 about_to_be_replaced: 1,
                 ..entry
             });
+        // The mark is stored before the engine reads the machine time the replacement is taken at.
+        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -234,6 +236,8 @@ fn read_a_steady_entry_at_a_machine_time<T>(
             continue;
         }
         let machine_now_ns = machine_ns();
+        // The machine time is read before the board is read again.
+        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
         if read_the_board() == before {
             return on_the_clock(&before, machine_now_ns);
         }
@@ -455,7 +459,7 @@ mod tests {
                     .expect("the engine marks the board");
                 reader.read_at_a_machine_time(|| 6_000, stream_time_ns_on_a_published_clock)
             });
-            clock.hold_where_it_stands_when(|| {
+            clock.hold_where_it_stands_when(move || {
                 assert!(reader.read().is_about_to_be_replaced());
                 the_board_is_marked
                     .send(())
