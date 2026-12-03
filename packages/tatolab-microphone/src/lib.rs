@@ -152,13 +152,13 @@ impl MicrophoneCapture {
     /// `None` while it is served.
     #[getter]
     fn failure_that_ended_the_capture(&self) -> PyResult<Option<String>> {
-        let stopped = match &self.capture_stream {
+        let ended = match &self.capture_stream {
             None => self.failure_that_ended_the_closed_capture.clone(),
             Some(capture_stream) => capture_stream
                 .failure_that_ended_the_stream()
                 .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?,
         };
-        Ok(stopped.map(|ended| ended.words().to_owned()))
+        Ok(ended.map(ModuleHostDeviceStreamEnded::into_words))
     }
 
     /// Begin capturing and publishing; a capture already started is left as it is, and a closed

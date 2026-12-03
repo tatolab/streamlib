@@ -33,6 +33,14 @@ pub enum ModuleHostDeviceStreamEnded {
 }
 
 impl ModuleHostDeviceStreamEnded {
+    /// The host's words for what ended the stream, taken out of it.
+    pub fn into_words(self) -> String {
+        match self {
+            Self::ItsDeviceStoppedServing(stopped) => stopped.words,
+            Self::TheHostEndedIt(words) => words,
+        }
+    }
+
     /// The host's words for what ended the stream.
     pub fn words(&self) -> &str {
         match self {
@@ -153,8 +161,8 @@ impl Drop for ModuleHostComputedValueEnd {
 
 /// What a device a module opens in a build of its node's computed value ends once the device
 /// stops serving it or the host ends its stream: the value that build returns, so the node shows
-/// that kind and the runtime opens the device again. It logs as it ends the value, under the module's own log
-/// target.
+/// that kind and the runtime opens the device again. It logs as it ends the value, under the
+/// module's own log target.
 #[derive(Debug)]
 pub struct ModuleHostEndOfADevicesValue {
     module_host: ModuleHost,
@@ -231,7 +239,7 @@ impl ModuleHostEndOfADevicesValue {
 
     /// The host ended `device`'s stream in `words` while its device still served it: log it and
     /// end the value.
-    pub fn ended_by_the_host(&self, device: &str, words: &str) {
+    fn ended_by_the_host(&self, device: &str, words: &str) {
         self.log_and_end(
             device,
             &format!(

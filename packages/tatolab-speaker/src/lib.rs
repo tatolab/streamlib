@@ -248,13 +248,13 @@ impl SpeakerPlayback {
     /// `None` while it is served.
     #[getter]
     fn failure_that_ended_the_playback(&self) -> PyResult<Option<String>> {
-        let stopped = match &self.playback_stream {
+        let ended = match &self.playback_stream {
             None => self.failure_that_ended_the_closed_playback.clone(),
             Some(playback_stream) => playback_stream
                 .failure_that_ended_the_stream()
                 .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?,
         };
-        Ok(stopped.map(|ended| ended.words().to_owned()))
+        Ok(ended.map(ModuleHostDeviceStreamEnded::into_words))
     }
 
     /// Begin draining `audio` and playing; a playback already started is left

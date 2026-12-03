@@ -28,7 +28,7 @@ fn a_value_its_device_ends_as_soon_as_it_is_built_waits_twice_as_long_each_time(
             "a value built is not built again on its own"
         );
         now += Duration::from_millis(50);
-        built_again.after_its_device_refused(now);
+        built_again.after_a_failure_outside_the_graph(now);
         let due = built_again.due().expect("an ended value is built again");
         waits.push(due - now);
         now = due;
@@ -52,6 +52,6 @@ fn a_value_that_served_for_the_longest_wait_waits_the_first_wait_once_its_device
     }
     built_again.after_a_build(&Ok::<_, BuildFailure>(()), now);
     now += LONGEST_DOUBLING_WAIT;
-    built_again.after_its_device_refused(now);
+    built_again.after_a_failure_outside_the_graph(now);
     assert_eq!(built_again.due(), Some(now + FIRST_DOUBLING_WAIT));
 }

@@ -106,7 +106,7 @@ impl ScopeSlots {
             builds: last_build.builds(),
             why,
         };
-        built_again.after_its_device_refused(Instant::now());
+        built_again.after_a_failure_outside_the_graph(Instant::now());
         true
     }
 }

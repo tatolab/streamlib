@@ -29,7 +29,7 @@ impl BuiltAgainAfterItsDeviceRefused {
     /// waits the first wait again.
     pub(crate) fn after_a_build(&mut self, built: &Result<impl Sized, BuildFailure>, now: Instant) {
         match built {
-            Err(BuildFailure::DeviceRefused(_)) => self.after_its_device_refused(now),
+            Err(BuildFailure::DeviceRefused(_)) => self.after_a_failure_outside_the_graph(now),
             Ok(_) => {
                 self.due = None;
                 self.built_at = Some(now);
@@ -38,11 +38,11 @@ impl BuiltAgainAfterItsDeviceRefused {
         }
     }
 
-    /// Record that its device refused it at `now`, at a build or by ending the value it built, or
-    /// that the runtime ended the device stream the value held: it is built again after the
-    /// wait, and the wait after it doubles. A value that served for
-    /// the longest wait before its device ended it waits the first wait again.
-    pub(crate) fn after_its_device_refused(&mut self, now: Instant) {
+    /// Record a failure from outside the graph at `now`: its device refused it, at a build or by
+    /// ending the value it built, or the runtime ended the device stream the value held. It is
+    /// built again after the wait, and the wait after it doubles. A value that served for the
+    /// longest wait before it was ended waits the first wait again.
+    pub(crate) fn after_a_failure_outside_the_graph(&mut self, now: Instant) {
         let served_for_the_longest_wait = self.built_at.take().is_some_and(|built_at| {
             now.saturating_duration_since(built_at) >= LONGEST_DOUBLING_WAIT
         });
