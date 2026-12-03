@@ -456,10 +456,12 @@ impl StreamClock {
         )
     }
 
-    /// Stream time now, in nanoseconds.
+    /// Stream time now, in nanoseconds. The machine clock is read under the published lock, so
+    /// a hold or release landing meanwhile can never set the reading back.
     #[inline]
     pub fn now_ns(&self) -> i64 {
-        self.stream_time_ns_at(machine_monotonic_now_ns())
+        let published = self.published.read();
+        stream_time_ns_on_a_published_clock(&published, machine_monotonic_now_ns())
     }
 
     /// Stream time at machine monotonic `machine_now_ns`.
@@ -469,7 +471,8 @@ impl StreamClock {
 
     /// Pace time now, in nanoseconds: what every node's scheduling runs on.
     pub fn pace_now_ns(&self) -> i64 {
-        self.pace_time_ns_at(machine_monotonic_now_ns())
+        let published = self.published.read();
+        pace_time_ns_on_a_published_clock(&published, machine_monotonic_now_ns())
     }
 
     /// Pace time at machine monotonic `machine_now_ns`.
@@ -493,12 +496,19 @@ impl StreamClock {
     /// every node keeps running and every step still opens. A real-time clock
     /// holds its stream time while the machine's clock runs on.
     pub fn hold_where_it_stands(&self) {
-        self.hold_where_it_stands_at(machine_monotonic_now_ns());
+        self.hold_where_it_stands_when(machine_monotonic_now_ns);
     }
 
     /// [`Self::hold_where_it_stands`] at machine monotonic `machine_now_ns`.
     pub fn hold_where_it_stands_at(&self, machine_now_ns: i64) {
+        self.hold_where_it_stands_when(|| machine_now_ns);
+    }
+
+    /// Hold stream time where it stands at the machine time `machine_now_ns` reads, read under
+    /// the published lock so no reader can have read a later stream time first.
+    fn hold_where_it_stands_when(&self, machine_now_ns: impl FnOnce() -> i64) {
         let mut published = self.published.write();
+        let machine_now_ns = machine_now_ns();
         if published.stream_time_is_held() {
             return;
         }
@@ -514,12 +524,19 @@ impl StreamClock {
     /// advances with the pace again, never jumping or running backwards, and
     /// runs behind the pace by the pace time that passed while it was held.
     pub fn carry_on_from_where_it_was_held(&self) {
-        self.carry_on_from_where_it_was_held_at(machine_monotonic_now_ns());
+        self.carry_on_from_where_it_was_held_when(machine_monotonic_now_ns);
     }
 
     /// [`Self::carry_on_from_where_it_was_held`] at machine monotonic `machine_now_ns`.
     pub fn carry_on_from_where_it_was_held_at(&self, machine_now_ns: i64) {
+        self.carry_on_from_where_it_was_held_when(|| machine_now_ns);
+    }
+
+    /// Carry stream time on from the machine time `machine_now_ns` reads, read under the
+    /// published lock so no reader can have read an earlier machine time against the release.
+    fn carry_on_from_where_it_was_held_when(&self, machine_now_ns: impl FnOnce() -> i64) {
         let mut published = self.published.write();
+        let machine_now_ns = machine_now_ns();
         if !published.stream_time_is_held() {
             return;
         }

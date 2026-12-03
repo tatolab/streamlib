@@ -159,6 +159,7 @@ fn wait_for(sink: &str, already: usize, more: usize) {
 
 fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     clock: StreamClockSpec,
+    stream_seconds_per_machine_second: f64,
 ) {
     register_the_test_nodes();
     MESSAGES_TAKEN.lock().clear();
@@ -217,12 +218,16 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
         );
     }
 
-    std::thread::sleep(Duration::from_millis(200));
+    let held_for = Duration::from_secs(1);
+    std::thread::sleep(held_for);
     stream.set_its_stream_time_held(false);
+    let released_at = Instant::now();
     assert!(!stream.stream_time_is_held());
     let ticks_at_the_release = taken_by("ticks").len();
     wait_for("ticks", ticks_at_the_release, 3);
     let ticks_released_from = taken_by("ticks").len();
+    wait_for("ticks", ticks_released_from, 1);
+    let first_released_tick_seen_after = released_at.elapsed();
     wait_for("ticks", ticks_released_from, 10);
     THE_DEVICE_STOPS.store(true, Ordering::SeqCst);
     stream.stop().expect("the stream stops");
@@ -235,10 +240,16 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
         );
     }
     let released = &ticks[ticks_released_from..];
+    let stream_ns_since =
+        |machine: Duration| (machine.as_nanos() as f64 * stream_seconds_per_machine_second) as i64;
+    let at_most_the_released_time_passed =
+        stream_ns_since(first_released_tick_seen_after + Duration::from_millis(20));
     assert!(
-        released[0].1 > held_at && released[0].1 - held_at < 100_000_000,
-        "released, stream time carries on from where it was held, not past the 200 ms held: \
-         held at {held_at}, then {:?}",
+        released[0].1 > held_at && released[0].1 - held_at <= at_most_the_released_time_passed,
+        "released, stream time carries on from where it was held, advancing no further than \
+         the time since the release ({at_most_the_released_time_passed} ns), not by the \
+         {} ns held: held at {held_at}, then {:?}",
+        stream_ns_since(held_for),
         released
     );
     assert!(
@@ -250,7 +261,10 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
 #[test]
 #[serial]
 fn a_real_time_streams_nodes_keep_running_while_its_time_is_held() {
-    a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(StreamClockSpec::Real);
+    a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
+        StreamClockSpec::Real,
+        1.0,
+    );
 }
 
 #[test]
@@ -261,5 +275,6 @@ fn a_slow_motion_streams_nodes_keep_running_while_its_time_is_held() {
             scale: 0.5,
             step_ns: 10_000_000,
         },
+        0.5,
     );
 }

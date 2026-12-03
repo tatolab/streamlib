@@ -39,14 +39,17 @@ pub(crate) fn adopt_the_stream_clock_board(board: StreamClockBoardReader) -> Res
 
 /// Stream time now, in nanoseconds.
 pub(crate) fn helper_stream_clock_now_ns() -> i64 {
-    helper_stream_time_ns_of_a_machine_instant(monotonic_clock_now_ns() as i64)
+    on_the_adopted_board_or_the_machine_clock(
+        machine_monotonic_now_ns,
+        stream_time_ns_on_a_published_clock,
+    )
 }
 
 /// Stream time at `machine_instant_ns`, a reading of the machine's monotonic
 /// clock, as the clock runs now.
 pub(crate) fn helper_stream_time_ns_of_a_machine_instant(machine_instant_ns: i64) -> i64 {
     on_the_adopted_board_or_the_machine_clock(
-        machine_instant_ns,
+        || machine_instant_ns,
         stream_time_ns_on_a_published_clock,
     )
 }
@@ -55,21 +58,30 @@ pub(crate) fn helper_stream_time_ns_of_a_machine_instant(machine_instant_ns: i64
 /// time does not stop.
 fn helper_stream_clock_pace_now_ns() -> i64 {
     on_the_adopted_board_or_the_machine_clock(
-        monotonic_clock_now_ns() as i64,
+        machine_monotonic_now_ns,
         pace_time_ns_on_a_published_clock,
     )
 }
 
-/// `on_the_board` of the board this helper adopted at `machine_ns`, or `machine_ns` itself
-/// before it adopts one, when its stream time is the machine's clock.
+/// `on_the_board` of the board this helper adopted at the machine time `machine_ns` reads, or
+/// that machine time itself before it adopts one, when its stream time is the machine's clock.
+/// The machine time is read after the board, so a hold or release published meanwhile can never
+/// set a reading of now back.
 fn on_the_adopted_board_or_the_machine_clock(
-    machine_ns: i64,
+    machine_ns: impl FnOnce() -> i64,
     on_the_board: impl Fn(&StreamClockBoardEntry, i64) -> i64,
 ) -> i64 {
     match STREAM_CLOCK_BOARD_THIS_HELPER_READS.get() {
-        Some(board) => on_the_board(&board.read(), machine_ns),
-        None => machine_ns,
+        Some(board) => {
+            let published = board.read();
+            on_the_board(&published, machine_ns())
+        }
+        None => machine_ns(),
     }
+}
+
+fn machine_monotonic_now_ns() -> i64 {
+    monotonic_clock_now_ns() as i64
 }
 
 /// Machine nanoseconds until this helper's stream clock reaches pace time
