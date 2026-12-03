@@ -426,3 +426,78 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
     );
     assert!(failure.words.contains("match_device"), "{failure:?}");
 }
+
+/// A node refused at its setup, and a node that fails once it runs, each leave their stream
+/// listed running, loaded and degraded, with the node's failure as its diagnostic at that node:
+/// what `tatolab streams` and Studio read to show the stream degraded.
+///
+/// Mental-revert: listing a stream whose node failed as healthy, or as failed, answers neither
+/// `degraded` nor the node's diagnostic.
+#[test]
+#[serial]
+fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_stream_running_and_degraded() {
+    use streamlib_runtime_client_contract::local_api_wire_contract::{
+        StreamHealthOnTheWire, StreamLoadOnTheWire,
+    };
+
+    use crate::core::runtime::StreamListingState;
+
+    register_the_failing_node_types_once();
+    for (how_it_fails, kind) in [
+        (
+            HowTheNodeFails::ItsSetupIsRefused,
+            DiagnosticKindOnTheWire::NodeSetupRefused,
+        ),
+        (
+            HowTheNodeFails::ItSaysItFailed,
+            DiagnosticKindOnTheWire::NodeFailedItself,
+        ),
+    ] {
+        let project_directory = a_project_directory_this_test_owns();
+        let runner = Runner::new().expect("Runner::new");
+        let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "failing");
+        stream
+            .add_node(NodeSpec::new(how_it_fails.node_type(), Value::Null))
+            .expect("the node is added");
+        let state_of_the_node = the_state_of_the_first_node_of(&stream);
+        stream
+            .start()
+            .expect("a stream starts whatever its nodes do");
+        the_failure_of_the_one_node_of(&stream, state_of_the_node)
+            .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"));
+
+        let listed = runner
+            .list_streams()
+            .into_iter()
+            .find(|listed| listed.stream_id == stream.stream_id().to_string())
+            .expect("the stream is listed");
+        runner.shut_down().expect("the engine shuts down");
+
+        assert_eq!(
+            listed.state,
+            StreamListingState::Running,
+            "{how_it_fails:?}"
+        );
+        assert_eq!(listed.failed_because, None, "{how_it_fails:?}");
+        assert_eq!(
+            listed.condition.load,
+            StreamLoadOnTheWire::Loaded,
+            "{how_it_fails:?}"
+        );
+        assert_eq!(
+            listed.condition.health,
+            StreamHealthOnTheWire::Degraded,
+            "{how_it_fails:?}"
+        );
+        assert!(
+            listed
+                .condition
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.kind == kind
+                    && matches!(&diagnostic.place, DiagnosticPlaceOnTheWire::Node { .. })),
+            "{how_it_fails:?}: {:?}",
+            listed.condition.diagnostics
+        );
+    }
+}
