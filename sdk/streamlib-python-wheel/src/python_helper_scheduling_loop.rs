@@ -304,10 +304,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
 /// at least every [`MAIN_RUN_LOOP_SERVED_EVERY`], so a camera a node adds
 /// or that comes back later reaches the node's lookup on another thread.
 #[cfg(target_os = "macos")]
-fn poll_readable(
-    fds: &mut [libc::pollfd],
-    longest_wait: Duration,
-) -> std::io::Result<usize> {
+fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
     use streamlib::sdk::engine::apple_main_run_loop::{
         on_the_main_thread, run_what_the_main_run_loop_holds,
     };
@@ -326,10 +323,7 @@ fn poll_readable(
 }
 
 #[cfg(not(target_os = "macos"))]
-fn poll_readable(
-    fds: &mut [libc::pollfd],
-    longest_wait: Duration,
-) -> std::io::Result<usize> {
+fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
     poll_readable_once(fds, longest_wait)
 }
 
