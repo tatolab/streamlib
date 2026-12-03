@@ -380,7 +380,7 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
 }
 
 /// A node whose input port takes its format from its device's stream, which nothing settled
-/// by the end of its setup, fails as `device_stream_format_never_settled`.
+/// by its body or its first builds, fails as `device_stream_format_never_settled`.
 ///
 /// Mental-revert: a node failure that kept one kind for every cause answers it as
 /// `node_failed`.

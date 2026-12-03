@@ -312,3 +312,62 @@ fn a_build_its_device_refused_is_the_devices_own_kind_for_each_reason() {
         assert!(words.contains("/dev/video0 refused"), "{words}");
     }
 }
+
+/// Mental-revert: first builds read as landed while one is still building would let a port its
+/// device has yet to settle be refused before the build opening that device lands.
+#[test]
+fn the_first_builds_stand_as_their_scope_builds_them() {
+    use super::FirstBuildsOfItsComputedValues;
+
+    let state = ObservableNodeState::new(NodeState::Running);
+    assert_eq!(
+        state.first_builds_of_its_computed_values(),
+        FirstBuildsOfItsComputedValues::EveryOneLanded,
+        "a node whose builds were never read has none to wait for"
+    );
+
+    let (scope, _view, _gain) = a_scope_of_one_computed_value_reported_to(&state, 1);
+    assert!(scope.wait_until_settled(SETTLED_WITHIN));
+    assert_eq!(
+        state.first_builds_of_its_computed_values(),
+        FirstBuildsOfItsComputedValues::EveryOneLanded
+    );
+
+    let failing = ObservableNodeState::new(NodeState::Running);
+    let (scope, _view, _gain) = a_scope_of_one_computed_value_reported_to(&failing, -1);
+    assert!(scope.wait_until_settled(SETTLED_WITHIN));
+    assert_eq!(
+        failing.first_builds_of_its_computed_values(),
+        FirstBuildsOfItsComputedValues::OneFailed
+    );
+}
+
+#[test]
+fn a_first_build_not_yet_landed_is_still_building() {
+    use super::{BuildsOfAComputedValueShown, FirstBuildsOfItsComputedValues};
+
+    let not_yet_built = BuildsOfAComputedValueShown {
+        declared: "`u32`".to_owned(),
+        has_a_value: false,
+        latest_build_failed: None,
+        building_again: true,
+    };
+    let waiting_on_another = BuildsOfAComputedValueShown {
+        latest_build_failed: Some(streamlib_scope::BuildFailure::ReadAComputedValueNotYetBuilt),
+        building_again: false,
+        ..not_yet_built.clone()
+    };
+    let failed_and_building_again = BuildsOfAComputedValueShown {
+        latest_build_failed: Some(streamlib_scope::BuildFailure::Returned("busy".to_owned())),
+        ..not_yet_built.clone()
+    };
+
+    assert_eq!(
+        FirstBuildsOfItsComputedValues::of(&[
+            not_yet_built,
+            waiting_on_another,
+            failed_and_building_again
+        ]),
+        FirstBuildsOfItsComputedValues::StillBuilding
+    );
+}

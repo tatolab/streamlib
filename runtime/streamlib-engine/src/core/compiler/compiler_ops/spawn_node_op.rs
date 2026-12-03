@@ -18,10 +18,10 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::thread_runner::full_access_grant_or_fail_the_node_as_untrusted;
 use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
-    Graph, GraphNodeWithComponents, NodeFailureCause, NodeInstanceWithItsOutOfProcessLinkWiring,
-    NodeLossCounts, NodeReadyBarrierComponent, NodeRunId, ObservableNodeState,
-    ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
-    ThreadHandleComponent,
+    FirstBuildsOfItsComputedValues, Graph, GraphNodeWithComponents, NodeFailureCause,
+    NodeInstanceWithItsOutOfProcessLinkWiring, NodeLossCounts, NodeReadyBarrierComponent,
+    NodeRunId, ObservableNodeState, ShutdownChannelComponent, StateComponent,
+    StepProgressOfOneNodeComponent, ThreadHandleComponent,
 };
 use crate::core::nodes::NodeState;
 use crate::core::runtime::what_a_panic_said;
@@ -412,7 +412,7 @@ fn spawn_dedicated_thread(
                         .with_node_display_name(node_display_name)
                         .with_node_uuid(node_uuid)
                         .with_node_state(Arc::clone(&state_arc));
-                    {
+                    let input_mailboxes = {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
                         let Some(full_access_grant) =
                             full_access_grant_or_fail_the_node_as_untrusted(
@@ -443,22 +443,35 @@ fn spawn_dedicated_thread(
                             state_arc.fail_with_the_setup_refusal(&e);
                             return;
                         }
-
-                        if let Err(e) = refuse_a_port_setup_left_awaiting_its_device_stream_format(
-                            &guard, &node_type,
-                        ) {
-                            tracing::error!("[{}] Setup failed: {}", proc_id_clone, e);
-                            state_arc.fail_as(
-                                NodeFailureCause::DeviceStreamFormatNeverSettled,
-                                format!("setup failed: {e}"),
-                            );
-                            return;
-                        }
-
                         tracing::info!("[{}] Setup completed successfully", proc_id_clone);
+                        guard.iceoryx2_input_mailboxes_inner()
+                    };
+
+                    if let Err(e) =
+                        refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
+                            input_mailboxes.as_deref(),
+                            &state_arc,
+                            &shutdown_rx,
+                            &node_type,
+                        )
+                    {
+                        tracing::error!(
+                            "[{}] a port its first builds left unsettled: {}",
+                            proc_id_clone,
+                            e
+                        );
+                        state_arc.fail_as(
+                            NodeFailureCause::DeviceStreamFormatNeverSettled,
+                            format!("a port its first builds left unsettled: {e}"),
+                        );
+                        return;
                     }
 
-                    state_arc.transition_to(NodeState::Running);
+                    // A node shut down while it set up or waited is stopping, not running; its
+                    // loop takes the shutdown and tears it down.
+                    if shutdown_rx.is_empty() {
+                        state_arc.transition_to(NodeState::Running);
+                    }
 
                     // === PHASE 5: Process loop ===
                     tracing::trace!(
@@ -499,23 +512,55 @@ fn spawn_dedicated_thread(
     Ok(())
 }
 
-fn refuse_a_port_setup_left_awaiting_its_device_stream_format(
-    node: &crate::core::nodes::NodeInstance,
+/// How long the wait for a node's first builds sleeps between two looks at them.
+const A_LOOK_AT_THE_FIRST_BUILDS_EVERY: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// Refuse the first port of `input_mailboxes` still awaiting the format of its node's device
+/// stream once every computed value of the node has its first value, since the build that opens
+/// the device a node's inputs name settles the port as it opens it. A node with no such port after
+/// its body ran waits for nothing. Not refused: a node one of whose first builds failed for good,
+/// whose device may be what failed it and which shows that failure, and a node shut down while it
+/// waits.
+fn refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
+    input_mailboxes: Option<&crate::iceoryx2::InputMailboxesInner>,
+    state: &ObservableNodeState,
+    shutdown_rx: &crossbeam_channel::Receiver<()>,
     node_type: &streamlib_node_schema::NodeClassImportPath,
 ) -> Result<()> {
-    let Some(input_inner) = node.iceoryx2_input_mailboxes_inner() else {
+    let Some(input_mailboxes) = input_mailboxes else {
         return Ok(());
     };
-    let Some(port) = input_inner
-        .input_ports_still_awaiting_their_device_stream_format()
-        .into_iter()
-        .min()
-    else {
-        return Ok(());
+    let the_first_port_still_awaiting = || {
+        input_mailboxes
+            .input_ports_still_awaiting_their_device_stream_format()
+            .into_iter()
+            .min()
     };
-    Err(crate::iceoryx2::refuse_an_unsettled_match_device_sentinel(
-        node_type, &port,
-    ))
+    if the_first_port_still_awaiting().is_none() {
+        return Ok(());
+    }
+    // Looked at, never taken: the node's loop takes the shutdown and tears the node down.
+    let shut_down = || !shutdown_rx.is_empty();
+    loop {
+        if shut_down() {
+            return Ok(());
+        }
+        match state.first_builds_of_its_computed_values() {
+            FirstBuildsOfItsComputedValues::EveryOneLanded => break,
+            FirstBuildsOfItsComputedValues::OneFailed => return Ok(()),
+            FirstBuildsOfItsComputedValues::StillBuilding => {}
+        }
+        std::thread::sleep(A_LOOK_AT_THE_FIRST_BUILDS_EVERY);
+    }
+    if shut_down() {
+        return Ok(());
+    }
+    match the_first_port_still_awaiting() {
+        Some(port) => Err(crate::iceoryx2::refuse_an_unsettled_match_device_sentinel(
+            node_type, &port,
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Run `the_nodes_thread`, the node's setup and loop, and fail the node for good as panicked
@@ -586,7 +631,7 @@ mod tests {
     use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
     #[test]
-    fn a_setup_that_settled_no_match_device_contract_is_refused_naming_the_port() {
+    fn a_node_whose_first_builds_settled_no_match_device_contract_is_refused_naming_the_port() {
         let node = a_device_matched_audio_consumer_whose_port_is(|mailboxes| {
             mailboxes.add_port_awaiting_its_device_stream_format(
                 "audio",
@@ -595,23 +640,20 @@ mod tests {
             )
         });
 
-        let refusal = refuse_a_port_setup_left_awaiting_its_device_stream_format(
-            &node,
-            &a_device_matched_node_type(),
-        )
-        .expect_err("nothing settled the sentinel")
-        .to_string();
+        let refusal = the_refusal_once_its_first_builds_landed_of(&node)
+            .expect_err("nothing settled the sentinel")
+            .to_string();
 
         assert!(
             refusal.contains("match_device")
-                && refusal.contains("setup()")
+                && refusal.contains("first build of a")
                 && refusal.contains("audio"),
             "the refusal must name the sentinel, where it resolves, and the port; got {refusal}"
         );
     }
 
     #[test]
-    fn a_setup_that_settled_its_contract_is_not_refused() {
+    fn a_node_whose_first_builds_settled_its_contract_is_not_refused() {
         let node = a_device_matched_audio_consumer_whose_port_is(|mailboxes| {
             mailboxes.add_port_awaiting_its_device_stream_format(
                 "audio",
@@ -634,11 +676,8 @@ mod tests {
                 .expect("a device format settles the contract");
         });
 
-        refuse_a_port_setup_left_awaiting_its_device_stream_format(
-            &node,
-            &a_device_matched_node_type(),
-        )
-        .expect("a settled port is not a wiring error");
+        the_refusal_once_its_first_builds_landed_of(&node)
+            .expect("a settled port is not a wiring error");
     }
 
     #[test]
@@ -651,11 +690,20 @@ mod tests {
                 .expect("the mock constructs from its default config"),
         ));
 
-        refuse_a_port_setup_left_awaiting_its_device_stream_format(
-            &node,
+        the_refusal_once_its_first_builds_landed_of(&node)
+            .expect("a node with no input mailboxes has no sentinel to settle");
+    }
+
+    /// What `node`, whose body declared no computed value, is refused for once its first builds
+    /// landed, which they did as its body ran.
+    fn the_refusal_once_its_first_builds_landed_of(node: &NodeInstance) -> Result<()> {
+        let (_shutdown_tx, shutdown_rx) = crossbeam_channel::bounded(1);
+        refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
+            node.iceoryx2_input_mailboxes_inner().as_deref(),
+            &ObservableNodeState::new(NodeState::Idle),
+            &shutdown_rx,
             &a_device_matched_node_type(),
         )
-        .expect("a node with no input mailboxes has no sentinel to settle");
     }
 
     fn a_device_matched_node_type() -> streamlib_node_schema::NodeClassImportPath {

@@ -35,8 +35,8 @@ pub enum NodeFailureCause {
     CaptureDeviceAccessNeverAskedFor(PrivacyGatedCaptureDevice),
     /// Its `setup()` was refused by its device, for this reason.
     DeviceRefused(WhyTheDeviceRefused),
-    /// An input port that takes its format from its device's stream had none once its setup
-    /// ended.
+    /// An input port that takes its format from its device's stream had none once every
+    /// computed value of its node had its first value.
     DeviceStreamFormatNeverSettled,
     /// Its isolation tier gives no full access, which its in-process setup or start needs.
     IsolationTierUntrusted,

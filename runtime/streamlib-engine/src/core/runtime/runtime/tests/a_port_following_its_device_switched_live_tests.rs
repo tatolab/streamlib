@@ -1,9 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A node whose audio input port takes its window from its device, its device switched to one of
-//! another rate and channel count while its stream runs: the port windows by the new device, as
-//! it would had the stream opened on it.
+//! A node whose audio input port takes its window from the device its computed value opens: the
+//! port windows by the device opened first, though the node's body opened none, and by the device
+//! switched to, of another rate and channel count, while its stream runs, as it would had the
+//! stream opened on it. A node whose computed value lands without settling the port fails.
 
 use std::sync::Once;
 
@@ -11,14 +12,18 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::core::context::{AudioSampleFormat, AudioStreamFormat, RuntimeContextLimitedAccess};
-use crate::core::graph::{InputLinkPortRef, NodeRunId, OutputLinkPortRef};
+use crate::core::graph::{
+    InputLinkPortRef, NodeRunId, ObservableNodeState, OutputLinkPortRef, StateComponent,
+};
+use crate::core::nodes::NodeState;
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
 use crate::core::runtime::streams_loaded_in_this_runtime::loaded_stream::InputValueSetOnANode;
 use crate::iceoryx2::{AudioWindowContractMatchingADeviceStream, InputMailboxes};
 use crate::sdk::nodes::{Input, computed};
 
-/// The format the stub device opens at before any is set: the default device's.
-const THE_DEFAULT_DEVICES_FORMAT: AudioStreamFormat = a_stub_device_format(48_000, 2);
+/// How long the stub device takes to open, so the build opening it lands well after the node's
+/// body returned.
+const THE_STUB_DEVICE_OPENS_IN: Duration = Duration::from_millis(50);
 
 const fn a_stub_device_format(sample_rate: u32, channels: u32) -> AudioStreamFormat {
     AudioStreamFormat {
@@ -28,12 +33,14 @@ const fn a_stub_device_format(sample_rate: u32, channels: u32) -> AudioStreamFor
     }
 }
 
-/// Open the stub device, which opens in whatever format it is asked for, and settle the node's
-/// `audio` port from `opened_at`, its window ten milliseconds of it.
+/// Open the stub device, which opens in whatever format it is asked for after
+/// [`THE_STUB_DEVICE_OPENS_IN`], and settle the node's `audio` port from `opened_at`, its window
+/// ten milliseconds of it.
 fn open_the_stub_device_and_settle_the_port_from_it(
     inputs: &InputMailboxes,
     opened_at: AudioStreamFormat,
 ) -> Result<AudioStreamFormat> {
+    std::thread::sleep(THE_STUB_DEVICE_OPENS_IN);
     inputs.settle_a_ports_device_matched_audio_window_contract(
         "audio",
         &AudioWindowContractMatchingADeviceStream {
@@ -45,9 +52,8 @@ fn open_the_stub_device_and_settle_the_port_from_it(
     Ok(opened_at)
 }
 
-/// A node whose `audio` port windows by its stub device: its body opens the default device, as
-/// its setup must settle the port, and its one computed value opens the device its inputs name
-/// whenever they change.
+/// A node whose `audio` port windows by its stub device: its one computed value opens the device
+/// its inputs name, first and whenever they change; its body opens none.
 #[crate::sdk::node(
     execution = reactive,
     input("audio", delivery_profile = "ordered", audio_window = match_device, pin_type = Audio),
@@ -59,7 +65,6 @@ fn a_node_following_its_stub_device(
     device_channels: Input<u32>,
     inputs: InputMailboxes,
 ) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
-    open_the_stub_device_and_settle_the_port_from_it(&inputs, THE_DEFAULT_DEVICES_FORMAT)?;
     let device = {
         let inputs = inputs.clone();
         computed(move |_ctx| {
@@ -132,7 +137,9 @@ fn the_window_once_it_is(
 }
 
 /// Mental-revert: a port settled once refuses the computed value's settle from the device
-/// switched to, so the build fails and the port keeps the 48 kHz stereo window of 480.
+/// switched to, so the build fails and the port keeps the 48 kHz stereo window of 480; and a
+/// port checked as the node's body returns, before the build opening its device lands, fails
+/// the node as `device_stream_format_never_settled` and no node runs.
 #[test]
 #[serial]
 fn a_device_switched_live_to_another_format_settles_the_ports_window_again() {
@@ -199,4 +206,307 @@ fn a_device_switched_live_to_another_format_settles_the_ports_window_again() {
     );
     still_running.expect("the switch fails nothing");
     assert!(diagnostics.is_empty(), "nothing failed: {diagnostics:?}");
+}
+
+/// A node whose `audio` port takes its window from its device, whose one computed value opens the
+/// stub device without settling the port.
+#[crate::sdk::node(
+    execution = reactive,
+    input("audio", delivery_profile = "ordered", audio_window = match_device, pin_type = Audio),
+)]
+fn a_node_opening_its_stub_device_without_settling_its_port(
+    inputs: InputMailboxes,
+) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
+    let device = computed(move |_ctx| {
+        std::thread::sleep(THE_STUB_DEVICE_OPENS_IN);
+        Ok::<_, crate::core::error::Error>(a_stub_device_format(48_000, 2))
+    });
+    Ok(move |_ctx: &RuntimeContextLimitedAccess<'_>| {
+        let _ = device.get();
+        while inputs.read_raw("audio")?.is_some() {}
+        Ok(())
+    })
+}
+
+fn the_node_opening_its_stub_device_without_settling_its_port()
+-> crate::core::descriptors::NodeClassImportPath {
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| {
+        NODE_REGISTRY.register::<ANodeOpeningItsStubDeviceWithoutSettlingItsPort::Node>()
+    });
+    ANodeOpeningItsStubDeviceWithoutSettlingItsPort::Node::node_class_import_path()
+}
+
+/// Mental-revert: a node let run once its body returned, whatever its first builds settle, never
+/// fails, and its port hands it nothing for as long as it runs.
+#[test]
+#[serial]
+fn a_node_whose_first_build_lands_without_settling_its_port_fails_as_never_settled() {
+    use crate::core::test_support::MockChannelsSourceNode;
+    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
+
+    crate::core::test_support::ensure_test_mocks_registered();
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let stream =
+        an_empty_stream_loaded_into(&runner, project_directory.path(), "first-build-unsettled");
+    let source = stream
+        .add_node(NodeSpec::new(
+            MockChannelsSourceNode::node_class_import_path(),
+            Value::Null,
+        ))
+        .expect("the source is added");
+    let reader = stream
+        .add_node(NodeSpec::new(
+            the_node_opening_its_stub_device_without_settling_its_port(),
+            Value::Null,
+        ))
+        .expect("the node opening its device is added");
+    stream
+        .connect(
+            OutputLinkPortRef::new(source.as_str(), "audio"),
+            InputLinkPortRef::new(reader.as_str(), "audio"),
+        )
+        .expect("the link is queued");
+    stream.start().expect("the stream starts");
+    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    // The node shows its computed value building its first value until that build lands.
+    let failure = loop {
+        let diagnostics = stream.diagnostics_of_its_nodes();
+        let still_building = diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.kind == DiagnosticKindOnTheWire::ComputedValueNotYetBuilt);
+        if !still_building || Instant::now() >= deadline {
+            break diagnostics;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    runner.shut_down().expect("the engine shuts down");
+    let [failure] = failure
+        .try_into()
+        .expect("a port its first build left unsettled fails its node, and nothing else");
+
+    assert_eq!(
+        failure.kind,
+        DiagnosticKindOnTheWire::DeviceStreamFormatNeverSettled,
+        "{failure:?}"
+    );
+    assert!(
+        failure.words.contains("match_device") && failure.words.contains("audio"),
+        "{failure:?}"
+    );
+}
+
+/// Whether the slow stub device began opening, whether its test let it open, and whether it
+/// opened.
+static THE_SLOW_DEVICE_BEGAN_OPENING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static THE_SLOW_DEVICE_MAY_OPEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static THE_SLOW_DEVICE_OPENED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// A node whose `audio` port takes its window from its device, whose one computed value opens a
+/// slow stub device, which opens once its test lets it, without settling the port.
+#[crate::sdk::node(
+    execution = reactive,
+    input("audio", delivery_profile = "ordered", audio_window = match_device, pin_type = Audio),
+)]
+fn a_node_whose_device_opens_slowly(
+    inputs: InputMailboxes,
+) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
+    use std::sync::atomic::Ordering;
+
+    let device = computed(move |_ctx| {
+        THE_SLOW_DEVICE_BEGAN_OPENING.store(true, Ordering::SeqCst);
+        while !THE_SLOW_DEVICE_MAY_OPEN.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        THE_SLOW_DEVICE_OPENED.store(true, Ordering::SeqCst);
+        Ok::<_, crate::core::error::Error>(a_stub_device_format(48_000, 2))
+    });
+    Ok(move |_ctx: &RuntimeContextLimitedAccess<'_>| {
+        let _ = device.get();
+        while inputs.read_raw("audio")?.is_some() {}
+        Ok(())
+    })
+}
+
+/// A node whose `audio` port takes its window from its device, whose one computed value is
+/// refused by its device.
+#[crate::sdk::node(
+    execution = reactive,
+    input("audio", delivery_profile = "ordered", audio_window = match_device, pin_type = Audio),
+)]
+fn a_node_whose_device_fails_to_open(
+    inputs: InputMailboxes,
+) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
+    let device = computed(move |_ctx| {
+        Err::<AudioStreamFormat, _>(crate::core::error::Error::Configuration(
+            "the stub device would not open".to_owned(),
+        ))
+    });
+    Ok(move |_ctx: &RuntimeContextLimitedAccess<'_>| {
+        let _ = device.get();
+        while inputs.read_raw("audio")?.is_some() {}
+        Ok(())
+    })
+}
+
+fn the_node_whose_device_opens_slowly() -> crate::core::descriptors::NodeClassImportPath {
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| NODE_REGISTRY.register::<ANodeWhoseDeviceOpensSlowly::Node>());
+    ANodeWhoseDeviceOpensSlowly::Node::node_class_import_path()
+}
+
+fn the_node_whose_device_fails_to_open() -> crate::core::descriptors::NodeClassImportPath {
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| NODE_REGISTRY.register::<ANodeWhoseDeviceFailsToOpen::Node>());
+    ANodeWhoseDeviceFailsToOpen::Node::node_class_import_path()
+}
+
+/// A stream of a source linked to a node of `node_type` reading its `audio`, started, and the
+/// node's run id.
+fn a_started_stream_feeding_a_node_of(
+    runner: &Runner,
+    project_directory: &std::path::Path,
+    node_type: crate::core::descriptors::NodeClassImportPath,
+) -> (Arc<LoadedStreamInThisRuntime>, NodeRunId) {
+    use crate::core::test_support::MockChannelsSourceNode;
+
+    crate::core::test_support::ensure_test_mocks_registered();
+    let stream = an_empty_stream_loaded_into(runner, project_directory, "device-node");
+    let source = stream
+        .add_node(NodeSpec::new(
+            MockChannelsSourceNode::node_class_import_path(),
+            Value::Null,
+        ))
+        .expect("the source is added");
+    let reader = stream
+        .add_node(NodeSpec::new(node_type, Value::Null))
+        .expect("the device node is added");
+    stream
+        .connect(
+            OutputLinkPortRef::new(source.as_str(), "audio"),
+            InputLinkPortRef::new(reader.as_str(), "audio"),
+        )
+        .expect("the link is queued");
+    stream.start().expect("the stream starts");
+    (stream, reader)
+}
+
+fn the_state_of(stream: &LoadedStreamInThisRuntime, node: &NodeRunId) -> Arc<ObservableNodeState> {
+    use crate::core::graph::GraphNodeWithComponents;
+
+    stream.compiler.scope_reading(|graph| {
+        graph
+            .traversal()
+            .v(node)
+            .first()
+            .and_then(|node| node.get::<StateComponent>())
+            .map(StateComponent::clone_inner)
+            .expect("the node holds its state")
+    })
+}
+
+/// Mental-revert: a wait for the first builds that never looks at the shutdown keeps waiting for
+/// the slow device after the engine shut down, then refuses the port as
+/// `device_stream_format_never_settled` on a node no longer in any stream.
+#[test]
+#[serial]
+fn a_node_shut_down_while_its_first_build_opens_its_device_stops_unrefused() {
+    use std::sync::atomic::Ordering;
+
+    THE_SLOW_DEVICE_BEGAN_OPENING.store(false, Ordering::SeqCst);
+    THE_SLOW_DEVICE_MAY_OPEN.store(false, Ordering::SeqCst);
+    THE_SLOW_DEVICE_OPENED.store(false, Ordering::SeqCst);
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let (stream, reader) = a_started_stream_feeding_a_node_of(
+        &runner,
+        project_directory.path(),
+        the_node_whose_device_opens_slowly(),
+    );
+    let state = the_state_of(&stream, &reader);
+    let wait_until = |done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+        while !done() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        done()
+    };
+    let began_opening = wait_until(&|| THE_SLOW_DEVICE_BEGAN_OPENING.load(Ordering::SeqCst));
+    let (stopping_while_it_opened, shut_down) = std::thread::scope(|scope| {
+        // The engine's shutdown waits out the build in flight, so it runs beside the test, which
+        // lets the device open only once the node is stopping.
+        let shutting_down = scope.spawn(|| runner.shut_down());
+        let stopping = wait_until(&|| state.current() == NodeState::Stopping);
+        // The shutdown is sent just after the node is marked stopping.
+        std::thread::sleep(Duration::from_millis(50));
+        let stopping_while_it_opened = stopping && !THE_SLOW_DEVICE_OPENED.load(Ordering::SeqCst);
+        THE_SLOW_DEVICE_MAY_OPEN.store(true, Ordering::SeqCst);
+        (
+            stopping_while_it_opened,
+            shutting_down.join().expect("the shutdown does not panic"),
+        )
+    });
+    shut_down.expect("the engine shuts down");
+
+    assert!(
+        began_opening,
+        "the node's first build began opening its device"
+    );
+    assert!(
+        stopping_while_it_opened,
+        "the engine must stop the node while its device opens, or the test proves nothing"
+    );
+    assert_eq!(
+        state.failure(),
+        None,
+        "a node shut down while it waits is not refused"
+    );
+    assert_ne!(state.current(), NodeState::Running);
+}
+
+/// Mental-revert: a wait that refuses the port whenever its first builds end, failed or landed,
+/// shows the node as `device_stream_format_never_settled`, hiding why its device did not open.
+#[test]
+#[serial]
+fn a_node_whose_first_build_fails_to_open_its_device_shows_that_failure() {
+    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
+
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let (stream, _reader) = a_started_stream_feeding_a_node_of(
+        &runner,
+        project_directory.path(),
+        the_node_whose_device_fails_to_open(),
+    );
+    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    let diagnostics = loop {
+        let diagnostics = stream.diagnostics_of_its_nodes();
+        let shown = diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.kind != DiagnosticKindOnTheWire::ComputedValueNotYetBuilt);
+        if shown || Instant::now() >= deadline {
+            break diagnostics;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let running = stream.wait_until_every_node_is_running(Duration::from_secs(5));
+    runner.shut_down().expect("the engine shuts down");
+
+    let [diagnostic] = diagnostics
+        .try_into()
+        .expect("the build's failure, and nothing else");
+    assert_eq!(
+        diagnostic.kind,
+        DiagnosticKindOnTheWire::ComputedValueBuildFailed,
+        "{diagnostic:?}"
+    );
+    assert!(
+        diagnostic.words.contains("the stub device would not open"),
+        "{diagnostic:?}"
+    );
+    running.expect("a node whose build failed runs, and runs again once its device opens");
 }

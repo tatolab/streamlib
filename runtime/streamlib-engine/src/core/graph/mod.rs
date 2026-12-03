@@ -70,6 +70,7 @@ pub(crate) use values_port_facts_read::the_values_port_facts_read;
 
 pub(crate) use components::{
     BuildsOfAComputedValueShown, BuildsOfItsComputedValues, ComputedValueBuildsItsHelperReports,
+    FirstBuildsOfItsComputedValues,
 };
 pub use components::{
     ComponentMap, ComponentRenderer, DeviceMatchedAudioWindowContractsComponent,
