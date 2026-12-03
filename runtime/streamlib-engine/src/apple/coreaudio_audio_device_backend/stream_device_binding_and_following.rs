@@ -18,6 +18,7 @@ use crate::core::context::{
     AudioDeviceStreamRequest, AudioStreamFormat, DeviceStreamFailureReason,
     DeviceStreamFailureRecorder, DeviceStreamLivenessReport,
 };
+use crate::core::error::WhyTheDeviceRefused;
 use crate::core::logging::{
     run_in_the_project_log_route_entry_when_there_is_one,
     the_project_log_route_entry_of_this_thread,
@@ -362,7 +363,10 @@ impl CoreAudioStreamDeviceBinding {
             .is_some()
     }
 
-    pub(super) fn record_the_failure_that_ended_the_stream(&self, reason: String) {
+    pub(super) fn record_the_failure_that_ended_the_stream(
+        &self,
+        reason: DeviceStreamFailureReason,
+    ) {
         tracing::error!(
             device = %self.device,
             %reason,
@@ -370,7 +374,7 @@ impl CoreAudioStreamDeviceBinding {
             self.direction.lowercase_direction_name()
         );
         self.failure_recorder
-            .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(reason));
+            .record_the_failure_that_ended_the_stream(reason);
     }
 }
 
@@ -450,23 +454,29 @@ fn the_streams_device_changed<Control: CoreAudioStreamControlThatFollowsItsDevic
                 Ok(device_own_format) => {
                     rebind_the_stream_to(stream_control, &default_device, device_own_format)
                 }
-                Err(unreadable_format) => {
-                    binding.record_the_failure_that_ended_the_stream(format!(
-                        "the {direction_name} stream could not follow the system default from \
-                         {bound_device} to {default_device}: {unreadable_format}"
-                    ))
-                }
+                Err(unreadable_format) => binding.record_the_failure_that_ended_the_stream(
+                    DeviceStreamFailureReason::of_a_failure_of_the_arm(format!(
+                        "the {direction_name} stream could not follow the system default \
+                             from {bound_device} to {default_device}: {unreadable_format}"
+                    )),
+                ),
             }
         }
         CoreAudioStreamDeviceChangeResponse::EndTheStreamBecauseTheNamedDeviceWentAway => binding
-            .record_the_failure_that_ended_the_stream(format!(
-                "audio device '{}' went away during {direction_name}",
-                bound_device.uid
+            .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of_its_device(
+                WhyTheDeviceRefused::Missing,
+                format!(
+                    "audio device '{}' went away during {direction_name}",
+                    bound_device.uid
+                ),
             )),
         CoreAudioStreamDeviceChangeResponse::EndTheStreamBecauseNoDeviceIsTheDefault => binding
-            .record_the_failure_that_ended_the_stream(format!(
-                "the default audio {direction_name} device {bound_device} went away and no \
-                 device replaced it as the default"
+            .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of_its_device(
+                WhyTheDeviceRefused::Missing,
+                format!(
+                    "the default audio {direction_name} device {bound_device} went away and no \
+                     device replaced it as the default"
+                ),
             )),
     }
 }
@@ -490,7 +500,9 @@ pub(super) fn rebind_the_stream_to<Control: CoreAudioStreamControlThatFollowsIts
         );
         stream_control
             .device_binding()
-            .record_the_failure_that_ended_the_stream(failure.clone());
+            .record_the_failure_that_ended_the_stream(
+                DeviceStreamFailureReason::of_a_failure_of_the_arm(failure.clone()),
+            );
         stream_control.release_the_unit_after_a_failed_rebind(failure);
         return;
     }

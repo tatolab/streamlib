@@ -29,6 +29,7 @@ pub use capture_and_playback_devices::capture_device_access_prompting::{
 pub use capture_and_playback_devices::device_backend_probe_chain::DeviceBackendArmUnavailableReason;
 pub use capture_and_playback_devices::device_stream_liveness_report::{
     DeviceStreamFailureReason, DeviceStreamFailureRecorder, DeviceStreamLivenessReport,
+    WhyTheDeviceStreamEnded,
 };
 pub use clocks::audio_clock::{
     AudioClock, AudioClockConfig, AudioTickCallback, AudioTickContext, SharedAudioClock,

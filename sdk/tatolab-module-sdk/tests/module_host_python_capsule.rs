@@ -15,11 +15,11 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableAudioBlockRequestedByDeviceCallback, ModuleHostTableAudioCaptureStreamRequest,
     ModuleHostTableAudioPlaybackStreamRequest, ModuleHostTableAudioStreamFormat,
     ModuleHostTableAudioStreamHandle, ModuleHostTableBytes,
-    ModuleHostTableCapturedAudioBlockCallback, ModuleHostTableErrorMessage,
-    ModuleHostTableIOSurfaceImport, ModuleHostTableOpenedAudioPlaybackStream,
-    ModuleHostTablePayloadDescriptor, ModuleHostTablePortHandle, ModuleHostTableReadMessage,
-    ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
-    ModuleHostTableVirtualCameraStreamHandle,
+    ModuleHostTableCapturedAudioBlockCallback, ModuleHostTableComputedValueEndHandle,
+    ModuleHostTableErrorMessage, ModuleHostTableIOSurfaceImport,
+    ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
+    ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableStatus,
+    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
 };
 use tatolab_module_sdk::{
     DEVICE_REFUSED_PYTHON_MODULE, MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME, ModuleHost,
@@ -332,6 +332,30 @@ unsafe extern "C" fn refuse_given_up_groups_declaration(
     MODULE_HOST_TABLE_STATUS_REFUSED
 }
 
+unsafe extern "C" fn refuse_a_computed_value_end(
+    _: *mut c_void,
+    _: *mut ModuleHostTableComputedValueEndHandle,
+    _: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    MODULE_HOST_TABLE_STATUS_REFUSED
+}
+
+unsafe extern "C" fn refuse_to_end_a_computed_value(
+    _: *mut c_void,
+    _: ModuleHostTableComputedValueEndHandle,
+    _: ModuleHostTableStatus,
+    _: ModuleHostTableUtf8,
+    _: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    MODULE_HOST_TABLE_STATUS_REFUSED
+}
+
+unsafe extern "C" fn release_no_computed_value_end(
+    _: *mut c_void,
+    _: ModuleHostTableComputedValueEndHandle,
+) {
+}
+
 fn leaked_table_of_minor(abi_minor: u32) -> NonNull<c_void> {
     let table = Box::leak(Box::new(ModuleHostTable {
         abi_major: 1,
@@ -387,6 +411,9 @@ fn leaked_table_of_minor(abi_minor: u32) -> NonNull<c_void> {
         output_port_declare_groups_given_up_before_the_next_write:
             refuse_given_up_groups_declaration,
         call_refused_while_a_frame_runs: refuse_a_call_in_a_frame,
+        computed_value_end_of_the_value_being_built: refuse_a_computed_value_end,
+        computed_value_end_by_its_device: refuse_to_end_a_computed_value,
+        computed_value_end_release: release_no_computed_value_end,
     }));
     NonNull::from(table).cast()
 }

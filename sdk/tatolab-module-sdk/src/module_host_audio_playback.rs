@@ -9,11 +9,14 @@ use std::ffi::c_void;
 
 use crate::module_host::{ModuleHost, ModuleHostError, refuse_unless_ok};
 use crate::module_host_audio_capture::{ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat};
+use crate::module_host_computed_value_end::{
+    ModuleHostDeviceStoppedServing, the_device_stopped_serving,
+};
 use crate::module_host_table_abi::{
-    MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_ANY, MODULE_HOST_TABLE_STATUS_ENDED,
-    ModuleHostTableAudioBlockRequestedByDevice, ModuleHostTableAudioPlaybackStreamRequest,
-    ModuleHostTableAudioStreamFormat, ModuleHostTableAudioStreamHandle,
-    ModuleHostTableErrorMessage, ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTableUtf8,
+    MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_ANY, ModuleHostTableAudioBlockRequestedByDevice,
+    ModuleHostTableAudioPlaybackStreamRequest, ModuleHostTableAudioStreamFormat,
+    ModuleHostTableAudioStreamHandle, ModuleHostTableErrorMessage,
+    ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTableUtf8,
 };
 
 /// What to open a playback stream on; each `None` format field takes the
@@ -204,7 +207,9 @@ impl ModuleHostAudioPlaybackStream {
     }
 
     /// Why the device stopped serving this stream, or `None` while it serves it.
-    pub fn failure_that_ended_the_stream(&self) -> Result<Option<String>, ModuleHostError> {
+    pub fn failure_that_ended_the_stream(
+        &self,
+    ) -> Result<Option<ModuleHostDeviceStoppedServing>, ModuleHostError> {
         self.liveness().failure_that_ended_the_stream()
     }
 
@@ -228,18 +233,16 @@ pub struct ModuleHostAudioPlaybackStreamLiveness {
 
 impl ModuleHostAudioPlaybackStreamLiveness {
     /// Why the device stopped serving the stream, or `None` while it serves it.
-    pub fn failure_that_ended_the_stream(&self) -> Result<Option<String>, ModuleHostError> {
+    pub fn failure_that_ended_the_stream(
+        &self,
+    ) -> Result<Option<ModuleHostDeviceStoppedServing>, ModuleHostError> {
         let table = &self.module_host.module_host_table;
         let mut error_message = ModuleHostTableErrorMessage::empty();
         // SAFETY: the node host is retained; the buffer is live for the call.
         let status = unsafe {
             (table.audio_playback_stream_liveness)(table.node_host, self.handle, &mut error_message)
         };
-        if status == MODULE_HOST_TABLE_STATUS_ENDED {
-            return Ok(Some(error_message.message()));
-        }
-        refuse_unless_ok("audio_playback_stream_liveness", status, &error_message)?;
-        Ok(None)
+        the_device_stopped_serving("audio_playback_stream_liveness", status, &error_message)
     }
 }
 

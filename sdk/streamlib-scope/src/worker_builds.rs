@@ -5,10 +5,12 @@
 //! the frame thread, and parks while none is.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
 use super::{
-    AnyValue, BuildFailure, BuildOfAnyValue, HandOver, Read, ReadOfAComputedValueNotYetBuilt,
-    Reading, ScopeAcrossThreads, ScopeId, lock, message_of_a_panic, replace_reading, sync,
+    AnyValue, BuildFailure, BuildOfAnyValue, BuildRunning, HandOver, Read,
+    ReadOfAComputedValueNotYetBuilt, Reading, ScopeAcrossThreads, ScopeId, lock,
+    message_of_a_panic, replace_reading, sync,
 };
 
 /// Run `build` with its `.get()` reads served from `values` and recorded, and return its result
@@ -17,11 +19,13 @@ fn run_a_build(
     scope_id: ScopeId,
     build: &BuildOfAnyValue,
     values: Vec<Option<AnyValue>>,
+    running: BuildRunning,
 ) -> (Result<AnyValue, BuildFailure>, Vec<usize>) {
     let previous = replace_reading(Some(Reading::Build {
         scope_id,
         values,
         read: Vec::new(),
+        running,
     }));
     let built = catch_unwind(AssertUnwindSafe(|| build()));
     let Some(Reading::Build { mut read, .. }) = replace_reading(previous) else {
@@ -40,13 +44,13 @@ fn run_a_build(
     (built, read)
 }
 
-pub(super) fn build_until_closed(shared: &ScopeAcrossThreads) {
+pub(super) fn build_until_closed(shared: &Arc<ScopeAcrossThreads>) {
     // After a build is thrown away, the next search starts past it, so a value whose inputs
     // change faster than it builds does not starve the others.
     let mut first = 0;
     loop {
         shared.release_replaced();
-        let slots = lock(&shared.slots);
+        let mut slots = lock(&shared.slots);
         if slots.closing {
             return;
         }
@@ -67,7 +71,13 @@ pub(super) fn build_until_closed(shared: &ScopeAcrossThreads) {
             continue;
         };
         drop(slots);
-        let (built, read) = run_a_build(shared.scope_id, &next.build, next.values);
+        let running = BuildRunning {
+            scope: Arc::downgrade(shared),
+            index: next.index,
+            number: next.number,
+            worker: sync::current(),
+        };
+        let (built, read) = run_a_build(shared.scope_id, &next.build, next.values, running);
         let read_at: Vec<Read> = read
             .into_iter()
             .map(|slot| Read {
@@ -85,7 +95,7 @@ pub(super) fn build_until_closed(shared: &ScopeAcrossThreads) {
         }
         first = 0;
         let superseded = slots
-            .record_build(next.index, read_at, &built)
+            .record_build(next.index, next.number, read_at, &built)
             .map(|value| shared.hand_over(std::iter::once((next.index, value))));
         let report = slots.take_a_report_of_the_builds();
         drop(slots);

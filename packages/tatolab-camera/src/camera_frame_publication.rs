@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What every capture backend publishes its frames through: the node output
-//! pool they are converted into, the log target, and the counts a reporting
-//! window keeps.
+//! pool they are converted into, the log target, the counts a reporting
+//! window keeps, and the end of the value a camera that stops serving ends.
 
 use std::fmt;
 
 use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
-use tatolab_module_sdk::{ModuleHostWhyTheDeviceRefused, raised_as_a_device_refusal};
+use tatolab_module_sdk::{
+    ModuleHost, ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostLogLevel,
+    ModuleHostWhyTheDeviceRefused, raised_as_a_device_refusal,
+};
 
 /// The node output pool the converted frames rotate through.
 pub(crate) const CONVERTED_FRAME_POOL_KEY: &str = "camera_converted_frames";
@@ -57,6 +60,47 @@ impl fmt::Display for CameraCaptureRefusal {
 }
 
 impl std::error::Error for CameraCaptureRefusal {}
+
+/// The end of the node's computed value whose build opened a camera: a camera that stops serving
+/// the capture ends it, so the node shows the camera's kind and the runtime opens it again.
+pub(crate) struct EndOfTheCamerasValue {
+    module_host: ModuleHost,
+    /// `None` for a camera opened outside a build, which nothing reopens.
+    end: Option<ModuleHostComputedValueEnd>,
+}
+
+impl EndOfTheCamerasValue {
+    /// The end of the value the build running on this thread returns, taken as it opens a camera.
+    pub(crate) fn of_the_value_being_built(module_host: &ModuleHost) -> Self {
+        Self {
+            module_host: module_host.clone(),
+            end: module_host.the_end_of_the_value_being_built().ok(),
+        }
+    }
+
+    /// The camera stopped serving the capture for `why`, in `words`: log it and end the value.
+    pub(crate) fn ended_by_the_camera(&self, why: ModuleHostWhyTheDeviceRefused, words: String) {
+        self.module_host.log(
+            ModuleHostLogLevel::Error,
+            CAMERA_LOG_TARGET,
+            &format!(
+                "the camera stopped serving this node, and the runtime opens it again: {words}"
+            ),
+        );
+        let Some(end) = &self.end else {
+            return;
+        };
+        if let Err(refusal) =
+            end.ended_by_its_device(&ModuleHostDeviceStoppedServing { why, words })
+        {
+            self.module_host.log(
+                ModuleHostLogLevel::Error,
+                CAMERA_LOG_TARGET,
+                &format!("the camera's value could not be ended: {refusal}"),
+            );
+        }
+    }
+}
 
 impl From<CameraCaptureRefusal> for PyErr {
     /// The camera's own refusal as `tatolab.stream.DeviceRefused`, so the node shows the

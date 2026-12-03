@@ -29,6 +29,7 @@ use crate::apple::core_video_pixel_format_dictionary::ensure_core_video_pixel_fo
 use crate::core::context::{
     DeviceStreamFailureReason, DeviceStreamFailureRecorder, VideoCaptureStreamFormat,
 };
+use crate::core::error::WhyTheDeviceRefused;
 use crate::core::logging::{
     run_in_the_project_log_route_entry_when_there_is_one,
     the_project_log_route_entry_of_this_thread,
@@ -241,7 +242,10 @@ fn observe_the_ways_a_session_ends(
                 },
             );
             failure_recorder.record_the_failure_that_ended_the_stream(
-                DeviceStreamFailureReason::of(format!("{what_happened} {detail}")),
+                DeviceStreamFailureReason::of_its_device(
+                    WhyTheDeviceRefused::Missing,
+                    format!("{what_happened} {detail}"),
+                ),
             );
         });
         // SAFETY: the observer is removed before the object it watches is

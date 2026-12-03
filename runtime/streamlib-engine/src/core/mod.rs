@@ -72,7 +72,7 @@ pub use context::{
     TextureCrossProcessImportability, TexturePool, TexturePoolDescriptor, TexturePoolKey,
     TexturePoolStats, TextureRegistration, TextureRing, TextureRingInner, TextureRingSlot,
     VideoCaptureDevice, VideoCaptureStream, VideoCaptureStreamFormat, VideoDeviceBackend,
-    VideoDeviceStreamRequest, list_audio_capture_devices,
+    VideoDeviceStreamRequest, WhyTheDeviceStreamEnded, list_audio_capture_devices,
     machine_time_ns_a_published_clock_reaches, open_capture_stream_in_requested_format,
     open_playback_stream_in_requested_format, pace_time_ns_on_a_published_clock,
     platform_audio_clock_for_one_stream, probe_audio_device_backend, probe_video_device_backend,

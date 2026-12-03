@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioCaptureStreamLiveness, ModuleHostAudioStreamFormat,
+    ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostError,
     ModuleHostLogLevel, ModuleHostOutputPort,
 };
 
@@ -38,6 +39,9 @@ pub(crate) struct CapturedAudioBlockPublishing {
     pub(crate) module_host: ModuleHost,
     pub(crate) audio_output_port: ModuleHostOutputPort,
     pub(crate) capture_stream_liveness: ModuleHostAudioCaptureStreamLiveness,
+    /// What a device that stops serving the capture ends, so the node shows its device's kind
+    /// and the runtime opens the device again.
+    pub(crate) end_of_its_value: Option<Arc<ModuleHostComputedValueEnd>>,
     pub(crate) stream_format: ModuleHostAudioStreamFormat,
     pub(crate) hand_off_ring: Arc<CapturedAudioBlockHandOffRing>,
     pub(crate) is_publishing: Arc<AtomicBool>,
@@ -51,17 +55,16 @@ impl CapturedAudioBlockPublishing {
         let mut dropped_blocks_last_reported = 0u64;
         let mut consecutive_failed_writes = 0u64;
         while self.is_publishing.load(Ordering::Acquire) {
-            if let Some(failure) = self.failure_that_ended_the_capture() {
-                self.module_host.log(
-                    ModuleHostLogLevel::Error,
-                    MICROPHONE_LOG_TARGET,
-                    &format!(
-                        "MicrophoneSource: the capture device stopped serving this node, so no \
-                         further blocks will be captured; what was captured is published and the \
-                         run's audio ends there: {failure}"
-                    ),
-                );
-                break;
+            match self.capture_stream_liveness.failure_that_ended_the_stream() {
+                Ok(None) => {}
+                Ok(Some(stopped)) => {
+                    self.end_the_value_its_device_stopped_serving(&stopped);
+                    break;
+                }
+                Err(refusal) => {
+                    self.log_a_capture_the_host_ended(&refusal);
+                    break;
+                }
             }
             match self
                 .hand_off_ring
@@ -86,11 +89,41 @@ impl CapturedAudioBlockPublishing {
         self.warn_about_any_new_drops(&mut dropped_blocks_last_reported);
     }
 
-    fn failure_that_ended_the_capture(&self) -> Option<String> {
-        match self.capture_stream_liveness.failure_that_ended_the_stream() {
-            Ok(failure) => failure,
-            Err(refusal) => Some(refusal.to_string()),
+    /// The device stopped serving the capture: what was captured is published, and the node's
+    /// value ends, so the node shows its device's kind while the runtime opens the device again.
+    fn end_the_value_its_device_stopped_serving(&self, stopped: &ModuleHostDeviceStoppedServing) {
+        self.module_host.log(
+            ModuleHostLogLevel::Error,
+            MICROPHONE_LOG_TARGET,
+            &format!(
+                "MicrophoneSource: the capture device stopped serving this node; what was \
+                 captured is published, and the runtime opens the device again: {}",
+                stopped.words
+            ),
+        );
+        let Some(end_of_its_value) = &self.end_of_its_value else {
+            return;
+        };
+        if let Err(refusal) = end_of_its_value.ended_by_its_device(stopped) {
+            self.module_host.log(
+                ModuleHostLogLevel::Error,
+                MICROPHONE_LOG_TARGET,
+                &format!("MicrophoneSource: the capture's value could not be ended: {refusal}"),
+            );
         }
+    }
+
+    /// The host ended the capture, its device still serving it, or refused to say why.
+    fn log_a_capture_the_host_ended(&self, refusal: &ModuleHostError) {
+        self.module_host.log(
+            ModuleHostLogLevel::Error,
+            MICROPHONE_LOG_TARGET,
+            &format!(
+                "MicrophoneSource: the host ended this node's capture, so no further blocks will \
+                 be captured; what was captured is published and the run's audio ends there: \
+                 {refusal}"
+            ),
+        );
     }
 
     fn publish_one(

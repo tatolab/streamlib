@@ -5,16 +5,17 @@
 //! named by the type it holds and where it is declared, whether it holds a value, how its latest
 //! build went, and nothing once the scope closes.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod common;
 
 use common::Counted;
 use streamlib_scope::{
-    BuildFailure, BuildsOfAComputedValue, ComputedValueDeclared, DeviceRefusal, FrameView,
-    LastBuild, ScopeBeingDeclared, WhyTheDeviceRefused, computed, computed_declared_as,
+    BuildFailure, BuildsOfAComputedValue, ComputedValueDeclared, DeviceRefusal, EndOfABuiltValue,
+    FrameView, LastBuild, ScopeBeingDeclared, WhyTheDeviceRefused, computed, computed_declared_as,
+    the_end_of_the_value_this_build_returns,
 };
 
 /// A kernel built for a tap count, standing in for a compiled blur shader.
@@ -205,4 +206,103 @@ fn a_build_refused_for_this_reason_is_built_again_once_the_device_is_free(
         matches!(built.last_build, LastBuild::Built { .. }),
         "{built:?}"
     );
+}
+
+/// A value whose device stops serving it after its build landed, as a camera unplugged while it
+/// captures, fails as refused by its device while its previous value keeps serving, and the
+/// worker builds it again on its own after the wait, with no write.
+///
+/// Mental-revert: a value nothing can end after it is built stays `Built`, and its node healthy,
+/// while its device serves nothing; one ended but never built again waits for a write for good,
+/// and this test times out on the frame that reads the second build.
+#[test]
+fn a_value_its_device_ends_after_its_build_landed_is_built_again_on_its_own() {
+    let ends: Arc<Mutex<Vec<EndOfABuiltValue>>> = Arc::default();
+    let builds_run = Arc::new(AtomicUsize::new(0));
+    let mut declared = ScopeBeingDeclared::new();
+    let capture = declared.declare(|| {
+        let ends = Arc::clone(&ends);
+        let builds_run = Arc::clone(&builds_run);
+        computed(move || {
+            let end = the_end_of_the_value_this_build_returns()
+                .ok_or("a build has the end of the value it returns")?;
+            ends.lock().unwrap().push(end);
+            Ok::<_, &str>(builds_run.fetch_add(1, Ordering::SeqCst) + 1)
+        })
+    });
+    let (scope, mut view) = declared.start().unwrap();
+    let builds = scope.builds();
+    run_frames_until(&mut view, || *capture.get() == 1);
+    assert!(scope.wait_until_settled(SETTLE));
+    let first_end = ends.lock().unwrap().remove(0);
+
+    assert!(first_end.ended_by_its_device(DeviceRefusal::new(
+        WhyTheDeviceRefused::Missing,
+        "the stub camera was unplugged",
+    )));
+    let [ended] = builds.of_each_computed_value().try_into().unwrap();
+    assert!(
+        ended.has_a_value,
+        "the value it ended keeps serving: {ended:?}"
+    );
+    assert!(
+        !ended.building_again,
+        "it waits before it builds again: {ended:?}"
+    );
+    assert_eq!(
+        ended.last_build,
+        LastBuild::Failed {
+            builds: 1,
+            why: BuildFailure::DeviceRefused(DeviceRefusal::new(
+                WhyTheDeviceRefused::Missing,
+                "the stub camera was unplugged",
+            )),
+        }
+    );
+    assert!(
+        !first_end.ended_by_its_device(DeviceRefusal::new(
+            WhyTheDeviceRefused::Missing,
+            "a consequence of the first end",
+        )),
+        "a value already ended is not ended again"
+    );
+
+    run_frames_until(&mut view, || *capture.get() == 2);
+    assert!(scope.wait_until_settled(SETTLE));
+    let [built_again] = builds.of_each_computed_value().try_into().unwrap();
+    assert_eq!(built_again.last_build, LastBuild::Built { builds: 2 });
+    assert!(
+        !first_end.ended_by_its_device(DeviceRefusal::new(
+            WhyTheDeviceRefused::Missing,
+            "the replaced capture's late end",
+        )),
+        "the end of a value already replaced ends nothing"
+    );
+    let second_end = ends.lock().unwrap().remove(0);
+    drop(scope);
+    assert!(
+        !second_end.ended_by_its_device(DeviceRefusal::new(
+            WhyTheDeviceRefused::NotPermitted,
+            "access was taken back",
+        )),
+        "the end of a value of a closed scope ends nothing"
+    );
+}
+
+/// Only a build has the end of a value: a frame, the body and any other thread have none.
+#[test]
+fn the_end_of_a_value_is_had_only_in_a_build() {
+    assert!(the_end_of_the_value_this_build_returns().is_none());
+    let mut declared = ScopeBeingDeclared::new();
+    let level = declared.input(1_u32);
+    let in_the_body = declared.declare(|| {
+        let in_the_body = the_end_of_the_value_this_build_returns().is_some();
+        let _value = computed(move || Ok::<_, String>(*level.get()));
+        in_the_body
+    });
+    assert!(!in_the_body);
+    let (_scope, mut view) = declared.start().unwrap();
+    run_frames_until(&mut view, || {
+        the_end_of_the_value_this_build_returns().is_none()
+    });
 }

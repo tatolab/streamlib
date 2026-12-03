@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioPlaybackStreamLiveness, ModuleHostAudioStreamFormat,
+    ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostError,
     ModuleHostInputPort, ModuleHostLogLevel,
 };
 
@@ -39,6 +40,9 @@ pub(crate) struct AudioBlockDraining {
     pub(crate) module_host: ModuleHost,
     pub(crate) audio_input_port: ModuleHostInputPort,
     pub(crate) playback_stream_liveness: ModuleHostAudioPlaybackStreamLiveness,
+    /// What a device that stops serving the playback ends, so the node shows its device's kind
+    /// and the runtime opens the device again.
+    pub(crate) end_of_its_value: Option<Arc<ModuleHostComputedValueEnd>>,
     pub(crate) playback_stream_format: ModuleHostAudioStreamFormat,
     pub(crate) samples_awaiting_playback: Arc<AudioSamplesAwaitingPlaybackRing>,
     pub(crate) silence_bytes_between_underrun_warnings: u64,
@@ -56,17 +60,19 @@ impl AudioBlockDraining {
             // Asked ahead of the underrun check: a device that stopped
             // underruns for the rest of the run, and that line would say the
             // least.
-            if let Some(failure) = self.failure_that_ended_the_playback() {
-                self.module_host.log(
-                    ModuleHostLogLevel::Error,
-                    SPEAKER_LOG_TARGET,
-                    &format!(
-                        "SpeakerSink: the playback device stopped serving this node, so nothing \
-                         further will be played. Blocks still arriving on `audio` are dropped by \
-                         the link's own ring: {failure}"
-                    ),
-                );
-                break;
+            match self
+                .playback_stream_liveness
+                .failure_that_ended_the_stream()
+            {
+                Ok(None) => {}
+                Ok(Some(stopped)) => {
+                    self.end_the_value_its_device_stopped_serving(&stopped);
+                    break;
+                }
+                Err(refusal) => {
+                    self.log_a_playback_the_host_ended(&refusal);
+                    break;
+                }
             }
             self.warn_about_any_new_underruns(&mut underrun_bytes_last_reported);
 
@@ -117,14 +123,42 @@ impl AudioBlockDraining {
         }
     }
 
-    fn failure_that_ended_the_playback(&self) -> Option<String> {
-        match self
-            .playback_stream_liveness
-            .failure_that_ended_the_stream()
-        {
-            Ok(failure) => failure,
-            Err(refusal) => Some(refusal.to_string()),
+    /// The device stopped serving the playback: the node's value ends, so the node shows its
+    /// device's kind while the runtime opens the device again.
+    fn end_the_value_its_device_stopped_serving(&self, stopped: &ModuleHostDeviceStoppedServing) {
+        self.module_host.log(
+            ModuleHostLogLevel::Error,
+            SPEAKER_LOG_TARGET,
+            &format!(
+                "SpeakerSink: the playback device stopped serving this node, and the runtime \
+                 opens the device again. Blocks arriving on `audio` meanwhile are dropped by the \
+                 link's own ring: {}",
+                stopped.words
+            ),
+        );
+        let Some(end_of_its_value) = &self.end_of_its_value else {
+            return;
+        };
+        if let Err(refusal) = end_of_its_value.ended_by_its_device(stopped) {
+            self.module_host.log(
+                ModuleHostLogLevel::Error,
+                SPEAKER_LOG_TARGET,
+                &format!("SpeakerSink: the playback's value could not be ended: {refusal}"),
+            );
         }
+    }
+
+    /// The host ended the playback, its device still serving it, or refused to say why.
+    fn log_a_playback_the_host_ended(&self, refusal: &ModuleHostError) {
+        self.module_host.log(
+            ModuleHostLogLevel::Error,
+            SPEAKER_LOG_TARGET,
+            &format!(
+                "SpeakerSink: the host ended this node's playback, so nothing further will be \
+                 played. Blocks still arriving on `audio` are dropped by the link's own ring: \
+                 {refusal}"
+            ),
+        );
     }
 
     fn report_a_refused_block(&self, refusal: &str) {

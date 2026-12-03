@@ -59,9 +59,13 @@ pub(super) fn capture_thread_loop(
     failure_recorder: DeviceStreamFailureRecorder,
     capture_instant_resolver: Arc<VideoCaptureInstantResolver>,
 ) {
-    let record_that_capture_ended_on_its_own = |reason: String| {
-        failure_recorder
-            .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(reason));
+    let record_that_capture_ended_on_its_own = |reason: DeviceStreamFailureReason| {
+        failure_recorder.record_the_failure_that_ended_the_stream(reason);
+    };
+    let record_that_the_arm_ended_the_capture = |words: String| {
+        record_that_capture_ended_on_its_own(DeviceStreamFailureReason::of_a_failure_of_the_arm(
+            words,
+        ));
     };
 
     let Some(capture_format) = CaptureFormat::from_fourcc(fourcc) else {
@@ -70,7 +74,7 @@ pub(super) fn capture_thread_loop(
             ?fourcc,
             "unsupported format — no GPU compute shader available",
         );
-        record_that_capture_ended_on_its_own(format!(
+        record_that_the_arm_ended_the_capture(format!(
             "the device negotiated {fourcc:?}, which no GPU conversion kernel reads"
         ));
         return;
@@ -160,7 +164,7 @@ pub(super) fn capture_thread_loop(
         Ok(resources) => resources,
         Err(e) => {
             tracing::error!(camera = camera_name, error = %e, "failed to set up GPU resources");
-            record_that_capture_ended_on_its_own(format!(
+            record_that_the_arm_ended_the_capture(format!(
                 "the GPU resources the capture converts on could not be created: {e}"
             ));
             return;
@@ -183,7 +187,7 @@ pub(super) fn capture_thread_loop(
             Ok(mapped_driver_buffers) => Some(mapped_driver_buffers),
             Err(mapping_error) => {
                 tracing::error!(camera = camera_name, error = %mapping_error, "mapping the capture buffers failed");
-                record_that_capture_ended_on_its_own(format!(
+                record_that_the_arm_ended_the_capture(format!(
                     "the device's capture buffers could not be mapped: {mapping_error}"
                 ));
                 return;
@@ -194,7 +198,7 @@ pub(super) fn capture_thread_loop(
         capture_buffer_queue.queue_every_buffer_and_stream_on(&camera_name)
     {
         tracing::error!(camera = camera_name, error = %stream_on_error, "starting the capture stream failed");
-        record_that_capture_ended_on_its_own(format!(
+        record_that_the_arm_ended_the_capture(format!(
             "the device's stream could not start: {stream_on_error}"
         ));
         return;

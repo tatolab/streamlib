@@ -58,7 +58,7 @@ unsafe impl<Delivery: Send> Send for CoreAudioCallbackContext<Delivery> {}
 unsafe impl<Delivery: Send> Sync for CoreAudioCallbackContext<Delivery> {}
 
 impl<Delivery: CoreAudioDeliveryHoldingAHandOff> CoreAudioCallbackContext<Delivery> {
-    /// Uninstall the hand-off and record why the stream stopped serving, on
+    /// Uninstall the hand-off and record why the arm stopped the stream, on
     /// the device thread that found out — a stream whose report names a
     /// failure delivers nothing after it.
     pub(super) fn end_the_stream_because(
@@ -78,7 +78,9 @@ impl<Delivery: CoreAudioDeliveryHoldingAHandOff> CoreAudioCallbackContext<Delive
             },
         );
         self.failure_recorder
-            .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(reason));
+            .record_the_failure_that_ended_the_stream(
+                DeviceStreamFailureReason::of_a_failure_of_the_arm(reason),
+            );
     }
 
     /// Unwinding into CoreAudio's I/O thread is undefined, so a hand-off that

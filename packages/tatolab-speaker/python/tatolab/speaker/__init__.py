@@ -107,8 +107,9 @@ def SpeakerSink(
 
     The open playback stream is a computed value: setting `device_id` while the
     stream plays closes the playback it has, then opens the device named, so two
-    devices never drain `audio` at once. A device that fails to open shows on the
-    node, and nothing plays until the next set.
+    devices never drain `audio` at once. A device that fails to open, or stops
+    serving the node after it opened, shows on the node, and the runtime opens it
+    again with doubling waits until it is back.
 
     On macOS the backend is CoreAudio and `device_id` is a CoreAudio device UID.
     Without a `device_id` playback follows the system default output as it

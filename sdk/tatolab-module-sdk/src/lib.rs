@@ -24,6 +24,7 @@ pub mod module_host;
 pub mod module_host_audio_capture;
 pub mod module_host_audio_playback;
 pub mod module_host_call_refused_in_a_frame;
+pub mod module_host_computed_value_end;
 pub mod module_host_device_refusal;
 pub mod module_host_payload_descriptor;
 #[cfg(feature = "pyo3")]
@@ -52,6 +53,9 @@ pub use module_host_audio_playback::{
     ModuleHostAudioPlaybackStreamRequest,
 };
 pub use module_host_call_refused_in_a_frame::ModuleHostCallTooSlowForAFrame;
+pub use module_host_computed_value_end::{
+    ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing,
+};
 pub use module_host_device_refusal::{DEVICE_REFUSED_PYTHON_MODULE, ModuleHostWhyTheDeviceRefused};
 #[cfg(feature = "pyo3")]
 pub use module_host_device_refusal::{raised_as_a_device_refusal, the_device_refusal_raised};

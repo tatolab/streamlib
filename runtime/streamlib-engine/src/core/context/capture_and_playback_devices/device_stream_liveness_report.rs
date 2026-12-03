@@ -9,35 +9,67 @@
 
 use std::sync::{Arc, OnceLock};
 
-/// Why a stream stopped serving its device without being asked to.
+use crate::core::error::WhyTheDeviceRefused;
+
+/// What ended a stream its owner did not stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhyTheDeviceStreamEnded {
+    /// Its device stopped serving it, for the reason a refusal at open names: unplugged or gone
+    /// is [`WhyTheDeviceRefused::Missing`], access taken back or denied after the ask is
+    /// [`WhyTheDeviceRefused::NotPermitted`].
+    ItsDeviceStoppedServing(WhyTheDeviceRefused),
+    /// The arm failed it, not its device: the hand-off its owner installed panicked on the device
+    /// thread, or the arm could not convert, carry or keep up with what the device delivered.
+    TheArmFailedIt,
+}
+
+/// Why a stream stopped serving its device without being asked to: what ended it, and the arm's
+/// words for it.
 ///
-/// Text rather than a core [`crate::core::Error`]: it is read repeatedly off an
-/// [`DeviceStreamLivenessReport`] long after the thread that produced it is
-/// gone, and `Error` is not `Clone`. What an owner does with it is decide —
-/// log it, fail, retry — and every one of those needs the reason to survive
-/// being read.
+/// Words beside the kind rather than a core [`crate::core::Error`]: it is read repeatedly off an
+/// [`DeviceStreamLivenessReport`] long after the thread that produced it is gone, and `Error` is
+/// not `Clone`.
 #[derive(Clone, PartialEq, Eq)]
-pub struct DeviceStreamFailureReason(String);
+pub struct DeviceStreamFailureReason {
+    why: WhyTheDeviceStreamEnded,
+    words: String,
+}
 
 impl DeviceStreamFailureReason {
-    /// State why a stream stopped serving its device.
-    pub fn of(reason: impl Into<String>) -> Self {
-        Self(reason.into())
+    /// The stream's device stopped serving it for `why`, in `words`.
+    pub fn of_its_device(why: WhyTheDeviceRefused, words: impl Into<String>) -> Self {
+        Self {
+            why: WhyTheDeviceStreamEnded::ItsDeviceStoppedServing(why),
+            words: words.into(),
+        }
+    }
+
+    /// The arm failed the stream, not its device, in `words`.
+    pub fn of_a_failure_of_the_arm(words: impl Into<String>) -> Self {
+        Self {
+            why: WhyTheDeviceStreamEnded::TheArmFailedIt,
+            words: words.into(),
+        }
+    }
+
+    /// What ended the stream.
+    pub fn why(&self) -> WhyTheDeviceStreamEnded {
+        self.why
     }
 }
 
 impl std::fmt::Display for DeviceStreamFailureReason {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.words)
     }
 }
 
 // Written by hand rather than derived, and the same text as `Display`: this is
-// read in a log field, where the derived `DeviceStreamFailureReason("…")`
-// wrapper would be noise around the only part anyone acts on.
+// read in a log field, where the derived wrapper would be noise around the only
+// part anyone acts on.
 impl std::fmt::Debug for DeviceStreamFailureReason {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.words)
     }
 }
 
@@ -138,9 +170,12 @@ mod tests {
         let (recorder, report) = DeviceStreamFailureRecorder::recording_into_a_new_report();
         let report_the_publishing_thread_holds = report.clone();
 
-        recorder.record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(
-            "the device delivered nothing for 25 consecutive waits",
-        ));
+        recorder.record_the_failure_that_ended_the_stream(
+            DeviceStreamFailureReason::of_its_device(
+                WhyTheDeviceRefused::Missing,
+                "the device delivered nothing for 25 consecutive waits",
+            ),
+        );
 
         assert_eq!(
             report_the_publishing_thread_holds
@@ -156,12 +191,18 @@ mod tests {
     fn the_first_reason_recorded_is_the_one_the_owner_reads() {
         let (recorder, report) = DeviceStreamFailureRecorder::recording_into_a_new_report();
 
-        recorder.record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(
-            "what actually killed the stream",
-        ));
-        recorder.record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(
-            "a consequence of the first",
-        ));
+        recorder.record_the_failure_that_ended_the_stream(
+            DeviceStreamFailureReason::of_its_device(
+                WhyTheDeviceRefused::Missing,
+                "what actually killed the stream",
+            ),
+        );
+        recorder.record_the_failure_that_ended_the_stream(
+            DeviceStreamFailureReason::of_its_device(
+                WhyTheDeviceRefused::Missing,
+                "a consequence of the first",
+            ),
+        );
 
         assert_eq!(
             report
@@ -176,7 +217,10 @@ mod tests {
     /// wrapper around it.
     #[test]
     fn a_reason_reads_the_same_whether_it_is_printed_for_a_human_or_a_log_field() {
-        let reason = DeviceStreamFailureReason::of("the device went away");
+        let reason = DeviceStreamFailureReason::of_its_device(
+            WhyTheDeviceRefused::Missing,
+            "the device went away",
+        );
         assert_eq!(format!("{reason:?}"), "the device went away");
         assert_eq!(reason.to_string(), "the device went away");
     }

@@ -20,8 +20,8 @@ use crate::apple::permissions::{
 };
 use crate::core::context::{
     AudioCaptureStream, AudioDeviceStreamRequest, AudioStreamFormat, CaptureDeviceAccessPrompting,
-    CapturedAudioBlockFromDevice, CapturedAudioBlockHandOff, DeviceStreamFailureRecorder,
-    DeviceStreamLivenessReport,
+    CapturedAudioBlockFromDevice, CapturedAudioBlockHandOff, DeviceStreamFailureReason,
+    DeviceStreamFailureRecorder, DeviceStreamLivenessReport,
 };
 use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 use crate::core::media_clock::MediaClock;
@@ -563,7 +563,10 @@ fn the_users_microphone_answer_arrived(
         );
         control
             .device_binding
-            .record_the_failure_that_ended_the_stream(refusal.clone());
+            .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of_its_device(
+                WhyTheDeviceRefused::NotPermitted,
+                refusal.clone(),
+            ));
         control.microphone_access =
             MicrophoneAccessForTheStream::Refused(CaptureStreamRefusal::MicrophoneNotPermitted(
                 DeviceRefusal::new(WhyTheDeviceRefused::NotPermitted, refusal),
@@ -580,7 +583,9 @@ fn the_users_microphone_answer_arrived(
         Err(bind_failure) => {
             control
                 .device_binding
-                .record_the_failure_that_ended_the_stream(bind_failure.to_string());
+                .record_the_failure_that_ended_the_stream(
+                    DeviceStreamFailureReason::of_a_failure_of_the_arm(bind_failure.to_string()),
+                );
             control.microphone_access = MicrophoneAccessForTheStream::Refused(
                 CaptureStreamRefusal::UnitNotBound(bind_failure.to_string()),
             );
@@ -594,7 +599,11 @@ fn the_users_microphone_answer_arrived(
             if let Err(start_failure) = started {
                 control
                     .device_binding
-                    .record_the_failure_that_ended_the_stream(start_failure.to_string());
+                    .record_the_failure_that_ended_the_stream(
+                        DeviceStreamFailureReason::of_a_failure_of_the_arm(
+                            start_failure.to_string(),
+                        ),
+                    );
             }
         }
     }

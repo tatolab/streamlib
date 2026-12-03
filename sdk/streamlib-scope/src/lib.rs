@@ -25,11 +25,11 @@ mod sync {
     #[cfg(loom)]
     pub(crate) use loom::sync::{Mutex, MutexGuard};
     #[cfg(loom)]
-    pub(crate) use loom::thread::{Builder, JoinHandle, Thread, park};
+    pub(crate) use loom::thread::{Builder, JoinHandle, Thread, current, park};
     #[cfg(not(loom))]
     pub(crate) use std::sync::{Mutex, MutexGuard};
     #[cfg(not(loom))]
-    pub(crate) use std::thread::{Builder, JoinHandle, Thread, park};
+    pub(crate) use std::thread::{Builder, JoinHandle, Thread, current, park};
 
     /// Park the worker until an unpark, or until `due` when it is set; loom keeps no time, so
     /// its model parks until an unpark.
@@ -48,6 +48,7 @@ use sync::{Mutex, MutexGuard, Thread};
 
 mod builds_a_device_refused;
 mod builds_of_computed_values;
+mod built_value_ended_by_its_device;
 mod call_refused_in_a_frame;
 mod device_refusal;
 mod doubling_wait;
@@ -59,6 +60,10 @@ use builds_a_device_refused::BuiltAgainAfterItsDeviceRefused;
 use builds_of_computed_values::BuildsReported;
 pub use builds_of_computed_values::{
     BuildFailure, BuildsOfAComputedValue, BuildsOfAScope, ComputedValueDeclared, LastBuild,
+};
+use built_value_ended_by_its_device::BuildRunning;
+pub use built_value_ended_by_its_device::{
+    EndOfABuiltValue, the_end_of_the_value_this_build_returns,
 };
 pub use call_refused_in_a_frame::{CallRefusedInAFrame, CallTooSlowForAFrame};
 pub use device_refusal::{DeviceRefusal, WhyTheDeviceRefused};
@@ -134,6 +139,7 @@ enum Reading {
         scope_id: ScopeId,
         values: Vec<Option<AnyValue>>,
         read: Vec<usize>,
+        running: BuildRunning,
     },
     Frame {
         scope_id: ScopeId,
@@ -176,6 +182,7 @@ fn read_slot(slot: SlotOf) -> Result<Option<AnyValue>, ReadRefused> {
             scope_id,
             values,
             read,
+            ..
         }) => {
             let slot = slot.read_in_scope(*scope_id)?;
             read.push(slot);
@@ -270,6 +277,7 @@ where
             last_build: LastBuild::NotYetBuilt,
             declared,
             built_again: BuiltAgainAfterItsDeviceRefused::default(),
+            value_built_by: None,
         },
         value: None,
         changed_at: 0,
@@ -300,8 +308,14 @@ enum SlotRole {
         last_build: LastBuild,
         declared: ComputedValueDeclared,
         built_again: BuiltAgainAfterItsDeviceRefused,
+        /// The build whose value the slot holds, until its device ends it.
+        value_built_by: Option<BuildNumber>,
     },
 }
+
+/// A build of one scope's computed values, counted from 1 in the order the worker starts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BuildNumber(u64);
 
 struct Slot {
     role: SlotRole,
@@ -317,12 +331,15 @@ struct ScopeSlots {
     closing: bool,
     /// How many reports of the builds were taken, so an older one never replaces a newer one.
     reports_taken: u64,
+    /// How many builds the worker started.
+    builds_started: u64,
 }
 
 /// A build to run off the lock: the slot it builds and the slots' values and revisions as it
 /// starts.
 struct NextBuild {
     index: usize,
+    number: BuildNumber,
     build: BuildOfAnyValue,
     values: Vec<Option<AnyValue>>,
     changed_at: Vec<u64>,
@@ -428,7 +445,7 @@ impl ScopeSlots {
     }
 
     /// The first slot left to build, in declaration order from `first`, wrapping around.
-    fn next_build(&self, first: usize) -> Option<NextBuild> {
+    fn next_build(&mut self, first: usize) -> Option<NextBuild> {
         let count = self.slots.len();
         let now = Instant::now();
         let index = (0..count)
@@ -437,20 +454,23 @@ impl ScopeSlots {
         let SlotRole::Computed { build, .. } = &self.slots[index].role else {
             unreachable!("only a computed slot is left to build")
         };
+        self.builds_started += 1;
         Some(NextBuild {
             index,
+            number: BuildNumber(self.builds_started),
             build: Arc::clone(build),
             values: self.values(),
             changed_at: self.slots.iter().map(|slot| slot.changed_at).collect(),
         })
     }
 
-    /// Record how the build of slot `index` went, and return its value to hand over when it
+    /// Record how build `number` of slot `index` went, and return its value to hand over when it
     /// changed. A failure keeps the previous value, built again when what it read changes, or,
     /// refused by its device, after a wait.
     fn record_build(
         &mut self,
         index: usize,
+        number: BuildNumber,
         read_at: Vec<Read>,
         built: &Result<AnyValue, BuildFailure>,
     ) -> Option<AnyValue> {
@@ -483,12 +503,16 @@ impl ScopeSlots {
             read_at: recorded_read_at,
             last_build: recorded_last_build,
             built_again,
+            value_built_by,
             ..
         } = &mut self.slots[index].role
         else {
             unreachable!("only a computed slot is built")
         };
         built_again.after_a_build(built, Instant::now());
+        if handed_over.is_some() {
+            *value_built_by = Some(number);
+        }
         *recorded_read_at = read_at;
         *recorded_last_build = last_build;
         handed_over
@@ -640,6 +664,7 @@ impl ScopeBeingDeclared {
             slots: self.slots,
             closing: false,
             reports_taken: 0,
+            builds_started: 0,
         };
         let initial = slots.values();
         let slot_count = initial.len();

@@ -11,6 +11,7 @@
 //! their device threads. A virtual camera it opens is a PipeWire node in this
 //! helper.
 
+mod computed_value_ends;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_memory_pixel_rows;
 mod module_host_lent_port_verbs;
@@ -42,6 +43,10 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
 };
 
+use self::computed_value_ends::{
+    ComputedValueEndsHeldByNativeCode, computed_value_end_by_its_device,
+    computed_value_end_of_the_value_being_built, computed_value_end_release,
+};
 use self::module_host_lent_port_verbs::{
     input_message_lend_pooled_gpu_frame, input_message_payload_descriptor, input_message_release,
     input_port_open, input_port_read, input_wait_for_any_port,
@@ -107,6 +112,7 @@ struct ModuleHostOfOneNode {
     audio_playback_streams: AudioPlaybackStreamsOpenedForOneNode,
     shared_native_service_leases: SharedNativeServiceLeasesHeldByNativeCode,
     virtual_camera_streams: VirtualCameraStreamsOpenedForOneNode,
+    computed_value_ends: ComputedValueEndsHeldByNativeCode,
 }
 
 /// The capsule `ctx.open_module_host_table(...)` returns: a table over the
@@ -229,6 +235,9 @@ fn module_host_of_one_node(
                 surface_gpu_pool_slot_frame,
                 output_port_declare_groups_given_up_before_the_next_write,
                 call_refused_while_a_frame_runs,
+                computed_value_end_of_the_value_being_built,
+                computed_value_end_by_its_device,
+                computed_value_end_release,
             },
             node_id: node_id.to_string(),
             input_mailboxes: data_plane.input_mailboxes,
@@ -245,6 +254,7 @@ fn module_host_of_one_node(
             audio_playback_streams: AudioPlaybackStreamsOpenedForOneNode::default(),
             shared_native_service_leases,
             virtual_camera_streams: VirtualCameraStreamsOpenedForOneNode::default(),
+            computed_value_ends: ComputedValueEndsHeldByNativeCode::default(),
         },
     )
 }

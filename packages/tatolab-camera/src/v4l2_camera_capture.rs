@@ -25,7 +25,7 @@ use v4l::video::Capture;
 use crate::camera_frame_publication::{
     CAMERA_LOG_TARGET, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
     CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
-    FRAMES_BETWEEN_REPORTS,
+    EndOfTheCamerasValue, FRAMES_BETWEEN_REPORTS,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_capture_timestamp};
@@ -139,6 +139,7 @@ struct ZeroCopyCaptureLoop {
     output_pool_rotation_depth: u32,
     adopted_driver_buffers: Vec<DriverBufferAdoptedAsSurface>,
     stop_requested: Arc<AtomicBool>,
+    end_of_its_value: EndOfTheCamerasValue,
 }
 
 /// The camera streaming from its own thread, each frame published as an
@@ -181,6 +182,7 @@ impl V4l2ZeroCopyCameraCapture {
             export_and_adopt_every_driver_buffer(&device, &format, &module_host)?;
 
         let stop_requested = Arc::new(AtomicBool::new(false));
+        let end_of_its_value = EndOfTheCamerasValue::of_the_value_being_built(&module_host);
         let capture_loop = ZeroCopyCaptureLoop {
             device,
             format: format.clone(),
@@ -189,6 +191,7 @@ impl V4l2ZeroCopyCameraCapture {
             output_pool_rotation_depth,
             adopted_driver_buffers,
             stop_requested: Arc::clone(&stop_requested),
+            end_of_its_value,
         };
         Ok(Self {
             format,
@@ -253,10 +256,9 @@ impl ZeroCopyCaptureLoop {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(device_failure) => {
-                    self.module_host.log(
-                        ModuleHostLogLevel::Error,
-                        CAMERA_LOG_TARGET,
-                        &format!("the camera's stream failed: {device_failure}"),
+                    self.end_of_its_value.ended_by_the_camera(
+                        ModuleHostWhyTheDeviceRefused::Missing,
+                        format!("the camera's stream failed: {device_failure}"),
                     );
                     break;
                 }
@@ -264,10 +266,9 @@ impl ZeroCopyCaptureLoop {
             let filled = match dequeue_a_filled_buffer(&self.device) {
                 Ok(filled) => filled,
                 Err(dequeue_failure) => {
-                    self.module_host.log(
-                        ModuleHostLogLevel::Error,
-                        CAMERA_LOG_TARGET,
-                        &format!("the camera's stream failed: {dequeue_failure}"),
+                    self.end_the_value_the_camera_failed(
+                        format!("the camera's stream failed: {dequeue_failure}"),
+                        &dequeue_failure,
                     );
                     break;
                 }
@@ -281,10 +282,9 @@ impl ZeroCopyCaptureLoop {
             let published =
                 self.publish_one_frame(filled.index, timestamp.timestamp_ns(), conversion_colour);
             if let Err(requeue_failure) = queue_a_driver_buffer(&self.device, filled.index) {
-                self.module_host.log(
-                    ModuleHostLogLevel::Error,
-                    CAMERA_LOG_TARGET,
-                    &format!("the camera refused its buffer back: {requeue_failure}"),
+                self.end_the_value_the_camera_failed(
+                    format!("the camera refused its buffer back: {requeue_failure}"),
+                    &requeue_failure,
                 );
                 break;
             }
@@ -333,6 +333,15 @@ impl ZeroCopyCaptureLoop {
                 &format!("the camera refused to stop streaming: {stream_off_failure}"),
             );
         }
+    }
+
+    /// The camera failed its stream with `failure`: end the value for the reason its errno names,
+    /// a camera gone when it names none, since no later call on the stream recovers.
+    fn end_the_value_the_camera_failed(&self, words: String, failure: &std::io::Error) {
+        self.end_of_its_value.ended_by_the_camera(
+            why_the_camera_refused(failure).unwrap_or(ModuleHostWhyTheDeviceRefused::Missing),
+            words,
+        );
     }
 
     /// Whether a filled buffer waits to be dequeued, `false` on a timeout or

@@ -22,7 +22,7 @@ use pyo3::prelude::*;
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioCaptureStream, ModuleHostAudioCaptureStreamRequest,
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
-    ModuleHostCapturedAudioBlock, ModuleHostError, ModuleHostLogLevel,
+    ModuleHostCapturedAudioBlock, ModuleHostComputedValueEnd, ModuleHostError, ModuleHostLogLevel,
 };
 
 use captured_audio_block_hand_off_ring::CapturedAudioBlockHandOffRing;
@@ -59,6 +59,9 @@ struct MicrophoneCapture {
     stream_format: ModuleHostAudioStreamFormat,
     /// Why the device stopped serving the capture, as it stood when the capture closed.
     failure_that_ended_the_closed_capture: Option<String>,
+    /// The end of the node's computed value whose build opened this capture, which a device that
+    /// stops serving the capture ends; `None` for a capture opened outside a build.
+    end_of_its_value: Option<Arc<ModuleHostComputedValueEnd>>,
     delivery: Option<CapturedAudioBlockDelivery>,
     published_block_count: Arc<AtomicU64>,
     /// Drops of every delivery that has ended, beside the current one's.
@@ -82,6 +85,10 @@ impl MicrophoneCapture {
             ModuleHostCallTooSlowForAFrame::OpensADevice,
             "MicrophoneCapture",
         )?;
+        let end_of_its_value = module_host
+            .the_end_of_the_value_being_built()
+            .ok()
+            .map(Arc::new);
         let capture_stream = python
             .detach(|| {
                 module_host.open_audio_capture_stream(&ModuleHostAudioCaptureStreamRequest {
@@ -95,6 +102,7 @@ impl MicrophoneCapture {
             stream_format: capture_stream.stream_format(),
             capture_stream: Some(capture_stream),
             failure_that_ended_the_closed_capture: None,
+            end_of_its_value,
             delivery: None,
             published_block_count: Arc::new(AtomicU64::new(0)),
             dropped_block_count_of_ended_deliveries: 0,
@@ -146,6 +154,7 @@ impl MicrophoneCapture {
         };
         capture_stream
             .failure_that_ended_the_stream()
+            .map(|stopped| stopped.map(|stopped| stopped.words))
             .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))
     }
 
@@ -173,6 +182,7 @@ impl MicrophoneCapture {
             module_host: self.module_host.clone(),
             audio_output_port,
             capture_stream_liveness,
+            end_of_its_value: self.end_of_its_value.clone(),
             stream_format: self.stream_format,
             hand_off_ring: Arc::clone(&hand_off_ring),
             is_publishing: Arc::clone(&is_publishing),
@@ -241,8 +251,8 @@ impl MicrophoneCapture {
         let failure_that_ended_the_capture = capture_stream.failure_that_ended_the_stream();
         drop(capture_stream);
         let failure_that_ended_the_capture = match failure_that_ended_the_capture {
-            Ok(failure) => {
-                self.failure_that_ended_the_closed_capture = failure;
+            Ok(stopped) => {
+                self.failure_that_ended_the_closed_capture = stopped.map(|stopped| stopped.words);
                 self.failure_that_ended_the_closed_capture
                     .as_deref()
                     .unwrap_or("None")

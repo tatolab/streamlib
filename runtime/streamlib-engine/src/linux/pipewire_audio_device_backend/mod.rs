@@ -591,9 +591,12 @@ unsafe extern "C" fn record_a_stream_failure_in_the_liveness_report(
         // which stays valid until this returns.
         unsafe { CStr::from_ptr(reason) }.to_string_lossy()
     };
-    failure_recorder.record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(
-        format!("the PipeWire stream stopped serving its device: {reason}"),
-    ));
+    failure_recorder.record_the_failure_that_ended_the_stream(
+        DeviceStreamFailureReason::of_its_device(
+            WhyTheDeviceRefused::Missing,
+            format!("the PipeWire stream stopped serving its device: {reason}"),
+        ),
+    );
 }
 
 /// Install the shim's failure hand-off, pointing it at a stream's own recorder.

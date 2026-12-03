@@ -6,17 +6,19 @@
 //! GPU into the node's output texture, on the session's own sample-buffer queue.
 
 use std::collections::HashMap;
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
-use objc2::runtime::{Bool, ProtocolObject};
+use objc2::runtime::{AnyObject, Bool, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession,
     AVCaptureDeviceFormat, AVCaptureDeviceInput, AVCaptureDevicePosition,
-    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureOutput, AVCaptureSession,
+    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceWasDisconnectedNotification,
+    AVCaptureOutput, AVCaptureSession, AVCaptureSessionRuntimeErrorNotification,
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
 use objc2_core_foundation::CFRetained;
@@ -25,7 +27,9 @@ use objc2_core_media::{
     CMVideoFormatDescriptionGetDimensions,
 };
 use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetIOSurface, CVPixelBufferGetWidth};
-use objc2_foundation::{NSArray, NSObject, NSObjectProtocol};
+use objc2_foundation::{
+    NSArray, NSNotification, NSNotificationCenter, NSNotificationName, NSObject, NSObjectProtocol,
+};
 use objc2_io_surface::{IOSurfaceID, IOSurfaceRef};
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostColorInfo, ModuleHostForeignIOSurface, ModuleHostLogLevel,
@@ -41,7 +45,7 @@ use crate::camera_delivered_extent::{CameraDeliveredExtent, CameraDeliveredExten
 use crate::camera_frame_publication::{
     CAMERA_LOG_TARGET, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
     CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
-    FRAMES_BETWEEN_REPORTS,
+    EndOfTheCamerasValue, FRAMES_BETWEEN_REPORTS,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_a_monotonic_device_stamp};
@@ -334,6 +338,7 @@ struct AvFoundationRunningCaptureSession {
     session: Retained<AVCaptureSession>,
     output: Retained<AVCaptureVideoDataOutput>,
     _sample_buffer_delegate: Retained<TatolabCameraSampleBufferDelegate>,
+    notification_observers: Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
 }
 
 // SAFETY: every AVFoundation object here is messaged only on the capture's
@@ -346,6 +351,7 @@ unsafe impl Send for AvFoundationRunningCaptureSession {}
 struct AvFoundationCaptureSessionControl {
     capture_device: CaptureDeviceConfiguredOnItsControlQueue,
     frame_delivery: Arc<AvFoundationFrameDelivery>,
+    end_of_its_value: Arc<EndOfTheCamerasValue>,
     session_control_queue: DispatchRetained<DispatchQueue>,
     sample_buffer_queue: DispatchRetained<DispatchQueue>,
     running_session: Option<AvFoundationRunningCaptureSession>,
@@ -369,6 +375,7 @@ impl AvFoundationCaptureSessionControl {
         let session_request = SendToTheControlQueue(AvFoundationCaptureSessionRequest {
             capture_device: &self.capture_device,
             frame_delivery: &self.frame_delivery,
+            end_of_its_value: &self.end_of_its_value,
             sample_buffer_queue: &self.sample_buffer_queue,
         });
         let mut started = None;
@@ -395,6 +402,11 @@ impl AvFoundationCaptureSessionControl {
             let running_session = SendToTheControlQueue(running_session);
             self.session_control_queue.exec_sync(move || {
                 let running_session = running_session.into_value();
+                let notification_center = NSNotificationCenter::defaultCenter();
+                for observer in &running_session.notification_observers {
+                    // SAFETY: an observer this session added, removed once.
+                    unsafe { notification_center.removeObserver(observer.as_ref()) };
+                }
                 // SAFETY: stopping a session this capture owns, then clearing
                 // its data output's delegate — a nil delegate with a nil queue
                 // is the documented way to stop an output calling back.
@@ -429,6 +441,7 @@ impl<Value> SendToTheControlQueue<Value> {
 struct AvFoundationCaptureSessionRequest<'control> {
     capture_device: &'control CaptureDeviceConfiguredOnItsControlQueue,
     frame_delivery: &'control Arc<AvFoundationFrameDelivery>,
+    end_of_its_value: &'control Arc<EndOfTheCamerasValue>,
     sample_buffer_queue: &'control DispatchRetained<DispatchQueue>,
 }
 
@@ -511,6 +524,8 @@ impl AvFoundationCaptureSessionRequest<'_> {
                 Some(self.sample_buffer_queue),
             );
         }
+        let notification_observers =
+            observe_the_ways_a_session_ends(&session, device, self.end_of_its_value);
         // SAFETY: starting the session configured above, then releasing the
         // configuration lock it held so the format could not be reset.
         unsafe {
@@ -521,8 +536,59 @@ impl AvFoundationCaptureSessionRequest<'_> {
             session,
             output,
             _sample_buffer_delegate: sample_buffer_delegate,
+            notification_observers,
         })
     }
+}
+
+/// End the capture's value, as its camera gone, when the session reports a runtime error or the
+/// camera disconnects.
+fn observe_the_ways_a_session_ends(
+    session: &AVCaptureSession,
+    device: &AVCaptureDevice,
+    end_of_its_value: &Arc<EndOfTheCamerasValue>,
+) -> Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>> {
+    let notification_center = NSNotificationCenter::defaultCenter();
+    let observe = |name: &NSNotificationName, object: &AnyObject, what_happened: &'static str| {
+        let end_of_its_value = Arc::clone(end_of_its_value);
+        let on_notification = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
+            // SAFETY: NSNotificationCenter hands the block a live notification.
+            let notification = unsafe { notification.as_ref() };
+            let detail = notification
+                .userInfo()
+                .map(|user_info| user_info.description().to_string())
+                .unwrap_or_default();
+            end_of_its_value.ended_by_the_camera(
+                ModuleHostWhyTheDeviceRefused::Missing,
+                format!("{what_happened} {detail}"),
+            );
+        });
+        // SAFETY: the observer is removed before the objects it watches are released, when the
+        // session stops.
+        unsafe {
+            notification_center.addObserverForName_object_queue_usingBlock(
+                Some(name),
+                Some(object),
+                None,
+                &on_notification,
+            )
+        }
+    };
+    // SAFETY: AVFoundation-exported notification names.
+    let (runtime_error, disconnected) = unsafe {
+        (
+            AVCaptureSessionRuntimeErrorNotification,
+            AVCaptureDeviceWasDisconnectedNotification,
+        )
+    };
+    vec![
+        observe(
+            runtime_error,
+            session.as_ref(),
+            "the capture session stopped on a runtime error",
+        ),
+        observe(disconnected, device.as_ref(), "the camera was disconnected"),
+    ]
 }
 
 /// The running session, held weakly by the frame delivery its output calls
@@ -925,6 +991,8 @@ impl AvFoundationZeroCopyCameraCapture {
             .open_output_port(video_output_port_name)
             .map_err(|refusal| CameraCaptureRefusal::new(refusal.to_string()))?;
         let camera_access_prompting = CameraAccessPrompting::stated_by(&module_host);
+        let end_of_its_value =
+            Arc::new(EndOfTheCamerasValue::of_the_value_being_built(&module_host));
 
         let frame_delivery = Arc::new(AvFoundationFrameDelivery {
             module_host: module_host.clone(),
@@ -949,6 +1017,7 @@ impl AvFoundationZeroCopyCameraCapture {
                 shortest_frame_duration: chosen_candidate.shortest_frame_duration,
             },
             frame_delivery,
+            end_of_its_value,
             session_control_queue: DispatchQueue::new(
                 &format!("com.tatolab.camera.session-control.{}", format.device_id),
                 None,
@@ -1072,26 +1141,29 @@ fn authorize_the_camera_without_waiting_for_the_user(
 }
 
 /// Record a grant and start the session if the capture was started and has
-/// not stopped meanwhile; log a denial naming what to change.
+/// not stopped meanwhile; a denial ends the capture's value as not permitted,
+/// naming what to change, so the runtime opens the camera again until access
+/// is allowed.
 fn the_users_camera_answer_arrived(
     module_host: &ModuleHost,
     capture_session_control: &Weak<Mutex<AvFoundationCaptureSessionControl>>,
     granted: bool,
 ) {
-    if !granted {
-        module_host.log(
-            ModuleHostLogLevel::Error,
-            CAMERA_LOG_TARGET,
-            &camera_access_refusal(AVAuthorizationStatus::Denied).words,
-        );
-        return;
-    }
     let Some(capture_session_control) = capture_session_control.upgrade() else {
         return;
     };
     let Ok(mut control) = capture_session_control.lock() else {
         return;
     };
+    if !granted {
+        let end_of_its_value = Arc::clone(&control.end_of_its_value);
+        drop(control);
+        end_of_its_value.ended_by_the_camera(
+            ModuleHostWhyTheDeviceRefused::NotPermitted,
+            camera_access_refusal(AVAuthorizationStatus::Denied).words,
+        );
+        return;
+    }
     module_host.log(
         ModuleHostLogLevel::Info,
         CAMERA_LOG_TARGET,
