@@ -49,6 +49,9 @@ pub(super) struct VirtualCameraOpenedForAModule {
     pipewire_camera_node: Mutex<PipeWireCameraNode>,
     #[cfg(target_os = "macos")]
     coremediaio_camera_sink: Mutex<CoreMediaIoCameraSink>,
+    /// The name of the macOS camera it feeds, so the node opens it once.
+    #[cfg(target_os = "macos")]
+    camera_name: String,
 }
 
 impl VirtualCameraStreamsOpenedForOneNode {
@@ -79,15 +82,28 @@ impl VirtualCameraStreamsOpenedForOneNode {
         node_id: &str,
         camera_name: &str,
     ) -> Result<ModuleHostTableVirtualCameraStreamHandle, Error> {
+        let mut opened_cameras = locked(&self.opened_cameras);
+        // One process is one CoreMediaIO client, so the extension would take a
+        // second feed of the same camera and the two would interleave.
+        if opened_cameras
+            .iter()
+            .flatten()
+            .any(|opened| opened.camera_name == camera_name)
+        {
+            return Err(Error::Runtime(format!(
+                "VirtualCameraSink \"{camera_name}\": this node already feeds the camera \
+                 \"{camera_name}\""
+            )));
+        }
         let coremediaio_camera_sink = CoreMediaIoCameraSink::open(camera_name)?;
         tracing::info!(
             node_id,
             camera_name,
             "a module opened a {TATO_STUDIO_CAMERA_NAME} device's sink stream"
         );
-        let mut opened_cameras = locked(&self.opened_cameras);
         opened_cameras.push(Some(Arc::new(VirtualCameraOpenedForAModule {
             coremediaio_camera_sink: Mutex::new(coremediaio_camera_sink),
+            camera_name: camera_name.to_owned(),
         })));
         Ok(ModuleHostTableVirtualCameraStreamHandle {
             value: opened_cameras.len() as u64,

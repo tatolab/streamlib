@@ -508,8 +508,9 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
     /// Every field below is read and written on this queue only.
     private let addedDevicesQueue = DispatchQueue(label: "com.tatolab.runtime.camera.added-devices")
     private var addedDeviceSources: [UUID: TatoStudioCameraDeviceSource] = [:]
-    /// When each added device was last asked for, so one asked for again stays.
-    private var addedDeviceLastRequested: [UUID: DispatchTime] = [:]
+    /// When each added device was last asked for or its sink last stopped, so a
+    /// camera asked for again, or whose stream restarts in time, stays.
+    private var addedDeviceLastWanted: [UUID: DispatchTime] = [:]
 
     init(clientQueue: DispatchQueue?) {
         super.init()
@@ -531,7 +532,7 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
     private func addDevice(deviceID: UUID, name: String) {
         addedDevicesQueue.async { [weak self] in
             guard let self else { return }
-            self.addedDeviceLastRequested[deviceID] = .now()
+            self.addedDeviceLastWanted[deviceID] = .now()
             // A device asked for and never fed goes too.
             defer { self.removeDeviceUnlessFed(deviceID: deviceID) }
             guard self.addedDeviceSources[deviceID] == nil else { return }
@@ -541,7 +542,12 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
                 sinkStreamID: streamUUID(of: deviceID, lastByte: 0x02),
                 addDeviceRequested: nil)
             addedDeviceSource.sinkReleased = { [weak self] in
-                self?.removeDeviceUnlessFed(deviceID: deviceID)
+                guard let self else { return }
+                self.addedDevicesQueue.async {
+                    // A sink that stops gets the whole wait to start again.
+                    self.addedDeviceLastWanted[deviceID] = .now()
+                    self.removeDeviceUnlessFed(deviceID: deviceID)
+                }
             }
             do {
                 try self.provider.addDevice(addedDeviceSource.device)
@@ -559,8 +565,8 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
             guard let self, let addedDeviceSource = self.addedDeviceSources[deviceID],
                 !addedDeviceSource.isFed
             else { return }
-            if let lastRequested = self.addedDeviceLastRequested[deviceID],
-                lastRequested + unfedDeviceRemovedAfter > .now()
+            if let lastWanted = self.addedDeviceLastWanted[deviceID],
+                lastWanted + unfedDeviceRemovedAfter > .now()
             {
                 return
             }
@@ -571,7 +577,7 @@ final class TatoStudioCameraProviderSource: NSObject, CMIOExtensionProviderSourc
                 return
             }
             self.addedDeviceSources[deviceID] = nil
-            self.addedDeviceLastRequested[deviceID] = nil
+            self.addedDeviceLastWanted[deviceID] = nil
             cameraLog.info("removed the unfed device \(addedDeviceSource.device.localizedName, privacy: .public)")
         }
     }
