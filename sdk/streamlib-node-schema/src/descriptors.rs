@@ -406,13 +406,13 @@ impl NodeDescriptor {
 
     /// Each input a node of the type holds with `slot_counts` slots in its pin groups, in the
     /// order the groups are declared: the inputs it declares, the input setting the count of
-    /// each group a person sets, then each slot's inputs.
+    /// each group, then each slot's inputs.
     pub fn the_inputs_with_slots(&self, slot_counts: &[usize]) -> Vec<PortDescriptor> {
         let mut inputs = self.inputs.clone();
         inputs.extend(
             self.pin_groups
                 .iter()
-                .filter_map(crate::pin_group::PinGroupDescriptor::the_input_setting_its_slot_count),
+                .map(crate::pin_group::PinGroupDescriptor::the_input_setting_its_slot_count),
         );
         for (group, count) in self.pin_groups.iter().zip(slot_counts) {
             for slot in 0..*count {

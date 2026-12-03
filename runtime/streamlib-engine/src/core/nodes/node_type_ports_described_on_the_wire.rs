@@ -7,12 +7,12 @@
 //! its value.
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    NodeTypeInputDescribed, NodeTypeInputMode, NodeTypePinGroupDescribed, NodeTypePinGroupSlots,
-    NodeTypePortDescribed, NodeTypePortPin,
+    NodeTypeInputDescribed, NodeTypeInputMode, NodeTypePinGroupDescribed, NodeTypePortDescribed,
+    NodeTypePortPin,
 };
 
 use crate::core::descriptors::{
-    NodeDescriptor, NodeInputMode, NodeKind, PinDeclaration, PinGroupSlotCount, PortDescriptor,
+    NodeDescriptor, NodeInputMode, NodeKind, PinDeclaration, PortDescriptor,
 };
 use crate::core::graph::PortInfo;
 use crate::core::graph::input_values::the_input_port_takes_a_value;
@@ -44,14 +44,6 @@ impl NodeTypePortsDescribedOnTheWire {
                 .map(|group| NodeTypePinGroupDescribed {
                     name: group.name.clone(),
                     documentation: group.description.clone(),
-                    slots: match group.slot_count() {
-                        PinGroupSlotCount::FollowsItsWires => {
-                            NodeTypePinGroupSlots::FollowTheirWires
-                        }
-                        PinGroupSlotCount::SetByItsInput => {
-                            NodeTypePinGroupSlots::SetByTheInputOfTheGroupsName
-                        }
-                    },
                     inputs: group
                         .inputs
                         .iter()

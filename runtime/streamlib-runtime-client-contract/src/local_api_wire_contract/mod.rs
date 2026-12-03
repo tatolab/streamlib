@@ -66,9 +66,8 @@ pub use node_type_wire_types::{
     ListPinTypesToolResult, NamedPinTypeListed, NamedPinTypeReadFromSource, NodeTypeCategoryFrom,
     NodeTypeDescribedFrom, NodeTypeDescribedOrWhyNot, NodeTypeDescription, NodeTypeInputDescribed,
     NodeTypeInputMode, NodeTypeKind, NodeTypeListed, NodeTypeNotDescribed,
-    NodeTypePinGroupDescribed, NodeTypePinGroupSlots, NodeTypePortDescribed, NodeTypePortPin,
-    NodeTypeSourceListed, NodeTypeSourceListedOrigin, PinTypeConversionListed, PinTypeListed,
-    SetNodeTypeGroupToolResult,
+    NodeTypePinGroupDescribed, NodeTypePortDescribed, NodeTypePortPin, NodeTypeSourceListed,
+    NodeTypeSourceListedOrigin, PinTypeConversionListed, PinTypeListed, SetNodeTypeGroupToolResult,
 };
 pub use node_ui_wire_types::{
     ListProjectNodeUiElementsToolResult, NodeUiControlPinType, NodeUiManifest,

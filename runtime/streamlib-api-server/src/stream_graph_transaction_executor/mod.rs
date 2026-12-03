@@ -69,7 +69,7 @@ use graph_input_retype_carrying_its_saved_value::SavedValueRetypesWorkedOutBefor
 mod input_value_sets;
 mod input_values_set_live;
 mod live_application_and_reversal;
-mod pin_group_gaps_closed;
+mod pin_group_edits;
 mod placements_reconciled_in_the_batch;
 use live_application_and_reversal::{StreamATransactionEdits, the_open_batch_of};
 mod ports_of_the_node_a_refusal_names;

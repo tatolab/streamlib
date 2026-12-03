@@ -28,10 +28,12 @@ pub use tab_protocol_socket::{
     TabProtocolSocketFailure,
 };
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// The protocol version this build speaks; a peer speaking another is refused.
-pub const TAB_PROTOCOL_VERSION: u32 = 4;
+pub const TAB_PROTOCOL_VERSION: u32 = 5;
 
 /// The shared service name a node leases the browser host by.
 pub const BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME: &str = "browser-host";
@@ -68,6 +70,9 @@ impl PageInputTrack {
 /// The most inputs one page may be handed.
 pub const MOST_PAGE_INPUT_TRACKS_PER_TAB: usize = 16;
 
+/// The most elements one array of page inputs may hold, wired or not, as a pin group holds.
+pub const MOST_PAGE_INPUT_ELEMENTS_PER_ARRAY: u32 = 64;
+
 /// What a node asks the host for a page with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrowserHostTabRequest {
@@ -92,6 +97,10 @@ pub struct BrowserHostTabRequest {
     pub painted_iosurface_mach_service_name: Option<String>,
     /// The node's wired page inputs; an input not listed has no track.
     pub page_input_tracks: Vec<PageInputTrack>,
+    /// How many elements each array of page inputs holds, wired or not, by the array's name;
+    /// `window.tatolab.inputTracks(array)` gives one track or `null` for each.
+    #[serde(default)]
+    pub page_input_element_counts: BTreeMap<String, u32>,
 }
 
 /// One message a node sends the host.
@@ -299,6 +308,27 @@ impl BrowserHostTabRequest {
                     track.input_port_name
                 ));
             }
+            if let Some((array, index)) = track.array_element()
+                && self
+                    .page_input_element_counts
+                    .get(array)
+                    .is_none_or(|count| index >= *count as usize)
+            {
+                return Err(format!(
+                    "the page input {:?} is past the elements its array `{array}` holds",
+                    track.input_port_name
+                ));
+            }
+        }
+        if let Some((array, count)) = self
+            .page_input_element_counts
+            .iter()
+            .find(|(_, count)| **count > MOST_PAGE_INPUT_ELEMENTS_PER_ARRAY)
+        {
+            return Err(format!(
+                "an array of page inputs holds at most {MOST_PAGE_INPUT_ELEMENTS_PER_ARRAY} \
+                 elements, not {count} in `{array}`"
+            ));
         }
         Ok(())
     }
@@ -354,6 +384,10 @@ mod tests {
                     kind: PageInputTrackKind::Audio,
                 },
             ],
+            page_input_element_counts: BTreeMap::from([
+                ("video_in".to_string(), 2),
+                ("audio_in".to_string(), 1),
+            ]),
         }
     }
 
@@ -584,6 +618,27 @@ mod tests {
                     ..tab_request()
                 },
                 "names its input port",
+            ),
+            (
+                BrowserHostTabRequest {
+                    page_input_tracks: vec![PageInputTrack {
+                        input_port_name: "video_in.2.video".into(),
+                        kind: PageInputTrackKind::Video,
+                    }],
+                    ..tab_request()
+                },
+                "past the elements its array `video_in` holds",
+            ),
+            (
+                BrowserHostTabRequest {
+                    page_input_element_counts: BTreeMap::from([(
+                        "video_in".to_string(),
+                        MOST_PAGE_INPUT_ELEMENTS_PER_ARRAY + 1,
+                    )]),
+                    page_input_tracks: Vec::new(),
+                    ..tab_request()
+                },
+                "at most 64 elements",
             ),
         ] {
             let refusal = broken.refuse_what_cef_cannot_render().expect_err(named);

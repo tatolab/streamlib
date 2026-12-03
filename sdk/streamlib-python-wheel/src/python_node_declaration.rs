@@ -270,12 +270,6 @@ def AudioConsumer(*, layers: PinGroup[Layer], result: OutputPin[Texture]):
             ),
             ("layers", vec!["picture", "opacity"], 0)
         );
-        let described =
-            streamlib::sdk::nodes::NodeTypePortsDescribedOnTheWire::of(&declaration.descriptor);
-        assert_eq!(
-            serde_json::to_value(&described.pin_groups[0]).unwrap()["slots"],
-            serde_json::json!("follow_their_wires")
-        );
         assert!(
             declaration
                 .descriptor

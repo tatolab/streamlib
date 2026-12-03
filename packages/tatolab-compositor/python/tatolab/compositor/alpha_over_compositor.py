@@ -379,7 +379,7 @@ def AlphaOverCompositor(
     contributes its newest frame, held until a newer one arrives; a layer that has never sent a
     frame is left out. Frames are read as premultiplied RGBA. The canvas size and each layer's
     place and opacity are read at each composite, so a change shows from the next one on. A
-    layer wired or unwired while the stream plays builds the kernels for the new count off the
+    layer added or taken out while the stream plays builds the kernels for the new count off the
     frame thread, and composites keep the layers the last kernels were built for until then.
     """
     gpu = ctx.gpu_limited_access

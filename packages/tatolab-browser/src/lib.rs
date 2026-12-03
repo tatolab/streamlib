@@ -139,6 +139,7 @@ impl PythonBrowserPageRendering {
         transparent_background,
         audio_sample_rate,
         output_pool_rotation_depth,
+        page_input_element_counts,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -157,6 +158,7 @@ impl PythonBrowserPageRendering {
         transparent_background: bool,
         audio_sample_rate: u32,
         output_pool_rotation_depth: u32,
+        page_input_element_counts: std::collections::BTreeMap<String, u32>,
     ) -> PyResult<Self> {
         let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
         module_host.refuse_while_a_frame_runs(
@@ -201,6 +203,7 @@ impl PythonBrowserPageRendering {
                     .open_input_port(&data_input_port)
                     .map_err(|refusal| BrowserPageRefused::PortRefused(refusal.to_string()))?,
                 page_input_ports,
+                page_input_element_counts,
                 module_host,
             };
             BrowserPageRendering::open(

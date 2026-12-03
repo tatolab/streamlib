@@ -329,7 +329,8 @@ pub struct NodeTypeDescription {
     pub pin_groups: Vec<NodeTypePinGroupDescribed>,
 }
 
-/// A pin group of a node type: a slot of inputs and outputs that repeats on each node.
+/// A pin group of a node type: a slot of inputs and outputs that repeats on each node, as many
+/// times as the node's input named after the group says.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct NodeTypePinGroupDescribed {
@@ -337,24 +338,11 @@ pub struct NodeTypePinGroupDescribed {
     pub name: String,
     /// What the group is for.
     pub documentation: String,
-    /// How many slots a node holds.
-    pub slots: NodeTypePinGroupSlots,
     /// The inputs each slot holds, each named as its pin; a slot's port is named
     /// `<group>.<index>.<pin>`.
     pub inputs: Vec<NodeTypeInputDescribed>,
     /// The outputs each slot holds, each named as its pin.
     pub outputs: Vec<NodeTypePortDescribed>,
-}
-
-/// How many slots a node holds in a pin group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum NodeTypePinGroupSlots {
-    /// One empty slot after the last a link reaches: wiring the empty slot adds the next.
-    FollowTheirWires,
-    /// As many as the node's input named after the group says.
-    SetByTheInputOfTheGroupsName,
 }
 
 /// A node type named that the runtime could not describe.

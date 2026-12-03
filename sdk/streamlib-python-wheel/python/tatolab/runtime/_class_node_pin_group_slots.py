@@ -3,14 +3,15 @@
 
 """How many slots each `PinGroup` of a class node is built with, read off its `setup` command.
 
-The engine builds a node for the slots it holds: a group that follows its wires for each slot a
-link or an island reaches, its empty slot drawn and never built, and a group whose count is set
-for as many slots as its Integer input named after it holds, 1 until one is set. Nothing
-rebuilds a class node when either changes, so the count read here holds for the node's life.
+The engine builds a node for the slots it holds: as many as the group's Integer input named
+after it holds, and never fewer than reach the last slot a link or an island reaches; a node
+holding no count holds as many as its links, islands and slots' values reach. Nothing rebuilds a
+class node when either changes, so the count read here holds for the node's life.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from tatolab.stream._class_node_pin_group import (
@@ -20,16 +21,17 @@ from tatolab.stream._class_node_pin_group import (
 
 __all__ = ["the_ports_of_the_slots_built", "the_slot_count_of_each_pin_group"]
 
-# The slots a group whose count is set holds until a count is set on it, as the engine declares
-# its count input.
-_SLOTS_OF_A_GROUP_WHOSE_COUNT_IS_NOT_SET = 1
+# The most slots a pin group holds on one node, as the engine's `PIN_GROUP_MOST_SLOTS`.
+_PIN_GROUP_MOST_SLOTS = 64
 
 
 def the_slot_count_of_each_pin_group(
     pin_groups: "tuple[ClassNodePinGroup, ...]", port_wiring: "dict[str, Any]"
 ) -> "dict[str, int]":
     """How many slots each of `pin_groups` is built with, by its name, from the `ports` of a
-    `setup` command: past the last slot a link or an island reaches, or its count input's value."""
+    `setup` command: its count input's value and never fewer than reach the last slot a link or
+    an island reaches; with no count, as many as reach the last slot a link, an island or a value
+    reaches, as the engine's `PinGroupDescriptor::the_slot_count_held` holds."""
     reached = [
         *(link["name"] for link in port_wiring.get("inputs") or []),
         *(link["name"] for link in port_wiring.get("outputs") or []),
@@ -38,18 +40,21 @@ def the_slot_count_of_each_pin_group(
     input_values = port_wiring.get("input_values") or {}
     slot_counts: "dict[str, int]" = {}
     for pin_group in pin_groups:
-        if pin_group.follows_its_wires:
-            slots_reached = [
-                slot
-                for slot in (_the_slot_a_port_names(pin_group, port) for port in reached)
-                if slot is not None
-            ]
-            slot_counts[pin_group.name] = max(slots_reached) + 1 if slots_reached else 0
+        count = input_values.get(pin_group.name)
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+            held = count
         else:
-            slot_counts[pin_group.name] = int(
-                input_values.get(pin_group.name, _SLOTS_OF_A_GROUP_WHOSE_COUNT_IS_NOT_SET)
-            )
+            held = _past_the_last_slot(pin_group, input_values)
+        slot_counts[pin_group.name] = min(
+            max(held, _past_the_last_slot(pin_group, reached)), _PIN_GROUP_MOST_SLOTS
+        )
     return slot_counts
+
+
+def _past_the_last_slot(pin_group: ClassNodePinGroup, ports: "Iterable[str]") -> int:
+    """One past the last slot of `pin_group` any of `ports` names; 0 when none names one."""
+    slots = [_the_slot_a_port_names(pin_group, port) for port in ports]
+    return max((slot + 1 for slot in slots if slot is not None), default=0)
 
 
 def the_ports_of_the_slots_built(

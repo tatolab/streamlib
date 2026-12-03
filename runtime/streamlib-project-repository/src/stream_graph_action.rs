@@ -473,6 +473,45 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<Value>,
     },
+    /// Add, take out, duplicate or move one element of a node's pin group, each link and value
+    /// of the elements it shifts moving with them, as one step of history.
+    EditPinGroup {
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        stream: Stream,
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        level: Vec<Uuid>,
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_NODE_ARGUMENT_DESCRIPTION))]
+        node: String,
+        #[cfg_attr(
+            feature = "mcp-tool-json-schema",
+            schemars(
+                description = "The pin group, by the name `describe_node_types` lists it under, e.g. `layers`."
+            )
+        )]
+        group: String,
+        #[cfg_attr(
+            feature = "mcp-tool-json-schema",
+            schemars(description = "What is done to the group's elements.")
+        )]
+        edit: PinGroupEdit,
+    },
+}
+
+/// What an `edit_pin_group` does to a node's pin group, each element by its index from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "mcp-tool-json-schema", derive(JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PinGroupEdit {
+    /// One element added after the last, unwired and holding no value.
+    Add,
+    /// Element `element` taken out with its links and values, each later one moving down one.
+    Remove { element: usize },
+    /// A copy of element `element` placed after it, holding its values and the links into its
+    /// inputs, each later one moving up one.
+    Duplicate { element: usize },
+    /// Element `element` moved to index `to`, each one between moving one to make room.
+    Move { element: usize, to: usize },
 }
 
 /// What a set's `member` says, as every tool that takes one says.
@@ -488,6 +527,7 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::Connect { level, .. }
             | Self::Disconnect { level, .. }
             | Self::SetNodeInputValue { level, .. }
+            | Self::EditPinGroup { level, .. }
             | Self::RenameNode { level, .. }
             | Self::SetStudioFields { level, .. }
             | Self::AddGroup { level, .. }
@@ -511,6 +551,7 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::Connect { stream, .. }
             | Self::Disconnect { stream, .. }
             | Self::SetNodeInputValue { stream, .. }
+            | Self::EditPinGroup { stream, .. }
             | Self::RenameNode { stream, .. }
             | Self::SetStudioFields { stream, .. }
             | Self::ImportGraphGenerator { stream, .. }
@@ -727,6 +768,19 @@ impl<Stream> StreamGraphAction<Stream> {
                 input,
                 member,
                 value,
+            },
+            Self::EditPinGroup {
+                stream,
+                level,
+                node,
+                group,
+                edit,
+            } => StreamGraphAction::EditPinGroup {
+                stream: name_the_stream(stream),
+                level,
+                node,
+                group,
+                edit,
             },
         }
     }

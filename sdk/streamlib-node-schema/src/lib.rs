@@ -67,8 +67,7 @@ pub use output_port_annotations::{
     the_pin_type_a_choice_holds,
 };
 pub use pin_group::{
-    PIN_GROUP_MOST_SLOTS, PIN_GROUP_SLOT_PORT_NAME_SEPARATOR, PinGroupDescriptor,
-    PinGroupSlotCount, PinGroupSlotPort,
+    PIN_GROUP_MOST_SLOTS, PIN_GROUP_SLOT_PORT_NAME_SEPARATOR, PinGroupDescriptor, PinGroupSlotPort,
 };
 pub use port_stream_facts::{
     ImageStreamContentLightLevel, ImageStreamFacts, ImageStreamFrameRate,

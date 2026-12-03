@@ -184,7 +184,7 @@ def the_picture_slots_of(graph: "dict[str, Any]", node_id: str) -> "list[int]":
     )
 
 
-def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no_rebuild(
+def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_rebuild(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     """Mental-revert: a helper that does not say it takes its slots live leaves the engine to
@@ -207,7 +207,7 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
     (compositor_id,) = [
         node["id"] for node in graph["nodes"] if node["type"].endswith(":AlphaOverCompositor")
     ]
-    assert the_picture_slots_of(graph, compositor_id) == [0, 1, 2], "two layers and an empty slot"
+    assert the_picture_slots_of(graph, compositor_id) == [0, 1], "two layers and no empty one"
     helpers_before_the_edit = len(helper_process_ids_started_in(tatolabd.stderr_text))
     reports_before_the_edit = len(tatolabd.marker_payloads("PROBE_RESULT"))
 
@@ -222,6 +222,13 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
                     "type": "alpha_over_compositor_probes:SolidPremultipliedColourSource",
                     "name": "blue",
                     "as": "blue",
+                },
+                {
+                    "operation": "edit_pin_group",
+                    "stream": stream_id,
+                    "node": compositor_id,
+                    "group": "layers",
+                    "edit": {"kind": "add"},
                 },
                 *(
                     {
@@ -265,7 +272,7 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
     assert with_blue is not None, f"blue never joined the composite:\n{tatolabd.recent_stderr()}"
     assert with_blue[10, 12].tolist() == list(OPAQUE_BLUE)
     graph = local_api.graph(stream=stream_id)
-    assert the_picture_slots_of(graph, compositor_id) == [0, 1, 2, 3], "a new empty slot shows"
+    assert the_picture_slots_of(graph, compositor_id) == [0, 1, 2], "the added layer and no empty one"
     assert len(helper_process_ids_started_in(tatolabd.stderr_text)) == helpers_before_the_edit + 1, (
         "only the blue source starts a helper; the compositor keeps its own"
     )
@@ -278,10 +285,11 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
             "mode": "live",
             "operations": [
                 {
-                    "operation": "disconnect",
+                    "operation": "edit_pin_group",
                     "stream": stream_id,
-                    "source": {"node": blue["node"], "port": "video"},
-                    "target": {"node": compositor_id, "port": "layers.2.picture"},
+                    "node": compositor_id,
+                    "group": "layers",
+                    "edit": {"kind": "remove", "element": 2},
                 }
             ],
         },
@@ -294,7 +302,7 @@ def test_a_layer_wired_into_a_playing_compositor_shows_and_unwired_drops_with_no
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     assert without_blue is not None, f"blue was never dropped from the composite:\n{stderr_text}"
-    assert the_picture_slots_of(graph, compositor_id) == [0, 1, 2], "the slot and its link drop"
+    assert the_picture_slots_of(graph, compositor_id) == [0, 1], "the layer and its link drop"
     assert [link for link in graph["links"] if link["target"]["port"] == "layers.2.picture"] == []
     assert len(helper_process_ids_started_in(stderr_text)) == helpers_before_the_edit + 1
     assert NODE_REBUILT_LOG_LINE_TEXT not in stderr_text
