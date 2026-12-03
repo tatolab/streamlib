@@ -210,7 +210,7 @@ impl StreamClockBoardReader {
     /// `on_the_clock` of the stream's clock at the machine time `machine_ns` reads, read between
     /// two reads of the board that find the same entry, none of it about to be replaced.
     ///
-    /// The engine marks the entry before it reads the machine time a hold or release
+    /// The engine marks the entry before it reads the machine time a hold, release or rescale
     /// lands on, and publishes the replacement after, so a machine time read while the board
     /// holds one unmarked entry is earlier than any replacement's: stream time read here never
     /// runs past where a replacement published meanwhile puts it, and never steps back.
@@ -302,8 +302,9 @@ impl StreamClockBoardPublishListener {
 #[cfg(test)]
 mod tests {
     use crate::core::context::{
-        StreamClock, StreamClockSpec, stream_clock_reading_of_a_published_clock,
-        stream_time_ns_on_a_published_clock,
+        DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClock, StreamClockSpec,
+        assert_stream_time_never_steps_back_while, machine_monotonic_now_ns,
+        stream_clock_reading_of_a_published_clock, stream_time_ns_on_a_published_clock,
     };
     use crate::iceoryx2::Iceoryx2Node;
 
@@ -409,18 +410,37 @@ mod tests {
         );
     }
 
-    fn a_real_time_clock_on_a_board_and_a_helper_reading_it(
+    fn a_clock_on_a_board_and_a_helper_reading_it(
+        spec: StreamClockSpec,
         started_at: i64,
     ) -> (StreamClock, super::StreamClockBoardReader) {
         let service_name = a_board_service_name();
-        let clock = StreamClock::starting_at(StreamClockSpec::Real, started_at);
+        let clock = StreamClock::starting_at(spec, started_at);
         let board = Iceoryx2Node::for_this_test_process()
             .create_stream_clock_board(&service_name, clock.published())
-            .expect("the engine creates a real-time stream's clock board");
+            .expect("the engine creates its stream's clock board");
         let reader = Iceoryx2Node::for_this_test_process()
             .open_stream_clock_board_reader(&service_name)
             .expect("a helper opens the board its engine named");
         (clock.published_on(board), reader)
+    }
+
+    fn a_real_time_clock_on_a_board_and_a_helper_reading_it(
+        started_at: i64,
+    ) -> (StreamClock, super::StreamClockBoardReader) {
+        a_clock_on_a_board_and_a_helper_reading_it(StreamClockSpec::Real, started_at)
+    }
+
+    fn a_half_speed_clock_on_a_board_and_a_helper_reading_it(
+        started_at: i64,
+    ) -> (StreamClock, super::StreamClockBoardReader) {
+        a_clock_on_a_board_and_a_helper_reading_it(
+            StreamClockSpec::Scaled {
+                scale: 0.5,
+                step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+            },
+            started_at,
+        )
     }
 
     #[test]
@@ -480,40 +500,83 @@ mod tests {
 
     #[test]
     fn a_helpers_stream_time_never_steps_back_while_its_engine_holds_and_releases_it() {
-        let machine_now_ns = || crate::core::media_clock::MediaClock::now().as_nanos() as i64;
         let (clock, reader) =
-            a_real_time_clock_on_a_board_and_a_helper_reading_it(machine_now_ns());
-        let engine_holds_and_releases = std::sync::atomic::AtomicBool::new(true);
+            a_real_time_clock_on_a_board_and_a_helper_reading_it(machine_monotonic_now_ns());
 
-        let (first_step_back, reads_taken) = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while engine_holds_and_releases.load(std::sync::atomic::Ordering::Relaxed) {
-                    clock.hold_where_it_stands();
-                    clock.carry_on_from_where_it_was_held();
-                }
+        assert_stream_time_never_steps_back_while(
+            || {
+                clock.hold_where_it_stands();
+                clock.carry_on_from_where_it_was_held();
+            },
+            || {
+                reader.read_at_a_machine_time(
+                    machine_monotonic_now_ns,
+                    stream_time_ns_on_a_published_clock,
+                )
+            },
+        );
+    }
+
+    #[test]
+    fn a_helper_waits_for_the_rescale_its_engine_marked_the_board_for() {
+        let (clock, reader) = a_half_speed_clock_on_a_board_and_a_helper_reading_it(1_000);
+        let (the_board_is_marked, the_helper_starts) = std::sync::mpsc::channel();
+
+        let read = std::thread::scope(|scope| {
+            let reader = &reader;
+            let helper = scope.spawn(move || {
+                the_helper_starts
+                    .recv()
+                    .expect("the engine marks the board");
+                reader.read_at_a_machine_time(|| 6_000, stream_time_ns_on_a_published_clock)
             });
-            let mut last_read = i64::MIN;
-            let mut first_step_back = None;
-            let mut reads_taken = 0;
-            let reading_until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-            while first_step_back.is_none() && std::time::Instant::now() < reading_until {
-                let read = reader
-                    .read_at_a_machine_time(machine_now_ns, stream_time_ns_on_a_published_clock);
-                if read < last_read {
-                    first_step_back = Some((last_read, read));
-                }
-                last_read = read;
-                reads_taken += 1;
-            }
-            engine_holds_and_releases.store(false, std::sync::atomic::Ordering::Relaxed);
-            (first_step_back, reads_taken)
+            clock
+                .rescale_when(
+                    "warped",
+                    0.25,
+                    move || {
+                        assert!(reader.read().is_about_to_be_replaced());
+                        the_board_is_marked
+                            .send(())
+                            .expect("the helper waits to read");
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        5_000
+                    },
+                    || None,
+                )
+                .expect("a scaled clock rescales");
+            helper.join().expect("the helper reads")
         });
 
-        assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
-        assert!(
-            reads_taken > 100,
-            "the helper read stream time {reads_taken} times while its engine held and released \
-             it, too few to have raced a publish"
+        assert_eq!(
+            read, 3_250,
+            "a helper reading after the engine marked the board, at a machine time past the one \
+             the rescale lands on, reads the new quarter-speed clock (3 000 ns at 5 000 ns, plus \
+             250) rather than 3 500 ns off the half-speed entry it replaced"
+        );
+        assert!(!reader.read().is_about_to_be_replaced());
+    }
+
+    #[test]
+    fn a_helpers_stream_time_never_steps_back_while_its_engine_rescales_it_slower_and_faster() {
+        let (clock, reader) =
+            a_half_speed_clock_on_a_board_and_a_helper_reading_it(machine_monotonic_now_ns());
+
+        assert_stream_time_never_steps_back_while(
+            || {
+                clock
+                    .rescale("warped", 0.25)
+                    .expect("a scaled clock rescales");
+                clock
+                    .rescale("warped", 0.5)
+                    .expect("a scaled clock rescales");
+            },
+            || {
+                reader.read_at_a_machine_time(
+                    machine_monotonic_now_ns,
+                    stream_time_ns_on_a_published_clock,
+                )
+            },
         );
     }
 

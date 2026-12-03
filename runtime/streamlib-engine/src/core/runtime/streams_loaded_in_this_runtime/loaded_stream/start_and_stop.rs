@@ -26,7 +26,6 @@ use crate::core::graph::{
     NodeRunId, StateComponent, StepProgressOfOneNodeComponent, WhyTheNodeLeaves,
 };
 use crate::core::logging::polled_in_a_project_log_route_entry;
-use crate::core::media_clock::MediaClock;
 use crate::core::nodes::{NodeSpec, NodeState};
 use crate::core::pubsub::RuntimeEvent;
 use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::{
@@ -85,12 +84,9 @@ impl LoadedStreamInThisRuntime {
         };
         let rescaled = this_streams_runtime_context
             .stream_clock
-            .rescale_unless_a_node_holds_it_under_real_time(
-                self.stream_id(),
-                scale,
-                MediaClock::now().as_nanos() as i64,
-                || self.a_node_that_paces_its_own_callbacks(),
-            )?;
+            .rescale_unless_a_node_holds_it_under_real_time(self.stream_id(), scale, || {
+                self.a_node_that_paces_its_own_callbacks()
+            })?;
         tracing::info!(
             "the stream `{}` runs its clock at {scale}× from now on",
             self.stream_id()
