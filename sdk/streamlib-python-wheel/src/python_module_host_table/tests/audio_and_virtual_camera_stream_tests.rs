@@ -273,7 +273,7 @@ fn a_virtual_camera_opens_where_pipewire_answers_and_is_refused_by_name_elsewher
                 "{refusal}"
             );
             #[cfg(target_os = "linux")]
-            assert!(refusal.contains("PipeWire camera door"), "{refusal}");
+            assert!(refusal.contains("PipeWire camera backend"), "{refusal}");
             #[cfg(target_os = "macos")]
             assert!(refusal.contains("Tato Studio Camera"), "{refusal}");
         }
