@@ -245,6 +245,9 @@ pub struct GraphNodePortOnTheWire {
     /// What the port carries, as declared beside it.
     #[serde(default)]
     pub description: String,
+    /// What a person calls the port, as its author sets it; absent on a port called by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Always `data`, served until the contract's version changes; how a port's messages are
     /// read is its `flow`.
     #[serde(default)]

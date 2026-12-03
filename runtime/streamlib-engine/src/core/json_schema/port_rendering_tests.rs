@@ -69,6 +69,7 @@ fn port_info_output_renders_exactly_the_declared_keys() {
     let port = crate::core::graph::PortInfo {
         name: "video_in".to_string(),
         description: "Frames to convert".to_string(),
+        label: None,
         delivery_profile: Some("newest".to_string()),
         borrow_quota: None,
         audio_window: None,
@@ -107,6 +108,7 @@ fn a_node_whose_output_is(
         vec![crate::core::graph::PortInfo {
             name: "video".to_string(),
             description: "Frames".to_string(),
+            label: None,
             delivery_profile: None,
             borrow_quota: None,
             audio_window: None,
@@ -351,6 +353,7 @@ fn port_info_output_carries_no_type_key_under_any_spelling() {
     let port = crate::core::graph::PortInfo {
         name: "data".to_string(),
         description: String::new(),
+        label: None,
         delivery_profile: None,
         borrow_quota: None,
         audio_window: None,
@@ -430,6 +433,7 @@ fn a_contract_bearing_port_renders_its_contract_beside_the_four() {
     let port = crate::core::graph::PortInfo {
         name: "audio".to_string(),
         description: "Samples to frame".to_string(),
+        label: None,
         delivery_profile: Some("ordered".to_string()),
         borrow_quota: None,
         audio_window: Some(declared_window_contract()),
@@ -467,6 +471,7 @@ fn a_port_that_declared_no_channel_count_renders_it_as_the_source() {
     let port = crate::core::graph::PortInfo {
         name: "audio".to_string(),
         description: String::new(),
+        label: None,
         delivery_profile: Some("ordered".to_string()),
         borrow_quota: None,
         audio_window: Some(crate::core::descriptors::AudioWindowContract::Declaration(
@@ -508,6 +513,7 @@ fn a_port_declaring_the_sentinel_renders_it_as_a_whole_contract() {
     let port = crate::core::graph::PortInfo {
         name: "audio".to_string(),
         description: String::new(),
+        label: None,
         delivery_profile: Some("ordered".to_string()),
         borrow_quota: None,
         audio_window: Some(crate::core::descriptors::AudioWindowContract::MatchDevice {}),
@@ -544,6 +550,7 @@ fn a_node_declaring_the_sentinel(
         vec![crate::core::graph::PortInfo {
             name: "audio".to_string(),
             description: "Blocks to play".to_string(),
+            label: None,
             delivery_profile: Some("ordered".to_string()),
             borrow_quota: None,
             audio_window: Some(crate::core::descriptors::AudioWindowContract::MatchDevice {}),
@@ -677,4 +684,43 @@ fn a_contract_bearing_descriptor_renders_its_contract_too() {
         serde_json::json!({ "resolved_from": "match_device" })
     );
     assert_renders_exactly(&json, &PORT_DESCRIPTOR_WITH_A_CONTRACT_KEYS);
+}
+
+/// The graph and the registry serve a port's label where its author set one, and no `label` key
+/// where none is set.
+///
+/// Mental-revert: dropping the label off `PortInfo` or off the descriptor's rendering leaves a
+/// labelled port named by its code name in the open graph.
+#[test]
+fn a_labelled_port_renders_its_label_in_the_graph_and_the_registry_and_an_unlabelled_one_none() {
+    let labelled = crate::core::PortDescriptor::new(
+        "output_pool_rotation_depth",
+        "",
+        true,
+        PinDeclaration::exactly(PinType::Integer { exact_size: None }),
+    )
+    .with_label("Frame pool size");
+    let unlabelled = crate::core::PortDescriptor::new(
+        "video",
+        "",
+        true,
+        PinDeclaration::exactly(PinType::Texture {
+            pixel_formats: Vec::new(),
+        }),
+    );
+
+    let in_the_graph = |port: &crate::core::PortDescriptor| {
+        serde_json::to_value(GraphNodePortOnTheWire::from(
+            &crate::core::graph::PortInfo::from(port),
+        ))
+        .unwrap()
+    };
+    let in_the_registry = |port: &crate::core::PortDescriptor| {
+        serde_json::to_value(PortDescriptorOutput::from(port)).unwrap()
+    };
+
+    assert_eq!(in_the_graph(&labelled)["label"], "Frame pool size");
+    assert_eq!(in_the_registry(&labelled)["label"], "Frame pool size");
+    assert!(in_the_graph(&unlabelled).get("label").is_none());
+    assert!(in_the_registry(&unlabelled).get("label").is_none());
 }

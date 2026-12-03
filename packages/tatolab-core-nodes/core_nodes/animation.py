@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 from typing import Annotated
 
-from tatolab.stream import NumberRange, NumberUnit, State, Stateful, Time, node
+from tatolab.stream import Label, NumberRange, NumberUnit, State, Stateful, Time, node
 
 # A rate in cycles a second.
 Hertz = Annotated[float, NumberUnit("Hz")]
@@ -33,7 +33,7 @@ class LfoPhase:
 )
 @node
 def Lfo(  # noqa: N802
-    rate_hz: Hertz = 1.0, *, now: Time, previous: State[LfoPhase]
+    rate_hz: Annotated[Hertz, Label("Rate")] = 1.0, *, now: Time, previous: State[LfoPhase]
 ) -> Stateful[float, LfoPhase]:
     """A sine wave from -1 to 1 at `rate_hz`, advanced by the stream time between reads."""
     elapsed_seconds = (now - previous.last_evaluated_at_ns) * 1e-9 if previous.started else 0.0
@@ -103,7 +103,7 @@ class RampPhase:
 )
 @node
 def Ramp(  # noqa: N802
-    rate_hz: Hertz = 1.0, *, now: Time, previous: State[RampPhase]
+    rate_hz: Annotated[Hertz, Label("Rate")] = 1.0, *, now: Time, previous: State[RampPhase]
 ) -> Stateful[float, RampPhase]:
     """A sawtooth from 0 up to 1 at `rate_hz`, advanced by the stream time between reads."""
     elapsed_seconds = (now - previous.last_evaluated_at_ns) * 1e-9 if previous.started else 0.0
@@ -126,7 +126,7 @@ class PulsePhase:
 )
 @node
 def Pulse(  # noqa: N802
-    rate_hz: Hertz = 2.0,
+    rate_hz: Annotated[Hertz, Label("Rate")] = 2.0,
     width: Annotated[float, NumberRange(minimum=0.0, maximum=1.0)] = 0.5,
     *,
     now: Time,

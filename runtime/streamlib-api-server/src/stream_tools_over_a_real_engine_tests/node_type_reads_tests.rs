@@ -60,7 +60,7 @@ pub(super) fn the_project_source() -> Value {
                 "type": "nodes.mix:Mixer", "kind": "function",
                 "description": "Mixes two levels.\n\nThe second is scaled first.",
                 "category": "Audio", "path": "nodes/mix.py", "line": 7,
-                "inputs": [{ "name": "level", "description": "the level",
+                "inputs": [{ "name": "level", "description": "the level", "label": "Input level",
                              "annotation": "float", "pin_default": 0.5 }],
                 "outputs": [{ "name": "mixed", "description": "",
                               "annotation": null, "pin_default": null }],
@@ -490,7 +490,7 @@ async fn a_project_node_type_is_described_from_source_or_says_why_it_is_not() {
             "documentation": "Mixes two levels.\n\nThe second is scaled first.",
             "category": "Audio", "category_from": "declaration", "kind": "function",
             "declared_at": { "path": "nodes/mix.py", "line": 7 },
-            "inputs": [{ "name": "level", "documentation": "the level",
+            "inputs": [{ "name": "level", "documentation": "the level", "label": "Input level",
                          "takes_a_wire": true, "default_value": 0.5 }],
             "outputs": [{ "name": "mixed", "documentation": "" }],
         })

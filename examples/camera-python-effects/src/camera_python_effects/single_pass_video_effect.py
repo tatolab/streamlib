@@ -18,6 +18,7 @@ from typing import Annotated, Callable
 from tatolab.stream import (
     Description,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextFullAccess,
@@ -48,7 +49,7 @@ VIDEO_FROM_UPSTREAM = "video_from_upstream"
 SHARED_VERTEX_SHADER_FILE_NAME = "fullscreen_triangle_vertex.slang"
 
 VideoFromUpstream = InputPin[
-    Annotated[Texture, StreamDelivery("newest"), Description("The frame to draw the effect over")]
+    Annotated[Texture, StreamDelivery("newest"), Description("The frame to draw the effect over"), Label("Video")]
 ]
 """The pin type of an effect's `video_from_upstream` input."""
 
@@ -57,6 +58,7 @@ VideoToDownstream = OutputPin[
         Texture,
         TexturePixelFormats(TEXTURE_FORMAT),
         Description("The same frame through the effect"),
+        Label("Video"),
     ]
 ]
 """The pin type of an effect's `video_to_downstream` output."""

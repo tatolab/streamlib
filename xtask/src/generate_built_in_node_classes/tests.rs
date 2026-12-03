@@ -307,3 +307,34 @@ fn a_type_outside_the_stream_package_is_refused() {
     let refusal = refusal_of(descriptor);
     assert!(refusal.contains("tatolab.stream:"), "{refusal}");
 }
+
+/// A built-in's port whose author set a label renders it beside its description, and the module
+/// imports `Label` beside `Description`; a port without one renders no `Label`, and a label this
+/// generator cannot quote is refused naming its port.
+#[test]
+fn a_labelled_built_in_port_renders_its_label_beside_its_description() {
+    let mut descriptor = texture_tinter_descriptor_with_settings();
+    descriptor["inputs"][0]["label"] = json!("Picture to tint");
+    descriptor["outputs"][0]["label"] = json!("Tinted picture");
+    let mut unquotable = descriptor.clone();
+    unquotable["outputs"][0]["label"] = json!("Tinted \"picture\"");
+
+    let rendered = rendered_of(descriptor);
+
+    assert!(
+        rendered.contains("from ._description import Description, Label\n"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(
+            "Description(\"The textures to tint\"),\n            Label(\"Picture to tint\"),"
+        ),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"Label("Tinted picture")"#),
+        "{rendered}"
+    );
+    assert_eq!(rendered.matches("Label(").count(), 2, "{rendered}");
+    assert!(refusal_of(unquotable).contains("output `tinted`"));
+}

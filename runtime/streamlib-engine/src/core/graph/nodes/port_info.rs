@@ -11,6 +11,10 @@ pub struct PortInfo {
     /// field on [`crate::core::descriptors::PortDescriptor`].
     #[serde(default)]
     pub description: String,
+    /// What a person calls the port, as its author sets it; `None` for a port called by its name.
+    /// Mirrors the field on [`crate::core::descriptors::PortDescriptor`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     #[serde(default)]
     pub delivery_profile: Option<String>,
     /// Borrow quota declared by this input port, or `None` for the engine's
@@ -149,6 +153,7 @@ impl From<&crate::core::descriptors::PortDescriptor> for PortInfo {
         Self {
             name: port.name.clone(),
             description: port.description.clone(),
+            label: port.label.clone(),
             delivery_profile: port.delivery_profile.clone(),
             borrow_quota: port.borrow_quota,
             audio_window: port.audio_window.clone(),
@@ -188,6 +193,7 @@ impl PortInfo {
         Self {
             name: name.to_string(),
             description: String::new(),
+            label: None,
             delivery_profile: None,
             borrow_quota: None,
             audio_window: None,

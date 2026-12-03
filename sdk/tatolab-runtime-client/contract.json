@@ -9244,6 +9244,13 @@
             "description": "What the port carries, as declared beside it.",
             "default": ""
           },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a person calls the port, as its author sets it; absent on a port called by its name."
+          },
           "port_kind": {
             "$ref": "#/components/schemas/PortKindOnTheWire",
             "description": "Always `data`, served until the contract's version changes; how a port's messages are\nread is its `flow`.",

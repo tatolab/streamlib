@@ -946,6 +946,10 @@ export interface GraphNodePortOnTheWire {
    */
   description?: string;
   /**
+   * What a person calls the port, as its author sets it; absent on a port called by its name.
+   */
+  label?: string | null;
+  /**
    * Always `data`, served until the contract's version changes; how a port's messages are
    * read is its `flow`.
    */

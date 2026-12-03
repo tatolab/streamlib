@@ -160,6 +160,7 @@ impl GraphInterfacePort {
         GraphNodePortOnTheWire {
             name: port_name.to_string(),
             description: String::new(),
+            label: None,
             port_kind: PortKindOnTheWire::default(),
             delivery_profile: None,
             borrow_quota: None,

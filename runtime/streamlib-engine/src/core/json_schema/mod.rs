@@ -252,6 +252,9 @@ pub struct PortDescriptorOutput {
     pub name: String,
     /// Human-readable description.
     pub description: String,
+    /// What a person calls the port, as its author sets it; absent on a port called by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Whether the port is required.
     pub required: bool,
     /// The delivery profile this input port reads by — `"newest"` or
@@ -443,6 +446,7 @@ impl From<&crate::core::graph::PortInfo> for GraphNodePortOnTheWire {
         Self {
             name: port.name.clone(),
             description: port.description.clone(),
+            label: port.label.clone(),
             port_kind: PortKindOnTheWire::default(),
             delivery_profile: port.delivery_profile.clone(),
             borrow_quota: port.borrow_quota,
@@ -749,6 +753,7 @@ impl From<&crate::core::PortDescriptor> for PortDescriptorOutput {
         Self {
             name: port.name.clone(),
             description: port.description.clone(),
+            label: port.label.clone(),
             required: port.required,
             delivery_profile: port.delivery_profile.clone(),
             borrow_quota: port.borrow_quota,
