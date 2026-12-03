@@ -377,7 +377,7 @@ async fn a_top_level_graph_input_loads_linked_to_its_readers() {
             "pin_type": { "type": "string" },
             "current_value": "intro"
         }),
-        "a node not running shows the value it carries at its next Play, its default: {cue}"
+        "a node not running shows the value it carries once it runs, its default: {cue}"
     );
     assert_eq!(cue["ports"]["outputs"][0]["name"], "value", "{cue}");
     let links_out_of_the_input: Vec<&Value> = live_graph["links"]

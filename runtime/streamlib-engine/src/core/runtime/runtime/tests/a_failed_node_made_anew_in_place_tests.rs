@@ -465,7 +465,7 @@ fn a_reload_keeping_a_failed_node_makes_it_anew() {
 /// again; every node keeps its node run id.
 ///
 /// Mental-revert: with `device_busy` taking `restart_the_playback` again the runtime never
-/// retries it, and the node stays failed until the stream is stopped and played again.
+/// retries it, and the node stays failed until its project is closed and opened again.
 #[test]
 #[serial]
 fn a_node_whose_stub_device_was_busy_runs_again_once_the_device_is_free() {

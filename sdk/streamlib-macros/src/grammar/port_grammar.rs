@@ -49,7 +49,7 @@ pub(crate) enum DeclaredPort {
 /// and rejected with a spanned error on an `output(...)` rather than silently dropped.
 /// `audio_window` is likewise consumer-side and likewise rejected on an output — a producer
 /// publishes what it has, and only a consumer states what it needs. `lifetime` is the input's too:
-/// whether a value set live on it is kept across Stop or reset there, kept when it is not stated.
+/// whether a value set live on it is kept across the project's close or reset there, kept when it is not stated.
 /// `former_names` lists the names a renamed port had, each of which still finds it, and
 /// `may_be_unset` lets an input hold no value; both are stated on a port with a pin, and
 /// `may_be_unset` on an input only. `takes_a_value` lets an input take a value set on it as well

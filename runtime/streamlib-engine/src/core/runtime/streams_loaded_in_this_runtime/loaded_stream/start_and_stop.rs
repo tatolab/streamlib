@@ -145,13 +145,12 @@ impl LoadedStreamInThisRuntime {
                 )),
             });
         }
-        if let Some(why_it_cannot_play) =
-            self.why_its_graph_as_held_keeps_this_stream_from_playing()
+        if let Some(why_it_cannot_run) = self.why_its_graph_as_held_keeps_this_stream_from_running()
         {
             return Err(StreamStartRefusal {
-                kind: why_it_cannot_play.kind,
+                kind: why_it_cannot_run.kind,
                 refusal: Error::Runtime(format!(
-                    "the stream `{}` was not started: {why_it_cannot_play}",
+                    "the stream `{}` was not started: {why_it_cannot_run}",
                     self.stream_id()
                 )),
             });
@@ -165,7 +164,8 @@ impl LoadedStreamInThisRuntime {
             StreamFailureKind::StreamClockNotRunnable,
         ))?;
         *self.status.lock() = RuntimeStatus::Starting;
-        self.is_held_stopped.store(false, Ordering::Release);
+        self.is_held_from_its_document
+            .store(false, Ordering::Release);
         tracing::info!("[start] Starting the stream `{}`", self.stream_id());
         self.publish_on_this_streams_topic(RuntimeEvent::RuntimeStarting);
 
@@ -411,7 +411,7 @@ impl LoadedStreamInThisRuntime {
             for proc_id in node_run_ids {
                 tx.log(PendingOperation::RemoveNode(
                     proc_id,
-                    WhyTheNodeLeaves::TornDownAtAStop,
+                    WhyTheNodeLeaves::TornDownWithItsStreamsRun,
                 ));
             }
             graph.set_state(GraphState::Idle);
@@ -471,31 +471,23 @@ impl LoadedStreamInThisRuntime {
         (node_removal_outcome, nodes_torn_down, links_torn_down)
     }
 
-    /// End the playback, its graph held to read and edit until the next start: every node torn
-    /// down and put back as the graph held it. Each value set live on a `kept` input is held
-    /// across, and each on a `reset` input is forgotten, the input's followers told it reads its
-    /// saved value again.
-    #[tracing::instrument(name = "stream.stop_playback", skip_all, fields(stream = %self.stream_id()))]
-    pub fn stop_playback_keeping_the_graph(&self) -> Result<()> {
+    /// End this stream's run after its start was refused, holding it from its document until
+    /// its next start: every node torn down and put back as the graph held it, each with the
+    /// values set live on its inputs.
+    #[tracing::instrument(name = "stream.end_its_run_holding_the_graph", skip_all, fields(stream = %self.stream_id()))]
+    pub fn end_its_run_holding_the_graph(&self) -> Result<()> {
         let _no_graph_edits_open =
             self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Stop)?;
         let _one_start_or_stop_at_a_time = self.one_start_or_stop_at_a_time.lock();
-        let (stopped, inputs_reset) = self.with_no_other_input_value_change(|| {
-            let inputs_reset = self.forget_every_live_value_reset_at_the_stop();
-            (
-                self.stop_the_playback_and_put_the_graph_back(),
-                inputs_reset,
-            )
-        });
-        self.announce_each_input_reset_at_the_stop(&inputs_reset);
-        stopped
+        self.with_no_other_input_value_change(|| self.end_the_run_and_put_the_graph_back())
     }
 
-    /// [`Self::stop_playback_keeping_the_graph`] with the start-or-stop lock held and no input
+    /// [`Self::end_its_run_holding_the_graph`] with the start-or-stop lock held and no input
     /// value changing.
-    fn stop_the_playback_and_put_the_graph_back(&self) -> Result<()> {
+    fn end_the_run_and_put_the_graph_back(&self) -> Result<()> {
         if self.runtime_context.lock().is_none() {
-            self.is_held_stopped.store(true, Ordering::Release);
+            self.is_held_from_its_document
+                .store(true, Ordering::Release);
             return Ok(());
         }
         let graph_only_nodes_as_drawn = self.graph_only_nodes_as_drawn.lock().clone();
@@ -544,18 +536,20 @@ impl LoadedStreamInThisRuntime {
         });
         *self.graph_only_nodes_as_drawn.lock() = graph_only_nodes_as_drawn;
         *self.status.lock() = RuntimeStatus::Initial;
-        self.is_held_stopped.store(true, Ordering::Release);
+        self.is_held_from_its_document
+            .store(true, Ordering::Release);
         self.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
         teardown_outcome
     }
 
-    pub fn is_held_stopped(&self) -> bool {
-        self.is_held_stopped.load(Ordering::Acquire)
+    pub fn is_held_from_its_document(&self) -> bool {
+        self.is_held_from_its_document.load(Ordering::Acquire)
     }
 
-    /// Hold this stream, loaded and never started, stopped until its start.
-    pub fn hold_stopped_without_a_start(&self) {
-        self.is_held_stopped.store(true, Ordering::Release);
+    /// Hold this stream, loaded and never started, from its document until its start.
+    pub fn hold_from_its_document_without_a_start(&self) {
+        self.is_held_from_its_document
+            .store(true, Ordering::Release);
     }
 
     /// Hand this stream `starting_it_again`, the task that starts it again by itself after its

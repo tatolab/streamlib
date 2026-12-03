@@ -6,7 +6,7 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 
 #[test]
 #[serial]
-fn a_stop_queued_behind_a_removal_of_its_project_is_refused() {
+fn a_close_queued_behind_a_removal_of_its_project_is_refused() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -17,7 +17,7 @@ fn a_stop_queued_behind_a_removal_of_its_project_is_refused() {
         .write(&removed_with_its_project)
         .unwrap();
 
-    let refusal = refusal_of(runner.stop_playback(project.path()));
+    let refusal = refusal_of(runner.close_project(project.path()));
 
     assert!(
         refusal.contains("being removed with its project"),
@@ -32,7 +32,7 @@ fn a_stop_queued_behind_a_removal_of_its_project_is_refused() {
 
 #[test]
 #[serial]
-fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_stopping_until_then() {
+fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_preparing_until_then() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -43,8 +43,7 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_stoppi
         &a_record_of(&project, "camera"),
     );
     project.hold_the_streams(&["camera", "mic"], &[]);
-    let mut mic = a_record_of(&project, "mic");
-    mic.stopped = true;
+    let mic = a_record_of(&project, "mic");
     records_in(state_directory.path()).write(&mic).unwrap();
     let preview = a_record_of(&other_project, "preview");
     records_in(state_directory.path()).write(&preview).unwrap();

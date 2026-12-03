@@ -299,7 +299,7 @@ def test_a_project_directory_whose_name_is_not_utf8_is_refused_naming_it(
     tmp_path: Path,
 ):
     """`open_project` names its project directory in JSON, which carries UTF-8
-    only, so `tatolab open --play` refuses a project it cannot name before the runtime
+    only, so `tatolab open` refuses a project it cannot name before the runtime
     is asked."""
     project_directory_not_utf8 = bytes(tmp_path) + b"/caf\xe9"
     try:

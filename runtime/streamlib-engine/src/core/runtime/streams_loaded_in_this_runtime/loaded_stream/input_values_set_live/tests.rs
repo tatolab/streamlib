@@ -63,9 +63,7 @@ pub(super) fn the_values_set_live(
     set_the_input_values_live_and_hand_each_node_its_own(
         graph,
         sets,
-        PlaybackOfTheStreamSetOn::NotStopped {
-            why_a_node_not_built_does_not_run: WhyANodeOfAStreamIsNotRunning::Preparing,
-        },
+        WhyANodeOfAStreamIsNotRunning::Preparing,
     )
 }
 
@@ -720,61 +718,14 @@ fn a_string_set_live_on_a_function_node_in_a_helper_of_its_own_is_refused() {
     ));
 }
 
-/// While the stream is stopped, a live value on a `kept` input is held for the next Play, one on
-/// a `reset` input is refused naming the stopped playback and leaves every value as it was, and
-/// taking a `reset` input's live value off is no refusal.
+/// A node torn down with its stream's run keeps the live value of each input, `kept` or
+/// `reset`, since a `reset` value lasts until its project closes; a removed node forgets every
+/// one.
 ///
-/// Mental-revert: dropping the check of a `reset` input while stopped holds `gain`'s value live,
-/// which the next Stop would forget and no Play would ever read; checking it after the values
-/// are set leaves `level` at 0.75.
+/// Mental-revert: forgetting the `reset` values of a node torn down with its stream's run drops
+/// `gain`'s; keeping the values of a removed node leaves `level`'s live after the removal.
 #[test]
-fn while_stopped_a_kept_input_holds_a_live_value_and_a_reset_one_refuses_it() {
-    let mut graph = a_graph_resolving_a_process_node_type_with_channels_inputs();
-    let (level_meter, _delivery) = a_level_meter_past_its_setup(&mut graph);
-    let node = the_uuid_of(&graph, &level_meter);
-    let graph = RwLock::new(graph);
-    let set_while_stopped = |sets: &[InputValueToSetLive]| {
-        set_the_input_values_live_and_hand_each_node_its_own(
-            &graph,
-            sets,
-            PlaybackOfTheStreamSetOn::Stopped,
-        )
-    };
-
-    set_while_stopped(&[a_set(node, "level", Some(json!(0.25)))])
-        .unwrap()
-        .expect("a kept input holds its live value while stopped");
-    let refused = set_while_stopped(&[
-        a_set(node, "level", Some(json!(0.75))),
-        a_set(node, "gain", Some(json!(2.0))),
-    ]);
-
-    match refused {
-        Err(LiveInputValueSetRefusal::TheInputIsResetWhileStopped {
-            set_index: 1,
-            runtime_words,
-        }) => assert!(runtime_words.contains("input `gain`"), "{runtime_words}"),
-        other => panic!(
-            "a reset input refuses a live value while stopped: {:?}",
-            other.err()
-        ),
-    }
-    let live_values = graph.read().live_input_values().clone();
-    assert_eq!(live_values.value_of(node, "level"), Some(json!(0.25)));
-    assert_eq!(live_values.value_of(node, "gain"), None);
-    set_while_stopped(&[a_set(node, "gain", None)])
-        .unwrap()
-        .expect("taking a reset input's live value off is no refusal");
-}
-
-/// At Stop a stream forgets the live value of each `reset` input, naming each; a node torn down
-/// at the Stop keeps each `kept` input's value, and a removed node forgets every one.
-///
-/// Mental-revert: forgetting every live value of a node torn down at a Stop drops `level`'s;
-/// keeping every one leaves `gain`'s, set again before the teardown; keeping the `kept` ones of
-/// a removed node leaves `level`'s live after the removal.
-#[test]
-fn a_stop_forgets_each_reset_live_value_and_a_removal_forgets_every_one() {
+fn a_node_torn_down_with_its_streams_run_keeps_its_live_values_and_a_removal_forgets_them() {
     let mut graph = a_graph_resolving_a_process_node_type_with_channels_inputs();
     let (level_meter, _delivery) = a_level_meter_past_its_setup(&mut graph);
     let node = the_uuid_of(&graph, &level_meter);
@@ -791,17 +742,13 @@ fn a_stop_forgets_each_reset_live_value_and_a_removal_forgets_every_one() {
     let graph = graph.read();
     let live_values = graph.live_input_values();
 
-    assert_eq!(
-        live_values.forget_every_reset_value(),
-        [(node, "gain".to_owned())]
-    );
-    live_values.set(node, "gain", Some(json!(3.0)), NodeValueLifetime::Reset);
-    live_values.forget_the_node(node, WhyTheNodeLeaves::TornDownAtAStop);
+    live_values.forget_the_node(node, WhyTheNodeLeaves::TornDownWithItsStreamsRun);
     assert_eq!(live_values.value_of(node, "level"), Some(json!(0.25)));
-    assert_eq!(live_values.value_of(node, "gain"), None);
+    assert_eq!(live_values.value_of(node, "gain"), Some(json!(2.0)));
 
     live_values.forget_the_node(node, WhyTheNodeLeaves::Removed);
     assert_eq!(live_values.value_of(node, "level"), None);
+    assert_eq!(live_values.value_of(node, "gain"), None);
 }
 
 /// `island_count` function nodes, each read inside the island of a helper reader of its own past

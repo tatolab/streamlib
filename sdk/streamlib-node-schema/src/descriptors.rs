@@ -55,8 +55,8 @@ pub struct PortDescriptor {
     /// the port declares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_declaration: Option<PinDeclaration>,
-    /// Whether a value set live on this *input* is kept across Stop and a restart of the
-    /// runtime, or reset at Stop; kept when it declares none, and on every output port.
+    /// Whether a value set live on this *input* is kept across the project's close and a restart
+    /// of the runtime, or reset at the close; kept when it declares none, and on every output port.
     #[serde(default, skip_serializing_if = "NodeValueLifetime::is_kept")]
     pub lifetime: NodeValueLifetime,
     /// Whether this *input* takes a wire, a stored value, or both; `None` when it declares none,

@@ -2,18 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Trigger input fired over a real engine: a live `set_node_input_value` of no value fires an
-//! unlinked Trigger of a playing stream once, each fire one run of its reader, and is neither
-//! saved nor held; a fire carrying a value, one in `commit`, one of a linked Trigger, one in a
-//! transaction that is not value sets alone and one on a stopped stream are each refused.
+//! unlinked Trigger of a running stream once, each fire one run of its reader, and is neither
+//! saved nor held; a fire carrying a value, one in `commit`, one of a linked Trigger and one in a
+//! transaction that is not value sets alone are each refused.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use streamlib::sdk::context::RuntimeContextLimitedAccess;
 use streamlib::sdk::iceoryx2::InputMailboxes;
-use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ControlOperationRefusalCode, NodeNotRunningBecauseOnTheWire,
-};
+use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
 
 use super::*;
 
@@ -182,56 +180,4 @@ async fn each_live_fire_of_an_unlinked_trigger_runs_its_reader_once_and_the_rest
         "a refused fire reached a reader"
     );
     assert_eq!(project.the_graph_document_of("main"), saved_before);
-}
-
-/// A fire of a stopped stream's Trigger is refused naming the stopped playback, and so is the
-/// first of two fires in one live transaction: two fires of one input are two events, not one
-/// input set twice.
-///
-/// Mental-revert: a fire checked as a reset is refused naming no stopped playback; the set-twice
-/// check refuses the second fire as setting the input twice.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_fire_of_a_stopped_streams_trigger_is_refused_naming_the_stopped_playback() {
-    let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let project = a_project_whose_main_stream_holds_an_unlinked_and_a_linked_trigger();
-    engine.playing(&project).await;
-    engine
-        .the_project_action_done("stop_playback", &project)
-        .await;
-    let stream_asset = project.stream_asset_of("main");
-
-    let one_fire = engine
-        .the_answer_or_the_refusal_of(
-            "set_node_input_value",
-            a_fire_of(stream_asset, BUTTON_NODE_UUID, "live"),
-        )
-        .await
-        .expect_err("a stopped stream's Trigger is refused a fire");
-    let a_fire_in_a_transaction = json!({ "operation": "set_node_input_value",
-        "stream": stream_asset, "node": BUTTON_NODE_UUID, "input": "go" });
-    let two_fires = engine
-        .the_answer_or_the_refusal_of(
-            "transact",
-            json!({ "mode": "live",
-                    "operations": [a_fire_in_a_transaction.clone(), a_fire_in_a_transaction] }),
-        )
-        .await
-        .expect_err("a stopped stream's Trigger is refused two fires");
-    for refusal in [one_fire, two_fires] {
-        assert_eq!(
-            refusal.refusal_code,
-            ControlOperationRefusalCode::NodeNotRunning,
-            "{refusal:?}"
-        );
-        assert_eq!(
-            refusal.not_running_because,
-            Some(NodeNotRunningBecauseOnTheWire::PlaybackStopped),
-            "{refusal:?}"
-        );
-        assert_eq!(
-            refusal.refused_operation_index.unwrap_or(0),
-            0,
-            "{refusal:?}"
-        );
-    }
 }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A live value follows its input's lifetime: a `kept` input's value is read back from the
-//! project's store as the stream loads and held across Stop, and a `reset` input's value is
-//! forgotten at Stop, its followers told the input reads its saved value again.
+//! project's store as the stream loads, and a `reset` input's value lasts only as long as the
+//! stream stays loaded.
 
 use std::collections::BTreeMap;
 
@@ -14,8 +14,7 @@ use super::input_values_set_live::is_held_on_the_graph;
 use crate::core::graph::graph_interface_resolution::GRAPH_INTERFACE_VALUE_PORT_NAME;
 use crate::core::graph::input_values::{
     NodeAnInputValueIsSetOn, refuse_an_input_value_its_input_does_not_take, the_bundle_members_of,
-    the_input_value_change, the_input_values_a_live_set_is_checked_against,
-    the_lifetime_of_the_input,
+    the_input_values_a_live_set_is_checked_against, the_lifetime_of_the_input,
 };
 use crate::core::graph::{Graph, GraphNode};
 
@@ -88,31 +87,9 @@ impl LoadedStreamInThisRuntime {
             }
         });
     }
-
-    /// Forget each value set live on a `reset` input of this stream, as it stops, answering
-    /// each input forgotten as `(node, input)`.
-    pub(super) fn forget_every_live_value_reset_at_the_stop(&self) -> Vec<(Uuid, String)> {
-        self.compiler
-            .scope_reading(|graph| graph.live_input_values().forget_every_reset_value())
-    }
-
-    /// Announce what each input of `inputs_reset`, by `(node, input)`, reads now that its live
-    /// value is forgotten.
-    pub(super) fn announce_each_input_reset_at_the_stop(&self, inputs_reset: &[(Uuid, String)]) {
-        let changes = self.compiler.scope_reading(|graph| {
-            inputs_reset
-                .iter()
-                .filter_map(|(node, input)| graph.node_by_uuid(*node).map(|node| (node, input)))
-                .flat_map(|(node, input)| the_input_value_change(graph, node, input, None))
-                .collect::<Vec<_>>()
-        });
-        for change in changes {
-            self.publish_on_this_streams_topic(change);
-        }
-    }
 }
 
-/// Whether input `input` of `kept_for` keeps a live value across Stop, takes one apart from the
+/// Whether input `input` of `kept_for` keeps a live value across loads, takes one apart from the
 /// graph and takes `value`, so a value the project's store keeps for it is its live value. On a
 /// bundle input `value` holds the members set live, and each is checked as a member set.
 fn its_input_keeps_and_takes_the_live_value(

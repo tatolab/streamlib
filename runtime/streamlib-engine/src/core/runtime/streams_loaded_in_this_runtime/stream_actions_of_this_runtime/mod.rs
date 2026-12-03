@@ -3,7 +3,7 @@
 
 //! The stream actions a runtime takes for its owner: run a project's stream assets, each
 //! loaded from its graph document and recorded under the id its project and stream asset
-//! give it — failed when its document does not read or its load is refused; stop and
+//! give it — failed when its document does not read or its load is refused; close and
 //! remove a project; rename a stream; list what the runtime holds; and re-load the recorded streams
 //! at start.
 
@@ -25,7 +25,6 @@ use streamlib_project_repository::{
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, ListSamplesToolResult,
     ListSamplesToolResultSample, StreamConditionOnTheWire, StreamLoadOnTheWire,
-    StreamPlaybackOnTheWire,
 };
 use uuid::Uuid;
 
@@ -82,7 +81,7 @@ use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoadedStreamHolding {
     /// A project's load, recorded in the runtime's state directory and
-    /// re-loaded at its start until it is stopped, failed or removed.
+    /// re-loaded at its start until its project is closed or removed.
     RecordedByTheRuntime,
     /// A stream a library host loaded — the Rust `App`, or a [`Runner`] in a
     /// test — never recorded, and gone with its host process.
@@ -147,8 +146,6 @@ struct ProjectStreamsToReadAndLoad {
     project_directory: PathBuf,
     /// The stream assets the load reads and loads; `None` reads every one the project holds.
     only_the_stream_assets: Option<BTreeSet<Uuid>>,
-    /// Whether each stream it loads starts playing or is held stopped.
-    playback_after_the_load: ProjectPlaybackAfterItsLoad,
     /// Whether a stream it finds loaded is kept and its live graph reconciled to its graph
     /// document while the project's node code is as it was at the stream's load, rather than
     /// replaced.
@@ -157,14 +154,26 @@ struct ProjectStreamsToReadAndLoad {
     from_scratch: Option<ProjectLoadedFromScratch>,
 }
 
-/// Whether the streams a load of a project loads start playing or are held stopped.
+/// Whether a stream a load loads starts, or is held from its document because it failed before
+/// its start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProjectPlaybackAfterItsLoad {
-    /// Each stream is held loaded and stopped, its graph there to read and edit, nothing
-    /// running and nothing claimed.
-    HeldStopped,
-    /// Each stream starts.
-    Playing,
+enum StreamStartAfterItsLoad {
+    /// The stream is held loaded from its document, its graph there to read and edit, nothing
+    /// running and nothing claimed, since it failed before its start.
+    HeldFromItsDocument,
+    /// The stream starts.
+    Starts,
+}
+
+impl StreamStartAfterItsLoad {
+    /// Held from its document when `held`, else started.
+    fn held_when(held: bool) -> Self {
+        if held {
+            Self::HeldFromItsDocument
+        } else {
+            Self::Starts
+        }
+    }
 }
 
 /// A project as a load reads it: where it sits, its project file, and each stream asset's
@@ -422,7 +431,7 @@ pub(crate) struct StreamRunOutcome {
     pub streams: Vec<StreamLoadedOrFailedByARun>,
 }
 
-/// One stream a load of a project loaded, started or held stopped, or recorded failed.
+/// One stream a load of a project loaded, started or held from its document, or recorded failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StreamLoadedOrFailedByARun {
     /// The stream's id, computed from its location.
@@ -465,8 +474,9 @@ pub(crate) enum StreamStateAfterItsRun {
         /// How many nodes the loaded graph holds.
         node_count: usize,
     },
-    /// Loaded and held stopped, its graph there to read and edit.
-    HeldStopped {
+    /// Loaded and held from its document, its graph there to read and edit, since it failed
+    /// before its start.
+    HeldFromItsDocument {
         /// The tag of this load of it, which its `logs` pages name.
         stream_tag: LoadedStreamTag,
         /// How many nodes the loaded graph holds.
@@ -474,45 +484,31 @@ pub(crate) enum StreamStateAfterItsRun {
     },
     /// Recorded failed: its code gave no graph, or its load or start was refused, and it is
     /// not loaded; or its node code did not describe a type its graph names, and it is held
-    /// stopped from its document, that type's nodes held as placeholders.
+    /// from its document, that type's nodes held as placeholders.
     Failed {
         /// Why — a traceback, or the refusal.
         failed_because: String,
     },
 }
 
-/// A stream [`Runner::stop_playback`] stopped.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StreamStopOutcome {
-    /// The stream's id.
-    pub stream_id: String,
-    /// Why a recorded stream unloaded here was not recorded stopped, so a
-    /// restart of the runtime loads it again; `None` when it was recorded,
-    /// and for a stream its host process loaded.
-    pub stop_not_recorded_because: Option<String>,
-}
-
 /// The state one stream of [`Runner::list_streams`] is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StreamListingState {
-    /// Loaded; or recorded, neither stopped nor failed, and re-loaded at the
+    /// Loaded and running; or recorded, neither closed nor failed, and re-loaded at the
     /// runtime's next start.
     Running,
-    /// Its project is open and its playback stopped: its graph held to read and edit when it
-    /// is loaded, nothing running, until `start_playback`.
-    Stopped,
     /// Its project is closed: not loaded, and left unloaded across restarts until
     /// `open_project`.
     Closed,
-    /// Its code, its venv, its load or its start failed: held stopped from its document when
-    /// that reads, its graph there to read and edit, until a play or a `reload_project` retries
-    /// it; or it kept crashing the runtime, and is held at a start with none of its node code
+    /// Its code, its venv, its load or its start failed: held from its document when that reads,
+    /// its graph there to read and edit, until the runtime starts it again by itself or a
+    /// `reload_project` retries it; or it kept crashing the runtime, and is held at a start with none of its node code
     /// read; or it was recorded by an earlier runtime, and is never loaded.
     Failed,
     /// A stream action queued or running loads it.
     Preparing,
-    /// A stream action queued or running unloads it.
-    Stopping,
+    /// A stream action queued or running unloads it: its project's close, removal or delete.
+    Closing,
 }
 
 impl StreamListingState {
@@ -520,11 +516,10 @@ impl StreamListingState {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Running => "running",
-            Self::Stopped => "stopped",
             Self::Closed => "closed",
             Self::Failed => "failed",
             Self::Preparing => "preparing",
-            Self::Stopping => "stopping",
+            Self::Closing => "closing",
         }
     }
 }
@@ -545,16 +540,16 @@ pub struct StreamListing {
     /// The project and stream asset the stream is; `None` for a record an earlier runtime
     /// wrote.
     pub stream_location: Option<StreamLocation>,
-    /// Whether it is running, stopped or failed.
+    /// Whether it is running, failed or closed.
     pub state: StreamListingState,
     /// How many nodes its loaded graph holds; `None` when it is not loaded.
     pub node_count: Option<usize>,
     /// Why it is failed; `None` when it is not.
     pub failed_because: Option<String>,
-    /// Its load, playback and health apart, with each diagnostic behind its health.
+    /// Its load and health apart, with each diagnostic behind its health.
     pub condition: StreamConditionOnTheWire,
     /// Each capture device a node of the loaded stream refused because nobody
-    /// had asked the user for its access; a stop and run of its project asks. Empty
+    /// had asked the user for its access; a close and open of its project asks. Empty
     /// when it is not loaded.
     pub capture_devices_whose_access_was_never_asked_for: Vec<PrivacyGatedCaptureDevice>,
     /// The stream action working on it while one is queued or running.
@@ -577,9 +572,9 @@ pub enum StreamReloadAtTheStart {
         /// The stream's id.
         stream_id: String,
     },
-    /// The recorded stream, its project open and its playback stopped, loaded and held
-    /// stopped; recorded failed when its node code did not describe a type its graph names.
-    HeldStopped {
+    /// The recorded stream, failed, loaded and held from its document: by its recorded
+    /// failure, or its node code not describing a type its graph names.
+    HeldFromItsDocument {
         /// The stream's id.
         stream_id: String,
     },
@@ -763,7 +758,7 @@ fn record_a_stream_held_from_its_document_failed(
     Ok(StreamStateAfterItsRun::Failed { failed_because })
 }
 
-/// Refuse a stop of `stream_id`, whose record is `record`, once a removal of
+/// Refuse a close of `stream_id`, whose record is `record`, once a removal of
 /// its project is queued.
 fn refuse_a_stream_whose_project_removal_is_queued(
     stream_id: &str,
@@ -776,23 +771,26 @@ fn refuse_a_stream_whose_project_removal_is_queued(
     {
         return Err(Error::Runtime(format!(
             "the stream `{stream_id}` is being removed with its project, so it is not \
-             stopped"
+             closed"
         )));
     }
     Ok(())
 }
 
-/// Hold `stream`, whose start was refused, stopped with its graph kept to read and edit;
-/// unloaded instead while the machine shuts down, or when its graph is not put back.
-fn hold_a_stream_whose_start_was_refused_stopped(stream: &Arc<LoadedStreamInThisRuntime>) {
+/// Hold `stream`, whose start was refused, from its document with its graph kept to read and
+/// edit; unloaded instead while the machine shuts down, or when its graph is not put back.
+fn hold_a_stream_whose_start_was_refused_from_its_document(
+    stream: &Arc<LoadedStreamInThisRuntime>,
+) {
     if is_the_machines_shutdown_requested() {
         unload_a_stream_an_action_took_back(stream, "its start was refused");
         return;
     }
-    if let Err(not_held) = stream.stop_playback_keeping_the_graph() {
+    if let Err(not_held) = stream.end_its_run_holding_the_graph() {
         stream.log_route().run_entered(|| {
             tracing::warn!(
-                "the stream `{}` was not held stopped after its refused start: {not_held}",
+                "the stream `{}` was not held from its document after its refused start: \
+                 {not_held}",
                 stream.stream_id()
             )
         });
@@ -814,7 +812,7 @@ fn unload_a_stream_an_action_took_back(stream: &Arc<LoadedStreamInThisRuntime>, 
 }
 
 /// Refuse the cancel of the running stream action `running` when it unloads
-/// its streams: a stop, close or removal that has begun cannot be cut short.
+/// its streams: a close, removal or delete that has begun cannot be cut short.
 fn refuse_the_cancel_of_a_running_unload(running: &StreamAction) -> Result<()> {
     if running.kind.unloads_its_streams() {
         return Err(Error::Configuration(format!(
@@ -827,7 +825,6 @@ fn refuse_the_cancel_of_a_running_unload(running: &StreamAction) -> Result<()> {
     Ok(())
 }
 
-mod playback_actions;
 mod project_lifecycle_actions;
 mod project_removal_actions;
 mod project_runs;
@@ -835,6 +832,7 @@ mod project_venv_actions;
 mod recorded_stream_reload;
 mod refused_starts_made_again;
 mod stream_action_queue;
+mod stream_clock_actions;
 mod stream_records;
 mod stream_time_actions;
 mod streams_to_read_or_edit;

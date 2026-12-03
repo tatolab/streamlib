@@ -7,7 +7,7 @@
 use super::tests::{described_node_type_with_input_ports, read, refusal_of};
 use super::*;
 
-/// A class node's typed field `quality`, a setting read at setup forgotten at Stop, and its
+/// A class node's typed field `quality`, a setting read at setup forgotten at the close, and its
 /// typed field `wet`, which takes only a wire.
 fn a_described_class_node_with_typed_fields() -> serde_json::Value {
     described_node_type_with_input_ports(serde_json::json!([

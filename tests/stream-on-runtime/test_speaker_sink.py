@@ -200,4 +200,4 @@ def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
     assert UNOPENABLE_DEVICE_ID in diagnostic["words"], (
         f"the refusal must name the device that was asked for: {diagnostic}"
     )
-    assert diagnostic["recovery"] == "restart_the_playback", diagnostic
+    assert diagnostic["recovery"] == "wait_while_the_runtime_retries", diagnostic

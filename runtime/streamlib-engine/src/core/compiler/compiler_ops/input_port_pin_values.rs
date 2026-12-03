@@ -95,7 +95,7 @@ pub(crate) mod tests {
 
     /// A graph resolving a process node type reading `level`, which declares
     /// a default of 0.5, `gain`, which declares none and whose live value is
-    /// reset at Stop, and `frames`, a String.
+    /// reset at the project's close, and `frames`, a String.
     pub(crate) fn a_graph_resolving_a_process_node_type_with_channels_inputs() -> Graph {
         let import_path = NodeClassImportPath::new(LEVEL_METER_NODE_TYPE).unwrap();
         let descriptor = NodeDescriptor::new(

@@ -160,7 +160,7 @@ async fn a_write_onto_a_view_output_is_its_inputs_live_value_and_reaches_a_viewe
     assert_eq!(cue_input["value"], cue, "{cue_input}");
     assert_eq!(project.the_graph_document_of("main"), document_before);
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }
 
@@ -211,7 +211,7 @@ async fn a_value_the_output_does_not_carry_or_a_saved_value_on_its_input_is_refu
     );
     assert_eq!(project.the_graph_document_of("main"), document_before);
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }
 
@@ -232,7 +232,7 @@ async fn a_document_saving_a_value_on_a_view_outputs_input_loads_with_the_value_
     assert_ne!(cue_input["value_comes_from"], "saved", "{cue_input}");
     assert!(deck["input_values"].get("cue").is_none(), "{deck}");
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }
 
@@ -267,7 +267,7 @@ async fn a_reload_saving_a_value_on_a_view_outputs_input_reconciles_with_the_val
     assert_ne!(cue_input["value_comes_from"], "saved", "{cue_input}");
     assert!(deck["input_values"].get("cue").is_none(), "{deck}");
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }
 
@@ -352,6 +352,6 @@ async fn a_live_transaction_setting_one_input_twice_is_refused_before_anything_i
         "{live_graph}"
     );
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }

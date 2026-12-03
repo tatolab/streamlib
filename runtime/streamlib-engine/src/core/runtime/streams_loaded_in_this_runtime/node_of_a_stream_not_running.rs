@@ -12,8 +12,8 @@ impl LoadedStreamInThisRuntime {
     pub(crate) fn why_a_node_of_this_stream_that_has_not_failed_does_not_run(
         &self,
     ) -> WhyANodeOfAStreamIsNotRunning {
-        if self.is_held_stopped() {
-            WhyANodeOfAStreamIsNotRunning::PlaybackStopped
+        if self.is_held_from_its_document() {
+            WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
         } else {
             WhyANodeOfAStreamIsNotRunning::Preparing
         }
@@ -49,8 +49,9 @@ fn what_a_node_not_running_waits_on(
     not_running_because: WhyANodeOfAStreamIsNotRunning,
 ) -> &'static str {
     match not_running_because {
-        WhyANodeOfAStreamIsNotRunning::PlaybackStopped => {
-            "its project's playback is stopped, and `start_playback` plays it"
+        WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument => {
+            "its stream is held from its document: it failed, or its project is closed or still \
+             being prepared, and `list_streams` says which and what runs it again"
         }
         WhyANodeOfAStreamIsNotRunning::Preparing => {
             "its stream is starting, or has not compiled the node yet"

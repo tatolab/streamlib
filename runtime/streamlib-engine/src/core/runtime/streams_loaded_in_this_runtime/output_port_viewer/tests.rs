@@ -390,10 +390,10 @@ fn a_viewer_of_a_node_that_does_not_run_is_refused_naming_why() {
         why_the_viewer_is_refused(),
         WhyANodeOfAStreamIsNotRunning::Preparing
     );
-    camera.stream.hold_stopped_without_a_start();
+    camera.stream.hold_from_its_document_without_a_start();
     assert_eq!(
         why_the_viewer_is_refused(),
-        WhyANodeOfAStreamIsNotRunning::PlaybackStopped
+        WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
     );
     camera.stream.compiler.scope(|graph, _tx| {
         graph

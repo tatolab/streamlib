@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a node keeps in its project's store, under its own UUID: values that outlive its run, a
-//! Stop and a restart of the runtime, readable at once and committed by the store's one debounced
+//! What a node keeps in its project's store, under its own UUID: values that outlive its run, the
+//! project's close and a restart of the runtime, readable at once and committed by the store's one debounced
 //! writer, so a node may write at whatever rate it changes.
 
 use std::collections::{HashMap, HashSet};

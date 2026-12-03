@@ -1,15 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream input set on a playing stream, over a real engine: a live `set_node_input_value`
-//! naming no node reaches a node reading the `GraphInput` declaring it, and a `reset` input set while the stream is stopped is refused naming the stopped playback.
+//! A stream input set on a running stream, over a real engine: a live `set_node_input_value`
+//! naming no node reaches a node reading the `GraphInput` declaring it.
 
 use std::time::Instant;
 
 use parking_lot::Mutex;
 use streamlib::sdk::context::RuntimeContextLimitedAccess;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, NodeNotRunningBecauseOnTheWire,
+    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire,
 };
 
 use super::*;
@@ -156,38 +156,8 @@ async fn a_stream_input_set_on_a_playing_stream_reaches_the_node_reading_it() {
     a_recorder_reads_times(&record_read, 2).await;
     assert_eq!(project.the_graph_document_of("main"), document_before);
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
-}
-
-/// A `reset` stream input set live while its stream is stopped, by a `set_node_input_value`
-/// naming no node, is refused with `node_not_running`, naming the stopped playback.
-///
-/// Mental-revert: a write that skips the check of the node's lifetime while stopped holds a value
-/// the next Play forgets.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_reset_stream_input_set_while_stopped_is_refused_naming_the_stopped_playback() {
-    let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let project = a_project_whose_cue_input_a_recorder_reads("reset");
-    engine.playing(&project).await;
-    engine
-        .the_project_action_done("stop_playback", &project)
-        .await;
-
-    let refusal = engine
-        .set_the_cue_live(&project, json!("drop"))
-        .await
-        .expect_err("a stopped stream's reset input is refused a live set");
-    assert_eq!(
-        refusal.refusal_code,
-        ControlOperationRefusalCode::NodeNotRunning,
-        "{refusal:?}"
-    );
-    assert_eq!(
-        refusal.not_running_because,
-        Some(NodeNotRunningBecauseOnTheWire::PlaybackStopped),
-        "{refusal:?}"
-    );
 }
 
 /// A `live` transaction setting the `cue` Input's `value` and then its former name `default`
@@ -234,6 +204,6 @@ async fn a_live_transaction_setting_an_input_under_its_name_and_a_former_one_is_
         "{refusal:?}"
     );
     engine
-        .the_project_action_done("stop_playback", &project)
+        .the_project_action_done("close_project", &project)
         .await;
 }

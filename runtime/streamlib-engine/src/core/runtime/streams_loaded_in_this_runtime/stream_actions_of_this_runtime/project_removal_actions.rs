@@ -157,7 +157,7 @@ impl Runner {
         project_directory: &Path,
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::Stopping);
+        progress.is_on(StreamActionStep::Unloading);
         let not_forgotten = self.unload_and_forget_every_stream_of_the_project(project_directory);
         progress.finish(if not_forgotten.is_empty() {
             Ok(Vec::new())
@@ -176,7 +176,7 @@ impl Runner {
         project_directory: &Path,
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::Stopping);
+        progress.is_on(StreamActionStep::Unloading);
         let not_forgotten = self.unload_and_forget_every_stream_of_the_project(project_directory);
         if !not_forgotten.is_empty() {
             progress.finish(Err(format!(
@@ -285,7 +285,7 @@ impl Runner {
     }
 
     /// Forget every function-node state of `stream_id`, in memory and in its project's
-    /// store, as its playback ends, its project closes or its record is forgotten.
+    /// store, as its project closes or its record is forgotten.
     pub(super) fn forget_the_function_node_states_of_the_stream(&self, stream_id: &str) {
         self.engine_resources_shared_by_every_stream
             .function_node_states_carried_for_every_stream

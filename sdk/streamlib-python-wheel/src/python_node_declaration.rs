@@ -160,7 +160,7 @@ mod tests {
 
     /// A node function reaches the catalog `describe_node_types` serves: each value input of its
     /// type with its default and taking a wire or a value, one stating
-    /// `InputValueLifetime("reset")` forgotten at Stop, and each pin of its type and flow.
+    /// `InputValueLifetime("reset")` forgotten at the project's close, and each pin of its type and flow.
     #[test]
     fn a_node_functions_value_inputs_and_pins_reach_the_catalog_with_their_modes_and_lifetimes() {
         let declaration = read_python_declaration(

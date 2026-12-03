@@ -151,13 +151,37 @@ fn a_diagnostic_kind_this_client_does_not_know_reads_as_other() {
         "kind": "a_kind_added_after_this_client",
         "place": { "on": "node", "node_id": "n-1", "node_name": "camera" },
         "words": "setup failed: no camera",
-        "recovery": "restart_the_playback",
+        "recovery": "wait_while_the_runtime_retries",
     }))
     .unwrap();
     assert_eq!(read.kind, DiagnosticKindOnTheWire::Other);
     assert_eq!(read.words, "setup failed: no camera");
     assert_eq!(
         read.recovery,
-        DiagnosticRecoveryOnTheWire::RestartThePlayback
+        DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
+    );
+}
+
+/// Contract 6 has no catch-all kind and no recovery that restarts a playback: `node_failed` and
+/// `start_refused` read as kinds this client does not know, and `restart_the_playback` as a
+/// recovery it does not know.
+///
+/// Mental-revert: keeping any of the three as a variant reads it back as itself.
+#[test]
+fn the_catch_all_kinds_and_the_playback_restart_are_not_in_the_contract() {
+    for retired_kind in ["node_failed", "start_refused"] {
+        assert_eq!(
+            serde_json::from_value::<DiagnosticKindOnTheWire>(serde_json::json!(retired_kind))
+                .unwrap(),
+            DiagnosticKindOnTheWire::Other,
+            "`{retired_kind}` is not a kind of contract 6"
+        );
+    }
+    assert_eq!(
+        serde_json::from_value::<DiagnosticRecoveryOnTheWire>(serde_json::json!(
+            "restart_the_playback"
+        ))
+        .unwrap(),
+        DiagnosticRecoveryOnTheWire::RetryTheLoad
     );
 }

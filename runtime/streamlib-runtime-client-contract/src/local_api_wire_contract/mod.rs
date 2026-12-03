@@ -109,7 +109,7 @@ pub use stream_clock_spec::{DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClockSpec
 pub use stream_condition_wire_types::{
     DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
     DiagnosticRecoveryOnTheWire, NodeHealthOnTheWire, StreamConditionOnTheWire,
-    StreamHealthOnTheWire, StreamLoadOnTheWire, StreamPlaybackOnTheWire,
+    StreamHealthOnTheWire, StreamLoadOnTheWire,
 };
 pub use stream_wire_types::{
     CancelStreamActionToolResult, CaptureDeviceOnTheWire, CloseViewerToolResult,

@@ -5,12 +5,12 @@ use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 impl Runner {
-    /// The kind of the last action under way on the project in `project_directory` that
-    /// opens or closes it or starts or stops its playback; `None` when none is.
-    pub(super) fn the_last_lifecycle_or_playback_action_queued_on_the_project(
+    /// Whether the last action under way on the project in `project_directory` that opens or
+    /// closes it opens it; `None` when none is under way.
+    fn the_last_lifecycle_action_queued_on_the_project_opens_it(
         &self,
         project_directory: &Path,
-    ) -> Option<StreamActionKind> {
+    ) -> Option<bool> {
         self.stream_actions
             .stream_action_queue_of_each_project
             .actions_under_way()
@@ -21,39 +21,23 @@ impl Runner {
                     && matches!(
                         action.kind,
                         StreamActionKind::Open
-                            | StreamActionKind::StartPlayback
-                            | StreamActionKind::Stop
                             | StreamActionKind::Close
                             | StreamActionKind::Remove
                             | StreamActionKind::Delete
                     )
             })
-            .map(|action| action.kind)
-    }
-
-    /// Whether the last action under way on the project in `project_directory` that opens or
-    /// closes it or starts or stops its playback starts its streams: an open or a playback start.
-    pub(super) fn is_a_start_the_last_action_queued_on_the_project(
-        &self,
-        project_directory: &Path,
-    ) -> bool {
-        self.the_last_lifecycle_or_playback_action_queued_on_the_project(project_directory)
-            .is_some_and(StreamActionKind::starts_its_projects_streams)
+            .map(|action| action.kind == StreamActionKind::Open)
     }
 
     /// Whether the project in `project_directory` is open once the actions queued on it have
-    /// run: the last of them that opens, closes or plays it opens or plays it, or, with none
-    /// queued, a stream of it is loaded or a record of it is not closed.
+    /// run: the last of them that opens or closes it opens it, or, with none queued, a stream of
+    /// it is loaded or a record of it is not closed.
     pub(super) fn the_project_is_open_once_its_queued_actions_run(
         &self,
         project_directory: &Path,
     ) -> bool {
-        match self.the_last_lifecycle_or_playback_action_queued_on_the_project(project_directory) {
-            Some(StreamActionKind::Open | StreamActionKind::StartPlayback) => true,
-            Some(StreamActionKind::Close | StreamActionKind::Remove | StreamActionKind::Delete) => {
-                false
-            }
-            _ => {
+        self.the_last_lifecycle_action_queued_on_the_project_opens_it(project_directory)
+            .unwrap_or_else(|| {
                 !self
                     .loaded_streams_of_the_project(project_directory)
                     .is_empty()
@@ -61,8 +45,7 @@ impl Runner {
                         .current_records_of_the_project(project_directory)
                         .iter()
                         .any(|record| !record.closed)
-            }
-        }
+            })
     }
 
     /// [`Self::the_project_is_open_once_its_queued_actions_run`] for the project a caller names
@@ -99,7 +82,6 @@ impl Runner {
         Ok(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             None,
-            ProjectPlaybackAfterItsLoad::Playing,
             StreamActionKind::Open,
             request.from_scratch,
         ))
@@ -108,8 +90,7 @@ impl Runner {
     /// Queue the reload of the open project in `request`'s directory on its stream action
     /// queue, answering the action's id at once: [`Self::queue_the_load_of_the_stream_assets_of_the_project`]'s load, which
     /// re-reads every stream asset's graph document and replaces each stream under its id,
-    /// keeping the project's playback as it is — playing or stopped — and retries its
-    /// failed streams. A `request` from scratch brings the project to this runtime from nothing
+    /// running, and retries its failed streams. A `request` from scratch brings the project to this runtime from nothing
     /// first, as [`ProjectLoadedFromScratch`] says, and loads every stream afresh. Refused, with nothing queued, for a directory not named by its absolute
     /// path and for a project that is not open, naming [`Self::open_project`].
     pub fn reload_project(
@@ -125,41 +106,17 @@ impl Runner {
                 project_directory.display()
             )));
         }
-        let playback_after_the_load =
-            self.the_playback_a_load_of_the_open_project_keeps(&project_directory);
         Ok(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             None,
-            playback_after_the_load,
             StreamActionKind::Load,
             request.from_scratch,
         ))
     }
 
-    /// The playback a load of the open project in `project_directory` gives each stream it
-    /// loads: playing while the project plays once its queued actions run, or a stream of it
-    /// failed while it played, and held stopped otherwise.
-    pub(super) fn the_playback_a_load_of_the_open_project_keeps(
-        &self,
-        project_directory: &Path,
-    ) -> ProjectPlaybackAfterItsLoad {
-        let a_stream_failed_while_it_played = || {
-            self.current_records_of_the_project(project_directory)
-                .iter()
-                .any(|record| record.is_failed() && !record.stopped)
-        };
-        if self.the_project_runs_once_its_queued_actions_run(project_directory)
-            || a_stream_failed_while_it_played()
-        {
-            ProjectPlaybackAfterItsLoad::Playing
-        } else {
-            ProjectPlaybackAfterItsLoad::HeldStopped
-        }
-    }
-
     /// Queue the closing of the open project in `project_directory` on its queue, and answer
-    /// the action: it ends the playback of every stream of the project, unloads each, forgets
-    /// its function-node states, and records each closed, so the runtime's restart leaves the
+    /// the action: it ends every stream of the project, unloads each, forgets its function-node
+    /// states, and records each closed, so the runtime's restart leaves the
     /// project unloaded until an `open_project`. It deletes nothing: the project's files, its
     /// `.venv` and its synced dependencies stay. Each record carries the close as a pending
     /// mark until the action records it closed, so a crash finishes it at the next start.
@@ -262,8 +219,7 @@ impl Runner {
     }
 
     /// Run the close the stream action `action_id` queued of the streams `stream_ids` of the
-    /// project in `project_directory`: unload each loaded one, its playback ended, forget its
-    /// function-node states, record each closed, close the project's store, and finish the
+    /// project in `project_directory`: unload each loaded one, forget its function-node states, record each closed, close the project's store, and finish the
     /// action done, or failed naming each stream whose record was not written closed.
     pub(super) fn close_the_project_for_its_stream_action(
         &self,
@@ -272,7 +228,7 @@ impl Runner {
         stream_ids: &[String],
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::Stopping);
+        progress.is_on(StreamActionStep::Unloading);
         let mut states = Vec::with_capacity(stream_ids.len());
         let mut not_closed = Vec::new();
         for stream_id in stream_ids {
@@ -322,7 +278,6 @@ impl Runner {
         &self,
         project_directory: PathBuf,
         only_the_stream_assets: Option<BTreeSet<Uuid>>,
-        playback_after_the_load: ProjectPlaybackAfterItsLoad,
         kind: StreamActionKind,
         from_scratch: Option<ProjectLoadedFromScratch>,
     ) -> StreamActionQueued {
@@ -352,7 +307,6 @@ impl Runner {
                     ProjectStreamsToReadAndLoad {
                         project_directory,
                         only_the_stream_assets,
-                        playback_after_the_load,
                         keeps_each_loaded_stream_whose_node_code_is_unchanged,
                         from_scratch,
                     },
@@ -360,35 +314,6 @@ impl Runner {
             }),
             &self.tokio_handle(),
         )
-    }
-
-    /// Whether the project in `project_directory` plays once the actions queued on it have
-    /// run: the last of them that opens, closes or plays it is an open or a playback start, or,
-    /// with none queued, a loaded stream of it is not held stopped or a record of it not loaded
-    /// is running.
-    pub(super) fn the_project_runs_once_its_queued_actions_run(
-        &self,
-        project_directory: &Path,
-    ) -> bool {
-        match self.the_last_lifecycle_or_playback_action_queued_on_the_project(project_directory) {
-            Some(kind) => kind.starts_its_projects_streams(),
-            None => {
-                let loaded_streams_of_the_project =
-                    self.loaded_streams_of_the_project(project_directory);
-                loaded_streams_of_the_project
-                    .iter()
-                    .any(|loaded| !loaded.is_held_stopped())
-                    || self
-                        .current_records_of_the_project(project_directory)
-                        .iter()
-                        .filter(|record| {
-                            !loaded_streams_of_the_project
-                                .iter()
-                                .any(|loaded| loaded.stream_id() == record.stream_id)
-                        })
-                        .any(|record| record.listing_state() == StreamListingState::Running)
-            }
-        }
     }
 
     /// Create a project from the starter `tatolab new` writes, or from the sample project
@@ -582,7 +507,6 @@ impl Runner {
             ProjectStreamsToReadAndLoad {
                 project_directory,
                 only_the_stream_assets: None,
-                playback_after_the_load: ProjectPlaybackAfterItsLoad::Playing,
                 keeps_each_loaded_stream_whose_node_code_is_unchanged: false,
                 from_scratch: None,
             },
@@ -617,10 +541,8 @@ impl Runner {
                                     StreamStateAfterItsRun::Running { .. } => {
                                         StreamListingState::Running
                                     }
-                                    StreamStateAfterItsRun::HeldStopped { .. } => {
-                                        StreamListingState::Stopped
-                                    }
-                                    StreamStateAfterItsRun::Failed { .. } => {
+                                    StreamStateAfterItsRun::HeldFromItsDocument { .. }
+                                    | StreamStateAfterItsRun::Failed { .. } => {
                                         StreamListingState::Failed
                                     }
                                 }),

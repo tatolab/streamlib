@@ -437,7 +437,7 @@ pub(crate) fn a_stream_record(
     graph: serde_json::Value,
     project_directory: &Path,
     interpreter: &Path,
-    stopped: bool,
+    closed: bool,
 ) -> StreamRecord {
     let location = the_location_of_the_stream(project_directory, stream_name);
     let mut graph_document = graph;
@@ -469,7 +469,7 @@ pub(crate) fn a_stream_record(
         location,
         &stream_environment,
     );
-    record.stopped = stopped;
+    record.closed = closed;
     record
 }
 

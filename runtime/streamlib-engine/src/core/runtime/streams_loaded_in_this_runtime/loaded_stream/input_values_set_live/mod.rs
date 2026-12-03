@@ -20,7 +20,7 @@ use crate::core::compiler::compiler_ops::function_node_island::{
     runs_inside_the_read_of_each_node_it_feeds,
 };
 use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::UnlinkedInputValuesDelivery;
-use crate::core::descriptors::{NodeKind, NodeValueLifetime};
+use crate::core::descriptors::NodeKind;
 use crate::core::error::WhyANodeOfAStreamIsNotRunning;
 use crate::core::graph::input_values::{
     InputValueRefusal, InputValueRefusalCode, InputValueSetLive, InputValueToSetLive,
@@ -31,7 +31,6 @@ use crate::core::graph::input_values::{
     the_words_of_an_input_set_twice_live,
 };
 use crate::core::graph::{Graph, GraphNode, NodeRunId};
-use crate::core::nodes::{NodeTypesOneStreamResolves, is_the_input_of_an_output_a_panel_writes};
 use crate::core::pin_value_packing::channel_count_of;
 use crate::core::pubsub::RuntimeEvent;
 
@@ -52,16 +51,10 @@ impl LoadedStreamInThisRuntime {
         sets: &[InputValueToSetLive],
     ) -> std::result::Result<InputValuesSetLive, LiveInputValueSetRefusal> {
         self.with_no_other_input_value_change(|| {
-            let playback = match self.why_a_node_of_this_stream_that_has_not_failed_does_not_run() {
-                WhyANodeOfAStreamIsNotRunning::PlaybackStopped => PlaybackOfTheStreamSetOn::Stopped,
-                why_a_node_not_built_does_not_run => PlaybackOfTheStreamSetOn::NotStopped {
-                    why_a_node_not_built_does_not_run,
-                },
-            };
             let Some(held_live) = set_the_input_values_live_and_hand_each_node_its_own(
                 self.compiler.graph_lock(),
                 sets,
-                playback,
+                self.why_a_node_of_this_stream_that_has_not_failed_does_not_run(),
             )?
             else {
                 return Ok(InputValuesSetLive::OnTheGraph);
@@ -100,19 +93,6 @@ fn the_sets_under_the_current_input_names(
         .collect()
 }
 
-/// Whether the playback of the stream a live set is made on is stopped, so a `reset` input
-/// holds no live value and no node runs to read a fire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PlaybackOfTheStreamSetOn {
-    /// Stopped, its graph held to read and edit: a live set on a `kept` input is held for the
-    /// next Play, and one on a `reset` input refused, as is a fire.
-    Stopped,
-    /// Playing or starting; a node not built yet does not run for the reason given.
-    NotStopped {
-        why_a_node_not_built_does_not_run: WhyANodeOfAStreamIsNotRunning,
-    },
-}
-
 /// What a live set held apart from the graph made: each value set, the change of each input to
 /// announce, how each node set on outside an island is handed its values, the function nodes
 /// set on that run inside an island, whose islands are handed again under the graph's write lock,
@@ -129,19 +109,19 @@ pub(crate) struct InputValuesHeldLive {
 /// `graph` locks, then hand each node set
 /// on its values, its helper or itself with the lock released and its islands under the write
 /// lock; `None`, with nothing set, when one is held on the graph. A value its input does not
-/// take, and a value on a `reset` input while `playback` is stopped, is refused before any is
-/// set, and a node or island not handed its values leaves every live value as it was. Each fire
-/// is queued once every value is handed over; a fire not queued puts the values back, though a
-/// fire queued before it stays queued.
+/// take, and a fire no node reads since it does not run for `why_a_node_not_built_does_not_run`
+/// or its own failure, is refused before any is set, and a node or island not handed its values
+/// leaves every live value as it was. Each fire is queued once every value is handed over; a
+/// fire not queued puts the values back, though a fire queued before it stays queued.
 pub(crate) fn set_the_input_values_live_and_hand_each_node_its_own(
     graph: &RwLock<Graph>,
     sets: &[InputValueToSetLive],
-    playback: PlaybackOfTheStreamSetOn,
+    why_a_node_not_built_does_not_run: WhyANodeOfAStreamIsNotRunning,
 ) -> std::result::Result<Option<InputValuesHeldLive>, LiveInputValueSetRefusal> {
     let (sets, held_live) = {
         let graph = graph.read();
         let sets = the_sets_under_the_current_input_names(&graph, sets);
-        let held_live = set_the_input_values_live(&graph, &sets, playback);
+        let held_live = set_the_input_values_live(&graph, &sets, why_a_node_not_built_does_not_run);
         (sets, held_live)
     };
     let sets = sets.as_slice();
@@ -237,21 +217,14 @@ fn the_live_value_each_input_holds_after_the_sets<'set>(
 
 /// Set each of `sets` live in `graph`'s live values and answer how each node set on takes its
 /// values and each node fired its fires; `None`, with nothing set, when one is held on the graph.
-/// A value its input does not take, a second value on one input of one node, a value on a
-/// `reset` input while `playback` is stopped, and a fire no running node reads, is refused
-/// before any is set.
+/// A value its input does not take, a second value on one input of one node, and a fire no
+/// running node reads, is refused before any is set.
 fn set_the_input_values_live(
     graph: &Graph,
     sets: &[InputValueToSetLive],
-    playback: PlaybackOfTheStreamSetOn,
+    why_a_node_not_built_does_not_run: WhyANodeOfAStreamIsNotRunning,
 ) -> std::result::Result<Option<InputValuesHeldLive>, LiveInputValueSetRefusal> {
     refuse_an_input_set_twice(graph, sets)?;
-    let why_a_node_not_built_does_not_run = match playback {
-        PlaybackOfTheStreamSetOn::Stopped => WhyANodeOfAStreamIsNotRunning::PlaybackStopped,
-        PlaybackOfTheStreamSetOn::NotStopped {
-            why_a_node_not_built_does_not_run,
-        } => why_a_node_not_built_does_not_run,
-    };
     let mut value_sets: Vec<(usize, &InputValueToSetLive)> = Vec::with_capacity(sets.len());
     let mut set_on_each: Vec<&GraphNode> = Vec::with_capacity(sets.len());
     let mut fires: Vec<(usize, &InputValueToSetLive)> = Vec::new();
@@ -307,13 +280,6 @@ fn set_the_input_values_live(
         })?;
         value_sets.push((set_index, set));
         set_on_each.push(set_on);
-    }
-    if playback == PlaybackOfTheStreamSetOn::Stopped {
-        refuse_a_value_on_a_reset_input_while_stopped(
-            graph.node_types_this_stream_resolves(),
-            &value_sets,
-            &set_on_each,
-        )?;
     }
 
     let mut value_sets_made = value_sets
@@ -470,38 +436,6 @@ fn refuse_a_value_its_own_helper_does_not_read(
             "the value of input `{input}` of `{}` is {value}, and `{}` runs in a helper of its \
              own, whose input of a control value reads a number or a bool. To fix: send a number or a bool",
             set_on.display_name, set_on.display_name
-        ),
-    })
-}
-
-/// Refuse the first of `sets`, each with its index among those asked and set on the node
-/// `set_on_each` names at its place, that sets a value on a `reset` input: the stream's playback
-/// is stopped, and a `reset` input holds no live value until it plays. Taking a live value off is
-/// no refusal, there being none to take.
-fn refuse_a_value_on_a_reset_input_while_stopped(
-    node_types: &NodeTypesOneStreamResolves,
-    sets: &[(usize, &InputValueToSetLive)],
-    set_on_each: &[&GraphNode],
-) -> std::result::Result<(), LiveInputValueSetRefusal> {
-    let refused = sets.iter().zip(set_on_each).find(|((_, set), set_on)| {
-        set.value.is_some()
-            && the_lifetime_of_the_input(set_on, &set.input) == NodeValueLifetime::Reset
-    });
-    let Some(((set_index, set), set_on)) = refused else {
-        return Ok(());
-    };
-    let what_it_returns_to =
-        if is_the_input_of_an_output_a_panel_writes(node_types, &set_on.node_type, &set.input) {
-            "no value"
-        } else {
-            "its saved value"
-        };
-    Err(LiveInputValueSetRefusal::TheInputIsResetWhileStopped {
-        set_index: *set_index,
-        runtime_words: format!(
-            "input `{}` of `{}` returns to {what_it_returns_to} at Stop, so it keeps no value set \
-             live while the stream is stopped; `start_playback` plays it",
-            set.input, set_on.display_name
         ),
     })
 }

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolab open`, `reload`, `close`, `play`, `stop`, `rm`, `streams` and
+//! `tatolab open`, `reload`, `close`, `rm`, `streams` and
 //! `clock` run as a user runs them, against a stub local API at an isolated machine's fixed
 //! socket: the tool each calls, the arguments it sends, the one line or table it prints, and how
 //! a refusal reads. A verb naming one
@@ -34,7 +34,7 @@ fn listed_stream(
         "stream": stream_id, "display_name": display_name, "state": "running",
         "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
         "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
-            "condition": {"load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": []},
+            "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
     })
 }
 
@@ -166,12 +166,11 @@ fn a_reload_asked_to_remove_the_unrecorded_imports_without_from_scratch_is_refus
 }
 
 #[test]
-fn open_reload_close_and_play_queue_their_action_print_it_and_how_to_follow_it_and_return() {
+fn open_reload_and_close_queue_their_action_print_it_and_how_to_follow_it_and_return() {
     for (verb, start_or_reload_tool_name, stream_action_kind) in [
         ("open", "open_project", "open"),
         ("reload", "reload_project", "load"),
         ("close", "close_project", "close"),
-        ("play", "start_playback", "start_playback"),
     ] {
         let project_directory = tempfile::tempdir().unwrap();
         let canonical_project_directory = project_directory.path().canonicalize().unwrap();
@@ -210,45 +209,6 @@ fn open_reload_close_and_play_queue_their_action_print_it_and_how_to_follow_it_a
             "a load is one call over POST /mcp, never a connection of its own"
         );
     }
-}
-
-#[test]
-fn open_with_play_queues_the_open_alone_since_the_open_runs_the_project() {
-    let project_directory = tempfile::tempdir().unwrap();
-    let canonical_project_directory = project_directory.path().canonicalize().unwrap();
-    let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
-        "open_project",
-        StubToolAnswer::tool_result(&open_or_reload_project_tool_result_text(
-            "Rabc-1",
-            &canonical_project_directory,
-        )),
-    );
-
-    let printed = printed_by_a_successful(
-        &isolated_machine_directories,
-        &[
-            "open",
-            "--play",
-            "--dir",
-            project_directory.path().to_str().unwrap(),
-        ],
-    );
-
-    assert_eq!(
-        printed,
-        format!(
-            "Rabc-1 queued: open of {0}\n  follow it: tatolab logs -f --dir {0}\n",
-            canonical_project_directory.display()
-        )
-    );
-    assert_eq!(
-        stub_local_api_server
-            .recorded_tool_calls()
-            .into_iter()
-            .map(|recorded_tool_call| recorded_tool_call.tool_name)
-            .collect::<Vec<_>>(),
-        ["open_project"]
-    );
 }
 
 #[test]
@@ -316,50 +276,6 @@ fn open_of_a_dir_that_is_not_a_directory_is_refused_before_any_call() {
         "error: --dir /nonexistent-project is not a directory\n"
     );
     assert_eq!(stub_local_api_server.recorded_tool_calls(), []);
-}
-
-#[test]
-fn stop_queues_the_stop_of_the_working_directorys_project_or_the_one_dir_names() {
-    let project_directory = tempfile::tempdir().unwrap();
-    let canonical_project_directory = project_directory.path().canonicalize().unwrap();
-    let stop_answer =
-        json!({"action": "R-1", "project_directory": canonical_project_directory}).to_string();
-    let (isolated_machine_directories, stub_local_api_server) =
-        a_runtime_answering("stop_playback", StubToolAnswer::tool_result(&stop_answer));
-
-    let in_the_project = run_tatolab_in(
-        &isolated_machine_directories,
-        project_directory.path(),
-        &["stop"],
-    );
-    let naming_it = isolated_machine_directories.run_tatolab(&[
-        "stop",
-        "--dir",
-        project_directory.path().to_str().unwrap(),
-    ]);
-
-    for finished in [&in_the_project, &naming_it] {
-        assert_eq!(
-            finished.status.code(),
-            Some(0),
-            "{}",
-            standard_error_text(finished)
-        );
-        assert_eq!(
-            standard_output_text(finished),
-            format!(
-                "R-1 queued: stop of {}\n",
-                canonical_project_directory.display()
-            )
-        );
-    }
-    assert_eq!(
-        stub_local_api_server.recorded_arguments_of("stop_playback"),
-        [
-            json!({"project_directory": canonical_project_directory}),
-            json!({"project_directory": canonical_project_directory}),
-        ]
-    );
 }
 
 #[test]
@@ -489,11 +405,11 @@ fn streams_prints_the_table_of_what_the_runtime_holds() {
                 {"stream": "cam-main-0a1b2c", "display_name": "main", "state": "running",
                  "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
                  "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [],
-                 "condition": {"load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": []}},
-                {"stream": "mic-listen-9f8e7d", "display_name": "Desk mic", "state": "stopped",
+                 "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
+                {"stream": "mic-listen-9f8e7d", "display_name": "Desk mic", "state": "closed",
                  "location": {"project_directory": "/srv/mic", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f"},
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [],
-                 "condition": {"load": "not_loaded", "playback": "stopped", "health": "healthy", "diagnostics": []}},
+                 "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}},
             ]})
             .to_string(),
         ),
@@ -505,7 +421,7 @@ fn streams_prints_the_table_of_what_the_runtime_holds() {
         printed,
         "ID                 NAME      STATE    NODES  PROJECT   ASSET\n\
          cam-main-0a1b2c    main      running  3      /srv/cam  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
-         mic-listen-9f8e7d  Desk mic  stopped  -      /srv/mic  0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f\n"
+         mic-listen-9f8e7d  Desk mic  closed   -      /srv/mic  0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f\n"
     );
     assert_eq!(
         stub_local_api_server.recorded_arguments_of("list_streams"),

@@ -255,7 +255,7 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
             json!({ "project_directory": "relative/rig" }),
         ),
         (
-            "stop_playback",
+            "close_project",
             json!({ "project_directory": "relative/rig" }),
         ),
         (

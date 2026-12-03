@@ -229,8 +229,8 @@ fn an_engine_error_reads_back_with_its_code_and_the_input_it_names() {
 #[test]
 fn a_node_of_a_stream_that_does_not_run_reads_back_as_node_not_running_saying_why() {
     let refusal = Error::NodeOfAStreamIsNotRunning {
-        not_running_because: WhyANodeOfAStreamIsNotRunning::PlaybackStopped,
-        runtime_words: "the project's playback is stopped".to_owned(),
+        not_running_because: WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument,
+        runtime_words: "the stream failed".to_owned(),
     };
     let read = read_back(
         RefusalCodeAndPlace::of_an_engine_error(&refusal)
@@ -242,7 +242,7 @@ fn a_node_of_a_stream_that_does_not_run_reads_back_as_node_not_running_saying_wh
     );
     assert_eq!(
         read.not_running_because,
-        Some(NodeNotRunningBecauseOnTheWire::PlaybackStopped)
+        Some(NodeNotRunningBecauseOnTheWire::HeldFromItsDocument)
     );
 }
 

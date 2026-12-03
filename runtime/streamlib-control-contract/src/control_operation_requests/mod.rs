@@ -13,9 +13,9 @@ mod dependency_requests;
 mod discovery_and_subscription_requests;
 mod graph_edit_requests;
 mod node_type_requests;
-mod playback_and_stream_action_requests;
 mod project_file_and_view_requests;
 mod project_lifecycle_requests;
+mod stream_action_requests;
 
 pub use asset_and_stream_requests::{
     ASSET_ARGUMENT_DESCRIPTION, CreateStreamRequest, DeleteAssetRequest, DeleteStreamRequest,
@@ -48,11 +48,6 @@ pub use graph_edit_requests::{
 pub use node_type_requests::{
     DescribeNodeTypesRequest, ListNodeTypesRequest, ListPinTypesRequest, SetNodeTypeGroupRequest,
 };
-pub use playback_and_stream_action_requests::{
-    OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,
-    STREAM_ACTION_STREAM_ARGUMENT_DESCRIPTION, SetStreamClockScaleRequest,
-    SetStreamTimeHeldRequest,
-};
 pub use project_file_and_view_requests::{
     CheckProjectCodeRequest, CloseViewerRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,
     ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
@@ -64,9 +59,14 @@ pub use project_lifecycle_requests::{
     OpenOrReloadProjectRequest, RenameProjectRequest, SetProjectCoverRequest,
     SetProjectDescriptionRequest,
 };
+pub use stream_action_requests::{
+    OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,
+    STREAM_ACTION_STREAM_ARGUMENT_DESCRIPTION, SetStreamClockScaleRequest,
+    SetStreamTimeHeldRequest,
+};
 
 /// What a graph edit's `mode` argument says.
-pub const GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across a Stop and the next load while a `reset` input forgets its one at Stop. Send a continuous gesture as one transaction when it ends.";
+pub const GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.";
 
 /// What a change's `author` argument says.
 pub const AUTHOR_ARGUMENT_DESCRIPTION: &str = "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.";

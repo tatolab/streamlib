@@ -350,8 +350,8 @@ pub struct NodePortSchema {
     /// states it; `None` when the port states its type itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_type_from_input: Option<String>,
-    /// Whether a value set live on this input is kept across Stop and a restart of the runtime,
-    /// or reset at Stop; kept when it declares none, and on every output port.
+    /// Whether a value set live on this input is kept across the project's close and a restart of
+    /// the runtime, or reset at the close; kept when it declares none, and on every output port.
     #[serde(default, skip_serializing_if = "crate::NodeValueLifetime::is_kept")]
     #[schemars(with = "Option<String>")]
     pub lifetime: crate::NodeValueLifetime,

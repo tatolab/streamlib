@@ -78,7 +78,7 @@ fn a_graph_input_choosing_a_pin_type_publishes_and_renders_it_and_refuses_one_it
             None,
         )
         .expect("the graph loads");
-    play(&stream);
+    run(&stream);
     let (_viewer, mut reader) = a_reader_of_the_value_of(&stream, &async_runtime, level);
 
     assert_eq!(the_typed_value_read(&mut reader, &float), json!(0.5));
@@ -138,7 +138,7 @@ fn a_change_of_the_type_a_running_graph_input_chooses_is_taken_live() {
             json!({ "port": "level", "pin_type": { "type": "float" }, "value": 0.5 }),
         )],
     );
-    play(&stream);
+    run(&stream);
 
     set_the_saved_input(&stream, &async_runtime, level, "value", json!(3));
     let integer = json!({ "type": "integer" });
@@ -201,7 +201,7 @@ fn a_graph_input_renders_the_annotations_it_saves_on_its_value_input_and_refuses
     assert_eq!(the_value_input_rendered()["annotations"], annotations);
 }
 
-/// A playing `GraphInput` linked into a function node takes a saved change of its `control` and
+/// A running `GraphInput` linked into a function node takes a saved change of its `control` and
 /// its `unit` live: neither is refused, `graph` renders both on its `value` input straight
 /// away, and the node goes on publishing its value.
 ///
@@ -209,7 +209,7 @@ fn a_graph_input_renders_the_annotations_it_saves_on_its_value_input_and_refuses
 /// function node, the set fails.
 #[test]
 #[serial]
-fn a_playing_graph_input_linked_into_a_function_node_takes_a_change_of_its_annotations_live() {
+fn a_running_graph_input_linked_into_a_function_node_takes_a_change_of_its_annotations_live() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let lines = Uuid::new_v4();
@@ -255,7 +255,7 @@ fn a_playing_graph_input_linked_into_a_function_node_takes_a_change_of_its_annot
             None,
         )
         .expect("the graph loads");
-    play(&stream);
+    run(&stream);
 
     set_the_saved_input(&stream, &async_runtime, lines, "control", json!("slider"));
     set_the_saved_input(&stream, &async_runtime, lines, "unit", json!("lines"));

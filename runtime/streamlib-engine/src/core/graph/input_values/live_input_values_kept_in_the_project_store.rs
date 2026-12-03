@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The live values of a stream's `kept` inputs, mirrored into one table of its project's store
-//! under the node's UUID and the input, so each outlives a Stop, the project's close and a
+//! under the node's UUID and the input, so each outlives the project's close and a
 //! restart of the runtime, and is read back when the project opens. The stream's live values
 //! stay the truth; the table only mirrors them.
 

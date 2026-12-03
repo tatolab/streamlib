@@ -134,21 +134,21 @@ fn a_write_the_port_or_node_does_not_take_is_refused_naming_why() {
 
 #[test]
 #[serial]
-fn a_write_onto_a_view_node_of_a_stopped_project_says_the_project_is_stopped_and_how_to_play_it() {
+fn a_write_onto_a_view_node_of_a_held_stream_says_it_is_held_from_its_document() {
     let stream = AStreamOfAProjectBringingViews::load();
     let deck_id = stream.add_a_node(DECK_VIEW_TYPE, "deck").unwrap();
     let deck_uuid = stream.run(&deck_id);
     stream
         .stream
-        .stop_playback_keeping_the_graph()
-        .expect("the stream's playback stops");
+        .end_its_run_holding_the_graph()
+        .expect("the stream is held from its document");
 
     let refusal = stream
         .write(&deck_uuid, "fader", json!(0.5))
-        .expect_err("a stopped project runs no node to publish")
+        .expect_err("a held stream runs no node to publish")
         .to_string();
-    assert!(refusal.contains("is stopped"), "{refusal}");
-    assert!(refusal.contains("`start_playback` plays it"), "{refusal}");
+    assert!(refusal.contains("held from its document"), "{refusal}");
+    assert!(refusal.contains("`list_streams`"), "{refusal}");
     assert!(!refusal.contains("Resource not found"), "{refusal}");
 }
 

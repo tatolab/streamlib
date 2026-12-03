@@ -6,7 +6,7 @@ use super::*;
 
 impl Runner {
     /// Finish, in order, every pending stream action a crash left on a
-    /// record — a stop recorded stopped, a removal forgotten — before the runtime
+    /// record — a close recorded closed, a removal forgotten — before the runtime
     /// counts its previous run's end and serves any call.
     pub fn finish_the_pending_stream_actions_a_crash_left(&self) {
         if let Some(stream_records) = self.stream_records() {
@@ -53,7 +53,7 @@ impl Runner {
 
     /// Queue one re-load per project holding a record not closed, as a runtime does at its
     /// start, and answer the actions. Each loads only those records of its project, a failed
-    /// one held stopped from its document; a record failed for crashing the runtime, one an
+    /// one held from its document; a record failed for crashing the runtime, one an
     /// earlier runtime wrote and one that cannot be read are logged and left in place.
     pub fn queue_the_reload_of_every_project_at_the_start(&self) -> Vec<StreamActionQueued> {
         let Some(stream_records) = self.stream_records() else {
@@ -163,19 +163,9 @@ impl Runner {
                 StreamReloadAtTheStart::Reloaded { stream_id } => {
                     Some((stream_id.clone(), StreamListingState::Running))
                 }
-                StreamReloadAtTheStart::HeldStopped { stream_id } => Some((
-                    stream_id.clone(),
-                    if self
-                        .current_stream_record_of_the_id(stream_id)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|record| record.is_failed())
-                    {
-                        StreamListingState::Failed
-                    } else {
-                        StreamListingState::Stopped
-                    },
-                )),
+                StreamReloadAtTheStart::HeldFromItsDocument { stream_id } => {
+                    Some((stream_id.clone(), StreamListingState::Failed))
+                }
                 StreamReloadAtTheStart::NotReloaded { stream_id, .. } => self
                     .current_stream_record_of_the_id(stream_id)
                     .ok()
@@ -193,12 +183,12 @@ impl Runner {
 
     /// Re-load each record of `listed` from its stream asset's graph document as it is on
     /// disk. The local API serves while this runs, so each record is read again under the
-    /// one-action lock and loaded from that read: a stream stopped or removed since the
+    /// one-action lock and loaded from that read: a stream closed or removed since the
     /// listing stays unloaded, and one loaded since is left as it is. A document that gives
     /// no graph records its stream failed. Once `is_interrupted`, the stream being re-loaded
     /// and every one after it stay unloaded and are re-loaded at the runtime's next start. A
-    /// venv is never made under the lock: a record that was failed or stopped at the first
-    /// read and is neither at the second is read again once its venv is made.
+    /// venv is never made under the lock: a record that was closed at the first read and is not
+    /// at the second is read again once its venv is made.
     pub(super) fn reload_each_recorded_stream_listed(
         &self,
         stream_records: &StreamRecordsInTheStateDirectory,
@@ -301,12 +291,7 @@ impl Runner {
             } else {
                 record
             };
-            let held_by_its_failure = record.is_held_stopped_by_its_failure();
-            let playback_after_the_load = if record.stopped || held_by_its_failure {
-                ProjectPlaybackAfterItsLoad::HeldStopped
-            } else {
-                ProjectPlaybackAfterItsLoad::Playing
-            };
+            let held_by_its_failure = record.is_held_from_its_document_by_its_failure();
             let why_its_venv_was_not_made = match &venv_made_outside_the_lock {
                 Err(venv_not_made) if !is_interrupted() => Some(format!(
                     "its `.venv` was not made as it re-loaded at the runtime's start: \
@@ -314,11 +299,9 @@ impl Runner {
                 )),
                 _ => None,
             };
-            let playback_after_the_load = if why_its_venv_was_not_made.is_some() {
-                ProjectPlaybackAfterItsLoad::HeldStopped
-            } else {
-                playback_after_the_load
-            };
+            let start_after_the_load = StreamStartAfterItsLoad::held_when(
+                held_by_its_failure || why_its_venv_was_not_made.is_some(),
+            );
             let venv_made_outside_the_lock = match venv_made_outside_the_lock {
                 Err(_) if why_its_venv_was_not_made.is_some() => Ok(()),
                 made_or_interrupted => made_or_interrupted,
@@ -332,7 +315,7 @@ impl Runner {
                     &display_name,
                     &graph,
                     CaptureDeviceAccessPrompting::RefuseWhatWasNeverAskedFor,
-                    playback_after_the_load,
+                    start_after_the_load,
                     is_interrupted,
                 )
             });
@@ -344,7 +327,7 @@ impl Runner {
                     } else if kind.is_a_refused_start_the_runtime_makes_again() {
                         "holding it loaded and starting it again by itself"
                     } else {
-                        "holding it stopped"
+                        "holding it from its document"
                     };
                     let failed_because = format!(
                         "its start at the runtime's start was refused, {then}: {start_refusal}"
@@ -372,33 +355,33 @@ impl Runner {
                             refusal: start_refusal.into(),
                         }
                     } else {
-                        StreamReloadAtTheStart::HeldStopped { stream_id }
+                        StreamReloadAtTheStart::HeldFromItsDocument { stream_id }
                     });
                 }
                 Ok((stream, None)) => {
-                    let why_it_cannot_play = why_its_venv_was_not_made
+                    let why_it_cannot_run = why_its_venv_was_not_made
                         .clone()
                         .map(|why| {
                             StreamFailure::of_the_stream(StreamFailureKind::ProjectVenvNotMade, why)
                         })
-                        .or_else(|| stream.why_its_graph_as_held_keeps_this_stream_from_playing());
-                    if let Some(why_it_cannot_play) = why_it_cannot_play
+                        .or_else(|| stream.why_its_graph_as_held_keeps_this_stream_from_running());
+                    if let Some(why_it_cannot_run) = why_it_cannot_run
                         && !held_by_its_failure
                     {
                         tracing::error!(
-                            "the stream `{stream_id}` re-loaded held stopped from its document, \
-                             and is failed: {why_it_cannot_play}"
+                            "the stream `{stream_id}` re-loaded held from its document, and is \
+                             failed: {why_it_cannot_run}"
                         );
                         if let Err(not_written) =
                             stream_records.change_the_record(&stream_id, |recorded| {
-                                recorded.record_the_failure(why_it_cannot_play);
+                                recorded.record_the_failure(why_it_cannot_run);
                             })
                         {
                             tracing::error!(
                                 "the stream `{stream_id}` was not recorded failed: {not_written}"
                             );
                         }
-                        reloads.push(StreamReloadAtTheStart::HeldStopped { stream_id });
+                        reloads.push(StreamReloadAtTheStart::HeldFromItsDocument { stream_id });
                         continue;
                     }
                     if record.starts_again_by_itself() {
@@ -412,11 +395,10 @@ impl Runner {
                         }
                     } else if let Some(failed_because) = &record.failed_because {
                         tracing::warn!(
-                            "the stream `{stream_id}` is failed, so it is re-loaded held stopped \
-                             from its document: {failed_because}; a play or `tatolab reload` \
-                             retries it"
+                            "the stream `{stream_id}` is failed, so it is re-loaded held from \
+                             its document: {failed_because}; `tatolab reload` retries it"
                         );
-                        reloads.push(StreamReloadAtTheStart::HeldStopped { stream_id });
+                        reloads.push(StreamReloadAtTheStart::HeldFromItsDocument { stream_id });
                         continue;
                     }
                     tracing::info!(
@@ -424,14 +406,7 @@ impl Runner {
                         record.location,
                         stream.node_count()
                     );
-                    reloads.push(match playback_after_the_load {
-                        ProjectPlaybackAfterItsLoad::HeldStopped => {
-                            StreamReloadAtTheStart::HeldStopped { stream_id }
-                        }
-                        ProjectPlaybackAfterItsLoad::Playing => {
-                            StreamReloadAtTheStart::Reloaded { stream_id }
-                        }
-                    });
+                    reloads.push(StreamReloadAtTheStart::Reloaded { stream_id });
                 }
                 Err(reload_refusal @ Error::EngineResourceRefusedAtAStreamsStart(_)) => {
                     tracing::error!(
@@ -589,8 +564,8 @@ impl Runner {
 
     /// Load `graph` as the stream `stream_record` records — writing the record once it is
     /// loaded when `record_it_once_loaded`, and abandoning it once
-    /// `is_interrupted` reports true — then start it or hold it stopped as
-    /// `playback_after_the_load` says. A refused load or start records the stream failed with
+    /// `is_interrupted` reports true — then start it or hold it from its document as
+    /// `start_after_the_load` says. A refused load or start records the stream failed with
     /// the reason, and a refused start holds it loaded for the runtime to start again by itself;
     /// a record that cannot be written unloads the stream and is refused.
     pub(super) fn load_a_recorded_stream_recording_it_failed_when_refused(
@@ -600,7 +575,7 @@ impl Runner {
         display_name: &str,
         graph: &GraphSnapshot,
         record_it_once_loaded: bool,
-        playback_after_the_load: ProjectPlaybackAfterItsLoad,
+        start_after_the_load: StreamStartAfterItsLoad,
         is_interrupted: &dyn Fn() -> bool,
     ) -> Result<StreamStateAfterItsRun> {
         let loaded = self.load_a_recorded_stream_held_from_its_document_when_refused(
@@ -631,8 +606,7 @@ impl Runner {
             return Err(not_written);
         }
         if let Some(load_refusal) = load_refusal {
-            stream.hold_stopped_without_a_start();
-            stream_record.mark_open_with_its_playback_stopped();
+            stream.hold_from_its_document_without_a_start();
             return record_a_refused_load_failed(
                 stream_records,
                 stream_record,
@@ -640,18 +614,18 @@ impl Runner {
                 load_refusal,
             );
         }
-        if let Some(why_it_cannot_play) =
-            stream.why_its_graph_as_held_keeps_this_stream_from_playing()
+        if let Some(why_it_cannot_run) =
+            stream.why_its_graph_as_held_keeps_this_stream_from_running()
         {
-            stream.hold_stopped_without_a_start();
+            stream.hold_from_its_document_without_a_start();
             return record_a_stream_held_from_its_document_failed(
                 stream_records,
                 stream_record,
-                why_it_cannot_play,
+                why_it_cannot_run,
             );
         }
-        if playback_after_the_load == ProjectPlaybackAfterItsLoad::HeldStopped {
-            return Ok(self.hold_a_loaded_stream_stopped(&stream));
+        if start_after_the_load == StreamStartAfterItsLoad::HeldFromItsDocument {
+            return Ok(self.hold_a_loaded_stream_from_its_document(&stream));
         }
         if let Err(start_refusal) = stream.start() {
             let refused_as = start_refusal.kind;
@@ -670,6 +644,19 @@ impl Runner {
         })
     }
 
+    /// Hold `stream`, loaded and never started since it failed before its start, from its
+    /// document: its graph there to read and edit and nothing running.
+    fn hold_a_loaded_stream_from_its_document(
+        &self,
+        stream: &Arc<LoadedStreamInThisRuntime>,
+    ) -> StreamStateAfterItsRun {
+        stream.hold_from_its_document_without_a_start();
+        StreamStateAfterItsRun::HeldFromItsDocument {
+            stream_tag: stream.stream_tag(),
+            node_count: stream.node_count(),
+        }
+    }
+
     /// Make the `.venv` that `record`'s interpreter is in, unless it runs,
     /// refused for why when it cannot be made or `is_interrupted` cut it short.
     /// An interpreter in no project's `.venv` is left as it is.
@@ -686,7 +673,7 @@ impl Runner {
     }
 
     /// Load a recorded stream from `record` and the graph `graph` its document holds, started
-    /// or held stopped as `playback_after_the_load` says, its capture devices asking the user
+    /// or held from its document as `start_after_the_load` says, its capture devices asking the user
     /// as `capture_device_access_prompting` says, the load abandoned once `is_interrupted`
     /// reports true. A refused start holds the stream loaded for the runtime to start again by
     /// itself, or ends it, answered beside it.
@@ -696,7 +683,7 @@ impl Runner {
         display_name: &str,
         graph: &GraphSnapshot,
         capture_device_access_prompting: CaptureDeviceAccessPrompting,
-        playback_after_the_load: ProjectPlaybackAfterItsLoad,
+        start_after_the_load: StreamStartAfterItsLoad,
         is_interrupted: &dyn Fn() -> bool,
     ) -> Result<(Arc<LoadedStreamInThisRuntime>, Option<StreamStartRefusal>)> {
         let stream_to_load = OneStreamAStreamActionLoads::recorded_by(record, display_name, graph)
@@ -709,29 +696,30 @@ impl Runner {
             )
             .abandoned_once(is_interrupted);
         let stream = self.load_a_recorded_stream(stream_to_load)?;
-        let start_refusal = self.start_a_loaded_recorded_stream_unless_it_is_held_stopped(
-            &stream,
-            playback_after_the_load,
-        );
+        let start_refusal = self
+            .start_a_loaded_recorded_stream_unless_it_is_held_from_its_document(
+                &stream,
+                start_after_the_load,
+            );
         stream.log_route().write_every_record_it_emitted_and_sync();
         Ok((stream, start_refusal))
     }
 
-    /// Start `stream` as `playback_after_the_load` says, or hold it stopped when that says so
+    /// Start `stream` as `start_after_the_load` says, or hold it from its document when that says so
     /// or its document names a node type not described; a refused start holds it loaded for the
     /// runtime to start again by itself, and is answered.
-    pub(super) fn start_a_loaded_recorded_stream_unless_it_is_held_stopped(
+    pub(super) fn start_a_loaded_recorded_stream_unless_it_is_held_from_its_document(
         &self,
         stream: &Arc<LoadedStreamInThisRuntime>,
-        playback_after_the_load: ProjectPlaybackAfterItsLoad,
+        start_after_the_load: StreamStartAfterItsLoad,
     ) -> Option<StreamStartRefusal> {
         let held_from_its_document = stream
-            .why_its_graph_as_held_keeps_this_stream_from_playing()
+            .why_its_graph_as_held_keeps_this_stream_from_running()
             .is_some();
         if held_from_its_document
-            || playback_after_the_load == ProjectPlaybackAfterItsLoad::HeldStopped
+            || start_after_the_load == StreamStartAfterItsLoad::HeldFromItsDocument
         {
-            stream.hold_stopped_without_a_start();
+            stream.hold_from_its_document_without_a_start();
             return None;
         }
         let start_refusal = stream.start().err()?;
@@ -889,8 +877,8 @@ pub(super) fn record_a_refused_load_failed(
 }
 
 /// Finish, in order, every pending stream action a crash left on a record
-/// of `stream_records`: a removal forgets the record, and a stop records it
-/// stopped.
+/// of `stream_records`: a removal forgets the record, and a close records it
+/// closed.
 pub(super) fn finish_the_pending_stream_actions_a_crash_left_on_the_records(
     stream_records: &StreamRecordsInTheStateDirectory,
 ) {
@@ -924,7 +912,6 @@ pub(super) fn finish_the_pending_stream_actions_a_crash_left_on_the_records(
             }
             for pending in pending_stream_actions {
                 match pending.kind {
-                    PendingStreamActionKind::Stop => record.stopped = true,
                     PendingStreamActionKind::Close => record.mark_closed(),
                     PendingStreamActionKind::Remove => {}
                 }
@@ -965,7 +952,7 @@ pub(super) fn log_the_previous_runtime_runs_crash(crash: &CrashOfThePreviousRunt
 
 /// `record`, recorded failed because its project's `.venv` was not made, with that failure
 /// forgotten now that the venv is made, so it loads as it was before it failed. A record the
-/// forgetting could not write stays failed, held stopped as before.
+/// forgetting could not write stays failed, held from its document as before.
 fn forget_the_venv_failure_of_a_record_whose_venv_is_now_made(
     stream_records: &StreamRecordsInTheStateDirectory,
     record: StreamRecord,

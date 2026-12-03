@@ -10,11 +10,12 @@ use serde::{Deserialize, Serialize};
 )]
 #[serde(rename_all = "lowercase")]
 pub enum NodeValueLifetime {
-    /// Kept in the project's store: it survives Stop, Play, close and a restart.
+    /// Kept in the project's store: it survives the project's close and a restart.
     #[default]
     Kept,
-    /// Forgotten at Stop: its live value is dropped, and the next Play reads its saved value, or
-    /// its declared default where it has none.
+    /// Forgotten when its stream is loaded anew — the project's close, a reload that loads the
+    /// stream again, the runtime's end: its live value is dropped, and the next load reads its
+    /// saved value, or its declared default where it has none.
     Reset,
 }
 

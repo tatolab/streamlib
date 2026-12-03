@@ -94,7 +94,7 @@ fn a_reader_linked_again_reads_the_value_a_graph_input_carries() {
             None,
         )
         .expect("the graph loads");
-    play(&stream);
+    run(&stream);
     a_recorder_reads(&carried);
 
     stream
@@ -113,13 +113,14 @@ fn a_reader_linked_again_reads_the_value_a_graph_input_carries() {
 }
 
 /// A `GraphInput` whose `lifetime` a reconcile of its stream's document changes from `reset` to
-/// `kept` holds its live value as kept: the project's store keeps it, and it survives a Stop.
+/// `kept` holds its live value as kept: the project's store keeps it, so it outlives the
+/// project's close.
 ///
 /// Mental-revert: a config compiled right away that holds no live value under the lifetime it
-/// changed to keeps the value `reset`, forgotten at the Stop.
+/// changed to keeps the value `reset`, out of the project's store.
 #[test]
 #[serial]
-fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_across_a_stop() {
+fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_in_the_store() {
     let project_directory = a_project_on_disk();
     let fader = Uuid::new_v4();
     let the_fader_of_lifetime = |lifetime: &str| {
@@ -136,7 +137,7 @@ fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_acro
             None,
         )
         .expect("the graph loads");
-    play(&stream);
+    run(&stream);
     let project_store = the_project_store_of(&stream, project_directory.path());
     set_live(&stream, fader, json!(0.3)).expect("the value is set live");
 
@@ -151,9 +152,6 @@ fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_acro
         the_value_the_project_store_keeps_live(&project_store, fader),
         Some(json!(0.3))
     );
-    stream
-        .stop_playback_keeping_the_graph()
-        .expect("the stream stops");
     assert_eq!(the_live_value_of(&stream, fader), Some(json!(0.3)));
     stream.stop().expect("the stream ends");
 }
@@ -176,7 +174,7 @@ fn a_graph_input_refuses_an_array_value_holding_a_number_outside_its_range() {
             json!({ "port": "fader", "pin_type": {"type": "tensor"}, "range": [0, 1], "default": 0 }),
         )],
     );
-    play(&stream);
+    run(&stream);
 
     for (value, first_outside) in [(json!([2]), "holds 2,"), (json!([0.5, 3, -1]), "holds 3,")] {
         match set_live(&stream, fader, value.clone()) {

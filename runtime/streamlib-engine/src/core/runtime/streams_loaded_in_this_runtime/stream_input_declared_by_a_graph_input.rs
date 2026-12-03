@@ -25,8 +25,8 @@ pub struct TopLevelGraphInputDeclaringAStreamInput {
     /// The pin type its `value` carries; `None` while neither its `pin_type` setting nor a link
     /// settles one.
     pub pin_type: Option<PinType>,
-    /// Why its node does not run while its stream's playback is not stopped, naming the input;
-    /// `None` when it runs, or the playback is stopped.
+    /// Why its node does not run while its stream is not held from its document, naming the
+    /// input; `None` when it runs, or the stream is held, keeping the value for its next start.
     pub refusal_while_its_node_does_not_run: Option<Error>,
 }
 
@@ -48,7 +48,7 @@ impl LoadedStreamInThisRuntime {
                     let node = the_graph_input_declaring_the_input(graph, &stream_id, &input_name)?;
                     let refusal_while_its_node_does_not_run =
                         (why_a_node_that_has_not_failed_does_not_run
-                            != WhyANodeOfAStreamIsNotRunning::PlaybackStopped
+                            != WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
                             && node.get::<NodeInstanceComponent>().is_none())
                         .then(|| {
                             the_refusal_of_a_reach_for_a_node_not_running(

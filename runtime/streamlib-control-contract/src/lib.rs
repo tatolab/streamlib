@@ -106,8 +106,8 @@ pub use control_operations::{
     ReloadProject, RelocateAsset, RemoveDependency, RemoveGroup, RemoveNode, RemoveNote,
     RemoveProject, RenameNode, RenameProject, ReplaceAsset, SetAssetSettings, SetGroupFields,
     SetNodeInputValue, SetNodeTypeGroup, SetNoteFields, SetProjectCover, SetProjectDescription,
-    SetStreamClockScale, SetStreamDisplayName, SetStreamTimeHeld, SetStudioFields, StartPlayback,
-    StopPlayback, SubscribeInputValueChanges, SubscribeProjectChanges, SubscribeProjectLogRecords,
+    SetStreamClockScale, SetStreamDisplayName, SetStreamTimeHeld, SetStudioFields,
+    SubscribeInputValueChanges, SubscribeProjectChanges, SubscribeProjectLogRecords,
     SubscribeStreamActionChanges, SubscribeStreamGraphChanges, Transact, Undo, UnlockSubgraph,
     UpdateDependency, UseDependencyStream, WriteProjectFile,
 };

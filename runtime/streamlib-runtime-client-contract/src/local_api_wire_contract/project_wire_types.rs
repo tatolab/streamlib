@@ -479,8 +479,10 @@ pub struct SuggestedOperationCall {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NodeNotRunningBecauseOnTheWire {
-    /// Its project's playback is stopped.
-    PlaybackStopped,
+    /// Its stream holds its graph from its document with nothing running: it failed, and its
+    /// condition names the failure and what recovers it, or its project is closed or still
+    /// being prepared, as `list_streams` lists it.
+    HeldFromItsDocument,
     /// Its stream is starting, or has not compiled the node yet.
     Preparing,
     /// The node failed.

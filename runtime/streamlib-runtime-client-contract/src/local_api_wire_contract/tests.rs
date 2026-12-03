@@ -110,7 +110,6 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     state: ListedStreamState::Running,
                     condition: Some(StreamConditionOnTheWire {
                         load: StreamLoadOnTheWire::Loaded,
-                        playback: StreamPlaybackOnTheWire::Playing,
                         health: StreamHealthOnTheWire::Degraded,
                         diagnostics: vec![DiagnosticOnTheWire::of(
                             DiagnosticKindOnTheWire::NodeNotReady,
@@ -138,7 +137,6 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     state: ListedStreamState::Failed,
                     condition: Some(StreamConditionOnTheWire {
                         load: StreamLoadOnTheWire::NotLoaded,
-                        playback: StreamPlaybackOnTheWire::Stopped,
                         health: StreamHealthOnTheWire::Failed,
                         diagnostics: vec![DiagnosticOnTheWire::of(
                             DiagnosticKindOnTheWire::RecordedByAnEarlierRuntime,
@@ -164,7 +162,6 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     state: ListedStreamState::Preparing,
                     condition: Some(StreamConditionOnTheWire {
                         load: StreamLoadOnTheWire::Loading,
-                        playback: StreamPlaybackOnTheWire::Stopped,
                         health: StreamHealthOnTheWire::Healthy,
                         diagnostics: Vec::new(),
                     }),
@@ -177,7 +174,7 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                 },
             ],
         }),
-        r#"{"streams":[{"stream":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001","stream_asset":"00000000-0000-0000-0000-000000000002"},"state":"running","condition":{"load":"loaded","playback":"playing","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null,"time_held":true},{"stream":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","playback":"stopped","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"stream"},"words":"an earlier runtime recorded it","recovery":"remove_the_stream"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null,"time_held":false},{"stream":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003","stream_asset":"00000000-0000-0000-0000-000000000004"},"state":"preparing","condition":{"load":"loading","playback":"stopped","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv","time_held":false}]}"#
+        r#"{"streams":[{"stream":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001","stream_asset":"00000000-0000-0000-0000-000000000002"},"state":"running","condition":{"load":"loaded","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null,"time_held":true},{"stream":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"stream"},"words":"an earlier runtime recorded it","recovery":"remove_the_stream"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null,"time_held":false},{"stream":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003","stream_asset":"00000000-0000-0000-0000-000000000004"},"state":"preparing","condition":{"load":"loading","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv","time_held":false}]}"#
     );
     assert_eq!(
         wire_text(&ProjectStreamActionQueuedToolResult {
@@ -271,11 +268,10 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
 fn each_state_displays_as_the_wire_spells_it() {
     for state in [
         ListedStreamState::Running,
-        ListedStreamState::Stopped,
         ListedStreamState::Closed,
         ListedStreamState::Failed,
         ListedStreamState::Preparing,
-        ListedStreamState::Stopping,
+        ListedStreamState::Closing,
     ] {
         assert_eq!(
             serde_json::to_value(state).unwrap(),
@@ -631,11 +627,11 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
     assert_eq!(serde_json::to_value(&read_every).unwrap(), every_stream);
 }
 
-/// A link not wired is recovered on the link, never by a restart of the playback: the runtime
-/// wires it again by itself, and a reconnect tries again at once.
+/// A link not wired is recovered on the link: the runtime wires it again by itself, and a
+/// reconnect tries again at once.
 ///
-/// Mental-revert: mapping it to a restart of the playback asks the person to stop a stream the
-/// link recovers in by itself.
+/// Mental-revert: mapping it to another recovery sends the person away from the link the stream
+/// recovers in by itself.
 #[test]
 fn a_link_not_wired_is_spelled_as_the_wire_carries_it_and_recovered_on_the_link() {
     let diagnostic = DiagnosticOnTheWire::of(
@@ -745,7 +741,6 @@ fn a_node_inserted_for_a_reason_this_client_does_not_know_still_reads_as_inserte
 fn a_condition_value_this_client_does_not_know_reads_as_its_sets_fallback() {
     let read: StreamConditionOnTheWire = serde_json::from_value(serde_json::json!({
         "load": "resident",
-        "playback": "rewinding",
         "health": "wobbly",
         "diagnostics": [{
             "kind": "gpu_lost",
@@ -756,7 +751,6 @@ fn a_condition_value_this_client_does_not_know_reads_as_its_sets_fallback() {
     }))
     .unwrap();
     assert_eq!(read.load, StreamLoadOnTheWire::NotLoaded);
-    assert_eq!(read.playback, StreamPlaybackOnTheWire::Stopped);
     assert_eq!(read.health, StreamHealthOnTheWire::Failed);
     assert_eq!(read.diagnostics[0].kind, DiagnosticKindOnTheWire::Other);
     assert_eq!(read.diagnostics[0].words, "the GPU was lost");

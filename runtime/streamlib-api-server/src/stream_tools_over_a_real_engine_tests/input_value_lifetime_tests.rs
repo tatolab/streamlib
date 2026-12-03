@@ -1,22 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A live value follows its input's lifetime at Stop, over a real engine: a `kept` input's live
-//! value is still set after Stop and after the runtime restarts, a `reset` input's is gone at
-//! Stop and the input reads its saved value, and a live set on a stopped stream is held for a
-//! `kept` input and refused for a `reset` one.
+//! A live value follows its input's lifetime, over a real engine: a `kept` input's live value is
+//! still set after its project closes and the runtime restarts, and a `reset` input's is gone at
+//! the close, the input reading its saved value at the next open.
 
-use parking_lot::Mutex;
-use streamlib::sdk::pubsub::{Event, EventListener, PUBSUB, RuntimeEvent, topics};
-use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, NodeNotRunningBecauseOnTheWire,
-};
+use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalOnTheWire;
 
 use super::input_value_set_tests::the_input_named;
 use super::*;
 
 /// A native node with a Float input `gain`, whose live value is kept, and a Float input
-/// `flash`, whose live value is reset at Stop.
+/// `flash`, whose live value is reset at its project's close.
 #[streamlib::sdk::node(
     execution = manual,
     input("gain", delivery_profile = "newest", pin_type = Float),
@@ -44,33 +39,6 @@ fn a_project_whose_main_stream_holds_a_dimmer() -> ProjectWithGraphDocuments {
         ],
         "links": [],
     }))
-}
-
-/// Every input value change one stream's topic carried, as `(input, value read)`.
-#[derive(Default)]
-struct InputValueChangesOfOneStream(Vec<(String, Value)>);
-
-impl EventListener for InputValueChangesOfOneStream {
-    fn on_event(&mut self, event: &Event) -> Result<()> {
-        if let Event::OfALoadedStream {
-            event:
-                RuntimeEvent::InputValueDidChange {
-                    input, value_read, ..
-                },
-            ..
-        } = event
-        {
-            self.0.push((
-                input.clone(),
-                serde_json::to_value(value_read).expect("a value read serializes"),
-            ));
-        }
-        Ok(())
-    }
-
-    fn on_events_lost(&mut self, lost_event_count: u64) -> Result<()> {
-        panic!("the stream's topic lost {lost_event_count} events, which this test reads");
-    }
 }
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
@@ -118,17 +86,14 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     }
 }
 
-/// Live values set on a playing stream follow their inputs' lifetimes at Stop: `gain`, kept,
-/// still reads its live value; `flash`, reset, reads its saved value again and its followers are
-/// told so. While stopped, a live `gain` is held and a live `flash` refused naming the stopped
-/// playback. After the project closes and a new runtime opens it, `gain` reads the live value
-/// it held.
+/// Live values set on a running stream follow their inputs' lifetimes across its project's close:
+/// after a new runtime opens the project, `gain`, kept, reads the live value it held, and
+/// `flash`, reset, reads its saved value again.
 ///
-/// Mental-revert: holding no live value across the Stop's teardown reads `gain` as saved;
-/// holding every one keeps `flash` live; dropping the stopped check holds the live `flash`;
-/// mirroring nothing into the project's store reads `gain` as default after the restart.
+/// Mental-revert: mirroring nothing into the project's store reads `gain` as default after the
+/// restart; mirroring every value reads `flash` as live.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_kept_live_value_survives_stop_and_a_restart_and_a_reset_one_is_gone_at_stop() {
+async fn a_kept_live_value_survives_a_close_and_a_restart_and_a_reset_one_is_gone() {
     let project = a_project_whose_main_stream_holds_a_dimmer();
     let stream_id = project.stream_id_of("main");
     {
@@ -143,63 +108,13 @@ async fn a_kept_live_value_survives_stop_and_a_restart_and_a_reset_one_is_gone_a
                 .set_live_on_the_dimmer(&project, input, value)
                 .await
                 .unwrap_or_else(|refusal| {
-                    panic!("a playing stream takes a live {input}: {refusal:?}")
+                    panic!("a running stream takes a live {input}: {refusal:?}")
                 });
         }
-        let loaded_stream = engine
-            .operations_on_the_loaded_streams()
-            .loaded_stream_identity_of_the_stream_a_call_names(&stream_id)
-            .expect("the stream is loaded");
-        let changes = Arc::new(Mutex::new(InputValueChangesOfOneStream::default()));
-        PUBSUB
-            .subscribe(
-                &topics::loaded_stream(&loaded_stream),
-                Arc::clone(&changes) as Arc<Mutex<dyn EventListener>>,
-            )
-            .expect("the stream's topic is subscribed");
-
-        engine
-            .the_project_action_done("stop_playback", &project)
-            .await;
-
-        assert_eq!(
-            engine.what_the_dimmer_reads(&stream_id, "gain"),
-            (json!(0.7), json!("live"))
-        );
         assert_eq!(
             engine.what_the_dimmer_reads(&stream_id, "flash"),
-            (json!(0.1), json!("saved"))
+            (json!(0.9), json!("live"))
         );
-        assert_eq!(
-            changes.lock().0,
-            [(
-                "flash".to_owned(),
-                json!({ "value": 0.1, "value_comes_from": "saved" })
-            )]
-        );
-
-        engine
-            .set_live_on_the_dimmer(&project, "gain", 0.4)
-            .await
-            .expect("a stopped stream holds a kept input's live value for its next Play");
-        let refusal = engine
-            .set_live_on_the_dimmer(&project, "flash", 0.5)
-            .await
-            .expect_err("a stopped stream refuses a reset input's live value");
-        assert_eq!(
-            refusal.refusal_code,
-            ControlOperationRefusalCode::NodeNotRunning
-        );
-        assert_eq!(
-            refusal.not_running_because,
-            Some(NodeNotRunningBecauseOnTheWire::PlaybackStopped),
-            "{refusal:?}"
-        );
-        assert_eq!(
-            engine.what_the_dimmer_reads(&stream_id, "flash"),
-            (json!(0.1), json!("saved"))
-        );
-
         engine
             .the_project_action_done("close_project", &project)
             .await;
@@ -213,7 +128,7 @@ async fn a_kept_live_value_survives_stop_and_a_restart_and_a_reset_one_is_gone_a
     .await;
     assert_eq!(
         restarted.what_the_dimmer_reads(&stream_id, "gain"),
-        (json!(0.4), json!("live"))
+        (json!(0.7), json!("live"))
     );
     assert_eq!(
         restarted.what_the_dimmer_reads(&stream_id, "flash"),
@@ -221,43 +136,19 @@ async fn a_kept_live_value_survives_stop_and_a_restart_and_a_reset_one_is_gone_a
     );
 }
 
-/// A node taken out of a playing stream takes its kept live values with it: a new runtime opening
+/// A node taken out of a running stream takes its kept live values with it: a new runtime opening
 /// the project after an undo puts the node back reads its input as saved.
 ///
 /// Mental-revert: leaving the removed node's keys in the project's store reads `gain` as live
 /// after the restart.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_node_takes_its_kept_live_values_with_it() {
-    the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_project_reopened(
-        PlaybackAtTheRemoval::Playing,
-    )
-    .await;
+    the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_project_reopened().await;
 }
 
-/// A node taken out of a stopped stream, which drops it with no commit, takes its kept live
-/// values with it too.
-///
-/// Mental-revert: tearing the node down as at a Stop on that drop leaves its key in the
-/// project's store and reads `gain` as live after the restart.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_node_removed_from_a_stopped_stream_takes_its_kept_live_values_with_it() {
-    the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_project_reopened(
-        PlaybackAtTheRemoval::Stopped,
-    )
-    .await;
-}
-
-/// Whether the stream plays when its dimmer is taken out.
-enum PlaybackAtTheRemoval {
-    Playing,
-    Stopped,
-}
-
-/// Set `gain` live on a playing dimmer, take the dimmer out with the playback as `playback`
-/// says, undo, close, and assert a new runtime opening the project reads no live `gain`.
-async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_project_reopened(
-    playback: PlaybackAtTheRemoval,
-) {
+/// Set `gain` live on a running dimmer, take the dimmer out, undo, close, and assert a new
+/// runtime opening the project reads no live `gain`.
+async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_project_reopened() {
     let project = a_project_whose_main_stream_holds_a_dimmer();
     let stream_id = project.stream_id_of("main");
     {
@@ -270,17 +161,7 @@ async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_proje
         engine
             .set_live_on_the_dimmer(&project, "gain", 0.7)
             .await
-            .expect("a playing stream takes a live gain");
-        if let PlaybackAtTheRemoval::Stopped = playback {
-            engine
-                .the_project_action_done("stop_playback", &project)
-                .await;
-            assert_eq!(
-                engine.what_the_dimmer_reads(&stream_id, "gain"),
-                (json!(0.7), json!("live")),
-                "a kept live value is held across the Stop"
-            );
-        }
+            .expect("a running stream takes a live gain");
         engine
             .the_answer_or_the_refusal_of(
                 "remove_node",

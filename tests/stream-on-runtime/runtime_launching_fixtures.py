@@ -133,13 +133,13 @@ def start_tatolabd(
 def start_tatolabd_running_stream(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ) -> "Callable[..., TatolabdUnderTest]":
-    """Start this test's `tatolabd`, then run `stream_or_graph` on it with `tatolab open --play`.
+    """Start this test's `tatolabd`, then run `stream_or_graph` on it with `tatolab open`.
 
     `start_tatolabd_running_stream(stream_or_graph, *,
     project_directory=None, node_interpreter=None, extra_environment=None,
     working_directory=None) -> TatolabdUnderTest`. `extra_environment` and
     `working_directory` are `tatolabd`'s, so the stream's node interpreters
-    inherit the environment. Returns as soon as `tatolab open --play` is started, its
+    inherit the environment. Returns as soon as `tatolab open` is started, its
     load not awaited: the run is `tatolabd.stream_runs[-1]`, and
     `await_loaded()` on it waits for the load, while a refused load ends that
     run with its refusal and leaves `tatolabd` serving.

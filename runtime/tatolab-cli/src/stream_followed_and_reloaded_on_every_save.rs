@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `tatolab dev`: an open of the project queued on the machine's runtime over a `/mcp/stdio`
-//! connection of this process's own, which runs it — a reload, keeping its playback, when the
+//! connection of this process's own, which runs it — a reload when the
 //! runtime refuses the open because the project is already open — the project's log followed by cursor from where it ended when
 //! `dev` started — each record under the project's folder name, across every load and restart,
 //! since the log is the project's — and a reload queued for every settled save, which replaces
-//! each stream and keeps the project's playback, or records it failed with its traceback in the
+//! each stream, or records it failed with its traceback in the
 //! log; the runtime refuses the reload of a closed project. A save of a
 //! `.py` file first refreshes every fragment whose graph generator that module defines. Ctrl-C ends
 //! the following and leaves the streams loaded. When the runtime goes away, `dev` waits for it
@@ -359,8 +359,8 @@ impl DevSession {
     /// The exit a stop signal earns while the log is followed: the project's streams run on.
     fn stop_following(&self) -> DevSessionStep {
         self.note(
-            "stopped following; the project's streams keep running — `tatolab stop` stops one, \
-             `tatolab rm` removes the project",
+            "stopped following; the project's streams keep running — `tatolab close` stops \
+             them, `tatolab rm` removes the project",
         );
         DevSessionStep::Exit(Ok(0))
     }

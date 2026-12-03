@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! End to end on the engine's own run, where the start creates its GPU context: a played project
-//! through stop, play, close and remove, and a run replacing a recorded location's stream.
+//! through close, open and remove, and a run replacing a recorded location's stream.
 
 use super::*;
 
@@ -42,15 +42,15 @@ async fn the_run_over_the_connection_once_finished(
     .await
 }
 
-/// A project opened over a `/mcp/stdio` connection, which plays it, is recorded and plays on once
-/// the connection drops, and `stop_playback`, `start_playback`, `close_project` and
-/// `remove_project` act on it through the tools.
+/// A project opened over a `/mcp/stdio` connection, which runs it, is recorded and runs on once
+/// the connection drops, and `close_project`, `open_project` and `remove_project` act on it
+/// through the tools.
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-async fn a_played_project_end_to_end_outlives_its_connection_through_stop_play_close_and_remove() {
+async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_and_remove() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera_stream_id = project.stream_id_of("camera");
@@ -96,19 +96,14 @@ async fn a_played_project_end_to_end_outlives_its_connection_through_stop_play_c
     let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
     for (tool_name, arguments, state_the_action_leaves) in [
         (
-            "stop_playback",
-            json!({ "project_directory": project.path() }),
-            json!("stopped"),
-        ),
-        (
-            "start_playback",
-            json!({ "project_directory": project.path() }),
-            json!("running"),
-        ),
-        (
             "close_project",
             json!({ "project_directory": project.path() }),
-            Value::Null,
+            json!("closed"),
+        ),
+        (
+            "open_project",
+            json!({ "project_directory": project.path() }),
+            json!("running"),
         ),
         (
             "remove_project",
