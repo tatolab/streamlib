@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, ProtocolObject};
+use objc2::runtime::{Bool, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession,
@@ -19,17 +19,13 @@ use objc2_av_foundation::{
     AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureOutput, AVCaptureSession,
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
-use objc2_core_foundation::{CFRetained, CFString};
+use objc2_core_foundation::CFRetained;
 use objc2_core_media::{
     CMClock, CMFormatDescription, CMSampleBuffer, CMSyncConvertTime, CMTime, CMTimeFlags,
     CMVideoFormatDescriptionGetDimensions,
 };
-use objc2_core_video::{
-    CVPixelBufferGetHeight, CVPixelBufferGetIOSurface, CVPixelBufferGetWidth,
-    CVPixelFormatDescriptionArrayCreateWithAllPixelFormatTypes, kCVPixelBufferHeightKey,
-    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
-};
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSObject, NSObjectProtocol, NSString};
+use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetIOSurface, CVPixelBufferGetWidth};
+use objc2_foundation::{NSArray, NSObject, NSObjectProtocol};
 use objc2_io_surface::{IOSurfaceID, IOSurfaceRef};
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostColorInfo, ModuleHostForeignIOSurface, ModuleHostLogLevel,
@@ -38,6 +34,10 @@ use tatolab_module_sdk::{
 };
 
 use crate::avfoundation_camera_access_refusal::camera_access_refusal;
+use crate::avfoundation_video_output_settings::{
+    ensure_core_video_pixel_format_dictionary_is_built, video_settings_delivering,
+};
+use crate::camera_delivered_extent::{CameraDeliveredExtent, CameraDeliveredExtentOfAFrame};
 use crate::camera_frame_publication::{
     CAMERA_LOG_TARGET, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
     CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
@@ -245,9 +245,7 @@ fn format_candidate_describing(format: &AVCaptureDeviceFormat) -> AvFoundationFo
     }
 }
 
-/// What the device negotiated when the capture started. Another app opening
-/// the same camera can change its extent later; frames follow the extent they
-/// arrive at.
+/// What the device negotiated; another app can change its extent later.
 #[derive(Debug, Clone)]
 pub struct NegotiatedAvFoundationCaptureFormat {
     pub device_id: String,
@@ -527,54 +525,6 @@ impl AvFoundationCaptureSessionRequest<'_> {
     }
 }
 
-/// Build CoreVideo's pixel-format dictionary once, before any session asks
-/// for a format: CoreVideo builds it lazily and unguarded, and two threads
-/// building it at once crash.
-fn ensure_core_video_pixel_format_dictionary_is_built() {
-    static BUILT: OnceLock<()> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let _every_pixel_format_description =
-            CVPixelFormatDescriptionArrayCreateWithAllPixelFormatTypes(None);
-    });
-}
-
-/// The output settings that make every delivered buffer IOSurface-backed, in
-/// the negotiated pixel format, at the negotiated extent.
-fn video_settings_delivering(
-    format: &NegotiatedAvFoundationCaptureFormat,
-) -> Retained<NSDictionary<NSString, AnyObject>> {
-    // SAFETY: the keys are CoreVideo-exported constants, and a `CFString` is
-    // toll-free bridged to `NSString`.
-    let key = |cf_key: &CFString| -> &NSString { unsafe { &*(cf_key as *const CFString).cast() } };
-    // SAFETY: as above.
-    let (pixel_format_key, width_key, height_key, iosurface_properties_key) = unsafe {
-        (
-            key(kCVPixelBufferPixelFormatTypeKey),
-            key(kCVPixelBufferWidthKey),
-            key(kCVPixelBufferHeightKey),
-            key(kCVPixelBufferIOSurfacePropertiesKey),
-        )
-    };
-    let pixel_format = NSNumber::new_u32(format.core_video_pixel_format);
-    let width = NSNumber::new_u32(format.width);
-    let height = NSNumber::new_u32(format.height);
-    let no_iosurface_properties = NSDictionary::<NSString, AnyObject>::new();
-    NSDictionary::from_slices(
-        &[
-            pixel_format_key,
-            width_key,
-            height_key,
-            iosurface_properties_key,
-        ],
-        &[
-            pixel_format.as_ref(),
-            width.as_ref(),
-            height.as_ref(),
-            no_iosurface_properties.as_ref(),
-        ],
-    )
-}
-
 /// The running session, held weakly by the frame delivery its output calls
 /// into — the session holds the output, which holds the delegate, which holds
 /// the delivery.
@@ -601,16 +551,13 @@ unsafe impl Send for IOSurfaceAdoptedAsSurface {}
 
 /// What changes per frame, touched only from the sample-buffer queue and the
 /// stop that drained it.
-#[derive(Default)]
 struct AvFoundationCaptureProgress {
     adopted_by_iosurface_id: HashMap<IOSurfaceID, IOSurfaceAdoptedAsSurface>,
     reporting_window: CaptureLoopReportingWindow,
     frames_published_in_total: u64,
-    /// The last refusal logged, so a refusal repeating every frame is logged
-    /// once and a different one is logged again.
+    /// Logged once while it repeats.
     last_refusal_logged: Option<String>,
-    /// The extent frames arrived at last, once one has.
-    delivered_extent: Option<(u32, u32)>,
+    delivered_extent: CameraDeliveredExtent,
 }
 
 /// What the sample-buffer delegate delivers each frame through.
@@ -757,46 +704,36 @@ impl AvFoundationFrameDelivery {
             .map_err(|refusal| refusal.to_string())
     }
 
-    /// The extent a frame arrived at, logged when it differs from the last
-    /// one's: another app opening the camera can change the device's format
-    /// under a running capture, and AVFoundation then delivers that app's
-    /// extent here too, so the frames follow it rather than stop.
+    /// The extent a frame arrived at, which frames follow when another app
+    /// changes the camera's format under the capture.
     fn follow_the_delivered_extent(
         &self,
         capture_progress: &mut AvFoundationCaptureProgress,
         delivered_width: usize,
         delivered_height: usize,
     ) -> Result<(u32, u32), String> {
-        let (Ok(width), Ok(height)) = (
-            u32::try_from(delivered_width),
-            u32::try_from(delivered_height),
-        ) else {
-            return Err(format!(
-                "a frame arrived at {delivered_width}x{delivered_height}, an extent too large to convert"
-            ));
-        };
-        if width == 0 || height == 0 {
-            return Err(format!(
-                "a frame arrived at {width}x{height}, with no pixels"
-            ));
-        }
-        let previous_extent = capture_progress
-            .delivered_extent
-            .unwrap_or((self.format.width, self.format.height));
-        if previous_extent != (width, height) {
+        let delivered =
+            (capture_progress.delivered_extent).follow(delivered_width, delivered_height)?;
+        if let CameraDeliveredExtentOfAFrame::Changed {
+            width,
+            height,
+            previous_width,
+            previous_height,
+        } = delivered
+        {
             self.module_host.log(
                 ModuleHostLogLevel::Warn,
                 CAMERA_LOG_TARGET,
                 &format!(
-                    "camera {:?} now delivers {width}x{height} instead of {}x{}, likely because \
-                     another app opened it at that size; publishing frames at {width}x{height}",
-                    self.format.device_name, previous_extent.0, previous_extent.1
+                    "camera {:?} now delivers {width}x{height} instead of \
+                     {previous_width}x{previous_height}, likely because another app opened it \
+                     at that size; publishing frames at {width}x{height}",
+                    self.format.device_name
                 ),
             );
             capture_progress.adopted_by_iosurface_id.clear();
         }
-        capture_progress.delivered_extent = Some((width, height));
-        Ok((width, height))
+        Ok(delivered.extent())
     }
 
     /// The surface `iosurface` was adopted as, adopting it at `width` x
@@ -997,7 +934,13 @@ impl AvFoundationZeroCopyCameraCapture {
             is_delivering: AtomicBool::new(true),
             capture_session_for_its_clock: OnceLock::new(),
             synchronization_clock: OnceLock::new(),
-            capture_progress: Mutex::new(AvFoundationCaptureProgress::default()),
+            capture_progress: Mutex::new(AvFoundationCaptureProgress {
+                adopted_by_iosurface_id: HashMap::new(),
+                reporting_window: CaptureLoopReportingWindow::default(),
+                frames_published_in_total: 0,
+                last_refusal_logged: None,
+                delivered_extent: CameraDeliveredExtent::negotiated(format.width, format.height),
+            }),
         });
         let capture_session_control = Arc::new(Mutex::new(AvFoundationCaptureSessionControl {
             capture_device: CaptureDeviceConfiguredOnItsControlQueue {
