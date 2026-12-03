@@ -299,3 +299,36 @@ fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
     assert_eq!(playing.stream.status(), RuntimeStatus::Started);
     playing.stream.stop().expect("the stream stops");
 }
+
+/// While the stream's time is held, a setting set and a wire made into it are handed to the
+/// node at once, as they are while it runs: holding time holds nothing else.
+///
+/// Mental-revert: holding a stream's time by holding its nodes hands the reader neither value.
+#[test]
+#[serial]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+fn a_setting_set_and_a_wire_made_while_the_streams_time_is_held_are_handed_to_its_node_at_once() {
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let playing = a_playing_stream(project_directory.path());
+    playing.stream.hold_its_stream_time(true);
+
+    set(
+        &playing.stream,
+        playing.reader_uuid,
+        "kernel_size",
+        json!(5),
+    );
+    assert_eq!(
+        the_kernel_size_once_handed(playing.reader_uuid, &json!(5)),
+        Some(json!(5))
+    );
+    playing.wire_the_source_into_the_kernel_size();
+    assert_eq!(playing.write_until_handed(7), Some(json!(7)));
+
+    assert!(playing.stream.stream_time_is_held());
+    playing.assert_set_up_once_and_started();
+    playing.stream.stop().expect("the stream stops");
+}

@@ -25,9 +25,9 @@ pub enum NodeSchedulingLoopControl {
 
 /// The clock a continuous loop paces on.
 pub trait ClockANodeSchedulingLoopPacesOn {
-    /// Its time now, in nanoseconds.
+    /// Its pace time now, in nanoseconds, which a held stream time does not stop.
     fn now_ns(&self) -> i64;
-    /// Machine nanoseconds until it reaches `deadline_ns`, as it runs now;
+    /// Machine nanoseconds until its pace reaches `deadline_ns`, as it runs now;
     /// zero or less once it has.
     fn machine_ns_until(&self, deadline_ns: i64) -> i64;
     /// Whether it advances one step at a time behind the step barrier now.
@@ -36,7 +36,7 @@ pub trait ClockANodeSchedulingLoopPacesOn {
 
 impl ClockANodeSchedulingLoopPacesOn for StreamClock {
     fn now_ns(&self) -> i64 {
-        StreamClock::now_ns(self)
+        StreamClock::pace_now_ns(self)
     }
 
     fn machine_ns_until(&self, deadline_ns: i64) -> i64 {

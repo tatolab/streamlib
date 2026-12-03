@@ -322,6 +322,7 @@ async fn list_streams_answers_each_streams_id_display_name_location_state_node_c
                     "capture_devices_whose_access_was_never_asked_for": [],
                     "action": null,
                     "step": null,
+                    "time_held": false,
                 }]
             }),
             "arguments {arguments}"

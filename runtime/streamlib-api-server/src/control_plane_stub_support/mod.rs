@@ -728,6 +728,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     ),
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
                     stream_action_under_way: None,
+                    stream_time_held: false,
                 }]
             }
             fn set_stream_clock_scale(
@@ -737,6 +738,15 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::context::StreamClockReading> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
                     "set_stream_clock_scale",
+                ))
+            }
+            fn hold_stream_time(
+                &self,
+                _stream_id: &str,
+                _held: bool,
+            ) -> ::streamlib::sdk::error::Result<()> {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+                    "set_stream_time_held",
                 ))
             }
             fn lock_the_python_requirements_of_the_project_in(

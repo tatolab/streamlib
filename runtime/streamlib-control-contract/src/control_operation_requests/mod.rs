@@ -51,6 +51,7 @@ pub use node_type_requests::{
 pub use playback_and_stream_action_requests::{
     OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,
     STREAM_ACTION_STREAM_ARGUMENT_DESCRIPTION, SetStreamClockScaleRequest,
+    SetStreamTimeHeldRequest,
 };
 pub use project_file_and_view_requests::{
     CheckProjectCodeRequest, CloseViewerRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,

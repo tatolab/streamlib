@@ -195,6 +195,7 @@ impl Runner {
                         ),
                         capture_devices_whose_access_was_never_asked_for: Vec::new(),
                         stream_action_under_way: Some(working_on_it.clone()),
+                        stream_time_held: false,
                     }),
                 }
             }

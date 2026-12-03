@@ -90,3 +90,62 @@ fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
         StreamListingState::Running
     );
 }
+
+/// A stream whose time is held lists running and held, is recorded held, and is loaded with
+/// its time held at the runtime's next start until it is released.
+///
+/// Mental-revert: a hold kept only on the clock the stream runs on now loads it running free
+/// at the next start.
+#[test]
+#[serial]
+fn a_held_stream_time_is_listed_and_kept_across_the_runtimes_restart_until_released() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let camera = project.stream_id_of("camera");
+    a_project_opened_on(&runner, &project);
+    let the_clock_of = |runner: &Runner| {
+        Arc::clone(
+            &runner
+                .loaded_stream_of_the_id(&camera)
+                .unwrap()
+                .runtime_context_while_started()
+                .expect("the stream is started")
+                .stream_clock,
+        )
+    };
+
+    runner
+        .hold_stream_time(&camera, true)
+        .expect("a loaded stream's time is held");
+
+    assert!(the_clock_of(&runner).is_held());
+    let listed = runner.list_streams();
+    assert_eq!(
+        (listed[0].state, listed[0].stream_time_held),
+        (StreamListingState::Running, true)
+    );
+    assert!(the_record_of(state_directory.path(), &camera).stream_time_held);
+    drop(runner);
+
+    let restarted = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    restarted.reload_every_recorded_stream_not_closed_at_once();
+    assert!(the_clock_of(&restarted).is_held());
+    assert!(restarted.list_streams()[0].stream_time_held);
+
+    restarted
+        .hold_stream_time(&camera, false)
+        .expect("a held stream's time is released");
+    assert!(!the_clock_of(&restarted).is_held());
+    assert!(!restarted.list_streams()[0].stream_time_held);
+    assert!(!the_record_of(state_directory.path(), &camera).stream_time_held);
+}
+
+/// A hold is refused, changing nothing, for a stream that is not loaded.
+#[test]
+#[serial]
+fn holding_the_time_of_a_stream_that_is_not_loaded_is_refused() {
+    let runner = a_runner_recording_its_streams_in(None);
+    let refusal = refusal_of(runner.hold_stream_time("nowhere", true));
+    assert!(refusal.contains("`nowhere`"), "{refusal}");
+}

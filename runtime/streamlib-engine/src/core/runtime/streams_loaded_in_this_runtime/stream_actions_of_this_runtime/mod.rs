@@ -559,6 +559,8 @@ pub struct StreamListing {
     pub capture_devices_whose_access_was_never_asked_for: Vec<PrivacyGatedCaptureDevice>,
     /// The stream action working on it while one is queued or running.
     pub stream_action_under_way: Option<StreamActionWorkingOnAStream>,
+    /// Whether its stream time is held, loaded or as its record keeps it.
+    pub stream_time_held: bool,
 }
 
 /// How many of the runtime's crashes in a row a recorded stream is implicated
@@ -631,6 +633,8 @@ struct OneStreamAStreamActionLoads<'load> {
     capture_device_access_prompting: CaptureDeviceAccessPrompting,
     /// Why none of the stream's node code is read, every node held as written.
     why_none_of_its_node_code_is_read: Option<String>,
+    /// Whether its stream time is held.
+    stream_time_held: bool,
     /// Abandons the load once it reports true.
     is_interrupted: &'load dyn Fn() -> bool,
 }
@@ -651,6 +655,7 @@ impl<'load> OneStreamAStreamActionLoads<'load> {
             stream_environment: record.stream_environment(),
             capture_device_access_prompting: CaptureDeviceAccessPrompting::MayAskTheUser,
             why_none_of_its_node_code_is_read: None,
+            stream_time_held: record.stream_time_held,
             is_interrupted: &is_the_machines_shutdown_requested,
         }
     }
@@ -831,6 +836,7 @@ mod recorded_stream_reload;
 mod refused_starts_made_again;
 mod stream_action_queue;
 mod stream_records;
+mod stream_time_actions;
 mod streams_to_read_or_edit;
 
 pub use streams_to_read_or_edit::StreamsToReadOrEdit;

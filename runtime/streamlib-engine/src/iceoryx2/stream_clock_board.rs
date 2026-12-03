@@ -330,6 +330,35 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_reads_a_real_time_streams_time_held_and_carried_on_off_its_board() {
+        let service_name = a_board_service_name();
+        let clock = StreamClock::starting_at(StreamClockSpec::Real, 1_000);
+        let board = Iceoryx2Node::for_this_test_process()
+            .create_stream_clock_board(&service_name, clock.published())
+            .expect("the engine creates a real-time stream's clock board");
+        let clock = clock.published_on(board);
+        let reader = Iceoryx2Node::for_this_test_process()
+            .open_stream_clock_board_reader(&service_name)
+            .expect("a helper opens the board its engine named");
+
+        clock.hold_where_it_stands_at(4_000);
+        let held = reader.read();
+        assert_eq!(stream_time_ns_on_a_published_clock(&held, 4_000), 4_000);
+        assert_eq!(stream_time_ns_on_a_published_clock(&held, 60_000), 4_000);
+
+        clock.carry_on_from_where_it_was_held_at(60_000);
+        let carried_on = reader.read();
+        assert_eq!(
+            stream_time_ns_on_a_published_clock(&carried_on, 60_000),
+            4_000
+        );
+        assert_eq!(
+            stream_time_ns_on_a_published_clock(&carried_on, 61_000),
+            5_000
+        );
+    }
+
+    #[test]
     fn a_helper_listening_for_a_publish_wakes_when_its_engine_publishes() {
         let service_name = a_board_service_name();
         let engine_node = Iceoryx2Node::for_this_test_process();

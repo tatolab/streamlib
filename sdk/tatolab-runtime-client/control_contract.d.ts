@@ -598,6 +598,12 @@ export interface ListStreamsToolResultStream {
    * stream is `preparing`.
    */
   step?: StreamActionStepOnTheWire | null;
+  /**
+   * Whether its time is held while its nodes keep running, as `set_stream_time_held` set it;
+   * kept on its record while it is not loaded. Absent from the listing of a runtime older than
+   * contract 6 revision 2, which reads as not held.
+   */
+  time_held?: boolean;
 }
 
 /**
@@ -5982,6 +5988,34 @@ export interface SetStreamClockScaleToolResult {
 }
 
 /**
+ * `set_stream_time_held`'s params.
+ */
+export interface SetStreamTimeHeldRequest {
+  /**
+   * The stream, by the stream id `list_streams` reports; it is loaded.
+   */
+  stream: string;
+  /**
+   * True holds the stream's time where it stands while every node keeps running; false carries it on from where it was held.
+   */
+  held: boolean;
+}
+
+/**
+ * The `set_stream_time_held` tool's result.
+ */
+export interface SetStreamTimeHeldToolResult {
+  /**
+   * The stream's id.
+   */
+  stream: string;
+  /**
+   * Whether its time is held from now on.
+   */
+  time_held: boolean;
+}
+
+/**
  * `create_project`'s params.
  */
 export interface CreateProjectRequest {
@@ -6762,6 +6796,8 @@ export interface ControlContractComponents {
   CloseViewerToolResult: CloseViewerToolResult;
   SetStreamClockScaleRequest: SetStreamClockScaleRequest;
   SetStreamClockScaleToolResult: SetStreamClockScaleToolResult;
+  SetStreamTimeHeldRequest: SetStreamTimeHeldRequest;
+  SetStreamTimeHeldToolResult: SetStreamTimeHeldToolResult;
   CreateProjectRequest: CreateProjectRequest;
   CreateProjectToolResult: CreateProjectToolResult;
   ListSamplesRequest: ListSamplesRequest;
@@ -7658,6 +7694,17 @@ export interface ControlOperations {
     result: SetStreamClockScaleToolResult;
   };
   /**
+   * Hold a loaded stream's time while every node keeps running, or release it.
+   *
+   * Hold the stream's time where it stands when `held` is true, or carry it on from where it was held when false. While it is held every node keeps running each frame: `ctx.time` and every write stamp stand at the stream time the hold landed on, a continuous node keeps its pace and a node fed by a live device keeps writing new frames, and every input set, link and graph edit applies at once. The stream still lists `running`, with `time_held` true. Released, stream time carries on from where it stood, never jumping or running backwards, and from then on runs behind the clock's pace by the time it was held; on a real-time stream that pace is the machine's clock, which runs on while its stream time is held, so once released the stream's time trails the machine's clock by the time it was held. The hold is recorded, so the stream stays held across the runtime's restarts and a close and open of its project until it is released. Holding a held stream or releasing one that runs changes nothing. Refused for a stream that is not loaded.
+   *
+   * Since contract version 6, stable.
+   */
+  set_stream_time_held: {
+    params: SetStreamTimeHeldRequest;
+    result: SetStreamTimeHeldToolResult;
+  };
+  /**
    * Queue the creation of a project from the starter or a sample.
    *
    * Create a project — the one `tatolab new` creates: the starter, its `tatolab-project.json`, one stream asset `streams/main.graph.json` holding the test pattern's one source, `pyproject.toml`, `.python-version` and `.gitignore`, or, given a `sample` that `list_samples` lists, a copy of that sample project under a new project UUID — committed as the first commit of the project's history, in `project_directory`, or with none in a folder `<adjective>-<noun>` drawn under `~/streams`, and queue its open, answering at once with the action's id as `action`, the stream id its `main` runs under as `stream`, and the resolved `project_directory`. The action writes the project's files, then opens it as `open_project` does — reads its graph documents, makes its `.venv`, however long uv takes, and starts its stream — the project named after its folder and its `main` stream shown under the folder's name. A directory already holding a file the create writes fails the action with nothing written. Follow it with `describe_stream_action` and `logs`; the project is recorded and re-loaded whenever the runtime starts, so a later session finds it in `list_streams`. Refused only for a `sample` the runtime unit does not carry, naming the ones it does, a relative `project_directory`, one that cannot be created, or, with none, a `HOME` that is unset or not absolute or a draw that finds no free folder.
@@ -7758,7 +7805,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 1;
+export declare const CONTROL_CONTRACT_REVISION: 2;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

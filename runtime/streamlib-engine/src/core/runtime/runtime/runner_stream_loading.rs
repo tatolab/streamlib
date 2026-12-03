@@ -248,6 +248,7 @@ impl Runner {
         self.refuse_a_stream_id_already_loaded(&stream_id)?;
         let project_directory = load_options.resolved_project_directory(&stream_id)?;
         let why_none_of_its_node_code_is_read = load_options.why_none_of_its_node_code_is_read;
+        let stream_time_held = load_options.stream_time_held;
         let stream = LoadedStreamInThisRuntime::new(
             Arc::clone(&self.engine_resources_shared_by_every_stream),
             LoadedStreamNaming {
@@ -262,6 +263,7 @@ impl Runner {
             load_options.capture_device_access_prompting,
             teardown_watchdog_budget,
             holding,
+            stream_time_held,
         )?;
         if let Some(why_none_of_its_node_code_is_read) = why_none_of_its_node_code_is_read {
             stream
