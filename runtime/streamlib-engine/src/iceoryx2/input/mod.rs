@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 
 use super::audio_window::{
     AudioWindowAccumulator, AudioWindowContractMatchingADeviceStream,
-    DeviceMatchedAudioWindowContractsByInputPort,
+    DeviceMatchedAudioWindowContractsByInputPort, ResolvedAudioWindowContract,
 };
 use super::channel_name::InboundLinkName;
 use super::function_node_island_input_port::InputPortFedByAFunctionNodeIsland;
@@ -249,11 +249,16 @@ impl PortReadiness {
             InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat => {
                 PortReadiness::NothingIsWaiting
             }
-            InstalledInputPortAudioWindowing::Windowed(stage) => PortReadiness::AWindowedPort {
-                stage: Arc::clone(stage),
-                queued_output_frame_equivalents: port_config.mailbox.queued_frame_measure_total(),
-                the_mailbox_is_full: port_config.mailbox.len() >= port_config.mailbox.capacity(),
-            },
+            InstalledInputPortAudioWindowing::Windowed { stage, .. } => {
+                PortReadiness::AWindowedPort {
+                    stage: Arc::clone(stage),
+                    queued_output_frame_equivalents: port_config
+                        .mailbox
+                        .queued_frame_measure_total(),
+                    the_mailbox_is_full: port_config.mailbox.len()
+                        >= port_config.mailbox.capacity(),
+                }
+            }
         }
     }
 
@@ -307,14 +312,27 @@ enum InstalledInputPortAudioWindowing {
     /// reach the reader exactly as they were published.
     NotWindowed,
     AwaitingItsDeviceStreamFormat,
-    /// The port windows through this stage.
-    Windowed(SharedAudioWindowStage),
+    /// The port windows through `stage`, by the contract `resolved_from` names.
+    Windowed {
+        stage: SharedAudioWindowStage,
+        resolved_from: WindowContractResolvedFrom,
+    },
+}
+
+/// Where the contract a windowed port windows by came from.
+#[derive(Clone, Copy, PartialEq)]
+enum WindowContractResolvedFrom {
+    /// The port states its values outright.
+    ItsDeclaration,
+    /// The port declares `audio_window = match_device`, and the device its node opened last
+    /// resolved it to this contract.
+    ItsDevice(ResolvedAudioWindowContract),
 }
 
 impl InstalledInputPortAudioWindowing {
     /// Whether this port reads through `stage` itself, not one installed since.
     fn installs_stage(&self, stage: &SharedAudioWindowStage) -> bool {
-        matches!(self, InstalledInputPortAudioWindowing::Windowed(installed) if Arc::ptr_eq(installed, stage))
+        matches!(self, InstalledInputPortAudioWindowing::Windowed { stage: installed, .. } if Arc::ptr_eq(installed, stage))
     }
 
     /// Whether the port declared a window contract, settled or not.
@@ -322,21 +340,34 @@ impl InstalledInputPortAudioWindowing {
         !matches!(self, InstalledInputPortAudioWindowing::NotWindowed)
     }
 
+    /// Whether the port already windows by `contract`, settled from its device.
+    fn windows_by_its_device_as(&self, contract: ResolvedAudioWindowContract) -> bool {
+        matches!(
+            self,
+            InstalledInputPortAudioWindowing::Windowed { resolved_from, .. }
+                if *resolved_from == WindowContractResolvedFrom::ItsDevice(contract)
+        )
+    }
+
     /// Why this port cannot take a contract settled from a device stream, or
-    /// `None` when it can: it is waiting for one, or `settled_from_its_device`
-    /// says it already windows by one, which a device opened anew replaces.
+    /// `None` when it can: it waits for one, or windows by one that a device
+    /// opened anew replaces.
     ///
     /// The state, not a bare bool: the difference between "you declared no
     /// contract" and "you declared its values outright" is the whole of what a
     /// caller needs to fix it.
-    fn why_it_cannot_be_settled(&self, settled_from_its_device: bool) -> Option<&'static str> {
+    fn why_it_cannot_be_settled(&self) -> Option<&'static str> {
         match self {
-            InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat => None,
+            InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat
+            | InstalledInputPortAudioWindowing::Windowed {
+                resolved_from: WindowContractResolvedFrom::ItsDevice(_),
+                ..
+            } => None,
             InstalledInputPortAudioWindowing::NotWindowed => Some("it declares no window contract"),
-            InstalledInputPortAudioWindowing::Windowed(_) if settled_from_its_device => None,
-            InstalledInputPortAudioWindowing::Windowed(_) => {
-                Some("its contract states its values outright")
-            }
+            InstalledInputPortAudioWindowing::Windowed {
+                resolved_from: WindowContractResolvedFrom::ItsDeclaration,
+                ..
+            } => Some("its contract states its values outright"),
         }
     }
 }

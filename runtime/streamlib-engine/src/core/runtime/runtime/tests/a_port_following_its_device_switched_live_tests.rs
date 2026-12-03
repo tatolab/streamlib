@@ -17,26 +17,29 @@ use crate::core::runtime::streams_loaded_in_this_runtime::loaded_stream::InputVa
 use crate::iceoryx2::{AudioWindowContractMatchingADeviceStream, InputMailboxes};
 use crate::sdk::nodes::{Input, computed};
 
-/// The rate and channel count the stub device opens at before any is set: the default device's.
-const THE_DEFAULT_DEVICES_FORMAT: (u32, u32) = (48_000, 2);
+/// The format the stub device opens at before any is set: the default device's.
+const THE_DEFAULT_DEVICES_FORMAT: AudioStreamFormat = a_stub_device_format(48_000, 2);
 
-/// Open the stub device, which opens at whatever `sample_rate` and `channels` it is given, and
-/// settle the node's `audio` port from the format it opened at, its window ten milliseconds of it.
-fn open_the_stub_device_and_settle_the_port_from_it(
-    inputs: &InputMailboxes,
-    (sample_rate, channels): (u32, u32),
-) -> Result<AudioStreamFormat> {
-    let opened_at = AudioStreamFormat {
+const fn a_stub_device_format(sample_rate: u32, channels: u32) -> AudioStreamFormat {
+    AudioStreamFormat {
         sample_rate,
         channels,
         sample_format: AudioSampleFormat::F32,
-    };
+    }
+}
+
+/// Open the stub device, which opens in whatever format it is asked for, and settle the node's
+/// `audio` port from `opened_at`, its window ten milliseconds of it.
+fn open_the_stub_device_and_settle_the_port_from_it(
+    inputs: &InputMailboxes,
+    opened_at: AudioStreamFormat,
+) -> Result<AudioStreamFormat> {
     inputs.settle_a_ports_device_matched_audio_window_contract(
         "audio",
         &AudioWindowContractMatchingADeviceStream {
             device_stream_format: opened_at,
-            window_size_in_per_channel_samples: sample_rate / 100,
-            hop_in_per_channel_samples: sample_rate / 100,
+            window_size_in_per_channel_samples: opened_at.sample_rate / 100,
+            hop_in_per_channel_samples: opened_at.sample_rate / 100,
         },
     )?;
     Ok(opened_at)
@@ -62,7 +65,7 @@ fn a_node_following_its_stub_device(
         computed(move |_ctx| {
             open_the_stub_device_and_settle_the_port_from_it(
                 &inputs,
-                (*device_sample_rate.get(), *device_channels.get()),
+                a_stub_device_format(*device_sample_rate.get(), *device_channels.get()),
             )
         })
     };

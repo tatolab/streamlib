@@ -391,7 +391,7 @@ fn a_read_holding_a_stage_from_before_a_rewire_feeds_it_nothing_from_the_new_wir
         "300 of 512 samples is not a window"
     );
     let stage_the_read_took = match &mailboxes.ports.lock()["in"].audio_windowing {
-        InstalledInputPortAudioWindowing::Windowed(stage) => Arc::clone(stage),
+        InstalledInputPortAudioWindowing::Windowed { stage, .. } => Arc::clone(stage),
         _ => panic!("the port windows"),
     };
 

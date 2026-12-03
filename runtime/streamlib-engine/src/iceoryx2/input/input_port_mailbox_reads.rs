@@ -222,7 +222,7 @@ impl InputMailboxesInner {
             // Nothing, and deliberately not the bag underneath: a port whose
             // contract is unsettled has no exact size to cut one to.
             InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat => Ok(None),
-            InstalledInputPortAudioWindowing::Windowed(stage) => {
+            InstalledInputPortAudioWindowing::Windowed { stage, .. } => {
                 self.next_window_out_of_the_stage(port, &stage)
             }
         }

@@ -15,20 +15,21 @@ use crate::iceoryx2::read_mode::ReadMode;
 
 use super::{
     ClaimOfThePooledGpuFrameAMessageNames, InputMailboxesInner, InstalledInputPortAudioWindowing,
-    NewestOfEachMemberPutAtTheRead, PortConfig, SharedAudioWindowStage, WindowedPortInboundLink,
-    WindowedPortStageInstallation,
+    NewestOfEachMemberPutAtTheRead, PortConfig, SharedAudioWindowStage, WindowContractResolvedFrom,
+    WindowedPortInboundLink, WindowedPortStageInstallation,
 };
 
 /// One windowed port's mailbox, stage and read mode, built from the contract
-/// that drives them.
+/// that drives them, which `resolved_from` says where it came from.
 ///
 /// Written once because two callers must produce exactly the same port: the
 /// wiring path, for a contract already settled when the link is wired, and the
-/// settle, for one that arrives at `setup()`.
+/// settle, for one its device gives.
 fn windowed_port_config(
     port: &str,
     read_mode: ReadMode,
     contract: ResolvedAudioWindowContract,
+    resolved_from: WindowContractResolvedFrom,
 ) -> PortConfig {
     // Shared by the mailbox's measure, which writes every arriving bag's
     // format into it, and the stage, which reads it so its readiness floor is
@@ -40,13 +41,14 @@ fn windowed_port_config(
                 contract,
                 Arc::clone(&latest_queued_source_audio_format),
             )),
-        audio_windowing: InstalledInputPortAudioWindowing::Windowed(Arc::new(
-            parking_lot::Mutex::new(AudioWindowAccumulator::new(
+        audio_windowing: InstalledInputPortAudioWindowing::Windowed {
+            stage: Arc::new(parking_lot::Mutex::new(AudioWindowAccumulator::new(
                 port,
                 contract,
                 latest_queued_source_audio_format,
-            )),
-        )),
+            ))),
+            resolved_from,
+        },
         dropped_bag_counter_of_the_bag_last_handed_to_the_reader: None,
         newest_of_each_member_put_at_the_read: NewestOfEachMemberPutAtTheRead::default(),
         borrow_quota: DEFAULT_INPUT_PORT_BORROW_QUOTA,
@@ -149,6 +151,38 @@ impl InputMailboxesInner {
         read_mode: ReadMode,
         contract: ResolvedAudioWindowContract,
     ) {
+        self.insert_windowed_port(
+            port,
+            read_mode,
+            contract,
+            WindowContractResolvedFrom::ItsDeclaration,
+        );
+    }
+
+    /// [`Self::add_windowed_port`] for a port declaring `audio_window = match_device`, by the
+    /// contract its node's device settled before the port was wired, which a device opened anew
+    /// settles again.
+    pub(crate) fn add_port_windowed_by_its_device(
+        &self,
+        port: &str,
+        read_mode: ReadMode,
+        contract: ResolvedAudioWindowContract,
+    ) {
+        self.insert_windowed_port(
+            port,
+            read_mode,
+            contract,
+            WindowContractResolvedFrom::ItsDevice(contract),
+        );
+    }
+
+    fn insert_windowed_port(
+        &self,
+        port: &str,
+        read_mode: ReadMode,
+        contract: ResolvedAudioWindowContract,
+        resolved_from: WindowContractResolvedFrom,
+    ) {
         tracing::debug!(
             port = port,
             buffer_size = contract.windowed_port_mailbox_depth(),
@@ -161,7 +195,7 @@ impl InputMailboxesInner {
         );
         self.ports.lock().insert(
             port.to_string(),
-            windowed_port_config(port, read_mode, contract),
+            windowed_port_config(port, read_mode, contract, resolved_from),
         );
     }
 
@@ -179,15 +213,9 @@ impl InputMailboxesInner {
             },
         )?;
 
-        let settled_before = self
-            .device_matched_audio_window_contracts
-            .settled_for_input_port(port);
         let mut ports = self.ports.lock();
         if let Some(existing) = ports.get_mut(port) {
-            if let Some(refusal) = existing
-                .audio_windowing
-                .why_it_cannot_be_settled(settled_before.is_some())
-            {
+            if let Some(refusal) = existing.audio_windowing.why_it_cannot_be_settled() {
                 return Err(Error::Configuration(format!(
                     "input port '{port}' cannot be settled from a device stream: {refusal}. \
                      Only a port declaring `audio_window = match_device` resolves from the \
@@ -196,14 +224,15 @@ impl InputMailboxesInner {
             }
             // A device opened again in the format it had keeps the stage it
             // has, and the part of a window that stage holds.
-            if matches!(
-                existing.audio_windowing,
-                InstalledInputPortAudioWindowing::Windowed(_)
-            ) && settled_before == Some(contract)
-            {
+            if existing.audio_windowing.windows_by_its_device_as(contract) {
                 return Ok(());
             }
-            let mut settled = windowed_port_config(port, existing.mailbox.read_mode(), contract);
+            let mut settled = windowed_port_config(
+                port,
+                existing.mailbox.read_mode(),
+                contract,
+                WindowContractResolvedFrom::ItsDevice(contract),
+            );
             settled.borrow_quota = existing.borrow_quota;
             // Anything queued under no contract, or under the device's format
             // this one replaces, moves into the mailbox the contract sized,
