@@ -340,14 +340,18 @@ fn a_capture_opened_again_on_a_device_takes_it_over_from_the_stream_that_had_it(
         .failure_that_ended_the_stream()
         .expect("the stream taken over answers")
         .expect("the stream taken over has ended");
+    let tatolab_module_sdk::ModuleHostDeviceStreamEnded::ItsDeviceStoppedServing(stopped) = ended
+    else {
+        panic!("a stream taken over is its device's stop, not the host's: {ended:?}");
+    };
     assert_eq!(
-        ended.why,
+        stopped.why,
         tatolab_module_sdk::ModuleHostWhyTheDeviceRefused::Busy,
-        "a later open of its device holds it: {ended:?}"
+        "a later open of its device holds it: {stopped:?}"
     );
     assert!(
-        ended.words.contains("taken over by a later open"),
-        "{ended:?}"
+        stopped.words.contains("taken over by a later open"),
+        "{stopped:?}"
     );
     assert_eq!(
         second
@@ -395,14 +399,18 @@ fn a_playback_opened_again_on_a_device_takes_it_over_from_the_stream_that_had_it
         .failure_that_ended_the_stream()
         .expect("the stream taken over answers")
         .expect("the stream taken over has ended");
+    let tatolab_module_sdk::ModuleHostDeviceStreamEnded::ItsDeviceStoppedServing(stopped) = ended
+    else {
+        panic!("a stream taken over is its device's stop, not the host's: {ended:?}");
+    };
     assert_eq!(
-        ended.why,
+        stopped.why,
         tatolab_module_sdk::ModuleHostWhyTheDeviceRefused::Busy,
-        "a later open of its device holds it: {ended:?}"
+        "a later open of its device holds it: {stopped:?}"
     );
     assert!(
-        ended.words.contains("taken over by a later open"),
-        "{ended:?}"
+        stopped.words.contains("taken over by a later open"),
+        "{stopped:?}"
     );
     assert_eq!(
         second
