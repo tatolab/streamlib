@@ -19,14 +19,14 @@ use streamlib_engine::core::context::{
     AudioBlockRequestedByDevice, AudioSampleFormat, DEFAULT_OUTPUT_MONITOR_DEVICE_ID,
     WhyTheDeviceStreamEnded, open_playback_stream_in_requested_format,
 };
-#[cfg(target_os = "linux")]
-use streamlib_engine::core::error::WhyTheDeviceRefused;
 use streamlib_engine::core::context::{
     AudioClockConfig, AudioDeviceStreamRequest, CaptureDeviceAccessPrompting,
     CapturedAudioBlockFromDevice, RequestedAudioStreamFormat, SharedAudioDeviceBackend,
     SoftwareAudioClock, list_audio_capture_devices, open_capture_stream_in_requested_format,
     probe_audio_device_backend,
 };
+#[cfg(target_os = "linux")]
+use streamlib_engine::core::error::WhyTheDeviceRefused;
 
 #[path = "support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;

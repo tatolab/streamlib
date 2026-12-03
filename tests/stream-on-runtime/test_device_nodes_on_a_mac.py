@@ -77,8 +77,9 @@ DEVICE_OPENED_LINE_BY_NODE_NAME = {
 }
 CAMERA_OPENED = re.compile(r"CameraSource: .* \((?P<device>[^()]+)\) opened in ")
 CAMERA_ACCESS_DENIED = "Camera access is denied"
-#: The Core Audio transport of a microphone carried from an iPhone by Continuity.
-TRANSPORT_TYPE_CONTINUITY_WIRELESS = "ccwl"
+#: The Core Audio transports of a microphone carried from an iPhone by Continuity: wireless, and
+#: over a cable.
+TRANSPORT_TYPES_OF_CONTINUITY = ("ccwl", "ccwd")
 #: Past the runtime's longest doubling wait between two opens of a missing device.
 REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS = 45.0
 #: The UIDs of the aggregate devices the suite plugs in and pulls out, as a microphone and as a
@@ -241,7 +242,7 @@ def another_device_than(devices: "list[str]", opened: str, what: str) -> str:
 
 def carried_from_an_iphone(uid: str) -> bool:
     device = coreaudio_hal_devices.device_with_uid(uid)
-    return device is not None and device.transport_type == TRANSPORT_TYPE_CONTINUITY_WIRELESS
+    return device is not None and device.transport_type in TRANSPORT_TYPES_OF_CONTINUITY
 
 
 def the_microphones(device_stream: DeviceStreamOnAMac) -> "list[str]":
@@ -267,7 +268,7 @@ def the_default_input_unless_an_iphone_carries_it() -> "coreaudio_hal_devices.Co
     """The Mac's default input, which a microphone left unnamed opens."""
     default = coreaudio_hal_devices.default_input_device()
     assert default is not None, "this Mac has no default input"
-    if default.transport_type == TRANSPORT_TYPE_CONTINUITY_WIRELESS:
+    if default.transport_type in TRANSPORT_TYPES_OF_CONTINUITY:
         pytest.skip(
             "the Mac's default input is an iPhone's microphone, which the suite never opens"
         )

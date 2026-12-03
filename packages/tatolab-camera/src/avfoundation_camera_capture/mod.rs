@@ -5,14 +5,15 @@
 //! delivers is adopted once through the module host table and converted on the
 //! GPU into the node's output texture, on the session's own sample-buffer queue.
 
+mod session_ends;
+
 use std::collections::HashMap;
-use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, ProtocolObject};
+use objc2::runtime::{Bool, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession,
@@ -27,14 +28,12 @@ use objc2_core_media::{
     CMVideoFormatDescriptionGetDimensions,
 };
 use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetIOSurface, CVPixelBufferGetWidth};
-use objc2_foundation::{
-    NSArray, NSNotification, NSNotificationCenter, NSNotificationName, NSObject, NSObjectProtocol,
-};
+use objc2_foundation::{NSArray, NSNotificationCenter, NSObject, NSObjectProtocol};
 use objc2_io_surface::{IOSurfaceID, IOSurfaceRef};
 use tatolab_module_sdk::{
-    ModuleHost, ModuleHostColorInfo, ModuleHostForeignIOSurface, ModuleHostLogLevel,
-    ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort, ModuleHostSurface,
-    ModuleHostWhyTheDeviceRefused,
+    ModuleHost, ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
+    ModuleHostForeignIOSurface, ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest,
+    ModuleHostOutputPort, ModuleHostSurface, ModuleHostWhyTheDeviceRefused,
 };
 
 use crate::avfoundation_camera_access_refusal::camera_access_refusal;
@@ -43,9 +42,9 @@ use crate::avfoundation_video_output_settings::{
 };
 use crate::camera_delivered_extent::{CameraDeliveredExtent, CameraDeliveredExtentOfAFrame};
 use crate::camera_frame_publication::{
-    CAMERA_LOG_TARGET, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
+    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
     CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
-    EndOfTheCamerasValue, FRAMES_BETWEEN_REPORTS,
+    FRAMES_BETWEEN_REPORTS,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_a_monotonic_device_stamp};
@@ -351,7 +350,7 @@ unsafe impl Send for AvFoundationRunningCaptureSession {}
 struct AvFoundationCaptureSessionControl {
     capture_device: CaptureDeviceConfiguredOnItsControlQueue,
     frame_delivery: Arc<AvFoundationFrameDelivery>,
-    end_of_its_value: Arc<EndOfTheCamerasValue>,
+    end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
     session_control_queue: DispatchRetained<DispatchQueue>,
     sample_buffer_queue: DispatchRetained<DispatchQueue>,
     running_session: Option<AvFoundationRunningCaptureSession>,
@@ -441,7 +440,7 @@ impl<Value> SendToTheControlQueue<Value> {
 struct AvFoundationCaptureSessionRequest<'control> {
     capture_device: &'control CaptureDeviceConfiguredOnItsControlQueue,
     frame_delivery: &'control Arc<AvFoundationFrameDelivery>,
-    end_of_its_value: &'control Arc<EndOfTheCamerasValue>,
+    end_of_its_value: &'control Arc<ModuleHostEndOfADevicesValue>,
     sample_buffer_queue: &'control DispatchRetained<DispatchQueue>,
 }
 
@@ -525,7 +524,7 @@ impl AvFoundationCaptureSessionRequest<'_> {
             );
         }
         let notification_observers =
-            observe_the_ways_a_session_ends(&session, device, self.end_of_its_value);
+            session_ends::observe_the_ways_a_session_ends(&session, device, self.end_of_its_value);
         // SAFETY: starting the session configured above, then releasing the
         // configuration lock it held so the format could not be reset.
         unsafe {
@@ -539,56 +538,6 @@ impl AvFoundationCaptureSessionRequest<'_> {
             notification_observers,
         })
     }
-}
-
-/// End the capture's value, as its camera gone, when the session reports a runtime error or the
-/// camera disconnects.
-fn observe_the_ways_a_session_ends(
-    session: &AVCaptureSession,
-    device: &AVCaptureDevice,
-    end_of_its_value: &Arc<EndOfTheCamerasValue>,
-) -> Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>> {
-    let notification_center = NSNotificationCenter::defaultCenter();
-    let observe = |name: &NSNotificationName, object: &AnyObject, what_happened: &'static str| {
-        let end_of_its_value = Arc::clone(end_of_its_value);
-        let on_notification = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
-            // SAFETY: NSNotificationCenter hands the block a live notification.
-            let notification = unsafe { notification.as_ref() };
-            let detail = notification
-                .userInfo()
-                .map(|user_info| user_info.description().to_string())
-                .unwrap_or_default();
-            end_of_its_value.ended_by_the_camera(
-                ModuleHostWhyTheDeviceRefused::Missing,
-                format!("{what_happened} {detail}"),
-            );
-        });
-        // SAFETY: the observer is removed before the objects it watches are released, when the
-        // session stops.
-        unsafe {
-            notification_center.addObserverForName_object_queue_usingBlock(
-                Some(name),
-                Some(object),
-                None,
-                &on_notification,
-            )
-        }
-    };
-    // SAFETY: AVFoundation-exported notification names.
-    let (runtime_error, disconnected) = unsafe {
-        (
-            AVCaptureSessionRuntimeErrorNotification,
-            AVCaptureDeviceWasDisconnectedNotification,
-        )
-    };
-    vec![
-        observe(
-            runtime_error,
-            session.as_ref(),
-            "the capture session stopped on a runtime error",
-        ),
-        observe(disconnected, device.as_ref(), "the camera was disconnected"),
-    ]
 }
 
 /// The running session, held weakly by the frame delivery its output calls
@@ -991,8 +940,11 @@ impl AvFoundationZeroCopyCameraCapture {
             .open_output_port(video_output_port_name)
             .map_err(|refusal| CameraCaptureRefusal::new(refusal.to_string()))?;
         let camera_access_prompting = CameraAccessPrompting::stated_by(&module_host);
-        let end_of_its_value =
-            Arc::new(EndOfTheCamerasValue::of_the_value_being_built(&module_host));
+        let end_of_its_value = Arc::new(ModuleHostEndOfADevicesValue::taken_as_it_opens(
+            &module_host,
+            CAMERA_LOG_TARGET,
+            CAMERA_SOURCE,
+        ));
 
         let frame_delivery = Arc::new(AvFoundationFrameDelivery {
             module_host: module_host.clone(),
@@ -1149,18 +1101,26 @@ fn the_users_camera_answer_arrived(
     capture_session_control: &Weak<Mutex<AvFoundationCaptureSessionControl>>,
     granted: bool,
 ) {
-    let Some(capture_session_control) = capture_session_control.upgrade() else {
-        return;
-    };
-    let Ok(mut control) = capture_session_control.lock() else {
+    let reached = capture_session_control.upgrade();
+    let Some(mut control) = reached.as_ref().and_then(|control| control.lock().ok()) else {
+        if !granted {
+            module_host.log(
+                ModuleHostLogLevel::Error,
+                CAMERA_LOG_TARGET,
+                &camera_access_refusal(AVAuthorizationStatus::Denied).words,
+            );
+        }
         return;
     };
     if !granted {
         let end_of_its_value = Arc::clone(&control.end_of_its_value);
         drop(control);
-        end_of_its_value.ended_by_the_camera(
-            ModuleHostWhyTheDeviceRefused::NotPermitted,
-            camera_access_refusal(AVAuthorizationStatus::Denied).words,
+        end_of_its_value.ended_by_its_device(
+            CAMERA_SOURCE,
+            &ModuleHostDeviceStoppedServing {
+                why: ModuleHostWhyTheDeviceRefused::NotPermitted,
+                words: camera_access_refusal(AVAuthorizationStatus::Denied).words,
+            },
         );
         return;
     }
@@ -1180,104 +1140,4 @@ fn the_users_camera_answer_arrived(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn a_format(
-        width: u32,
-        height: u32,
-        core_video_pixel_format: u32,
-        highest_frames_per_second: f64,
-    ) -> AvFoundationFormatCandidate {
-        AvFoundationFormatCandidate {
-            width,
-            height,
-            core_video_pixel_format,
-            highest_frames_per_second,
-            shortest_frame_duration: None,
-        }
-    }
-
-    const BGRA: u32 = u32::from_be_bytes(*b"BGRA");
-    const YUYV: u32 = u32::from_be_bytes(*b"yuvs");
-
-    #[test]
-    fn the_largest_format_within_the_cap_is_chosen() {
-        let formats = [
-            a_format(640, 480, CORE_VIDEO_NV12_VIDEO_RANGE, 30.0),
-            a_format(1920, 1080, CORE_VIDEO_NV12_VIDEO_RANGE, 30.0),
-            a_format(3840, 2160, CORE_VIDEO_NV12_VIDEO_RANGE, 30.0),
-            a_format(1280, 720, CORE_VIDEO_NV12_VIDEO_RANGE, 60.0),
-        ];
-        assert_eq!(
-            index_of_the_format_to_capture_in(&formats, 1920, 1080),
-            Some(1)
-        );
-    }
-
-    #[test]
-    fn at_one_extent_the_faster_format_wins_and_then_video_range_biplanar() {
-        let formats = [
-            a_format(1280, 720, BGRA, 30.0),
-            a_format(1280, 720, CORE_VIDEO_NV12_FULL_RANGE, 30.0),
-            a_format(1280, 720, CORE_VIDEO_NV12_VIDEO_RANGE, 30.0),
-            a_format(1280, 720, YUYV, 60.0),
-        ];
-        assert_eq!(
-            index_of_the_format_to_capture_in(&formats, 1920, 1080),
-            Some(3)
-        );
-        assert_eq!(
-            index_of_the_format_to_capture_in(&formats[..3], 1920, 1080),
-            Some(2)
-        );
-    }
-
-    #[test]
-    fn a_device_with_nothing_within_the_cap_captures_in_its_smallest_format() {
-        let formats = [
-            a_format(3840, 2160, CORE_VIDEO_NV12_VIDEO_RANGE, 30.0),
-            a_format(1920, 1080, CORE_VIDEO_NV12_VIDEO_RANGE, 30.0),
-        ];
-        assert_eq!(
-            index_of_the_format_to_capture_in(&formats, 640, 480),
-            Some(1)
-        );
-    }
-
-    #[test]
-    fn biplanar_formats_are_delivered_as_they_are_and_anything_else_as_video_range() {
-        assert_eq!(
-            core_video_pixel_format_to_deliver_for(CORE_VIDEO_NV12_FULL_RANGE),
-            CORE_VIDEO_NV12_FULL_RANGE
-        );
-        assert_eq!(
-            core_video_pixel_format_to_deliver_for(BGRA),
-            CORE_VIDEO_NV12_VIDEO_RANGE
-        );
-    }
-
-    #[test]
-    fn a_host_time_reads_back_in_nanoseconds() {
-        let host_time = CMTime {
-            value: 1_500_000,
-            timescale: 1_000_000,
-            flags: CMTimeFlags::Valid,
-            epoch: 0,
-        };
-        assert_eq!(nanoseconds_of_a_host_time(host_time), Some(1_500_000_000));
-        let invalid = CMTime {
-            flags: CMTimeFlags::empty(),
-            ..host_time
-        };
-        assert_eq!(nanoseconds_of_a_host_time(invalid), None);
-    }
-
-    #[test]
-    fn listing_cameras_succeeds_with_or_without_one_attached() {
-        let devices = list_avfoundation_capture_devices();
-        let unique: std::collections::HashSet<&str> =
-            devices.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(unique.len(), devices.len());
-    }
-}
+mod tests;

@@ -11,8 +11,7 @@ use std::time::Duration;
 
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioPlaybackStreamLiveness, ModuleHostAudioStreamFormat,
-    ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostError,
-    ModuleHostInputPort, ModuleHostLogLevel,
+    ModuleHostEndOfADevicesValue, ModuleHostError, ModuleHostInputPort, ModuleHostLogLevel,
 };
 
 use crate::audio_samples_awaiting_playback_ring::{
@@ -42,7 +41,7 @@ pub(crate) struct AudioBlockDraining {
     pub(crate) playback_stream_liveness: ModuleHostAudioPlaybackStreamLiveness,
     /// What a device that stops serving the playback ends, so the node shows its device's kind
     /// and the runtime opens the device again.
-    pub(crate) end_of_its_value: Option<Arc<ModuleHostComputedValueEnd>>,
+    pub(crate) end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
     pub(crate) playback_stream_format: ModuleHostAudioStreamFormat,
     pub(crate) samples_awaiting_playback: Arc<AudioSamplesAwaitingPlaybackRing>,
     pub(crate) silence_bytes_between_underrun_warnings: u64,
@@ -66,7 +65,8 @@ impl AudioBlockDraining {
             {
                 Ok(None) => {}
                 Ok(Some(stopped)) => {
-                    self.end_the_value_its_device_stopped_serving(&stopped);
+                    self.end_of_its_value
+                        .ended_by_its_device("SpeakerSink", &stopped);
                     break;
                 }
                 Err(refusal) => {
@@ -120,31 +120,6 @@ impl AudioBlockDraining {
                     std::thread::sleep(DRAIN_IDLE_WAIT);
                 }
             }
-        }
-    }
-
-    /// The device stopped serving the playback: the node's value ends, so the node shows its
-    /// device's kind while the runtime opens the device again.
-    fn end_the_value_its_device_stopped_serving(&self, stopped: &ModuleHostDeviceStoppedServing) {
-        self.module_host.log(
-            ModuleHostLogLevel::Error,
-            SPEAKER_LOG_TARGET,
-            &format!(
-                "SpeakerSink: the playback device stopped serving this node, and the runtime \
-                 opens the device again. Blocks arriving on `audio` meanwhile are dropped by the \
-                 link's own ring: {}",
-                stopped.words
-            ),
-        );
-        let Some(end_of_its_value) = &self.end_of_its_value else {
-            return;
-        };
-        if let Err(refusal) = end_of_its_value.ended_by_its_device(stopped) {
-            self.module_host.log(
-                ModuleHostLogLevel::Error,
-                SPEAKER_LOG_TARGET,
-                &format!("SpeakerSink: the playback's value could not be ended: {refusal}"),
-            );
         }
     }
 

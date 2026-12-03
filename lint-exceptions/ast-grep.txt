@@ -26,7 +26,6 @@
 1 no-inline-test-module packages/tatolab-browser/tab-protocol/src/lib.rs
 1 no-inline-test-module packages/tatolab-browser/tab-protocol/src/painted_iosurface_mach_channel.rs
 1 no-inline-test-module packages/tatolab-browser/tab-protocol/src/tab_protocol_socket.rs
-1 no-inline-test-module packages/tatolab-camera/src/avfoundation_camera_capture.rs
 1 no-inline-test-module packages/tatolab-camera/src/capture_timestamp.rs
 1 no-inline-test-module packages/tatolab-camera/src/captured_frame_colour_description.rs
 1 no-inline-test-module packages/tatolab-camera/src/v4l2_camera_capture.rs

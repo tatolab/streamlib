@@ -5,7 +5,7 @@
 //! holds it, and once its device stops serving it, ends the value, so its node shows the device's
 //! kind and the value is built again after the runtime's doubling wait.
 
-use crate::module_host::{ModuleHost, ModuleHostError, refuse_unless_ok};
+use crate::module_host::{ModuleHost, ModuleHostError, ModuleHostLogLevel, refuse_unless_ok};
 use crate::module_host_device_refusal::ModuleHostWhyTheDeviceRefused;
 use crate::module_host_table_abi::{
     MODULE_HOST_TABLE_STATUS_EMPTY, ModuleHostTableComputedValueEndHandle,
@@ -109,5 +109,70 @@ impl Drop for ModuleHostComputedValueEnd {
         let table = &self.module_host.module_host_table;
         // SAFETY: gives back the end this value holds, once.
         unsafe { (table.computed_value_end_release)(table.node_host, self.handle) };
+    }
+}
+
+/// What a device a module opens in a build of its node's computed value ends once the device
+/// stops serving it: the value that build returns, so the node shows the device's kind and the
+/// runtime opens the device again. It logs as it ends the value, under the module's own log
+/// target.
+#[derive(Debug)]
+pub struct ModuleHostEndOfADevicesValue {
+    module_host: ModuleHost,
+    log_target: &'static str,
+    /// `None` for a device opened outside a build, which nothing opens again.
+    end: Option<ModuleHostComputedValueEnd>,
+}
+
+impl ModuleHostEndOfADevicesValue {
+    /// The end of the value the build running on this thread returns, taken as `device` opens; a
+    /// device opened outside a build is logged as one the runtime will not open again.
+    pub fn taken_as_it_opens(
+        module_host: &ModuleHost,
+        log_target: &'static str,
+        device: &str,
+    ) -> Self {
+        let end = match module_host.the_end_of_the_value_being_built() {
+            Ok(end) => Some(end),
+            Err(refusal) => {
+                module_host.log(
+                    ModuleHostLogLevel::Warn,
+                    log_target,
+                    &format!(
+                        "{device}: if its device stops serving this node, the runtime will not \
+                         open it again: {refusal}"
+                    ),
+                );
+                None
+            }
+        };
+        Self {
+            module_host: module_host.clone(),
+            log_target,
+            end,
+        }
+    }
+
+    /// `device`'s device stopped serving it as `stopped` says: log it and end the value.
+    pub fn ended_by_its_device(&self, device: &str, stopped: &ModuleHostDeviceStoppedServing) {
+        self.module_host.log(
+            ModuleHostLogLevel::Error,
+            self.log_target,
+            &format!(
+                "{device}: its device stopped serving this node, and the runtime opens it again: \
+                 {}",
+                stopped.words
+            ),
+        );
+        let Some(end) = &self.end else {
+            return;
+        };
+        if let Err(refusal) = end.ended_by_its_device(stopped) {
+            self.module_host.log(
+                ModuleHostLogLevel::Error,
+                self.log_target,
+                &format!("{device}: its value could not be ended: {refusal}"),
+            );
+        }
     }
 }

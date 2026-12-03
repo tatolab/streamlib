@@ -11,8 +11,7 @@ use std::time::Duration;
 
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioCaptureStreamLiveness, ModuleHostAudioStreamFormat,
-    ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostError,
-    ModuleHostLogLevel, ModuleHostOutputPort,
+    ModuleHostEndOfADevicesValue, ModuleHostError, ModuleHostLogLevel, ModuleHostOutputPort,
 };
 
 use crate::captured_audio_block_hand_off_ring::{
@@ -41,7 +40,7 @@ pub(crate) struct CapturedAudioBlockPublishing {
     pub(crate) capture_stream_liveness: ModuleHostAudioCaptureStreamLiveness,
     /// What a device that stops serving the capture ends, so the node shows its device's kind
     /// and the runtime opens the device again.
-    pub(crate) end_of_its_value: Option<Arc<ModuleHostComputedValueEnd>>,
+    pub(crate) end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
     pub(crate) stream_format: ModuleHostAudioStreamFormat,
     pub(crate) hand_off_ring: Arc<CapturedAudioBlockHandOffRing>,
     pub(crate) is_publishing: Arc<AtomicBool>,
@@ -58,7 +57,8 @@ impl CapturedAudioBlockPublishing {
             match self.capture_stream_liveness.failure_that_ended_the_stream() {
                 Ok(None) => {}
                 Ok(Some(stopped)) => {
-                    self.end_the_value_its_device_stopped_serving(&stopped);
+                    self.end_of_its_value
+                        .ended_by_its_device("MicrophoneSource", &stopped);
                     break;
                 }
                 Err(refusal) => {
@@ -87,30 +87,6 @@ impl CapturedAudioBlockPublishing {
             self.publish_one(captured, &mut consecutive_failed_writes);
         }
         self.warn_about_any_new_drops(&mut dropped_blocks_last_reported);
-    }
-
-    /// The device stopped serving the capture: what was captured is published, and the node's
-    /// value ends, so the node shows its device's kind while the runtime opens the device again.
-    fn end_the_value_its_device_stopped_serving(&self, stopped: &ModuleHostDeviceStoppedServing) {
-        self.module_host.log(
-            ModuleHostLogLevel::Error,
-            MICROPHONE_LOG_TARGET,
-            &format!(
-                "MicrophoneSource: the capture device stopped serving this node; what was \
-                 captured is published, and the runtime opens the device again: {}",
-                stopped.words
-            ),
-        );
-        let Some(end_of_its_value) = &self.end_of_its_value else {
-            return;
-        };
-        if let Err(refusal) = end_of_its_value.ended_by_its_device(stopped) {
-            self.module_host.log(
-                ModuleHostLogLevel::Error,
-                MICROPHONE_LOG_TARGET,
-                &format!("MicrophoneSource: the capture's value could not be ended: {refusal}"),
-            );
-        }
     }
 
     /// The host ended the capture, its device still serving it, or refused to say why.

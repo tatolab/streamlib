@@ -23,8 +23,8 @@ use pyo3::prelude::*;
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioBlockRequestedByDevice, ModuleHostAudioPlaybackStream,
     ModuleHostAudioPlaybackStreamRequest, ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat,
-    ModuleHostCallTooSlowForAFrame, ModuleHostComputedValueEnd, ModuleHostError,
-    ModuleHostLogLevel,
+    ModuleHostCallTooSlowForAFrame, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
+    ModuleHostError, ModuleHostLogLevel,
 };
 
 use audio_block_draining::{AudioBlockDraining, SPEAKER_LOG_TARGET};
@@ -108,10 +108,10 @@ struct SpeakerPlayback {
     stream_format: ModuleHostAudioStreamFormat,
     device_period_in_per_channel_samples: Option<u32>,
     /// Why the device stopped serving the playback, as it stood when the playback closed.
-    failure_that_ended_the_closed_playback: Option<String>,
+    failure_that_ended_the_closed_playback: Option<ModuleHostDeviceStoppedServing>,
     /// The end of the node's computed value whose build opened this playback, which a device
     /// that stops serving the playback ends; `None` for a playback opened outside a build.
-    end_of_its_value: Option<Arc<ModuleHostComputedValueEnd>>,
+    end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
     playback: Option<AudioBlockPlayback>,
     played_block_count: Arc<AtomicU64>,
     refused_block_count: Arc<AtomicU64>,
@@ -150,10 +150,11 @@ impl SpeakerPlayback {
             ModuleHostCallTooSlowForAFrame::OpensADevice,
             "SpeakerPlayback",
         )?;
-        let end_of_its_value = module_host
-            .the_end_of_the_value_being_built()
-            .ok()
-            .map(Arc::new);
+        let end_of_its_value = Arc::new(ModuleHostEndOfADevicesValue::taken_as_it_opens(
+            &module_host,
+            SPEAKER_LOG_TARGET,
+            "SpeakerSink",
+        ));
         let playback_stream = python
             .detach(|| {
                 module_host.open_audio_playback_stream(&ModuleHostAudioPlaybackStreamRequest {
@@ -246,13 +247,13 @@ impl SpeakerPlayback {
     /// Why the device stopped serving the playback, or `None` while it serves it.
     #[getter]
     fn failure_that_ended_the_playback(&self) -> PyResult<Option<String>> {
-        let Some(playback_stream) = &self.playback_stream else {
-            return Ok(self.failure_that_ended_the_closed_playback.clone());
+        let stopped = match &self.playback_stream {
+            None => self.failure_that_ended_the_closed_playback.clone(),
+            Some(playback_stream) => playback_stream
+                .failure_that_ended_the_stream()
+                .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?,
         };
-        playback_stream
-            .failure_that_ended_the_stream()
-            .map(|stopped| stopped.map(|stopped| stopped.words))
-            .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))
+        Ok(stopped.map(|stopped| stopped.words))
     }
 
     /// Begin draining `audio` and playing; a playback already started is left
@@ -360,10 +361,10 @@ impl SpeakerPlayback {
         drop(playback_stream);
         let failure_that_ended_the_playback = match failure_that_ended_the_playback {
             Ok(stopped) => {
-                self.failure_that_ended_the_closed_playback = stopped.map(|stopped| stopped.words);
+                self.failure_that_ended_the_closed_playback = stopped;
                 self.failure_that_ended_the_closed_playback
-                    .as_deref()
-                    .unwrap_or("None")
+                    .as_ref()
+                    .map_or("None", |stopped| stopped.words.as_str())
                     .to_owned()
             }
             Err(refusal) => format!("unknown, the host refused to say: {refusal}"),

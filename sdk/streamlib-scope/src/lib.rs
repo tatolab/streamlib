@@ -61,7 +61,6 @@ use builds_of_computed_values::BuildsReported;
 pub use builds_of_computed_values::{
     BuildFailure, BuildsOfAComputedValue, BuildsOfAScope, ComputedValueDeclared, LastBuild,
 };
-use built_value_ended_by_its_device::BuildRunning;
 pub use built_value_ended_by_its_device::{
     EndOfABuiltValue, the_end_of_the_value_this_build_returns,
 };
@@ -139,7 +138,7 @@ enum Reading {
         scope_id: ScopeId,
         values: Vec<Option<AnyValue>>,
         read: Vec<usize>,
-        running: BuildRunning,
+        running: EndOfABuiltValue,
     },
     Frame {
         scope_id: ScopeId,

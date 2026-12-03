@@ -15,23 +15,16 @@ use super::{
     ScopeSlots, SlotRole, lock,
 };
 
-/// The build the worker runs on this thread, which the value it returns is ended through.
-pub(crate) struct BuildRunning {
+/// The end of the value one build of a computed value returns, held by what the build opened to
+/// end the value once its device stops serving it. It keeps nothing of the scope alive, ends only
+/// the value that build returned, and ends nothing once that value is replaced, ended or its
+/// scope closes. The worker keeps one for the build it runs, which hands out copies of it.
+#[derive(Clone)]
+pub struct EndOfABuiltValue {
     pub(crate) scope: Weak<ScopeAcrossThreads>,
     pub(crate) index: usize,
     pub(crate) number: BuildNumber,
     pub(crate) worker: Thread,
-}
-
-/// The end of the value one build of a computed value returns, held by what the build opened to
-/// end the value once its device stops serving it. It keeps nothing of the scope alive, ends only
-/// the value that build returned, and ends nothing once that value is replaced, ended or its
-/// scope closes.
-pub struct EndOfABuiltValue {
-    scope: Weak<ScopeAcrossThreads>,
-    index: usize,
-    number: BuildNumber,
-    worker: Thread,
 }
 
 impl std::fmt::Debug for EndOfABuiltValue {
@@ -48,12 +41,7 @@ impl std::fmt::Debug for EndOfABuiltValue {
 #[must_use]
 pub fn the_end_of_the_value_this_build_returns() -> Option<EndOfABuiltValue> {
     READING.with(|reading| match &*reading.borrow() {
-        Some(Reading::Build { running, .. }) => Some(EndOfABuiltValue {
-            scope: running.scope.clone(),
-            index: running.index,
-            number: running.number,
-            worker: running.worker.clone(),
-        }),
+        Some(Reading::Build { running, .. }) => Some(running.clone()),
         Some(Reading::Frame { .. }) | None => None,
     })
 }
@@ -96,7 +84,7 @@ impl ScopeSlots {
             ..
         } = &mut self.slots[index].role
         else {
-            unreachable!("only a computed slot's build ends its value")
+            return false;
         };
         if *value_built_by != Some(number) {
             return false;

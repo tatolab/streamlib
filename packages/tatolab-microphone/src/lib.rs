@@ -22,7 +22,8 @@ use pyo3::prelude::*;
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostAudioCaptureStream, ModuleHostAudioCaptureStreamRequest,
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
-    ModuleHostCapturedAudioBlock, ModuleHostComputedValueEnd, ModuleHostError, ModuleHostLogLevel,
+    ModuleHostCapturedAudioBlock, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
+    ModuleHostError, ModuleHostLogLevel,
 };
 
 use captured_audio_block_hand_off_ring::CapturedAudioBlockHandOffRing;
@@ -58,10 +59,10 @@ struct MicrophoneCapture {
     capture_stream: Option<ModuleHostAudioCaptureStream>,
     stream_format: ModuleHostAudioStreamFormat,
     /// Why the device stopped serving the capture, as it stood when the capture closed.
-    failure_that_ended_the_closed_capture: Option<String>,
+    failure_that_ended_the_closed_capture: Option<ModuleHostDeviceStoppedServing>,
     /// The end of the node's computed value whose build opened this capture, which a device that
     /// stops serving the capture ends; `None` for a capture opened outside a build.
-    end_of_its_value: Option<Arc<ModuleHostComputedValueEnd>>,
+    end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
     delivery: Option<CapturedAudioBlockDelivery>,
     published_block_count: Arc<AtomicU64>,
     /// Drops of every delivery that has ended, beside the current one's.
@@ -85,10 +86,11 @@ impl MicrophoneCapture {
             ModuleHostCallTooSlowForAFrame::OpensADevice,
             "MicrophoneCapture",
         )?;
-        let end_of_its_value = module_host
-            .the_end_of_the_value_being_built()
-            .ok()
-            .map(Arc::new);
+        let end_of_its_value = Arc::new(ModuleHostEndOfADevicesValue::taken_as_it_opens(
+            &module_host,
+            MICROPHONE_LOG_TARGET,
+            "MicrophoneSource",
+        ));
         let capture_stream = python
             .detach(|| {
                 module_host.open_audio_capture_stream(&ModuleHostAudioCaptureStreamRequest {
@@ -149,13 +151,13 @@ impl MicrophoneCapture {
     /// Why the device stopped serving the capture, or `None` while it serves it.
     #[getter]
     fn failure_that_ended_the_capture(&self) -> PyResult<Option<String>> {
-        let Some(capture_stream) = &self.capture_stream else {
-            return Ok(self.failure_that_ended_the_closed_capture.clone());
+        let stopped = match &self.capture_stream {
+            None => self.failure_that_ended_the_closed_capture.clone(),
+            Some(capture_stream) => capture_stream
+                .failure_that_ended_the_stream()
+                .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?,
         };
-        capture_stream
-            .failure_that_ended_the_stream()
-            .map(|stopped| stopped.map(|stopped| stopped.words))
-            .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))
+        Ok(stopped.map(|stopped| stopped.words))
     }
 
     /// Begin capturing and publishing; a capture already started is left as it is, and a closed
@@ -252,10 +254,10 @@ impl MicrophoneCapture {
         drop(capture_stream);
         let failure_that_ended_the_capture = match failure_that_ended_the_capture {
             Ok(stopped) => {
-                self.failure_that_ended_the_closed_capture = stopped.map(|stopped| stopped.words);
+                self.failure_that_ended_the_closed_capture = stopped;
                 self.failure_that_ended_the_closed_capture
-                    .as_deref()
-                    .unwrap_or("None")
+                    .as_ref()
+                    .map_or("None", |stopped| stopped.words.as_str())
                     .to_owned()
             }
             Err(refusal) => format!("unknown, the host refused to say: {refusal}"),

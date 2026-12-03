@@ -8,7 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use super::{
-    AnyValue, BuildFailure, BuildOfAnyValue, BuildRunning, HandOver, Read,
+    AnyValue, BuildFailure, BuildOfAnyValue, EndOfABuiltValue, HandOver, Read,
     ReadOfAComputedValueNotYetBuilt, Reading, ScopeAcrossThreads, ScopeId, lock,
     message_of_a_panic, replace_reading, sync,
 };
@@ -19,7 +19,7 @@ fn run_a_build(
     scope_id: ScopeId,
     build: &BuildOfAnyValue,
     values: Vec<Option<AnyValue>>,
-    running: BuildRunning,
+    running: EndOfABuiltValue,
 ) -> (Result<AnyValue, BuildFailure>, Vec<usize>) {
     let previous = replace_reading(Some(Reading::Build {
         scope_id,
@@ -71,7 +71,7 @@ pub(super) fn build_until_closed(shared: &Arc<ScopeAcrossThreads>) {
             continue;
         };
         drop(slots);
-        let running = BuildRunning {
+        let running = EndOfABuiltValue {
             scope: Arc::downgrade(shared),
             index: next.index,
             number: next.number,
