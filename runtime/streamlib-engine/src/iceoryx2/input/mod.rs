@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 
 use super::audio_window::{
     AudioWindowAccumulator, AudioWindowContractMatchingADeviceStream,
-    DeviceMatchedAudioWindowContractsByInputPort, ResolvedAudioWindowContract,
+    DeviceMatchedAudioWindowContractsByInputPort,
 };
 use super::channel_name::InboundLinkName;
 use super::function_node_island_input_port::InputPortFedByAFunctionNodeIsland;
@@ -38,10 +38,14 @@ mod function_node_island_feeding;
 mod inbound_link_accounting;
 mod input_port_mailbox_reads;
 mod input_port_setup;
+mod installed_input_port_audio_windowing;
 mod member_put_at_the_read;
 mod member_taken_at_the_read;
 mod queued_trigger_fires;
 
+use installed_input_port_audio_windowing::{
+    InstalledInputPortAudioWindowing, WindowContractResolvedFrom,
+};
 use member_put_at_the_read::NewestOfEachMemberPutAtTheRead;
 pub use member_put_at_the_read::{
     BundleMembersAtTheRead, ClaimOfThePooledGpuFrameAMessageNames, MemberPutAtTheRead,
@@ -299,77 +303,6 @@ struct PortConfig {
     /// The newest of each member the links ending at members of the bundle this port reads have
     /// carried; empty for a port no such link feeds.
     newest_of_each_member_put_at_the_read: NewestOfEachMemberPutAtTheRead,
-}
-
-/// How one port windows what arrives on it.
-///
-/// `Clone` bumps the stage's `Arc`, which is what lets a read carry the
-/// windowing out of the `ports` lock and run a resampler pass with that mutex
-/// released.
-#[derive(Clone)]
-enum InstalledInputPortAudioWindowing {
-    /// The port declared no window contract. Unchanged in every respect: bags
-    /// reach the reader exactly as they were published.
-    NotWindowed,
-    AwaitingItsDeviceStreamFormat,
-    /// The port windows through `stage`, by the contract `resolved_from` names.
-    Windowed {
-        stage: SharedAudioWindowStage,
-        resolved_from: WindowContractResolvedFrom,
-    },
-}
-
-/// Where the contract a windowed port windows by came from.
-#[derive(Clone, Copy, PartialEq)]
-enum WindowContractResolvedFrom {
-    /// The port states its values outright.
-    ItsDeclaration,
-    /// The port declares `audio_window = match_device`, and the device its node opened last
-    /// resolved it to this contract.
-    ItsDevice(ResolvedAudioWindowContract),
-}
-
-impl InstalledInputPortAudioWindowing {
-    /// Whether this port reads through `stage` itself, not one installed since.
-    fn installs_stage(&self, stage: &SharedAudioWindowStage) -> bool {
-        matches!(self, InstalledInputPortAudioWindowing::Windowed { stage: installed, .. } if Arc::ptr_eq(installed, stage))
-    }
-
-    /// Whether the port declared a window contract, settled or not.
-    fn is_windowed(&self) -> bool {
-        !matches!(self, InstalledInputPortAudioWindowing::NotWindowed)
-    }
-
-    /// Whether the port already windows by `contract`, settled from its device.
-    fn windows_by_its_device_as(&self, contract: ResolvedAudioWindowContract) -> bool {
-        matches!(
-            self,
-            InstalledInputPortAudioWindowing::Windowed { resolved_from, .. }
-                if *resolved_from == WindowContractResolvedFrom::ItsDevice(contract)
-        )
-    }
-
-    /// Why this port cannot take a contract settled from a device stream, or
-    /// `None` when it can: it waits for one, or windows by one that a device
-    /// opened anew replaces.
-    ///
-    /// The state, not a bare bool: the difference between "you declared no
-    /// contract" and "you declared its values outright" is the whole of what a
-    /// caller needs to fix it.
-    fn why_it_cannot_be_settled(&self) -> Option<&'static str> {
-        match self {
-            InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat
-            | InstalledInputPortAudioWindowing::Windowed {
-                resolved_from: WindowContractResolvedFrom::ItsDevice(_),
-                ..
-            } => None,
-            InstalledInputPortAudioWindowing::NotWindowed => Some("it declares no window contract"),
-            InstalledInputPortAudioWindowing::Windowed {
-                resolved_from: WindowContractResolvedFrom::ItsDeclaration,
-                ..
-            } => Some("its contract states its values outright"),
-        }
-    }
 }
 
 pub struct InputMailboxesInner {
