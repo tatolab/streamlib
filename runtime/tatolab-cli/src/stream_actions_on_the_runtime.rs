@@ -13,11 +13,11 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CancelStreamActionToolResult, CreateProjectToolResult, DiagnosticOnTheWire,
-    DiagnosticPlaceOnTheWire, ListStreamsToolResult, ListStreamsToolResultStream,
-    ListedStreamState, ProjectStreamActionQueuedToolResult, RemoveProjectToolResult,
-    SetStreamClockScaleToolResult, StreamActionStateOnTheWire, StreamConditionOnTheWire,
-    StreamHealthOnTheWire,
+    CancelStreamActionToolResult, CreateProjectToolResult, DiagnosticKindOnTheWire,
+    DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, ListStreamsToolResult,
+    ListStreamsToolResultStream, ListedStreamState, ProjectStreamActionQueuedToolResult,
+    RemoveProjectToolResult, SetStreamClockScaleToolResult, StreamActionStateOnTheWire,
+    StreamConditionOnTheWire, StreamHealthOnTheWire,
 };
 
 use crate::TatolabCommandFailure;
@@ -440,12 +440,18 @@ fn condition_of_a_degraded_stream(
     })
 }
 
-/// The diagnostics behind `listed_stream`'s health while it is degraded; none otherwise.
+/// The diagnostics behind `listed_stream`'s health while it is degraded, each said in a line
+/// under the table; none otherwise. Capture-device access nobody asked for is left out, since
+/// the stream's waiting line already says it and how to ask.
 fn diagnostics_of_a_degraded_stream(
     listed_stream: &ListStreamsToolResultStream,
-) -> &[DiagnosticOnTheWire] {
+) -> impl Iterator<Item = &DiagnosticOnTheWire> {
     condition_of_a_degraded_stream(listed_stream)
-        .map_or(&[], |condition| condition.diagnostics.as_slice())
+        .into_iter()
+        .flat_map(|condition| condition.diagnostics.iter())
+        .filter(|diagnostic| {
+            diagnostic.kind != DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor
+        })
 }
 
 /// `listed_stream`'s STATE cell: its state, with `(degraded)` after it while it is degraded.
@@ -518,7 +524,9 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
     let mut rendered_table = rendered_padded_table(&table_rows);
     if listed_streams.iter().any(|listed_stream| {
         listed_stream.failed_because.is_some()
-            || !diagnostics_of_a_degraded_stream(listed_stream).is_empty()
+            || diagnostics_of_a_degraded_stream(listed_stream)
+                .next()
+                .is_some()
             || listed_stream.state == ListedStreamState::Preparing
             || !listed_stream
                 .capture_devices_whose_access_was_never_asked_for
@@ -776,15 +784,16 @@ mod tests {
                 {"stream": "desk-0a1b2c", "display_name": "desk", "state": "running",
                  "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
                  "node_count": 3,
-                 "capture_devices_whose_access_was_never_asked_for": ["camera", "microphone"], "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
+                 "capture_devices_whose_access_was_never_asked_for": ["camera", "microphone"], "condition": {"load": "loaded", "health": "degraded", "diagnostics": [
+                     {"kind": "capture_device_access_never_asked_for", "place": {"on": "node", "node_id": "n1", "node_name": "camera"}, "words": "camera access was never asked for", "recovery": "close_and_open_the_project"}]}},
             ]
         }))
         .unwrap();
 
         assert_eq!(
             rendered_streams_table(&list_streams_result.streams),
-            "ID           NAME  STATE    NODES  PROJECT    ASSET\n\
-             desk-0a1b2c  desk  running  3      /srv/desk  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
+            "ID           NAME  STATE               NODES  PROJECT    ASSET\n\
+             desk-0a1b2c  desk  running (degraded)  3      /srv/desk  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
              \n\
              desk-0a1b2c is waiting for camera and microphone access, which nobody has asked \
              for yet: `tatolab close --dir /srv/desk` then `tatolab open --dir /srv/desk` asks for it.\n"
