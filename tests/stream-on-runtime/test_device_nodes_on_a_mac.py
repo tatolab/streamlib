@@ -83,6 +83,9 @@ CAMERA_ACCESS_DENIED = "Camera access is denied"
 TRANSPORT_TYPES_OF_CONTINUITY = ("ccwl", "ccwd")
 #: Past the runtime's longest doubling wait between two opens of a missing device.
 REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS = 45.0
+#: How long AVFoundation may take to say a Tato Studio Camera camera was pulled out: the extension
+#: keeps a removed camera for about 30 s.
+CAMERA_PULLED_OUT_NOTICED_TIMEOUT_SECONDS = 60.0
 #: How long a reopened node has for its diagnostic to clear, and how often that is looked at.
 HEALTHY_AGAIN_TIMEOUT_SECONDS = 5.0
 HEALTHY_AGAIN_POLL_SECONDS = 0.1
@@ -236,14 +239,14 @@ def start_a_device_stream_on_a_mac(
 
 
 def assert_missing_while_the_runtime_retries(
-    local_api: Any, stream_id: str, node_name: str
+    local_api: Any,
+    stream_id: str,
+    node_name: str,
+    timeout: float = EVERY_NODE_RUNNING_TIMEOUT_SECONDS,
 ) -> "dict[str, Any]":
     """The node shows its device missing, and that the runtime opens it again on its own."""
     missing = local_api.await_the_diagnostic_of_a_node(
-        stream=stream_id,
-        node_name=node_name,
-        kind="device_missing",
-        timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS,
+        stream=stream_id, node_name=node_name, kind="device_missing", timeout=timeout
     )
     assert missing["recovery"] == "wait_while_the_runtime_retries", missing
     return missing
@@ -551,7 +554,9 @@ def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugge
     )
 
     pull_the_replugged_camera_out(local_api, stream_id)
-    assert_missing_while_the_runtime_retries(local_api, stream_id, CAMERA_NODE_NAME)
+    assert_missing_while_the_runtime_retries(
+        local_api, stream_id, CAMERA_NODE_NAME, timeout=CAMERA_PULLED_OUT_NOTICED_TIMEOUT_SECONDS
+    )
     plug_the_replugged_camera_in(local_api, stream_id)
     tatolabd.await_stderr_containing(
         f"({REPLUGGED_CAMERA_DEVICE_ID}) opened in ",
