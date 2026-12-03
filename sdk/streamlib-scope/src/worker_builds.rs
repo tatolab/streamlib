@@ -88,6 +88,8 @@ pub(super) fn build_until_closed(shared: &Arc<ScopeAcrossThreads>) {
         let mut slots = lock(&shared.slots);
         // The newest inputs win: the loop builds again from the newest values.
         if slots.any_changed_since(&read_at) {
+            // Its value is never served, so an end of it that came before it landed ends nothing.
+            slots.in_flight = None;
             drop(slots);
             drop(built);
             first = next.index + 1;

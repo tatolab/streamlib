@@ -61,6 +61,7 @@ use builds_of_computed_values::BuildsReported;
 pub use builds_of_computed_values::{
     BuildFailure, BuildsOfAComputedValue, BuildsOfAScope, ComputedValueDeclared, LastBuild,
 };
+use built_value_ended_by_its_device::BuildInFlight;
 pub use built_value_ended_by_its_device::{
     EndOfABuiltValue, the_end_of_the_value_this_build_returns,
 };
@@ -332,6 +333,9 @@ struct ScopeSlots {
     reports_taken: u64,
     /// How many builds the worker started.
     builds_started: u64,
+    /// The build the worker runs off the lock, from when it starts until it lands or is thrown
+    /// away.
+    in_flight: Option<BuildInFlight>,
 }
 
 /// A build to run off the lock: the slot it builds and the slots' values and revisions as it
@@ -454,18 +458,21 @@ impl ScopeSlots {
             unreachable!("only a computed slot is left to build")
         };
         self.builds_started += 1;
+        let number = BuildNumber(self.builds_started);
+        self.in_flight = Some(BuildInFlight::new(index, number));
         Some(NextBuild {
             index,
-            number: BuildNumber(self.builds_started),
+            number,
             build: Arc::clone(build),
             values: self.values(),
             changed_at: self.slots.iter().map(|slot| slot.changed_at).collect(),
         })
     }
 
-    /// Record how build `number` of slot `index` went, and return its value to hand over when it
-    /// changed. A failure keeps the previous value, built again when what it read changes, or,
-    /// refused by its device, after a wait.
+    /// Record how the build in flight, build `number` of slot `index`, went, and return its value
+    /// to hand over when it changed. A failure keeps the previous value, built again when what it
+    /// read changes, or, refused by its device, after a wait. A value whose device stream ended
+    /// before its build landed fails as what ended it, and is built again after a wait.
     fn record_build(
         &mut self,
         index: usize,
@@ -473,24 +480,36 @@ impl ScopeSlots {
         read_at: Vec<Read>,
         built: &Result<AnyValue, BuildFailure>,
     ) -> Option<AnyValue> {
+        let ended_before_it_landed = self.take_an_end_before_it_landed(index, number, built);
         let SlotRole::Computed { last_build, .. } = &self.slots[index].role else {
             unreachable!("only a computed slot is built")
         };
         let builds = last_build.builds() + 1;
-        let (handed_over, last_build) = match built {
+        let (handed_over, last_build) = match (built, &ended_before_it_landed) {
+            (Ok(_), Some(why)) => (
+                None,
+                LastBuild::Failed {
+                    builds,
+                    why: why.clone(),
+                },
+            ),
             // Caught here, the panic unwinds no further than the comparison, so the lock the
             // worker holds is not poisoned and the slot is left as it was.
-            Ok(value) => match catch_unwind(AssertUnwindSafe(|| self.store(index, value))) {
-                Ok(handed_over) => (handed_over, LastBuild::Built { builds }),
-                Err(payload) => (
-                    None,
-                    LastBuild::Failed {
-                        builds,
-                        why: BuildFailure::ComparisonPanicked(message_of_a_panic(payload.as_ref())),
-                    },
-                ),
-            },
-            Err(why) => (
+            (Ok(value), None) => {
+                match catch_unwind(AssertUnwindSafe(|| self.store(index, value))) {
+                    Ok(handed_over) => (handed_over, LastBuild::Built { builds }),
+                    Err(payload) => (
+                        None,
+                        LastBuild::Failed {
+                            builds,
+                            why: BuildFailure::ComparisonPanicked(message_of_a_panic(
+                                payload.as_ref(),
+                            )),
+                        },
+                    ),
+                }
+            }
+            (Err(why), _) => (
                 None,
                 LastBuild::Failed {
                     builds,
@@ -508,7 +527,11 @@ impl ScopeSlots {
         else {
             unreachable!("only a computed slot is built")
         };
-        built_again.after_a_build(built, Instant::now());
+        if ended_before_it_landed.is_some() {
+            built_again.after_a_failure_outside_the_graph(Instant::now());
+        } else {
+            built_again.after_a_build(built, Instant::now());
+        }
         if handed_over.is_some() {
             *value_built_by = Some(number);
         }
@@ -664,6 +687,7 @@ impl ScopeBeingDeclared {
             closing: false,
             reports_taken: 0,
             builds_started: 0,
+            in_flight: None,
         };
         let initial = slots.values();
         let slot_count = initial.len();
