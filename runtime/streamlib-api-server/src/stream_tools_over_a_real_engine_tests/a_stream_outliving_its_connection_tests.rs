@@ -281,8 +281,8 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
             scale,
         )
     }
-    fn hold_stream_time(&self, stream_id: &str, held: bool) -> Result<()> {
-        OperationsOnTheStreamsLoadedInThisRuntime::hold_stream_time(
+    fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
+        OperationsOnTheStreamsLoadedInThisRuntime::set_stream_time_held(
             self.engine.as_ref(),
             stream_id,
             held,

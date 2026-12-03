@@ -10,16 +10,19 @@ impl Runner {
     /// edit still applies; only the stream time they read and stamp stands still. A stream
     /// whose start was refused takes it at the start that lands. Refused, changing nothing,
     /// for a stream that is not loaded, and for a recorded stream whose record is not written.
-    pub fn hold_stream_time(&self, stream_id: &str, held: bool) -> Result<()> {
+    pub fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
         let loaded = self.loaded_stream_of_the_id(stream_id)?;
-        if loaded.holding() == LoadedStreamHolding::RecordedByTheRuntime {
-            self.change_the_record_of_the_stream(stream_id, |record| {
-                record.stream_time_held = held;
-            })?;
-        }
-        loaded
-            .log_route()
-            .run_entered(|| loaded.hold_its_stream_time(held));
-        Ok(())
+        let recorded = loaded.holding() == LoadedStreamHolding::RecordedByTheRuntime;
+        loaded.log_route().run_entered(|| {
+            loaded.set_its_stream_time_held_once_recorded(held, || {
+                if recorded {
+                    self.change_the_record_of_the_stream(stream_id, |record| {
+                        record.stream_time_held = held;
+                    })
+                } else {
+                    Ok(())
+                }
+            })
+        })
     }
 }

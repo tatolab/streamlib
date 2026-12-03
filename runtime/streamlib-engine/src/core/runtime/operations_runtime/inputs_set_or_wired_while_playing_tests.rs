@@ -313,7 +313,7 @@ fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
 fn a_setting_set_and_a_wire_made_while_the_streams_time_is_held_are_handed_to_its_node_at_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let playing = a_playing_stream(project_directory.path());
-    playing.stream.hold_its_stream_time(true);
+    playing.stream.set_its_stream_time_held(true);
 
     set(
         &playing.stream,

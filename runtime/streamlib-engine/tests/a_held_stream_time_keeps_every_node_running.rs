@@ -171,7 +171,7 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     wait_for("ticks", 0, 5);
     wait_for("frames", 0, 5);
 
-    stream.hold_its_stream_time(true);
+    stream.set_its_stream_time_held(true);
     assert!(stream.stream_time_is_held());
     let ticks_at_the_hold = taken_by("ticks").len();
     let frames_at_the_hold = taken_by("frames").len();
@@ -218,7 +218,7 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     }
 
     std::thread::sleep(Duration::from_millis(200));
-    stream.hold_its_stream_time(false);
+    stream.set_its_stream_time_held(false);
     assert!(!stream.stream_time_is_held());
     let ticks_at_the_release = taken_by("ticks").len();
     wait_for("ticks", ticks_at_the_release, 3);

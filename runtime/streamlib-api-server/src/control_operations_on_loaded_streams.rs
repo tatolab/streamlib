@@ -234,7 +234,7 @@ impl ControlOperationDispatcher {
     ) -> Result<SetStreamTimeHeldToolResult, ControlOperationRefusal> {
         let stream_for_the_result = stream.clone();
         self.a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-            operations_on_the_loaded_streams.hold_stream_time(&stream, held)
+            operations_on_the_loaded_streams.set_stream_time_held(&stream, held)
         })
         .await?;
         Ok(SetStreamTimeHeldToolResult {

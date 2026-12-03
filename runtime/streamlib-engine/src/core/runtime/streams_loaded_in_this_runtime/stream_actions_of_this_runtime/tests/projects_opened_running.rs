@@ -116,7 +116,7 @@ fn a_held_stream_time_is_listed_and_kept_across_the_runtimes_restart_until_relea
     };
 
     runner
-        .hold_stream_time(&camera, true)
+        .set_stream_time_held(&camera, true)
         .expect("a loaded stream's time is held");
 
     assert!(the_clock_of(&runner).is_held());
@@ -134,11 +134,62 @@ fn a_held_stream_time_is_listed_and_kept_across_the_runtimes_restart_until_relea
     assert!(restarted.list_streams()[0].stream_time_held);
 
     restarted
-        .hold_stream_time(&camera, false)
+        .set_stream_time_held(&camera, false)
         .expect("a held stream's time is released");
     assert!(!the_clock_of(&restarted).is_held());
     assert!(!restarted.list_streams()[0].stream_time_held);
     assert!(!the_record_of(state_directory.path(), &camera).stream_time_held);
+}
+
+/// Holds and releases made at once from many threads leave the record, the listing and the
+/// clock agreeing on whichever landed last.
+///
+/// Mental-revert: a record written apart from the switch it records lets one call's record
+/// land after another's clock change, so the next start loads the stream otherwise than it
+/// was listed.
+#[test]
+#[serial]
+fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = Arc::new(a_runner_recording_its_streams_in(Some(
+        state_directory.path(),
+    )));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let camera = project.stream_id_of("camera");
+    a_project_opened_on(&runner, &project);
+
+    let changers: Vec<_> = (0..8)
+        .map(|changer| {
+            let runner = Arc::clone(&runner);
+            let camera = camera.clone();
+            std::thread::spawn(move || {
+                for change in 0..25 {
+                    runner
+                        .set_stream_time_held(&camera, (changer + change) % 2 == 0)
+                        .expect("a loaded stream's time is held or released");
+                }
+            })
+        })
+        .collect();
+    for changer in changers {
+        changer.join().expect("every change lands");
+    }
+
+    let loaded = runner.loaded_stream_of_the_id(&camera).unwrap();
+    let held = loaded.stream_time_is_held();
+    assert_eq!(
+        loaded
+            .runtime_context_while_started()
+            .expect("the stream is started")
+            .stream_clock
+            .is_held(),
+        held
+    );
+    assert_eq!(runner.list_streams()[0].stream_time_held, held);
+    assert_eq!(
+        the_record_of(state_directory.path(), &camera).stream_time_held,
+        held
+    );
 }
 
 /// A hold is refused, changing nothing, for a stream that is not loaded.
@@ -146,6 +197,6 @@ fn a_held_stream_time_is_listed_and_kept_across_the_runtimes_restart_until_relea
 #[serial]
 fn holding_the_time_of_a_stream_that_is_not_loaded_is_refused() {
     let runner = a_runner_recording_its_streams_in(None);
-    let refusal = refusal_of(runner.hold_stream_time("nowhere", true));
+    let refusal = refusal_of(runner.set_stream_time_held("nowhere", true));
     assert!(refusal.contains("`nowhere`"), "{refusal}");
 }

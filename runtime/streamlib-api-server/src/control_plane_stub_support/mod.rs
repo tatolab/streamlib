@@ -740,7 +740,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     "set_stream_clock_scale",
                 ))
             }
-            fn hold_stream_time(
+            fn set_stream_time_held(
                 &self,
                 _stream_id: &str,
                 _held: bool,
