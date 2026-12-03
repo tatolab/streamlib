@@ -194,6 +194,9 @@ def start_a_device_stream_on_a_mac(
     started: "list[DeviceStreamOnAMac]" = []
 
     def start(stream_function: Any) -> DeviceStreamOnAMac:
+        # Every such stream holds a microphone left unnamed, which opens the default input as the
+        # stream starts: skip before, never after, an iPhone's microphone is opened.
+        the_default_input_unless_an_iphone_carries_it()
         started.append(DeviceStreamOnAMac(start_tatolabd_running_stream(stream_function)))
         return started[-1]
 
