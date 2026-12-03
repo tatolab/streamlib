@@ -36,7 +36,7 @@ pub const LOCAL_API_MCP_SERVER_INSTRUCTIONS: &str = concat!(
     "This is the control plane of this machine's one StreamLib runtime.\n",
     "A project is a folder on this machine, named by its absolute path as the project directory; it holds streams, its node code and its assets.\n",
     "A stream is a graph of nodes and the links between their ports, named by the stream id `list_streams` answers; a node is named by the UUID `graph` lists.\n",
-    "An open project runs, every stream of it, and its graphs read and edit while it runs; a failed stream or node recovers in place.\n",
+    "An open project runs, every stream of it, and its graphs read and edit while it runs; a failed node is made anew in place, and a failed stream says in `list_streams` what recovers it.\n",
     "Every change is one transaction by its author on the project's history, applied whole or refused whole in the runtime's own words, and `undo` takes the author's latest back.\n",
     "\n",
     "Reading: `list_streams` lists every stream with its project; `graph` answers a stream's nodes, ports, links and each node's state; `list_node_types` lists the node types a project offers and `describe_node_types` answers their typed inputs and outputs; `logs` reads what the project's streams wrote.\n",

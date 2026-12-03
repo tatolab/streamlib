@@ -101,9 +101,8 @@ pub(super) fn refuse_a_fire_no_running_node_reads(
             ),
         })
     };
-    if why_a_node_not_built_does_not_run == WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
-        || (set_on.get::<OutOfProcessLinkWiringComponent>().is_none()
-            && set_on.get::<NodeInstanceComponent>().is_none())
+    if set_on.get::<OutOfProcessLinkWiringComponent>().is_none()
+        && set_on.get::<NodeInstanceComponent>().is_none()
     {
         return does_not_run(why_a_node_not_built_does_not_run);
     }

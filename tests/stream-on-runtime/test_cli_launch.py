@@ -88,7 +88,7 @@ def assert_only_its_owner_can_open(local_api_socket_path: Path) -> None:
 
 
 @pytest.mark.parametrize("verb", ["open", "dev"])
-def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_stop(
+def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_close(
     verb: str,
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",

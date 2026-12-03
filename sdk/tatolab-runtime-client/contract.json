@@ -8906,7 +8906,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the stream's graph is loaded, whether it plays and whether it is healthy, apart,\nwith each diagnostic behind its health: a live key, absent where the graph is no\nstream's the runtime holds."
+            "description": "Whether the stream's graph is loaded and whether it is healthy, apart,\nwith each diagnostic behind its health: a live key, absent where the graph is no\nstream's the runtime holds."
           }
         },
         "required": [

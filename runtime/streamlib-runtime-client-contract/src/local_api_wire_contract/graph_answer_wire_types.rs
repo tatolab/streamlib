@@ -82,7 +82,7 @@ pub struct StreamGraphOnTheWire {
     /// `carried_through_the_function_node_pool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub function_node_pool: Option<GraphNodeOnTheWire>,
-    /// Whether the stream's graph is loaded, whether it plays and whether it is healthy, apart,
+    /// Whether the stream's graph is loaded and whether it is healthy, apart,
     /// with each diagnostic behind its health: a live key, absent where the graph is no
     /// stream's the runtime holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]

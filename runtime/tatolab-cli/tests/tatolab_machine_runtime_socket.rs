@@ -14,6 +14,9 @@ use common::tatolab_binary_run::{run_tatolab_reading_no_runtime_directory, stand
 fn the_retired_verbs_and_flags_are_usage_errors() {
     for (retired_arguments, named_in_the_usage_error) in [
         (&["nodes"][..], "unrecognized subcommand 'nodes'"),
+        (&["open", "--play"][..], "unexpected argument '--play'"),
+        (&["play"][..], "unrecognized subcommand 'play'"),
+        (&["stop"][..], "unrecognized subcommand 'stop'"),
         (
             &["graph", "--node", "rig"][..],
             "unexpected argument '--node'",

@@ -807,7 +807,7 @@ export interface StreamGraphOnTheWire {
    */
   function_node_pool?: GraphNodeOnTheWire | null;
   /**
-   * Whether the stream's graph is loaded, whether it plays and whether it is healthy, apart,
+   * Whether the stream's graph is loaded and whether it is healthy, apart,
    * with each diagnostic behind its health: a live key, absent where the graph is no
    * stream's the runtime holds.
    */
