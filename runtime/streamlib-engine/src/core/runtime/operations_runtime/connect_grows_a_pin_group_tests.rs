@@ -17,7 +17,7 @@ use super::connect_on_a_test_thread::{
 use crate::core::compiler::Compiler;
 use crate::core::descriptors::{
     DeclaredPinType, NodeClassImportPath, NodeClassShortName, NodeDescriptor, PinDeclaration,
-    PinGroupDescriptor, PinType, PortDescriptor,
+    PinGroupDescriptor, PinLinkOutcome, PinLinkVerdict, PinType, PortDescriptor,
 };
 use crate::core::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
@@ -520,6 +520,55 @@ fn a_check_of_a_link_into_a_later_slot_judges_it_as_connect_does_and_changes_not
     assert_eq!(
         the_ports_of(&compiler, &mixer, PortDirection::Input),
         ["layers"]
+    );
+}
+
+/// A check of a link into a slot of a node type no node has yet judges it as connect would once
+/// a node of the type is placed, growing the group to the slot, and leaves no node placed.
+/// Mental-revert: name the port before growing the group, and the slot a node just placed does
+/// not hold is refused as not found on the type.
+#[test]
+fn a_check_of_a_link_into_a_slot_of_a_node_type_grows_its_group_as_connect_does() {
+    register_the_pin_group_fixture_node_types();
+    let compiler = Arc::new(Compiler::new());
+    let source = a_node_of(&compiler, FLOAT_SOURCE);
+    let to_judge = compiler.scope(|graph, _tx| {
+        let descriptor = graph
+            .node_types_this_stream_resolves()
+            .descriptor(&class_path(LAYER_MIXER))
+            .expect("the fixture's node type is registered");
+        super::ANodeTypesPortToJudge::of(
+            descriptor.node_class_import_path,
+            descriptor.inputs.into(),
+            "layers.2.layer",
+            None,
+        )
+    });
+
+    let verdicts = super::the_verdicts_connect_takes_on_links_with_node_types_ports(
+        &compiler,
+        super::ALinkEndTheGraphHolds::Output(OutputLinkPortRef::new(source, "value")),
+        vec![to_judge],
+    )
+    .expect("the held end's port name casts");
+
+    let [verdict] = verdicts.as_slice() else {
+        panic!("one verdict for the one port: {verdicts:?}");
+    };
+    assert!(
+        matches!(
+            verdict,
+            Ok(Some(PinLinkVerdict {
+                outcome: PinLinkOutcome::Connects,
+                ..
+            }))
+        ),
+        "a Float into a Float slot connects: {verdict:?}"
+    );
+    assert_eq!(
+        compiler.scope(|graph, _tx| graph.traversal().v(()).iter().count()),
+        1,
+        "the node held for the check is dropped"
     );
 }
 

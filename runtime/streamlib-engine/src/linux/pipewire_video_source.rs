@@ -226,8 +226,8 @@ impl PipeWireCameraNode {
         DeviceRefusal::new(
             WhyTheDeviceRefused::Missing,
             format!(
-                "VirtualCameraSink \"{camera_name}\": the PipeWire camera door is not available: \
-                 {reason}"
+                "VirtualCameraSink \"{camera_name}\": the PipeWire camera backend is not \
+                 available: {reason}"
             ),
         )
         .into()
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(refusal.why, WhyTheDeviceRefused::Missing);
         assert_eq!(
             refusal.words,
-            "VirtualCameraSink \"Desk cam\": the PipeWire camera door is not available: no daemon"
+            "VirtualCameraSink \"Desk cam\": the PipeWire camera backend is not available: no daemon"
         );
     }
 

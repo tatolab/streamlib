@@ -489,6 +489,7 @@ fn the_verdict_on_a_link_with_a_node_types_port(
 ) -> Result<Option<PinLinkVerdict>> {
     let direction = held.direction().opposite();
     let mut placed = NodeHeldForOneJudgement::placed_in(graph, spec)?;
+    placed.grow_the_pin_group_holding(&port_name, direction)?;
     let port_name = placed
         .the_name_of_its_port(&port_name, direction)?
         .ok_or_else(|| Error::NodeTypePortNotFound {
@@ -589,6 +590,19 @@ impl<'graph> NodeHeldForOneJudgement<'graph> {
         self.graph
     }
 
+    /// Grow the node's pin group holding its port `port_name` of `direction`, cast, to hold it,
+    /// as a connect into a slot the node does not hold yet grows it.
+    fn grow_the_pin_group_holding(
+        &mut self,
+        port_name: &str,
+        direction: PortDirection,
+    ) -> Result<()> {
+        let port_name = cast_exposed_name_to_url_safe(port_name)?;
+        self.graph
+            .grow_the_pin_group_holding_the_port(&self.node_run_id, direction, &port_name);
+        Ok(())
+    }
+
     /// The current name of the node's port of `direction` that `port_name`, cast, finds;
     /// `None` when it finds none.
     fn the_name_of_its_port(
@@ -606,8 +620,11 @@ impl<'graph> NodeHeldForOneJudgement<'graph> {
             .map(str::to_owned))
     }
 
-    /// Type the node's port `port_name` of `direction` as `pin`.
+    /// Type the node's port `port_name` of `direction` as `pin`, its pin group grown again to
+    /// hold it after a judgement gave the slot back.
     fn type_the_port(&mut self, port_name: &str, direction: PortDirection, pin: ResolvedPin) {
+        self.graph
+            .grow_the_pin_group_holding_the_port(&self.node_run_id, direction, port_name);
         let Some(node) = self.graph.traversal_mut().v(&self.node_run_id).first_mut() else {
             return;
         };

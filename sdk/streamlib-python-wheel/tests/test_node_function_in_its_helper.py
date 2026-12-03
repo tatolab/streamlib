@@ -537,7 +537,8 @@ def test_a_layer_wired_or_unwired_while_playing_gives_the_node_its_slots_and_reb
             "capability": "full",
             "ports": {
                 "inputs": [the_wiring_of_a_link_into_a_layer(0, "input")],
-                "input_values": {"layers.0.gain": 2.0, "layers.1.gain": 3.0},
+                # A count of one, so the second layer's gain holds no slot until a link reaches it.
+                "input_values": {"layers": 1, "layers.0.gain": 2.0, "layers.1.gain": 3.0},
             },
         }
     )
@@ -563,7 +564,10 @@ def test_a_layer_wired_or_unwired_while_playing_gives_the_node_its_slots_and_reb
 
     since = len(what_the_stacking_probe_did())
     stand_in_parent.send(
-        {"cmd": "set_input_values", "input_values": {"layers.0.gain": 2.0, "layers.1.gain": 5.0}}
+        {
+            "cmd": "set_input_values",
+            "input_values": {"layers": 1, "layers.0.gain": 2.0, "layers.1.gain": 5.0},
+        }
     )
     wait_until_the_stacking_probe_did(stand_in_parent, ("frame", (2, (2.0, 5.0))), since=since)
 
