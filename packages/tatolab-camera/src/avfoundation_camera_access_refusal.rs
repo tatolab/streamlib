@@ -24,10 +24,10 @@ pub(crate) fn camera_access_refusal(status: AVAuthorizationStatus) -> CameraCapt
              that can ask."
         ),
         AVAuthorizationStatus::NotDetermined => format!(
-            "Camera access has not been asked for yet. The runtime re-loaded this stream on its \
-             own as it started, and asks for the camera only when you load or start a stream \
-             yourself: restart this stream, or reload its project, and macOS will ask whether \
-             {launched_by} may use the camera."
+            "Camera access has not been asked for yet. The runtime opened this project on its \
+             own as it started, and asks for the camera only when you open a project yourself: \
+             close this project and open it again, and macOS will ask whether {launched_by} may \
+             use the camera."
         ),
         _ => format!(
             "Camera access is restricted on this Mac — a device-management profile or Screen \

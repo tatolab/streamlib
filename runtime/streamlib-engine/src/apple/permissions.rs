@@ -299,10 +299,10 @@ fn capture_device_refusal_naming(
              the list cannot add it by hand: run from a different terminal instead."
         ),
         CaptureDeviceRefusal::NeverAskedForAndNobodyActed => format!(
-            "{setting} access has not been asked for yet. The runtime re-loaded this stream on \
-             its own as it started, and asks for the {lowercase_name} only when you load or \
-             start a stream yourself: restart this stream, or reload its project, and macOS \
-             will ask whether {responsible_application} may use the {lowercase_name}."
+            "{setting} access has not been asked for yet. The runtime opened this project on \
+             its own as it started, and asks for the {lowercase_name} only when you open a \
+             project yourself: close this project and open it again, and macOS will ask \
+             whether {responsible_application} may use the {lowercase_name}."
         ),
     }
 }
@@ -759,7 +759,7 @@ mod tests {
             assert_eq!(user.requests.load(Ordering::SeqCst), 0, "{device:?}");
             assert!(reminders.delays_scheduled().is_empty(), "{device:?}");
             assert!(
-                refusal.to_string().contains("restart this stream"),
+                refusal.to_string().contains("close this project and open it again"),
                 "{device:?}: {refusal}"
             );
             assert!(
@@ -813,7 +813,7 @@ mod tests {
         );
         assert!(refusal.contains("Microphone access"), "{refusal}");
         assert!(refusal.contains("Tatolab Runtime"), "{refusal}");
-        assert!(refusal.contains("restart this stream"), "{refusal}");
+        assert!(refusal.contains("close this project and open it again"), "{refusal}");
         assert!(!refusal.contains("Camera"), "{refusal}");
         assert!(!refusal.to_lowercase().contains("python"), "{refusal}");
     }
