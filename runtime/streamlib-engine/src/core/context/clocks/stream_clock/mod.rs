@@ -332,7 +332,7 @@ impl StreamClock {
     /// Refuses a real or stepped clock and a scale this runtime does not run,
     /// naming `stream_id`.
     pub fn rescale(&self, stream_id: &str, scale: f64) -> Result<StreamClockReading> {
-        self.rescale_at(stream_id, scale, machine_monotonic_now_ns())
+        self.rescale_when(stream_id, scale, machine_monotonic_now_ns, || None)
     }
 
     /// [`Self::rescale`] at machine monotonic `machine_now_ns`.
@@ -342,22 +342,34 @@ impl StreamClock {
         scale: f64,
         machine_now_ns: i64,
     ) -> Result<StreamClockReading> {
-        self.rescale_unless_a_node_holds_it_under_real_time(
-            stream_id,
-            scale,
-            machine_now_ns,
-            || None,
-        )
+        self.rescale_when(stream_id, scale, || machine_now_ns, || None)
     }
 
-    /// [`Self::rescale_at`], refused above 1× naming the node that
+    /// [`Self::rescale`], refused above 1× naming the node that
     /// `a_node_that_paces_its_own_callbacks` names, read while no node is
     /// admitted through [`Self::admit_unless_it_steps`].
     pub fn rescale_unless_a_node_holds_it_under_real_time(
         &self,
         stream_id: &str,
         scale: f64,
-        machine_now_ns: i64,
+        a_node_that_paces_its_own_callbacks: impl FnOnce() -> Option<String>,
+    ) -> Result<StreamClockReading> {
+        self.rescale_when(
+            stream_id,
+            scale,
+            machine_monotonic_now_ns,
+            a_node_that_paces_its_own_callbacks,
+        )
+    }
+
+    /// Rescale at the machine time `machine_now_ns` reads, read under the published lock and
+    /// after the board is marked, so no reader in this process or a helper can have read a
+    /// later machine time against the scale it replaces.
+    pub(crate) fn rescale_when(
+        &self,
+        stream_id: &str,
+        scale: f64,
+        machine_now_ns: impl FnOnce() -> i64,
         a_node_that_paces_its_own_callbacks: impl FnOnce() -> Option<String>,
     ) -> Result<StreamClockReading> {
         let mut spec = self.spec.write();
@@ -381,6 +393,8 @@ impl StreamClock {
         }
         let rescaled = {
             let mut published = self.published.write();
+            let machine_now_ns =
+                self.machine_time_read_after_marking_the_board(&published, machine_now_ns);
             let mut step_barrier_position = self.step_barrier_position.lock();
             let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_now_ns);
             let goes_behind_the_step_barrier = scale > 1.0;
@@ -431,10 +445,7 @@ impl StreamClock {
                     }
                 }
             };
-            if let Some(board) = &self.board_read_by_helpers {
-                board.publish(rescaled);
-            }
-            *published = rescaled;
+            self.publish(&mut published, rescaled);
             self.runs_behind_the_step_barrier
                 .store(goes_behind_the_step_barrier, Ordering::Release);
             *spec = rescaled_spec;

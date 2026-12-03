@@ -408,7 +408,7 @@ fn no_node_is_admitted_while_the_clock_steps() {
     assert!(admitted);
     assert!(
         clock
-            .rescale_unless_a_node_holds_it_under_real_time("warped", 2.0, 10, || Some(
+            .rescale_unless_a_node_holds_it_under_real_time("warped", 2.0, || Some(
                 "camera".to_owned()
             ))
             .unwrap_err()
@@ -533,4 +533,70 @@ fn holding_or_releasing_twice_changes_nothing_the_first_did_not() {
     clock.carry_on_from_where_it_was_held_at(10_000);
     clock.carry_on_from_where_it_was_held_at(20_000);
     assert_eq!(clock.stream_time_ns_at(20_000), 6_000);
+}
+
+#[test]
+fn a_rescale_reads_the_machine_time_while_no_node_can_read_stream_time() {
+    let clock = a_half_speed_clock_started_at(1_000);
+
+    clock
+        .rescale_when(
+            "warped",
+            0.25,
+            || {
+                assert!(
+                    clock.published.try_read().is_none(),
+                    "a node reading stream time now would read it against the scale being \
+                     replaced, at a machine time later than the one the rescale lands on"
+                );
+                5_000
+            },
+            || None,
+        )
+        .expect("a scaled clock rescales");
+
+    assert_eq!(clock.stream_time_ns_at(5_000), 3_000);
+}
+
+#[test]
+fn stream_time_never_steps_back_in_the_engine_while_its_clock_is_rescaled_slower_and_faster() {
+    let clock = StreamClock::starting_now(StreamClockSpec::Scaled {
+        scale: 0.5,
+        step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+    });
+    let rescaling = std::sync::atomic::AtomicBool::new(true);
+
+    let (first_step_back, reads_taken) = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while rescaling.load(Ordering::Relaxed) {
+                clock
+                    .rescale("warped", 0.25)
+                    .expect("a scaled clock rescales");
+                clock
+                    .rescale("warped", 0.5)
+                    .expect("a scaled clock rescales");
+            }
+        });
+        let mut last_read = i64::MIN;
+        let mut first_step_back = None;
+        let mut reads_taken = 0;
+        let reading_until = std::time::Instant::now() + Duration::from_millis(300);
+        while first_step_back.is_none() && std::time::Instant::now() < reading_until {
+            let read = clock.now_ns();
+            if read < last_read {
+                first_step_back = Some((last_read, read));
+            }
+            last_read = read;
+            reads_taken += 1;
+        }
+        rescaling.store(false, Ordering::Relaxed);
+        (first_step_back, reads_taken)
+    });
+
+    assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
+    assert!(
+        reads_taken > 100,
+        "a node read stream time {reads_taken} times while its clock was rescaled, too few to \
+         have raced a rescale"
+    );
 }
