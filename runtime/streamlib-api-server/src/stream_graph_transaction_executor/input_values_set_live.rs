@@ -183,15 +183,6 @@ impl StreamGraphTransactionExecutor<'_> {
                     GraphRequestRefusal::of_an_input_value(refusal, Some("/value".to_owned())),
                 ));
             }
-            Err(LiveInputValueSetRefusal::TheInputIsResetWhileStopped {
-                set_index,
-                runtime_words,
-            }) => {
-                return Err(refusal_of_the_set(
-                    set_index,
-                    GraphRequestRefusal::of_a_reset_input_while_stopped(runtime_words),
-                ));
-            }
             Err(LiveInputValueSetRefusal::TheInputIsSetTwice {
                 set_index,
                 runtime_words,

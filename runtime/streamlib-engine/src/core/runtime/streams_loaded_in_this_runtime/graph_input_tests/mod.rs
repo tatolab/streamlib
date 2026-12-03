@@ -489,16 +489,16 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
             json!({ "port": "Cue", "pin_type": { "type": "string" } }),
         )],
     );
-    let found_before_the_play = async_runtime
+    let found_before_the_start = async_runtime
         .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string()))
         .expect("the input is found");
-    assert_eq!(found_before_the_play.node, cue);
+    assert_eq!(found_before_the_start.node, cue);
     assert_eq!(
-        found_before_the_play.pin_type,
+        found_before_the_start.pin_type,
         Some(crate::core::descriptors::PinType::String {})
     );
     assert!(
-        found_before_the_play
+        found_before_the_start
             .refusal_while_its_node_does_not_run
             .is_some()
     );

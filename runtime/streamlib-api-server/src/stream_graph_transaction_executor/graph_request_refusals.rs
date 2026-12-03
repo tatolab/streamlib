@@ -14,7 +14,7 @@ use streamlib_project_repository::{
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, GraphLinkEndOnTheWire,
-    NodeNotRunningBecauseOnTheWire, RefusedGraphLinkOnTheWire, SuggestedOperationCall,
+    RefusedGraphLinkOnTheWire, SuggestedOperationCall,
 };
 use uuid::Uuid;
 
@@ -230,18 +230,6 @@ impl GraphRequestRefusal {
                 refusal.words,
             )
         }
-    }
-
-    /// A refusal of a value set live on a `reset` input while its stream's playback is stopped,
-    /// in the runtime's words: coded `node_not_running`, because the playback is stopped.
-    pub(super) fn of_a_reset_input_while_stopped(runtime_words: String) -> Self {
-        Self::coded(
-            RefusalCodeAndPlace {
-                not_running_because: Some(NodeNotRunningBecauseOnTheWire::PlaybackStopped),
-                ..RefusalCodeAndPlace::coded(ControlOperationRefusalCode::NodeNotRunning)
-            },
-            runtime_words,
-        )
     }
 
     /// The refusal of a node `node` the action names that its stream does not hold, in the

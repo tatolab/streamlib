@@ -329,8 +329,6 @@ pub(crate) fn describe_stream_action_tool_result_of(
         kind: match stream_action.kind {
             StreamActionKind::Open => StreamActionKindOnTheWire::Open,
             StreamActionKind::Load => StreamActionKindOnTheWire::Load,
-            StreamActionKind::StartPlayback => StreamActionKindOnTheWire::StartPlayback,
-            StreamActionKind::Stop => StreamActionKindOnTheWire::Stop,
             StreamActionKind::Close => StreamActionKindOnTheWire::Close,
             StreamActionKind::Remove => StreamActionKindOnTheWire::Remove,
             StreamActionKind::Delete => StreamActionKindOnTheWire::Delete,

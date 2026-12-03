@@ -156,124 +156,7 @@ fn an_action_never_held_is_refused_naming_it() {
 
 #[test]
 #[serial]
-fn a_stop_then_a_run_of_the_project_each_finish_in_order_behind_the_run_ahead_of_them() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    a_recorded_stream_loaded_without_its_start(
-        &runner,
-        state_directory.path(),
-        &a_record_of(&project, "camera"),
-    );
-    let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
-    stub_uv.handed_to(&runner);
-    let run_ahead_of_them = runner
-        .reload_project(project_open_or_reload_request_of(project.path()))
-        .unwrap();
-    the_stream_action_once(&runner, &run_ahead_of_them.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
-    });
-
-    let stop = runner.stop_playback(project.path()).unwrap();
-    let run_after_the_stop = runner.start_playback(project.path()).unwrap();
-
-    assert_eq!(
-        the_pending_stream_actions_on(state_directory.path(), &camera),
-        [(stop.action_id.clone(), PendingStreamActionKind::Stop)]
-    );
-    assert_eq!(
-        runner
-            .describe_stream_action(&stop.action_id)
-            .unwrap()
-            .state,
-        StreamActionState::Queued
-    );
-
-    std::fs::write(&gate, "").unwrap();
-    let stopped = the_stream_action_once_finished(&runner, &stop.action_id);
-    let run_again = the_stream_action_once_finished(&runner, &run_after_the_stop.action_id);
-
-    assert_eq!(stopped.kind, StreamActionKind::Stop);
-    assert_eq!(stopped.state, StreamActionState::Done, "{stopped:?}");
-    assert_eq!(stopped.streams[0].state, Some(StreamListingState::Stopped));
-    assert_eq!(run_again.state, StreamActionState::Done, "{run_again:?}");
-    assert_eq!(
-        run_again.streams[0].state,
-        Some(StreamListingState::Running)
-    );
-    let record = the_record_of(state_directory.path(), &camera);
-    assert!(!record.stopped);
-    assert!(record.pending_stream_actions.is_empty(), "{record:?}");
-    assert_eq!(runner.ids_of_the_loaded_streams(), [camera]);
-}
-
-#[test]
-#[serial]
-fn a_stop_queued_behind_a_run_queued_behind_a_stop_stops_the_project_last() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    a_recorded_stream_loaded_without_its_start(
-        &runner,
-        state_directory.path(),
-        &a_record_of(&project, "camera"),
-    );
-    let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
-    stub_uv.handed_to(&runner);
-    let run_ahead_of_them = runner
-        .reload_project(project_open_or_reload_request_of(project.path()))
-        .unwrap();
-    the_stream_action_once(&runner, &run_ahead_of_them.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
-    });
-
-    let first_stop = runner.stop_playback(project.path()).unwrap();
-    let run_between_the_stops = runner.start_playback(project.path()).unwrap();
-    let last_stop = runner.stop_playback(project.path()).unwrap();
-
-    assert_eq!(
-        the_pending_stream_actions_on(state_directory.path(), &camera),
-        [
-            (first_stop.action_id.clone(), PendingStreamActionKind::Stop),
-            (last_stop.action_id.clone(), PendingStreamActionKind::Stop),
-        ]
-    );
-
-    std::fs::write(&gate, "").unwrap();
-    the_stream_action_once_finished(&runner, &first_stop.action_id);
-    let run_between = the_stream_action_once_finished(&runner, &run_between_the_stops.action_id);
-    let stopped_last = the_stream_action_once_finished(&runner, &last_stop.action_id);
-
-    assert_eq!(
-        run_between.state,
-        StreamActionState::Done,
-        "{run_between:?}"
-    );
-    assert_eq!(
-        stopped_last.state,
-        StreamActionState::Done,
-        "{stopped_last:?}"
-    );
-    assert_eq!(
-        stopped_last.streams[0].state,
-        Some(StreamListingState::Stopped)
-    );
-    let record = the_record_of(state_directory.path(), &camera);
-    assert!(record.stopped);
-    assert!(record.pending_stream_actions.is_empty(), "{record:?}");
-    assert!(
-        runner
-            .loaded_stream_of_the_id(&camera)
-            .unwrap()
-            .is_held_from_its_document()
-    );
-}
-
-#[test]
-#[serial]
-fn a_queued_stop_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_leaves_none() {
+fn a_queued_close_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_leaves_none() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -291,13 +174,13 @@ fn a_queued_stop_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_l
     the_stream_action_once(&runner, &load.action_id, |action| {
         action.step == Some(StreamActionStep::MakingTheVenv)
     });
-    let stop = runner.stop_playback(project.path()).unwrap();
+    let close = runner.close_project(project.path()).unwrap();
 
-    let stop_cancelled = runner.cancel_stream_action(&stop.action_id).unwrap();
+    let close_cancelled = runner.cancel_stream_action(&close.action_id).unwrap();
     let load_asked_to_cancel = runner.cancel_stream_action(&load.action_id).unwrap();
     let load_cancelled = the_stream_action_once_finished(&runner, &load.action_id);
 
-    assert_eq!(stop_cancelled.state, StreamActionState::Cancelled);
+    assert_eq!(close_cancelled.state, StreamActionState::Cancelled);
     assert!(the_pending_stream_actions_on(state_directory.path(), &camera).is_empty());
     assert_eq!(load_asked_to_cancel.state, StreamActionState::InProgress);
     assert_eq!(
@@ -311,12 +194,12 @@ fn a_queued_stop_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_l
         runner.ids_of_the_loaded_streams(),
         std::slice::from_ref(&camera)
     );
-    assert!(!the_record_of(state_directory.path(), &camera).stopped);
+    assert!(!the_record_of(state_directory.path(), &camera).closed);
     assert!(
         refusal_of(runner.cancel_stream_action(&load.action_id)).contains("is already cancelled")
     );
     assert!(refusal_of(runner.cancel_stream_action("R-never")).contains("is not held"));
-    let follow_on = runner.stop_playback(project.path()).unwrap();
+    let follow_on = runner.close_project(project.path()).unwrap();
     assert_eq!(
         the_stream_action_once_finished(&runner, &follow_on.action_id).state,
         StreamActionState::Done
@@ -324,7 +207,7 @@ fn a_queued_stop_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_l
 }
 
 #[test]
-fn a_running_stop_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
+fn a_running_close_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
     let running_of = |kind: StreamActionKind| StreamAction {
         action_id: "R-1".to_string(),
         project_directory: PathBuf::from("/srv/desk"),
@@ -336,7 +219,7 @@ fn a_running_stop_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
         failed_because: None,
     };
 
-    for unload in [StreamActionKind::Stop, StreamActionKind::Remove] {
+    for unload in [StreamActionKind::Close, StreamActionKind::Remove] {
         let refusal = refusal_of(refuse_the_cancel_of_a_running_unload(&running_of(unload)));
         assert!(refusal.contains("cannot be cut short"), "{refusal}");
     }
@@ -353,12 +236,12 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
     let records = records_in(state_directory.path());
     project.hold_the_streams(&["camera", "mic"], &[]);
     let running = a_record_of(&project, "camera");
-    let mut stopped = a_record_of(&project, "mic");
-    stopped.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Stop);
+    let mut closed = a_record_of(&project, "mic");
+    closed.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Close);
     let mut removed = a_record_of(&project, "preview");
-    removed.queue_the_pending_stream_action("R-4", PendingStreamActionKind::Stop);
+    removed.queue_the_pending_stream_action("R-4", PendingStreamActionKind::Close);
     removed.queue_the_pending_stream_action("R-5", PendingStreamActionKind::Remove);
-    for record in [&running, &stopped, &removed] {
+    for record in [&running, &closed, &removed] {
         records.write(record).unwrap();
     }
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
@@ -368,60 +251,26 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
 
     assert_eq!(reloads.len(), 1, "one re-load per project: {reloads:?}");
     assert!(the_current_record_in(state_directory.path(), &removed.stream_id).is_none());
-    let mic = the_record_of(state_directory.path(), &stopped.stream_id);
+    let mic = the_record_of(state_directory.path(), &closed.stream_id);
     assert!(
-        mic.stopped && mic.pending_stream_actions.is_empty(),
+        mic.closed && mic.pending_stream_actions.is_empty(),
         "{mic:?}"
     );
     let reload = the_stream_action_once_finished(&runner, &reloads[0].action_id);
     assert_eq!(reload.kind, StreamActionKind::ReloadAtStart);
     assert_eq!(reload.state, StreamActionState::Done, "{reload:?}");
-    let mut reloaded_states = reload
-        .streams
-        .iter()
-        .map(|stream| (stream.stream_id.clone(), stream.state))
-        .collect::<Vec<_>>();
-    reloaded_states.sort_by(|left, right| left.0.cmp(&right.0));
-    let mut expected_states = vec![
-        (running.stream_id.clone(), Some(StreamListingState::Running)),
-        (stopped.stream_id.clone(), Some(StreamListingState::Stopped)),
-    ];
-    expected_states.sort_by(|left, right| left.0.cmp(&right.0));
-    assert_eq!(reloaded_states, expected_states);
+    assert_eq!(
+        reload
+            .streams
+            .iter()
+            .map(|stream| (stream.stream_id.clone(), stream.state))
+            .collect::<Vec<_>>(),
+        [(running.stream_id.clone(), Some(StreamListingState::Running))]
+    );
     assert!(
         the_record_of(state_directory.path(), &running.stream_id)
             .pending_stream_actions
             .is_empty()
     );
-    let mut loaded_ids = runner.ids_of_the_loaded_streams();
-    loaded_ids.sort();
-    let mut expected_loaded_ids = vec![running.stream_id, stopped.stream_id.clone()];
-    expected_loaded_ids.sort();
-    assert_eq!(loaded_ids, expected_loaded_ids);
-    assert!(
-        runner
-            .loaded_stream_of_the_id(&stopped.stream_id)
-            .unwrap()
-            .is_held_from_its_document()
-    );
-}
-
-#[test]
-#[serial]
-fn a_stop_queued_behind_a_load_shows_its_stream_stopping_once_the_load_has_run() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    a_recorded_stream_loaded_without_its_start(
-        &runner,
-        state_directory.path(),
-        &a_record_of(&project, "camera"),
-    );
-    let stop = runner.stop_playback(project.path()).unwrap();
-    let stopped = the_stream_action_once_finished(&runner, &stop.action_id);
-
-    assert_eq!(stopped.state, StreamActionState::Done);
-    assert_eq!(runner.list_streams()[0].state, StreamListingState::Stopped);
-    assert_eq!(runner.list_streams()[0].stream_id, camera);
+    assert_eq!(runner.ids_of_the_loaded_streams(), [running.stream_id]);
 }

@@ -63,7 +63,7 @@ impl Runner {
 }
 
 use crate::core::test_support::{
-    MOCK_REFUSAL_OF_AN_ACCESS_NOBODY_ASKED_FOR, MockInputOnlyNode, MockOutputOnlyNode,
+    MOCK_REFUSAL_OF_AN_ACCESS_NOBODY_ASKED_FOR, MockOutputOnlyNode,
     MockSourceRefusingAnAccessNobodyAskedFor, a_temporary_directory_at_owner_only_mode,
     ensure_test_mocks_registered, write_an_executable_script_from_a_child_process,
 };
@@ -75,8 +75,6 @@ use streamlib_runtime_client_contract::local_api_wire_contract::StreamHealthOnTh
 use std::collections::BTreeMap;
 
 use std::time::{Duration, Instant};
-
-use crate::core::runtime::STREAM_RECORD_SCHEMA_VERSION;
 
 use streamlib_node_schema::NodeClassImportPath;
 
@@ -692,16 +690,6 @@ fn a_project_opened_on(runner: &Runner, project: &ProjectWithGraphDocuments) -> 
     let opened = the_stream_action_once_finished(runner, &queued.action_id);
     assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
     opened
-}
-
-/// `project`, opened on `runner`, then its playback stopped, so each stream is held stopped.
-fn a_project_opened_and_stopped_on(runner: &Runner, project: &ProjectWithGraphDocuments) {
-    a_project_opened_on(runner, project);
-    let queued = runner
-        .stop_playback(project.path())
-        .expect("a stop of a running project is queued");
-    let stopped = the_stream_action_once_finished(runner, &queued.action_id);
-    assert_eq!(stopped.state, StreamActionState::Done, "{stopped:?}");
 }
 
 /// Reload the open `project` on `runner` and answer the action once it is done.

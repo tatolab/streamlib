@@ -146,12 +146,6 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
             project_directory,
         )
     }
-    fn start_playback(&self, project_directory: &Path) -> Result<StreamActionQueued> {
-        OperationsOnTheStreamsLoadedInThisRuntime::start_playback(
-            self.engine.as_ref(),
-            project_directory,
-        )
-    }
     fn make_the_projects_venv_current(
         &self,
         project_directory: &Path,
@@ -197,12 +191,6 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     ) -> Result<Option<String>> {
         self.engine
             .forget_the_stream_of_a_deleted_stream_asset(project, stream_asset)
-    }
-    fn stop_playback(&self, project_directory: &Path) -> Result<StreamActionQueued> {
-        OperationsOnTheStreamsLoadedInThisRuntime::stop_playback(
-            self.engine.as_ref(),
-            project_directory,
-        )
     }
     fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
         OperationsOnTheStreamsLoadedInThisRuntime::remove_project(

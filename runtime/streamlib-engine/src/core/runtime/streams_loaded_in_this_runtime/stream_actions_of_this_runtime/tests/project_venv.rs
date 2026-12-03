@@ -173,8 +173,7 @@ fn a_run_whose_venv_interpreter_does_not_run_has_its_venv_made_again() {
 
 #[test]
 #[serial]
-fn a_run_whose_venv_uv_cannot_make_holds_each_stream_stopped_from_its_document_failed_in_uvs_words()
-{
+fn a_run_whose_venv_uv_cannot_make_holds_each_stream_from_its_document_failed_in_uvs_words() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
@@ -318,7 +317,7 @@ fn a_run_whose_venv_uv_cannot_make_unloads_and_fails_every_record_of_the_project
 
 #[test]
 #[serial]
-fn a_run_on_a_runtime_given_no_uv_holds_each_stream_stopped_failed_saying_the_unit_carries_none() {
+fn a_run_on_a_runtime_given_no_uv_holds_each_stream_failed_saying_the_unit_carries_none() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();

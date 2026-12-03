@@ -45,8 +45,7 @@ fn a_stream_action_finds_a_stream_by_its_exact_id_alone() {
         format!(" {camera}"),
         "camera".to_string(),
     ] {
-        let refusal =
-            refusal_of(runner.remove_one_stream(&spelled_otherwise));
+        let refusal = refusal_of(runner.remove_one_stream(&spelled_otherwise));
 
         assert!(refusal.contains("no stream with the id"), "{refusal}");
     }

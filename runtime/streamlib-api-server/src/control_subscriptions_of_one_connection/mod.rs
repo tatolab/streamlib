@@ -481,7 +481,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
             | RuntimeEvent::RuntimeStartFailed { .. }
             | RuntimeEvent::RuntimeStopped
             | RuntimeEvent::RuntimeStopFailed { .. } => {
-                self.forward(StreamGraphChangeKindOnTheWire::PlaybackStateChanged, None);
+                self.forward(StreamGraphChangeKindOnTheWire::StartedOrEnded, None);
             }
             _ => {}
         }

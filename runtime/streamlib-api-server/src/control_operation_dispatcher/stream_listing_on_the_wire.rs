@@ -22,10 +22,9 @@ pub(crate) fn stream_location_on_the_wire(
 pub(crate) fn listed_stream_state_on_the_wire(state: StreamListingState) -> ListedStreamState {
     match state {
         StreamListingState::Running => ListedStreamState::Running,
-        StreamListingState::Stopped => ListedStreamState::Stopped,
         StreamListingState::Failed => ListedStreamState::Failed,
         StreamListingState::Preparing => ListedStreamState::Preparing,
-        StreamListingState::Stopping => ListedStreamState::Stopping,
+        StreamListingState::Closing => ListedStreamState::Closing,
         StreamListingState::Closed => ListedStreamState::Closed,
     }
 }
@@ -46,6 +45,6 @@ pub(crate) fn stream_action_step_on_the_wire(step: StreamActionStep) -> StreamAc
             StreamActionStepOnTheWire::ReadingTheGraphDocuments
         }
         StreamActionStep::Starting => StreamActionStepOnTheWire::Starting,
-        StreamActionStep::Stopping => StreamActionStepOnTheWire::Stopping,
+        StreamActionStep::Unloading => StreamActionStepOnTheWire::Unloading,
     }
 }

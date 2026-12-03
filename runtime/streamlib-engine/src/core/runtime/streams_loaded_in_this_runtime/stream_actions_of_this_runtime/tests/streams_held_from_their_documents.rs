@@ -143,72 +143,6 @@ fn a_node_of_a_type_not_described_renders_each_value_not_known_as_config_on_an_i
     assert_eq!(inputs, ["gain", "strength"]);
 }
 
-#[test]
-#[serial]
-fn a_play_of_a_stream_held_from_its_document_is_refused_and_keeps_it_held() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(
-        the_graph_of_a_stream_naming_a_type_not_described("camera"),
-    );
-    let camera = project.stream_id_of("camera");
-    a_project_opened_on(&runner, &project);
-    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_from_its_document());
-
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
-
-    assert_eq!(
-        played
-            .streams
-            .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
-            .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Failed))],
-        "{played:?}"
-    );
-    let still_held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(Arc::ptr_eq(&held, &still_held), "the stream stays held");
-    assert!(still_held.is_held_from_its_document() && still_held.runtime_context.lock().is_none());
-    assert!(the_record_of(state_directory.path(), &camera).is_failed());
-}
-
-/// A play sent while the open that loads the stream is queued is refused, since the open plays
-/// the project, and the open's action names the stream and how it ended.
-#[test]
-#[serial]
-fn a_play_behind_a_queued_open_is_refused_and_the_open_names_the_stream_and_how_it_ended() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(
-        the_graph_of_a_stream_naming_a_type_not_described("camera"),
-    );
-    let camera = project.stream_id_of("camera");
-    let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
-    stub_uv.handed_to(&runner);
-    let open = runner
-        .open_project(project_open_or_reload_request_of(project.path()))
-        .unwrap();
-    let refusal = refusal_of(runner.start_playback(project.path()));
-    assert!(refusal.contains("already plays"), "{refusal}");
-    assert!(runner.loaded_stream_of_the_id(&camera).is_err());
-    std::fs::write(&gate, "").unwrap();
-
-    let opened = the_stream_action_once_finished(&runner, &open.action_id);
-
-    assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
-    assert_eq!(
-        opened
-            .streams
-            .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
-            .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Failed))],
-        "{opened:?}"
-    );
-}
-
 /// The graph of a stream named `stream_name`: a source linked into a sink, and with
 /// `holding_a_link_into_a_port_the_sink_has_not` a second link into an input the sink does
 /// not have, each node by a UUID of its own.
@@ -241,69 +175,56 @@ fn the_graph_of_a_source_linked_into_a_sink(
     })
 }
 
-/// A recorded stream whose document holds a link its validation refuses opens with that link
-/// shown failed on the link, never wired, and plays every other node and link.
+/// A recorded stream whose document holds a link its validation refuses opens running, with that
+/// link shown failed on the link, never wired, and every other node and link running.
 ///
-/// Mental-revert: holding the stream from playing while it holds a link set aside lists it
-/// failed and refuses its play.
+/// Mental-revert: holding the stream while it holds a link set aside lists it failed.
 #[test]
 #[serial]
-fn a_stream_whose_graph_holds_a_link_its_validation_refuses_plays_with_that_link_shown_failed() {
+fn a_stream_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_shown_failed() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_source_linked_into_a_sink(
         "camera", true,
     ));
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
 
-    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_from_its_document());
-    assert_eq!(held.node_count(), 2);
-    let the_link_set_aside_is_shown_failed = |graph: &serde_json::Value| {
-        let links = graph["links"].as_array().unwrap();
-        assert_eq!(links.len(), 2, "{graph}");
-        let set_aside = links
-            .iter()
-            .find(|link| link["target"]["port"] == "no_such_input")
-            .unwrap_or_else(|| panic!("the refused link is shown: {graph}"));
-        assert_eq!(set_aside["state"], "error", "{graph}");
-        assert!(
-            set_aside["error_reason"]
-                .as_str()
-                .is_some_and(|why| why.contains("no_such_input")),
-            "{graph}"
-        );
-    };
-    the_link_set_aside_is_shown_failed(&held.to_json().unwrap());
+    let opened = a_project_opened_on(&runner, &project);
+
     assert_eq!(
-        held.why_its_graph_as_held_keeps_this_stream_from_running(),
-        None
+        opened
+            .streams
+            .iter()
+            .map(|stream| (stream.stream_id.as_str(), stream.state))
+            .collect::<Vec<_>>(),
+        [(camera.as_str(), Some(StreamListingState::Running))],
+        "{opened:?}"
+    );
+    let running = runner.loaded_stream_of_the_id(&camera).unwrap();
+    assert!(!running.is_held_from_its_document());
+    assert_eq!(running.node_count(), 2);
+    let rendered = running.to_json().unwrap();
+    let links = rendered["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2, "{rendered}");
+    let set_aside = links
+        .iter()
+        .find(|link| link["target"]["port"] == "no_such_input")
+        .unwrap_or_else(|| panic!("the refused link is shown: {rendered}"));
+    assert_eq!(set_aside["state"], "error", "{rendered}");
+    assert!(
+        set_aside["error_reason"]
+            .as_str()
+            .is_some_and(|why| why.contains("no_such_input")),
+        "{rendered}"
     );
     let listed = runner
         .list_streams()
         .into_iter()
         .find(|listed| listed.stream_id == camera)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Stopped, "{listed:?}");
+    assert_eq!(listed.state, StreamListingState::Running, "{listed:?}");
     assert_eq!(listed.failed_because, None);
     assert_eq!(listed.condition.load, StreamLoadOnTheWire::Loaded);
-    assert_eq!(listed.condition.playback, StreamPlaybackOnTheWire::Stopped);
-
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(
-        played
-            .streams
-            .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
-            .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Running))],
-        "{played:?}"
-    );
-    let playing = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(!playing.is_held_from_its_document());
-    the_link_set_aside_is_shown_failed(&playing.to_json().unwrap());
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
 
@@ -367,84 +288,20 @@ fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_
     );
 }
 
-/// A play whose start is refused, here by a clock the runtime does not run, keeps the stream
-/// held stopped with its graph, and records it failed with the refusal.
-#[test]
-#[serial]
-fn a_play_whose_start_is_refused_keeps_the_stream_loaded_and_records_it_failed_waiting_to_start() {
-    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
-    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    held.compiler.scope(|graph, _tx| {
-        graph.set_stream_clock_spec(crate::core::context::StreamClockSpec::Scaled {
-            scale: 1.0,
-            step_ns: 0,
-        })
-    });
-
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
-
-    assert_eq!(
-        played
-            .streams
-            .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
-            .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Failed))],
-        "{played:?}"
-    );
-    let still_held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(Arc::ptr_eq(&held, &still_held), "the stream stays held");
-    assert!(still_held.is_held_from_its_document() && still_held.runtime_context.lock().is_none());
-    assert_eq!(still_held.node_count(), 1);
-    let record = the_record_of(state_directory.path(), &camera);
-    assert!(
-        !record.stopped && record.starts_again_by_itself(),
-        "a refused start is not parked stopped: {record:?}"
-    );
-    assert!(
-        record
-            .failed_because
-            .as_deref()
-            .is_some_and(|why| why.contains("a step of 0 ns")),
-        "{record:?}"
-    );
-    let listed = runner
-        .list_streams()
-        .into_iter()
-        .find(|listed| listed.stream_id == camera)
-        .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
-    assert_eq!(
-        listed
-            .condition
-            .diagnostics
-            .iter()
-            .map(|diagnostic| diagnostic.kind)
-            .collect::<Vec<_>>(),
-        [DiagnosticKindOnTheWire::StreamClockNotRunnable],
-        "a clock this runtime does not run is listed as the cause of the refused start: \
-         {listed:?}"
-    );
-}
-
-/// A function node with an input no link, pin or default gives a value plays: the stream starts,
-/// and its graph names the input on the node, which holds until the input has a value.
+/// A function node added to a running stream with an input no link, pin or default gives a value
+/// leaves the stream running, and its graph names the input on the node, which holds until the
+/// input has a value.
 ///
 /// Mental-revert: refusing the stream's start over such an input fails a
 /// stream whose every edit the runtime accepted.
 #[test]
 #[serial]
-fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_plays() {
+fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_runs() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
+    a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     held.node_types_this_stream_resolves()
         .register_a_type_described_in_this_streams_node_interpreter(
@@ -469,17 +326,13 @@ fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_plays
     ))
     .unwrap();
 
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
-
     assert_eq!(
-        played
-            .streams
-            .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
+        runner
+            .list_streams()
+            .into_iter()
+            .map(|listed| (listed.stream_id, listed.state))
             .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Running))],
-        "{played:?}"
+        [(camera.clone(), StreamListingState::Running)]
     );
     let rendered = held.to_json().unwrap();
     let remap = rendered["nodes"]
@@ -525,14 +378,14 @@ fn a_reload_once_its_document_names_only_described_types_loads_the_failed_stream
 }
 
 /// A recorded stream whose document links a node into the `value` of its top-level `GraphInput`,
-/// a setting, is held with that link set aside, naming the setting, and the rest of its graph
+/// a setting, runs with that link set aside, naming the setting, and the rest of its graph
 /// loaded.
 ///
 /// Mental-revert: without the setting rule in the document's validation, the link is first
-/// refused at its connect, after the load added the graph's nodes, and the stream is not held.
+/// refused at its connect, after the load added the graph's nodes, and the stream fails.
 #[test]
 #[serial]
-fn a_recorded_stream_linking_into_a_graph_inputs_value_is_held_with_that_link_set_aside() {
+fn a_recorded_stream_linking_into_a_graph_inputs_value_runs_with_that_link_set_aside() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut graph = the_graph_of_a_source_linked_into_a_sink("camera", false);
@@ -554,17 +407,15 @@ fn a_recorded_stream_linking_into_a_graph_inputs_value_is_held_with_that_link_se
         }));
     let project = ProjectWithGraphDocuments::holding(graph);
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
+    a_project_opened_on(&runner, &project);
 
-    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    assert!(held.is_held_from_its_document());
-    assert_eq!(held.node_count(), 3);
-    assert_eq!(
-        held.why_its_graph_as_held_keeps_this_stream_from_running(),
-        None,
-        "a link set aside keeps nothing from playing"
+    let running = runner.loaded_stream_of_the_id(&camera).unwrap();
+    assert!(
+        !running.is_held_from_its_document(),
+        "a link set aside keeps nothing from running"
     );
-    let rendered = held.to_json().unwrap();
+    assert_eq!(running.node_count(), 3);
+    let rendered = running.to_json().unwrap();
     assert!(
         rendered["links"].as_array().unwrap().iter().any(|link| {
             link["state"] == "error"
@@ -669,13 +520,13 @@ fn a_native_function_node_type_of_records() -> NodeClassImportPath {
 
 /// A recorded stream whose document feeds a function node island into a view of its project,
 /// which runs in the app process and which the function node pool does not evaluate, opens
-/// stopped with that link shown failed for why, and plays every other node and link.
+/// running with that link shown failed for why, and every other node and link running.
 ///
 /// Mental-revert: refusing the saved link at the load fails the stream's open, and connecting it
 /// fails the stream at its start.
 #[test]
 #[serial]
-fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_and_plays() {
+fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_running() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let mut document = the_graph_of_a_source_linked_into_a_sink("camera", false);
@@ -705,9 +556,9 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_a
     let project = ProjectWithGraphDocuments::holding(document);
     crate::core::test_support::a_view_reading_records_in(project.path(), "program");
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
+    let opened = a_project_opened_on(&runner, &project);
 
-    let held = runner.loaded_stream_of_the_id(&camera).unwrap();
+    let running = runner.loaded_stream_of_the_id(&camera).unwrap();
     let the_island_link_is_shown_failed = |graph: &serde_json::Value| {
         let links = graph["links"].as_array().unwrap();
         assert_eq!(links.len(), 2, "{graph}");
@@ -723,45 +574,34 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_a
             "{graph}"
         );
     };
-    the_island_link_is_shown_failed(&held.to_json().unwrap());
+    the_island_link_is_shown_failed(&running.to_json().unwrap());
     let listed = runner
         .list_streams()
         .into_iter()
         .find(|listed| listed.stream_id == camera)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Stopped, "{listed:?}");
+    assert_eq!(listed.state, StreamListingState::Running, "{listed:?}");
     assert_eq!(listed.failed_because, None);
-
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
     assert_eq!(
-        played
+        opened
             .streams
             .iter()
             .map(|stream| (stream.stream_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(StreamListingState::Running))],
-        "{played:?}"
-    );
-    the_island_link_is_shown_failed(
-        &runner
-            .loaded_stream_of_the_id(&camera)
-            .unwrap()
-            .to_json()
-            .unwrap(),
+        "{opened:?}"
     );
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
 
-/// Two shader nodes reading each other's Image play beside an independent node: the stream
-/// starts, the two are failed on their nodes, naming the cycle, with their links unwired, and
-/// the other node runs; taking the way back out live builds the two, which the fixture's
-/// evaluator refuses.
+/// Two shader nodes reading each other's Image beside an independent node start: the stream runs,
+/// the two are failed on their nodes, naming the cycle, with their links unwired, and the other
+/// node runs; taking the way back out live builds the two, which the fixture's evaluator refuses.
 ///
 /// Mental-revert: refusing the compile over the cycle fails the stream's start.
 #[test]
 #[serial]
-fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_plays() {
+fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_runs() {
     use crate::core::compiler::compiler_ops::shader_node_island_program::tests::shader_program;
     use crate::core::descriptors::{NodeClassShortName, NodeDescriptor, NodeKind, PortDescriptor};
     use crate::core::{InputLinkPortRef, OutputLinkPortRef};
@@ -771,8 +611,10 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_plays() {
         "camera", false,
     ));
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
+    a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
+    held.end_its_run_holding_the_graph()
+        .expect("the stream's run ends, its graph held to edit before its next start");
     let mut blur = NodeDescriptor::new(
         NodeClassShortName::new("blur").unwrap(),
         NodeClassImportPath::new("test_shaders:blur").unwrap(),
@@ -837,17 +679,8 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_plays() {
         )
         .unwrap();
 
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(
-        played
-            .streams
-            .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
-            .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Running))],
-        "{played:?}"
-    );
+    held.start()
+        .expect("a cycle of shader nodes fails its nodes, not the stream's start");
     let why_each_node_failed = || -> BTreeMap<(bool, String), serde_json::Value> {
         held.to_json().unwrap()["nodes"]
             .as_array()

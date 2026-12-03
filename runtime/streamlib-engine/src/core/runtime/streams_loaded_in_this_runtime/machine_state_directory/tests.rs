@@ -556,7 +556,7 @@ fn a_schema_2_record_is_read_as_an_earlier_runtimes_keyed_by_its_file_name() {
         "{failed_because}"
     );
     assert!(
-        failed_because.contains("run it again with `tatolab open --play` in /home/someone/hello"),
+        failed_because.contains("run it again with `tatolab open` in /home/someone/hello"),
         "{failed_because}"
     );
     assert!(records.remove("main").unwrap());

@@ -313,9 +313,9 @@ fn as_a_graph_call_answers_it(mut graph: Value) -> Value {
     graph
 }
 
-/// The condition the stub's listing gives its stream: loaded, playing and healthy.
+/// The condition the stub's listing gives its stream: loaded and healthy.
 fn the_stub_streams_condition() -> Value {
-    json!({ "load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": [] })
+    json!({ "load": "loaded", "health": "healthy", "diagnostics": [] })
 }
 
 /// Two nodes and the one link between them, in the shape the engine's

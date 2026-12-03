@@ -165,24 +165,12 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action(
             json!({ "project_directory": "projects/camera" }),
             "absolute",
         ),
-        ("stop_playback", json!({}), "project_directory"),
+        ("close_project", json!({}), "project_directory"),
         (
-            "stop_playback",
-            json!({ "project_directory": "relative/project" }),
-            "absolute",
-        ),
-        (
-            "stop_playback",
+            "close_project",
             json!({ "project_directory": absolute_project_directory, "stream": STUB_STREAM_ID }),
             "stream",
         ),
-        ("start_playback", json!({}), "project_directory"),
-        (
-            "start_playback",
-            json!({ "project_directory": "relative/project" }),
-            "absolute",
-        ),
-        ("close_project", json!({}), "project_directory"),
         (
             "close_project",
             json!({ "project_directory": "relative/project" }),
@@ -369,8 +357,10 @@ async fn tools_call_graph_carries_the_reason_a_helper_refused_a_link_for() {
 fn each_listing_state_reaches_the_wire_under_its_own_name() {
     for (engine_state, wire_spelling) in [
         (StreamListingState::Running, "running"),
-        (StreamListingState::Stopped, "stopped"),
         (StreamListingState::Failed, "failed"),
+        (StreamListingState::Preparing, "preparing"),
+        (StreamListingState::Closing, "closing"),
+        (StreamListingState::Closed, "closed"),
     ] {
         assert_eq!(
             serde_json::to_value(listed_stream_state_on_the_wire(engine_state)).unwrap(),

@@ -294,13 +294,6 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
     assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
-    let stopped = the_project_action_once_finished(
-        "stop_playback",
-        &operations_on_the_loaded_streams,
-        project.path(),
-    )
-    .await;
-    assert_eq!(stopped["state"], "done", "{stopped}");
     let stream_id = project.stream_id_of("main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
@@ -418,9 +411,9 @@ pub(super) fn stream_tools_test_source_whose_process_raises()
 /// What [`StreamToolsTestSourceWhoseProcessRaises`] raises.
 const WHAT_THE_RAISING_SOURCE_RAISES: &str = "the test source raises on every process";
 
-/// A subscriber to a stream's graph is sent `drops_raises_or_link_states_changed` on the stream's
-/// first sample, and again once a node's `process()` starts raising after playback starts, which no
-/// graph event reports, and the graph it reads then carries the raise.
+/// A subscriber to a running stream's graph is sent `drops_raises_or_link_states_changed` once a
+/// node's `process()` raises, which no graph event reports, and the graph it reads then carries
+/// the raise.
 ///
 /// Mental-revert: without the sampling, the raise reaches a pushed client only on its next
 /// unrelated change, and the wait below times out.
@@ -448,13 +441,6 @@ async fn a_stream_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
     assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
-    let stopped = the_project_action_once_finished(
-        "stop_playback",
-        &operations_on_the_loaded_streams,
-        project.path(),
-    )
-    .await;
-    assert_eq!(stopped["state"], "done", "{stopped}");
     let stream_id = project.stream_id_of("raising");
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
         Arc::clone(&operations_on_the_loaded_streams),
@@ -471,27 +457,6 @@ async fn a_stream_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
         subscriber.next_message().await["result"]["streams"],
         json!([stream_id])
     );
-
-    loop {
-        let first_sample =
-            the_next_notification_under(&mut subscriber, "stream_graph_changed").await;
-        if first_sample["change"] == "drops_raises_or_link_states_changed" {
-            break;
-        }
-    }
-
-    let queued = served
-        .control_call(
-            "start_playback",
-            json!({ "project_directory": project.path() }),
-        )
-        .await;
-    let action = queued["result"]["action"]
-        .as_str()
-        .unwrap_or_else(|| panic!("start_playback is queued: {queued}"))
-        .to_owned();
-    let started = the_stream_action_once_finished(&operations_on_the_loaded_streams, &action).await;
-    assert_eq!(started["state"], "done", "{started}");
 
     let graph_carrying_the_raise = tokio::time::timeout(Duration::from_secs(10), async {
         loop {

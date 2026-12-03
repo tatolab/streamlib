@@ -36,7 +36,7 @@ fn the_listing_of(runner: &Runner, stream_id: &str) -> StreamListing {
         .unwrap_or_else(|| panic!("`{stream_id}` is listed"))
 }
 
-/// Whether `stream` runs: started, not held stopped.
+/// Whether `stream` runs: started, not held from its document.
 fn runs(stream: &LoadedStreamInThisRuntime) -> bool {
     !stream.is_held_from_its_document() && stream.runtime_context.lock().is_some()
 }
@@ -63,10 +63,11 @@ fn the_time_until_it_runs(
 
 /// An open whose start the GPU refuses leaves the stream loaded, its graph there to read, and
 /// listed failed as `gpu_context_not_made`, whose recovery is to wait for the start; once the GPU
-/// is ready the runtime starts it by itself, with no `start_playback` or `reload_project` sent,
-/// and forgets the refusal.
+/// is ready the runtime starts it by itself, with no `reload_project` sent, and forgets the
+/// refusal.
 ///
-/// Mental-revert: a refused start parked stopped never runs again until someone plays it.
+/// Mental-revert: a refused start held without a start again never runs until its project is
+/// opened again.
 #[test]
 #[serial]
 fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
@@ -95,8 +96,8 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
     assert_eq!(held.node_count(), 1);
     let record = the_record_of(state_directory.path(), &camera);
     assert!(
-        !record.stopped && record.starts_again_by_itself(),
-        "a refused start is not parked stopped: {record:?}"
+        record.starts_again_by_itself(),
+        "a refused start waits to start again: {record:?}"
     );
     let listed = the_listing_of(&runner, &camera);
     assert_eq!(listed.state, StreamListingState::Failed);
@@ -128,7 +129,7 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
 /// the GPU refuses then is held loaded and running once the GPU is, with nothing sent.
 ///
 /// Mental-revert: a record held failed at the next start, as any other failure is, leaves the
-/// stream stopped.
+/// stream held from its document.
 #[test]
 #[serial]
 fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_the_gpu_is_ready() {
@@ -204,7 +205,7 @@ fn a_stream_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() {
     assert!(!the_record_of(state_directory.path(), &refused).is_failed());
 }
 
-/// A play refused because a node of its graph cannot be built stays refused while that node
+/// A start refused because a node of its graph cannot be built stays refused while that node
 /// stays, through the runtime's timed starts; the edit that removes the node starts it at once,
 /// before the next timed start is due.
 ///
@@ -217,8 +218,13 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");
-    a_project_opened_and_stopped_on(&runner, &project);
+    the_gpu_refused_to_the_first_start_of(&runner);
+    a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
+    assert!(
+        held.is_held_from_its_document(),
+        "its first start is refused"
+    );
     let node_type = NodeClassImportPath::new(NODE_TYPE_WHOSE_CONSTRUCTOR_REFUSES).unwrap();
     held.node_types_this_stream_resolves()
         .register_a_type_described_in_this_streams_node_interpreter(
@@ -239,23 +245,26 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
         .add_node(NodeSpec::new(node_type, serde_json::Value::Null))
         .unwrap();
 
-    let queued = runner.start_playback(project.path()).unwrap();
-    let played = the_stream_action_once_finished(&runner, &queued.action_id);
     let refused_at = Instant::now();
-
-    assert_eq!(
-        played.streams.first().and_then(|stream| stream.state),
-        Some(StreamListingState::Failed),
-        "{played:?}"
-    );
-    assert_eq!(
+    let the_kinds_listed = || -> Vec<DiagnosticKindOnTheWire> {
         the_listing_of(&runner, &camera)
             .condition
             .diagnostics
             .iter()
             .map(|diagnostic| diagnostic.kind)
-            .collect::<Vec<_>>(),
-        [DiagnosticKindOnTheWire::GraphCompileFailed]
+            .collect()
+    };
+    while the_kinds_listed() != [DiagnosticKindOnTheWire::GraphCompileFailed] {
+        assert!(
+            refused_at.elapsed() < A_START_AGAIN_TEST_DEADLINE,
+            "the edit adding the node is started again and refused: {:?}",
+            the_kinds_listed()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        the_listing_of(&runner, &camera).state,
+        StreamListingState::Failed
     );
     // Past the timed starts at one and three seconds, each refused again; the next is due at
     // seven.
@@ -339,14 +348,14 @@ fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself(
     assert_eq!(the_record_of(state_directory.path(), &crasher), failed);
 }
 
-/// A stop reaches a stream waiting to start again: it is stopped, and the runtime starts it no
-/// more.
+/// A close reaches a stream waiting to start again: it is unloaded and recorded closed, and the
+/// runtime starts it no more.
 ///
-/// Mental-revert: a stop that skipped a failed stream left the runtime starting it behind the
-/// stop.
+/// Mental-revert: a close that skipped a failed stream left the runtime starting it behind the
+/// close.
 #[test]
 #[serial]
-fn a_stop_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
+fn a_close_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     the_gpu_refused_to_the_first_start_of(&runner);
@@ -354,17 +363,20 @@ fn a_stop_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
     let camera = project.stream_id_of("camera");
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
-    let queued = runner.start_playback(project.path()).unwrap();
-    the_stream_action_once_finished(&runner, &queued.action_id);
-
-    let stopped = runner.stop_playback(project.path()).unwrap();
-    let stopped = the_stream_action_once_finished(&runner, &stopped.action_id);
-
-    assert_eq!(stopped.state, StreamActionState::Done, "{stopped:?}");
-    assert!(the_record_of(state_directory.path(), &camera).stopped);
-    std::thread::sleep(Duration::from_millis(2_500));
     assert!(
-        held.is_held_from_its_document() && held.runtime_context.lock().is_none(),
-        "a stopped stream is not started again"
+        held.is_held_from_its_document(),
+        "its first start is refused"
+    );
+
+    let closed = runner.close_project(project.path()).unwrap();
+    let closed = the_stream_action_once_finished(&runner, &closed.action_id);
+
+    assert_eq!(closed.state, StreamActionState::Done, "{closed:?}");
+    assert!(the_record_of(state_directory.path(), &camera).closed);
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert!(held.has_ended() && held.runtime_context.lock().is_none());
+    assert!(
+        runner.ids_of_the_loaded_streams().is_empty(),
+        "a closed stream is not started again"
     );
 }

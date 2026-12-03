@@ -23,11 +23,7 @@ fn a_diagnostic(
 
 #[test]
 fn a_stream_with_no_failure_and_no_node_diagnostic_is_healthy() {
-    let condition = the_condition_of_a_stream(
-        StreamLoadOnTheWire::Loaded,
-        None,
-        Vec::new(),
-    );
+    let condition = the_condition_of_a_stream(StreamLoadOnTheWire::Loaded, None, Vec::new());
     assert_eq!(
         condition,
         StreamConditionOnTheWire {
@@ -44,11 +40,8 @@ fn a_node_diagnostic_alone_degrades_the_stream_and_is_answered_as_it_is() {
         DiagnosticKindOnTheWire::NodeNotReady,
         a_node_place("camera"),
     );
-    let condition = the_condition_of_a_stream(
-        StreamLoadOnTheWire::Loaded,
-        None,
-        vec![not_ready.clone()],
-    );
+    let condition =
+        the_condition_of_a_stream(StreamLoadOnTheWire::Loaded, None, vec![not_ready.clone()]);
     assert_eq!(condition.health, StreamHealthOnTheWire::Degraded);
     assert_eq!(condition.diagnostics, vec![not_ready]);
 }

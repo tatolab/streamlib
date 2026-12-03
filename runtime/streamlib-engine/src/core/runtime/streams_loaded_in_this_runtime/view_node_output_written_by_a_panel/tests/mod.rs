@@ -280,9 +280,9 @@ impl AStreamOfAProjectBringingViews {
             Err(LiveInputValueSetRefusal::TheInputDoesNotTakeIt { refusal, .. }) => {
                 Err(Error::Configuration(refusal.words))
             }
-            Err(
-                LiveInputValueSetRefusal::TheInputIsSetTwice { runtime_words, .. },
-            ) => Err(Error::Configuration(runtime_words)),
+            Err(LiveInputValueSetRefusal::TheInputIsSetTwice { runtime_words, .. }) => {
+                Err(Error::Configuration(runtime_words))
+            }
             Err(
                 LiveInputValueSetRefusal::TheNodeDoesNotRun {
                     refusal: not_handed_over,
