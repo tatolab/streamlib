@@ -443,6 +443,7 @@ fn spawn_dedicated_thread(
                             state_arc.fail_with_the_setup_refusal(&e);
                             return;
                         }
+                        tracing::info!("[{}] Setup completed successfully", proc_id_clone);
                         guard.iceoryx2_input_mailboxes_inner()
                     };
 
@@ -454,14 +455,17 @@ fn spawn_dedicated_thread(
                             &node_type,
                         )
                     {
-                        tracing::error!("[{}] Setup failed: {}", proc_id_clone, e);
+                        tracing::error!(
+                            "[{}] a port its first builds left unsettled: {}",
+                            proc_id_clone,
+                            e
+                        );
                         state_arc.fail_as(
                             NodeFailureCause::DeviceStreamFormatNeverSettled,
-                            format!("setup failed: {e}"),
+                            format!("a port its first builds left unsettled: {e}"),
                         );
                         return;
                     }
-                    tracing::info!("[{}] Setup completed successfully", proc_id_clone);
 
                     state_arc.transition_to(NodeState::Running);
 
@@ -510,8 +514,9 @@ const A_LOOK_AT_THE_FIRST_BUILDS_EVERY: std::time::Duration = std::time::Duratio
 /// Refuse the first port of `input_mailboxes` still awaiting the format of its node's device
 /// stream once every computed value of the node has its first value, since the build that opens
 /// the device a node's inputs name settles the port as it opens it. A node with no such port after
-/// its body ran waits for nothing. Not refused: a node one of whose first builds failed, whose
-/// device may be what failed it and which shows that failure, and a node shut down while it waits.
+/// its body ran waits for nothing. Not refused: a node one of whose first builds failed for good,
+/// whose device may be what failed it and which shows that failure, and a node shut down while it
+/// waits.
 fn refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
     input_mailboxes: Option<&crate::iceoryx2::InputMailboxesInner>,
     state: &ObservableNodeState,

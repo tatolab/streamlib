@@ -354,11 +354,20 @@ fn a_first_build_not_yet_landed_is_still_building() {
     };
     let waiting_on_another = BuildsOfAComputedValueShown {
         latest_build_failed: Some(streamlib_scope::BuildFailure::ReadAComputedValueNotYetBuilt),
+        building_again: false,
+        ..not_yet_built.clone()
+    };
+    let failed_and_building_again = BuildsOfAComputedValueShown {
+        latest_build_failed: Some(streamlib_scope::BuildFailure::Returned("busy".to_owned())),
         ..not_yet_built.clone()
     };
 
     assert_eq!(
-        FirstBuildsOfItsComputedValues::of(&[not_yet_built, waiting_on_another]),
+        FirstBuildsOfItsComputedValues::of(&[
+            not_yet_built,
+            waiting_on_another,
+            failed_and_building_again
+        ]),
         FirstBuildsOfItsComputedValues::StillBuilding
     );
 }

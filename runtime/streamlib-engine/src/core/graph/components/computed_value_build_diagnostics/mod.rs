@@ -30,6 +30,20 @@ pub(crate) struct BuildsOfAComputedValueShown {
     pub(crate) building_again: bool,
 }
 
+impl BuildsOfAComputedValueShown {
+    /// Whether it failed its first build for good, which its diagnostic shows as that failure:
+    /// it has no value, its latest build failed for a cause of its own, not for reading another
+    /// value not yet built, and it is not left to build again.
+    pub(crate) fn failed_its_first_build_for_good(&self) -> bool {
+        !self.has_a_value
+            && !self.building_again
+            && self
+                .latest_build_failed
+                .as_ref()
+                .is_some_and(|why| !matches!(why, BuildFailure::ReadAComputedValueNotYetBuilt))
+    }
+}
+
 impl From<BuildsOfAComputedValue> for BuildsOfAComputedValueShown {
     fn from(builds: BuildsOfAComputedValue) -> Self {
         Self {
@@ -92,8 +106,7 @@ pub(crate) enum FirstBuildsOfItsComputedValues {
     StillBuilding,
     /// Every computed value has its first value.
     EveryOneLanded,
-    /// A computed value with no first value yet failed its latest build for a cause of its own,
-    /// not for reading another value not yet built.
+    /// A computed value failed its first build for good, as its diagnostic shows it.
     OneFailed,
 }
 
@@ -103,14 +116,10 @@ impl FirstBuildsOfItsComputedValues {
         if builds.iter().all(|builds| builds.has_a_value) {
             return Self::EveryOneLanded;
         }
-        let failed_for_a_cause_of_its_own = |builds: &BuildsOfAComputedValueShown| {
-            !builds.has_a_value
-                && builds
-                    .latest_build_failed
-                    .as_ref()
-                    .is_some_and(|why| !matches!(why, BuildFailure::ReadAComputedValueNotYetBuilt))
-        };
-        if builds.iter().any(failed_for_a_cause_of_its_own) {
+        if builds
+            .iter()
+            .any(BuildsOfAComputedValueShown::failed_its_first_build_for_good)
+        {
             Self::OneFailed
         } else {
             Self::StillBuilding
