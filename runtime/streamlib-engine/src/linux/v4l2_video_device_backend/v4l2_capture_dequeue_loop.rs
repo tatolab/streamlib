@@ -16,9 +16,10 @@ use crate::core::context::capture_and_playback_devices::captured_video_frame_to_
 };
 use crate::core::context::{
     CapturedVideoFrameFromDevice, CapturedVideoFrameHandOff, DeviceReportedCaptureStamp,
-    OneOffAcquisitionCountedForItsNode, VideoCaptureInstantResolver,
+    DeviceStreamFailureReason, OneOffAcquisitionCountedForItsNode, VideoCaptureInstantResolver,
 };
 use crate::core::Error;
+use crate::core::error::WhyTheDeviceRefused;
 use crate::core::media_clock::MediaClock;
 use crate::core::rhi::{PixelBuffer, PublishedPixelBufferFrameId, SourceLayoutInfo, StorageBuffer};
 
@@ -65,7 +66,7 @@ pub(super) struct V4l2CaptureDequeueLoopInputs<'a> {
 pub(super) fn run_the_v4l2_dequeue_loop(
     capture_buffer_queue: &mut V4l2DeviceCaptureBufferQueue<'_>,
     dequeue_loop_inputs: V4l2CaptureDequeueLoopInputs<'_>,
-    record_that_capture_ended_on_its_own: &dyn Fn(String),
+    record_that_capture_ended_on_its_own: &dyn Fn(DeviceStreamFailureReason),
 ) {
     let V4l2CaptureDequeueLoopInputs {
         is_capturing,
@@ -88,18 +89,22 @@ pub(super) fn run_the_v4l2_dequeue_loop(
     let mut delivery_tally = CapturedVideoFrameDeliveryTally::default();
 
     while is_capturing.load(Ordering::Acquire) {
-        let filled_buffer =
-            match capture_buffer_queue.wait_for_the_next_filled_buffer(camera_name, is_capturing) {
-                NextFilledV4l2Buffer::Filled(filled_buffer) => filled_buffer,
-                NextFilledV4l2Buffer::CaptureStopped => break,
-                NextFilledV4l2Buffer::DeviceFailed(reason) => {
-                    if is_capturing.load(Ordering::Acquire) {
-                        tracing::error!(camera = camera_name, %reason, "V4L2 capture failed");
-                        record_that_capture_ended_on_its_own(reason);
-                    }
-                    break;
+        let filled_buffer = match capture_buffer_queue
+            .wait_for_the_next_filled_buffer(camera_name, is_capturing)
+        {
+            NextFilledV4l2Buffer::Filled(filled_buffer) => filled_buffer,
+            NextFilledV4l2Buffer::CaptureStopped => break,
+            NextFilledV4l2Buffer::DeviceFailed(reason) => {
+                if is_capturing.load(Ordering::Acquire) {
+                    tracing::error!(camera = camera_name, %reason, "V4L2 capture failed");
+                    record_that_capture_ended_on_its_own(DeviceStreamFailureReason::of_its_device(
+                        WhyTheDeviceRefused::Missing,
+                        reason,
+                    ));
                 }
-            };
+                break;
+            }
+        };
         let capture_timestamp_ns = capture_instant_resolver.resolve_capture_timestamp_ns(
             v4l2_buffer_capture_stamp(
                 filled_buffer.flags(),

@@ -8,7 +8,15 @@
 
 use std::sync::{Arc, Mutex};
 
+use streamlib::sdk::context::{DeviceStreamFailureReason, WhyTheDeviceStreamEnded};
+use streamlib_scope::WhyTheDeviceRefused;
+use tatolab_module_sdk::module_host_table_abi::{
+    MODULE_HOST_TABLE_STATUS_ENDED, MODULE_HOST_TABLE_STATUS_OK, ModuleHostTableErrorMessage,
+    ModuleHostTableStatus,
+};
+
 use super::audio_capture_streams::locked;
+use crate::device_refusal_reasons::the_module_host_tables_reason;
 
 /// The stream a module opened on one device, until a later open of that device takes it over.
 pub(super) struct AudioStreamOnADevice<S: ?Sized> {
@@ -75,6 +83,44 @@ pub(super) fn refusal_of_a_stream_taken_over(direction: &str) -> String {
         "this audio {direction} stream's device was taken over by a later open of it by the same \
          node: open the device again to use it"
     )
+}
+
+/// What an audio stream's liveness verb answers, its words written to `error_message`: OK while
+/// its device serves it; the status of its device's reason once the device stopped serving it,
+/// and busy once a later open of the device by the same node took it over; ended once the arm
+/// failed it, its device not having stopped.
+///
+/// # Safety
+///
+/// `error_message` is null or points at a live buffer.
+pub(super) unsafe fn the_liveness_of_an_audio_stream(
+    direction: &str,
+    taken_over: bool,
+    failure_that_ended_the_stream: Option<DeviceStreamFailureReason>,
+    error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    let (status, words) = if taken_over {
+        (
+            the_module_host_tables_reason(WhyTheDeviceRefused::Busy).status_on_the_table(),
+            refusal_of_a_stream_taken_over(direction),
+        )
+    } else {
+        let Some(failure) = failure_that_ended_the_stream else {
+            return MODULE_HOST_TABLE_STATUS_OK;
+        };
+        let status = match failure.why() {
+            WhyTheDeviceStreamEnded::ItsDeviceStoppedServing(why) => {
+                the_module_host_tables_reason(why).status_on_the_table()
+            }
+            WhyTheDeviceStreamEnded::TheArmFailedIt => MODULE_HOST_TABLE_STATUS_ENDED,
+        };
+        (status, failure.to_string())
+    };
+    // SAFETY: the caller's contract.
+    if let Some(error_message) = unsafe { error_message.as_mut() } {
+        error_message.write(&words);
+    }
+    status
 }
 
 #[cfg(test)]

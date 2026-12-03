@@ -664,17 +664,31 @@ impl AlsaDeviceThreadExit {
             AlsaDeviceThreadExit::StopThatWasAskedFor => None,
             AlsaDeviceThreadExit::DeviceWentQuiet {
                 consecutive_silent_waits,
-            } => Some(DeviceStreamFailureReason::of(format!(
-                "the ALSA {direction_word} device {} nothing for {consecutive_silent_waits} \
-                 consecutive waits",
-                direction.what_a_stalled_device_stopped_doing(),
-            ))),
-            AlsaDeviceThreadExit::DeviceRefused(refusal) => Some(DeviceStreamFailureReason::of(
-                format!("the ALSA {direction_word} device refused while it was running: {refusal}"),
+            } => Some(DeviceStreamFailureReason::of_its_device(
+                WhyTheDeviceRefused::Missing,
+                format!(
+                    "the ALSA {direction_word} device {} nothing for {consecutive_silent_waits} \
+                     consecutive waits",
+                    direction.what_a_stalled_device_stopped_doing(),
+                ),
             )),
-            AlsaDeviceThreadExit::StreamCouldNotBeRecovered => Some(DeviceStreamFailureReason::of(
-                format!("the ALSA {direction_word} stream broke and could not be recovered"),
-            )),
+            AlsaDeviceThreadExit::DeviceRefused(refusal) => {
+                Some(DeviceStreamFailureReason::of_its_device(
+                    match refusal {
+                        Error::DeviceRefused(device_refusal) => device_refusal.why,
+                        _ => WhyTheDeviceRefused::Missing,
+                    },
+                    format!(
+                        "the ALSA {direction_word} device refused while it was running: {refusal}"
+                    ),
+                ))
+            }
+            AlsaDeviceThreadExit::StreamCouldNotBeRecovered => {
+                Some(DeviceStreamFailureReason::of_its_device(
+                    WhyTheDeviceRefused::Missing,
+                    format!("the ALSA {direction_word} stream broke and could not be recovered"),
+                ))
+            }
         }
     }
 }

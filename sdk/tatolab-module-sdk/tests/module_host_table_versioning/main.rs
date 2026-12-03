@@ -12,7 +12,8 @@ use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_ANY, MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_F32,
     MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_I16, MODULE_HOST_TABLE_CALL_CREATES_A_KERNEL,
     MODULE_HOST_TABLE_CALL_OPENS_A_DEVICE, MODULE_HOST_TABLE_CALL_STARTS_A_SESSION,
-    MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES, MODULE_HOST_TABLE_STATUS_EMPTY,
+    MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES, MODULE_HOST_TABLE_STATUS_DEVICE_MISSING,
+    MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED, MODULE_HOST_TABLE_STATUS_EMPTY,
     MODULE_HOST_TABLE_STATUS_ENDED, MODULE_HOST_TABLE_STATUS_OK, MODULE_HOST_TABLE_STATUS_REFUSED,
     MODULE_HOST_TABLE_STATUS_TIMED_OUT, MODULE_HOST_TABLE_TIMESTAMP_NOW,
     MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_EVERY_BUFFER_IS_HELD_BY_THE_CONSUMER,
@@ -20,22 +21,23 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableAudioCaptureStreamRequest, ModuleHostTableAudioPlaybackStreamRequest,
     ModuleHostTableAudioStreamFormat, ModuleHostTableAudioStreamHandle, ModuleHostTableBytes,
     ModuleHostTableCapturedAudioBlock, ModuleHostTableCapturedAudioBlockCallback,
-    ModuleHostTableColorInfo, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
-    ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
-    ModuleHostTableIOSurfaceImport, ModuleHostTableNodeOutputTextureRequest,
-    ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
-    ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableSharedNativeServiceLease,
-    ModuleHostTableSharedNativeServiceLeaseHandle, ModuleHostTableStatus,
-    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
+    ModuleHostTableColorInfo, ModuleHostTableComputedValueEndHandle, ModuleHostTableDmaBufImport,
+    ModuleHostTableErrorMessage, ModuleHostTableHostMemoryPixels,
+    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
+    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpenedAudioPlaybackStream,
+    ModuleHostTablePayloadDescriptor, ModuleHostTablePortHandle, ModuleHostTableReadMessage,
+    ModuleHostTableSharedNativeServiceLease, ModuleHostTableSharedNativeServiceLeaseHandle,
+    ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableVirtualCameraStreamHandle,
 };
 use tatolab_module_sdk::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR, ModuleHost,
     ModuleHostAudioCaptureStreamRequest, ModuleHostAudioPlaybackStreamRequest,
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
-    ModuleHostColorInfo, ModuleHostError, ModuleHostForeignDmaBuf, ModuleHostForeignIOSurface,
-    ModuleHostHostMemoryPixels, ModuleHostHostMemoryPixelsToFill, ModuleHostLogLevel,
-    ModuleHostNodeOutputTextureRequest, ModuleHostSharedNativeServiceState, ModuleHostTable,
-    ModuleHostVirtualCameraFramePresentation, ModuleHostWhyTheDeviceRefused,
+    ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostError, ModuleHostForeignDmaBuf,
+    ModuleHostForeignIOSurface, ModuleHostHostMemoryPixels, ModuleHostHostMemoryPixelsToFill,
+    ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest, ModuleHostSharedNativeServiceState,
+    ModuleHostTable, ModuleHostVirtualCameraFramePresentation, ModuleHostWhyTheDeviceRefused,
     refuse_a_module_host_table_this_module_cannot_read,
 };
 
@@ -73,6 +75,7 @@ struct StoodUpNodeHost {
     virtual_camera_calls: Mutex<Vec<String>>,
     given_up_group_declarations: Mutex<Vec<(u64, u64)>>,
     calls_asked_about_in_a_frame: Mutex<Vec<(u32, String)>>,
+    computed_value_ends: Mutex<Vec<String>>,
 }
 
 /// What the stood-up host knows of the one playback stream it opens.
@@ -81,7 +84,8 @@ struct StoodUpAudioPlaybackStream {
     requested_device_id: Option<String>,
     requested_format: Option<(u32, u32, u32)>,
     installed_callback: Option<(ModuleHostTableAudioBlockRequestedByDeviceCallback, usize)>,
-    ended_with: Option<String>,
+    /// The status and words its liveness answers once it ended.
+    ended_with: Option<(ModuleHostTableStatus, String)>,
     closed: bool,
 }
 
@@ -91,7 +95,8 @@ struct StoodUpAudioCaptureStream {
     requested_device_id: Option<String>,
     requested_format: Option<(u32, u32, u32)>,
     installed_callback: Option<(ModuleHostTableCapturedAudioBlockCallback, usize)>,
-    ended_with: Option<String>,
+    /// The status and words its liveness answers once it ended.
+    ended_with: Option<(ModuleHostTableStatus, String)>,
     closed: bool,
 }
 
@@ -642,25 +647,96 @@ unsafe extern "C" fn refuse_a_device_opened_in_a_frame(
     MODULE_HOST_TABLE_STATUS_OK
 }
 
-unsafe extern "C" fn a_verb_added_at_minor_16(_node_host: *mut c_void) -> u32 {
-    16
+unsafe extern "C" fn a_verb_added_at_minor_17(_node_host: *mut c_void) -> u32 {
+    17
 }
 
-/// v1.15's fields, then one verb a later minor appended.
+/// v1.16's fields, then one verb a later minor appended.
 #[repr(C)]
-struct ModuleHostTableAtMinor16 {
-    fields_of_minor_15: ModuleHostTable,
-    a_verb_added_at_minor_16: unsafe extern "C" fn(*mut c_void) -> u32,
+struct ModuleHostTableAtMinor17 {
+    fields_of_minor_16: ModuleHostTable,
+    a_verb_added_at_minor_17: unsafe extern "C" fn(*mut c_void) -> u32,
+}
+
+/// The handle the stood-up host hands out for the end of a value, in a build alone.
+const STOOD_UP_COMPUTED_VALUE_END_HANDLE: u64 = 9;
+
+thread_local! {
+    /// Whether this thread runs a build of a computed value, as the stood-up host sees it.
+    static IN_A_BUILD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `build` as a build of a computed value on this thread.
+fn as_a_build<R>(build: impl FnOnce() -> R) -> R {
+    IN_A_BUILD.with(|in_a_build| in_a_build.set(true));
+    let built = build();
+    IN_A_BUILD.with(|in_a_build| in_a_build.set(false));
+    built
+}
+
+unsafe extern "C" fn hand_out_computed_value_end_9_in_a_build(
+    node_host: *mut c_void,
+    computed_value_end: *mut ModuleHostTableComputedValueEndHandle,
+    error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    if !IN_A_BUILD.with(std::cell::Cell::get) {
+        unsafe { (*error_message).write("no build runs on this thread") };
+        return MODULE_HOST_TABLE_STATUS_REFUSED;
+    }
+    node_host_of(node_host)
+        .computed_value_ends
+        .lock()
+        .unwrap()
+        .push("taken".to_string());
+    unsafe {
+        *computed_value_end = ModuleHostTableComputedValueEndHandle {
+            value: STOOD_UP_COMPUTED_VALUE_END_HANDLE,
+        }
+    };
+    MODULE_HOST_TABLE_STATUS_OK
+}
+
+/// Ends the value the first time, and answers it ended nothing after.
+unsafe extern "C" fn record_a_computed_value_ended_once(
+    node_host: *mut c_void,
+    computed_value_end: ModuleHostTableComputedValueEndHandle,
+    device_status: ModuleHostTableStatus,
+    words: ModuleHostTableUtf8,
+    _error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    let words = unsafe { words.as_str() }.unwrap();
+    let mut ends = node_host_of(node_host).computed_value_ends.lock().unwrap();
+    let already_ended = ends.iter().any(|end| end.starts_with("ended"));
+    ends.push(format!(
+        "ended {} status={device_status} {words}",
+        computed_value_end.value
+    ));
+    if already_ended {
+        MODULE_HOST_TABLE_STATUS_EMPTY
+    } else {
+        MODULE_HOST_TABLE_STATUS_OK
+    }
+}
+
+unsafe extern "C" fn record_a_released_computed_value_end(
+    node_host: *mut c_void,
+    computed_value_end: ModuleHostTableComputedValueEndHandle,
+) {
+    node_host_of(node_host)
+        .computed_value_ends
+        .lock()
+        .unwrap()
+        .push(format!("released {}", computed_value_end.value));
 }
 
 fn stood_up_node_host() -> &'static StoodUpNodeHost {
     Box::leak(Box::new(StoodUpNodeHost::default()))
 }
 
-fn v1_15_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
+fn v1_16_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
     ModuleHostTable {
         abi_major: 1,
-        abi_minor: 15,
+        abi_minor: 16,
         table_size_bytes: std::mem::size_of::<ModuleHostTable>() as u64,
         node_host: std::ptr::from_ref(node_host).cast_mut().cast(),
         node_host_retain: retain,
@@ -713,5 +789,8 @@ fn v1_15_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
         output_port_declare_groups_given_up_before_the_next_write:
             declare_given_up_groups_refusing_none,
         call_refused_while_a_frame_runs: refuse_a_device_opened_in_a_frame,
+        computed_value_end_of_the_value_being_built: hand_out_computed_value_end_9_in_a_build,
+        computed_value_end_by_its_device: record_a_computed_value_ended_once,
+        computed_value_end_release: record_a_released_computed_value_end,
     }
 }

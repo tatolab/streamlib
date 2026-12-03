@@ -2,7 +2,7 @@
 # scripts/run-structure-lints.sh checks it; an entry only goes down or away.
 1080 examples/camera-python-effects/src/camera_python_effects/avatar_scene.py
 1521 packages/tatolab-browser/src/browser_host_tab_client.rs
-1211 packages/tatolab-camera/src/avfoundation_camera_capture.rs
+1143 packages/tatolab-camera/src/avfoundation_camera_capture/mod.rs
 1145 packages/tatolab-opus/src/encoded_packet_to_audio_block_decoder.rs
 1270 runtime/streamlib-engine/src/core/nodes/__generated_private/generated_node_impl/mod.rs
 1377 runtime/streamlib-vulkan-video/src/codec_utils/vk_image_resource/mod.rs

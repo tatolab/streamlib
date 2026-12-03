@@ -19,6 +19,9 @@ Engine-free, and none of it needs pyobjc:
   until it is signalled. This is how a fixture hands the native built-ins in
   `tatolabd` a loopback, since a private device made outside `tatolabd` is
   invisible to it.
+- Stand in for an audio device plugged in and pulled out: a shared aggregate
+  device of one attached device, under a UID of the caller's, which another
+  process sees appear when it is made and go when it is destroyed.
 - Run an IOProc on a device, which is how the rig peer plays and records
   through that same tap with no StreamLib in the path.
 
@@ -535,6 +538,61 @@ class SharedCaptureDeviceTappingAllOutput(_CaptureDeviceReadingATap):
         return _SharedGlobalTapDescription(
             self.mute_behaviour, f"StreamLib fixture shared tap {self.aggregate_device_uid}"
         )
+
+
+class SharedAggregateDevicePluggedInAndPulledOut:
+    """One attached device under a shared aggregate device of `uid`, which every process sees as
+    a device plugged in while it exists and pulled out once destroyed.
+
+    Shared objects are not tied to this process, so leaving pulls it out.
+    """
+
+    def __init__(self, uid: str, sub_device_uid: str) -> None:
+        self.uid = uid
+        self.sub_device_uid = sub_device_uid
+        self.aggregate_device_object_id = AUDIO_OBJECT_UNKNOWN
+
+    def plug_in(self) -> None:
+        """Make the aggregate device, so other processes find a device of `uid`."""
+        if self.aggregate_device_object_id != AUDIO_OBJECT_UNKNOWN:
+            return
+        with _CoreFoundationObjectsToRelease() as core_foundation_objects:
+            description = core_foundation_objects.value_from(
+                {
+                    AGGREGATE_DEVICE_NAME_KEY: f"StreamLib fixture {self.uid}",
+                    AGGREGATE_DEVICE_UID_KEY: self.uid,
+                    AGGREGATE_DEVICE_IS_PRIVATE_KEY: 0,
+                    AGGREGATE_DEVICE_IS_STACKED_KEY: 0,
+                    AGGREGATE_DEVICE_MAIN_SUB_DEVICE_KEY: self.sub_device_uid,
+                    AGGREGATE_DEVICE_SUB_DEVICE_LIST_KEY: [
+                        {SUB_DEVICE_UID_KEY: self.sub_device_uid}
+                    ],
+                }
+            )
+            aggregate_device_object_id = ctypes.c_uint32(AUDIO_OBJECT_UNKNOWN)
+            _raise_on_failure(
+                "AudioHardwareCreateAggregateDevice",
+                mac_frameworks().core_audio.AudioHardwareCreateAggregateDevice(
+                    description, ctypes.byref(aggregate_device_object_id)
+                ),
+            )
+            self.aggregate_device_object_id = aggregate_device_object_id.value
+
+    def pull_out(self) -> None:
+        """Destroy the aggregate device, so the device of `uid` goes from every process."""
+        if self.aggregate_device_object_id == AUDIO_OBJECT_UNKNOWN:
+            return
+        mac_frameworks().core_audio.AudioHardwareDestroyAggregateDevice(
+            self.aggregate_device_object_id
+        )
+        self.aggregate_device_object_id = AUDIO_OBJECT_UNKNOWN
+
+    def __enter__(self) -> "SharedAggregateDevicePluggedInAndPulledOut":
+        self.plug_in()
+        return self
+
+    def __exit__(self, *_exception) -> None:
+        self.pull_out()
 
 
 def hold_a_shared_tap_of_all_output(

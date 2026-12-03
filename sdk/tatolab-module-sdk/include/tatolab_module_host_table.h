@@ -27,7 +27,8 @@
  * described reads and writes minor 11 adds act in the helper itself; its lend
  * of a message's pooled frame and its slot of a pool texture reach the
  * surface-share service the helper already holds. The given-up groups minor
- * 12 adds act in the helper itself.
+ * 12 adds act in the helper itself, as do the ends of computed values minor
+ * 16 adds.
  */
 #ifndef TATOLAB_MODULE_HOST_TABLE_H
 #define TATOLAB_MODULE_HOST_TABLE_H
@@ -48,7 +49,7 @@ extern "C" {
  * The table minor this SDK was built against; a runtime lending an older
  * minor is refused, a newer one accepted.
  */
-#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(15)
+#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(16)
 
 /**
  * The name of the capsule a node's context hands its Python half the table in.
@@ -633,6 +634,14 @@ typedef struct ModuleHostTableVirtualCameraStreamHandle {
 } ModuleHostTableVirtualCameraStreamHandle;
 
 /**
+ * The end of the value a build of a node's computed value returned, valid
+ * until it is released; `0` names none. Minor 16.
+ */
+typedef struct ModuleHostTableComputedValueEndHandle {
+    uint64_t value;
+} ModuleHostTableComputedValueEndHandle;
+
+/**
  * The verbs a node's native code reaches its node through, and the node host
  * they act on. Every verb's first argument is `ModuleHostTable.node_host`.
  */
@@ -733,8 +742,9 @@ typedef struct ModuleHostTable {
     ModuleHostTableStatus (*audio_capture_stream_stop)(void *node_host, ModuleHostTableAudioStreamHandle stream, ModuleHostTableErrorMessage *error_message);
     /**
      * `MODULE_HOST_TABLE_STATUS_OK` while the device serves the stream;
-     * `MODULE_HOST_TABLE_STATUS_ENDED`, with the failure written, once it
-     * stopped. Minor 1.
+     * once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
+     * `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written. Minor 1; before
+     * minor 16 a stopped stream answered `MODULE_HOST_TABLE_STATUS_ENDED`.
      */
     ModuleHostTableStatus (*audio_capture_stream_liveness)(void *node_host, ModuleHostTableAudioStreamHandle stream, ModuleHostTableErrorMessage *error_message);
     /**
@@ -789,8 +799,9 @@ typedef struct ModuleHostTable {
     ModuleHostTableStatus (*audio_playback_stream_stop)(void *node_host, ModuleHostTableAudioStreamHandle stream, ModuleHostTableErrorMessage *error_message);
     /**
      * `MODULE_HOST_TABLE_STATUS_OK` while the device serves the stream;
-     * `MODULE_HOST_TABLE_STATUS_ENDED`, with the failure written, once it
-     * stopped. Minor 3.
+     * once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
+     * `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written. Minor 3; before
+     * minor 16 a stopped stream answered `MODULE_HOST_TABLE_STATUS_ENDED`.
      */
     ModuleHostTableStatus (*audio_playback_stream_liveness)(void *node_host, ModuleHostTableAudioStreamHandle stream, ModuleHostTableErrorMessage *error_message);
     /**
@@ -922,6 +933,27 @@ typedef struct ModuleHostTable {
      * the node's body, in a build, and anywhere else.
      */
     ModuleHostTableStatus (*call_refused_while_a_frame_runs)(void *node_host, uint32_t call_does, ModuleHostTableUtf8 call, ModuleHostTableErrorMessage *error_message);
+    /**
+     * Minor 16: the end of the value the build of the node's computed value
+     * running on this thread returns, for what the build opens, such as a
+     * device, to end that value once it stops serving it. Refused outside a
+     * build.
+     */
+    ModuleHostTableStatus (*computed_value_end_of_the_value_being_built)(void *node_host, ModuleHostTableComputedValueEndHandle *computed_value_end, ModuleHostTableErrorMessage *error_message);
+    /**
+     * Minor 16: end the value, its device having stopped serving it for the
+     * reason `device_status` names, a `MODULE_HOST_TABLE_STATUS_DEVICE_*`,
+     * in `words`; from any thread. The node shows the device's kind and its
+     * value is built again after the runtime's doubling wait.
+     * `MODULE_HOST_TABLE_STATUS_OK` once ended, and
+     * `MODULE_HOST_TABLE_STATUS_EMPTY` for a value already replaced or
+     * ended, or one of a node that stopped.
+     */
+    ModuleHostTableStatus (*computed_value_end_by_its_device)(void *node_host, ModuleHostTableComputedValueEndHandle computed_value_end, ModuleHostTableStatus device_status, ModuleHostTableUtf8 words, ModuleHostTableErrorMessage *error_message);
+    /**
+     * Minor 16: give the end back; its handle names nothing after.
+     */
+    void (*computed_value_end_release)(void *node_host, ModuleHostTableComputedValueEndHandle computed_value_end);
 } ModuleHostTable;
 
 #ifdef __cplusplus

@@ -22,6 +22,9 @@ pub(crate) const FRAMES_BETWEEN_REPORTS: u64 = 600;
 /// The log target this module's records carry.
 pub(crate) const CAMERA_LOG_TARGET: &str = "tatolab_camera";
 
+/// What the node's records about its camera name it as.
+pub(crate) const CAMERA_SOURCE: &str = "CameraSource";
+
 /// Why a camera could not be opened, or why its capture ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CameraCaptureRefusal {

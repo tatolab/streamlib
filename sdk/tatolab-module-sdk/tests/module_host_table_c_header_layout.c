@@ -115,7 +115,11 @@ _Static_assert(offsetof(ModuleHostTable, output_port_write_described) == POINTER
 _Static_assert(offsetof(ModuleHostTable, surface_gpu_pool_slot_frame) == POINTER_SLOT(46), "ModuleHostTable.surface_gpu_pool_slot_frame");
 _Static_assert(offsetof(ModuleHostTable, output_port_declare_groups_given_up_before_the_next_write) == POINTER_SLOT(47), "ModuleHostTable.output_port_declare_groups_given_up_before_the_next_write");
 _Static_assert(offsetof(ModuleHostTable, call_refused_while_a_frame_runs) == POINTER_SLOT(48), "ModuleHostTable.call_refused_while_a_frame_runs");
-_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(49), "ModuleHostTable size");
+_Static_assert(offsetof(ModuleHostTable, computed_value_end_of_the_value_being_built) == POINTER_SLOT(49), "ModuleHostTable.computed_value_end_of_the_value_being_built");
+_Static_assert(offsetof(ModuleHostTable, computed_value_end_by_its_device) == POINTER_SLOT(50), "ModuleHostTable.computed_value_end_by_its_device");
+_Static_assert(offsetof(ModuleHostTable, computed_value_end_release) == POINTER_SLOT(51), "ModuleHostTable.computed_value_end_release");
+_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(52), "ModuleHostTable size");
+_Static_assert(sizeof(ModuleHostTableComputedValueEndHandle) == 8, "ModuleHostTableComputedValueEndHandle size");
 _Static_assert(alignof(ModuleHostTable) == 8, "ModuleHostTable align");
 
 _Static_assert(sizeof(ModuleHostTableAudioStreamFormat) == 12, "ModuleHostTableAudioStreamFormat size");
@@ -149,7 +153,7 @@ _Static_assert(offsetof(ModuleHostTablePayloadDescriptor, body) == 4, "ModuleHos
 _Static_assert(sizeof(ModuleHostTablePayloadDescriptor) == 64, "ModuleHostTablePayloadDescriptor size");
 
 _Static_assert(MODULE_HOST_TABLE_ABI_MAJOR == 1, "MODULE_HOST_TABLE_ABI_MAJOR");
-_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 15, "MODULE_HOST_TABLE_ABI_MINOR");
+_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 16, "MODULE_HOST_TABLE_ABI_MINOR");
 _Static_assert(MODULE_HOST_TABLE_STATUS_REFUSED < 0, "MODULE_HOST_TABLE_STATUS_REFUSED");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_MISSING < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_MISSING");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_BUSY < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_BUSY");

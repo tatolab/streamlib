@@ -82,9 +82,9 @@ pub(super) unsafe extern "C" fn audio_capture_stream_liveness(
         .unwrap()
         .ended_with
     {
-        Some(failure) => {
+        Some((status, failure)) => {
             unsafe { (*error_message).write(failure) };
-            MODULE_HOST_TABLE_STATUS_ENDED
+            *status
         }
         None => MODULE_HOST_TABLE_STATUS_OK,
     }
@@ -182,9 +182,9 @@ pub(super) unsafe extern "C" fn audio_playback_stream_liveness(
         .unwrap()
         .ended_with
     {
-        Some(failure) => {
+        Some((status, failure)) => {
             unsafe { (*error_message).write(failure) };
-            MODULE_HOST_TABLE_STATUS_ENDED
+            *status
         }
         None => MODULE_HOST_TABLE_STATUS_OK,
     }

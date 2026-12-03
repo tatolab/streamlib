@@ -18,15 +18,15 @@ use streamlib::sdk::error::Error;
 use streamlib_scope::CallTooSlowForAFrame;
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_ANY, MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_F32,
-    MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_I16, MODULE_HOST_TABLE_STATUS_ENDED,
-    MODULE_HOST_TABLE_STATUS_OK, ModuleHostTableAudioCaptureStreamRequest,
-    ModuleHostTableAudioStreamFormat, ModuleHostTableAudioStreamHandle, ModuleHostTableBytes,
-    ModuleHostTableCapturedAudioBlock, ModuleHostTableCapturedAudioBlockCallback,
-    ModuleHostTableErrorMessage, ModuleHostTableStatus,
+    MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_I16, MODULE_HOST_TABLE_STATUS_OK,
+    ModuleHostTableAudioCaptureStreamRequest, ModuleHostTableAudioStreamFormat,
+    ModuleHostTableAudioStreamHandle, ModuleHostTableBytes, ModuleHostTableCapturedAudioBlock,
+    ModuleHostTableCapturedAudioBlockCallback, ModuleHostTableErrorMessage, ModuleHostTableStatus,
 };
 
 use super::audio_stream_on_a_device::{
     AudioStreamOnADevice, refusal_of_a_stream_taken_over, take_the_device_over_from,
+    the_liveness_of_an_audio_stream,
 };
 use super::{node_host_of, refuse, refuse_as_the_engine_refused, refused_while_a_frame_runs};
 
@@ -346,27 +346,17 @@ pub(super) unsafe extern "C" fn audio_capture_stream_liveness(
 ) -> ModuleHostTableStatus {
     let node_host = unsafe { node_host_of(node_host) };
     match node_host.audio_capture_streams.opened_stream(stream) {
-        Ok(opened_stream) => {
-            // A stream taken over has ended for its module as surely as one its device failed.
-            let failure = if opened_stream.capture_stream.is_taken_over() {
-                Some(refusal_of_a_stream_taken_over("capture"))
-            } else {
+        // SAFETY: the SDK hands a buffer live for the call, or null.
+        Ok(opened_stream) => unsafe {
+            the_liveness_of_an_audio_stream(
+                "capture",
+                opened_stream.capture_stream.is_taken_over(),
                 opened_stream
                     .liveness_report
-                    .failure_that_ended_the_stream()
-                    .map(|failure| failure.to_string())
-            };
-            match failure {
-                None => MODULE_HOST_TABLE_STATUS_OK,
-                Some(failure) => {
-                    // SAFETY: the SDK hands a buffer live for the call, or null.
-                    if let Some(error_message) = unsafe { error_message.as_mut() } {
-                        error_message.write(&failure);
-                    }
-                    MODULE_HOST_TABLE_STATUS_ENDED
-                }
-            }
-        }
+                    .failure_that_ended_the_stream(),
+                error_message,
+            )
+        },
         Err(refusal) => unsafe { refuse(error_message, &refusal) },
     }
 }

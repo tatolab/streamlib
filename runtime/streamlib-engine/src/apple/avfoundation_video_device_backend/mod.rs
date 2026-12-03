@@ -33,6 +33,7 @@ use crate::core::context::{
     VideoCaptureInstantResolver, VideoCaptureStream, VideoCaptureStreamFormat, VideoDeviceBackend,
     VideoDeviceStreamRequest, refusal_for_a_named_camera_that_is_not_attached,
 };
+use crate::core::error::WhyTheDeviceRefused;
 use crate::core::logging::{
     carrying_this_threads_project_log_route_entry, the_project_log_route_entry_of_this_thread,
 };
@@ -453,7 +454,10 @@ fn the_users_camera_answer_arrived(
     tracing::error!(camera = %control.opened_device.name, "{refusal}");
     control
         .failure_recorder
-        .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of(refusal.clone()));
+        .record_the_failure_that_ended_the_stream(DeviceStreamFailureReason::of_its_device(
+            WhyTheDeviceRefused::NotPermitted,
+            refusal.clone(),
+        ));
     control.camera_access = CameraAccessForTheStream::Refused(refusal);
 }
 
@@ -577,7 +581,9 @@ impl AvFoundationCaptureSessionControl {
                         session_request
                             .failure_recorder
                             .record_the_failure_that_ended_the_stream(
-                                DeviceStreamFailureReason::of(start_error.to_string()),
+                                DeviceStreamFailureReason::of_a_failure_of_the_arm(
+                                    start_error.to_string(),
+                                ),
                             );
                     }
                 },

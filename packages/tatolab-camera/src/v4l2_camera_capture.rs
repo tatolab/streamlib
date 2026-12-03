@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
 use tatolab_module_sdk::{
-    ModuleHost, ModuleHostColorInfo, ModuleHostForeignDmaBuf, ModuleHostLogLevel,
-    ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort, ModuleHostSurface,
-    ModuleHostWhyTheDeviceRefused,
+    ModuleHost, ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
+    ModuleHostForeignDmaBuf, ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest,
+    ModuleHostOutputPort, ModuleHostSurface, ModuleHostWhyTheDeviceRefused,
 };
 use v4l::FourCC;
 use v4l::buffer::Type;
@@ -23,7 +23,7 @@ use v4l::v4l2;
 use v4l::video::Capture;
 
 use crate::camera_frame_publication::{
-    CAMERA_LOG_TARGET, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
+    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
     CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
     FRAMES_BETWEEN_REPORTS,
 };
@@ -139,6 +139,7 @@ struct ZeroCopyCaptureLoop {
     output_pool_rotation_depth: u32,
     adopted_driver_buffers: Vec<DriverBufferAdoptedAsSurface>,
     stop_requested: Arc<AtomicBool>,
+    end_of_its_value: ModuleHostEndOfADevicesValue,
 }
 
 /// The camera streaming from its own thread, each frame published as an
@@ -181,6 +182,11 @@ impl V4l2ZeroCopyCameraCapture {
             export_and_adopt_every_driver_buffer(&device, &format, &module_host)?;
 
         let stop_requested = Arc::new(AtomicBool::new(false));
+        let end_of_its_value = ModuleHostEndOfADevicesValue::taken_as_it_opens(
+            &module_host,
+            CAMERA_LOG_TARGET,
+            CAMERA_SOURCE,
+        );
         let capture_loop = ZeroCopyCaptureLoop {
             device,
             format: format.clone(),
@@ -189,6 +195,7 @@ impl V4l2ZeroCopyCameraCapture {
             output_pool_rotation_depth,
             adopted_driver_buffers,
             stop_requested: Arc::clone(&stop_requested),
+            end_of_its_value,
         };
         Ok(Self {
             format,
@@ -253,10 +260,9 @@ impl ZeroCopyCaptureLoop {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(device_failure) => {
-                    self.module_host.log(
-                        ModuleHostLogLevel::Error,
-                        CAMERA_LOG_TARGET,
-                        &format!("the camera's stream failed: {device_failure}"),
+                    self.end_the_value_the_camera_ended(
+                        None,
+                        format!("the camera's stream failed: {device_failure}"),
                     );
                     break;
                 }
@@ -264,10 +270,9 @@ impl ZeroCopyCaptureLoop {
             let filled = match dequeue_a_filled_buffer(&self.device) {
                 Ok(filled) => filled,
                 Err(dequeue_failure) => {
-                    self.module_host.log(
-                        ModuleHostLogLevel::Error,
-                        CAMERA_LOG_TARGET,
-                        &format!("the camera's stream failed: {dequeue_failure}"),
+                    self.end_the_value_the_camera_ended(
+                        why_the_camera_refused(&dequeue_failure),
+                        format!("the camera's stream failed: {dequeue_failure}"),
                     );
                     break;
                 }
@@ -281,10 +286,9 @@ impl ZeroCopyCaptureLoop {
             let published =
                 self.publish_one_frame(filled.index, timestamp.timestamp_ns(), conversion_colour);
             if let Err(requeue_failure) = queue_a_driver_buffer(&self.device, filled.index) {
-                self.module_host.log(
-                    ModuleHostLogLevel::Error,
-                    CAMERA_LOG_TARGET,
-                    &format!("the camera refused its buffer back: {requeue_failure}"),
+                self.end_the_value_the_camera_ended(
+                    why_the_camera_refused(&requeue_failure),
+                    format!("the camera refused its buffer back: {requeue_failure}"),
                 );
                 break;
             }
@@ -333,6 +337,20 @@ impl ZeroCopyCaptureLoop {
                 &format!("the camera refused to stop streaming: {stream_off_failure}"),
             );
         }
+    }
+
+    /// The camera ended its stream for `why`, a camera gone when nothing names why, since no later
+    /// call on the stream recovers: end the value.
+    fn end_the_value_the_camera_ended(
+        &self,
+        why: Option<ModuleHostWhyTheDeviceRefused>,
+        words: String,
+    ) {
+        let why = why.unwrap_or(ModuleHostWhyTheDeviceRefused::Missing);
+        self.end_of_its_value.ended_by_its_device(
+            CAMERA_SOURCE,
+            &ModuleHostDeviceStoppedServing { why, words },
+        );
     }
 
     /// Whether a filled buffer waits to be dequeued, `false` on a timeout or

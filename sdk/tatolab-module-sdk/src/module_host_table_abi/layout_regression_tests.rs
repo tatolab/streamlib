@@ -396,7 +396,23 @@ fn the_v1_12_table_appends_its_given_up_groups_declaration_after_every_v1_11_fie
         offset_of!(ModuleHostTable, call_refused_while_a_frame_runs),
         16 + 48 * POINTER
     );
-    assert_eq!(size_of::<ModuleHostTable>(), 16 + 49 * POINTER);
+}
+
+/// Minor 16 appends the ends of computed values after the minor 13 call
+/// refused while a frame runs.
+#[test]
+fn the_v1_16_table_appends_the_ends_of_computed_values_after_every_v1_15_field() {
+    let pointer_slots_appended_at_minor_16 = [
+        offset_of!(ModuleHostTable, computed_value_end_of_the_value_being_built),
+        offset_of!(ModuleHostTable, computed_value_end_by_its_device),
+        offset_of!(ModuleHostTable, computed_value_end_release),
+    ];
+    for (slot, offset) in pointer_slots_appended_at_minor_16.into_iter().enumerate() {
+        assert_eq!(offset, 16 + (49 + slot) * POINTER, "minor 16 slot {slot}");
+    }
+    assert_eq!(size_of::<ModuleHostTable>(), 16 + 52 * POINTER);
+    assert_eq!(size_of::<ModuleHostTableComputedValueEndHandle>(), 8);
+    assert_eq!(align_of::<ModuleHostTableComputedValueEndHandle>(), 8);
 }
 
 /// A payload descriptor lays out as the engine's 64-byte channel-sample

@@ -17,7 +17,7 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 use streamlib_engine::core::context::{
     AudioBlockRequestedByDevice, AudioSampleFormat, DEFAULT_OUTPUT_MONITOR_DEVICE_ID,
-    open_playback_stream_in_requested_format,
+    WhyTheDeviceStreamEnded, open_playback_stream_in_requested_format,
 };
 use streamlib_engine::core::context::{
     AudioClockConfig, AudioDeviceStreamRequest, CaptureDeviceAccessPrompting,
@@ -25,6 +25,8 @@ use streamlib_engine::core::context::{
     SoftwareAudioClock, list_audio_capture_devices, open_capture_stream_in_requested_format,
     probe_audio_device_backend,
 };
+#[cfg(target_os = "linux")]
+use streamlib_engine::core::error::WhyTheDeviceRefused;
 
 #[path = "support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;
@@ -271,14 +273,18 @@ fn a_capture_stream_whose_device_goes_away_fails_rather_than_moving_to_the_defau
     let blocks_after_the_failure = delivered_receiver.try_iter().count();
     capture_stream.stop_delivering().expect("the stream stops");
 
-    let reason = failure
-        .unwrap_or_else(|| {
-            panic!(
-                "'{monitor}' went away and the stream reported no failure in \
-                 {REMOVED_DEVICE_FAILURE_DEADLINE:?}"
-            )
-        })
-        .to_string();
+    let failure = failure.unwrap_or_else(|| {
+        panic!(
+            "'{monitor}' went away and the stream reported no failure in \
+             {REMOVED_DEVICE_FAILURE_DEADLINE:?}"
+        )
+    });
+    assert_eq!(
+        failure.why(),
+        WhyTheDeviceStreamEnded::ItsDeviceStoppedServing(WhyTheDeviceRefused::Missing),
+        "'{monitor}' went away, so its node shows a device gone: {failure}"
+    );
+    let reason = failure.to_string();
     eprintln!(
         "'{monitor}' went away, recorded by the shim's {} path: {reason}",
         if PIPEWIRE_FORMAT_PATH_REASONS

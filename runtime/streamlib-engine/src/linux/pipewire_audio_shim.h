@@ -168,8 +168,12 @@ int64_t streamlib_pipewire_first_sample_timestamp_ns(int64_t cycle_timestamp_ns,
 /// not block and must not re-enter this shim. `reason` is the shim's own text
 /// and is invalid the moment this returns. A failure *during* negotiation is
 /// reported through `open`'s return instead — this only ever fires for a stream
-/// a caller already holds.
-typedef void (*StreamLibPipeWireStreamFailureHandOff)(void *hand_off_context, const char *reason);
+/// a caller already holds. `its_device_stopped_serving` is nonzero for the
+/// stream's error state, such as its device removed, and for a format change on
+/// a stream of a named device, which is never moved to another; zero for a
+/// format change on a stream following the session default.
+typedef void (*StreamLibPipeWireStreamFailureHandOff)(void *hand_off_context, const char *reason,
+                                                      int its_device_stopped_serving);
 
 /// One opened stream in either direction, owned by the shim.
 struct StreamLibPipeWireAudioStream;

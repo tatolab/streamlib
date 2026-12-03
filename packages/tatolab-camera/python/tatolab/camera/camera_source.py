@@ -113,8 +113,8 @@ def CameraSource(
 
     The open camera is a computed value: a change to any input closes the capture it has and
     opens the camera again while the stream runs, so two captures never publish on `video` at
-    once. A camera that fails to open shows on the node, and nothing publishes until the next
-    set.
+    once. A camera that fails to open, or stops serving the node after it opened, shows on the
+    node, and the runtime opens it again with doubling waits until it is back.
     """
     del video  # Lent to the native half, which publishes on it.
     module_host_table = ctx.open_module_host_table(output_ports=[VIDEO_OUTPUT_PORT])

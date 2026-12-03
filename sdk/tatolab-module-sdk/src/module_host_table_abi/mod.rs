@@ -22,7 +22,8 @@
 //! described reads and writes minor 11 adds act in the helper itself; its lend
 //! of a message's pooled frame and its slot of a pool texture reach the
 //! surface-share service the helper already holds. The given-up groups minor
-//! 12 adds act in the helper itself.
+//! 12 adds act in the helper itself, as do the ends of computed values minor
+//! 16 adds.
 
 use std::ffi::{CStr, c_void};
 
@@ -31,7 +32,7 @@ pub const MODULE_HOST_TABLE_ABI_MAJOR: u32 = 1;
 
 /// The table minor this SDK was built against; a runtime lending an older
 /// minor is refused, a newer one accepted.
-pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 15;
+pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 16;
 
 /// The name of the capsule a node's context hands its Python half the table in.
 pub const MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME: &CStr = c"tatolab.runtime.module_host_table";
@@ -450,6 +451,14 @@ pub struct ModuleHostTableVirtualCameraStreamHandle {
     pub value: u64,
 }
 
+/// The end of the value a build of a node's computed value returned, valid
+/// until it is released; `0` names none. Minor 16.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModuleHostTableComputedValueEndHandle {
+    pub value: u64,
+}
+
 /// The verbs a node's native code reaches its node through, and the node host
 /// they act on. Every verb's first argument is [`ModuleHostTable::node_host`].
 #[repr(C)]
@@ -564,8 +573,9 @@ pub struct ModuleHostTable {
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
     /// [`MODULE_HOST_TABLE_STATUS_OK`] while the device serves the stream;
-    /// [`MODULE_HOST_TABLE_STATUS_ENDED`], with the failure written, once it
-    /// stopped. Minor 1.
+    /// once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
+    /// `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written. Minor 1; before
+    /// minor 16 a stopped stream answered [`MODULE_HOST_TABLE_STATUS_ENDED`].
     pub audio_capture_stream_liveness: unsafe extern "C" fn(
         node_host: *mut c_void,
         stream: ModuleHostTableAudioStreamHandle,
@@ -642,8 +652,9 @@ pub struct ModuleHostTable {
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
     /// [`MODULE_HOST_TABLE_STATUS_OK`] while the device serves the stream;
-    /// [`MODULE_HOST_TABLE_STATUS_ENDED`], with the failure written, once it
-    /// stopped. Minor 3.
+    /// once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
+    /// `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written. Minor 3; before
+    /// minor 16 a stopped stream answered [`MODULE_HOST_TABLE_STATUS_ENDED`].
     pub audio_playback_stream_liveness: unsafe extern "C" fn(
         node_host: *mut c_void,
         stream: ModuleHostTableAudioStreamHandle,
@@ -834,6 +845,35 @@ pub struct ModuleHostTable {
         call: ModuleHostTableUtf8,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
+    /// Minor 16: the end of the value the build of the node's computed value
+    /// running on this thread returns, for what the build opens, such as a
+    /// device, to end that value once it stops serving it. Refused outside a
+    /// build.
+    pub computed_value_end_of_the_value_being_built: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        computed_value_end: *mut ModuleHostTableComputedValueEndHandle,
+        error_message: *mut ModuleHostTableErrorMessage,
+    )
+        -> ModuleHostTableStatus,
+    /// Minor 16: end the value, its device having stopped serving it for the
+    /// reason `device_status` names, a `MODULE_HOST_TABLE_STATUS_DEVICE_*`,
+    /// in `words`; from any thread. The node shows the device's kind and its
+    /// value is built again after the runtime's doubling wait.
+    /// [`MODULE_HOST_TABLE_STATUS_OK`] once ended, and
+    /// [`MODULE_HOST_TABLE_STATUS_EMPTY`] for a value already replaced or
+    /// ended, or one of a node that stopped.
+    pub computed_value_end_by_its_device: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        computed_value_end: ModuleHostTableComputedValueEndHandle,
+        device_status: ModuleHostTableStatus,
+        words: ModuleHostTableUtf8,
+        error_message: *mut ModuleHostTableErrorMessage,
+    ) -> ModuleHostTableStatus,
+    /// Minor 16: give the end back; its handle names nothing after.
+    pub computed_value_end_release: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        computed_value_end: ModuleHostTableComputedValueEndHandle,
+    ),
 }
 
 impl ModuleHostTablePayloadDescriptor {

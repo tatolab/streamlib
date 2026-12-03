@@ -2,21 +2,26 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """On a Mac, a running Camera Source, Microphone Source and Speaker Sink each switch to another
-real device through `transact`, and no other node of their stream restarts; and a camera node that
-failed because its camera was unplugged runs once it is plugged in again.
+real device through `transact`, and no other node of their stream restarts; a camera node that
+failed because its camera was unplugged runs once it is plugged in again; and a camera,
+microphone or speaker whose device is pulled out while it runs shows its device missing while the
+runtime retries, and runs again once the device is plugged back in.
 
 Attended: these open the Mac's own camera and real audio devices, so they run from an application
 allowed the camera and the microphone (Terminal, say). They never open a camera or a microphone
 an iPhone carries over by Continuity, which would take over the person's phone. Nothing is
 played: the speaker is wired to nothing. The default-input test moves the Mac's default input and
 puts it back. The camera switched to and the camera plugged in are ones Tato Studio Camera adds
-for the suite, so those tests need the camera extension allowed.
+for the suite, so those tests need the camera extension allowed. The microphone and the speaker
+pulled out are shared aggregate devices of the Mac's built-in microphone and speaker, made and
+destroyed by the suite.
 """
 
 from __future__ import annotations
 
 import re
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -50,6 +55,7 @@ if sys.platform == "darwin":
         ),
     )
     import coreaudio_hal_devices
+    import coreaudio_process_tap
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "darwin", reason="the Mac's AVFoundation and CoreAudio device paths"
@@ -72,10 +78,21 @@ DEVICE_OPENED_LINE_BY_NODE_NAME = {
 }
 CAMERA_OPENED = re.compile(r"CameraSource: .* \((?P<device>[^()]+)\) opened in ")
 CAMERA_ACCESS_DENIED = "Camera access is denied"
-#: The Core Audio transport of a microphone carried from an iPhone by Continuity.
-TRANSPORT_TYPE_CONTINUITY_WIRELESS = "ccwl"
+#: The Core Audio transports of a microphone carried from an iPhone by Continuity: wireless, and
+#: over a cable.
+TRANSPORT_TYPES_OF_CONTINUITY = ("ccwl", "ccwd")
 #: Past the runtime's longest doubling wait between two opens of a missing device.
-REPLUGGED_CAMERA_OPENED_TIMEOUT_SECONDS = 45.0
+REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS = 45.0
+#: How long AVFoundation may take to say a Tato Studio Camera camera was pulled out: the extension
+#: keeps a removed camera for about 30 s.
+CAMERA_PULLED_OUT_NOTICED_TIMEOUT_SECONDS = 60.0
+#: How long a reopened node has for its diagnostic to clear, and how often that is looked at.
+HEALTHY_AGAIN_TIMEOUT_SECONDS = 5.0
+HEALTHY_AGAIN_POLL_SECONDS = 0.1
+#: The UIDs of the aggregate devices the suite plugs in and pulls out, as a microphone and as a
+#: speaker.
+REPLUGGED_MICROPHONE_UID = "com.tatolab.device-suite.replugged-microphone"
+REPLUGGED_SPEAKER_UID = "com.tatolab.device-suite.replugged-speaker"
 HELPER_PROCESS_STARTED = re.compile(
     r"\[(?P<node>[^\]]+)\] helper process started: pid=(?P<pid>\d+)"
 )
@@ -122,11 +139,11 @@ class DeviceStreamOnAMac:
         self.opened_at_the_start = the_devices_each_node_opened(tatolabd.stderr_text)
         self.helpers_at_the_start = the_helper_processes_each_node_started(tatolabd.stderr_text)
 
-    def await_opened(self, node_name: str, *, occurrence: int) -> str:
+    def await_opened(
+        self, node_name: str, *, occurrence: int, timeout: float = DEVICE_OPENED_TIMEOUT_SECONDS
+    ) -> str:
         line = self.tatolabd.await_stderr_containing(
-            DEVICE_OPENED_LINE_BY_NODE_NAME[node_name],
-            occurrence=occurrence,
-            timeout=DEVICE_OPENED_TIMEOUT_SECONDS,
+            DEVICE_OPENED_LINE_BY_NODE_NAME[node_name], occurrence=occurrence, timeout=timeout
         )
         assert CAMERA_ACCESS_DENIED not in self.tatolabd.stderr_text, (
             "the camera is not allowed for the application that launched this suite: run it "
@@ -159,14 +176,29 @@ class DeviceStreamOnAMac:
             marker, occurrence=reported + 2, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
         )
 
+    def assert_missing_while_the_runtime_retries(self, node_name: str) -> None:
+        assert_missing_while_the_runtime_retries(self.local_api, self.stream_id, node_name)
+
+    def await_healthy(self) -> "dict[str, Any]":
+        """The stream's condition once it is healthy, or as it last stood past the timeout: a node
+        reopened logs that it opened a moment before its diagnostic clears."""
+        deadline = time.monotonic() + HEALTHY_AGAIN_TIMEOUT_SECONDS
+        while True:
+            (listed,) = [
+                listed
+                for listed in self.local_api.list_streams()
+                if listed["stream"] == self.stream_id
+            ]
+            if listed["condition"]["health"] == "healthy" or time.monotonic() >= deadline:
+                return listed["condition"]
+            time.sleep(HEALTHY_AGAIN_POLL_SECONDS)
+
     def assert_healthy_with_no_node_restarted_but(self, switched_node_name: str) -> None:
         """Every node runs in the one helper process it started in, has opened its device only
         at the start but the switched node, and the stream is healthy."""
-        (listed,) = [
-            listed for listed in self.local_api.list_streams() if listed["stream"] == self.stream_id
-        ]
-        assert listed["condition"]["health"] == "healthy", listed["condition"]
-        assert listed["condition"]["diagnostics"] == [], listed["condition"]
+        condition = self.await_healthy()
+        assert condition["health"] == "healthy", condition
+        assert condition["diagnostics"] == [], condition
         for node in self.local_api.graph(stream=self.stream_id)["nodes"]:
             components = node["components"]
             assert components["state"] == "Running", (node["name"], components)
@@ -206,6 +238,20 @@ def start_a_device_stream_on_a_mac(
         device_stream.tatolabd.await_clean_exit()
 
 
+def assert_missing_while_the_runtime_retries(
+    local_api: Any,
+    stream_id: str,
+    node_name: str,
+    timeout: float = EVERY_NODE_RUNNING_TIMEOUT_SECONDS,
+) -> "dict[str, Any]":
+    """The node shows its device missing, and that the runtime opens it again on its own."""
+    missing = local_api.await_the_diagnostic_of_a_node(
+        stream=stream_id, node_name=node_name, kind="device_missing", timeout=timeout
+    )
+    assert missing["recovery"] == "wait_while_the_runtime_retries", missing
+    return missing
+
+
 def another_device_than(devices: "list[str]", opened: str, what: str) -> str:
     others = [device for device in devices if device != opened]
     if not others:
@@ -215,7 +261,7 @@ def another_device_than(devices: "list[str]", opened: str, what: str) -> str:
 
 def carried_from_an_iphone(uid: str) -> bool:
     device = coreaudio_hal_devices.device_with_uid(uid)
-    return device is not None and device.transport_type == TRANSPORT_TYPE_CONTINUITY_WIRELESS
+    return device is not None and device.transport_type in TRANSPORT_TYPES_OF_CONTINUITY
 
 
 def the_microphones(device_stream: DeviceStreamOnAMac) -> "list[str]":
@@ -241,7 +287,7 @@ def the_default_input_unless_an_iphone_carries_it() -> "coreaudio_hal_devices.Co
     """The Mac's default input, which a microphone left unnamed opens."""
     default = coreaudio_hal_devices.default_input_device()
     assert default is not None, "this Mac has no default input"
-    if default.transport_type == TRANSPORT_TYPE_CONTINUITY_WIRELESS:
+    if default.transport_type in TRANSPORT_TYPES_OF_CONTINUITY:
         pytest.skip(
             "the Mac's default input is an iPhone's microphone, which the suite never opens"
         )
@@ -448,7 +494,7 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     tatolabd.await_stderr_containing("VirtualCameraSink: camera created")
     opened = tatolabd.await_stderr_containing(
         DEVICE_OPENED_LINE_BY_NODE_NAME[CAMERA_NODE_NAME],
-        timeout=REPLUGGED_CAMERA_OPENED_TIMEOUT_SECONDS,
+        timeout=REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS,
     )
 
     assert f"({REPLUGGED_CAMERA_DEVICE_ID}) opened in " in opened, opened
@@ -470,3 +516,143 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     assert camera["components"]["helper_process_restarts"]["restart_count"] == 0, camera
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
+
+
+def pull_the_replugged_camera_out(local_api: Any, stream_id: str) -> None:
+    """Remove the `VirtualCameraSink` named for the replugged camera and its test pattern from the
+    running stream, so Tato Studio Camera removes that camera, as a USB camera pulled out."""
+    node_id_by_name = {
+        node["name"]: node["id"] for node in local_api.graph(stream=stream_id)["nodes"]
+    }
+    for node_name in ("replugged_camera", "pattern"):
+        local_api.call_tool(
+            "remove_node",
+            {"stream": stream_id, "node": node_id_by_name[node_name], "mode": "live"},
+        )
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.rig_only_capability(reason="a camera")
+def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugged_back_in(
+    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+):
+    """The camera is plugged in once the stream runs, pulled out while the node captures from it,
+    and plugged back in.
+
+    Mental-revert: a capture that only logs its camera going stays on a session that delivers
+    nothing, and the node stays running with no diagnostic and is never opened again."""
+    tatolabd = start_tatolabd_running_stream(a_camera_naming_the_replugged_camera)
+    stream_id = tatolabd.await_the_latest_stream_loaded()
+    local_api = tatolabd.local_api_client()
+    plug_the_replugged_camera_in(local_api, stream_id)
+    tatolabd.await_stderr_containing(
+        f"({REPLUGGED_CAMERA_DEVICE_ID}) opened in ",
+        timeout=REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS,
+    )
+    tatolabd.await_stderr_containing(
+        VIDEO_FRAMES_READ_MARKER, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
+    )
+
+    pull_the_replugged_camera_out(local_api, stream_id)
+    assert_missing_while_the_runtime_retries(
+        local_api, stream_id, CAMERA_NODE_NAME, timeout=CAMERA_PULLED_OUT_NOTICED_TIMEOUT_SECONDS
+    )
+    plug_the_replugged_camera_in(local_api, stream_id)
+    tatolabd.await_stderr_containing(
+        f"({REPLUGGED_CAMERA_DEVICE_ID}) opened in ",
+        occurrence=2,
+        timeout=REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS,
+    )
+
+    reported = tatolabd.stderr_text.count(VIDEO_FRAMES_READ_MARKER)
+    tatolabd.await_stderr_containing(
+        VIDEO_FRAMES_READ_MARKER, occurrence=reported + 2, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
+    )
+    graph = local_api.await_every_node_running(
+        stream=stream_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
+    )
+    (listed_stream,) = [
+        listed for listed in local_api.list_streams() if listed["stream"] == stream_id
+    ]
+    assert listed_stream["condition"]["diagnostics"] == [], listed_stream["condition"]
+    (camera,) = [node for node in graph["nodes"] if node["name"] == CAMERA_NODE_NAME]
+    assert camera["components"]["helper_process_restarts"]["restart_count"] == 0, camera
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+
+def the_built_in_device_to_stand_a_replugged_one_on(
+    built_in_among: "Callable[[Any], coreaudio_hal_devices.CoreAudioDevice | None]", what: str
+) -> "coreaudio_hal_devices.CoreAudioDevice":
+    built_in = built_in_among(coreaudio_hal_devices.attached_devices())
+    if built_in is None:
+        pytest.skip(f"this Mac has no built-in {what} to stand a replugged one on")
+    return built_in
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.rig_only_capability(reason="an audio device")
+def test_a_running_microphone_pulled_out_shows_it_missing_and_runs_again_once_plugged_back_in(
+    start_a_device_stream_on_a_mac: "Callable[[Any], DeviceStreamOnAMac]",
+):
+    """The microphone is switched to a device the suite plugs in, which is pulled out while the
+    node captures from it, and plugged back in.
+
+    Mental-revert: a capture that only logs its device going publishes nothing more, and the node
+    stays running with no diagnostic and is never opened again."""
+    built_in = the_built_in_device_to_stand_a_replugged_one_on(
+        coreaudio_hal_devices.built_in_microphone_among, "microphone"
+    )
+    with coreaudio_process_tap.SharedAggregateDevicePluggedInAndPulledOut(
+        REPLUGGED_MICROPHONE_UID, built_in.uid
+    ) as replugged:
+        device_stream = start_a_device_stream_on_a_mac(a_microphone_and_a_speaker)
+        device_stream.switch(MICROPHONE_NODE_NAME, replugged.uid)
+        device_stream.await_opened(MICROPHONE_NODE_NAME, occurrence=2)
+        device_stream.assert_frames_reach_the_next_node(MICROPHONE_NODE_NAME)
+
+        replugged.pull_out()
+        device_stream.assert_missing_while_the_runtime_retries(MICROPHONE_NODE_NAME)
+        replugged.plug_in()
+        device_stream.await_opened(
+            MICROPHONE_NODE_NAME, occurrence=3, timeout=REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS
+        )
+
+        assert the_devices_each_node_opened(device_stream.tatolabd.stderr_text)[
+            MICROPHONE_NODE_NAME
+        ] == ["<default>", replugged.uid, replugged.uid]
+        device_stream.assert_frames_reach_the_next_node(MICROPHONE_NODE_NAME)
+        device_stream.assert_healthy_with_no_node_restarted_but(MICROPHONE_NODE_NAME)
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.rig_only_capability(reason="an audio device")
+def test_a_running_speaker_pulled_out_shows_it_missing_and_runs_again_once_plugged_back_in(
+    start_a_device_stream_on_a_mac: "Callable[[Any], DeviceStreamOnAMac]",
+):
+    """The speaker is switched to a device the suite plugs in, which is pulled out while the node
+    plays to it, and plugged back in. The speaker is wired to nothing, so it plays silence.
+
+    Mental-revert: a playback that only logs its device going plays nothing more, and the node
+    stays running with no diagnostic and is never opened again."""
+    built_in = the_built_in_device_to_stand_a_replugged_one_on(
+        coreaudio_hal_devices.built_in_speaker_among, "speaker"
+    )
+    with coreaudio_process_tap.SharedAggregateDevicePluggedInAndPulledOut(
+        REPLUGGED_SPEAKER_UID, built_in.uid
+    ) as replugged:
+        device_stream = start_a_device_stream_on_a_mac(a_microphone_and_a_speaker)
+        device_stream.switch(SPEAKER_NODE_NAME, replugged.uid)
+        device_stream.await_opened(SPEAKER_NODE_NAME, occurrence=2)
+
+        replugged.pull_out()
+        device_stream.assert_missing_while_the_runtime_retries(SPEAKER_NODE_NAME)
+        replugged.plug_in()
+        device_stream.await_opened(
+            SPEAKER_NODE_NAME, occurrence=3, timeout=REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS
+        )
+
+        assert the_devices_each_node_opened(device_stream.tatolabd.stderr_text)[
+            SPEAKER_NODE_NAME
+        ] == ["<default>", replugged.uid, replugged.uid]
+        device_stream.assert_healthy_with_no_node_restarted_but(SPEAKER_NODE_NAME)
