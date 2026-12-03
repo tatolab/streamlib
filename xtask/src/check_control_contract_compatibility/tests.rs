@@ -144,7 +144,7 @@ fn the_schemas_of(contract: &mut Value) -> &mut Value {
 }
 
 fn the_refusal_names(earlier: &Value, later: &Value, what_the_refusal_names: &str) {
-    let refusal = the_refusal_of_a_contract_change(earlier, later)
+    let refusal = the_refusal_of_a_contract_change(earlier, later, None)
         .unwrap_or_else(|| panic!("no refusal names {what_the_refusal_names}"));
     assert!(refusal.contains(what_the_refusal_names), "{refusal}");
 }
@@ -159,7 +159,7 @@ fn a_removed_result_field_without_a_version_bump_is_refused_naming_the_field() {
             .remove("display_name");
     });
 
-    let refusal = the_refusal_of_a_contract_change(&earlier, &later).unwrap();
+    let refusal = the_refusal_of_a_contract_change(&earlier, &later, None).unwrap();
 
     assert!(
         refusal.contains("lost the field \"display_name\""),
@@ -181,7 +181,10 @@ fn a_removed_field_with_a_version_bump_passes() {
         .remove("display_name");
     later["info"]["x-contract-version"] = json!(2);
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -201,7 +204,10 @@ fn an_added_operation_and_an_added_optional_field_pass_with_the_revision_raised(
             json!({ "type": "string" });
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -320,7 +326,10 @@ fn a_value_added_to_a_set_marked_to_grow_passes() {
             .insert(0, json!({ "type": "string", "const": "node_not_found" }));
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -385,7 +394,7 @@ fn an_alternative_added_to_a_closed_union_in_an_answer_is_refused_by_its_tag_alo
             );
     });
 
-    let refusal = the_refusal_of_a_contract_change(&earlier, &later).unwrap();
+    let refusal = the_refusal_of_a_contract_change(&earlier, &later, None).unwrap();
 
     assert!(
         refusal
@@ -412,7 +421,7 @@ fn an_untagged_alternative_inserted_first_in_an_answer_is_refused_naming_it_alon
             .insert(0, json!({ "type": "string" }));
     });
 
-    let refusal = the_refusal_of_a_contract_change(&earlier, &later).unwrap();
+    let refusal = the_refusal_of_a_contract_change(&earlier, &later, None).unwrap();
 
     assert!(
         refusal.contains("frame_rate.anyOf may now be the alternative of type \"string\""),
@@ -438,7 +447,10 @@ fn an_untagged_alternative_removed_first_from_an_answer_passes() {
             .remove(0);
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -454,7 +466,10 @@ fn an_untagged_alternative_inserted_first_in_what_a_client_sends_passes() {
             .insert(0, json!({ "type": "integer" }));
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -470,7 +485,7 @@ fn an_untagged_alternative_removed_first_from_what_a_client_sends_is_refused() {
             .remove(0);
     });
 
-    let refusal = the_refusal_of_a_contract_change(&earlier, &later).unwrap();
+    let refusal = the_refusal_of_a_contract_change(&earlier, &later, None).unwrap();
 
     assert!(
         refusal.contains("params.limit.anyOf no longer takes the alternative of type \"integer\""),
@@ -505,7 +520,7 @@ fn an_untagged_alternative_whose_type_only_it_states_is_compared_with_its_counte
         rates.insert(0, json!({ "type": "string" }));
     });
 
-    let refusal = the_refusal_of_a_contract_change(&earlier, &later).unwrap();
+    let refusal = the_refusal_of_a_contract_change(&earlier, &later, None).unwrap();
 
     assert!(
         refusal.contains("frame_rate.anyOf[1] no longer always carries the field \"denominator\""),
@@ -542,7 +557,10 @@ fn an_alternative_inserted_in_a_union_a_client_sends_is_matched_by_tag_and_passe
             );
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -602,7 +620,10 @@ fn a_replacement_named_on_a_stable_operation_passes() {
         later["methods"][0]["x-replaced-by"] = json!("list_project_streams");
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -613,7 +634,10 @@ fn an_experimental_operation_changes_with_the_revision_raised() {
         later["methods"].as_array_mut().unwrap().remove(1);
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -625,7 +649,10 @@ fn an_experimental_entry_moved_to_stable_passes_uncompared() {
         the_schemas_of(later)["VectorPinValue"]["required"] = json!(["x", "y"]);
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -692,7 +719,10 @@ fn a_stable_pin_type_row_that_gains_a_flow_and_an_annotation_passes() {
         later["x-pin-types"][0]["annotations"] = json!(["meaning", "control", "unit"]);
     });
 
-    assert_eq!(the_refusal_of_a_contract_change(&earlier, &later), None);
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, None),
+        None
+    );
 }
 
 #[test]
@@ -714,7 +744,7 @@ fn an_unchanged_contract_needs_no_counter_raised() {
     let earlier = a_contract_at_version_one();
 
     assert_eq!(
-        the_refusal_of_a_contract_change(&earlier, &earlier.clone()),
+        the_refusal_of_a_contract_change(&earlier, &earlier.clone(), None),
         None
     );
 }
@@ -738,7 +768,7 @@ fn a_contract_version_that_goes_down_is_refused() {
     let mut earlier = later.clone();
     earlier["info"]["x-contract-version"] = json!(2);
 
-    assert!(the_refusal_of_a_contract_change(&earlier, &later).is_some());
+    assert!(the_refusal_of_a_contract_change(&earlier, &later, None).is_some());
 }
 
 #[test]
@@ -752,7 +782,7 @@ fn a_removal_due_at_the_contract_version_is_refused_and_one_due_later_passes() {
     };
 
     assert_eq!(
-        the_refusal_of_a_contract_change(&earlier, &marked_for(2)),
+        the_refusal_of_a_contract_change(&earlier, &marked_for(2), None),
         None
     );
     the_refusal_names(
@@ -774,7 +804,7 @@ fn the_committed_contract_file_breaks_no_client_of_itself() {
         Vec::<String>::new()
     );
     assert_eq!(
-        the_refusal_of_a_contract_change(&committed, &committed),
+        the_refusal_of_a_contract_change(&committed, &committed, None),
         None
     );
 }
@@ -795,5 +825,40 @@ fn a_set_marked_to_grow_in_the_same_change_that_grows_it_is_refused() {
         &earlier,
         &later,
         "state.oneOf may now be the value \"sleeping\", and the set is not marked `x-may-grow`",
+    );
+}
+
+/// A break of a version no release has served is carried by a raised revision, so every break
+/// before the next release ships as one version.
+///
+/// Mental-revert: refusing a break whatever was released asks for a version per break.
+#[test]
+fn a_break_of_a_version_no_release_served_is_carried_by_a_raised_revision() {
+    let earlier = a_contract_at_version_one();
+    let mut later = earlier.clone();
+    later["methods"].as_array_mut().unwrap().remove(0);
+    later["info"]["x-contract-revision"] = json!(1);
+
+    assert_eq!(
+        the_refusal_of_a_contract_change(&earlier, &later, Some(0)),
+        None
+    );
+    assert!(
+        the_refusal_of_a_contract_change(&earlier, &later, Some(1))
+            .is_some_and(|refusal| refusal.contains("Bump `CONTROL_CONTRACT_VERSION`")),
+        "a break of the released version is still refused"
+    );
+}
+
+/// A break of a version no release has served still raises the revision, as any change does.
+#[test]
+fn a_break_of_a_version_no_release_served_still_raises_the_revision() {
+    let earlier = a_contract_at_version_one();
+    let mut later = earlier.clone();
+    later["methods"].as_array_mut().unwrap().remove(0);
+
+    assert!(
+        the_refusal_of_a_contract_change(&earlier, &later, Some(0))
+            .is_some_and(|refusal| refusal.contains("Raise `CONTROL_CONTRACT_REVISION`"))
     );
 }

@@ -78,11 +78,12 @@ pub use project_lifecycle::{
     SetProjectDescription,
 };
 
-/// The contract's version: bumped only by a breaking change to an operation already in it.
+/// The contract's version: bumped only by a breaking change to an operation a release served.
 pub const CONTROL_CONTRACT_VERSION: u32 = 6;
 
-/// The contract's revision: raised by an addition, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 0;
+/// The contract's revision: raised by an addition, or by a break of a version no release has
+/// served yet, and reset to 0 when the version is bumped.
+pub const CONTROL_CONTRACT_REVISION: u32 = 1;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,

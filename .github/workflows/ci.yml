@@ -197,8 +197,14 @@ jobs:
           gh api -H "Accept: application/vnd.github.raw" \
             "repos/${GITHUB_REPOSITORY}/contents/runtime/streamlib-control-contract/contract.json?ref=${EARLIER_COMMIT}" \
             > "${RUNNER_TEMP}/earlier-control-contract.json"
+          # A version newer than the latest release's may take breaks under a raised revision.
+          RELEASED_TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/${GITHUB_REPOSITORY}/contents/runtime/streamlib-control-contract/contract.json?ref=${RELEASED_TAG}" \
+            > "${RUNNER_TEMP}/released-control-contract.json"
           cargo run --locked -q -p xtask -- check-control-contract-compatibility \
-            --earlier-contract-file "${RUNNER_TEMP}/earlier-control-contract.json"
+            --earlier-contract-file "${RUNNER_TEMP}/earlier-control-contract.json" \
+            --released-contract-file "${RUNNER_TEMP}/released-control-contract.json"
 
       - name: The TypeScript runtime client matches the control contract file
         run: cargo run --locked -q -p xtask -- generate-runtime-client --check
