@@ -354,6 +354,92 @@ fn a_value_whose_stream_the_runtime_ends_is_built_again_on_its_own_with_doubling
     );
 }
 
+/// A value whose device stream ends while its build is still running, before the build lands, as a
+/// capture thread the build started that its device stops serving at once, fails as what ended it
+/// as the build lands, and the worker builds it again on its own after the wait; the first build's
+/// value is never served.
+///
+/// Mental-revert: an end that only looks for the build of the value the slot holds finds none
+/// while the build runs and is dropped, so the build lands `Built` with a device that serves
+/// nothing, its node healthy, and nothing builds it again: the first assert fails, then the frame
+/// that reads the second build times out.
+#[test]
+fn a_value_its_device_stream_ends_before_its_build_landed_fails_and_is_built_again() {
+    type EndIt = fn(&EndOfABuiltValue) -> bool;
+    let ended_in_its_build: [(BuildFailure, EndIt); 2] = [
+        (
+            BuildFailure::DeviceRefused(DeviceRefusal::new(
+                WhyTheDeviceRefused::Missing,
+                "the stub camera was unplugged as it opened",
+            )),
+            |end| {
+                end.ended_by_its_device(DeviceRefusal::new(
+                    WhyTheDeviceRefused::Missing,
+                    "the stub camera was unplugged as it opened",
+                ))
+            },
+        ),
+        (
+            BuildFailure::DeviceStreamEndedByTheRuntime(
+                "the capture's converter failed as it opened".to_owned(),
+            ),
+            |end| end.ended_by_the_runtime("the capture's converter failed as it opened"),
+        ),
+    ];
+    for (why, end_it) in ended_in_its_build {
+        let builds_run = Arc::new(AtomicUsize::new(0));
+        let ended_while_building = Arc::new(AtomicBool::new(false));
+        let mut declared = ScopeBeingDeclared::new();
+        let capture = declared.declare(|| {
+            let builds_run = Arc::clone(&builds_run);
+            let ended_while_building = Arc::clone(&ended_while_building);
+            computed(move || {
+                let end = the_end_of_the_value_this_build_returns()
+                    .ok_or("a build has the end of the value it returns")?;
+                let build = builds_run.fetch_add(1, Ordering::SeqCst) + 1;
+                if build == 1 {
+                    let ended = end_it(&end);
+                    assert!(!end_it(&end), "a value already ended is not ended again");
+                    ended_while_building.store(ended, Ordering::SeqCst);
+                }
+                Ok::<_, &str>(build)
+            })
+        });
+        let ended_at = Instant::now();
+        let (scope, mut view) = declared.start().unwrap();
+        let builds = scope.builds();
+        let deadline = Instant::now() + SETTLE;
+        let ended = loop {
+            let [first] = builds.of_each_computed_value().try_into().unwrap();
+            if first.last_build != LastBuild::NotYetBuilt {
+                break first;
+            }
+            assert!(Instant::now() < deadline, "the first build never landed");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert!(
+            ended_while_building.load(Ordering::SeqCst),
+            "an end from inside its build takes"
+        );
+        assert_eq!(ended.last_build, LastBuild::Failed { builds: 1, why });
+        assert!(
+            !ended.has_a_value,
+            "the ended build's value is never served: {ended:?}"
+        );
+
+        run_frames_until(&mut view, || {
+            capture.try_get().is_ok_and(|build| *build == 2)
+        });
+        assert!(
+            ended_at.elapsed() >= FIRST_DOUBLING_WAIT,
+            "built again before the first wait"
+        );
+        assert!(scope.wait_until_settled(SETTLE));
+        let [built_again] = builds.of_each_computed_value().try_into().unwrap();
+        assert_eq!(built_again.last_build, LastBuild::Built { builds: 2 });
+    }
+}
+
 /// Only a build has the end of a value: a frame, the body and any other thread have none.
 #[test]
 fn the_end_of_a_value_is_had_only_in_a_build() {
