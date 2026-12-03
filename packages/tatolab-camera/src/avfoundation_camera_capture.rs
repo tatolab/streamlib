@@ -245,7 +245,9 @@ fn format_candidate_describing(format: &AVCaptureDeviceFormat) -> AvFoundationFo
     }
 }
 
-/// What the device negotiated, fixed for the life of the capture.
+/// What the device negotiated when the capture started. Another app opening
+/// the same camera can change its extent later; frames follow the extent they
+/// arrive at.
 #[derive(Debug, Clone)]
 pub struct NegotiatedAvFoundationCaptureFormat {
     pub device_id: String,
@@ -604,7 +606,11 @@ struct AvFoundationCaptureProgress {
     adopted_by_iosurface_id: HashMap<IOSurfaceID, IOSurfaceAdoptedAsSurface>,
     reporting_window: CaptureLoopReportingWindow,
     frames_published_in_total: u64,
-    first_refusal_logged: bool,
+    /// The last refusal logged, so a refusal repeating every frame is logged
+    /// once and a different one is logged again.
+    last_refusal_logged: Option<String>,
+    /// The extent frames arrived at last, once one has.
+    delivered_extent: Option<(u32, u32)>,
 }
 
 /// What the sample-buffer delegate delivers each frame through.
@@ -665,13 +671,13 @@ impl AvFoundationFrameDelivery {
             }
             Err(refusal) => {
                 capture_progress.reporting_window.frames_dropped += 1;
-                if !capture_progress.first_refusal_logged {
-                    capture_progress.first_refusal_logged = true;
+                if capture_progress.last_refusal_logged.as_ref() != Some(&refusal) {
                     self.module_host.log(
                         ModuleHostLogLevel::Warn,
                         CAMERA_LOG_TARGET,
                         &format!("dropping a frame: {refusal}"),
                     );
+                    capture_progress.last_refusal_logged = Some(refusal);
                 }
             }
         }
@@ -697,36 +703,29 @@ impl AvFoundationFrameDelivery {
         // SAFETY: a live sample buffer the output handed the delegate.
         let pixel_buffer =
             unsafe { sample_buffer.image_buffer() }.ok_or("the sample buffer carries no image")?;
-        let delivered_extent = (
+        let (width, height) = self.follow_the_delivered_extent(
+            capture_progress,
             CVPixelBufferGetWidth(&pixel_buffer),
             CVPixelBufferGetHeight(&pixel_buffer),
-        );
-        if delivered_extent != (self.format.width as usize, self.format.height as usize) {
-            return Err(format!(
-                "a frame arrived at {}x{}, and the capture negotiated {}x{}",
-                delivered_extent.0, delivered_extent.1, self.format.width, self.format.height
-            ));
-        }
+        )?;
         let iosurface = CVPixelBufferGetIOSurface(Some(&pixel_buffer))
             .ok_or("AVFoundation delivered a pixel buffer with no IOSurface")?;
         let colour = colour_description_of_core_video_pixel_buffer(&pixel_buffer);
-        let adopted_surface = self.adopted_surface_of(capture_progress, iosurface)?;
+        let adopted_surface =
+            self.adopted_surface_of(capture_progress, iosurface, width, height)?;
         let converted_frame_texture = self
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
                 pool_key: CONVERTED_FRAME_POOL_KEY,
                 rotation_depth: self.output_pool_rotation_depth,
-                width: self.format.width,
-                height: self.format.height,
+                width,
+                height,
                 texture_format: CONVERTED_FRAME_TEXTURE_FORMAT,
                 usage: &CONVERTED_FRAME_TEXTURE_USAGE,
             })
             .map_err(|refusal| refusal.to_string())?;
         let conversion_colour = CapturedFrameColourDescription {
-            matrix: Some(matrix_name_or_the_players_fallback(
-                colour.matrix,
-                self.format.height,
-            )),
+            matrix: Some(matrix_name_or_the_players_fallback(colour.matrix, height)),
             ..colour
         };
         self.module_host
@@ -749,8 +748,8 @@ impl AvFoundationFrameDelivery {
             .stream_time_ns_of_a_machine_instant(capture_instant_ns);
         let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
             &converted_frame_texture,
-            self.format.width,
-            self.format.height,
+            width,
+            height,
             &colour,
         )?;
         self.video_output_port
@@ -758,12 +757,57 @@ impl AvFoundationFrameDelivery {
             .map_err(|refusal| refusal.to_string())
     }
 
-    /// The surface `iosurface` was adopted as, adopting it on the first frame
-    /// it carries. An adoption past the bound starts the set over.
+    /// The extent a frame arrived at, logged when it differs from the last
+    /// one's: another app opening the camera can change the device's format
+    /// under a running capture, and AVFoundation then delivers that app's
+    /// extent here too, so the frames follow it rather than stop.
+    fn follow_the_delivered_extent(
+        &self,
+        capture_progress: &mut AvFoundationCaptureProgress,
+        delivered_width: usize,
+        delivered_height: usize,
+    ) -> Result<(u32, u32), String> {
+        let (Ok(width), Ok(height)) = (
+            u32::try_from(delivered_width),
+            u32::try_from(delivered_height),
+        ) else {
+            return Err(format!(
+                "a frame arrived at {delivered_width}x{delivered_height}, an extent too large to convert"
+            ));
+        };
+        if width == 0 || height == 0 {
+            return Err(format!(
+                "a frame arrived at {width}x{height}, with no pixels"
+            ));
+        }
+        let previous_extent = capture_progress
+            .delivered_extent
+            .unwrap_or((self.format.width, self.format.height));
+        if previous_extent != (width, height) {
+            self.module_host.log(
+                ModuleHostLogLevel::Warn,
+                CAMERA_LOG_TARGET,
+                &format!(
+                    "camera {:?} now delivers {width}x{height} instead of {}x{}, likely because \
+                     another app opened it at that size; publishing frames at {width}x{height}",
+                    self.format.device_name, previous_extent.0, previous_extent.1
+                ),
+            );
+            capture_progress.adopted_by_iosurface_id.clear();
+        }
+        capture_progress.delivered_extent = Some((width, height));
+        Ok((width, height))
+    }
+
+    /// The surface `iosurface` was adopted as, adopting it at `width` x
+    /// `height` on the first frame it carries. An adoption past the bound
+    /// starts the set over.
     fn adopted_surface_of<'progress>(
         &self,
         capture_progress: &'progress mut AvFoundationCaptureProgress,
         iosurface: CFRetained<IOSurfaceRef>,
+        width: u32,
+        height: u32,
     ) -> Result<&'progress ModuleHostSurface, String> {
         let iosurface_id = iosurface.id();
         if !capture_progress
@@ -775,8 +819,8 @@ impl AvFoundationFrameDelivery {
                 .import_iosurface(&ModuleHostForeignIOSurface {
                     iosurface: CFRetained::as_ptr(&iosurface).as_ptr().cast_const().cast(),
                     pixel_format: self.format.pixel_format_wire_name(),
-                    width: self.format.width,
-                    height: self.format.height,
+                    width,
+                    height,
                 })
                 .map_err(|refusal| {
                     format!("the runtime could not adopt the IOSurface: {refusal}")
