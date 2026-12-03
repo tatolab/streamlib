@@ -46,7 +46,8 @@ impl LoadedStreamInThisRuntime {
         &self,
         stream_clock: &StreamClock,
     ) {
-        if *self.stream_time_held.lock() {
+        let stream_time_held = self.stream_time_held.lock();
+        if *stream_time_held {
             stream_clock.hold_where_it_stands();
         }
     }

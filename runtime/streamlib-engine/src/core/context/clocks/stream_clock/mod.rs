@@ -107,7 +107,7 @@ pub fn stream_time_ns_on_a_published_clock(
     published: &StreamClockBoardEntry,
     machine_now_ns: i64,
 ) -> i64 {
-    if published.time_is_held != 0 {
+    if published.stream_time_is_held() {
         return published.held_at_stream_ns;
     }
     pace_time_ns_on_a_published_clock(published, machine_now_ns)
@@ -484,7 +484,7 @@ impl StreamClock {
 
     /// Whether this clock's stream time is held where it stands.
     pub fn is_held(&self) -> bool {
-        self.published.read().time_is_held != 0
+        self.published.read().stream_time_is_held()
     }
 
     /// Hold this clock's stream time where it stands, and publish it held to the
@@ -499,7 +499,7 @@ impl StreamClock {
     /// [`Self::hold_where_it_stands`] at machine monotonic `machine_now_ns`.
     pub fn hold_where_it_stands_at(&self, machine_now_ns: i64) {
         let mut published = self.published.write();
-        if published.time_is_held != 0 {
+        if published.stream_time_is_held() {
             return;
         }
         let held = StreamClockBoardEntry {
@@ -520,7 +520,7 @@ impl StreamClock {
     /// [`Self::carry_on_from_where_it_was_held`] at machine monotonic `machine_now_ns`.
     pub fn carry_on_from_where_it_was_held_at(&self, machine_now_ns: i64) {
         let mut published = self.published.write();
-        if published.time_is_held == 0 {
+        if !published.stream_time_is_held() {
             return;
         }
         let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_now_ns);

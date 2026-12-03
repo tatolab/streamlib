@@ -26,7 +26,7 @@ pub enum NodeSchedulingLoopControl {
 /// The clock a continuous loop paces on.
 pub trait ClockANodeSchedulingLoopPacesOn {
     /// Its pace time now, in nanoseconds, which a held stream time does not stop.
-    fn now_ns(&self) -> i64;
+    fn pace_now_ns(&self) -> i64;
     /// Machine nanoseconds until its pace reaches `deadline_ns`, as it runs now;
     /// zero or less once it has.
     fn machine_ns_until(&self, deadline_ns: i64) -> i64;
@@ -35,7 +35,7 @@ pub trait ClockANodeSchedulingLoopPacesOn {
 }
 
 impl ClockANodeSchedulingLoopPacesOn for StreamClock {
-    fn now_ns(&self) -> i64 {
+    fn pace_now_ns(&self) -> i64 {
         StreamClock::pace_now_ns(self)
     }
 
@@ -295,7 +295,7 @@ fn run_continuous_scheduling_on_the_interval_grid(
     leaves_when: impl Fn() -> bool,
 ) -> ContinuousLoopLeftItsMode {
     let interval_ns = continuous_interval_ns(interval_ms);
-    let mut next_deadline_ns = clock_it_paces_on.now_ns();
+    let mut next_deadline_ns = clock_it_paces_on.pace_now_ns();
 
     loop {
         match wait_for_a_deadline_or_a_control(
@@ -313,8 +313,11 @@ fn run_continuous_scheduling_on_the_interval_grid(
 
         host.process(false);
 
-        next_deadline_ns =
-            next_continuous_deadline_ns(next_deadline_ns, interval_ns, clock_it_paces_on.now_ns());
+        next_deadline_ns = next_continuous_deadline_ns(
+            next_deadline_ns,
+            interval_ns,
+            clock_it_paces_on.pace_now_ns(),
+        );
     }
 }
 
@@ -341,7 +344,7 @@ fn run_continuous_scheduling_in_steps(
             continue;
         };
 
-        let step_ns = stream_clock.now_ns();
+        let step_ns = stream_clock.pace_now_ns();
         let deadline_ns = *next_deadline_ns.get_or_insert(step_ns);
         if deadline_ns <= step_ns {
             host.process(true);

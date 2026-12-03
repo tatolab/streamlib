@@ -65,5 +65,12 @@ pub struct StreamClockBoardEntry {
     pub time_is_held: u32,
 }
 
+impl StreamClockBoardEntry {
+    /// Whether stream time is held.
+    pub fn stream_time_is_held(&self) -> bool {
+        self.time_is_held != 0
+    }
+}
+
 #[cfg(test)]
 mod tests;
