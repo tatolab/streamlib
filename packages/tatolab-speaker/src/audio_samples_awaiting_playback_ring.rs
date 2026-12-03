@@ -56,6 +56,8 @@ pub enum AudioSamplesHandOffOutcome {
     Queued,
     /// Playback ended before every byte was queued; the tail was not played.
     PlaybackEnded,
+    /// The device stream stopped being served while the ring was full; the tail was not queued.
+    StreamEnded,
 }
 
 /// Device periods that must be queued before the first one is served.
@@ -118,10 +120,14 @@ impl AudioSamplesAwaitingPlaybackRing {
     ///
     /// `room_wait_poll_interval` only bounds how long a wait sits before it
     /// re-reads the state; ending playback is what releases a caller for good.
+    /// Each time a wait comes up with no room it asks `stream_still_served`, so
+    /// a device that stopped taking samples, or a stream the host ended, does
+    /// not hold the caller until playback ends.
     pub fn hand_off_for_playback(
         &self,
         interleaved_sample_bytes: &[u8],
         room_wait_poll_interval: Duration,
+        mut stream_still_served: impl FnMut() -> bool,
     ) -> AudioSamplesHandOffOutcome {
         let mut still_to_queue = interleaved_sample_bytes;
         let mut awaiting = self.lock_samples_awaiting_playback();
@@ -140,11 +146,18 @@ impl AudioSamplesAwaitingPlaybackRing {
             if still_to_queue.is_empty() {
                 return AudioSamplesHandOffOutcome::Queued;
             }
-            awaiting = self
+            let (woken, waited) = self
                 .room_was_made_or_playback_ended
                 .wait_timeout(awaiting, room_wait_poll_interval)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
+                .unwrap_or_else(PoisonError::into_inner);
+            awaiting = woken;
+            if waited.timed_out() && !awaiting.playback_has_ended {
+                drop(awaiting);
+                if !stream_still_served() {
+                    return AudioSamplesHandOffOutcome::StreamEnded;
+                }
+                awaiting = self.lock_samples_awaiting_playback();
+            }
         }
     }
 
@@ -257,7 +270,7 @@ mod tests {
     ) -> AudioSamplesAwaitingPlaybackRing {
         let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(byte_capacity);
         let cushion = vec![0u8; device_period_bytes * DEVICE_PERIODS_QUEUED_BEFORE_PLAYBACK_BEGINS];
-        let _ = ring.hand_off_for_playback(&cushion, A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&cushion, A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
         let mut period = vec![0u8; device_period_bytes];
         while !ring.lock_samples_awaiting_playback().the_cushion_has_filled {
             ring.fill_one_device_period(&mut period);
@@ -277,11 +290,11 @@ mod tests {
     fn samples_reach_the_device_in_the_order_the_graph_queued_them() {
         let ring = a_playing_ring(64, 6);
         assert_eq!(
-            ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN),
+            ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true),
             AudioSamplesHandOffOutcome::Queued
         );
         assert_eq!(
-            ring.hand_off_for_playback(&[5, 6], A_POLL_SHORT_ENOUGH_TO_LOOP_IN),
+            ring.hand_off_for_playback(&[5, 6], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true),
             AudioSamplesHandOffOutcome::Queued
         );
 
@@ -297,8 +310,8 @@ mod tests {
     #[test]
     fn a_device_period_is_served_across_block_boundaries() {
         let ring = a_playing_ring(64, 4);
-        let _ = ring.hand_off_for_playback(&[1, 2, 3], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
-        let _ = ring.hand_off_for_playback(&[4, 5, 6], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[1, 2, 3], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
+        let _ = ring.hand_off_for_playback(&[4, 5, 6], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
 
         let mut first_period = [0u8; 4];
         ring.fill_one_device_period(&mut first_period);
@@ -337,7 +350,7 @@ mod tests {
     #[test]
     fn a_partly_served_period_counts_only_the_silence_it_had_to_invent() {
         let ring = a_playing_ring(64, 5);
-        let _ = ring.hand_off_for_playback(&[7, 7, 7], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[7, 7, 7], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
 
         let mut period = [0xAAu8; 5];
         assert_eq!(ring.fill_one_device_period(&mut period), 2);
@@ -358,7 +371,7 @@ mod tests {
         let mut period = [0xAAu8; PERIOD_BYTES];
 
         // One period queued is not enough to start on.
-        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
         assert_eq!(ring.fill_one_device_period(&mut period), PERIOD_BYTES);
         assert_eq!(period, [0; PERIOD_BYTES], "the cushion is still filling");
         assert_eq!(
@@ -373,7 +386,7 @@ mod tests {
         );
 
         // The second period fills the cushion, so the first one queued plays.
-        let _ = ring.hand_off_for_playback(&[5, 6, 7, 8], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[5, 6, 7, 8], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
         assert_eq!(ring.fill_one_device_period(&mut period), 0);
         assert_eq!(period, [1, 2, 3, 4]);
     }
@@ -387,7 +400,7 @@ mod tests {
         let mut period = [0u8; 4];
 
         assert_eq!(ring.fill_one_device_period(&mut period), 4, "starved");
-        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
         assert_eq!(
             ring.fill_one_device_period(&mut period),
             0,
@@ -401,7 +414,7 @@ mod tests {
     #[test]
     fn a_ring_smaller_than_the_cushion_still_begins_playing() {
         let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(4);
-        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
 
         let mut period = [0u8; 4];
         assert_eq!(ring.fill_one_device_period(&mut period), 0);
@@ -414,12 +427,12 @@ mod tests {
     #[test]
     fn a_full_ring_holds_the_graph_rather_than_dropping_what_it_could_not_take() {
         let ring = Arc::new(AudioSamplesAwaitingPlaybackRing::with_byte_capacity(4));
-        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
 
         let handing_off = {
             let ring = Arc::clone(&ring);
             std::thread::spawn(move || {
-                ring.hand_off_for_playback(&[5, 6, 7, 8], A_POLL_SHORT_ENOUGH_TO_LOOP_IN)
+                ring.hand_off_for_playback(&[5, 6, 7, 8], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true)
             })
         };
 
@@ -457,7 +470,7 @@ mod tests {
             let ring = Arc::clone(&ring);
             let block = block.clone();
             std::thread::spawn(move || {
-                ring.hand_off_for_playback(&block, A_POLL_SHORT_ENOUGH_TO_LOOP_IN)
+                ring.hand_off_for_playback(&block, A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true)
             })
         };
 
@@ -479,14 +492,17 @@ mod tests {
     #[test]
     fn ending_playback_releases_a_drain_thread_waiting_for_room() {
         let ring = Arc::new(AudioSamplesAwaitingPlaybackRing::with_byte_capacity(2));
-        let _ = ring.hand_off_for_playback(&[1, 2], A_POLL_SHORT_ENOUGH_TO_LOOP_IN);
+        let _ = ring.hand_off_for_playback(&[1, 2], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
 
         let handing_off = {
             let ring = Arc::clone(&ring);
             std::thread::spawn(move || {
                 let waiting_began = Instant::now();
-                let outcome =
-                    ring.hand_off_for_playback(&[3, 4], A_WAIT_LONG_ENOUGH_TO_BE_WOKEN_FROM);
+                let outcome = ring.hand_off_for_playback(
+                    &[3, 4],
+                    A_WAIT_LONG_ENOUGH_TO_BE_WOKEN_FROM,
+                    || true,
+                );
                 (outcome, waiting_began.elapsed())
             })
         };
@@ -510,7 +526,7 @@ mod tests {
         ring.end_playback();
 
         assert_eq!(
-            ring.hand_off_for_playback(&[1, 2, 3], A_POLL_SHORT_ENOUGH_TO_LOOP_IN),
+            ring.hand_off_for_playback(&[1, 2, 3], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true),
             AudioSamplesHandOffOutcome::PlaybackEnded
         );
         let mut period = [0xAAu8; 3];
@@ -519,5 +535,23 @@ mod tests {
             3,
             "nothing was queued, so the device gets silence"
         );
+    }
+
+    /// A full ring whose device stopped taking samples, or whose stream the
+    /// host ended, lets its caller go at the next poll, so the drain thread
+    /// can end the node's value instead of waiting until the sink closes.
+    #[test]
+    fn a_full_ring_lets_its_caller_go_once_its_stream_is_no_longer_served() {
+        let ring = a_playing_ring(4, 2);
+        let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
+        let mut polls = 0;
+
+        let outcome = ring.hand_off_for_playback(&[5, 6], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || {
+            polls += 1;
+            polls < 3
+        });
+
+        assert_eq!(outcome, AudioSamplesHandOffOutcome::StreamEnded);
+        assert_eq!(polls, 3, "asked once per poll that found no room");
     }
 }

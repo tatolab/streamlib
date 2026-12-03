@@ -94,14 +94,25 @@ impl AudioBlockDraining {
                             // The wait is this speaker pacing itself against
                             // its own ring. A producer outrunning it loses
                             // blocks at the port, counted against its link.
-                            if self.samples_awaiting_playback.hand_off_for_playback(
+                            match self.samples_awaiting_playback.hand_off_for_playback(
                                 &interleaved_sample_bytes,
                                 ROOM_WAIT_POLL_INTERVAL,
-                            ) == AudioSamplesHandOffOutcome::PlaybackEnded
-                            {
-                                break;
+                                || {
+                                    matches!(
+                                        self.playback_stream_liveness
+                                            .failure_that_ended_the_stream(),
+                                        Ok(None)
+                                    )
+                                },
+                            ) {
+                                AudioSamplesHandOffOutcome::Queued => {
+                                    self.played_block_count.fetch_add(1, Ordering::Relaxed);
+                                }
+                                AudioSamplesHandOffOutcome::PlaybackEnded => break,
+                                // The liveness read at the top of the loop
+                                // ends the value with what ended the stream.
+                                AudioSamplesHandOffOutcome::StreamEnded => {}
                             }
-                            self.played_block_count.fetch_add(1, Ordering::Relaxed);
                         }
                         Err(refusal) => self.report_a_refused_block(&refusal),
                     }
