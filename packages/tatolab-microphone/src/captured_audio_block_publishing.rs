@@ -38,8 +38,8 @@ pub(crate) struct CapturedAudioBlockPublishing {
     pub(crate) module_host: ModuleHost,
     pub(crate) audio_output_port: ModuleHostOutputPort,
     pub(crate) capture_stream_liveness: ModuleHostAudioCaptureStreamLiveness,
-    /// What a device that stops serving the capture ends, so the node shows its device's kind
-    /// and the runtime opens the device again.
+    /// What a device that stops serving the capture, or the host ending it, ends, so the node
+    /// shows that kind and the runtime opens the device again.
     pub(crate) end_of_its_value: Arc<ModuleHostEndOfADevicesValue>,
     pub(crate) stream_format: ModuleHostAudioStreamFormat,
     pub(crate) hand_off_ring: Arc<CapturedAudioBlockHandOffRing>,
@@ -56,13 +56,12 @@ impl CapturedAudioBlockPublishing {
         while self.is_publishing.load(Ordering::Acquire) {
             match self.capture_stream_liveness.failure_that_ended_the_stream() {
                 Ok(None) => {}
-                Ok(Some(stopped)) => {
-                    self.end_of_its_value
-                        .ended_by_its_device("MicrophoneSource", &stopped);
+                Ok(Some(ended)) => {
+                    self.end_of_its_value.ended("MicrophoneSource", &ended);
                     break;
                 }
                 Err(refusal) => {
-                    self.log_a_capture_the_host_ended(&refusal);
+                    self.log_a_liveness_the_host_refused(&refusal);
                     break;
                 }
             }
@@ -89,15 +88,15 @@ impl CapturedAudioBlockPublishing {
         self.warn_about_any_new_drops(&mut dropped_blocks_last_reported);
     }
 
-    /// The host ended the capture, its device still serving it, or refused to say why.
-    fn log_a_capture_the_host_ended(&self, refusal: &ModuleHostError) {
+    /// The host refused to say whether the capture is still served.
+    fn log_a_liveness_the_host_refused(&self, refusal: &ModuleHostError) {
         self.module_host.log(
             ModuleHostLogLevel::Error,
             MICROPHONE_LOG_TARGET,
             &format!(
-                "MicrophoneSource: the host ended this node's capture, so no further blocks will \
-                 be captured; what was captured is published and the run's audio ends there: \
-                 {refusal}"
+                "MicrophoneSource: the host refused to say whether this node's capture is still \
+                 served, so no further blocks will be captured; what was captured is published \
+                 and the run's audio ends there: {refusal}"
             ),
         );
     }

@@ -179,6 +179,13 @@ fn the_diagnostic_of_the_builds_of(
                 refusal.words
             ),
         ),
+        BuildFailure::DeviceStreamEndedByTheRuntime(words) => (
+            DiagnosticKindOnTheWire::DeviceStreamEndedByTheRuntime,
+            format!(
+                "the runtime ended the device stream its computed value {declared} held, its \
+                 device still serving it: {words}; {meanwhile}"
+            ),
+        ),
         BuildFailure::Panicked(message) => (
             DiagnosticKindOnTheWire::ComputedValueBuildPanicked,
             format!("the build of its computed value {declared} panicked: {message}; {meanwhile}"),

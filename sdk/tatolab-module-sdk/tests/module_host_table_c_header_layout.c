@@ -153,7 +153,7 @@ _Static_assert(offsetof(ModuleHostTablePayloadDescriptor, body) == 4, "ModuleHos
 _Static_assert(sizeof(ModuleHostTablePayloadDescriptor) == 64, "ModuleHostTablePayloadDescriptor size");
 
 _Static_assert(MODULE_HOST_TABLE_ABI_MAJOR == 1, "MODULE_HOST_TABLE_ABI_MAJOR");
-_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 16, "MODULE_HOST_TABLE_ABI_MINOR");
+_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 17, "MODULE_HOST_TABLE_ABI_MINOR");
 _Static_assert(MODULE_HOST_TABLE_STATUS_REFUSED < 0, "MODULE_HOST_TABLE_STATUS_REFUSED");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_MISSING < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_MISSING");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_BUSY < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_BUSY");

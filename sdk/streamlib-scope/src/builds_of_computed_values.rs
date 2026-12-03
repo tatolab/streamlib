@@ -18,6 +18,10 @@ pub enum BuildFailure {
     Returned(String),
     /// A device the build opens refused it.
     DeviceRefused(DeviceRefusal),
+    /// The runtime ended the device stream the built value held, its device still serving it:
+    /// it could not carry, convert or keep up with what the device delivered. These are its
+    /// words.
+    DeviceStreamEndedByTheRuntime(String),
     /// The build read a computed value that has no value yet; it builds again once that value
     /// is built.
     ReadAComputedValueNotYetBuilt,
@@ -33,6 +37,7 @@ impl fmt::Display for BuildFailure {
         match self {
             BuildFailure::Returned(why) => f.write_str(why),
             BuildFailure::DeviceRefused(refusal) => f.write_str(&refusal.words),
+            BuildFailure::DeviceStreamEndedByTheRuntime(words) => f.write_str(words),
             BuildFailure::ReadAComputedValueNotYetBuilt => {
                 f.write_str("it reads a computed value that is not built yet")
             }

@@ -1,10 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A value whose device stops serving it after its build landed, such as a camera unplugged while
-//! it captures: what the build opened holds the end of the value, and ending it fails the value as
-//! a refusal by its device, so its node shows its device's kind and the worker builds it again
-//! with the doubling waits a build its device refused is built again with.
+//! A value whose device stream ends after its build landed, such as a camera unplugged while it
+//! captures or a capture the runtime could not carry: what the build opened holds the end of the
+//! value, and ending it fails the value as a refusal by its device or as a stream the runtime
+//! ended, so its node shows that kind and the worker builds it again with the doubling waits a
+//! build its device refused is built again with.
 
 use std::sync::Weak;
 use std::time::Instant;
@@ -53,11 +54,22 @@ impl EndOfABuiltValue {
     /// not a value its build never returned, one already replaced or ended, or one of a closed
     /// scope.
     pub fn ended_by_its_device(&self, refusal: DeviceRefusal) -> bool {
+        self.ended(BuildFailure::DeviceRefused(refusal))
+    }
+
+    /// End the value, the runtime having ended its device stream in `words` while its device
+    /// still served it, from any thread: as [`Self::ended_by_its_device`] does, its node showing
+    /// a stream the runtime ended rather than a device's refusal.
+    pub fn ended_by_the_runtime(&self, words: impl Into<String>) -> bool {
+        self.ended(BuildFailure::DeviceStreamEndedByTheRuntime(words.into()))
+    }
+
+    fn ended(&self, why: BuildFailure) -> bool {
         let Some(scope) = self.scope.upgrade() else {
             return false;
         };
         let mut slots = lock(&scope.slots);
-        if slots.closing || !slots.end_the_value_built_by(self.index, self.number, refusal) {
+        if slots.closing || !slots.end_the_value_built_by(self.index, self.number, why) {
             return false;
         }
         let report = slots.take_a_report_of_the_builds();
@@ -69,13 +81,13 @@ impl EndOfABuiltValue {
 }
 
 impl ScopeSlots {
-    /// Fail the value of slot `index` as refused by its device for `refusal`, if build `number`
+    /// Fail the value of slot `index` for `why`, a cause outside the graph, if build `number`
     /// built the value it holds; whether it did.
     fn end_the_value_built_by(
         &mut self,
         index: usize,
         number: BuildNumber,
-        refusal: DeviceRefusal,
+        why: BuildFailure,
     ) -> bool {
         let SlotRole::Computed {
             last_build,
@@ -92,9 +104,9 @@ impl ScopeSlots {
         *value_built_by = None;
         *last_build = LastBuild::Failed {
             builds: last_build.builds(),
-            why: BuildFailure::DeviceRefused(refusal),
+            why,
         };
-        built_again.after_its_device_refused(Instant::now());
+        built_again.after_a_failure_outside_the_graph(Instant::now());
         true
     }
 }

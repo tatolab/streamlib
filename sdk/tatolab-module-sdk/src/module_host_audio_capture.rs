@@ -9,7 +9,7 @@ use std::ffi::c_void;
 
 use crate::module_host::{ModuleHost, ModuleHostError, refuse_unless_ok};
 use crate::module_host_computed_value_end::{
-    ModuleHostDeviceStoppedServing, the_device_stopped_serving,
+    ModuleHostDeviceStreamEnded, what_ended_the_device_stream,
 };
 use crate::module_host_table_abi::{
     MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_ANY, MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_F32,
@@ -229,10 +229,11 @@ impl ModuleHostAudioCaptureStream {
         Ok(())
     }
 
-    /// Why the device stopped serving this stream, or `None` while it serves it.
+    /// What ended this stream: its device stopping serving it, or the host; `None` while it is
+    /// served.
     pub fn failure_that_ended_the_stream(
         &self,
-    ) -> Result<Option<ModuleHostDeviceStoppedServing>, ModuleHostError> {
+    ) -> Result<Option<ModuleHostDeviceStreamEnded>, ModuleHostError> {
         self.liveness().failure_that_ended_the_stream()
     }
 
@@ -255,17 +256,18 @@ pub struct ModuleHostAudioCaptureStreamLiveness {
 }
 
 impl ModuleHostAudioCaptureStreamLiveness {
-    /// Why the device stopped serving the stream, or `None` while it serves it.
+    /// What ended the stream: its device stopping serving it, or the host; `None` while it is
+    /// served.
     pub fn failure_that_ended_the_stream(
         &self,
-    ) -> Result<Option<ModuleHostDeviceStoppedServing>, ModuleHostError> {
+    ) -> Result<Option<ModuleHostDeviceStreamEnded>, ModuleHostError> {
         let table = &self.module_host.module_host_table;
         let mut error_message = ModuleHostTableErrorMessage::empty();
         // SAFETY: the node host is retained; the buffer is live for the call.
         let status = unsafe {
             (table.audio_capture_stream_liveness)(table.node_host, self.handle, &mut error_message)
         };
-        the_device_stopped_serving("audio_capture_stream_liveness", status, &error_message)
+        what_ended_the_device_stream("audio_capture_stream_liveness", status, &error_message)
     }
 }
 

@@ -32,7 +32,7 @@ pub const MODULE_HOST_TABLE_ABI_MAJOR: u32 = 1;
 
 /// The table minor this SDK was built against; a runtime lending an older
 /// minor is refused, a newer one accepted.
-pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 16;
+pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 17;
 
 /// The name of the capsule a node's context hands its Python half the table in.
 pub const MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME: &CStr = c"tatolab.runtime.module_host_table";
@@ -574,8 +574,10 @@ pub struct ModuleHostTable {
     ) -> ModuleHostTableStatus,
     /// [`MODULE_HOST_TABLE_STATUS_OK`] while the device serves the stream;
     /// once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
-    /// `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written. Minor 1; before
-    /// minor 16 a stopped stream answered [`MODULE_HOST_TABLE_STATUS_ENDED`].
+    /// `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written; and
+    /// [`MODULE_HOST_TABLE_STATUS_ENDED`], with the failure written, once the host ended the
+    /// stream while its device still served it. Minor 1; before minor 16 a stopped stream
+    /// answered [`MODULE_HOST_TABLE_STATUS_ENDED`] whatever ended it.
     pub audio_capture_stream_liveness: unsafe extern "C" fn(
         node_host: *mut c_void,
         stream: ModuleHostTableAudioStreamHandle,
@@ -653,8 +655,10 @@ pub struct ModuleHostTable {
     ) -> ModuleHostTableStatus,
     /// [`MODULE_HOST_TABLE_STATUS_OK`] while the device serves the stream;
     /// once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
-    /// `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written. Minor 3; before
-    /// minor 16 a stopped stream answered [`MODULE_HOST_TABLE_STATUS_ENDED`].
+    /// `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written; and
+    /// [`MODULE_HOST_TABLE_STATUS_ENDED`], with the failure written, once the host ended the
+    /// stream while its device still served it. Minor 3; before minor 16 a stopped stream
+    /// answered [`MODULE_HOST_TABLE_STATUS_ENDED`] whatever ended it.
     pub audio_playback_stream_liveness: unsafe extern "C" fn(
         node_host: *mut c_void,
         stream: ModuleHostTableAudioStreamHandle,
@@ -858,7 +862,10 @@ pub struct ModuleHostTable {
     /// Minor 16: end the value, its device having stopped serving it for the
     /// reason `device_status` names, a `MODULE_HOST_TABLE_STATUS_DEVICE_*`,
     /// in `words`; from any thread. The node shows the device's kind and its
-    /// value is built again after the runtime's doubling wait.
+    /// value is built again after the runtime's doubling wait. Minor 17:
+    /// `device_status` may be [`MODULE_HOST_TABLE_STATUS_ENDED`], the host
+    /// having ended the device stream while its device still served it, which
+    /// the node shows as a stream the runtime ended.
     /// [`MODULE_HOST_TABLE_STATUS_OK`] once ended, and
     /// [`MODULE_HOST_TABLE_STATUS_EMPTY`] for a value already replaced or
     /// ended, or one of a node that stopped.

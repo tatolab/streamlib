@@ -34,10 +34,11 @@ use tatolab_module_sdk::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR, ModuleHost,
     ModuleHostAudioCaptureStreamRequest, ModuleHostAudioPlaybackStreamRequest,
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
-    ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostError, ModuleHostForeignDmaBuf,
-    ModuleHostForeignIOSurface, ModuleHostHostMemoryPixels, ModuleHostHostMemoryPixelsToFill,
-    ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest, ModuleHostSharedNativeServiceState,
-    ModuleHostTable, ModuleHostVirtualCameraFramePresentation, ModuleHostWhyTheDeviceRefused,
+    ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostDeviceStreamEnded,
+    ModuleHostError, ModuleHostForeignDmaBuf, ModuleHostForeignIOSurface,
+    ModuleHostHostMemoryPixels, ModuleHostHostMemoryPixelsToFill, ModuleHostLogLevel,
+    ModuleHostNodeOutputTextureRequest, ModuleHostSharedNativeServiceState, ModuleHostTable,
+    ModuleHostVirtualCameraFramePresentation, ModuleHostWhyTheDeviceRefused,
     refuse_a_module_host_table_this_module_cannot_read,
 };
 
@@ -647,15 +648,15 @@ unsafe extern "C" fn refuse_a_device_opened_in_a_frame(
     MODULE_HOST_TABLE_STATUS_OK
 }
 
-unsafe extern "C" fn a_verb_added_at_minor_17(_node_host: *mut c_void) -> u32 {
-    17
+unsafe extern "C" fn a_verb_added_at_minor_18(_node_host: *mut c_void) -> u32 {
+    18
 }
 
-/// v1.16's fields, then one verb a later minor appended.
+/// v1.17's fields, then one verb a later minor appended.
 #[repr(C)]
-struct ModuleHostTableAtMinor17 {
-    fields_of_minor_16: ModuleHostTable,
-    a_verb_added_at_minor_17: unsafe extern "C" fn(*mut c_void) -> u32,
+struct ModuleHostTableAtMinor18 {
+    fields_of_minor_17: ModuleHostTable,
+    a_verb_added_at_minor_18: unsafe extern "C" fn(*mut c_void) -> u32,
 }
 
 /// The handle the stood-up host hands out for the end of a value, in a build alone.
@@ -733,10 +734,10 @@ fn stood_up_node_host() -> &'static StoodUpNodeHost {
     Box::leak(Box::new(StoodUpNodeHost::default()))
 }
 
-fn v1_16_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
+fn v1_17_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
     ModuleHostTable {
         abi_major: 1,
-        abi_minor: 16,
+        abi_minor: 17,
         table_size_bytes: std::mem::size_of::<ModuleHostTable>() as u64,
         node_host: std::ptr::from_ref(node_host).cast_mut().cast(),
         node_host_retain: retain,

@@ -7,15 +7,15 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod common;
 
 use common::Counted;
 use streamlib_scope::{
     BuildFailure, BuildsOfAComputedValue, ComputedValueDeclared, DeviceRefusal, EndOfABuiltValue,
-    FrameView, LastBuild, ScopeBeingDeclared, WhyTheDeviceRefused, computed, computed_declared_as,
-    the_end_of_the_value_this_build_returns,
+    FIRST_DOUBLING_WAIT, FrameView, LastBuild, ScopeBeingDeclared, WhyTheDeviceRefused, computed,
+    computed_declared_as, the_end_of_the_value_this_build_returns,
 };
 
 /// A kernel built for a tap count, standing in for a compiled blur shader.
@@ -286,6 +286,71 @@ fn a_value_its_device_ends_after_its_build_landed_is_built_again_on_its_own() {
             "access was taken back",
         )),
         "the end of a value of a closed scope ends nothing"
+    );
+}
+
+/// A value whose device stream the runtime ends while its device still serves it, as a capture
+/// the runtime could not convert, fails as a stream the runtime ended, not as its device's
+/// refusal, and the worker builds it again on its own with the doubling waits: a second after
+/// the first end, and twice as long after an end that comes before the value served the longest
+/// wait.
+///
+/// Mental-revert: ending it as a device's refusal shows the node a device that is in fact still
+/// there; a value the runtime's end never builds again waits for a write for good, and this test
+/// times out on the frame that reads the second build; resetting the wait on each build reopens a
+/// stream the runtime keeps ending every second, and the second wait comes in under two seconds.
+#[test]
+fn a_value_whose_stream_the_runtime_ends_is_built_again_on_its_own_with_doubling_waits() {
+    let ends: Arc<Mutex<Vec<EndOfABuiltValue>>> = Arc::default();
+    let builds_run = Arc::new(AtomicUsize::new(0));
+    let mut declared = ScopeBeingDeclared::new();
+    let capture = declared.declare(|| {
+        let ends = Arc::clone(&ends);
+        let builds_run = Arc::clone(&builds_run);
+        computed(move || {
+            let end = the_end_of_the_value_this_build_returns()
+                .ok_or("a build has the end of the value it returns")?;
+            ends.lock().unwrap().push(end);
+            Ok::<_, &str>(builds_run.fetch_add(1, Ordering::SeqCst) + 1)
+        })
+    });
+    let (scope, mut view) = declared.start().unwrap();
+    let builds = scope.builds();
+    run_frames_until(&mut view, || *capture.get() == 1);
+    assert!(scope.wait_until_settled(SETTLE));
+
+    let first_end = ends.lock().unwrap().remove(0);
+    let ended_at = Instant::now();
+    assert!(first_end.ended_by_the_runtime("the capture's converter failed"));
+    let [ended] = builds.of_each_computed_value().try_into().unwrap();
+    assert!(
+        ended.has_a_value,
+        "the value it ended keeps serving: {ended:?}"
+    );
+    assert_eq!(
+        ended.last_build,
+        LastBuild::Failed {
+            builds: 1,
+            why: BuildFailure::DeviceStreamEndedByTheRuntime(
+                "the capture's converter failed".to_owned()
+            ),
+        }
+    );
+    run_frames_until(&mut view, || *capture.get() == 2);
+    let first_wait = ended_at.elapsed();
+    assert!(
+        first_wait >= FIRST_DOUBLING_WAIT,
+        "built again {first_wait:?} after the first end, before the first wait"
+    );
+
+    let second_end = ends.lock().unwrap().remove(0);
+    let ended_again_at = Instant::now();
+    assert!(second_end.ended_by_the_runtime("the capture's converter failed again"));
+    run_frames_until(&mut view, || *capture.get() == 3);
+    let second_wait = ended_again_at.elapsed();
+    assert!(
+        second_wait >= 2 * FIRST_DOUBLING_WAIT,
+        "an end soon after the value was built again waits twice as long, not {second_wait:?}"
     );
 }
 
