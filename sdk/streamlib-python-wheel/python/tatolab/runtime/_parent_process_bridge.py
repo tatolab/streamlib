@@ -17,11 +17,16 @@ from typing import Any, Optional
 from tatolab.stream import (
     log,
 )
+from tatolab.runtime._engine import wait_until_readable
 from tatolab.runtime._helper_process_environment_variables import ESCALATE_FD_ENV
 
 
 
 ESCALATE_REQUEST_TIMEOUT_SECONDS = 60.0
+
+LONGEST_LIFECYCLE_COMMAND_WAIT_SECONDS = 1.0
+"""The longest the main thread waits on the arrival pipe before it looks again
+whether the parent is gone."""
 
 # What an answer to each escalate op creates in the app process, as the op that
 # releases it and the field that op names it by. Wire contract: an answer this
@@ -282,9 +287,22 @@ class ParentProcessBridge:
                 return
 
     def next_lifecycle_command(self) -> "Optional[dict[str, Any]]":
-        """Block until the parent sends one, or `None` once it is gone."""
-        if not self._the_parent_is_gone.is_set():
-            return self._lifecycle_commands.get()
+        """Block until the parent sends one, or `None` once it is gone.
+
+        The wait is on the arrival pipe, through the engine, so the main
+        thread does what macOS hands it meanwhile: CoreMediaIO applies a camera
+        a node adds there, and a node's camera open waits on it.
+        """
+        while not self._the_parent_is_gone.is_set():
+            try:
+                return self._lifecycle_commands.get_nowait()
+            except queue.Empty:
+                pass
+            wait_until_readable(
+                self._lifecycle_command_arrival_read_fd,
+                LONGEST_LIFECYCLE_COMMAND_WAIT_SECONDS,
+            )
+            self.clear_lifecycle_command_arrivals()
         # Drained before the latch is believed: the reader sets it before it
         # queues the end of the channel, so commands the parent sent before it
         # let go — a `stop` and a `teardown` it wrote on its way out — are

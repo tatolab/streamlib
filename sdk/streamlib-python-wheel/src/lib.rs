@@ -108,6 +108,11 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_helper_scheduling_loop::run_the_scheduling_loop_of_this_helper,
         module
     )?)?;
+    #[cfg(unix)]
+    module.add_function(wrap_pyfunction!(
+        python_helper_scheduling_loop::wait_until_readable,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         python_function_node_island::feed_an_input_port_from_a_function_node_island,
         module

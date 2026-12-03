@@ -46,7 +46,12 @@ impl HostCameraBackend {
             ModuleHostCallTooSlowForAFrame::OpensADevice,
             "HostCameraBackend",
         )?;
-        let virtual_camera_stream = module_host.open_virtual_camera_stream(&camera_name)?;
+        // Opening can wait for the camera to appear, which on macOS arrives
+        // on the main thread; that thread must be able to take the GIL
+        // meanwhile.
+        let virtual_camera_stream = module_host_table
+            .py()
+            .detach(|| module_host.open_virtual_camera_stream(&camera_name))?;
         Ok(Self {
             camera_name,
             virtual_camera_stream: Some(virtual_camera_stream),

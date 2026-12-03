@@ -4,8 +4,9 @@
 use super::*;
 use crate::core::Error;
 
-/// The camera absent is refused as missing and the camera fed by another stream as busy,
-/// each in the camera's words; a damaged install stays the camera's own refusal.
+/// The camera absent, or added but not yet seen, is refused as missing and the camera fed
+/// by another stream as busy, each in the camera's words, so the node builds again by itself;
+/// a damaged install stays the camera's own refusal.
 ///
 /// Mental revert: turn every refusal into a runtime error, and a camera another stream
 /// feeds reads as a value of the sink the person must change.
@@ -15,6 +16,12 @@ fn the_camera_absent_or_fed_elsewhere_is_the_devices_refusal() {
         (
             CoreMediaIoCameraRefusal::CameraNotRunning {
                 what_to_do: "Open Tato Studio".to_owned(),
+            },
+            WhyTheDeviceRefused::Missing,
+        ),
+        (
+            CoreMediaIoCameraRefusal::CameraAddedButNotSeen {
+                camera_name: "Desk".to_owned(),
             },
             WhyTheDeviceRefused::Missing,
         ),
