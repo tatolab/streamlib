@@ -3,14 +3,16 @@
 
 // The Audio Video Preview: Core Nodes' output view, and an example of one written on the view SDK alone. Its node takes a
 // typed `video` input, drawn letterboxed in the area, and a typed `audio` input, played on the default output device and
-// drawn as meters. Its header row holds how the picture fits and the safe areas, which its node keeps as settings, and a
-// monitor level that only changes what this view plays; the bar under the picture says what the frames and blocks say.
+// drawn as meters. Its header row holds only Studio's name tab; the toolbar row under it holds how the picture fits and
+// the safe areas, which its node keeps as settings, and a monitor level that only changes what this view plays; the bar
+// under the picture says what the frames and blocks say.
 // Streams always run, so the view has no transport of its own.
 
 import { connectToTatoApp, type TatoAppViewConnection, type ViewHeaderRow, type ViewSettings } from "@tatolab/tato-app-view-sdk";
 import { RefusalLine } from "@tatolab/tato-app-view-sdk/design_system/refusal_line";
 import { SegmentedChoiceControl } from "@tatolab/tato-app-view-sdk/design_system/segmented_choice_control";
-import { StudioAreaHeaderRowInAFrame } from "@tatolab/tato-app-view-sdk/design_system/studio_area_frame";
+import { StudioViewFrame } from "@tatolab/tato-app-view-sdk/design_system/studio_area_frame";
+import { ToolbarGroup } from "@tatolab/tato-app-view-sdk/design_system/toolbar";
 import designSystemStyles from "@tatolab/tato-app-view-sdk/design_system/styles/design_system.css" with { type: "css" };
 import { ToggleSwitch } from "@tatolab/tato-app-view-sdk/design_system/toggle_switch";
 import { useViewReading } from "@tatolab/tato-app-view-sdk/design_system/view_readings";
@@ -61,14 +63,11 @@ function AudioVideoPreview({ connection }: { connection: TatoAppViewConnection }
     askedSettings.current = { ...askedSettings.current, ...changed };
     void connection.rememberSettings({ ...settings, ...askedSettings.current }).then((answer) => setSettingRefusal(answer.kind === "refused" ? answer.because : null));
   };
-  return createElement(
-    "div",
-    { className: "audio-video-preview" },
-    createElement(
-      StudioAreaHeaderRowInAFrame,
-      { headerRow: headerRow ?? null },
-      createElement("span", { className: "preview-header-gap" }),
+  const pictureTools = createElement(ToolbarGroup, {
+    key: "picture",
+    children: [
       createElement(SegmentedChoiceControl<PictureFit>, {
+        key: "fit",
         label: "How the picture fits",
         choices: [
           { choice: "fit", label: "Fit" },
@@ -80,35 +79,46 @@ function AudioVideoPreview({ connection }: { connection: TatoAppViewConnection }
       }),
       createElement(
         "span",
-        { className: "preview-header-field" },
+        { key: "safe_areas", className: "preview-toolbar-field" },
         createElement("span", { id: "preview-safe-areas-label" }, "Safe areas"),
         createElement(ToggleSwitch, { isOn: settings.safe_areas, onSwitched: (isOn: boolean) => keepSettings({ safe_areas: isOn }), labelledBy: "preview-safe-areas-label", "data-preview-safe-areas": "" }),
       ),
+    ],
+  });
+  const monitorTools = createElement(ToolbarGroup, {
+    key: "monitor",
+    isAtTheEnd: true,
+    children: createElement(
+      "label",
+      { className: "preview-toolbar-field" },
+      "Monitor",
+      createElement("input", {
+        type: "range",
+        className: "preview-monitor-level",
+        min: 0,
+        max: 1,
+        step: 0.01,
+        value: monitorLevel,
+        "aria-label": "Monitor level, for this view only",
+        onChange: (changeEvent: { currentTarget: HTMLInputElement }) => setMonitorLevel(changeEvent.currentTarget.valueAsNumber),
+      }),
+    ),
+  });
+  return createElement(StudioViewFrame, {
+    headerRow: headerRow ?? null,
+    toolbarLabel: "Preview",
+    toolbarTools: [pictureTools, monitorTools],
+    children: [
+      settingRefusal === null ? null : createElement(RefusalLine, { key: "refusal", lead: "The preview's setting wasn't kept:", words: settingRefusal, layout: "bar" }),
       createElement(
-        "label",
-        { className: "preview-header-field" },
-        "Monitor",
-        createElement("input", {
-          type: "range",
-          className: "preview-monitor-level",
-          min: 0,
-          max: 1,
-          step: 0.01,
-          value: monitorLevel,
-          "aria-label": "Monitor level, for this view only",
-          onChange: (changeEvent: { currentTarget: HTMLInputElement }) => setMonitorLevel(changeEvent.currentTarget.valueAsNumber),
-        }),
+        "div",
+        { key: "stage", className: "preview-stage" },
+        createElement(PreviewPicture, { connection, fit: settings.fit, showsSafeAreas: settings.safe_areas, onReading: setPicture }),
+        createElement(PreviewMeters, { connection, monitorLevel, onReading: setSound }),
       ),
-    ),
-    settingRefusal === null ? null : createElement(RefusalLine, { lead: "The preview's setting wasn't kept:", words: settingRefusal, layout: "bar" }),
-    createElement(
-      "div",
-      { className: "preview-stage" },
-      createElement(PreviewPicture, { connection, fit: settings.fit, showsSafeAreas: settings.safe_areas, onReading: setPicture }),
-      createElement(PreviewMeters, { connection, monitorLevel, onReading: setSound }),
-    ),
-    createElement(PreviewReadout, { picture, sound }),
-  );
+      createElement(PreviewReadout, { key: "readout", picture, sound }),
+    ],
+  });
 }
 
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, designSystemStyles, viewStyles];
