@@ -833,6 +833,9 @@ pub(crate) fn assert_stream_time_never_steps_back_while(
         scope.spawn(|| {
             while the_engine_changes_it.load(Ordering::Relaxed) {
                 the_engine_changes_the_clock();
+                // A helper waits out a marked board, so a change back to back with the next
+                // could starve it of a steady read.
+                std::thread::sleep(Duration::from_micros(20));
             }
         });
         let mut last_read = i64::MIN;
