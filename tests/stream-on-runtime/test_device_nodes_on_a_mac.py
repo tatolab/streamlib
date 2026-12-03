@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,9 @@ CAMERA_ACCESS_DENIED = "Camera access is denied"
 TRANSPORT_TYPES_OF_CONTINUITY = ("ccwl", "ccwd")
 #: Past the runtime's longest doubling wait between two opens of a missing device.
 REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS = 45.0
+#: How long a reopened node has for its diagnostic to clear, and how often that is looked at.
+HEALTHY_AGAIN_TIMEOUT_SECONDS = 5.0
+HEALTHY_AGAIN_POLL_SECONDS = 0.1
 #: The UIDs of the aggregate devices the suite plugs in and pulls out, as a microphone and as a
 #: speaker.
 REPLUGGED_MICROPHONE_UID = "com.tatolab.device-suite.replugged-microphone"
@@ -172,14 +176,26 @@ class DeviceStreamOnAMac:
     def assert_missing_while_the_runtime_retries(self, node_name: str) -> None:
         assert_missing_while_the_runtime_retries(self.local_api, self.stream_id, node_name)
 
+    def await_healthy(self) -> "dict[str, Any]":
+        """The stream's condition once it is healthy, or as it last stood past the timeout: a node
+        reopened logs that it opened a moment before its diagnostic clears."""
+        deadline = time.monotonic() + HEALTHY_AGAIN_TIMEOUT_SECONDS
+        while True:
+            (listed,) = [
+                listed
+                for listed in self.local_api.list_streams()
+                if listed["stream"] == self.stream_id
+            ]
+            if listed["condition"]["health"] == "healthy" or time.monotonic() >= deadline:
+                return listed["condition"]
+            time.sleep(HEALTHY_AGAIN_POLL_SECONDS)
+
     def assert_healthy_with_no_node_restarted_but(self, switched_node_name: str) -> None:
         """Every node runs in the one helper process it started in, has opened its device only
         at the start but the switched node, and the stream is healthy."""
-        (listed,) = [
-            listed for listed in self.local_api.list_streams() if listed["stream"] == self.stream_id
-        ]
-        assert listed["condition"]["health"] == "healthy", listed["condition"]
-        assert listed["condition"]["diagnostics"] == [], listed["condition"]
+        condition = self.await_healthy()
+        assert condition["health"] == "healthy", condition
+        assert condition["diagnostics"] == [], condition
         for node in self.local_api.graph(stream=self.stream_id)["nodes"]:
             components = node["components"]
             assert components["state"] == "Running", (node["name"], components)

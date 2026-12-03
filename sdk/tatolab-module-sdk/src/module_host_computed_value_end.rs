@@ -153,8 +153,21 @@ impl ModuleHostEndOfADevicesValue {
         }
     }
 
-    /// `device`'s device stopped serving it as `stopped` says: log it and end the value.
+    /// `device`'s device stopped serving it as `stopped` says: log it and end the value. A device
+    /// taken over by a later open of it by the same node ends nothing: that open is the value's
+    /// next build, already under way.
     pub fn ended_by_its_device(&self, device: &str, stopped: &ModuleHostDeviceStoppedServing) {
+        if stopped.why == ModuleHostWhyTheDeviceRefused::Busy {
+            self.module_host.log(
+                ModuleHostLogLevel::Info,
+                self.log_target,
+                &format!(
+                    "{device}: a later open of its device took it over: {}",
+                    stopped.words
+                ),
+            );
+            return;
+        }
         self.module_host.log(
             ModuleHostLogLevel::Error,
             self.log_target,

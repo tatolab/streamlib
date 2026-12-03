@@ -94,6 +94,7 @@ fn a_failure_the_shim_reports_lands_in_the_report_the_owner_holds() {
         record_a_stream_failure_in_the_liveness_report(
             (&raw const failure_recorder).cast_mut().cast::<c_void>(),
             reason_the_daemon_gave.as_ptr(),
+            1,
         );
     }
 
@@ -123,6 +124,7 @@ fn a_failure_the_daemon_did_not_explain_is_still_reported_as_one() {
         record_a_stream_failure_in_the_liveness_report(
             (&raw const failure_recorder).cast_mut().cast::<c_void>(),
             std::ptr::null(),
+            1,
         );
     }
 
@@ -607,4 +609,38 @@ fn a_buffer_that_maps_nothing_yields_an_empty_extent() {
             byte_count: 0
         }
     );
+}
+
+/// What the shim says stopped is what the report records: its device, or the arm on a stream
+/// following the default. Mental-revert: a default that moves to a sink of another rate
+/// renegotiates, and the node shows its device missing though nothing went away.
+#[test]
+fn a_failure_the_shim_says_was_not_its_device_stopping_is_the_arms() {
+    use crate::core::context::WhyTheDeviceStreamEnded;
+
+    let reason = CString::new("PipeWire renegotiated this capture stream").expect("no NUL");
+    for (its_device_stopped_serving, why) in [
+        (
+            1,
+            WhyTheDeviceStreamEnded::ItsDeviceStoppedServing(WhyTheDeviceRefused::Missing),
+        ),
+        (0, WhyTheDeviceStreamEnded::TheArmFailedIt),
+    ] {
+        let (failure_recorder, liveness_report) =
+            DeviceStreamFailureRecorder::recording_into_a_new_report();
+        // SAFETY: as above.
+        unsafe {
+            record_a_stream_failure_in_the_liveness_report(
+                (&raw const failure_recorder).cast_mut().cast::<c_void>(),
+                reason.as_ptr(),
+                its_device_stopped_serving,
+            );
+        }
+        assert_eq!(
+            liveness_report
+                .failure_that_ended_the_stream()
+                .map(|failure| failure.why()),
+            Some(why)
+        );
+    }
 }

@@ -19,6 +19,7 @@ use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
 mod audio_and_virtual_camera_stream_tests;
 mod calls_refused_in_a_frame_tests;
+mod computed_value_end_tests;
 mod lent_port_tests;
 
 const SOURCE_OUTPUT_PORT: &str = "frames_to_downstream";

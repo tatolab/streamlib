@@ -51,6 +51,11 @@ struct StreamLibPipeWireAudioStream {
     /// waiting for a format stops waiting rather than sitting out the timeout.
     bool stream_failed;
     char stream_failure_text[256];
+    /// Whether the failure kept is its device stopping: the stream's error state, or a format
+    /// change on a stream of a named device, which is never moved to another device.
+    int stream_failure_was_its_device_stopping;
+    /// Whether the stream was opened on a device named, rather than the session default.
+    int names_its_device;
 
     /// NULL until a caller starts handing off; exactly one of the two is ever
     /// set, and which one is the stream's direction.
@@ -164,17 +169,19 @@ static int64_t first_sample_timestamp_of(const struct pw_time *time, uint32_t sa
 /// once — what broke, then what the teardown behind it made of that — and the
 /// first is the one naming the cause.
 static void fail_the_stream(struct StreamLibPipeWireAudioStream *audio_stream,
-                            const char *reason)
+                            const char *reason, int its_device_stopped_serving)
 {
     if (audio_stream->stream_failed)
         return;
     audio_stream->stream_failed = true;
+    audio_stream->stream_failure_was_its_device_stopping = its_device_stopped_serving;
     snprintf(audio_stream->stream_failure_text, sizeof(audio_stream->stream_failure_text), "%s",
              reason);
     audio_stream->entry_points.pw_thread_loop_signal(audio_stream->thread_loop, false);
     if (audio_stream->stream_failure_hand_off != NULL) {
         audio_stream->stream_failure_hand_off(audio_stream->stream_failure_hand_off_context,
-                                              audio_stream->stream_failure_text);
+                                              audio_stream->stream_failure_text,
+                                              its_device_stopped_serving);
     }
 }
 
@@ -185,7 +192,7 @@ static void on_stream_state_changed(void *data, enum pw_stream_state old_state,
     (void)old_state;
     if (state != PW_STREAM_STATE_ERROR)
         return;
-    fail_the_stream(audio_stream, error != NULL ? error : "the stream entered its error state");
+    fail_the_stream(audio_stream, error != NULL ? error : "the stream entered its error state", 1);
 }
 
 static void on_stream_param_changed(void *data, uint32_t id, const struct spa_pod *param)
@@ -212,7 +219,7 @@ static void on_stream_param_changed(void *data, uint32_t id, const struct spa_po
                  "PipeWire negotiated SPA audio format %u, which is not one of the two "
                  "little-endian encodings an AudioBlock can carry",
                  audio_info.info.raw.format);
-        fail_the_stream(audio_stream, reason);
+        fail_the_stream(audio_stream, reason, audio_stream->names_its_device);
         return;
     }
     if (audio_info.info.raw.rate == 0 || audio_info.info.raw.channels == 0) {
@@ -220,7 +227,7 @@ static void on_stream_param_changed(void *data, uint32_t id, const struct spa_po
                  "PipeWire negotiated %u Hz and %u channels, and no block duration derives "
                  "from either being zero",
                  audio_info.info.raw.rate, audio_info.info.raw.channels);
-        fail_the_stream(audio_stream, reason);
+        fail_the_stream(audio_stream, reason, audio_stream->names_its_device);
         return;
     }
 
@@ -242,7 +249,7 @@ static void on_stream_param_changed(void *data, uint32_t id, const struct spa_po
                      audio_stream->negotiated_format.channels,
                      audio_stream->negotiated_format.sample_format, audio_info.info.raw.rate,
                      audio_info.info.raw.channels, sample_format);
-            fail_the_stream(audio_stream, reason);
+            fail_the_stream(audio_stream, reason, audio_stream->names_its_device);
         }
         return;
     }
@@ -587,6 +594,7 @@ static int connect_audio_stream(struct StreamLibPipeWireAudioStream *audio_strea
                                                                                 : PW_DIRECTION_INPUT;
     if (device_id_or_null != NULL)
         flags |= PW_STREAM_FLAG_DONT_RECONNECT;
+    audio_stream->names_its_device = device_id_or_null != NULL;
     return audio_stream->entry_points.pw_stream_connect(audio_stream->stream, pw_direction,
                                                         PW_ID_ANY, flags, params, param_count);
 }
@@ -781,7 +789,8 @@ void streamlib_pipewire_audio_stream_report_failures_to(
     // with nobody installed to hear it, so it is handed over now instead. The
     // caller's answer must not depend on how fast it wired itself up.
     if (hand_off != NULL && audio_stream->stream_failed)
-        hand_off(hand_off_context, audio_stream->stream_failure_text);
+        hand_off(hand_off_context, audio_stream->stream_failure_text,
+                 audio_stream->stream_failure_was_its_device_stopping);
     audio_stream->entry_points.pw_thread_loop_unlock(audio_stream->thread_loop);
 }
 

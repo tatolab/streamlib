@@ -48,7 +48,7 @@ uuid = { version = "1.11" }
 
 # The module host table's layout, which this wheel builds for a node's native
 # code to reach its lent ports through.
-tatolab-module-sdk = { path = "../tatolab-module-sdk", version = "1.15.0", default-features = false, features = ["pyo3"] }
+tatolab-module-sdk = { path = "../tatolab-module-sdk", version = "1.16.0", default-features = false, features = ["pyo3"] }
 
 # The workspace's single DLPack home: the `#[repr(C)]` v0.8 ABI mirrors, the
 # managed-tensor builders, and the layout regression test that pins them. The
