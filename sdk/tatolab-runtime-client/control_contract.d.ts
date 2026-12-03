@@ -1633,7 +1633,7 @@ export interface TransactRequest {
    */
   operations: Array<StreamGraphAction>;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2312,7 +2312,7 @@ export interface AddNodeRequest {
    */
   studio?: { [key: string]: unknown } | null;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2346,7 +2346,7 @@ export interface OneLinkGraphEditRequest {
    */
   target: StreamGraphActionLinkEnd;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2584,7 +2584,7 @@ export interface ImportGraphGeneratorRequest {
    */
   name?: string | null;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2614,7 +2614,7 @@ export interface OneNodeGraphEditRequest {
    */
   node: string;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2656,7 +2656,7 @@ export interface SetNodeInputValueRequest {
    */
   value?: unknown;
   /**
-   * `commit`, the default: the value is saved in the stream's graph document, set on the running node and recorded as one commit on the project's history, which undo reverses to the value it replaced. `live`: set on the running node alone, never in history; a `kept` input holds it across the project's close and the next load, and a `reset` input forgets it at the close; send `commit` when a continuous gesture ends.
+   * `commit`, the default: the value is saved in the stream's graph document, set on the running node and recorded as one commit on the project's history, which undo reverses to the value it replaced. `live`: set on the running node alone, never in history; a `kept` input holds it across the project's close and the next load, and a `reset` input forgets it when the stream is loaded anew; send `commit` when a continuous gesture ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2690,7 +2690,7 @@ export interface RenameNodeRequest {
    */
   name: string;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2724,7 +2724,7 @@ export interface SetStudioFieldsRequest {
    */
   studio: { [key: string]: unknown };
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2766,7 +2766,7 @@ export interface AddGroupRequest {
    */
   nodes: Array<string>;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2808,7 +2808,7 @@ export interface SetGroupFieldsRequest {
    */
   colour?: string | null;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2842,7 +2842,7 @@ export interface CollapseSelectionIntoSubgraphRequest {
    */
   name: string;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2872,7 +2872,7 @@ export interface UnlockSubgraphRequest {
    */
   fragment: string;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2906,7 +2906,7 @@ export interface AddNoteRequest {
    */
   size: [number, number];
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2944,7 +2944,7 @@ export interface SetNoteFieldsRequest {
    */
   size?: [number, number] | null;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -2970,7 +2970,7 @@ export interface RemoveNoteRequest {
    */
   note: string;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -3000,7 +3000,7 @@ export interface RemoveGroupRequest {
    */
   group: string;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -6050,7 +6050,7 @@ export interface RefreshFragmentsRequest {
    */
   changed_files: Array<string>;
   /**
-   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one at the close. Send a continuous gesture as one transaction when it ends.
+   * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
   mode?: GraphEditMode | null;
   /**
@@ -7012,7 +7012,7 @@ export interface ControlOperations {
   /**
    * Set the value one input of one node holds while no link feeds it, saved or live, as one transaction.
    *
-   * Set the value one input of one node holds while no link feeds it, as one transaction, on every kind of node: an input `graph` lists under the node's `ports.inputs`, or an input it is handed among its `input_values`. With `mode` `commit`, the default, the value is saved in the graph document, set on the running node and recorded as one commit that undo reverses to the value it replaced; with `mode` `live` it is set on the running node alone. A live value follows the lifetime its input declares: on a `kept` input, the default, it outlives the project's close and a restart of the runtime; on a `reset` input it lasts until the project closes or the runtime ends, and the input reads its saved value again at the next open. Omit `value`, or send `null`, to take the value off, so the input reads its declared default. The value is checked before anything is set: an input the node does not have is refused with `port_not_found`, an input that takes only a link with `input_takes_no_value`, and a value of another type or outside its range with `input_value_not_valid`, never clamped; each refusal names the node and the input. A set on an input a link feeds is kept and answered under `overridden_by_links`, since the link's messages are what the node reads. A set on an input its node is handed that a link feeds is kept and answered there too: the node goes on reading what the link carries, and is handed the set value once the link is removed. Omit `node` to set one of the stream's own inputs at the stream's own level: `input` names the port a top-level `GraphInput` declares, the set is made on that node's `value` input, which takes a value of the kind the `GraphInput` declares, a number within its `range`, and lasts as its `lifetime` says; a name no `GraphInput` declares is refused with `port_not_found`, naming the stream's inputs. A set of the `pin_type` of a top-level `GraphInput` that saves a value carries that value into the new type in the same commit, which one undo reverses whole: when exactly one conversion the stream registers takes the former type and gives the new one, the value is cast by it and then held within the Input's `range`, among them the built-in `FloatToInteger`, which truncates toward zero within an Integer's range, `IntegerToFloat`, exact, and `BooleanToInteger`, `IntegerToBoolean`, `BooleanToFloat` and `FloatToBoolean`, 0 and 1; with none, or when the one that fits is a module's, a node body that converts only inside a started stream, a value the new type takes as it is is kept; otherwise the value gives way to the new type's default, no saved value, as it does when more than one conversion fits, the cast is refused, or an Integer's `range` holds no whole number. Each such value is answered under `saved_values_retyped`: its `value_before`, the `value` it now saves and the conversion under `cast_by`, or why it took the default under `default_because` with each conversion that fits under `conversions_that_fit`. It is also an operation of `transact`, where a `live` transaction sets each input of a node once: a second live set of the same input is refused with `refused`, since each value set live is published as its own write.
+   * Set the value one input of one node holds while no link feeds it, as one transaction, on every kind of node: an input `graph` lists under the node's `ports.inputs`, or an input it is handed among its `input_values`. With `mode` `commit`, the default, the value is saved in the graph document, set on the running node and recorded as one commit that undo reverses to the value it replaced; with `mode` `live` it is set on the running node alone. A live value follows the lifetime its input declares: on a `kept` input, the default, it outlives the project's close and a restart of the runtime; on a `reset` input it lasts while the stream stays loaded — a close, a reload that loads the stream anew or the runtime's end drops it — and the input reads its saved value again at the next load. Omit `value`, or send `null`, to take the value off, so the input reads its declared default. The value is checked before anything is set: an input the node does not have is refused with `port_not_found`, an input that takes only a link with `input_takes_no_value`, and a value of another type or outside its range with `input_value_not_valid`, never clamped; each refusal names the node and the input. A set on an input a link feeds is kept and answered under `overridden_by_links`, since the link's messages are what the node reads. A set on an input its node is handed that a link feeds is kept and answered there too: the node goes on reading what the link carries, and is handed the set value once the link is removed. Omit `node` to set one of the stream's own inputs at the stream's own level: `input` names the port a top-level `GraphInput` declares, the set is made on that node's `value` input, which takes a value of the kind the `GraphInput` declares, a number within its `range`, and lasts as its `lifetime` says; a name no `GraphInput` declares is refused with `port_not_found`, naming the stream's inputs. A set of the `pin_type` of a top-level `GraphInput` that saves a value carries that value into the new type in the same commit, which one undo reverses whole: when exactly one conversion the stream registers takes the former type and gives the new one, the value is cast by it and then held within the Input's `range`, among them the built-in `FloatToInteger`, which truncates toward zero within an Integer's range, `IntegerToFloat`, exact, and `BooleanToInteger`, `IntegerToBoolean`, `BooleanToFloat` and `FloatToBoolean`, 0 and 1; with none, or when the one that fits is a module's, a node body that converts only inside a started stream, a value the new type takes as it is is kept; otherwise the value gives way to the new type's default, no saved value, as it does when more than one conversion fits, the cast is refused, or an Integer's `range` holds no whole number. Each such value is answered under `saved_values_retyped`: its `value_before`, the `value` it now saves and the conversion under `cast_by`, or why it took the default under `default_because` with each conversion that fits under `conversions_that_fit`. It is also an operation of `transact`, where a `live` transaction sets each input of a node once: a second live set of the same input is refused with `refused`, since each value set live is published as its own write.
    *
    * Since contract version 3, stable.
    */
