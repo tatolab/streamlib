@@ -130,6 +130,19 @@ impl StreamClockBoard {
             );
         }
     }
+
+    /// Mark `entry`, the clock every reader reads now, as about to be replaced, without waking
+    /// any helper: a reader waits for the replacement from here on. The engine marks it before
+    /// it reads the machine time the replacement is taken at.
+    pub fn mark_about_to_be_replaced(&self, entry: StreamClockBoardEntry) {
+        self.board_write_handles
+            .lock()
+            .entry
+            .update_with_copy(StreamClockBoardEntry {
+                about_to_be_replaced: 1,
+                ..entry
+            });
+    }
 }
 
 // =============================================================================
@@ -190,6 +203,40 @@ impl StreamClockBoardReader {
     /// The stream's clock as its engine last published it.
     pub fn read(&self) -> StreamClockBoardEntry {
         *self.board_read_handles.entry.get()
+    }
+
+    /// `on_the_clock` of the stream's clock at the machine time `machine_ns` reads, read between
+    /// two reads of the board that find the same entry, none of it about to be replaced.
+    ///
+    /// The engine marks the entry before it reads the machine time a hold or release
+    /// lands on, and publishes the replacement after, so a machine time read while the board
+    /// holds one unmarked entry is earlier than any replacement's: stream time read here never
+    /// runs past where a replacement published meanwhile puts it, and never steps back.
+    pub fn read_at_a_machine_time<T>(
+        &self,
+        machine_ns: impl Fn() -> i64,
+        on_the_clock: impl FnOnce(&StreamClockBoardEntry, i64) -> T,
+    ) -> T {
+        read_a_steady_entry_at_a_machine_time(|| self.read(), machine_ns, on_the_clock)
+    }
+}
+
+/// [`StreamClockBoardReader::read_at_a_machine_time`] over `read_the_board`.
+fn read_a_steady_entry_at_a_machine_time<T>(
+    read_the_board: impl Fn() -> StreamClockBoardEntry,
+    machine_ns: impl Fn() -> i64,
+    on_the_clock: impl FnOnce(&StreamClockBoardEntry, i64) -> T,
+) -> T {
+    loop {
+        let before = read_the_board();
+        if before.is_about_to_be_replaced() {
+            std::thread::yield_now();
+            continue;
+        }
+        let machine_now_ns = machine_ns();
+        if read_the_board() == before {
+            return on_the_clock(&before, machine_now_ns);
+        }
     }
 }
 
@@ -356,6 +403,107 @@ mod tests {
             stream_time_ns_on_a_published_clock(&carried_on, 61_000),
             5_000
         );
+    }
+
+    fn a_real_time_clock_on_a_board_and_a_helper_reading_it(
+        started_at: i64,
+    ) -> (StreamClock, super::StreamClockBoardReader) {
+        let service_name = a_board_service_name();
+        let clock = StreamClock::starting_at(StreamClockSpec::Real, started_at);
+        let board = Iceoryx2Node::for_this_test_process()
+            .create_stream_clock_board(&service_name, clock.published())
+            .expect("the engine creates a real-time stream's clock board");
+        let reader = Iceoryx2Node::for_this_test_process()
+            .open_stream_clock_board_reader(&service_name)
+            .expect("a helper opens the board its engine named");
+        (clock.published_on(board), reader)
+    }
+
+    #[test]
+    fn a_helper_reading_while_a_hold_lands_reads_the_held_time_not_a_later_one() {
+        let (clock, reader) = a_real_time_clock_on_a_board_and_a_helper_reading_it(1_000);
+        let machine_times_read = std::cell::Cell::new(0);
+
+        let read = reader.read_at_a_machine_time(
+            || {
+                if machine_times_read.replace(machine_times_read.get() + 1) == 0 {
+                    clock.hold_where_it_stands_at(5_000);
+                }
+                6_000
+            },
+            stream_time_ns_on_a_published_clock,
+        );
+
+        assert_eq!(
+            read, 5_000,
+            "the hold published between the helper's two board reads sends it round again, so it \
+             reads the held time rather than 6 000 ns off the entry the hold replaced"
+        );
+        assert_eq!(machine_times_read.get(), 2);
+    }
+
+    #[test]
+    fn a_helper_waits_for_the_hold_its_engine_marked_the_board_for() {
+        let (clock, reader) = a_real_time_clock_on_a_board_and_a_helper_reading_it(1_000);
+        let (the_board_is_marked, the_helper_starts) = std::sync::mpsc::channel();
+
+        let read = std::thread::scope(|scope| {
+            let reader = &reader;
+            let helper = scope.spawn(move || {
+                the_helper_starts
+                    .recv()
+                    .expect("the engine marks the board");
+                reader.read_at_a_machine_time(|| 6_000, stream_time_ns_on_a_published_clock)
+            });
+            clock.hold_where_it_stands_when(|| {
+                assert!(reader.read().is_about_to_be_replaced());
+                the_board_is_marked
+                    .send(())
+                    .expect("the helper waits to read");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                5_000
+            });
+            helper.join().expect("the helper reads")
+        });
+
+        assert_eq!(
+            read, 5_000,
+            "a helper reading after the engine marked the board, even at a machine time past the \
+             one the hold lands on, reads the held time once it is published"
+        );
+        assert!(!reader.read().is_about_to_be_replaced());
+    }
+
+    #[test]
+    fn a_helpers_stream_time_never_steps_back_while_its_engine_holds_and_releases_it() {
+        let machine_now_ns = || crate::core::media_clock::MediaClock::now().as_nanos() as i64;
+        let (clock, reader) =
+            a_real_time_clock_on_a_board_and_a_helper_reading_it(machine_now_ns());
+        let engine_holds_and_releases = std::sync::atomic::AtomicBool::new(true);
+
+        let first_step_back = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while engine_holds_and_releases.load(std::sync::atomic::Ordering::Relaxed) {
+                    clock.hold_where_it_stands();
+                    clock.carry_on_from_where_it_was_held();
+                }
+            });
+            let mut last_read = i64::MIN;
+            let mut first_step_back = None;
+            let reading_until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+            while first_step_back.is_none() && std::time::Instant::now() < reading_until {
+                let read = reader
+                    .read_at_a_machine_time(machine_now_ns, stream_time_ns_on_a_published_clock);
+                if read < last_read {
+                    first_step_back = Some((last_read, read));
+                }
+                last_read = read;
+            }
+            engine_holds_and_releases.store(false, std::sync::atomic::Ordering::Relaxed);
+            first_step_back
+        });
+
+        assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
     }
 
     #[test]

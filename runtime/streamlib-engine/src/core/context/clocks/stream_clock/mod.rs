@@ -505,13 +505,15 @@ impl StreamClock {
     }
 
     /// Hold stream time where it stands at the machine time `machine_now_ns` reads, read under
-    /// the published lock so no reader can have read a later stream time first.
-    fn hold_where_it_stands_when(&self, machine_now_ns: impl FnOnce() -> i64) {
+    /// the published lock and after the board is marked, so no reader in this process or a
+    /// helper can have read a later stream time first.
+    pub(crate) fn hold_where_it_stands_when(&self, machine_now_ns: impl FnOnce() -> i64) {
         let mut published = self.published.write();
-        let machine_now_ns = machine_now_ns();
         if published.stream_time_is_held() {
             return;
         }
+        let machine_now_ns =
+            self.machine_time_read_after_marking_the_board(&published, machine_now_ns);
         let held = StreamClockBoardEntry {
             time_is_held: 1,
             held_at_stream_ns: stream_time_ns_on_a_published_clock(&published, machine_now_ns),
@@ -533,13 +535,18 @@ impl StreamClock {
     }
 
     /// Carry stream time on from the machine time `machine_now_ns` reads, read under the
-    /// published lock so no reader can have read an earlier machine time against the release.
-    fn carry_on_from_where_it_was_held_when(&self, machine_now_ns: impl FnOnce() -> i64) {
+    /// published lock and after the board is marked, so no reader in this process or a helper
+    /// can have read a later machine time against the held entry.
+    pub(crate) fn carry_on_from_where_it_was_held_when(
+        &self,
+        machine_now_ns: impl FnOnce() -> i64,
+    ) {
         let mut published = self.published.write();
-        let machine_now_ns = machine_now_ns();
         if !published.stream_time_is_held() {
             return;
         }
+        let machine_now_ns =
+            self.machine_time_read_after_marking_the_board(&published, machine_now_ns);
         let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_now_ns);
         let carried_on = StreamClockBoardEntry {
             time_is_held: 0,
@@ -548,6 +555,20 @@ impl StreamClock {
             ..*published
         };
         self.publish(&mut published, carried_on);
+    }
+
+    /// The machine time `machine_now_ns` reads, read once the board marks `published` as about
+    /// to be replaced, so every helper waits for the replacement taken at it rather than read a
+    /// later machine time against `published`.
+    fn machine_time_read_after_marking_the_board(
+        &self,
+        published: &StreamClockBoardEntry,
+        machine_now_ns: impl FnOnce() -> i64,
+    ) -> i64 {
+        if let Some(board) = &self.board_read_by_helpers {
+            board.mark_about_to_be_replaced(*published);
+        }
+        machine_now_ns()
     }
 
     fn publish(&self, published: &mut StreamClockBoardEntry, next: StreamClockBoardEntry) {

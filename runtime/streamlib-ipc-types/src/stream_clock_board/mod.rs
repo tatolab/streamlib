@@ -63,12 +63,21 @@ pub struct StreamClockBoardEntry {
     pub stream_ns_behind_the_pace: i64,
     /// One while stream time is held, zero otherwise.
     pub time_is_held: u32,
+    /// One while the engine is about to replace this entry with one taken at a machine time it
+    /// reads after marking it, zero otherwise; a reader waits for the replacement rather than
+    /// read a machine time against this entry that the replacement may already lie behind.
+    pub about_to_be_replaced: u32,
 }
 
 impl StreamClockBoardEntry {
     /// Whether stream time is held.
     pub fn stream_time_is_held(&self) -> bool {
         self.time_is_held != 0
+    }
+
+    /// Whether the engine is about to replace this entry.
+    pub fn is_about_to_be_replaced(&self) -> bool {
+        self.about_to_be_replaced != 0
     }
 }
 

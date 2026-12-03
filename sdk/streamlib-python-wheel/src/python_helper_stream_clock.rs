@@ -65,17 +65,14 @@ fn helper_stream_clock_pace_now_ns() -> i64 {
 
 /// `on_the_board` of the board this helper adopted at the machine time `machine_ns` reads, or
 /// that machine time itself before it adopts one, when its stream time is the machine's clock.
-/// The machine time is read after the board, so a hold or release published meanwhile can never
-/// set a reading of now back.
+/// The machine time is read while the board holds one entry no hold or release is replacing, so
+/// one published meanwhile can never set a reading of now back.
 fn on_the_adopted_board_or_the_machine_clock(
-    machine_ns: impl FnOnce() -> i64,
-    on_the_board: impl Fn(&StreamClockBoardEntry, i64) -> i64,
+    machine_ns: impl Fn() -> i64,
+    on_the_board: impl FnOnce(&StreamClockBoardEntry, i64) -> i64,
 ) -> i64 {
     match STREAM_CLOCK_BOARD_THIS_HELPER_READS.get() {
-        Some(board) => {
-            let published = board.read();
-            on_the_board(&published, machine_ns())
-        }
+        Some(board) => board.read_at_a_machine_time(machine_ns, on_the_board),
         None => machine_ns(),
     }
 }
