@@ -49,6 +49,10 @@ struct NodeDeclaredMetaAndPortDescriptions<'parsed> {
     conversion: bool,
     inputs: Vec<Option<&'parsed DeclaredDescription>>,
     outputs: Vec<Option<&'parsed DeclaredDescription>>,
+    /// Each input's label, as `label = "…"` sets it.
+    input_labels: Vec<Option<&'parsed syn::LitStr>>,
+    /// Each output's label, as `label = "…"` sets it.
+    output_labels: Vec<Option<&'parsed syn::LitStr>>,
 }
 
 impl<'parsed> NodeDeclaredMetaAndPortDescriptions<'parsed> {
@@ -56,13 +60,25 @@ impl<'parsed> NodeDeclaredMetaAndPortDescriptions<'parsed> {
         let of_ports = |ports: &'parsed [ParsedPort]| {
             ports.iter().map(|port| port.description.as_ref()).collect()
         };
+        let labels_of =
+            |ports: &'parsed [ParsedPort]| ports.iter().map(|port| port.label.as_ref()).collect();
         Self {
             node_description: parsed.description.as_ref(),
             category: parsed.category.as_deref(),
             conversion: parsed.conversion,
             inputs: of_ports(&parsed.inputs),
             outputs: of_ports(&parsed.outputs),
+            input_labels: labels_of(&parsed.inputs),
+            output_labels: labels_of(&parsed.outputs),
         }
+    }
+}
+
+/// The `Option<String>` a port's optional `label = "…"` builds into.
+pub(crate) fn declared_label_tokens(label: Option<&syn::LitStr>) -> TokenStream {
+    match label {
+        Some(label) => quote! { ::std::option::Option::Some(#label.to_string()) },
+        None => quote! { ::std::option::Option::None },
     }
 }
 
@@ -83,9 +99,11 @@ fn generate_descriptor_from_schema(
         .inputs
         .iter()
         .zip(&declared_meta_and_port_descriptions.inputs)
-        .map(|(p, declared_description)| {
+        .zip(&declared_meta_and_port_descriptions.input_labels)
+        .map(|((p, declared_description), label)| {
             let port_name = &p.name;
             let port_desc = declared_description_str_expression(*declared_description);
+            let label_tokens = declared_label_tokens(*label);
             let delivery_profile_tokens = match p.delivery_profile.as_deref() {
                 Some(value) => quote! { ::std::option::Option::Some(#value.to_string()) },
                 None => quote! { ::std::option::Option::None },
@@ -117,6 +135,7 @@ fn generate_descriptor_from_schema(
                 .with_input(__streamlib_sdk::descriptors::PortDescriptor {
                     name: #port_name.to_string(),
                     description: #port_desc.to_string(),
+                    label: #label_tokens,
                     required: true,
                     delivery_profile: #delivery_profile_tokens,
                     borrow_quota: #borrow_quota_tokens,
@@ -136,9 +155,11 @@ fn generate_descriptor_from_schema(
         .outputs
         .iter()
         .zip(&declared_meta_and_port_descriptions.outputs)
-        .map(|(p, declared_description)| {
+        .zip(&declared_meta_and_port_descriptions.output_labels)
+        .map(|((p, declared_description), label)| {
             let port_name = &p.name;
             let port_desc = declared_description_str_expression(*declared_description);
+            let label_tokens = declared_label_tokens(*label);
             let pin_declaration_tokens = pin_declaration_tokens(
                 p.pin_type.as_ref(),
                 p.pin_type_from_input.as_deref(),
@@ -151,6 +172,7 @@ fn generate_descriptor_from_schema(
                 .with_output(__streamlib_sdk::descriptors::PortDescriptor {
                     name: #port_name.to_string(),
                     description: #port_desc.to_string(),
+                    label: #label_tokens,
                     required: true,
                     delivery_profile: ::std::option::Option::None,
                     borrow_quota: ::std::option::Option::None,

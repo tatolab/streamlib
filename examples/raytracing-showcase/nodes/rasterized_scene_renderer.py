@@ -17,6 +17,7 @@ from typing import Annotated, Callable
 from tatolab.stream import (
     Description,
     Input,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -177,6 +178,7 @@ def RasterizedSceneRenderer(
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The scene with direct lighting only — no rays cast"),
+            Label("Rasterized"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

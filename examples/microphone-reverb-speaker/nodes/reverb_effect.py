@@ -19,6 +19,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -196,10 +197,11 @@ def ReverbEffect(
             StreamDelivery("ordered"),
             REVERB_WINDOW,
             Description("Whatever the microphone captured, converted to the reverb's window"),
+            Label("Dry audio"),
         ]
     ],
     reverberated_audio_to_downstream: OutputPin[
-        Annotated[Audio, Description("The input with its own tail mixed under it")]
+        Annotated[Audio, Description("The input with its own tail mixed under it"), Label("Wet audio")]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Mono audio in, the same audio with its own reverb tail mixed under it out.

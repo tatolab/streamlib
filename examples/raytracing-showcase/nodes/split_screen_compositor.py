@@ -21,6 +21,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -210,6 +211,7 @@ def SplitScreenCompositor(
             float,
             NumberRange(minimum=0.0, maximum=1.0),
             Description("Where the cut falls: 0 is all ray traced, 1 all rasterized."),
+            Label("Split position"),
         ]
     ] = Input(0.5),
     left_label: Input[
@@ -223,6 +225,7 @@ def SplitScreenCompositor(
             Texture,
             StreamDelivery("newest"),
             Description("The rasterized half — direct lighting only"),
+            Label("Rasterized"),
         ]
     ],
     ray_traced_frame_from_upstream: InputPin[
@@ -230,6 +233,7 @@ def SplitScreenCompositor(
             Texture,
             StreamDelivery("newest"),
             Description("The ray-traced half — shadows and a mirror floor"),
+            Label("Ray traced"),
         ]
     ],
     split_screen_frame_to_downstream: OutputPin[
@@ -237,6 +241,7 @@ def SplitScreenCompositor(
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("Rasterized left, ray traced right, labelled and cut"),
+            Label("Split screen"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

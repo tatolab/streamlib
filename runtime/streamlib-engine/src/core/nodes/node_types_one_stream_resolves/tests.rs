@@ -20,6 +20,7 @@ fn port_named(name: &str) -> PortDescriptor {
     PortDescriptor {
         name: name.to_string(),
         description: String::new(),
+        label: None,
         required: true,
         delivery_profile: None,
         borrow_quota: None,

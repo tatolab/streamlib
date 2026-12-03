@@ -16,9 +16,9 @@ from typing import Annotated, Callable
 from tatolab.stream import (
     ColorInfo,
     Description,
-    TextureToWrite,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -26,6 +26,7 @@ from tatolab.stream import (
     StreamDelivery,
     Texture,
     TexturePixelFormats,
+    TextureToWrite,
     log,
     monotonic_now_ns,
     node,
@@ -132,7 +133,7 @@ def BgraColourBars(
 def ColourBarsCheck(
     *,
     report_every_frames: Input[
-        Annotated[int, NumberRange(minimum=1), Description("How many frames between two reports.")]
+        Annotated[int, NumberRange(minimum=1), Description("How many frames between two reports."), Label("Report every N frames")]
     ] = Input(30),
     bars: InputPin[
         Annotated[

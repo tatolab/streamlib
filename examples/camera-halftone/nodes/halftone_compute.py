@@ -14,6 +14,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -141,6 +142,7 @@ def HalftoneCompute(
             float,
             NumberRange(minimum=0.01, maximum=4.0),
             Description("How far a dot's ink is lifted above the colour it sampled."),
+            Label("Ink lift"),
         ]
     ] = Input(DEFAULT_DOT_BOOST),
     background_level: Input[
@@ -151,13 +153,14 @@ def HalftoneCompute(
         ]
     ] = Input(DEFAULT_BACKGROUND_LEVEL),
     camera_frame_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera"), Label("Camera")]
     ],
     halftone_frame_to_downstream: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The same frames screened into halftone dots by the kernel"),
+            Label("Halftone"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

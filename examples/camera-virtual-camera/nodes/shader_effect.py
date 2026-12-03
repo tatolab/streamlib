@@ -24,6 +24,7 @@ from tatolab.stream import (
     GpuContextLimitedAccess,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextFullAccess,
@@ -131,16 +132,18 @@ def ShaderEffect(
             Description(
                 "The look: a Slang `float4 effect(float4 source, int2 at)` function, compiled when set."
             ),
+            Label("Effect shader (Slang)"),
         ]
     ] = Input("float4 effect(float4 source, int2 at) { return source; }"),
     video_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames to put the look on")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames to put the look on"), Label("Video")]
     ],
     video_to_downstream: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The same frames through the look"),
+            Label("Video"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

@@ -13,6 +13,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -39,7 +40,7 @@ class Tally:
 def FrameTally(
     *,
     report_every_frames: Input[
-        Annotated[int, NumberRange(minimum=1), Description("How many pictures between two reports.")]
+        Annotated[int, NumberRange(minimum=1), Description("How many pictures between two reports."), Label("Report every N frames")]
     ] = Input(30),
     picture: InputPin[
         Annotated[Texture, StreamDelivery("newest"), Description("The pictures to count")]

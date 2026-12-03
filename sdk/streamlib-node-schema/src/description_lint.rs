@@ -179,6 +179,7 @@ mod tests {
         PortDescriptor {
             name: name.to_string(),
             description: description.to_string(),
+            label: None,
             required: true,
             delivery_profile: Some("newest".to_string()),
             borrow_quota: None,

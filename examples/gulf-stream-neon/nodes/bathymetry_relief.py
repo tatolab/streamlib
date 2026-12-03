@@ -20,6 +20,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -138,7 +139,7 @@ def BathymetryRelief(
     *,
     line_spacing_m: Input[
         Annotated[
-            float, NumberRange(minimum=0.01), Description("The depth between two isobaths, in metres.")
+            float, NumberRange(minimum=0.01), Description("The depth between two isobaths, in metres."), Label("Line spacing (m)")
         ]
     ] = Input(1.6),
     glow: Input[

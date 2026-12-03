@@ -890,3 +890,32 @@ fn a_stream_fact_on_a_port_a_value_input_types_is_refused_naming_the_value_input
         "got {msg}"
     );
 }
+
+#[test]
+fn a_port_carries_the_label_its_author_sets_and_refuses_an_empty_one() {
+    let parsed = parse_ok(quote! {
+        execution = reactive,
+        input("output_pool_rotation_depth", pin_type = Texture, delivery_profile = "newest", label = "Rotation depth"),
+        output("out", pin_type = Texture, formats = ["rgba8_unorm"]),
+    });
+    assert_eq!(
+        parsed.inputs[0]
+            .label
+            .as_ref()
+            .map(syn::LitStr::value)
+            .as_deref(),
+        Some("Rotation depth")
+    );
+    assert!(parsed.outputs[0].label.is_none());
+
+    let msg = parse_err(quote! {
+        execution = reactive,
+        input("video_in", pin_type = Texture, delivery_profile = "newest", label = "  "),
+    });
+    assert!(msg.contains("port `video_in`'s `label` is empty"), "{msg}");
+    let msg = parse_err(quote! {
+        execution = reactive,
+        input("video_in", pin_type = Texture, delivery_profile = "newest", label = SOME_CONST),
+    });
+    assert!(msg.contains("`label` takes a string literal"), "{msg}");
+}

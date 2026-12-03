@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Final, Optional
 
 from ._contract_pin_types import DeclaredPinType, PinFlow, PinType
-from ._description import Description
+from ._description import Description, Label
 from ._formerly_named import FormerlyNamed
 from ._pin_spelling_words import is_a_union, name_of
 from ._pin_types import PIN_TYPE_SPELLINGS
@@ -103,11 +103,11 @@ def the_one_type_a_class_type_parameter_binds(
             "pin_type_not_read_yet",
         )
     for entry in metadata:
-        if not isinstance(entry, (Description, FormerlyNamed)):
+        if not isinstance(entry, (Description, Label, FormerlyNamed)):
             raise refusal(
                 f"{pin_named} is typed `{name}`, which its link finds the type of, and "
                 f"carries {entry!r}, which only a pin of one type takes. To fix: drop it; "
-                f"such a pin takes `FormerlyNamed` and `Description`.",
+                f"such a pin takes `FormerlyNamed`, `Description` and `Label`.",
                 "pin_annotation_not_taken",
             )
     return bound

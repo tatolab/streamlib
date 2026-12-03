@@ -15,12 +15,13 @@ from typing import Annotated, Callable
 
 from tatolab.stream import (
     Description,
-    Texture,
     Input,
     InputPin,
+    Label,
     NumberRange,
     RuntimeContextLimitedAccess,
     StreamDelivery,
+    Texture,
     log,
     node,
 )
@@ -40,7 +41,7 @@ def CaptureToDownstreamLatencyProbe(
     ] = Input(600),
     video_from_upstream: InputPin[
         Annotated[
-            Texture, StreamDelivery("ordered"), Description("Frames from the camera under test")
+            Texture, StreamDelivery("ordered"), Description("Frames from the camera under test"), Label("Video")
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

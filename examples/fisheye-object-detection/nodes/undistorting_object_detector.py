@@ -21,6 +21,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     ModelInputTensorGeometry,
     ModelInputTensorKernel,
     NodeOutputTextureRing,
@@ -216,10 +217,10 @@ class LoadedDetector:
 def UndistortingObjectDetector(
     *,
     radial_distortion_k1: Input[
-        Annotated[float, Description("The first radial coefficient of the lens to undo.")]
+        Annotated[float, Description("The first radial coefficient of the lens to undo."), Label("Radial distortion (k1)")]
     ] = Input(DEFAULT_RADIAL_DISTORTION_K1),
     radial_distortion_k2: Input[
-        Annotated[float, Description("The second radial coefficient of the lens to undo.")]
+        Annotated[float, Description("The second radial coefficient of the lens to undo."), Label("Radial distortion (k2)")]
     ] = Input(DEFAULT_RADIAL_DISTORTION_K2),
     detection_confidence_threshold: Input[
         Annotated[
@@ -239,7 +240,7 @@ def UndistortingObjectDetector(
     ] = Input("yolov8n.pt"),
     fisheye_frame_from_upstream: InputPin[
         Annotated[
-            Texture, StreamDelivery("newest"), Description("Barrelled frames from the lens")
+            Texture, StreamDelivery("newest"), Description("Barrelled frames from the lens"), Label("Fisheye")
         ]
     ],
     annotated_frame_to_downstream: OutputPin[
@@ -247,12 +248,14 @@ def UndistortingObjectDetector(
             Texture,
             TexturePixelFormats(FRAME_TEXTURE_FORMAT),
             Description("The rectified frames with their boxes drawn on"),
+            Label("Annotated video"),
         ]
     ],
     detections_to_downstream: OutputPin[
         Annotated[
             list[DetectedObject],
             Description("The detections in the latest annotated frame, boxes in frame pixels"),
+            Label("Detections"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

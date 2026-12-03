@@ -19,6 +19,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -213,13 +214,13 @@ class DatasetBeingRecorded:
 def LeRobotRecorder(
     *,
     dataset_root: Input[
-        Annotated[str, Description("The directory the dataset is written under.")]
+        Annotated[str, Description("The directory the dataset is written under."), Label("Dataset folder")]
     ] = Input("lerobot_dataset"),
     repo_id: Input[
         Annotated[str, Description("The dataset's name, as LeRobot's hub spells it.")]
     ] = Input("tatolab/camera-python-effects-poses"),
     fps: Input[
-        Annotated[int, NumberRange(minimum=1), Description("The frame rate the dataset records at.")]
+        Annotated[int, NumberRange(minimum=1), Description("The frame rate the dataset records at."), Label("Frames per second")]
     ] = Input(30),
     episode_seconds: Input[
         Annotated[
@@ -232,23 +233,23 @@ def LeRobotRecorder(
         Annotated[str, Description("The task every episode is labelled with.")]
     ] = Input("mirror the operator's pose"),
     record_stylized: Input[
-        Annotated[bool, Description("Record the composited picture beside the camera's.")]
+        Annotated[bool, Description("Record the composited picture beside the camera's."), Label("Record stylized video")]
     ] = Input(True),
     # `ordered` on every pin: a recorder wants each frame, not the latest one.
     # A frame whose surface was recycled before this lagging reader reached it
     # is counted and skipped; a long episode-encode stall costs dropped rows,
     # never a wedged pipeline.
     video_from_camera: InputPin[
-        Annotated[Texture, StreamDelivery("ordered"), Description("Frames from the camera")]
+        Annotated[Texture, StreamDelivery("ordered"), Description("Frames from the camera"), Label("Camera")]
     ],
     stylized_from_compositor: InputPin[
-        Annotated[Texture, StreamDelivery("ordered"), Description("The composited picture")]
+        Annotated[Texture, StreamDelivery("ordered"), Description("The composited picture"), Label("Stylized video")]
     ],
     pose_from_avatar: InputPin[
-        Annotated[SolvedPose, StreamDelivery("ordered"), Description("The avatar's solved poses")]
+        Annotated[SolvedPose, StreamDelivery("ordered"), Description("The avatar's solved poses"), Label("Pose")]
     ],
     episodes_to_downstream: OutputPin[
-        Annotated[SavedEpisode, Description("One per saved episode, for observability")]
+        Annotated[SavedEpisode, Description("One per saved episode, for observability"), Label("Episodes")]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Three timestamp-joined pins in, imitation-learning episodes out.

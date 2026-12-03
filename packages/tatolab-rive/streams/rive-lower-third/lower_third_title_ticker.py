@@ -6,7 +6,7 @@
 from typing import Annotated, Callable
 
 from tatolab.rive import ViewModelValues
-from tatolab.stream import Description, Input, OutputPin, RuntimeContextLimitedAccess, node
+from tatolab.stream import Description, Input, Label, OutputPin, RuntimeContextLimitedAccess, node
 
 
 @node(execution="continuous", interval_ms=1000)
@@ -21,6 +21,7 @@ def LowerThirdTitleTicker(
             Description(
                 "View-model triggers fired, in order, with the first title, to bring the card in."
             ),
+            Label("Entrance triggers"),
         ]
     ] = Input([]),
     data: OutputPin[

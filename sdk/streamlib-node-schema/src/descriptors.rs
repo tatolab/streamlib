@@ -22,6 +22,11 @@ pub enum NodeRuntime {
 pub struct PortDescriptor {
     pub name: String,
     pub description: String,
+    /// What a person calls the port, as its author sets it beside its description, as
+    /// `Rotation depth` for `output_pool_rotation_depth`; `None` where its author sets none, and
+    /// a reader names it from its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub required: bool,
     /// Delivery profile declared by an *input* port (the destination of an
     /// iceoryx2 service) — `"newest"` or `"ordered"`. An input with a pin that
@@ -95,6 +100,7 @@ impl PortDescriptor {
         Self {
             name: name.into(),
             description: description.into(),
+            label: None,
             required,
             delivery_profile: None,
             borrow_quota: None,
@@ -122,6 +128,12 @@ impl PortDescriptor {
     pub fn flows_as_a_value(&self) -> bool {
         self.declared_pin()
             .is_some_and(|pin| pin.flow == PinFlow::Value)
+    }
+
+    /// The port, labelled `label` as its author sets it.
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// Builder-style override for whether this input takes a wire, a stored value, or both.

@@ -21,6 +21,7 @@ from tatolab.stream import (
     EncodedVideo,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextFullAccess,
@@ -93,6 +94,7 @@ def H264Encoder(
             int | None,
             NumberRange(minimum=1),
             Description("The frame rate the encoder's rate control assumes. Unset: 60."),
+            Label("Frames per second"),
         ]
     ] = Input(None),
     bitrate_bps: Input[
@@ -103,6 +105,7 @@ def H264Encoder(
                 "Target bitrate in bits per second. Unset: constant-QP encoding at the session's "
                 "balanced preset."
             ),
+            Label("Bitrate (bits/s)"),
         ]
     ] = Input(None),
     keyframe_interval_seconds: Input[

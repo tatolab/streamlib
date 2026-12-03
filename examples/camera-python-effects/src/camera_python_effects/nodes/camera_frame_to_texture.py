@@ -18,6 +18,7 @@ from typing import Annotated, Callable
 from tatolab.stream import (
     Description,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -39,13 +40,14 @@ from ..gpu_surface_conventions import (
 def CameraFrameToTexture(
     *,
     video_from_camera: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera"), Label("Camera")]
     ],
     video_to_downstream: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The same frames, in textures a kernel can bind"),
+            Label("Video"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

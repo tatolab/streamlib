@@ -18,6 +18,7 @@ import skia
 from tatolab.stream import (
     Description,
     Input,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -72,6 +73,7 @@ def NeonOverlaySource(
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The overlay, premultiplied RGBA over a transparent frame"),
+            Label("Overlay"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

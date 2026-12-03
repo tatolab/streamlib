@@ -43,7 +43,7 @@ from ._bundle_pin_type import (
     refuse_what_a_bundle_member_does_not_state,
     words_refusing_a_bundle_only_a_pin_carries,
 )
-from ._description import Description
+from ._description import Description, Label
 from ._node_declaration_refusal import NodeDeclarationFindingCode, NodeDeclarationRefusal
 from ._formerly_named import FormerlyNamed
 from ._input_declaration_annotations import INPUT_DECLARATION_ANNOTATION_CLASSES
@@ -403,11 +403,11 @@ class _PinReading:
     ) -> DeclaredPin:
         """A pin typed `object`, a type parameter or a union: wire only, stating no annotation."""
         for entry in metadata:
-            if not isinstance(entry, (Description, FormerlyNamed)):
+            if not isinstance(entry, (Description, Label, FormerlyNamed)):
                 raise self._refusal(
                     f"{self._pin_named} is typed {_name_of(written_type)}, which its link finds "
                     f"the type of, and carries {entry!r}, which only a pin of one type takes. "
-                    f"To fix: drop it; such a pin takes `FormerlyNamed` and `Description`.",
+                    f"To fix: drop it; such a pin takes `FormerlyNamed`, `Description` and `Label`.",
                     "pin_annotation_not_taken",
                 )
         type_parameter = written_type if isinstance(written_type, typing.TypeVar) else None
@@ -498,10 +498,10 @@ class _PinReading:
         linked to it carries: a variable's `value`, of the type of the port its setter is linked
         from. It states no annotation."""
         for entry in metadata:
-            if not isinstance(entry, Description):
+            if not isinstance(entry, (Description, Label)):
                 raise self._refusal(
                     f"{self._pin_named} is typed `object`, which its link finds the type of, and "
-                    f"carries {entry!r}. To fix: drop it; such a pin takes `Description`.",
+                    f"carries {entry!r}. To fix: drop it; such a pin takes `Description` and `Label`.",
                     "pin_annotation_not_taken",
                 )
         declaration: PinDeclarationOnTheWire = {"pin_type": {"kind": "any"}, "flow": "value"}
@@ -878,7 +878,7 @@ class _PinReading:
     ) -> PinAnnotations:
         annotations: PinAnnotations = {}
         for entry in metadata:
-            if isinstance(entry, (ExactNumberSize, Description, FormerlyNamed)):
+            if isinstance(entry, (ExactNumberSize, Description, Label, FormerlyNamed)):
                 continue
             if isinstance(entry, INPUT_DECLARATION_ANNOTATION_CLASSES):
                 raise self._refusal(words_refusing_an_input_declaration_annotation_on(self._pin_named, entry), "pin_annotation_not_taken")
@@ -887,8 +887,8 @@ class _PinReading:
                 raise self._refusal(
                     f"{self._pin_named} carries {entry!r}, which no pin reads. To fix: drop "
                     f"it; a pin reads `NumberRange`, `NumberStep`, `NumberUnit`, `PinMeaning`, "
-                    f"`PinControl`, `FrameRate`, `FrameRateFromInput`, `FormerlyNamed` and "
-                    f"`Description`.",
+                    f"`PinControl`, `FrameRate`, `FrameRateFromInput`, `FormerlyNamed`, "
+                    f"`Description` and `Label`.",
                     "pin_annotation_not_taken",
                 )
             if annotation_name == "frame_rate":

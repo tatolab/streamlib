@@ -17,6 +17,7 @@ from typing import Annotated, Callable
 from tatolab.stream import (
     Description,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextFullAccess,
@@ -76,11 +77,11 @@ def pip_slide_progress_at(elapsed_seconds: float) -> float:
 def BreakingNewsCompositor(
     *,
     video_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("The graded camera video")]
+        Annotated[Texture, StreamDelivery("newest"), Description("The graded camera video"), Label("Video")]
     ],
     overlay_from_neon_source: InputPin[
         Annotated[
-            Texture, StreamDelivery("newest"), Description("The premultiplied skia overlay")
+            Texture, StreamDelivery("newest"), Description("The premultiplied skia overlay"), Label("Overlay")
         ]
     ],
     avatar_from_pose_scene: InputPin[
@@ -88,6 +89,7 @@ def BreakingNewsCompositor(
             Texture,
             StreamDelivery("newest"),
             Description("The android's stage, for the picture-in-picture"),
+            Label("Avatar"),
         ]
     ],
     video_to_downstream: OutputPin[
@@ -95,6 +97,7 @@ def BreakingNewsCompositor(
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The three layers composited"),
+            Label("Video"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

@@ -88,6 +88,7 @@ pub(super) fn parse_port(
         .into_owned();
 
     let mut description = None;
+    let mut label: Option<LitStr> = None;
     let mut delivery_profile = None;
     let mut borrow_quota = None;
     let mut audio_window: Option<(proc_macro2::Span, AudioWindowContract)> = None;
@@ -142,6 +143,27 @@ pub(super) fn parse_port(
         match key_name.as_str() {
             "description" => {
                 description = Some(DeclaredDescription::parse(&content)?);
+            }
+            "label" => {
+                let stated: LitStr = content.parse().map_err(|_| {
+                    syn::Error::new(
+                        key_span,
+                        format!(
+                            "port `{name}`'s `label` takes a string literal, the words a person \
+                             calls the port by — `label = \"Rotation depth\"`"
+                        ),
+                    )
+                })?;
+                if stated.value().trim().is_empty() {
+                    return Err(syn::Error::new(
+                        stated.span(),
+                        format!(
+                            "port `{name}`'s `label` is empty — drop it, and the port is \
+                             called by its name"
+                        ),
+                    ));
+                }
+                label = Some(stated);
             }
             "value" => {
                 reject_a_value_input_key_on_an_output(direction, &name, "value", key_span)?;
@@ -270,7 +292,7 @@ pub(super) fn parse_port(
                     key.span(),
                     format!(
                         "unknown port key `{other}` — expected `delivery_profile`, \
-                         `borrow_quota`, `description`, `audio_window`, `pin_type`, \
+                         `borrow_quota`, `description`, `label`, `audio_window`, `pin_type`, \
                          `lifetime`, `flow`, `former_names`, `may_be_unset`, `takes_a_value`, \
                          `value`, `default`, `options`, `among_the_bundles_its_stream_declares`, \
                          or one of the stream fact keys `rate`, `frame_rate`, \
@@ -299,6 +321,7 @@ pub(super) fn parse_port(
             declared_ident: declared_marker_ident,
             cast_name,
             description,
+            label,
             value_type,
             default,
             chosen_from,
@@ -411,6 +434,7 @@ pub(super) fn parse_port(
         declared_marker_ident,
         cast_name,
         description,
+        label,
         delivery_profile,
         borrow_quota,
         audio_window: audio_window.map(|(_, contract)| contract),

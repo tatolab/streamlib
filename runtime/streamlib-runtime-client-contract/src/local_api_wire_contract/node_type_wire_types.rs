@@ -367,6 +367,10 @@ pub struct NodeTypePortDescribed {
     pub name: String,
     /// What it carries, as declared beside it.
     pub documentation: String,
+    /// What a person calls it, as its author sets it beside its documentation; absent where the
+    /// author sets none, and a reader names it from `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Its pin type and flow; absent on a port whose type the code does not state exactly.
     #[serde(flatten)]
     pub pin: Option<NodeTypePortPin>,

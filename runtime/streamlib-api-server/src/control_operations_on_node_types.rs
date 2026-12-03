@@ -606,6 +606,7 @@ fn a_port_read_from_source(port: &NodeTypePortReadFromSource) -> NodeTypePortDes
     NodeTypePortDescribed {
         name: port.name.clone(),
         documentation: port.description.clone(),
+        label: port.label.clone(),
         pin: None,
         annotations: Default::default(),
     }

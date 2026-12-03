@@ -29,6 +29,7 @@ from ._exposed_name_cast import (
     cast_exposed_name_to_url_safe as cast_exposed_name_to_url_safe,
 )
 from ._description import Description as Description
+from ._description import Label as Label
 from ._formerly_named import FormerlyNamed as FormerlyNamed
 from ._pin_type_narrowing import AssetMedia as AssetMedia
 from ._pin_type_narrowing import EncodedCodecs as EncodedCodecs

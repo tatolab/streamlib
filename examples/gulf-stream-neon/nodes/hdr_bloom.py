@@ -20,6 +20,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -179,7 +180,7 @@ def HdrBloomPyramid(
     ] = Input(1.6),
     knee: Input[
         Annotated[
-            float, NumberRange(minimum=0.0), Description("How softly the glow starts past the threshold.")
+            float, NumberRange(minimum=0.0), Description("How softly the glow starts past the threshold."), Label("Glow softness")
         ]
     ] = Input(0.8),
     radius: Input[

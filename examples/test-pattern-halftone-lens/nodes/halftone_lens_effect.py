@@ -13,6 +13,7 @@ from typing import Annotated, Callable
 from tatolab.stream import (
     Description,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextFullAccess,
@@ -92,13 +93,14 @@ def workgroups_covering(pixels: int) -> int:
 def HalftoneLensEffect(
     *,
     video_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames to put the lens over")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames to put the lens over"), Label("Video")]
     ],
     video_to_downstream: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(HALFTONE_FRAME_TEXTURE_FORMAT),
             Description("The same frames, dotted where the lens covers them"),
+            Label("Video"),
         ]
     ],
     ctx: RuntimeContextFullAccess,
