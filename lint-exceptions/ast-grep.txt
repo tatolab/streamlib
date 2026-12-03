@@ -107,7 +107,6 @@
 1 no-inline-test-module runtime/streamlib-engine/src/core/compiler/compiler_ops/project_node_types_listed_from_source.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/compiler/compiler_ops/shader_node_native_evaluator.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/compiler/compiler_ops/shader_node_program.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/compiler/compiler_ops/spawn_node_op.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/failure_the_node_reported_of_itself.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/hex_encoded_wire_bytes.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/node_not_ready_reports.rs

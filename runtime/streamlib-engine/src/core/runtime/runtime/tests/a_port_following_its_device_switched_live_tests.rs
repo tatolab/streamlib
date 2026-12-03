@@ -510,3 +510,206 @@ fn a_node_whose_first_build_fails_to_open_its_device_shows_that_failure() {
     );
     running.expect("a node whose build failed runs, and runs again once its device opens");
 }
+
+/// The stub device opened at `sample_rate`, in stereo, once its node's input names a rate: at `0`
+/// it would not open.
+fn the_stub_device_opened_once_a_rate_is_named(
+    sample_rate: u32,
+    opened: impl FnOnce(AudioStreamFormat) -> Result<AudioStreamFormat>,
+) -> Result<AudioStreamFormat> {
+    if sample_rate == 0 {
+        return Err(crate::core::error::Error::Configuration(
+            "the stub device would not open".to_owned(),
+        ));
+    }
+    opened(a_stub_device_format(sample_rate, 2))
+}
+
+/// A node whose `audio` port takes its window from its device, whose one computed value fails to
+/// open the stub device until its input names a rate, then opens it without settling the port.
+#[crate::sdk::node(
+    execution = reactive,
+    input("audio", delivery_profile = "ordered", audio_window = match_device, pin_type = Audio),
+    input("device_sample_rate", description = "The rate its stub device opens at; 0 opens none.", value = u32, default = 0),
+)]
+fn a_node_opening_its_device_once_asked_without_settling_its_port(
+    device_sample_rate: Input<u32>,
+    inputs: InputMailboxes,
+) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
+    let device = computed(move |_ctx| {
+        the_stub_device_opened_once_a_rate_is_named(*device_sample_rate.get(), Ok)
+    });
+    Ok(move |_ctx: &RuntimeContextLimitedAccess<'_>| {
+        let _ = device.get();
+        while inputs.read_raw("audio")?.is_some() {}
+        Ok(())
+    })
+}
+
+/// A node whose `audio` port takes its window from its device, whose one computed value fails to
+/// open the stub device until its input names a rate, then opens it and settles the port from it.
+#[crate::sdk::node(
+    execution = reactive,
+    input("audio", delivery_profile = "ordered", audio_window = match_device, pin_type = Audio),
+    input("device_sample_rate", description = "The rate its stub device opens at; 0 opens none.", value = u32, default = 0),
+)]
+fn a_node_opening_its_device_once_asked_settling_its_port(
+    device_sample_rate: Input<u32>,
+    inputs: InputMailboxes,
+) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
+    let device = {
+        let inputs = inputs.clone();
+        computed(move |_ctx| {
+            the_stub_device_opened_once_a_rate_is_named(*device_sample_rate.get(), |format| {
+                open_the_stub_device_and_settle_the_port_from_it(&inputs, format)
+            })
+        })
+    };
+    Ok(move |_ctx: &RuntimeContextLimitedAccess<'_>| {
+        let _ = device.get();
+        while inputs.read_raw("audio")?.is_some() {}
+        Ok(())
+    })
+}
+
+fn the_node_opening_its_device_once_asked_without_settling_its_port()
+-> crate::core::descriptors::NodeClassImportPath {
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| {
+        NODE_REGISTRY.register::<ANodeOpeningItsDeviceOnceAskedWithoutSettlingItsPort::Node>()
+    });
+    ANodeOpeningItsDeviceOnceAskedWithoutSettlingItsPort::Node::node_class_import_path()
+}
+
+fn the_node_opening_its_device_once_asked_settling_its_port()
+-> crate::core::descriptors::NodeClassImportPath {
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| {
+        NODE_REGISTRY.register::<ANodeOpeningItsDeviceOnceAskedSettlingItsPort::Node>()
+    });
+    ANodeOpeningItsDeviceOnceAskedSettlingItsPort::Node::node_class_import_path()
+}
+
+/// The diagnostics of `stream`'s nodes once one of them is none of `shown_until`, or when the
+/// wait ends.
+fn the_diagnostics_once_one_is_not(
+    stream: &LoadedStreamInThisRuntime,
+    shown_until: &[streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire],
+) -> Vec<streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire> {
+    crate::core::runtime::a_stream_of_one_node_for_a_test::once_it_holds(
+        || stream.diagnostics_of_its_nodes(),
+        |diagnostics| {
+            diagnostics
+                .iter()
+                .any(|diagnostic| !shown_until.contains(&diagnostic.kind))
+        },
+    )
+}
+
+/// `stream`'s node `node`, whose first build failed and which runs showing that failure, with its
+/// device asked to open at 48 kHz.
+fn the_device_asked_to_open_after_its_first_build_failed(
+    stream: &LoadedStreamInThisRuntime,
+    node: &NodeRunId,
+) {
+    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
+
+    let first_build = the_diagnostics_once_one_is_not(
+        stream,
+        &[DiagnosticKindOnTheWire::ComputedValueNotYetBuilt],
+    );
+    let [failed] = first_build
+        .try_into()
+        .expect("the first build's failure, and nothing else");
+    assert_eq!(
+        failed.kind,
+        DiagnosticKindOnTheWire::ComputedValueBuildFailed,
+        "{failed:?}"
+    );
+    stream
+        .wait_until_every_node_is_running(Duration::from_secs(5))
+        .expect("a node whose first build failed runs");
+    stream
+        .set_the_input_values_of_a_node(
+            node,
+            vec![InputValueSetOnANode {
+                input: "device_sample_rate".to_owned(),
+                member: None,
+                value: Some(json!(48_000)),
+            }],
+        )
+        .expect("the device is asked to open while the stream runs");
+}
+
+/// Mental-revert: a port checked only while the node sets up is never refused once its first
+/// build failed: the build landing after the input changed leaves the node running with no
+/// diagnostic, and its port hands it nothing.
+#[test]
+#[serial]
+fn a_node_whose_failed_first_build_lands_without_settling_its_port_fails_as_never_settled() {
+    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
+
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let (stream, node) = a_started_stream_feeding_a_node_of(
+        &runner,
+        project_directory.path(),
+        the_node_opening_its_device_once_asked_without_settling_its_port(),
+    );
+
+    the_device_asked_to_open_after_its_first_build_failed(&stream, &node);
+    // The build failed before shows until the new one runs, which shows building until it lands.
+    let after_it_landed = the_diagnostics_once_one_is_not(
+        &stream,
+        &[
+            DiagnosticKindOnTheWire::ComputedValueBuildFailed,
+            DiagnosticKindOnTheWire::ComputedValueNotYetBuilt,
+        ],
+    );
+    let state = the_state_of(&stream, &node);
+    runner.shut_down().expect("the engine shuts down");
+
+    let [failure] = after_it_landed
+        .try_into()
+        .expect("a port the landed build left unsettled fails its node, and nothing else");
+    assert_eq!(
+        failure.kind,
+        DiagnosticKindOnTheWire::DeviceStreamFormatNeverSettled,
+        "{failure:?}"
+    );
+    assert!(
+        failure.words.contains("match_device") && failure.words.contains("audio"),
+        "{failure:?}"
+    );
+    assert_eq!(
+        state.failure_cause(),
+        Some(crate::core::graph::NodeFailureCause::DeviceStreamFormatNeverSettled)
+    );
+}
+
+/// Mental-revert: a watch that refuses the port whenever the failed build lands, settled or not,
+/// fails a node whose device settled its port as it opened.
+#[test]
+#[serial]
+fn a_node_whose_failed_first_build_lands_settling_its_port_runs_on() {
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let (stream, node) = a_started_stream_feeding_a_node_of(
+        &runner,
+        project_directory.path(),
+        the_node_opening_its_device_once_asked_settling_its_port(),
+    );
+
+    the_device_asked_to_open_after_its_first_build_failed(&stream, &node);
+    let window = the_window_once_it_is(&stream, &node, &a_device_window(48_000, 2));
+    // Longer than the build takes to land once it settled the port, and than the watch takes to
+    // look again, so a refusal it made would show.
+    std::thread::sleep(Duration::from_millis(200));
+    let still_running = stream.wait_until_every_node_is_running(Duration::from_secs(1));
+    let diagnostics = stream.diagnostics_of_its_nodes();
+    runner.shut_down().expect("the engine shuts down");
+
+    assert_eq!(window, a_device_window(48_000, 2));
+    still_running.expect("a settled port fails nothing");
+    assert!(diagnostics.is_empty(), "nothing failed: {diagnostics:?}");
+}

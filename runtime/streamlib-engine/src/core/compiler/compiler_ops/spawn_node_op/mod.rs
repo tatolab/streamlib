@@ -18,13 +18,16 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::thread_runner::full_access_grant_or_fail_the_node_as_untrusted;
 use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
-    FirstBuildsOfItsComputedValues, Graph, GraphNodeWithComponents, NodeFailureCause,
-    NodeInstanceWithItsOutOfProcessLinkWiring, NodeLossCounts, NodeReadyBarrierComponent,
-    NodeRunId, ObservableNodeState, ShutdownChannelComponent, StateComponent,
-    StepProgressOfOneNodeComponent, ThreadHandleComponent,
+    Graph, GraphNodeWithComponents, NodeFailureCause, NodeInstanceWithItsOutOfProcessLinkWiring,
+    NodeLossCounts, NodeReadyBarrierComponent, NodeRunId, ObservableNodeState,
+    ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
+    ThreadHandleComponent,
 };
 use crate::core::nodes::NodeState;
 use crate::core::runtime::what_a_panic_said;
+
+mod port_left_unsettled_refusal;
+use port_left_unsettled_refusal::refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format;
 
 #[tracing::instrument(name = "compiler.spawn_node", skip(graph_arc, runtime_ctx), fields(node_run_id = node_run_id.as_ref()))]
 pub(crate) fn spawn_node(
@@ -447,25 +450,25 @@ fn spawn_dedicated_thread(
                         guard.iceoryx2_input_mailboxes_inner()
                     };
 
-                    if let Err(e) =
-                        refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
-                            input_mailboxes.as_deref(),
+                    // Held for as long as the node's thread runs, which ends the watch.
+                    let _refusal_once_a_failed_first_build_lands =
+                        match refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
+                            input_mailboxes,
                             &state_arc,
                             &shutdown_rx,
                             &node_type,
-                        )
-                    {
-                        tracing::error!(
-                            "[{}] a port its first builds left unsettled: {}",
-                            proc_id_clone,
-                            e
-                        );
-                        state_arc.fail_as(
-                            NodeFailureCause::DeviceStreamFormatNeverSettled,
-                            format!("a port its first builds left unsettled: {e}"),
-                        );
-                        return;
-                    }
+                            &proc_id_clone,
+                        ) {
+                            Ok(watch) => watch,
+                            Err(words) => {
+                                tracing::error!("[{}] {}", proc_id_clone, words);
+                                state_arc.fail_as(
+                                    NodeFailureCause::DeviceStreamFormatNeverSettled,
+                                    words,
+                                );
+                                return;
+                            }
+                        };
 
                     // A node shut down while it set up or waited is stopping, not running; its
                     // loop takes the shutdown and tears it down.
@@ -510,57 +513,6 @@ fn spawn_dedicated_thread(
     }
 
     Ok(())
-}
-
-/// How long the wait for a node's first builds sleeps between two looks at them.
-const A_LOOK_AT_THE_FIRST_BUILDS_EVERY: std::time::Duration = std::time::Duration::from_millis(2);
-
-/// Refuse the first port of `input_mailboxes` still awaiting the format of its node's device
-/// stream once every computed value of the node has its first value, since the build that opens
-/// the device a node's inputs name settles the port as it opens it. A node with no such port after
-/// its body ran waits for nothing. Not refused: a node one of whose first builds failed for good,
-/// whose device may be what failed it and which shows that failure, and a node shut down while it
-/// waits.
-fn refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
-    input_mailboxes: Option<&crate::iceoryx2::InputMailboxesInner>,
-    state: &ObservableNodeState,
-    shutdown_rx: &crossbeam_channel::Receiver<()>,
-    node_type: &streamlib_node_schema::NodeClassImportPath,
-) -> Result<()> {
-    let Some(input_mailboxes) = input_mailboxes else {
-        return Ok(());
-    };
-    let the_first_port_still_awaiting = || {
-        input_mailboxes
-            .input_ports_still_awaiting_their_device_stream_format()
-            .into_iter()
-            .min()
-    };
-    if the_first_port_still_awaiting().is_none() {
-        return Ok(());
-    }
-    // Looked at, never taken: the node's loop takes the shutdown and tears the node down.
-    let shut_down = || !shutdown_rx.is_empty();
-    loop {
-        if shut_down() {
-            return Ok(());
-        }
-        match state.first_builds_of_its_computed_values() {
-            FirstBuildsOfItsComputedValues::EveryOneLanded => break,
-            FirstBuildsOfItsComputedValues::OneFailed => return Ok(()),
-            FirstBuildsOfItsComputedValues::StillBuilding => {}
-        }
-        std::thread::sleep(A_LOOK_AT_THE_FIRST_BUILDS_EVERY);
-    }
-    if shut_down() {
-        return Ok(());
-    }
-    match the_first_port_still_awaiting() {
-        Some(port) => Err(crate::iceoryx2::refuse_an_unsettled_match_device_sentinel(
-            node_type, &port,
-        )),
-        None => Ok(()),
-    }
 }
 
 /// Run `the_nodes_thread`, the node's setup and loop, and fail the node for good as panicked
@@ -621,296 +573,4 @@ fn clone_shutdown_wake_fd(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
-    use crate::core::nodes::NodeInstance;
-    use std::sync::mpsc;
-    use std::thread;
-    use std::time::Duration;
-    use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
-
-    #[test]
-    fn a_node_whose_first_builds_settled_no_match_device_contract_is_refused_naming_the_port() {
-        let node = a_device_matched_audio_consumer_whose_port_is(|mailboxes| {
-            mailboxes.add_port_awaiting_its_device_stream_format(
-                "audio",
-                crate::iceoryx2::DeliveryProfile::ORDERED_DEPTH,
-                crate::iceoryx2::ReadMode::ReadNextInOrder,
-            )
-        });
-
-        let refusal = the_refusal_once_its_first_builds_landed_of(&node)
-            .expect_err("nothing settled the sentinel")
-            .to_string();
-
-        assert!(
-            refusal.contains("match_device")
-                && refusal.contains("first build of a")
-                && refusal.contains("audio"),
-            "the refusal must name the sentinel, where it resolves, and the port; got {refusal}"
-        );
-    }
-
-    #[test]
-    fn a_node_whose_first_builds_settled_its_contract_is_not_refused() {
-        let node = a_device_matched_audio_consumer_whose_port_is(|mailboxes| {
-            mailboxes.add_port_awaiting_its_device_stream_format(
-                "audio",
-                crate::iceoryx2::DeliveryProfile::ORDERED_DEPTH,
-                crate::iceoryx2::ReadMode::ReadNextInOrder,
-            );
-            mailboxes
-                .settle_a_ports_device_matched_audio_window_contract(
-                    "audio",
-                    &crate::iceoryx2::AudioWindowContractMatchingADeviceStream {
-                        device_stream_format: crate::core::context::AudioStreamFormat {
-                            sample_rate: 48_000,
-                            channels: 2,
-                            sample_format: crate::core::context::AudioSampleFormat::F32,
-                        },
-                        window_size_in_per_channel_samples: 480,
-                        hop_in_per_channel_samples: 480,
-                    },
-                )
-                .expect("a device format settles the contract");
-        });
-
-        the_refusal_once_its_first_builds_landed_of(&node)
-            .expect("a settled port is not a wiring error");
-    }
-
-    #[test]
-    fn a_node_holding_no_input_mailboxes_is_not_refused() {
-        use crate::core::nodes::GeneratedNode;
-
-        crate::core::test_support::ensure_test_mocks_registered();
-        let node = NodeInstance::new(Box::new(
-            crate::core::test_support::MockOutputOnlyNode::Node::from_config(Default::default())
-                .expect("the mock constructs from its default config"),
-        ));
-
-        the_refusal_once_its_first_builds_landed_of(&node)
-            .expect("a node with no input mailboxes has no sentinel to settle");
-    }
-
-    /// What `node`, whose body declared no computed value, is refused for once its first builds
-    /// landed, which they did as its body ran.
-    fn the_refusal_once_its_first_builds_landed_of(node: &NodeInstance) -> Result<()> {
-        let (_shutdown_tx, shutdown_rx) = crossbeam_channel::bounded(1);
-        refuse_a_port_its_first_builds_left_awaiting_its_device_stream_format(
-            node.iceoryx2_input_mailboxes_inner().as_deref(),
-            &ObservableNodeState::new(NodeState::Idle),
-            &shutdown_rx,
-            &a_device_matched_node_type(),
-        )
-    }
-
-    fn a_device_matched_node_type() -> streamlib_node_schema::NodeClassImportPath {
-        crate::core::test_support::MockDeviceMatchedAudioConsumerNode::Node::node_class_import_path(
-        )
-    }
-
-    /// The `match_device` mock, with its input mailboxes put into whatever state
-    /// `arrange` leaves them in.
-    fn a_device_matched_audio_consumer_whose_port_is(
-        arrange: impl FnOnce(&crate::iceoryx2::InputMailboxesInner),
-    ) -> NodeInstance {
-        use crate::core::nodes::GeneratedNode;
-
-        crate::core::test_support::ensure_test_mocks_registered();
-        let mut node = NodeInstance::new(Box::new(
-            crate::core::test_support::MockDeviceMatchedAudioConsumerNode::Node::from_config(
-                Default::default(),
-            )
-            .expect("the mock constructs from its default config"),
-        ));
-        node.install_iceoryx2_resources()
-            .expect("the mock accepts its iceoryx2 resources");
-        arrange(
-            &node
-                .iceoryx2_input_mailboxes_inner()
-                .expect("a windowed consumer holds input mailboxes"),
-        );
-        node
-    }
-
-    #[test]
-    fn untrusted_tier_gate_refuses_and_marks_error() {
-        let state = Arc::new(ObservableNodeState::new(NodeState::Idle));
-        let proc_id = NodeRunId::from("test.untrusted");
-        let grant = full_access_grant_or_fail_the_node_as_untrusted(
-            IsolationTier::Untrusted,
-            &state,
-            &proc_id,
-            "setup()",
-        );
-        assert!(
-            grant.is_none(),
-            "untrusted tier must not yield a FullAccess grant"
-        );
-        assert_eq!(
-            state.current(),
-            NodeState::Error,
-            "the refused untrusted setup must mark the node Error"
-        );
-        assert_eq!(
-            state.failure().map(|failure| failure.cause.on_the_wire()),
-            Some(DiagnosticKindOnTheWire::NodeIsolationTierUntrusted)
-        );
-    }
-
-    /// A node whose thread panics, in its setup or a frame, fails for good as panicked, with
-    /// what the panic said; a thread that ends without one leaves the node's state alone.
-    ///
-    /// Mental-revert: without the catch the panic ends the thread and the node reads as
-    /// running forever.
-    #[test]
-    fn a_node_whose_thread_panics_fails_as_panicked() {
-        let state = ObservableNodeState::new(NodeState::Running);
-        fail_the_node_as_panicked_when_its_thread_panics(
-            &NodeRunId::from("Pcamera"),
-            &state,
-            || panic!("index out of bounds: the len is 3 but the index is 7"),
-        );
-        assert_eq!(state.current(), NodeState::Error);
-        let failure = state.failure().expect("the panic is the failure");
-        assert_eq!(
-            failure.cause.on_the_wire(),
-            DiagnosticKindOnTheWire::NodePanicked
-        );
-        assert_eq!(
-            failure.words,
-            "its thread panicked: index out of bounds: the len is 3 but the index is 7"
-        );
-
-        let ended_cleanly = ObservableNodeState::new(NodeState::Running);
-        fail_the_node_as_panicked_when_its_thread_panics(
-            &NodeRunId::from("Pcamera"),
-            &ended_cleanly,
-            || {},
-        );
-        assert_eq!(ended_cleanly.current(), NodeState::Running);
-        assert_eq!(ended_cleanly.failure(), None);
-    }
-
-    #[test]
-    fn trusted_tier_gate_yields_grant_and_leaves_state() {
-        let state = Arc::new(ObservableNodeState::new(NodeState::Idle));
-        let proc_id = NodeRunId::from("test.trusted");
-        let grant = full_access_grant_or_fail_the_node_as_untrusted(
-            IsolationTier::TrustedInstalled,
-            &state,
-            &proc_id,
-            "setup()",
-        );
-        assert!(
-            grant.is_some(),
-            "trusted tier must yield a FullAccess grant"
-        );
-        assert_eq!(
-            state.current(),
-            NodeState::Idle,
-            "the trusted path must not touch node state"
-        );
-    }
-
-    fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
-        match GpuContext::init_for_platform_sync() {
-            Ok(gpu) => Some(gpu),
-            Err(e) => {
-                eprintln!("{test_name}: no GPU device ({e}) — skipping");
-                None
-            }
-        }
-    }
-
-    /// Regression for #867 — subprocess host setup must not hold the
-    /// escalate gate against a concurrent escalate from the
-    /// bridge's escalate worker.
-    ///
-    /// Reproduces the deadlock the engine fix prevents: a setup body
-    /// (simulating a subprocess host's `__generated_setup` IPC wait)
-    /// blocks on another thread that's trying to acquire its own
-    /// `sandbox.escalate` (simulating the bridge's escalate worker). With
-    /// the fix, `run_setup_phase` for `Python` / `TypeScript` skips
-    /// the outer wrap so the concurrent escalate proceeds and the
-    /// setup body completes. Mentally revert the runtime branch
-    /// (always wrap in `sandbox.escalate`) — this test hangs past
-    /// the 5-second timeout and fails.
-    #[test]
-    fn subprocess_host_setup_phase_does_not_block_concurrent_escalate() {
-        const TEST: &str = "subprocess_host_setup_phase_does_not_block_concurrent_escalate";
-        let Some(gpu) = gpu_or_skip(TEST) else {
-            return;
-        };
-
-        let runtime = NodeRuntime::Python;
-        let gpu_handle = gpu.clone();
-        let result = run_setup_phase(runtime.clone(), &gpu, || {
-            let sandbox = GpuContextLimitedAccess::new(gpu_handle);
-            let (done_tx, done_rx) = mpsc::channel();
-            thread::spawn(move || {
-                let inner = sandbox.escalate(|_full| Ok::<(), Error>(()));
-                let _ = done_tx.send(inner);
-            });
-            done_rx
-                .recv_timeout(Duration::from_secs(5))
-                .map_err(|_| {
-                    Error::Runtime(format!(
-                        "{TEST}: concurrent escalate did not complete within 5s \
-                         (runtime={runtime:?}) — outer setup-phase wrap is holding \
-                         node_setup_lock against the bridge's escalate worker \
-                         (#867)"
-                    ))
-                })?
-                .map_err(|e| Error::Runtime(format!("{TEST}: inner escalate failed: {e}")))
-        });
-        result.unwrap_or_else(|e| panic!("{TEST} (runtime={runtime:?}): {e}"));
-    }
-
-    /// Mirror of [`subprocess_host_setup_phase_does_not_block_concurrent_escalate`]
-    /// for the Rust-runtime arm.
-    ///
-    /// The historical Rust-branch wrap held the escalate gate around
-    /// every `setup_body`, so a concurrent escalate from another
-    /// thread blocked until the body returned. [`run_setup_phase`] is
-    /// a passthrough for every runtime, and a concurrent escalate
-    /// from inside the body must complete promptly because no other
-    /// gate-holder exists.
-    ///
-    /// Mentally revert the [`run_setup_phase`] change (re-add the
-    /// outer `sandbox.escalate(...)` wrap) — this test hangs past
-    /// the 500ms inner timeout because the wrap would re-acquire the
-    /// gate held by the inner thread.
-    #[test]
-    fn rust_node_setup_phase_does_not_hold_gate_against_concurrent_escalate() {
-        const TEST: &str = "rust_node_setup_phase_does_not_hold_gate_against_concurrent_escalate";
-        let Some(gpu) = gpu_or_skip(TEST) else {
-            return;
-        };
-
-        let gpu_handle = gpu.clone();
-        let result = run_setup_phase(NodeRuntime::Rust, &gpu, || {
-            let sandbox = GpuContextLimitedAccess::new(gpu_handle);
-            let (done_tx, done_rx) = mpsc::channel();
-            thread::spawn(move || {
-                let inner = sandbox.escalate(|_full| Ok::<(), Error>(()));
-                let _ = done_tx.send(inner);
-            });
-            done_rx
-                .recv_timeout(Duration::from_secs(5))
-                .map_err(|_| {
-                    Error::Runtime(format!(
-                        "{TEST}: concurrent escalate did not complete within 5s — \
-                         run_setup_phase's Rust arm appears to be holding the \
-                         escalate gate against a worker-thread escalate dispatch \
-                         (regression of #1072 — gate management belongs in \
-                         NodeInstance::setup, not run_setup_phase)"
-                    ))
-                })?
-                .map_err(|e| Error::Runtime(format!("{TEST}: inner escalate failed: {e}")))
-        });
-        result.unwrap_or_else(|e| panic!("{TEST}: {e}"));
-    }
-}
+mod tests;
