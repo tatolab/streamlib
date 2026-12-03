@@ -143,6 +143,14 @@ impl Runner {
         };
 
         while observe().is_continue() {
+            // On macOS the engine's caller blocks here on the main thread, which
+            // runs its run loop meanwhile: CoreMediaIO applies a camera that
+            // appears later only there.
+            #[cfg(target_os = "macos")]
+            crate::apple::main_run_loop::wait_running_the_main_run_loop(
+                crate::core::runtime::RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL,
+            );
+            #[cfg(not(target_os = "macos"))]
             std::thread::sleep(
                 crate::core::runtime::RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL,
             );

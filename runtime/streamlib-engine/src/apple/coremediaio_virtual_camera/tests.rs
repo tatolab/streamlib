@@ -19,7 +19,9 @@ fn the_camera_absent_or_fed_elsewhere_is_the_devices_refusal() {
             WhyTheDeviceRefused::Missing,
         ),
         (
-            CoreMediaIoCameraRefusal::CameraFedByAnotherStream,
+            CoreMediaIoCameraRefusal::CameraFedByAnotherStream {
+                camera_name: "Desk".to_owned(),
+            },
             WhyTheDeviceRefused::Busy,
         ),
     ] {
@@ -30,8 +32,31 @@ fn the_camera_absent_or_fed_elsewhere_is_the_devices_refusal() {
         assert_eq!(device_refusal.why, why);
         assert_eq!(device_refusal.words, words);
     }
-    assert!(matches!(
-        Error::from(CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream),
-        Error::Runtime(_)
-    ));
+    for refusal in [
+        CoreMediaIoCameraRefusal::CameraWithoutItsSinkStream,
+        CoreMediaIoCameraRefusal::CameraNotAdded {
+            camera_name: "Desk".to_owned(),
+        },
+    ] {
+        assert!(matches!(Error::from(refusal), Error::Runtime(_)));
+    }
+}
+
+/// Tato Studio Camera keeps its own device; every other name has a device of its own, the
+/// same on every run, so applications find a stream's camera where they left it.
+///
+/// Mental revert: derive the UID from anything but the name, and a stream that plays again
+/// presents a camera applications have never seen.
+#[test]
+fn each_camera_name_has_one_device_uid_of_its_own() {
+    assert_eq!(
+        device_uid_for_camera(TATO_STUDIO_CAMERA_NAME),
+        TATO_STUDIO_CAMERA_DEVICE_UID
+    );
+    let desk = device_uid_for_camera("Desk");
+    assert_eq!(desk, device_uid_for_camera("Desk"));
+    assert_ne!(desk, device_uid_for_camera("Stage"));
+    assert_ne!(desk, TATO_STUDIO_CAMERA_DEVICE_UID);
+    assert_eq!(desk, desk.to_uppercase());
+    assert!(Uuid::parse_str(&desk).is_ok());
 }

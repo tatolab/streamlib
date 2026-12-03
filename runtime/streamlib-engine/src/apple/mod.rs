@@ -13,6 +13,8 @@ pub(crate) mod corevideo_ffi;
 pub(crate) mod folder_moved_to_the_trash;
 pub(crate) mod imported_iosurface_storage_buffers_kept_for_recycling;
 pub(crate) mod iosurface;
+#[cfg(target_os = "macos")]
+pub(crate) mod main_run_loop;
 pub(crate) mod media_clock;
 pub(crate) mod vimage_ffi;
 
