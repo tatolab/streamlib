@@ -220,8 +220,8 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
 
     let held_for = Duration::from_secs(1);
     std::thread::sleep(held_for);
-    stream.set_its_stream_time_held(false);
     let released_at = Instant::now();
+    stream.set_its_stream_time_held(false);
     assert!(!stream.stream_time_is_held());
     let ticks_at_the_release = taken_by("ticks").len();
     wait_for("ticks", ticks_at_the_release, 3);
