@@ -295,14 +295,19 @@ class ParentProcessBridge:
         """
         while not self._the_parent_is_gone.is_set():
             try:
-                return self._lifecycle_commands.get_nowait()
+                command = self._lifecycle_commands.get_nowait()
             except queue.Empty:
-                pass
-            wait_until_readable(
-                self._lifecycle_command_arrival_read_fd,
-                LONGEST_LIFECYCLE_COMMAND_WAIT_SECONDS,
-            )
-            self.clear_lifecycle_command_arrivals()
+                wait_until_readable(
+                    self._lifecycle_command_arrival_read_fd,
+                    LONGEST_LIFECYCLE_COMMAND_WAIT_SECONDS,
+                )
+                self.clear_lifecycle_command_arrivals()
+                continue
+            # The pipe was cleared for every command waiting; one taken leaves
+            # the rest announced, for a waiter that only watches the pipe.
+            if not self._lifecycle_commands.empty():
+                self._announce_a_lifecycle_command()
+            return command
         # Drained before the latch is believed: the reader sets it before it
         # queues the end of the channel, so commands the parent sent before it
         # let go — a `stop` and a `teardown` it wrote on its way out — are
@@ -353,6 +358,9 @@ class ParentProcessBridge:
         # drains the queue, so a byte written first could be cleared by a drain
         # that ran before the command was there to take.
         self._lifecycle_commands.put(command)
+        self._announce_a_lifecycle_command()
+
+    def _announce_a_lifecycle_command(self) -> None:
         try:
             os.write(self._lifecycle_command_arrival_write_fd, b"\x01")
         except BlockingIOError:
