@@ -323,17 +323,19 @@ impl InstalledInputPortAudioWindowing {
     }
 
     /// Why this port cannot take a contract settled from a device stream, or
-    /// `None` when it is waiting for exactly that.
+    /// `None` when it can: it is waiting for one, or `settled_from_its_device`
+    /// says it already windows by one, which a device opened anew replaces.
     ///
     /// The state, not a bare bool: the difference between "you declared no
-    /// contract" and "this is already settled" is the whole of what a caller
-    /// needs to fix it.
-    fn why_it_cannot_be_settled(&self) -> Option<&'static str> {
+    /// contract" and "you declared its values outright" is the whole of what a
+    /// caller needs to fix it.
+    fn why_it_cannot_be_settled(&self, settled_from_its_device: bool) -> Option<&'static str> {
         match self {
             InstalledInputPortAudioWindowing::AwaitingItsDeviceStreamFormat => None,
             InstalledInputPortAudioWindowing::NotWindowed => Some("it declares no window contract"),
+            InstalledInputPortAudioWindowing::Windowed(_) if settled_from_its_device => None,
             InstalledInputPortAudioWindowing::Windowed(_) => {
-                Some("its contract is already settled")
+                Some("its contract states its values outright")
             }
         }
     }
@@ -938,9 +940,11 @@ impl InputMailboxes {
         }
     }
 
+    /// Window `port`, which declares `audio_window = match_device`, by the device stream its
+    /// node opened: in its body, or in the computed value that opens the device again when the
+    /// device changes, whose new format replaces the one settled before.
     pub fn settle_a_ports_device_matched_audio_window_contract(
         &self,
-        _full_access_gate: &crate::core::context::RuntimeContextFullAccess<'_>,
         port: &str,
         matching: &AudioWindowContractMatchingADeviceStream,
     ) -> Result<()> {

@@ -1,0 +1,199 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A node whose audio input port takes its window from its device, its device switched to one of
+//! another rate and channel count while its stream runs: the port windows by the new device, as
+//! it would had the stream opened on it.
+
+use std::sync::Once;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::core::context::{AudioSampleFormat, AudioStreamFormat, RuntimeContextLimitedAccess};
+use crate::core::graph::{InputLinkPortRef, NodeRunId, OutputLinkPortRef};
+use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
+use crate::core::runtime::streams_loaded_in_this_runtime::loaded_stream::InputValueSetOnANode;
+use crate::iceoryx2::{AudioWindowContractMatchingADeviceStream, InputMailboxes};
+use crate::sdk::nodes::{Input, computed};
+
+/// The rate and channel count the stub device opens at before any is set: the default device's.
+const THE_DEFAULT_DEVICES_FORMAT: (u32, u32) = (48_000, 2);
+
+/// Open the stub device, which opens at whatever `sample_rate` and `channels` it is given, and
+/// settle the node's `audio` port from the format it opened at, its window ten milliseconds of it.
+fn open_the_stub_device_and_settle_the_port_from_it(
+    inputs: &InputMailboxes,
+    (sample_rate, channels): (u32, u32),
+) -> Result<AudioStreamFormat> {
+    let opened_at = AudioStreamFormat {
+        sample_rate,
+        channels,
+        sample_format: AudioSampleFormat::F32,
+    };
+    inputs.settle_a_ports_device_matched_audio_window_contract(
+        "audio",
+        &AudioWindowContractMatchingADeviceStream {
+            device_stream_format: opened_at,
+            window_size_in_per_channel_samples: sample_rate / 100,
+            hop_in_per_channel_samples: sample_rate / 100,
+        },
+    )?;
+    Ok(opened_at)
+}
+
+/// A node whose `audio` port windows by its stub device: its body opens the default device, as
+/// its setup must settle the port, and its one computed value opens the device its inputs name
+/// whenever they change.
+#[crate::sdk::node(
+    execution = reactive,
+    input("audio", delivery_profile = "ordered", audio_window = match_device, pin_type = Audio),
+    input("device_sample_rate", description = "The rate its stub device opens at.", value = u32, default = 48_000),
+    input("device_channels", description = "The channel count its stub device opens at.", value = u32, default = 2),
+)]
+fn a_node_following_its_stub_device(
+    device_sample_rate: Input<u32>,
+    device_channels: Input<u32>,
+    inputs: InputMailboxes,
+) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
+    open_the_stub_device_and_settle_the_port_from_it(&inputs, THE_DEFAULT_DEVICES_FORMAT)?;
+    let device = {
+        let inputs = inputs.clone();
+        computed(move |_ctx| {
+            open_the_stub_device_and_settle_the_port_from_it(
+                &inputs,
+                (*device_sample_rate.get(), *device_channels.get()),
+            )
+        })
+    };
+    Ok(move |_ctx: &RuntimeContextLimitedAccess<'_>| {
+        let _ = device.get();
+        while inputs.read_raw("audio")?.is_some() {}
+        Ok(())
+    })
+}
+
+fn the_node_following_its_stub_device() -> crate::core::descriptors::NodeClassImportPath {
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| NODE_REGISTRY.register::<ANodeFollowingItsStubDevice::Node>());
+    ANodeFollowingItsStubDevice::Node::node_class_import_path()
+}
+
+/// The `audio_window` the graph renders on `node`'s `audio` port.
+fn the_window_rendered_on_the_audio_port_of(
+    stream: &LoadedStreamInThisRuntime,
+    node: &NodeRunId,
+) -> Value {
+    stream.compiler.scope(|graph, _tx| {
+        let rendered = serde_json::to_value(crate::core::json_schema::GraphNodeOutput::from(
+            graph
+                .traversal()
+                .v(node)
+                .first()
+                .expect("the node is in the graph"),
+        ))
+        .expect("a node renders");
+        rendered["ports"]["inputs"]
+            .as_array()
+            .and_then(|inputs| inputs.iter().find(|port| port["name"] == "audio"))
+            .map(|port| port["audio_window"].clone())
+            .unwrap_or(Value::Null)
+    })
+}
+
+fn a_device_window(sample_rate: u32, channels: u32) -> Value {
+    json!({
+        "resolved_from": "device",
+        "sample_rate": sample_rate,
+        "channels": channels,
+        "dtype": "f32",
+        "window_size": sample_rate / 100,
+        "hop": sample_rate / 100,
+    })
+}
+
+/// What `stream` renders on `node`'s `audio` port once it is `expected`, or when the wait ends.
+fn the_window_once_it_is(
+    stream: &LoadedStreamInThisRuntime,
+    node: &NodeRunId,
+    expected: &Value,
+) -> Value {
+    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    loop {
+        let rendered = the_window_rendered_on_the_audio_port_of(stream, node);
+        if rendered == *expected || Instant::now() >= deadline {
+            return rendered;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Mental-revert: a port settled once refuses the computed value's settle from the device
+/// switched to, so the build fails and the port keeps the 48 kHz stereo window of 480.
+#[test]
+#[serial]
+fn a_device_switched_live_to_another_format_settles_the_ports_window_again() {
+    use crate::core::test_support::MockChannelsSourceNode;
+
+    crate::core::test_support::ensure_test_mocks_registered();
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let stream =
+        an_empty_stream_loaded_into(&runner, project_directory.path(), "device-switched-live");
+    let source = stream
+        .add_node(NodeSpec::new(
+            MockChannelsSourceNode::node_class_import_path(),
+            Value::Null,
+        ))
+        .expect("the source is added");
+    let follower = stream
+        .add_node(NodeSpec::new(
+            the_node_following_its_stub_device(),
+            Value::Null,
+        ))
+        .expect("the node following its device is added");
+    stream
+        .connect(
+            OutputLinkPortRef::new(source.as_str(), "audio"),
+            InputLinkPortRef::new(follower.as_str(), "audio"),
+        )
+        .expect("the link is queued");
+    stream.start().expect("the stream starts");
+    stream
+        .wait_until_every_node_is_running(Duration::from_secs(30))
+        .expect("every node runs");
+    let on_the_default_device =
+        the_window_once_it_is(&stream, &follower, &a_device_window(48_000, 2));
+
+    stream
+        .set_the_input_values_of_a_node(
+            &follower,
+            vec![
+                InputValueSetOnANode {
+                    input: "device_sample_rate".to_owned(),
+                    member: None,
+                    value: Some(json!(44_100)),
+                },
+                InputValueSetOnANode {
+                    input: "device_channels".to_owned(),
+                    member: None,
+                    value: Some(json!(1)),
+                },
+            ],
+        )
+        .expect("the device is switched while the stream runs");
+    let on_the_device_switched_to =
+        the_window_once_it_is(&stream, &follower, &a_device_window(44_100, 1));
+    let still_running = stream.wait_until_every_node_is_running(Duration::from_secs(1));
+    let diagnostics = stream.diagnostics_of_its_nodes();
+    runner.shut_down().expect("the engine shuts down");
+
+    assert_eq!(on_the_default_device, a_device_window(48_000, 2));
+    assert_eq!(
+        on_the_device_switched_to,
+        a_device_window(44_100, 1),
+        "the port windows by the device switched to"
+    );
+    still_running.expect("the switch fails nothing");
+    assert!(diagnostics.is_empty(), "nothing failed: {diagnostics:?}");
+}

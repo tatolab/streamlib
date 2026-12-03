@@ -179,20 +179,35 @@ impl InputMailboxesInner {
             },
         )?;
 
+        let settled_before = self
+            .device_matched_audio_window_contracts
+            .settled_for_input_port(port);
         let mut ports = self.ports.lock();
         if let Some(existing) = ports.get_mut(port) {
-            if let Some(refusal) = existing.audio_windowing.why_it_cannot_be_settled() {
+            if let Some(refusal) = existing
+                .audio_windowing
+                .why_it_cannot_be_settled(settled_before.is_some())
+            {
                 return Err(Error::Configuration(format!(
                     "input port '{port}' cannot be settled from a device stream: {refusal}. \
                      Only a port declaring `audio_window = match_device` resolves from the \
                      device its node opened"
                 )));
             }
+            // A device opened again in the format it had keeps the stage it
+            // has, and the part of a window that stage holds.
+            if matches!(
+                existing.audio_windowing,
+                InstalledInputPortAudioWindowing::Windowed(_)
+            ) && settled_before == Some(contract)
+            {
+                return Ok(());
+            }
             let mut settled = windowed_port_config(port, existing.mailbox.read_mode(), contract);
             settled.borrow_quota = existing.borrow_quota;
-            // Anything that arrived while the contract was unsettled moves into
-            // the mailbox the contract sized, rather than being dropped where
-            // no counter would see it.
+            // Anything queued under no contract, or under the device's format
+            // this one replaces, moves into the mailbox the contract sized,
+            // rather than being dropped where no counter would see it.
             existing
                 .mailbox
                 .hand_every_queued_frame_over_to(&settled.mailbox);
