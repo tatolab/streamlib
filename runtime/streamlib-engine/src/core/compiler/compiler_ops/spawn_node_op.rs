@@ -467,7 +467,11 @@ fn spawn_dedicated_thread(
                         return;
                     }
 
-                    state_arc.transition_to(NodeState::Running);
+                    // A node shut down while it set up or waited is stopping, not running; its
+                    // loop takes the shutdown and tears it down.
+                    if shutdown_rx.is_empty() {
+                        state_arc.transition_to(NodeState::Running);
+                    }
 
                     // === PHASE 5: Process loop ===
                     tracing::trace!(
