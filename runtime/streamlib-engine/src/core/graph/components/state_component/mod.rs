@@ -158,6 +158,21 @@ impl ObservableNodeState {
         self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
     }
 
+    /// Fail the node for `cause`, in the runtime's `words`, only while it is `Running`; whether
+    /// it did. A node still setting up, stopping or already failed is left as it is.
+    pub fn fail_as_while_running(&self, cause: NodeFailureCause, words: impl Into<String>) -> bool {
+        let mut current = self.current.lock();
+        if *current != NodeState::Running {
+            return false;
+        }
+        *self.failure.lock() = Some(NodeFailure {
+            cause,
+            words: words.into(),
+        });
+        self.write_the_state_and_publish_the_change(&mut current, NodeState::Error);
+        true
+    }
+
     /// Forget why the node failed, if it did, and hold it `Pending`, for a compile that builds it
     /// anew in place.
     pub fn forget_its_failure_to_be_built_anew(&self) {
