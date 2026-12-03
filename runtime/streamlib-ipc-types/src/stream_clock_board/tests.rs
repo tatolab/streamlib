@@ -55,6 +55,6 @@ fn a_stream_clock_board_entry_is_its_u32s_and_eight_byte_fields_under_its_pinned
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <StreamClockBoardEntry as ZeroCopySend>::type_name() },
-        "StreamClockBoardEntry"
+        "StreamClockBoardEntryWithItsReplacementMark"
     );
 }

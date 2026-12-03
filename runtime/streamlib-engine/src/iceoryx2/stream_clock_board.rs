@@ -481,7 +481,7 @@ mod tests {
             a_real_time_clock_on_a_board_and_a_helper_reading_it(machine_now_ns());
         let engine_holds_and_releases = std::sync::atomic::AtomicBool::new(true);
 
-        let first_step_back = std::thread::scope(|scope| {
+        let (first_step_back, reads_taken) = std::thread::scope(|scope| {
             scope.spawn(|| {
                 while engine_holds_and_releases.load(std::sync::atomic::Ordering::Relaxed) {
                     clock.hold_where_it_stands();
@@ -490,6 +490,7 @@ mod tests {
             });
             let mut last_read = i64::MIN;
             let mut first_step_back = None;
+            let mut reads_taken = 0;
             let reading_until = std::time::Instant::now() + std::time::Duration::from_millis(300);
             while first_step_back.is_none() && std::time::Instant::now() < reading_until {
                 let read = reader
@@ -498,12 +499,18 @@ mod tests {
                     first_step_back = Some((last_read, read));
                 }
                 last_read = read;
+                reads_taken += 1;
             }
             engine_holds_and_releases.store(false, std::sync::atomic::Ordering::Relaxed);
-            first_step_back
+            (first_step_back, reads_taken)
         });
 
         assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
+        assert!(
+            reads_taken > 100,
+            "the helper read stream time {reads_taken} times while its engine held and released \
+             it, too few to have raced a publish"
+        );
     }
 
     #[test]

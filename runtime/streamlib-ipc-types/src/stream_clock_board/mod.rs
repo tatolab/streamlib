@@ -36,8 +36,12 @@ pub const STREAM_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 /// real; all are in the machine's monotonic epoch, and every node's scheduling runs on it.
 /// Stream time is `held_at_stream_ns` while `time_is_held`, and the pace time less
 /// `stream_ns_behind_the_pace` otherwise. The two `f64` fields travel as their IEEE-754 bits.
+///
+/// Pinned under a type name of its own that no build before `about_to_be_replaced` used, so a
+/// helper and an engine that disagree about those bytes are refused the board rather than share
+/// it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("StreamClockBoardEntry")]
+#[type_name("StreamClockBoardEntryWithItsReplacementMark")]
 #[repr(C)]
 pub struct StreamClockBoardEntry {
     /// One of the `STREAM_CLOCK_BOARD_MODE_*` values.
