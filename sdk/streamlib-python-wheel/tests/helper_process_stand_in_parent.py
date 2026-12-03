@@ -16,7 +16,7 @@ FRAME_LENGTH_PREFIX = struct.Struct(">I")
 # The commands a helper answers, which a parent stamps with the id their answer
 # echoes.
 COMMANDS_ANSWERED_BY_A_REPLY = frozenset(
-    {"setup", "stop", "teardown", "on_pause", "on_resume", "carry_links", "wire_link", "feed_island"}
+    {"setup", "stop", "teardown", "carry_links", "wire_link", "feed_island"}
 )
 
 

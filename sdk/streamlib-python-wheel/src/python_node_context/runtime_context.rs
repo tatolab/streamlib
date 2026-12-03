@@ -125,9 +125,6 @@ pub(crate) struct PythonRuntimeContextFullAccess {
     gpu_limited_access_context: Py<PythonGpuContextLimitedAccess>,
     gpu_full_access_context: Py<PythonGpuContextFullAccess>,
     store_scoped_to_this_node: Py<PythonStoreScopedToThisNode>,
-    /// This helper's own record of what its parent last announced, shared with
-    /// the limited-access view derived from this one.
-    pause_state_announced_by_parent: Arc<AtomicBool>,
     link_data_access: Py<PythonNodeLinkDataAccess>,
     escalate_request_to_parent: Option<Py<PyAny>>,
     /// Set once the parent asks the node to stop, before its `stop` runs, and
@@ -223,7 +220,6 @@ pub(crate) fn open_runtime_context_full_access_for_helper_process(
                     .map(|requester| requester.clone().unbind()),
             },
         )?,
-        pause_state_announced_by_parent: Arc::new(AtomicBool::new(false)),
         link_data_access,
         escalate_request_to_parent: escalate_request_to_parent
             .map(|requester| requester.clone().unbind()),
@@ -232,7 +228,7 @@ pub(crate) fn open_runtime_context_full_access_for_helper_process(
     })
 }
 
-/// The limited-access view of the same node — same links, same pause state.
+/// The limited-access view of the same node — same links, same not-ready report.
 ///
 /// A helper builds both views once and hands each hook the one its phase
 /// calls for.
@@ -256,9 +252,6 @@ pub(crate) fn limited_access_view_of_runtime_context_for_helper_process(
         store_scoped_to_this_node: full_access_context
             .store_scoped_to_this_node
             .clone_ref(python),
-        pause_state_announced_by_parent: Arc::clone(
-            &full_access_context.pause_state_announced_by_parent,
-        ),
         not_ready_report: Arc::clone(&full_access_context.not_ready_report),
     }
 }
@@ -310,19 +303,6 @@ pub(crate) fn note_execution_mode_from_parent_on_runtime_context(
         .bind(python)
         .get()
         .note_whether_the_runtime_drives_process_from_inputs(execution_mode != "manual")
-}
-
-/// Record on a helper's context the pause state the parent just announced, so
-/// `is_paused` and `should_process` can answer without an engine to ask.
-#[pyfunction]
-pub(crate) fn note_pause_state_from_parent_on_runtime_context(
-    full_access_context: &Bound<'_, PythonRuntimeContextFullAccess>,
-    paused: bool,
-) {
-    full_access_context
-        .get()
-        .pause_state_announced_by_parent
-        .store(paused, Ordering::Relaxed);
 }
 
 #[pymethods]
@@ -400,15 +380,6 @@ impl PythonRuntimeContextFullAccess {
         self.stream_and_node.asset_content_path(asset, from_project)
     }
 
-    fn is_paused(&self) -> bool {
-        self.pause_state_announced_by_parent.load(Ordering::Relaxed)
-    }
-
-    /// Whether processing should proceed (not paused).
-    fn should_process(&self) -> bool {
-        !self.pause_state_announced_by_parent.load(Ordering::Relaxed)
-    }
-
     /// Report the node running but not ready, in `reason`'s words, in place of
     /// raising; `image_width` and `image_height` size the transparent frames
     /// its Image outputs carry meanwhile.
@@ -461,7 +432,7 @@ impl PythonRuntimeContextFullAccess {
     }
 }
 
-/// Restricted runtime context passed to `process` / `on_pause` / `on_resume`.
+/// Restricted runtime context passed to `process`.
 ///
 /// `gpu_full_access` is deliberately absent — reaching for it raises
 /// `AttributeError`, mirroring the Rust capability split.
@@ -478,8 +449,6 @@ pub(crate) struct PythonRuntimeContextLimitedAccess {
     link_output_data_writer: Py<PythonLinkOutputDataWriter>,
     gpu_limited_access_context: Py<PythonGpuContextLimitedAccess>,
     store_scoped_to_this_node: Py<PythonStoreScopedToThisNode>,
-    /// Shared with the full-access view this one was derived from.
-    pause_state_announced_by_parent: Arc<AtomicBool>,
     /// Shared with the full-access view this one was derived from.
     not_ready_report: NodeNotReadyReportShared,
 }
@@ -552,15 +521,6 @@ impl PythonRuntimeContextLimitedAccess {
     #[pyo3(signature = (asset, from_project = None))]
     fn asset_content_path(&self, asset: &str, from_project: Option<&str>) -> PyResult<String> {
         self.stream_and_node.asset_content_path(asset, from_project)
-    }
-
-    fn is_paused(&self) -> bool {
-        self.pause_state_announced_by_parent.load(Ordering::Relaxed)
-    }
-
-    /// Whether processing should proceed (not paused).
-    fn should_process(&self) -> bool {
-        !self.pause_state_announced_by_parent.load(Ordering::Relaxed)
     }
 
     /// Report the node running but not ready, in `reason`'s words, in place of

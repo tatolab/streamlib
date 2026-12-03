@@ -20,12 +20,6 @@ pub trait DynGeneratedNode: Send + 'static {
     /// Generated teardown hook called by runtime with privileged ctx.
     fn __generated_teardown(&mut self, ctx: &RuntimeContextFullAccess<'_>) -> Result<()>;
 
-    /// Generated on_pause hook — restricted ctx.
-    fn __generated_on_pause(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()>;
-
-    /// Generated on_resume hook — restricted ctx.
-    fn __generated_on_resume(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()>;
-
     fn process(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()>;
 
     fn start(&mut self, ctx: &RuntimeContextFullAccess<'_>) -> Result<()>;
@@ -138,14 +132,6 @@ where
 
     fn __generated_teardown(&mut self, ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
         <Self as GeneratedNode>::__generated_teardown(self, ctx)
-    }
-
-    fn __generated_on_pause(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        <Self as GeneratedNode>::__generated_on_pause(self, ctx)
-    }
-
-    fn __generated_on_resume(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        <Self as GeneratedNode>::__generated_on_resume(self, ctx)
     }
 
     fn process(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {

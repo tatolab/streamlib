@@ -160,14 +160,6 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   stop_playback(params: ControlOperations["stop_playback"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["stop_playback"]["result"]>;
   /**
-   * Pause a playing project's playback at once.
-   */
-  pause_playback(params: ControlOperations["pause_playback"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["pause_playback"]["result"]>;
-  /**
-   * Resume a paused project's playback at once.
-   */
-  resume_playback(params: ControlOperations["resume_playback"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["resume_playback"]["result"]>;
-  /**
    * Describe one stream action by its id: its state, its step and each stream it reached.
    */
   describe_stream_action(params: ControlOperations["describe_stream_action"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["describe_stream_action"]["result"]>;

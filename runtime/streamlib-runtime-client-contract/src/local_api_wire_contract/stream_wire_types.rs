@@ -20,26 +20,6 @@ pub struct StreamLocationOnTheWire {
     pub stream_asset: uuid::Uuid,
 }
 
-/// The `pause_playback` tool's result: the project's playback paused, at once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct PausePlaybackToolResult {
-    /// The project paused, symlinks resolved.
-    pub project_directory: PathBuf,
-    /// The id of each loaded stream of the project this call paused.
-    pub streams: Vec<String>,
-}
-
-/// The `resume_playback` tool's result: the project's playback resumed, at once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct ResumePlaybackToolResult {
-    /// The project resumed, symlinks resolved.
-    pub project_directory: PathBuf,
-    /// The id of each paused stream of the project this call resumed.
-    pub streams: Vec<String>,
-}
-
 /// The `list_streams` tool's result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -113,8 +93,6 @@ pub enum ListedStreamState {
     /// Open with its playback stopped, nothing running, until `start_playback`; its graph is
     /// loaded to read and edit while `node_count` is set.
     Stopped,
-    /// Open with its playback paused: its nodes process nothing until `resume_playback`.
-    Paused,
     /// Closed with its project, not loaded, until `open_project`.
     Closed,
     /// Skipped at the runtime's start until a `reload_project` of its project retries it.
@@ -131,7 +109,6 @@ impl ListedStreamState {
         match self {
             ListedStreamState::Running => "running",
             ListedStreamState::Stopped => "stopped",
-            ListedStreamState::Paused => "paused",
             ListedStreamState::Closed => "closed",
             ListedStreamState::Failed => "failed",
             ListedStreamState::Preparing => "preparing",

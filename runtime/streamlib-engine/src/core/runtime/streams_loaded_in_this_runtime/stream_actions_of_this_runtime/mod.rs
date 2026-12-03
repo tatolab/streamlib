@@ -55,7 +55,7 @@ use crate::core::runtime::runtime::{
 };
 use crate::core::runtime::{
     CrashOfThePreviousRuntimeRun, HowThePreviousRuntimeRunEnded, LoadedStreamInThisRuntime,
-    LoadedStreamTag, OptionsForLoadingOneStream, PendingStreamActionKind, Runner, RuntimeStatus,
+    LoadedStreamTag, OptionsForLoadingOneStream, PendingStreamActionKind, Runner,
     StreamEnvironment, StreamFailureKind, StreamLoadObservingInterrupts, StreamLocation, StreamRecord,
     StreamRecordAsRead, StreamRecordReadFailure, StreamRecordsInTheStateDirectory,
     is_the_machines_shutdown_requested,
@@ -163,7 +163,7 @@ enum ProjectPlaybackAfterItsLoad {
     /// Each stream is held loaded and stopped, its graph there to read and edit, nothing
     /// running and nothing claimed.
     HeldStopped,
-    /// Each stream starts, paused while its project is.
+    /// Each stream starts.
     Playing,
 }
 
@@ -492,15 +492,6 @@ pub(crate) struct StreamStopOutcome {
     pub stop_not_recorded_because: Option<String>,
 }
 
-/// The project [`Runner::pause_playback`] paused or [`Runner::resume_playback`] resumed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectPausedOrResumed {
-    /// The project's directory, symlinks resolved.
-    pub project_directory: PathBuf,
-    /// The id of each loaded stream of the project paused or resumed now.
-    pub stream_ids: Vec<String>,
-}
-
 /// The state one stream of [`Runner::list_streams`] is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StreamListingState {
@@ -513,7 +504,6 @@ pub enum StreamListingState {
     /// Its project is closed: not loaded, and left unloaded across restarts until
     /// `open_project`.
     Closed,
-    Paused,
     /// Its code, its venv, its load or its start failed: held stopped from its document when
     /// that reads, its graph there to read and edit, until a play or a `reload_project` retries
     /// it; or it kept crashing the runtime, and is held at a start with none of its node code
@@ -532,7 +522,6 @@ impl StreamListingState {
             Self::Running => "running",
             Self::Stopped => "stopped",
             Self::Closed => "closed",
-            Self::Paused => "paused",
             Self::Failed => "failed",
             Self::Preparing => "preparing",
             Self::Stopping => "stopping",
@@ -624,11 +613,6 @@ pub(crate) struct StreamActionsOfTheEngine {
     /// Each project's serial queue of stream actions, and the actions held.
     pub(in crate::core::runtime) stream_action_queue_of_each_project:
         StreamActionQueueOfEachProject,
-    /// The directory of each project `pause_playback` paused, held across the start of each
-    /// stream a stream action starts, so a stream of a paused project starts paused. Each
-    /// record of a paused project is recorded paused, and the runtime's start pauses its
-    /// project again.
-    directories_of_the_paused_projects: Mutex<Vec<PathBuf>>,
     /// The node code each stream a project's load loaded was described from, by stream id.
     node_code_each_loaded_stream_was_described_from:
         Mutex<HashMap<String, ProjectNodeCodeContentHash>>,
@@ -742,11 +726,6 @@ fn the_absolute_project_directory_resolved(project_directory: &Path) -> Result<P
         std::fs::canonicalize(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf()),
     )
-}
-
-/// Whether a stream in `status` is paused or pausing.
-fn is_paused(status: RuntimeStatus) -> bool {
-    matches!(status, RuntimeStatus::Paused | RuntimeStatus::Pausing)
 }
 
 /// Whether `first` and `second` name one directory, symlinks resolved; spelled

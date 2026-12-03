@@ -189,9 +189,6 @@ impl RefusalCodeAndPlace {
                     WhyANodeOfAStreamIsNotRunning::PlaybackStopped => {
                         NodeNotRunningBecauseOnTheWire::PlaybackStopped
                     }
-                    WhyANodeOfAStreamIsNotRunning::PlaybackPaused => {
-                        NodeNotRunningBecauseOnTheWire::PlaybackPaused
-                    }
                     WhyANodeOfAStreamIsNotRunning::Preparing => {
                         NodeNotRunningBecauseOnTheWire::Preparing
                     }

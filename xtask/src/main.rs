@@ -569,12 +569,17 @@ enum Commands {
     /// CI gate on a change to the control contract file: fails when it breaks a client built
     /// against an earlier contract file — a removed operation or field, a newly required
     /// param, a narrowed type, a value added to a closed set in an answer — and still states
-    /// that file's contract version, or when it changes and raises neither the version nor the
-    /// revision. See [`check_control_contract_compatibility`].
+    /// that file's contract version, unless no release has served that version yet, or when it
+    /// changes and raises neither the version nor the revision. See
+    /// [`check_control_contract_compatibility`].
     CheckControlContractCompatibility {
         /// The contract file the change is compared with: `main`'s.
         #[arg(long)]
         earlier_contract_file: std::path::PathBuf,
+        /// The contract file the latest release served: a version newer than its own may take
+        /// breaks under a raised revision.
+        #[arg(long)]
+        released_contract_file: Option<std::path::PathBuf>,
     },
 
     /// Regenerate the generated files of `sdk/tatolab-runtime-client`, the TypeScript client
@@ -681,7 +686,12 @@ fn main() -> Result<()> {
         }
         Commands::CheckControlContractCompatibility {
             earlier_contract_file,
-        } => check_control_contract_compatibility::run(&workspace_root()?, &earlier_contract_file)?,
+            released_contract_file,
+        } => check_control_contract_compatibility::run(
+            &workspace_root()?,
+            &earlier_contract_file,
+            released_contract_file.as_deref(),
+        )?,
         Commands::GenerateRuntimeClient { check } => {
             generate_runtime_client::run(&workspace_root()?, check)?
         }

@@ -253,20 +253,6 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
         r#"{"action":"Rabc-3","state":"cancelled"}"#
     );
     assert_eq!(
-        wire_text(&PausePlaybackToolResult {
-            project_directory: PathBuf::from("/srv/project"),
-            streams: vec!["project-main-1a2b3c".to_owned()],
-        }),
-        r#"{"project_directory":"/srv/project","streams":["project-main-1a2b3c"]}"#
-    );
-    assert_eq!(
-        wire_text(&ResumePlaybackToolResult {
-            project_directory: PathBuf::from("/srv/project"),
-            streams: vec!["project-main-1a2b3c".to_owned()],
-        }),
-        r#"{"project_directory":"/srv/project","streams":["project-main-1a2b3c"]}"#
-    );
-    assert_eq!(
         wire_text(&LogsToolResult {
             project_directory: PathBuf::from("/srv/project"),
             records: vec![serde_json::json!({"message": "hello"})],
@@ -283,7 +269,6 @@ fn each_state_displays_as_the_wire_spells_it() {
     for state in [
         ListedStreamState::Running,
         ListedStreamState::Stopped,
-        ListedStreamState::Paused,
         ListedStreamState::Closed,
         ListedStreamState::Failed,
         ListedStreamState::Preparing,

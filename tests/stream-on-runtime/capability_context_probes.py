@@ -189,7 +189,6 @@ def ContextStasher(*, ctx: RuntimeContextFullAccess) -> None:
     def read_the_kept_context() -> bool:
         _report(
             lambda: {
-                "stashed_is_paused": ctx.is_paused(),
                 "stashed_node_id": ctx.node_id,
             }
         )

@@ -19,8 +19,8 @@ use crate::core::execution::thread_runner::full_access_grant_or_fail_the_node_as
 use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
     Graph, GraphNodeWithComponents, NodeFailureCause, NodeInstanceWithItsOutOfProcessLinkWiring,
-    NodeLossCounts, NodePauseGateComponent, NodeReadyBarrierComponent, NodeRunId,
-    ObservableNodeState, ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
+    NodeLossCounts, NodeReadyBarrierComponent, NodeRunId, ObservableNodeState,
+    ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
     ThreadHandleComponent,
 };
 use crate::core::nodes::NodeState;
@@ -298,7 +298,6 @@ fn spawn_dedicated_thread(
                 state_arc,
                 shutdown_rx,
                 shutdown_wake_fd,
-                pause_gate_inner,
                 step_progress,
                 exec_config,
                 execution_the_node_runs_in,
@@ -346,14 +345,6 @@ fn spawn_dedicated_thread(
                         }
                     };
 
-                let pause_gate_inner = match node.get::<NodePauseGateComponent>() {
-                    Some(pg) => pg.clone_inner(),
-                    None => {
-                        tracing::error!("[{}] No NodePauseGateComponent", proc_id_clone);
-                        return;
-                    }
-                };
-
                 let step_progress = node
                     .get::<StepProgressOfOneNodeComponent>()
                     .map(|step_progress| Arc::clone(&step_progress.0))
@@ -375,7 +366,6 @@ fn spawn_dedicated_thread(
                     state,
                     shutdown_rx,
                     shutdown_wake_fd,
-                    pause_gate_inner,
                     step_progress,
                     exec_config,
                     execution_the_node_runs_in,
@@ -421,7 +411,6 @@ fn spawn_dedicated_thread(
                         .with_node_run_id(proc_id_clone.clone())
                         .with_node_display_name(node_display_name)
                         .with_node_uuid(node_uuid)
-                        .with_pause_gate(pause_gate_inner.clone())
                         .with_node_state(Arc::clone(&state_arc));
                     {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
@@ -469,17 +458,7 @@ fn spawn_dedicated_thread(
                         tracing::info!("[{}] Setup completed successfully", proc_id_clone);
                     }
 
-                    {
-                        let _no_pause_or_resume_between_the_gate_and_the_state =
-                            graph_arc_clone.read();
-                        state_arc.transition_to(
-                            if pause_gate_inner.load(std::sync::atomic::Ordering::Acquire) {
-                                NodeState::Paused
-                            } else {
-                                NodeState::Running
-                            },
-                        );
-                    }
+                    state_arc.transition_to(NodeState::Running);
 
                     // === PHASE 5: Process loop ===
                     tracing::trace!(
@@ -493,7 +472,6 @@ fn spawn_dedicated_thread(
                         shutdown_rx,
                         shutdown_wake_fd,
                         state_arc,
-                        pause_gate_inner,
                         step_progress,
                         exec_config,
                         node_context,

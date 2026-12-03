@@ -120,7 +120,7 @@ pub struct LoadedStreamInThisRuntime {
     /// open until they close, so two writers' edits never interleave in one commit.
     pub(in crate::core::runtime) one_writer_of_the_graph_at_a_time: Arc<tokio::sync::Mutex<()>>,
     /// The thread that opened the batch of graph edits open on this stream, if one is, which a
-    /// start, a stop or a resume on it would wait for itself on.
+    /// start or a stop on it would wait for itself on.
     pub(in crate::core::runtime) thread_holding_a_graph_edit_batch:
         Mutex<Option<std::thread::ThreadId>>,
     /// Whether its playback is stopped and its graph held to read and edit, until its next

@@ -144,7 +144,7 @@ pub use streams_loaded_in_this_runtime::project_stream_action_queue::{
 pub use streams_loaded_in_this_runtime::status::RuntimeStatus;
 pub use streams_loaded_in_this_runtime::stream_actions_of_this_runtime::{
     CreateProjectRequest, LoadedStreamHolding, ProjectCreationQueued, ProjectLoadedFromScratch, ProjectOpenOrReloadRequest,
-    ProjectPausedOrResumed, RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM, StreamListing,
+    RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM, StreamListing,
     StreamListingState, StreamReloadAtTheStart, StreamsToReadOrEdit,
 };
 pub use streams_loaded_in_this_runtime::stream_environment::StreamEnvironment;

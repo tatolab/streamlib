@@ -108,7 +108,7 @@ impl Runner {
     /// Queue the reload of the open project in `request`'s directory on its stream action
     /// queue, answering the action's id at once: [`Self::queue_the_load_of_the_stream_assets_of_the_project`]'s load, which
     /// re-reads every stream asset's graph document and replaces each stream under its id,
-    /// keeping the project's playback as it is — playing, paused or stopped — and retries its
+    /// keeping the project's playback as it is — playing or stopped — and retries its
     /// failed streams. A `request` from scratch brings the project to this runtime from nothing
     /// first, as [`ProjectLoadedFromScratch`] says, and loads every stream afresh. Refused, with nothing queued, for a directory not named by its absolute
     /// path and for a project that is not open, naming [`Self::open_project`].
@@ -234,7 +234,6 @@ impl Runner {
             .iter()
             .map(|stream| stream.stream_id.clone())
             .collect();
-        self.forget_that_the_project_is_paused(&project_directory);
         let project_directory_closing = project_directory.clone();
         let action = StreamAction {
             action_id: action_id.clone(),

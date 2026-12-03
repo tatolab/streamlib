@@ -36,7 +36,6 @@ const WAIT_BETWEEN_LOOKS_AT_THE_ONE_WRITER: std::time::Duration =
 pub(in crate::core::runtime) enum ALifecycleChange {
     Start,
     Stop,
-    Resume,
 }
 
 impl std::fmt::Display for ALifecycleChange {
@@ -44,7 +43,6 @@ impl std::fmt::Display for ALifecycleChange {
         f.write_str(match self {
             Self::Start => "started",
             Self::Stop => "stopped",
-            Self::Resume => "resumed",
         })
     }
 }

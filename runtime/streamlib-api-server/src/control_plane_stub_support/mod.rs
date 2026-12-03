@@ -678,24 +678,6 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     "delete_project",
                 ))
             }
-            fn pause_playback(
-                &self,
-                _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectPausedOrResumed>
-            {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "pause_playback",
-                ))
-            }
-            fn resume_playback(
-                &self,
-                _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectPausedOrResumed>
-            {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "resume_playback",
-                ))
-            }
             fn show_the_stream_of_a_stream_asset_under(
                 &self,
                 _project: ::uuid::Uuid,

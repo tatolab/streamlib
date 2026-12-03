@@ -12,7 +12,7 @@ use std::time::Duration;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use streamlib::sdk::execution::node_scheduling_loop::{
-    NodeSchedulingCallback, NodeSchedulingLoopControl, NodeSchedulingLoopHost,
+    NodeSchedulingLoopControl, NodeSchedulingLoopHost,
     run_continuous_scheduling_loop_on_its_stream_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
@@ -23,7 +23,7 @@ use crate::python_helper_stream_clock::{
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
-const CALL_HOOK_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "call_hook_from_the_scheduling_loop";
+const PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "process_from_the_scheduling_loop";
 
 const TAKE_THE_LIFECYCLE_COMMANDS_THAT_WOKE_THE_SCHEDULING_LOOP_METHOD: &str =
     "take_the_lifecycle_commands_that_woke_the_scheduling_loop";
@@ -43,7 +43,6 @@ const MAIN_RUN_LOOP_SERVED_EVERY: Duration = Duration::from_millis(50);
     interval_ms,
     paced_by_real_time,
     stream_clock_may_step,
-    paused,
 ))]
 #[allow(
     clippy::too_many_arguments,
@@ -58,14 +57,12 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
     interval_ms: u32,
     paced_by_real_time: bool,
     stream_clock_may_step: bool,
-    paused: bool,
 ) -> PyResult<()> {
     let mut host = NodeSchedulingLoopHostInThisHelper {
         node_interpreter,
         link_data_access,
         lifecycle_command_arrival_fd,
         stream_clock_may_step,
-        pause_requested: paused,
         stopped: false,
         raised_from_python: None,
     };
@@ -103,8 +100,6 @@ struct NodeSchedulingLoopHostInThisHelper {
     /// Whether the stream's clock may run behind the step barrier, so the
     /// node's callbacks count on the step ledger.
     stream_clock_may_step: bool,
-    /// The pause the last lifecycle command left in force.
-    pause_requested: bool,
     /// Latched once a command or a Python exception stops the loop.
     stopped: bool,
     /// The first exception a Python call raised, raised again once the loop
@@ -209,12 +204,7 @@ impl NodeSchedulingLoopHostInThisHelper {
 }
 
 impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
-    fn call_node(&mut self, callback: NodeSchedulingCallback, counted_on_the_step_ledger: bool) {
-        let hook_name = match callback {
-            NodeSchedulingCallback::OnPause => "on_pause",
-            NodeSchedulingCallback::OnResume => "on_resume",
-            NodeSchedulingCallback::Process => "process",
-        };
+    fn process(&mut self, counted_on_the_step_ledger: bool) {
         let step_ledger = (counted_on_the_step_ledger && self.stream_clock_may_step)
             .then(|| {
                 self.link_data_access()
@@ -226,11 +216,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         }
         let called = Python::attach(|python| {
             self.node_interpreter
-                .call_method1(
-                    python,
-                    CALL_HOOK_FROM_THE_SCHEDULING_LOOP_METHOD,
-                    (hook_name,),
-                )
+                .call_method0(python, PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD)
                 .map(drop)
         });
         if let Some(step_ledger) = step_ledger {
@@ -249,10 +235,6 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             step_ledger.note_a_callback_started();
             step_ledger.note_a_callback_returned(Some(step_index));
         }
-    }
-
-    fn pause_requested(&self) -> bool {
-        self.pause_requested
     }
 
     fn input_mailboxes(&self) -> Option<Arc<InputMailboxesInner>> {
@@ -281,11 +263,10 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
                     python,
                     TAKE_THE_LIFECYCLE_COMMANDS_THAT_WOKE_THE_SCHEDULING_LOOP_METHOD,
                 )
-                .and_then(|answer| answer.extract::<(bool, bool)>(python))
+                .and_then(|answer| answer.extract::<bool>(python))
         });
         match taken {
-            Ok((still_running, paused)) => {
-                self.pause_requested = paused;
+            Ok(still_running) => {
                 if !still_running {
                     self.stopped = true;
                 }

@@ -346,7 +346,7 @@ fn a_viewer_of_a_node_id_or_port_the_stream_does_not_hold_is_refused() {
 }
 
 /// A viewer of a node that does not run is refused naming why: the stream
-/// preparing, its playback paused or stopped, or the node's own failure.
+/// preparing, its playback stopped, or the node's own failure.
 #[test]
 #[serial]
 fn a_viewer_of_a_node_that_does_not_run_is_refused_naming_why() {
@@ -389,11 +389,6 @@ fn a_viewer_of_a_node_that_does_not_run_is_refused_naming_why() {
     assert_eq!(
         why_the_viewer_is_refused(),
         WhyANodeOfAStreamIsNotRunning::Preparing
-    );
-    *camera.stream.status.lock() = crate::core::runtime::RuntimeStatus::Paused;
-    assert_eq!(
-        why_the_viewer_is_refused(),
-        WhyANodeOfAStreamIsNotRunning::PlaybackPaused
     );
     camera.stream.hold_stopped_without_a_start();
     assert_eq!(

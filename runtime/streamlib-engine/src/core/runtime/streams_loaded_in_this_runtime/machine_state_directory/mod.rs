@@ -28,6 +28,10 @@ use crate::core::{Error, Result};
 /// The schema version of a stream record this runtime writes and reads.
 pub const STREAM_RECORD_SCHEMA_VERSION: u32 = 9;
 
+/// A field a record of this schema may carry from an earlier runtime: it is removed before the
+/// record is checked against its fields, so the record reads back playing.
+const RETIRED_PAUSED_FIELD: &str = "paused";
+
 /// The extension every stream record's file name carries.
 const STREAM_RECORD_FILE_EXTENSION: &str = "json";
 
@@ -123,10 +127,6 @@ pub struct StreamRecord {
     /// Whether its project is closed, so a restart leaves it unloaded; a closed stream is
     /// stopped too.
     pub closed: bool,
-    /// Whether its playback is paused, so a restart brings it back paused; a stopped stream
-    /// is never paused.
-    #[serde(default)]
-    pub paused: bool,
     /// Why the stream is failed, so the runtime's start holds it stopped until an
     /// `open_project` or `reload_project` retries it — unless its start was refused, which the
     /// runtime makes again by itself; `None` when it is not failed.
@@ -182,7 +182,6 @@ impl StreamRecord {
             interpreter: stream_environment.interpreter.clone(),
             stopped: false,
             closed: false,
-            paused: false,
             failed_because: None,
             failed_as: None,
             runtime_crashes_in_a_row_implicating_it: 0,
@@ -225,13 +224,10 @@ impl StreamRecord {
     }
 
     /// Whether the stream plays, as its record says while it is not loaded: stopped when
-    /// stopped, closed or failed, whatever its pause; else paused; else playing, and played again
-    /// once it loads.
+    /// stopped, closed or failed; else playing, and played again once it loads.
     pub fn playback(&self) -> StreamPlaybackOnTheWire {
         if self.stopped || self.closed || self.is_failed() {
             StreamPlaybackOnTheWire::Stopped
-        } else if self.paused {
-            StreamPlaybackOnTheWire::Paused
         } else {
             StreamPlaybackOnTheWire::Playing
         }
@@ -332,12 +328,10 @@ impl StreamRecord {
     pub fn mark_running_resetting_its_crash_count(&mut self) -> bool {
         let changed = self.stopped
             || self.closed
-            || self.paused
             || self.is_failed()
             || self.runtime_crashes_in_a_row_implicating_it != 0;
         self.stopped = false;
         self.closed = false;
-        self.paused = false;
         self.failed_because = None;
         self.failed_as = None;
         self.runtime_crashes_in_a_row_implicating_it = 0;
@@ -356,20 +350,12 @@ impl StreamRecord {
     pub fn mark_open_with_its_playback_stopped(&mut self) {
         self.stopped = true;
         self.closed = false;
-        self.paused = false;
     }
 
     /// Record the stream's project closed, its playback stopped.
     pub fn mark_closed(&mut self) {
         self.stopped = true;
         self.closed = true;
-        self.paused = false;
-    }
-
-    /// Whether a restart brings the stream back paused: its playback paused, and neither
-    /// stopped, closed nor failed.
-    pub fn comes_back_paused_at_a_restart(&self) -> bool {
-        self.paused && !self.stopped && !self.closed && !self.is_failed()
     }
 
     /// Whether the stream is stopped once its pending stops have run.
@@ -404,10 +390,8 @@ impl StreamRecord {
     }
 
     /// Take the record's attributes from `current`, the record as it is on
-    /// disk: the pending actions and, unless this record holds the stream stopped, its pause,
-    /// neither of which a load changes.
+    /// disk: the pending actions, which a load does not change.
     pub fn keep_the_attributes_of(&mut self, current: &StreamRecord) {
-        self.paused = current.paused && !self.stopped;
         self.pending_stream_actions = current.pending_stream_actions.clone();
     }
 }
@@ -725,7 +709,7 @@ fn read_a_stream_record(
         path: record_path.to_path_buf(),
         reason,
     };
-    let record_document: serde_json::Value = serde_json::from_slice(record_bytes)
+    let mut record_document: serde_json::Value = serde_json::from_slice(record_bytes)
         .map_err(|not_json| failure(format!("it is not JSON: {not_json}")))?;
     let record_file_stem = record_path
         .file_stem()
@@ -761,6 +745,9 @@ fn read_a_stream_record(
                 "it carries no `schema_version`, so it is not a stream record".to_string(),
             ));
         }
+    }
+    if let Some(record_fields) = record_document.as_object_mut() {
+        record_fields.remove(RETIRED_PAUSED_FIELD);
     }
     let mut record = StreamRecord::deserialize(&record_document)
         .map_err(|not_a_record| failure(format!("it is not a stream record: {not_a_record}")))?;

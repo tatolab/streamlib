@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::core::execution::node_scheduling_loop::{
-    ContinuousLoopWaitOutcome, PAUSE_CHECK_INTERVAL, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
+    ContinuousLoopWaitOutcome, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
     ReactiveLoopWakeOutcome, next_continuous_deadline_ns, wait_for_a_deadline_or_a_control,
 };
 use crate::core::graph::{NodeState, ShutdownChannelComponent};
@@ -11,6 +11,7 @@ use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suf
 use iceoryx2::prelude::*;
 use std::os::fd::AsRawFd;
 use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
@@ -43,12 +44,11 @@ fn drain_input_listener(node: &Arc<Mutex<NodeInstance>>) {
     }
 }
 
-fn run_reactive_scheduling_loop_recording_callbacks(
+fn run_reactive_scheduling_loop_calling_on_process(
     node: &Arc<Mutex<NodeInstance>>,
     shutdown_rx: &crossbeam_channel::Receiver<()>,
     shutdown_wake_fd: Option<OwnedFd>,
-    pause_gate: &AtomicBool,
-    mut make_callback: impl FnMut(NodeSchedulingCallback),
+    mut on_process: impl FnMut(),
 ) {
     let stream_clock = StreamClock::starting_now(crate::core::context::StreamClockSpec::Real);
     let step_progress = StepProgressOfOneNode::default();
@@ -56,10 +56,9 @@ fn run_reactive_scheduling_loop_recording_callbacks(
         node,
         shutdown_rx,
         shutdown_wake_fd,
-        pause_gate,
         stream_clock: &stream_clock,
         step_progress: &step_progress,
-        call_node: |callback, _counted_on_the_step_ledger| make_callback(callback),
+        process: |_counted_on_the_step_ledger| on_process(),
     };
     run_reactive_scheduling_loop("Preactive-scheduling", &mut host);
 }
@@ -74,15 +73,13 @@ fn wait_for_stream_time_or_shutdown(
 ) -> ContinuousLoopWaitOutcome {
     let (node, _mailboxes) = input_only_node_with_plain_port(None);
     let step_progress = StepProgressOfOneNode::default();
-    let pause_gate = AtomicBool::new(false);
     let mut host = NodeSchedulingLoopHostOnAnEngineThread {
         node: &node,
         shutdown_rx,
         shutdown_wake_fd: None,
-        pause_gate: &pause_gate,
         stream_clock,
         step_progress: &step_progress,
-        call_node: |_, _| {},
+        process: |_| {},
     };
     wait_for_a_deadline_or_a_control(&mut host, stream_clock, deadline_ns, stops_waiting_early)
 }
@@ -187,17 +184,9 @@ fn one_mono_audio_frame_for(
 }
 
 struct ReactiveSchedulingLoopOnItsOwnThread {
-    node_callbacks: Arc<Mutex<Vec<NodeSchedulingCallback>>>,
+    process_calls: Arc<AtomicUsize>,
     shutdown_channel: ShutdownChannelComponent,
-    pause_gate: Arc<AtomicBool>,
     loop_thread: std::thread::JoinHandle<()>,
-}
-
-/// Whether the pause gate is already closed when the loop's thread starts.
-#[derive(Clone, Copy)]
-enum PauseGateAtLoopStart {
-    Open,
-    Closed,
 }
 
 impl ReactiveSchedulingLoopOnItsOwnThread {
@@ -205,67 +194,48 @@ impl ReactiveSchedulingLoopOnItsOwnThread {
         node: Arc<Mutex<NodeInstance>>,
         mailboxes: Arc<crate::iceoryx2::InputMailboxesInner>,
         each_dispatch_takes: std::time::Duration,
-        pause_gate_at_loop_start: PauseGateAtLoopStart,
     ) -> Self {
-        let node_callbacks: Arc<Mutex<Vec<NodeSchedulingCallback>>> = Arc::default();
+        let process_calls: Arc<AtomicUsize> = Arc::default();
         let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
         let shutdown_receiver = shutdown_channel
             .take_receiver()
             .expect("a fresh shutdown channel holds its receiver");
-        let pause_gate = Arc::new(AtomicBool::new(matches!(
-            pause_gate_at_loop_start,
-            PauseGateAtLoopStart::Closed
-        )));
         let loop_thread = std::thread::spawn({
-            let node_callbacks = Arc::clone(&node_callbacks);
-            let pause_gate = Arc::clone(&pause_gate);
+            let process_calls = Arc::clone(&process_calls);
             move || {
-                run_reactive_scheduling_loop_recording_callbacks(
+                run_reactive_scheduling_loop_calling_on_process(
                     &node,
                     &shutdown_receiver,
                     Some(shutdown_wake_fd),
-                    &pause_gate,
-                    |callback| {
-                        if callback == NodeSchedulingCallback::Process {
-                            let _ = mailboxes.read_raw("in1");
-                            std::thread::sleep(each_dispatch_takes);
-                        }
-                        node_callbacks.lock().push(callback);
+                    || {
+                        let _ = mailboxes.read_raw("in1");
+                        std::thread::sleep(each_dispatch_takes);
+                        process_calls.fetch_add(1, Ordering::Relaxed);
                     },
                 )
             }
         });
         Self {
-            node_callbacks,
+            process_calls,
             shutdown_channel,
-            pause_gate,
             loop_thread,
         }
     }
 
-    fn count_of(&self, callback: NodeSchedulingCallback) -> usize {
-        self.node_callbacks
-            .lock()
-            .iter()
-            .filter(|made| **made == callback)
-            .count()
+    fn process_calls(&self) -> usize {
+        self.process_calls.load(Ordering::Relaxed)
     }
 
-    /// Whether `callback` has been made `times` times within `deadline`.
-    fn made_within(
-        &self,
-        callback: NodeSchedulingCallback,
-        times: usize,
-        deadline: std::time::Duration,
-    ) -> bool {
+    /// Whether the node has processed `times` times within `deadline`.
+    fn processed_within(&self, times: usize, deadline: std::time::Duration) -> bool {
         let started = std::time::Instant::now();
         while started.elapsed() < deadline {
-            if self.count_of(callback) >= times {
+            if self.process_calls() >= times {
                 return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        self.count_of(callback) >= times
+        self.process_calls() >= times
     }
 
     fn stop(self) {
@@ -344,7 +314,6 @@ fn a_node_slower_than_its_upstream_keeps_every_notify_deliverable() {
         node,
         Arc::clone(&mailboxes),
         std::time::Duration::from_millis(2),
-        PauseGateAtLoopStart::Open,
     );
 
     let mut undelivered_notifies = 0;
@@ -355,7 +324,7 @@ fn a_node_slower_than_its_upstream_keeps_every_notify_deliverable() {
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    let dispatches = running.count_of(NodeSchedulingCallback::Process);
+    let dispatches = running.process_calls();
     running.stop();
 
     assert!(
@@ -365,52 +334,6 @@ fn a_node_slower_than_its_upstream_keeps_every_notify_deliverable() {
     assert_eq!(
         undelivered_notifies, 0,
         "{undelivered_notifies} of {FRAMES_AT_ONE_KILOHERTZ} notifies reached nobody"
-    );
-}
-
-#[test]
-fn bags_that_arrived_during_a_pause_are_dispatched_after_the_resume_with_nothing_more_published() {
-    let node = crate::iceoryx2::create_iceoryx2_node_for_this_test_process();
-    let service = open_one_listener_event_service(&node, "paused-consumer");
-    let notifier = service.notifier_builder().create().unwrap();
-    let (node, mailboxes) = input_only_node_with_plain_port(Some(
-        crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&service)
-            .unwrap(),
-    ));
-    let link_into_in1 = a_test_link_into(&mailboxes, "in1");
-    let running = ReactiveSchedulingLoopOnItsOwnThread::start(
-        node,
-        Arc::clone(&mailboxes),
-        std::time::Duration::ZERO,
-        PauseGateAtLoopStart::Closed,
-    );
-    assert!(
-        running.made_within(
-            NodeSchedulingCallback::OnPause,
-            1,
-            std::time::Duration::from_secs(5)
-        ),
-        "the loop must see the pause"
-    );
-
-    for _ in 0..3 {
-        link_into_in1.send(&one_frame_for_in1());
-        notifier.notify().unwrap();
-    }
-    // Several paused ticks, each of which drains the listener.
-    std::thread::sleep(PAUSE_CHECK_INTERVAL * 5);
-    running.pause_gate.store(false, Ordering::Release);
-
-    let dispatched = running.made_within(
-        NodeSchedulingCallback::Process,
-        3,
-        std::time::Duration::from_secs(2),
-    );
-    let dispatches = running.count_of(NodeSchedulingCallback::Process);
-    running.stop();
-    assert!(
-        dispatched,
-        "three bags were waiting at the resume and {dispatches} were dispatched"
     );
 }
 
@@ -433,17 +356,9 @@ fn a_bag_queued_before_the_listener_existed_is_dispatched_with_no_notify() {
             .unwrap(),
     );
 
-    let running = ReactiveSchedulingLoopOnItsOwnThread::start(
-        node,
-        mailboxes,
-        std::time::Duration::ZERO,
-        PauseGateAtLoopStart::Open,
-    );
-    let dispatched = running.made_within(
-        NodeSchedulingCallback::Process,
-        1,
-        std::time::Duration::from_secs(2),
-    );
+    let running =
+        ReactiveSchedulingLoopOnItsOwnThread::start(node, mailboxes, std::time::Duration::ZERO);
+    let dispatched = running.processed_within(1, std::time::Duration::from_secs(2));
     running.stop();
     assert!(
         dispatched,
@@ -628,12 +543,11 @@ fn a_shutdown_seen_only_on_the_wake_fd_ends_a_loop_blocked_in_its_wait() {
     let (withheld_shutdown_sender, withheld_shutdown_receiver) = crossbeam_channel::bounded(1);
     let (loop_exited_sender, loop_exited_receiver) = crossbeam_channel::bounded(1);
     let loop_thread = std::thread::spawn(move || {
-        run_reactive_scheduling_loop_recording_callbacks(
+        run_reactive_scheduling_loop_calling_on_process(
             &node,
             &withheld_shutdown_receiver,
             Some(shutdown_wake_fd),
-            &AtomicBool::new(false),
-            |_| {},
+            || {},
         );
         let _ = loop_exited_sender.send(());
     });
@@ -868,10 +782,9 @@ fn what_a_reader_connected_while_the_loop_idles_reads(
     node: Arc<Mutex<NodeInstance>>,
     output_writer: &crate::iceoryx2::OutputWriterInner,
     stream_clock_spec: crate::core::context::StreamClockSpec,
-    pause_gate_at_loop_start: PauseGateAtLoopStart,
     deadline: Duration,
     scheduling_loop: impl FnOnce(
-        &mut NodeSchedulingLoopHostOnAnEngineThread<'_, fn(NodeSchedulingCallback, bool)>,
+        &mut NodeSchedulingLoopHostOnAnEngineThread<'_, fn(bool)>,
         &StreamClock,
     ) + Send
     + 'static,
@@ -884,19 +797,16 @@ fn what_a_reader_connected_while_the_loop_idles_reads(
     let shutdown_receiver = shutdown_channel
         .take_receiver()
         .expect("a fresh shutdown channel holds its receiver");
-    let pause_gate = matches!(pause_gate_at_loop_start, PauseGateAtLoopStart::Closed);
     let loop_thread = std::thread::spawn(move || {
         let stream_clock = StreamClock::starting_now(stream_clock_spec);
         let step_progress = StepProgressOfOneNode::default();
-        let pause_gate = AtomicBool::new(pause_gate);
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
             node: &node,
             shutdown_rx: &shutdown_receiver,
             shutdown_wake_fd: Some(shutdown_wake_fd),
-            pause_gate: &pause_gate,
             stream_clock: &stream_clock,
             step_progress: &step_progress,
-            call_node: (|_, _| {}) as fn(NodeSchedulingCallback, bool),
+            process: (|_| {}) as fn(bool),
         };
         scheduling_loop(&mut host, &stream_clock);
     });
@@ -931,28 +841,10 @@ fn a_reactive_loop_sends_a_kept_message_to_a_reader_that_connects_while_it_idles
         node,
         &output_writer,
         crate::core::context::StreamClockSpec::Real,
-        PauseGateAtLoopStart::Open,
         Duration::from_secs(5),
         |host, _| run_reactive_scheduling_loop("Preactive-kept-message", host),
     );
     assert_eq!(received.as_deref(), Some(&b"the value"[..]));
-}
-
-/// A paused node sends no kept message.
-///
-/// Fail-without-fix: send whatever the pause, and the reader reads the value.
-#[test]
-fn a_paused_reactive_loop_sends_no_kept_message() {
-    let (node, output_writer) = a_node_that_wrote_a_kept_message_before_any_link();
-    let received = what_a_reader_connected_while_the_loop_idles_reads(
-        node,
-        &output_writer,
-        crate::core::context::StreamClockSpec::Real,
-        PauseGateAtLoopStart::Closed,
-        Duration::from_millis(500),
-        |host, _| run_reactive_scheduling_loop("Preactive-paused-kept-message", host),
-    );
-    assert_eq!(received, None);
 }
 
 /// A continuous loop waiting out a long interval sends a kept message while it waits.
@@ -966,7 +858,6 @@ fn a_continuous_loop_waiting_for_its_deadline_sends_a_kept_message() {
         node,
         &output_writer,
         crate::core::context::StreamClockSpec::Real,
-        PauseGateAtLoopStart::Open,
         Duration::from_secs(5),
         |host, _| run_continuous_scheduling_loop_on_real_time(host, 60_000),
     );
@@ -987,7 +878,6 @@ fn a_continuous_loop_behind_the_step_barrier_sends_a_kept_message() {
             scale: 4.0,
             step_ns: 1_000_000,
         },
-        PauseGateAtLoopStart::Open,
         Duration::from_secs(5),
         |host, stepped_clock| {
             assert!(stepped_clock.runs_behind_the_step_barrier());

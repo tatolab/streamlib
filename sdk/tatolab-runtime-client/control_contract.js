@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 6;
 
-export const CONTROL_CONTRACT_REVISION = 0;
+export const CONTROL_CONTRACT_REVISION = 1;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -44,8 +44,6 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "remove_project",
   "start_playback",
   "stop_playback",
-  "pause_playback",
-  "resume_playback",
   "describe_stream_action",
   "cancel_stream_action",
   "rename_project",

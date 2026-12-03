@@ -15,6 +15,10 @@
 //! addition is no break; it carries the contract version it arrived in as `x-since`. An entry
 //! that was `experimental` in the earlier file may change freely, and its move to `stable` is
 //! not compared.
+//!
+//! A contract version no release has served yet, newer than the one in `released_contract_file`,
+//! may still take breaks: each is carried by a raised revision, so every break before the next
+//! release ships as that one version.
 
 mod schema_comparison;
 
@@ -31,12 +35,23 @@ use schema_comparison::{ContractComparison, SchemaDirection};
 
 /// Fail when the workspace's contract file breaks a client of the contract file at
 /// `earlier_contract_file` without a higher contract version, or differs from it with neither
-/// counter raised.
-pub fn run(workspace_root: &Path, earlier_contract_file: &Path) -> Result<()> {
+/// counter raised. Given the `released_contract_file` the latest release served, a break of a
+/// version newer than that one is carried by a raised revision.
+pub fn run(
+    workspace_root: &Path,
+    earlier_contract_file: &Path,
+    released_contract_file: Option<&Path>,
+) -> Result<()> {
     let earlier_contract = the_contract_file_at(earlier_contract_file)?;
     let later_contract =
         the_contract_file_at(&workspace_root.join(CONTROL_CONTRACT_FILE_WORKSPACE_PATH))?;
-    if let Some(refusal) = the_refusal_of_a_contract_change(&earlier_contract, &later_contract) {
+    let released_version = released_contract_file
+        .map(the_contract_file_at)
+        .transpose()?
+        .map(|released_contract| the_counter_of(&released_contract, "x-contract-version"));
+    if let Some(refusal) =
+        the_refusal_of_a_contract_change(&earlier_contract, &later_contract, released_version)
+    {
         bail!("{refusal}");
     }
     tracing::info!(
@@ -53,10 +68,12 @@ fn the_contract_file_at(contract_file: &Path) -> Result<Value> {
 }
 
 /// Why the change from `earlier_contract` to `later_contract` is refused, or `None` when it is
-/// compatible or its break is carried by a higher contract version.
+/// compatible or its break is carried by a higher contract version, or by a raised revision of
+/// a version newer than `released_version`, the one the latest release served.
 fn the_refusal_of_a_contract_change(
     earlier_contract: &Value,
     later_contract: &Value,
+    released_version: Option<u64>,
 ) -> Option<String> {
     let earlier_version = the_counter_of(earlier_contract, "x-contract-version");
     let later_version = the_counter_of(later_contract, "x-contract-version");
@@ -94,7 +111,12 @@ fn the_refusal_of_a_contract_change(
         ));
     }
     let breaking_differences = the_breaking_differences_between(earlier_contract, later_contract);
-    if breaking_differences.is_empty() || later_version > earlier_version {
+    let no_release_served_the_earlier_version =
+        released_version.is_some_and(|released_version| earlier_version > released_version);
+    if breaking_differences.is_empty()
+        || later_version > earlier_version
+        || no_release_served_the_earlier_version
+    {
         return None;
     }
     Some(format!(

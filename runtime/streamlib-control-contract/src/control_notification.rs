@@ -150,7 +150,7 @@ pub enum StreamGraphChangeKindOnTheWire {
     Edited,
     /// One node's state changed, named by `node` and `node_state`.
     NodeStateChanged,
-    /// The stream's playback started, stopped, paused or resumed, or failed to.
+    /// The stream's playback started or stopped, or failed to.
     PlaybackStateChanged,
     /// A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not
     /// ready, or a link's state changed; sent at most once every 500 ms per stream, and the

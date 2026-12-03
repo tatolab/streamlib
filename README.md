@@ -193,7 +193,7 @@ lands in the log `dev` prints, and the next save loads it again. An edit that le
 `tatolab-project.json` unreadable fails the load itself and leaves the running streams as they
 were. Ctrl-C ends `dev`
 and leaves the streams running. A project is open or closed, and an open project's playback is
-stopped, playing or paused; its graph reads and edits whatever its playback does. A project plays
+stopped or playing; its graph reads and edits whatever its playback does. A project plays
 and stops as a whole: every stream the runtime loads is recorded, the project stays open until
 `tatolab close` or `tatolab rm`, and the runtime opens it again, held stopped or playing as it
 was, each time it starts. `tatolab open` queues the open once, without watching for edits, prints
@@ -381,8 +381,7 @@ same way, and `list_assets`, `describe_asset`, `import_asset`, `relocate_asset`,
 `set_stream_display_name` over its streams, and `list_project_files`, `read_project_file` and
 `write_project_file` over its other files, and `create_node_file`, which writes a new node
 file from the runtime's node template; `start_playback` and `stop_playback`, which queue the
-playback of a whole open project and its end, `pause_playback` and `resume_playback`, which pause
-and resume it at once, `close_project`, which ends its playback and unloads it, `remove_project`, `set_stream_clock_scale` and
+playback of a whole open project and its end, `close_project`, which ends its playback and unloads it, `remove_project`, `set_stream_clock_scale` and
 `list_streams` to manage the streams the runtime holds; and `open_viewer` and `close_viewer` to hold a node's output port open for a viewer on this
 machine, naming the node by the `id` `graph` lists; `set_node_input_value` sets the value of any
 input, and set live on a node of one of the project's Tato Studio views it is a value the view

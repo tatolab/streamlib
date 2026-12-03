@@ -87,8 +87,6 @@ fn help_lists_exactly_the_served_verbs() {
             "reload",
             "dev",
             "stop",
-            "pause",
-            "resume",
             "rm",
             "cancel",
             "streams",

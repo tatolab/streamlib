@@ -6,7 +6,6 @@
 use crate::core::error::{Error, WhyANodeOfAStreamIsNotRunning};
 use crate::core::graph::{GraphNode, GraphNodeWithComponents, NodeState, StateComponent};
 use crate::core::runtime::LoadedStreamInThisRuntime;
-use crate::core::runtime::RuntimeStatus;
 
 impl LoadedStreamInThisRuntime {
     /// Why a node of this stream that does not run, and has not failed, does not run now.
@@ -15,11 +14,6 @@ impl LoadedStreamInThisRuntime {
     ) -> WhyANodeOfAStreamIsNotRunning {
         if self.is_held_stopped() {
             WhyANodeOfAStreamIsNotRunning::PlaybackStopped
-        } else if matches!(
-            self.status(),
-            RuntimeStatus::Paused | RuntimeStatus::Pausing
-        ) {
-            WhyANodeOfAStreamIsNotRunning::PlaybackPaused
         } else {
             WhyANodeOfAStreamIsNotRunning::Preparing
         }
@@ -57,9 +51,6 @@ fn what_a_node_not_running_waits_on(
     match not_running_because {
         WhyANodeOfAStreamIsNotRunning::PlaybackStopped => {
             "its project's playback is stopped, and `start_playback` plays it"
-        }
-        WhyANodeOfAStreamIsNotRunning::PlaybackPaused => {
-            "its project is paused, and `resume_playback` starts the nodes added meanwhile"
         }
         WhyANodeOfAStreamIsNotRunning::Preparing => {
             "its stream is starting, or has not compiled the node yet"

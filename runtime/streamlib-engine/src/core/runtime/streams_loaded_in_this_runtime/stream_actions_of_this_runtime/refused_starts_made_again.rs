@@ -96,9 +96,7 @@ impl Runner {
                 return AStartAgain::NotYet;
             }
         }
-        let started = stream
-            .log_route()
-            .run_entered(|| self.start_the_stream_paused_while_its_project_is(stream));
+        let started = stream.log_route().run_entered(|| stream.start());
         match started {
             Ok(()) => {
                 stream.log_route().run_entered(|| {

@@ -17,17 +17,12 @@ fn each_fire_of_an_unlinked_input_wakes_the_loop_and_runs_the_node_once() {
         node,
         Arc::clone(&mailboxes),
         std::time::Duration::ZERO,
-        PauseGateAtLoopStart::Open,
     );
     std::thread::sleep(std::time::Duration::from_millis(50));
 
     mailboxes.queue_a_trigger_fire("in1", 1).unwrap();
     assert!(
-        running.made_within(
-            NodeSchedulingCallback::Process,
-            1,
-            std::time::Duration::from_millis(250)
-        ),
+        running.processed_within(1, std::time::Duration::from_millis(250)),
         "a fire must end the loop's wait, well inside its bounded wait"
     );
 
@@ -35,13 +30,9 @@ fn each_fire_of_an_unlinked_input_wakes_the_loop_and_runs_the_node_once() {
         mailboxes.queue_a_trigger_fire("in1", fired_at_ns).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    let ran_ten_times = running.made_within(
-        NodeSchedulingCallback::Process,
-        10,
-        std::time::Duration::from_secs(2),
-    );
+    let ran_ten_times = running.processed_within(10, std::time::Duration::from_secs(2));
     std::thread::sleep(std::time::Duration::from_millis(50));
-    let runs = running.count_of(NodeSchedulingCallback::Process);
+    let runs = running.process_calls();
     running.stop();
     assert!(ran_ten_times, "ten fires ran the node {runs} times");
     assert_eq!(runs, 10, "each fire runs the node once");
@@ -112,20 +103,15 @@ fn a_linked_trigger_runs_its_reader_once_for_each_event() {
         node,
         Arc::clone(&mailboxes),
         std::time::Duration::from_millis(2),
-        PauseGateAtLoopStart::Open,
     );
 
     for fired_at_ns in 0..10 {
         link_into_the_trigger.send(&a_trigger_message_at(fired_at_ns));
         notifier.notify().unwrap();
     }
-    let ran_ten_times = running.made_within(
-        NodeSchedulingCallback::Process,
-        10,
-        std::time::Duration::from_secs(2),
-    );
+    let ran_ten_times = running.processed_within(10, std::time::Duration::from_secs(2));
     std::thread::sleep(std::time::Duration::from_millis(50));
-    let runs = running.count_of(NodeSchedulingCallback::Process);
+    let runs = running.process_calls();
     running.stop();
     assert!(ran_ten_times, "ten events ran the reader {runs} times");
     assert_eq!(runs, 10, "each event runs the reader once");

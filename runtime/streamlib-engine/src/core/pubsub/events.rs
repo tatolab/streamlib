@@ -208,22 +208,6 @@ pub enum RuntimeEvent {
     RuntimeStopFailed {
         error: String,
     },
-    /// Emitted when runtime is about to pause
-    RuntimePausing,
-    /// Emitted when runtime has paused successfully
-    RuntimePaused,
-    /// Emitted when runtime failed to pause
-    RuntimePauseFailed {
-        error: String,
-    },
-    /// Emitted when runtime is about to resume
-    RuntimeResuming,
-    /// Emitted when runtime has resumed successfully
-    RuntimeResumed,
-    /// Emitted when runtime failed to resume
-    RuntimeResumeFailed {
-        error: String,
-    },
     /// Emitted when this stream's shutdown is requested.
     RuntimeShutdown,
 
@@ -382,14 +366,10 @@ pub enum NodeEvent {
     // ===== State Control Commands =====
     Start,
     Stop,
-    Pause,
-    Resume,
 
     // ===== Status Events =====
     Started,
     Stopped,
-    Paused,
-    Resumed,
     Error(String),
     StateChanged {
         old_state: NodeState,

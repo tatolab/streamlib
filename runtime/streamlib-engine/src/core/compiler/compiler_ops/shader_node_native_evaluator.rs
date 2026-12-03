@@ -729,14 +729,6 @@ impl DynGeneratedNode for ShaderNodeNativeEvaluator {
         Ok(())
     }
 
-    fn __generated_on_pause(&mut self, _ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        Ok(())
-    }
-
-    fn __generated_on_resume(&mut self, _ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
-        Ok(())
-    }
-
     fn process(&mut self, ctx: &RuntimeContextLimitedAccess<'_>) -> Result<()> {
         self.take_the_island_handed_over();
         if !self.take_every_waiting_message()? {

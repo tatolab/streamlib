@@ -139,8 +139,6 @@ class HostedNode:
         "process",
         "start",
         "stop",
-        "on_pause",
-        "on_resume",
     )
 
     def __init__(

@@ -306,18 +306,6 @@ class NodeLinkDataAccess(Protocol):
         """Clear the stream clock listener's pending wake-ups."""
         ...
 
-    def note_a_step_callback_started(self) -> None:
-        """Note on the loss-count board that a callback started; the stream's
-        step cannot close until it returns."""
-        ...
-
-    def note_a_step_callback_returned(
-        self, finished_step_index: int | None = None
-    ) -> None:
-        """Note on the loss-count board that a callback returned, finishing step
-        `finished_step_index` when one is named."""
-        ...
-
     def open_loss_count_board(
         self,
         service_name: str,
@@ -536,14 +524,6 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         """
         ...
 
-    def is_paused(self) -> bool:
-        """Whether the node is paused."""
-        ...
-
-    def should_process(self) -> bool:
-        """Whether the node should process now."""
-        ...
-
     def report_not_ready(
         self, reason: str, *, image_width: int | None = None, image_height: int | None = None
     ) -> None:
@@ -593,7 +573,7 @@ class RuntimeContextFullAccess(_RuntimeContextMembersBothCapabilitiesShare, Prot
 
 @runtime_backed_protocol
 class RuntimeContextLimitedAccess(_RuntimeContextMembersBothCapabilitiesShare, Protocol):
-    """Restricted runtime context handed to `process` / `on_pause` / `on_resume`.
+    """Restricted runtime context handed to `process`.
 
     `gpu_full_access` is deliberately absent — reaching for it raises
     `AttributeError`, mirroring the Rust capability split.

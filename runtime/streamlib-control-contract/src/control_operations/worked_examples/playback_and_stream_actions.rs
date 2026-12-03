@@ -20,20 +20,6 @@ pub(in crate::control_operations) const STOP_PLAYBACK: ControlOperationExample =
         refusal: None,
     };
 
-pub(in crate::control_operations) const PAUSE_PLAYBACK: ControlOperationExample =
-    ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY }),
-        answer: None,
-        refusal: None,
-    };
-
-pub(in crate::control_operations) const RESUME_PLAYBACK: ControlOperationExample =
-    ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY }),
-        answer: None,
-        refusal: None,
-    };
-
 pub(in crate::control_operations) const DESCRIBE_STREAM_ACTION: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "action": STREAM_ACTION }),

@@ -622,10 +622,6 @@ def test_every_answer_echoes_the_id_of_the_command_it_answers(stand_in_parent):
 
     stand_in_parent.send({"cmd": "setup", "command_id": 11, "capability": "full", "ports": {}})
     assert stand_in_parent.receive() == {"rpc": "ready", "command_id": 11}
-    stand_in_parent.send({"cmd": "on_pause", "command_id": 12, "capability": "limited"})
-    assert stand_in_parent.receive() == {"rpc": "ok", "command_id": 12}
-    stand_in_parent.send({"cmd": "on_resume", "command_id": 13, "capability": "limited"})
-    assert stand_in_parent.receive() == {"rpc": "ok", "command_id": 13}
     stand_in_parent.send(
         {
             "cmd": "wire_link",
@@ -652,28 +648,6 @@ def test_every_answer_echoes_the_id_of_the_command_it_answers(stand_in_parent):
     assert not lifecycle_thread.is_alive()
 
 
-def test_pause_and_resume_are_answered_and_tracked_without_an_engine(stand_in_parent):
-    """`ctx.is_paused()` reads a leased engine view in the parent; a child has
-    none, so it answers from what the parent last announced."""
-    bridge = ParentProcessBridge(stand_in_parent.child_end)
-    bridge.start_reading()
-    lifecycle_thread = drive_lifecycle_on_a_thread(
-        bridge, load_node_class(f"{PROBE_MODULE}:PassThroughProbe")
-    )
-
-    stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})
-    assert stand_in_parent.receive()["rpc"] == "ready"
-
-    stand_in_parent.send({"cmd": "on_pause", "capability": "limited"})
-    assert stand_in_parent.receive()["rpc"] == "ok"
-    stand_in_parent.send({"cmd": "on_resume", "capability": "limited"})
-    assert stand_in_parent.receive()["rpc"] == "ok"
-
-    stand_in_parent.send({"cmd": "teardown", "capability": "full"})
-    assert stand_in_parent.receive()["rpc"] == "done"
-    lifecycle_thread.join(timeout=5.0)
-
-
 def test_an_idle_reactive_helper_answers_a_command_the_moment_it_arrives(stand_in_parent):
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     bridge.start_reading()
@@ -691,11 +665,10 @@ def test_an_idle_reactive_helper_answers_a_command_the_moment_it_arrives(stand_i
     stand_in_parent.send({"cmd": "run", "execution": "reactive", "interval_ms": 0})
 
     round_trip_seconds = []
-    for index in range(20):
-        verb = "on_pause" if index % 2 == 0 else "on_resume"
+    for _ in range(20):
         sent_at = time.monotonic()
-        stand_in_parent.send({"cmd": verb, "capability": "limited"})
-        assert stand_in_parent.receive() == {"rpc": "ok"}
+        stand_in_parent.send({"cmd": "carry_links", "carries": []})
+        assert stand_in_parent.receive()["rpc"] == "error"
         round_trip_seconds.append(time.monotonic() - sent_at)
 
     median_round_trip_seconds = statistics.median(round_trip_seconds)
@@ -721,7 +694,7 @@ def test_a_reactive_helper_whose_descriptors_sit_above_1024_keeps_running(stand_
     Fail-without-fix: wait with `select.select`, which refuses any descriptor
     of 1024 or above with `ValueError: filedescriptor out of range in
     select()`; it escapes the loop, the helper's thread dies, and neither the
-    bag nor the `on_pause` below is ever answered.
+    bag nor the `carry_links` below is ever answered.
     """
     soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
     descriptors_needed = 2048
@@ -788,8 +761,8 @@ def test_a_reactive_helper_whose_descriptors_sit_above_1024_keeps_running(stand_
             "a notify on a listener above descriptor 1024 must wake the helper"
         )
 
-        stand_in_parent.send({"cmd": "on_pause", "capability": "limited"})
-        assert stand_in_parent.receive() == {"rpc": "ok"}, (
+        stand_in_parent.send({"cmd": "carry_links", "carries": []})
+        assert stand_in_parent.receive()["rpc"] == "error", (
             "a command must reach a helper waiting on descriptors above 1024"
         )
 
@@ -877,43 +850,6 @@ def test_a_continuous_node_runs_once_per_interval_longer_than_the_command_wait(
     )
 
 
-def test_a_paused_continuous_node_is_not_called_until_it_resumes(
-    stand_in_parent, when_the_pacing_probe_processed_ns
-):
-    bridge = ParentProcessBridge(stand_in_parent.child_end)
-    bridge.start_reading()
-    lifecycle_thread = drive_lifecycle_on_a_thread(
-        bridge, load_node_class(f"{PROBE_MODULE}:ContinuousPacingProbe")
-    )
-    stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})
-    assert stand_in_parent.receive() == {"rpc": "ready"}
-    stand_in_parent.send({"cmd": "run", "execution": "continuous", "interval_ms": 20})
-    time.sleep(0.2)
-
-    stand_in_parent.send({"cmd": "on_pause", "capability": "limited"})
-    assert stand_in_parent.receive() == {"rpc": "ok"}
-    calls_when_paused = len(when_the_pacing_probe_processed_ns)
-    time.sleep(0.3)
-    calls_while_paused = len(when_the_pacing_probe_processed_ns) - calls_when_paused
-
-    stand_in_parent.send({"cmd": "on_resume", "capability": "limited"})
-    assert stand_in_parent.receive() == {"rpc": "ok"}
-    calls_when_resumed = len(when_the_pacing_probe_processed_ns)
-    time.sleep(0.2)
-    calls_after_resuming = len(when_the_pacing_probe_processed_ns) - calls_when_resumed
-
-    stand_in_parent.send({"cmd": "stop", "capability": "full"})
-    stand_in_parent.send({"cmd": "teardown", "capability": "full"})
-    assert stand_in_parent.receive()["rpc"] == "stopped"
-    assert stand_in_parent.receive()["rpc"] == "done"
-    lifecycle_thread.join(timeout=5.0)
-    assert not lifecycle_thread.is_alive()
-
-    assert calls_when_paused > 0, "process() never ran before the pause"
-    assert calls_while_paused == 0, f"process() ran {calls_while_paused} times while paused"
-    assert calls_after_resuming > 0, "process() never ran after the resume"
-
-
 def test_a_continuous_node_runs_at_the_start_rather_than_one_interval_in(
     stand_in_parent, when_the_pacing_probe_processed_ns
 ):
@@ -989,7 +925,7 @@ def test_a_command_with_no_id_is_logged_and_left_unanswered(stand_in_parent):
 
     stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})
     assert stand_in_parent.receive()["rpc"] == "ready"
-    stand_in_parent.send({"cmd": "on_pause", "command_id": None, "capability": "limited"})
+    stand_in_parent.send({"cmd": "carry_links", "command_id": None, "carries": []})
     assert stand_in_parent.receive_answering_each_escalate(timeout_seconds=0.5) is None
 
     stand_in_parent.send({"cmd": "teardown", "capability": "full"})

@@ -10,6 +10,4 @@ pub enum RuntimeStatus {
     Started,
     Stopping,
     Stopped,
-    Pausing,
-    Paused,
 }

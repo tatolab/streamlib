@@ -33,8 +33,6 @@ pub struct OutputPortNotExposedToTheReader {
 pub enum WhyANodeOfAStreamIsNotRunning {
     /// Its project's playback is stopped.
     PlaybackStopped,
-    /// Its project's playback is paused, and the node was added since.
-    PlaybackPaused,
     /// Its stream is starting, or a compile has not reached the node yet.
     Preparing,
     /// The node failed.
@@ -46,7 +44,6 @@ impl WhyANodeOfAStreamIsNotRunning {
     pub fn wire_name(self) -> &'static str {
         match self {
             Self::PlaybackStopped => "playback_stopped",
-            Self::PlaybackPaused => "playback_paused",
             Self::Preparing => "preparing",
             Self::NodeFailed => "node_failed",
         }

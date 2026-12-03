@@ -75,8 +75,8 @@ def test_a_reactive_helper_survives_losing_the_link_it_was_waiting_on(stand_in_p
         f"no input left — it must park on the parent, not spin"
     )
 
-    stand_in_parent.send({"cmd": "on_pause", "capability": "limited"})
-    assert stand_in_parent.receive() == {"rpc": "ok"}, (
+    stand_in_parent.send({"cmd": "carry_links", "carries": []})
+    assert stand_in_parent.receive()["rpc"] == "error", (
         "the loop must survive losing the fd it was waiting on"
     )
 

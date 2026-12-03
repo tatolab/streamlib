@@ -187,24 +187,24 @@ fn awaiting_a_shutdown_command_never_sent_names_it() {
 #[test]
 fn a_reply_to_another_command_still_owed_one_is_an_error_naming_both() {
     let mut bridge = LifecycleCommandsWithTheHelperEndInHand::new();
-    let on_pause = bridge.send(LifecycleCommandAnsweredByAReply::OnPause);
+    let stop = bridge.send(LifecycleCommandAnsweredByAReply::Stop);
     let carry_links = bridge.send(LifecycleCommandAnsweredByAReply::CarryLinks);
-    let on_pause_frame = bridge.helper_reads("on_pause");
-    bridge.helper_answers(&on_pause_frame, "ok");
+    let stop_frame = bridge.helper_reads("stop");
+    bridge.helper_answers(&stop_frame, "ok");
 
     let out_of_step = bridge
         .await_the_reply_to(carry_links)
-        .expect_err("the reply to on_pause is not the answer to carry_links");
+        .expect_err("the reply to stop is not the answer to carry_links");
     assert_eq!(
         out_of_step,
         LifecycleReplyNotReceived::AnsweredAnotherCommand {
             awaited: carry_links,
-            answered: on_pause,
+            answered: stop,
         }
     );
     let message = out_of_step.to_string();
     assert!(
-        message.contains("`on_pause` (command 1)") && message.contains("`carry_links` (command 2)"),
+        message.contains("`stop` (command 1)") && message.contains("`carry_links` (command 2)"),
         "the error names both commands: {message}"
     );
 }

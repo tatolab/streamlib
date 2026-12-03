@@ -56,9 +56,6 @@ pub struct GraphNodeComponentsOnTheWire {
     /// output ports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<NodeMetricsOnTheWire>,
-    /// Whether the node is paused with its stream.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paused: Option<bool>,
     /// `true` on a node a removal is deleting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_deletion: Option<bool>,
@@ -111,8 +108,6 @@ pub enum NodeStateOnTheWire {
     Idle,
     /// Running.
     Running,
-    /// Paused with its stream.
-    Paused,
     /// Shutting down.
     Stopping,
     /// Stopped.

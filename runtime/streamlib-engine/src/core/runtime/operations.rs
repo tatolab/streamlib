@@ -110,7 +110,7 @@ pub struct ANodeTypesPort<'a> {
 
 /// One writer's batch of graph edits on one stream, from
 /// [`RuntimeOperations::open_a_graph_edit_batch`]. It is used on the thread that opened it: a
-/// start, a stop or a resume of the stream on that thread is refused while it is open, since
+/// start or a stop of the stream on that thread is refused while it is open, since
 /// each waits for it to close.
 #[must_use = "a batch of graph edits is closed, or taken back when it is dropped"]
 pub trait GraphEditBatch: Send {
@@ -388,8 +388,8 @@ pub trait RuntimeOperations: Send + Sync {
     /// Open a batch of graph edits on this stream for one writer, once no other writer's are
     /// open on it: each operation applied through it is logged into one compiler transaction,
     /// and closing it judges the graph the batch leaves and compiles it in one commit. Dropped
-    /// open, the batch is taken back as far as nothing built or wired holds it. A start, a stop
-    /// or a resume of the stream waits for the batch to close.
+    /// open, the batch is taken back as far as nothing built or wired holds it. A start or a stop
+    /// of the stream waits for the batch to close.
     ///
     /// # Panics
     ///
