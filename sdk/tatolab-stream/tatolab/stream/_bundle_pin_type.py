@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import Optional
 
 from ._contract_pin_types import BundleMember, PinType, PinTypeDescription
-from ._description import Description
+from ._description import Description, Label
 from ._formerly_named import FormerlyNamed
 from ._named_pin_type_declaration import named_pin_type_declared_by
 from ._pin_annotations_on_the_wire import ANNOTATION_NAME_OF_EACH_CLASS
@@ -176,7 +176,7 @@ def refuse_what_a_bundle_member_does_not_state(
             "pin_type_unknown",
         )
     for entry in metadata:
-        if isinstance(entry, (Description, FormerlyNamed, PinTypeFromInput)) or (
+        if isinstance(entry, (Description, Label, FormerlyNamed, PinTypeFromInput)) or (
             ANNOTATION_NAME_OF_EACH_CLASS.get(type(entry)) not in (None, "meaning")
         ):
             raise refusal(

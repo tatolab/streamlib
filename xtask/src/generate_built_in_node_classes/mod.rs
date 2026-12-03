@@ -39,6 +39,9 @@ pub struct BuiltInNodeDescriptor {
 struct BuiltInNodePortDescriptor {
     name: String,
     description: String,
+    /// What a person calls the port, as its author sets it; absent where it sets none.
+    #[serde(default)]
+    label: Option<String>,
     #[serde(default)]
     delivery_profile: Option<String>,
     /// How the input takes its value, tagged by `mode`; present on a setting, which a field

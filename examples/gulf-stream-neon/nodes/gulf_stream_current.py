@@ -22,6 +22,7 @@ from tatolab.stream import (
     GpuContextLimitedAccess,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -244,7 +245,7 @@ def GulfStreamCurrent(
     ] = Input(1.0),
     time_lapse: Input[
         Annotated[
-            float, NumberRange(minimum=0.0, maximum=40000.0), Description("How many times faster than life the current runs.")
+            float, NumberRange(minimum=0.0, maximum=40000.0), Description("How many times faster than life the current runs."), Label("Speed-up")
         ]
     ] = Input(9000.0),
     brightness: Input[

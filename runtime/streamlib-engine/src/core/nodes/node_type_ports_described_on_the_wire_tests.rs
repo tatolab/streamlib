@@ -133,3 +133,39 @@ fn each_input_says_whether_it_takes_a_wire_as_the_link_check_rules() {
         .expect("a GraphInput has a `port` setting");
     assert!(!port.takes_a_wire, "a GraphInput's settings take no wire");
 }
+
+/// Each port is described with the label its author set, and a port without one with none.
+///
+/// Mental-revert: describing every port with `label: None` drops what a person reads the port by.
+#[test]
+fn each_port_is_described_with_the_label_its_author_set() {
+    let node_type = a_node_type_reading_a_string_as_records(NodeKind::Process)
+        .with_input(
+            PortDescriptor::new(
+                "depth",
+                "",
+                false,
+                PinDeclaration::exactly(PinType::Integer { exact_size: None }),
+            )
+            .with_label("Frame pool size"),
+        )
+        .with_output(
+            PortDescriptor::new(
+                "tally",
+                "",
+                true,
+                PinDeclaration::exactly(PinType::Integer { exact_size: None }),
+            )
+            .with_label("Running tally"),
+        );
+
+    let described = NodeTypePortsDescribedOnTheWire::of(&node_type);
+
+    let input_labels: Vec<Option<&str>> = described
+        .inputs
+        .iter()
+        .map(|input| input.port.label.as_deref())
+        .collect();
+    assert_eq!(input_labels, vec![None, Some("Frame pool size")]);
+    assert_eq!(described.outputs[0].label.as_deref(), Some("Running tally"));
+}

@@ -35,6 +35,7 @@ from tatolab.stream import (
     EncodedVideo,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     PinTypeChoice,
@@ -538,6 +539,7 @@ def MoqTrackReceive(
                 "milliseconds of the track's own timestamps, before the group is given up. A "
                 "transport budget, never a playout delay."
             ),
+            Label("Gap wait (ms)"),
         ]
     ] = Input(100),
     content: OutputPin[

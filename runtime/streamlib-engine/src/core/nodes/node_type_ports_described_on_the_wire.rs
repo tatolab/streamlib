@@ -63,6 +63,7 @@ fn a_port_described(port: &PortDescriptor) -> NodeTypePortDescribed {
     NodeTypePortDescribed {
         name: port.name.clone(),
         documentation: port.description.clone(),
+        label: port.label.clone(),
         pin: declared.as_ref().map(|declared| NodeTypePortPin {
             pin_type: declared.pin_type.clone(),
             flow: declared.flow,

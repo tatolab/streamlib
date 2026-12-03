@@ -18,6 +18,7 @@ import numpy
 from tatolab.stream import (
     Description,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -37,13 +38,14 @@ INVERTED_FRAME_TEXTURE_USAGE = ["texture_binding"]
 def InvertingEffect(
     *,
     video_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera"), Label("Video")]
     ],
     video_to_downstream: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(INVERTED_FRAME_TEXTURE_FORMAT),
             Description("The same frames, colour-inverted"),
+            Label("Video"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

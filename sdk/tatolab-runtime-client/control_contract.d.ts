@@ -946,6 +946,10 @@ export interface GraphNodePortOnTheWire {
    */
   description?: string;
   /**
+   * What a person calls the port, as its author sets it; absent on a port called by its name.
+   */
+  label?: string | null;
+  /**
    * Always `data`, served until the contract's version changes; how a port's messages are
    * read is its `flow`.
    */
@@ -5256,6 +5260,11 @@ export interface NodeTypeInputDescribed {
    */
   documentation: string;
   /**
+   * What a person calls it, as its author sets it beside its documentation; absent where the
+   * author sets none, and a reader names it from `name`.
+   */
+  label?: string | null;
+  /**
    * The type it carries, or how that type is found.
    */
   pin_type?: DeclaredPinType;
@@ -5318,6 +5327,11 @@ export interface NodeTypePortDescribed {
    * What it carries, as declared beside it.
    */
   documentation: string;
+  /**
+   * What a person calls it, as its author sets it beside its documentation; absent where the
+   * author sets none, and a reader names it from `name`.
+   */
+  label?: string | null;
   /**
    * The type it carries, or how that type is found.
    */
@@ -7773,7 +7787,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 4;
+export declare const CONTROL_CONTRACT_REVISION: 5;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

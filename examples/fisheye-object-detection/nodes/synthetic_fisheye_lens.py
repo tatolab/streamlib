@@ -16,6 +16,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextFullAccess,
@@ -102,19 +103,20 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 def SyntheticFisheyeLens(
     *,
     radial_distortion_k1: Input[
-        Annotated[float, Description("The lens's first radial distortion coefficient.")]
+        Annotated[float, Description("The lens's first radial distortion coefficient."), Label("Radial distortion (k1)")]
     ] = Input(DEFAULT_RADIAL_DISTORTION_K1),
     radial_distortion_k2: Input[
-        Annotated[float, Description("The lens's second radial distortion coefficient.")]
+        Annotated[float, Description("The lens's second radial distortion coefficient."), Label("Radial distortion (k2)")]
     ] = Input(DEFAULT_RADIAL_DISTORTION_K2),
     camera_frame_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera"), Label("Camera")]
     ],
     fisheye_frame_to_downstream: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(FRAME_TEXTURE_FORMAT),
             Description("The same frames with a barrel distortion applied"),
+            Label("Fisheye"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

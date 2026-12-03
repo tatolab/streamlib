@@ -28,7 +28,7 @@ from typing import Any, Callable, Final, Generic, Optional, ParamSpec, TypeVar
 
 from ._class_node_pin_group import refuse_a_pin_group_on_a_function_node
 from ._contract_pin_types import PinDeclarationOnTheWire
-from ._description import description_and_annotation_without_it
+from ._description import NO_PORT_WORDS, PortWords, port_words_and_annotation_without_them
 from ._exposed_name_cast import ExposedNameCastsToNothingError, cast_exposed_name_to_url_safe
 from ._function_node_side_effect_check import refuse_a_function_node_body_with_side_effects
 from ._named_pin_type_declaration import named_pin_type_declared_by
@@ -292,16 +292,16 @@ class _FunctionNodeSignatureReading:
                 pin=parameter.name,
             )
         refuse_a_pin_group_on_a_function_node(self._function_name, parameter.name, annotations[parameter.name])
-        port_description, annotation = self._port_description_and_annotation_without_it(
+        port_words, annotation = self._port_words_and_annotation_without_them(
             annotations[parameter.name], f"input `{parameter.name}`"
         )
-        if port_description is not None and (
+        if port_words.are_written() and (
             annotation is Time or typing.get_origin(annotation) is State
         ):
             raise TypeError(
                 f"{self._function_name}'s parameter `{parameter.name}` carries a "
-                f"`Description`, and only a port takes one. To fix: drop it, or describe "
-                f"the node with `@node.meta(description=...)`."
+                f"`Description` or a `Label`, and only a port takes one. To fix: drop it, or "
+                f"describe the node with `@node.meta(description=...)`."
             )
         if annotation is Time:
             self._read_time_parameter(parameter)
@@ -317,29 +317,29 @@ class _FunctionNodeSignatureReading:
                 pin=parameter.name,
             )
         elif self._reads_shader_images and _is_a_shader_image(annotation):
-            self._read_shader_image_input(parameter, port_description or "")
+            self._read_shader_image_input(parameter, port_words)
         else:
-            self._read_typed_input_pin(parameter, annotation, port_description or "")
+            self._read_typed_input_pin(parameter, annotation, port_words)
 
-    def _port_description_and_annotation_without_it(
+    def _port_words_and_annotation_without_them(
         self, annotation: Any, what_it_types: str
-    ) -> "tuple[Optional[str], Any]":
-        """The `Description` on a port's annotation, also on `T` of `T | None`, and the annotation without it."""
+    ) -> "tuple[PortWords, Any]":
+        """The `Description` and `Label` on a port's annotation, also on `T` of `T | None`, and the annotation without them."""
         described = f"{self._function_name}'s {what_it_types}"
-        description, annotation_without_it = description_and_annotation_without_it(
+        port_words, annotation_without_them = port_words_and_annotation_without_them(
             annotation, described
         )
-        if description is not None:
-            return description, annotation_without_it
+        if port_words.are_written():
+            return port_words, annotation_without_them
         value_annotation, optional = _value_annotation_and_whether_optional(annotation)
         if not optional:
-            return None, annotation
-        description, value_annotation_without_it = description_and_annotation_without_it(
+            return NO_PORT_WORDS, annotation
+        port_words, value_annotation_without_them = port_words_and_annotation_without_them(
             value_annotation, described
         )
-        if description is None:
-            return None, annotation
-        return description, Optional[value_annotation_without_it]
+        if not port_words.are_written():
+            return NO_PORT_WORDS, annotation
+        return port_words, Optional[value_annotation_without_them]
 
     def _read_time_parameter(self, parameter: inspect.Parameter) -> None:
         if self._time_parameter is not None:
@@ -381,7 +381,7 @@ class _FunctionNodeSignatureReading:
                 f"the record's defaults. To fix: give every field a default."
             )
 
-    def _read_shader_image_input(self, parameter: inspect.Parameter, port_description: str) -> None:
+    def _read_shader_image_input(self, parameter: inspect.Parameter, port_words: PortWords) -> None:
         """Read a shader's `Texture` parameter, the picture it computes over, as an Image input."""
         port_name = self._cast_port_name(parameter.name)
         self._signature_inputs.append(
@@ -395,13 +395,13 @@ class _FunctionNodeSignatureReading:
         self.input_ports.append(
             {
                 "name": port_name,
-                "description": port_description,
+                **port_words.on_a_port(),
                 "delivery_profile": "newest",
             }
         )
 
     def _read_typed_input_pin(
-        self, parameter: inspect.Parameter, annotation: Any, port_description: str
+        self, parameter: inspect.Parameter, annotation: Any, port_words: PortWords
     ) -> None:
         port_name = self._cast_port_name(parameter.name)
         declared = read_pin_declaration(
@@ -431,7 +431,7 @@ class _FunctionNodeSignatureReading:
         signature_input["optional"] = declared.optional
         input_port: "dict[str, Any]" = {
             "name": port_name,
-            "description": port_description,
+            **port_words.on_a_port(),
             "pin_declaration": declared.declaration,
         }
         if declared.default_value is not NO_DEFAULT:
@@ -467,16 +467,16 @@ class _FunctionNodeSignatureReading:
     def _read_return(
         self, return_annotation: Any
     ) -> "tuple[list[dict[str, Any]], list[dict[str, Any]]]":
-        returned_description, returned_without_it = self._port_description_and_annotation_without_it(
+        returned_words, returned_without_them = self._port_words_and_annotation_without_them(
             return_annotation, "return annotation"
         )
-        if returned_description is not None and (
-            typing.get_origin(returned_without_it) is Stateful
-            or _is_a_named_tuple(returned_without_it)
+        if returned_words.are_written() and (
+            typing.get_origin(returned_without_them) is Stateful
+            or _is_a_named_tuple(returned_without_them)
         ):
             raise TypeError(
-                f"{self._function_name}'s return annotation carries a `Description` on what "
-                f"is not one output. To fix: describe each output where it is typed, "
+                f"{self._function_name}'s return annotation carries a `Description` or a "
+                f"`Label` on what is not one output. To fix: describe each output where it is typed, "
                 f"`field: Annotated[T, Description(\"...\")]` on the named tuple, or "
                 f"`Stateful[Annotated[T, Description(\"...\")], Record]`."
             )
@@ -511,16 +511,16 @@ class _FunctionNodeSignatureReading:
                     f"returning `(output, new_state)`."
                 )
         if self._reads_shader_images and _is_a_shader_image(output_annotation):
-            return self._shader_image_output(returned_description or "")
+            return self._shader_image_output(returned_words)
         return self._typed_output_ports(output_annotation)
 
     def _shader_image_output(
-        self, port_description: str
+        self, port_words: PortWords
     ) -> "tuple[list[dict[str, Any]], list[dict[str, Any]]]":
         """A shader's returned `Texture`, the picture it computes, as its one Image output."""
         port_name = self._cast_port_name(_SINGLE_OUTPUT_NAME)
         return (
-            [{"name": port_name, "description": port_description}],
+            [{"name": port_name, **port_words.on_a_port()}],
             [
                 {
                     "port": port_name,
@@ -568,7 +568,7 @@ class _FunctionNodeSignatureReading:
     def _typed_output_port(
         self, output_name: str, described_output_annotation: Any
     ) -> "tuple[dict[str, Any], dict[str, Any]]":
-        port_description, output_annotation = self._port_description_and_annotation_without_it(
+        port_words, output_annotation = self._port_words_and_annotation_without_them(
             described_output_annotation, f"output `{output_name}`"
         )
         value_annotation, _ = _value_annotation_and_whether_optional(output_annotation)
@@ -600,7 +600,7 @@ class _FunctionNodeSignatureReading:
         self._typed_pins.append((output_name, port_name, declared.declaration))
         output_port = {
             "name": port_name,
-            "description": port_description or "",
+            **port_words.on_a_port(),
             "pin_declaration": declared.declaration,
         }
         signature_output: "dict[str, Any]" = {

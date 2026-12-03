@@ -14,6 +14,7 @@ import numpy
 from tatolab.stream import (
     Description,
     InputPin,
+    Label,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Texture,
@@ -28,7 +29,7 @@ BRIGHTNESS_REPORT_INTERVAL_NS = 1_000_000_000
 def BrightnessMeter(
     *,
     video_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames to measure")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames to measure"), Label("Video")]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Logs the mean brightness of the frames it sees, once a second."""

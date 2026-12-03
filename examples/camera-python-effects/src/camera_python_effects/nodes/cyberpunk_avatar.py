@@ -19,6 +19,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -105,19 +106,21 @@ def CyberpunkAvatar(
         ]
     ] = Input(None),
     video_from_camera: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera"), Label("Camera")]
     ],
     scene_to_downstream: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The android's rendered stage"),
+            Label("Scene"),
         ]
     ],
     pose_to_downstream: OutputPin[
         Annotated[
             SolvedPose,
             Description("The resolved pose as data: joints, visibility, provenance"),
+            Label("Pose"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

@@ -23,13 +23,14 @@ import numpy
 from tatolab.stream import (
     Audio,
     Description,
-    Texture,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
     StreamDelivery,
+    Texture,
     log,
     node,
 )
@@ -62,13 +63,13 @@ def BrowserSourceOutputProbe(
         ]
     ] = Input(30),
     video_from_browser: InputPin[
-        Annotated[Texture, StreamDelivery("ordered"), Description("Frames from the browser under test")]
+        Annotated[Texture, StreamDelivery("ordered"), Description("Frames from the browser under test"), Label("Video")]
     ],
     audio_from_browser: InputPin[
-        Annotated[Audio, StreamDelivery("ordered"), Description("Audio from the browser under test")]
+        Annotated[Audio, StreamDelivery("ordered"), Description("Audio from the browser under test"), Label("Audio")]
     ],
     events_from_browser: InputPin[
-        Annotated[PageMessage, StreamDelivery("ordered"), Description("Messages the page published")]
+        Annotated[PageMessage, StreamDelivery("ordered"), Description("Messages the page published"), Label("Events")]
     ],
     data_to_browser: OutputPin[
         Annotated[
@@ -76,6 +77,7 @@ def BrowserSourceOutputProbe(
             Description(
                 '`{"sent_ns": <monotonic now>}`, every `frames_between_data_messages` frames'
             ),
+            Label("Data"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

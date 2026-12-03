@@ -22,6 +22,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -121,6 +122,7 @@ def ChordMixer(
             StreamDelivery("ordered"),
             CHORD_MIX_WINDOW,
             Description("The chord's root voice, converted to the mix window"),
+            Label("Root"),
         ]
     ],
     third_voice_from_upstream: InputPin[
@@ -129,6 +131,7 @@ def ChordMixer(
             StreamDelivery("ordered"),
             CHORD_MIX_WINDOW,
             Description("The chord's third, converted to the mix window"),
+            Label("Third"),
         ]
     ],
     fifth_voice_from_upstream: InputPin[
@@ -137,9 +140,10 @@ def ChordMixer(
             StreamDelivery("ordered"),
             CHORD_MIX_WINDOW,
             Description("The chord's fifth, converted to the mix window"),
+            Label("Fifth"),
         ]
     ],
-    mixed_chord_to_downstream: OutputPin[Annotated[Audio, Description("The three voices summed")]],
+    mixed_chord_to_downstream: OutputPin[Annotated[Audio, Description("The three voices summed"), Label("Chord")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Three voices in, at any rate and channel count; their mono sum out."""
 

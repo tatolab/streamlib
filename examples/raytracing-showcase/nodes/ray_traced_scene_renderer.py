@@ -18,6 +18,7 @@ from typing import Annotated, Callable
 from tatolab.stream import (
     Description,
     Input,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -263,6 +264,7 @@ def RayTracedSceneRenderer(
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
             Description("The scene with ray-traced shadows and a mirror floor"),
+            Label("Ray traced"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

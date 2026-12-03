@@ -161,6 +161,7 @@ fn render_input(
         annotations.push(format!("{mode}()"));
     }
     annotations.push(description_annotation(input, &port_label, imports)?);
+    annotations.extend(label_annotation(input, &port_label, imports)?);
     let mut text = format!(
         "\n    {}: Annotated[\n",
         python_identifier(input, &port_label)?
@@ -207,6 +208,7 @@ fn render_pin(
     };
     annotations.extend(stated_besides);
     annotations.push(description_annotation(port, &port_label, imports)?);
+    annotations.extend(label_annotation(port, &port_label, imports)?);
     let mut text = format!(
         "\n    {}: {pin_form}[\n        Annotated[\n",
         python_identifier(port, &port_label)?
@@ -228,6 +230,22 @@ fn description_annotation(
         "Description({})",
         python_string_literal(&port.description, port_label)?
     ))
+}
+
+/// The `Label(…)` of a port whose author sets one; none for a port that sets none.
+fn label_annotation(
+    port: &BuiltInNodePortDescriptor,
+    port_label: &str,
+    imports: &mut BTreeSet<ImportedName>,
+) -> Result<Option<String>> {
+    let Some(label) = &port.label else {
+        return Ok(None);
+    };
+    imports.insert((DESCRIPTION, "Label"));
+    Ok(Some(format!(
+        "Label({})",
+        python_string_literal(label, port_label)?
+    )))
 }
 
 fn python_identifier<'port>(

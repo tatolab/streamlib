@@ -25,6 +25,7 @@ from typing import Annotated, Callable, Literal
 from tatolab.stream import (
     Description,
     Input,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -148,6 +149,7 @@ def NoaaStationFeed(
             float,
             NumberRange(minimum=0.0, maximum=24.0),
             Description("How many of the snapshot's last hours one take replays."),
+            Label("Hours replayed per take"),
         ]
     ] = Input(24.0),
     take_seconds: Input[

@@ -22,6 +22,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -107,10 +108,10 @@ def GrayscaleCompute(
         ]
     ] = Input(1.0),
     camera_frame_from_upstream: InputPin[
-        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera")]
+        Annotated[Texture, StreamDelivery("newest"), Description("Frames from the camera"), Label("Camera")]
     ],
     grayscale_frame_to_downstream: OutputPin[
-        Annotated[Texture, TexturePixelFormats(TEXTURE_FORMAT), Description("The same frames graded toward their luma by the kernel")]
+        Annotated[Texture, TexturePixelFormats(TEXTURE_FORMAT), Description("The same frames graded toward their luma by the kernel"), Label("Grayscale")]
     ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

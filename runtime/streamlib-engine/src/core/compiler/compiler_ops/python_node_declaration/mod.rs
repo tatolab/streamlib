@@ -440,6 +440,21 @@ fn read_port_descriptors_listed(
         // A port of a shader node is typed by its program once every port is read.
         let mut port =
             PortDescriptor::of_a_pin_declared_or_not(port_name, description, true, pin_declaration);
+        if let Some(label) = declaration
+            .get("label")
+            .filter(|declared| !declared.is_null())
+        {
+            let label = label
+                .as_str()
+                .filter(|label| !label.trim().is_empty())
+                .ok_or_else(|| {
+                    format!(
+                        "port {:?}: label must be a string of words, got {}",
+                        port.name, label
+                    )
+                })?;
+            port = port.with_label(label);
+        }
         if let Some(delivery_profile) = declaration
             .get("delivery_profile")
             .filter(|declared| !declared.is_null())
@@ -884,6 +899,8 @@ mod ports_typed_by_a_signature;
 mod pin_groups_read_tests;
 #[cfg(test)]
 mod pin_type_found_another_way_tests;
+#[cfg(test)]
+mod port_labels_read_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

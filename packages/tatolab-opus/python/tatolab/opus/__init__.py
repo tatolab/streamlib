@@ -27,6 +27,7 @@ from tatolab.stream import (
     EncodedCodecs,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -94,6 +95,7 @@ def OpusEncoder(
                 "Target bitrate in bits per second. Unset, libopus picks its own from the "
                 "sample rate and channel count."
             ),
+            Label("Bitrate (bits/s)"),
         ]
     ] = Input(None),
     application: Input[

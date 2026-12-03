@@ -60,6 +60,7 @@ RUST_FUNCTION_NODE_DECLARATION = f"{SDK_MODULE_NAME}.node.rust_function"
 GRAPH_GENERATOR_DECORATOR = f"{SDK_MODULE_NAME}.graph_generator"
 NAMED_PIN_TYPE_DECORATOR = f"{SDK_MODULE_NAME}.named_pin_type"
 DESCRIPTION_DECLARATION = f"{SDK_MODULE_NAME}.Description"
+LABEL_DECLARATION = f"{SDK_MODULE_NAME}.Label"
 
 # The text a module that declares a node or a generator must hold: it imports the SDK.
 SDK_IMPORT_MARKER = "tatolab"
@@ -375,10 +376,12 @@ class _ModuleDeclarationReading:
                 pin_form, type_annotation = _node_function_input_and_its_type(parameter.annotation)
                 if pin_form is None:
                     continue
+            label = self._labelled_text_of(parameter.annotation) or self._labelled_text_of(type_annotation)
             port: dict[str, Any] = {
                 "name": _port_name_as_cast(parameter.arg),
                 "description": self._described_text_of(parameter.annotation)
                 or self._described_text_of(type_annotation),
+                **({"label": label} if label else {}),
                 "annotation": ast.unparse(
                     type_annotation if pin_form == _NODE_FUNCTION_INPUT_ANNOTATION else parameter.annotation
                 ),
@@ -568,9 +571,11 @@ class _ModuleDeclarationReading:
         annotation: Optional[ast.expr],
         pin_default: Optional[ast.expr] = None,
     ) -> dict[str, Any]:
+        label = self._labelled_text_of(annotation)
         function_port: dict[str, Any] = {
             "name": _port_name_as_cast(spelling),
             "description": self._described_text_of(annotation),
+            **({"label": label} if label else {}),
             "annotation": None if annotation is None else ast.unparse(annotation),
         }
         if pin_default is not None:
@@ -612,33 +617,41 @@ class _ModuleDeclarationReading:
 
     def _described_text_of(self, annotation: Optional[ast.expr]) -> str:
         """The text of the `Description(...)` an annotation carries, also on `T` of `T | None`."""
+        return self._text_of_the_marker(annotation, DESCRIPTION_DECLARATION)
+
+    def _labelled_text_of(self, annotation: Optional[ast.expr]) -> str:
+        """The words of the `Label(...)` an annotation carries, also on `T` of `T | None`."""
+        return self._text_of_the_marker(annotation, LABEL_DECLARATION)
+
+    def _text_of_the_marker(self, annotation: Optional[ast.expr], marker: str) -> str:
+        """The string the `marker(...)` an annotation carries is called with, also on `T` of `T | None`."""
         if annotation is None:
             return ""
         if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
             try:
-                return self._described_text_of(ast.parse(annotation.value, mode="eval").body)
+                return self._text_of_the_marker(ast.parse(annotation.value, mode="eval").body, marker)
             except SyntaxError:
                 return ""
         if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
-            return self._described_text_of(annotation.left) or self._described_text_of(
-                annotation.right
+            return self._text_of_the_marker(annotation.left, marker) or self._text_of_the_marker(
+                annotation.right, marker
             )
         if not isinstance(annotation, ast.Subscript):
             return ""
         type_name = _annotated_type_name(annotation)
         arguments = _subscript_arguments(annotation)
         if type_name == _OPTIONAL_ANNOTATION and arguments:
-            return self._described_text_of(arguments[0])
+            return self._text_of_the_marker(arguments[0], marker)
         if type_name != _ANNOTATED_ANNOTATION or not arguments:
             return ""
         for metadata in arguments[1:]:
             if (
                 isinstance(metadata, ast.Call)
-                and self._sdk_name_of(metadata.func) == DESCRIPTION_DECLARATION
+                and self._sdk_name_of(metadata.func) == marker
                 and metadata.args
             ):
                 return self._string_value_of(metadata.args[0])
-        return self._described_text_of(arguments[0])
+        return self._text_of_the_marker(arguments[0], marker)
 
     def _read_rust_function_node_assignment(self, statement: ast.Assign | ast.AnnAssign) -> None:
         targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]

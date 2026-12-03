@@ -28,6 +28,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
@@ -289,12 +290,12 @@ def PaintBall(
     flow: Input[Annotated[bool, Description("Whether flown cubes drift on a flow field.")]] = Input(True),
     pullback: Input[
         Annotated[
-            float, NumberRange(minimum=1.0), Description("How far an explosion throws the camera back.")
+            float, NumberRange(minimum=1.0), Description("How far an explosion throws the camera back."), Label("Throw distance")
         ]
     ] = Input(2.6),
     push_out: Input[
         Annotated[
-            float, NumberRange(minimum=1.0), Description("How stiffly the camera is thrown back.")
+            float, NumberRange(minimum=1.0), Description("How stiffly the camera is thrown back."), Label("Throw stiffness")
         ]
     ] = Input(60.0),
     spring_back: Input[

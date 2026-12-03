@@ -5,7 +5,7 @@
     "version": "6",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 6,
-    "x-contract-revision": 4
+    "x-contract-revision": 5
   },
   "methods": [
     {
@@ -9243,6 +9243,13 @@
             "type": "string",
             "description": "What the port carries, as declared beside it.",
             "default": ""
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a person calls the port, as its author sets it; absent on a port called by its name."
           },
           "port_kind": {
             "$ref": "#/components/schemas/PortKindOnTheWire",
@@ -18515,6 +18522,13 @@
             "type": "string",
             "description": "What it carries, as declared beside it."
           },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a person calls it, as its author sets it beside its documentation; absent where the\nauthor sets none, and a reader names it from `name`."
+          },
           "pin_type": {
             "$ref": "#/components/schemas/DeclaredPinType",
             "description": "The type it carries, or how that type is found."
@@ -18705,6 +18719,13 @@
           "documentation": {
             "type": "string",
             "description": "What it carries, as declared beside it."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a person calls it, as its author sets it beside its documentation; absent where the\nauthor sets none, and a reader names it from `name`."
           },
           "pin_type": {
             "$ref": "#/components/schemas/DeclaredPinType",

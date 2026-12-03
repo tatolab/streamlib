@@ -45,6 +45,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     PinGroup,
@@ -218,6 +219,7 @@ def BrowserSource(
             Description(
                 "How many painted frames the output pool rotates before reusing a free slot."
             ),
+            Label("Frame pool size"),
         ]
     ] = Input(4),
     data: InputPin[

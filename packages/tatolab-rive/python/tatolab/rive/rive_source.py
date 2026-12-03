@@ -28,6 +28,7 @@ from tatolab.stream import (
     Description,
     Input,
     InputPin,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextFullAccess,
@@ -75,6 +76,7 @@ def RiveSource(
             Description(
                 "The `.riv` file to play; until it names one that is there, the node plays nothing."
             ),
+            Label("Rive file"),
         ]
     ] = Input(None),
     artboard: Input[
@@ -103,6 +105,7 @@ def RiveSource(
             int,
             NumberRange(minimum=1),
             Description("How many frames the output pool rotates before reusing a free slot."),
+            Label("Frame pool size"),
         ]
     ] = Input(4),
     data: InputPin[

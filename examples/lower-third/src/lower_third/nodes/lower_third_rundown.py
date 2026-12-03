@@ -6,7 +6,7 @@
 from typing import Annotated, Callable
 
 from tatolab.browser import PageMessage
-from tatolab.stream import Description, OutputPin, RuntimeContextLimitedAccess, node
+from tatolab.stream import Description, Label, OutputPin, RuntimeContextLimitedAccess, node
 
 from ..lower_third_template import DEMO_RUNDOWN
 
@@ -21,6 +21,7 @@ def LowerThirdRundown(
         Annotated[
             PageMessage,
             Description("One `LowerThirdTemplate` per message, for the page"),
+            Label("Lower third"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:

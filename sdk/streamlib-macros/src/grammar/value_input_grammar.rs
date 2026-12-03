@@ -20,8 +20,9 @@ pub(crate) enum ValueInputChosenFrom {
 }
 
 /// The keys only a value input states.
-const VALUE_INPUT_KEYS: [&str; 5] = [
+const VALUE_INPUT_KEYS: [&str; 6] = [
     "description",
+    "label",
     "value",
     "default",
     "options",

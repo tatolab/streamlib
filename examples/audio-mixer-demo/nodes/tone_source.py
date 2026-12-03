@@ -18,6 +18,7 @@ from tatolab.stream import (
     Audio,
     Description,
     Input,
+    Label,
     NumberRange,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -41,7 +42,7 @@ NANOSECONDS_PER_SECOND = 1_000_000_000
 def ToneSource(
     *,
     frequency_hz: Input[
-        Annotated[float, NumberRange(minimum=0.0), Description("The tone's pitch, in hertz.")]
+        Annotated[float, NumberRange(minimum=0.0), Description("The tone's pitch, in hertz."), Label("Frequency (Hz)")]
     ] = Input(440.0),
     sample_rate: Input[
         Annotated[
@@ -69,7 +70,7 @@ def ToneSource(
             float, NumberRange(minimum=0.0, maximum=1.0), Description("The tone's peak level.")
         ]
     ] = Input(0.3),
-    voice_to_downstream: OutputPin[Annotated[Audio, Description("This voice's sine wave")]],
+    voice_to_downstream: OutputPin[Annotated[Audio, Description("This voice's sine wave"), Label("Tone")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """A phase-continuous sine wave, paced by the monotonic clock.
 

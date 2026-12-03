@@ -706,3 +706,37 @@ fn the_authors_visibility_is_written_as_seen_from_each_nested_module() {
         assert_eq!(written_from(visibility, depth), expected);
     }
 }
+
+#[test]
+fn a_label_its_author_sets_on_a_port_or_a_value_input_is_on_the_descriptor() {
+    let rendered = expanded(
+        quote! {
+            execution = reactive,
+            input("video", pin_type = Texture, label = "Picture in"),
+            input("gain", description = "How loud.", label = "Loudness", value = f32, default = 0.5),
+            output("out", pin_type = Texture, formats = ["rgba8_unorm"]),
+        },
+        quote! {
+            fn a_node(
+                outputs: OutputWriter,
+                gain: Input<f32>,
+                ctx: &RuntimeContextFullAccess<'_>,
+                inputs: InputMailboxes,
+            ) -> impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()> {
+                move |_ctx| Ok(())
+            }
+        },
+    );
+    assert!(
+        rendered.contains(r#"label:::std::option::Option::Some("Picturein".to_string())"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(r#".with_label("Loudness")"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("label:::std::option::Option::None"),
+        "an output that sets none carries none: {rendered}"
+    );
+}

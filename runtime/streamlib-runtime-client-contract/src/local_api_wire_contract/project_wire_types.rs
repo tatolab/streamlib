@@ -861,6 +861,9 @@ pub struct NodeTypePortReadFromSource {
     pub name: String,
     /// The port's declared description.
     pub description: String,
+    /// The label its author sets beside its description; absent where it sets none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// A function or shader port's annotation as written; `None` for a process node's port.
     pub annotation: Option<String>,
     /// A function input's default pin value, where it is a literal.

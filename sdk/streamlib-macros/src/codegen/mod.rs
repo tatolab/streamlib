@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{ToTokens, quote};
 use streamlib_node_schema::NodeSchema;
 
 use crate::grammar::{
@@ -40,21 +40,35 @@ fn node_type_minted(built_in_node: bool, node_class_short_name: &str) -> TokenSt
 }
 
 /// The node's declared category, description and conversion and each port's
-/// description, beside the schema the descriptor is emitted from: the schema
-/// carries no category or conversion, and a `const` description has no text it
-/// could carry.
+/// description and label, beside the schema the descriptor is emitted from: the
+/// schema carries no category, conversion or label, and a `const` description
+/// has no text it could carry.
 struct NodeDeclaredMetaAndPortDescriptions<'parsed> {
     node_description: Option<&'parsed DeclaredDescription>,
     category: Option<&'parsed str>,
     conversion: bool,
-    inputs: Vec<Option<&'parsed DeclaredDescription>>,
-    outputs: Vec<Option<&'parsed DeclaredDescription>>,
+    inputs: Vec<PortDeclaredWords<'parsed>>,
+    outputs: Vec<PortDeclaredWords<'parsed>>,
+}
+
+/// What one port declares beside its schema: its description, and its label as
+/// `label = "…"` sets it.
+#[derive(Clone, Copy)]
+struct PortDeclaredWords<'parsed> {
+    description: Option<&'parsed DeclaredDescription>,
+    label: Option<&'parsed syn::LitStr>,
 }
 
 impl<'parsed> NodeDeclaredMetaAndPortDescriptions<'parsed> {
     fn of(parsed: &'parsed ParsedNodeAttr) -> Self {
         let of_ports = |ports: &'parsed [ParsedPort]| {
-            ports.iter().map(|port| port.description.as_ref()).collect()
+            ports
+                .iter()
+                .map(|port| PortDeclaredWords {
+                    description: port.description.as_ref(),
+                    label: port.label.as_ref(),
+                })
+                .collect()
         };
         Self {
             node_description: parsed.description.as_ref(),
@@ -63,6 +77,14 @@ impl<'parsed> NodeDeclaredMetaAndPortDescriptions<'parsed> {
             inputs: of_ports(&parsed.inputs),
             outputs: of_ports(&parsed.outputs),
         }
+    }
+}
+
+/// The `Option<String>` an optional string a port declares builds into.
+fn optional_string_tokens(value: Option<impl ToTokens>) -> TokenStream {
+    match value {
+        Some(value) => quote! { ::std::option::Option::Some(#value.to_string()) },
+        None => quote! { ::std::option::Option::None },
     }
 }
 
@@ -83,13 +105,11 @@ fn generate_descriptor_from_schema(
         .inputs
         .iter()
         .zip(&declared_meta_and_port_descriptions.inputs)
-        .map(|(p, declared_description)| {
+        .map(|(p, declared)| {
             let port_name = &p.name;
-            let port_desc = declared_description_str_expression(*declared_description);
-            let delivery_profile_tokens = match p.delivery_profile.as_deref() {
-                Some(value) => quote! { ::std::option::Option::Some(#value.to_string()) },
-                None => quote! { ::std::option::Option::None },
-            };
+            let port_desc = declared_description_str_expression(declared.description);
+            let label_tokens = optional_string_tokens(declared.label);
+            let delivery_profile_tokens = optional_string_tokens(p.delivery_profile.as_deref());
             let audio_window_tokens = audio_window_contract_tokens(p.audio_window.as_ref());
             let pin_declaration_tokens = pin_declaration_tokens(
                 p.pin_type.as_ref(),
@@ -117,6 +137,7 @@ fn generate_descriptor_from_schema(
                 .with_input(__streamlib_sdk::descriptors::PortDescriptor {
                     name: #port_name.to_string(),
                     description: #port_desc.to_string(),
+                    label: #label_tokens,
                     required: true,
                     delivery_profile: #delivery_profile_tokens,
                     borrow_quota: #borrow_quota_tokens,
@@ -136,9 +157,10 @@ fn generate_descriptor_from_schema(
         .outputs
         .iter()
         .zip(&declared_meta_and_port_descriptions.outputs)
-        .map(|(p, declared_description)| {
+        .map(|(p, declared)| {
             let port_name = &p.name;
-            let port_desc = declared_description_str_expression(*declared_description);
+            let port_desc = declared_description_str_expression(declared.description);
+            let label_tokens = optional_string_tokens(declared.label);
             let pin_declaration_tokens = pin_declaration_tokens(
                 p.pin_type.as_ref(),
                 p.pin_type_from_input.as_deref(),
@@ -151,6 +173,7 @@ fn generate_descriptor_from_schema(
                 .with_output(__streamlib_sdk::descriptors::PortDescriptor {
                     name: #port_name.to_string(),
                     description: #port_desc.to_string(),
+                    label: #label_tokens,
                     required: true,
                     delivery_profile: ::std::option::Option::None,
                     borrow_quota: ::std::option::Option::None,

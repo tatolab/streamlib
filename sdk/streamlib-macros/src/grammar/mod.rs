@@ -252,6 +252,8 @@ pub(crate) struct ParsedPort {
     /// descriptor and the marker's `PORT_NAME` carry.
     pub cast_name: String,
     pub description: Option<DeclaredDescription>,
+    /// What a person calls the port, as `label = "…"` sets it; `None` where it sets none.
+    pub label: Option<syn::LitStr>,
     /// The `delivery_profile` an input port states; `None` on an input with a pin
     /// that reads by its pin's default, and always `None` on an output.
     pub delivery_profile: Option<String>,
@@ -299,6 +301,8 @@ pub(crate) struct ParsedValueInput {
     /// The declared name as every exposed name is cast — what the descriptor carries.
     pub cast_name: String,
     pub description: Option<DeclaredDescription>,
+    /// What a person calls the input, as `label = "…"` sets it; `None` where it sets none.
+    pub label: Option<syn::LitStr>,
     /// The type of the value it holds, as `value = …` states it.
     pub value_type: syn::Type,
     /// The value it holds until it is set, as `default = …` states it.

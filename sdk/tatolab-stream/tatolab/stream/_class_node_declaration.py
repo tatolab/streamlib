@@ -27,7 +27,7 @@ from typing import Any, Callable, ClassVar, Final, Literal, Optional
 from ._class_node_pins import InputPin, OutputPin
 from ._class_node_type_choice import give_each_type_choice_what_it_may_choose
 from ._contract_pin_types import PinDeclarationOnTheWire, PinType
-from ._description import description_and_annotation_without_it
+from ._description import PortWords, port_words_and_annotation_without_them
 from ._exposed_name_cast import ExposedNameCastsToNothingError, cast_exposed_name_to_url_safe
 from ._input_declaration_annotations import (
     InputValueLifetime,
@@ -166,27 +166,35 @@ class _ClassNodeReading:
         for attribute_name, annotation in annotations.items():
             if attribute_name.startswith("_") or _is_a_class_variable(annotation):
                 continue
-            description, annotation = description_and_annotation_without_it(
+            port_words, annotation = port_words_and_annotation_without_them(
                 annotation, f"`{self._node}`'s attribute `{attribute_name}`"
             )
             if a_pin_group_written_in(annotation):
-                self.pin_groups.append(self._pin_group(attribute_name, annotation, description))
+                if port_words.label is not None:
+                    raise self._refusal(
+                        f"`{self._node}`'s pin group `{attribute_name}` carries a `Label`, and a "
+                        f"group is named by the elements it shows. To fix: label each pin on its "
+                        f"field of the slot.",
+                        "pin_annotation_not_taken",
+                        pin=attribute_name,
+                    )
+                self.pin_groups.append(self._pin_group(attribute_name, annotation, port_words.description))
                 continue
             pin_form, pin_type_annotation = self._pin_form_and_its_type(attribute_name, annotation)
             form: ClassNodeMemberForm
             if pin_form is None:
-                port, published_on = self._field(attribute_name, annotation, description)
+                port, published_on = self._field(attribute_name, annotation, port_words)
                 input_ports.append(port)
                 if published_on is not None:
                     output_ports.append(published_on)
                 form = "field"
             elif _DIRECTION_OF_EACH_PIN_FORM[pin_form] == "input":
-                port = self._input_pin(attribute_name, pin_type_annotation, description)
+                port = self._input_pin(attribute_name, pin_type_annotation, port_words)
                 input_ports.append(port)
                 self._input_port_by_name[port["name"]] = port
                 form = "input_pin"
             else:
-                port = self._output_pin(attribute_name, pin_type_annotation, description)
+                port = self._output_pin(attribute_name, pin_type_annotation, port_words)
                 output_ports.append(port)
                 form = "output_pin"
             typed_pins.append((attribute_name, port["name"], port["pin_declaration"]))
@@ -249,7 +257,7 @@ class _ClassNodeReading:
         for attribute_name, annotation in annotations.items():
             if attribute_name.startswith("_") or _is_a_class_variable(annotation):
                 continue
-            _, annotation = description_and_annotation_without_it(
+            _, annotation = port_words_and_annotation_without_them(
                 annotation, f"`{self._node}`'s attribute `{attribute_name}`"
             )
             if a_pin_group_written_in(annotation):
@@ -348,7 +356,7 @@ class _ClassNodeReading:
         return self._default_by_attribute[attribute_name]
 
     def _field(
-        self, attribute_name: str, annotation: Any, description: Optional[str]
+        self, attribute_name: str, annotation: Any, port_words: PortWords
     ) -> tuple[DeclaredPort, Optional[DeclaredPort]]:
         """The input port a field declares, and the output of its name it is published on when
         it is `PublishedOnAnOutput()`."""
@@ -376,7 +384,7 @@ class _ClassNodeReading:
         declared = self._read_field(attribute_name, annotation, default, a_setting=a_setting)
         port: DeclaredPort = {
             "name": self._cast_port_name(attribute_name),
-            "description": description or "",
+            **port_words.on_a_port(),
             "pin_declaration": declared.declaration,
         }
         if declared.default_value is not NO_DEFAULT:
@@ -399,7 +407,7 @@ class _ClassNodeReading:
         }
         return port, {
             "name": port["name"],
-            "description": port["description"],
+            **port_words.on_a_port(),
             "pin_declaration": output_declaration,
         }
 
@@ -443,14 +451,13 @@ class _ClassNodeReading:
             ) from refusal
 
     def _input_pin(
-        self, attribute_name: str, pin_type_annotation: Any, description: Optional[str]
+        self, attribute_name: str, pin_type_annotation: Any, port_words: PortWords
     ) -> DeclaredPort:
         from ._node_declaration import AudioWindowContract, _audio_window_declaration  # pyright: ignore[reportPrivateUsage]
 
-        if description is None:
-            description, pin_type_annotation = description_and_annotation_without_it(
-                pin_type_annotation, f"`{self._node}`'s pin `{attribute_name}`"
-            )
+        port_words, pin_type_annotation = self._port_words_beside_and_inside_the_pin(
+            attribute_name, pin_type_annotation, port_words
+        )
         deliveries, pin_type_annotation = _taken_off(pin_type_annotation, (StreamDelivery,))
         audio_windows, pin_type_annotation = _taken_off(pin_type_annotation, (AudioWindowContract,))
         for repeated, what in ((deliveries, "`StreamDelivery`"), (audio_windows, "`AudioWindowContract`")):
@@ -472,7 +479,7 @@ class _ClassNodeReading:
         port_name = self._cast_port_name(attribute_name)
         port: DeclaredPort = {
             "name": port_name,
-            "description": description or "",
+            **port_words.on_a_port(),
             "pin_declaration": declared.declaration,
         }
         delivery: Optional[StreamDelivery] = deliveries[0] if deliveries else None  # pyright: ignore[reportAssignmentType]
@@ -523,13 +530,28 @@ class _ClassNodeReading:
             audio_window, attribute_name, None if delivery is None else delivery.profile
         )
 
+    def _port_words_beside_and_inside_the_pin(
+        self, attribute_name: str, pin_type_annotation: Any, beside: PortWords
+    ) -> "tuple[PortWords, Any]":
+        """The `Description` and `Label` written beside a pin, `Annotated[InputPin[T], …]`, else
+        inside it, `InputPin[Annotated[T, …]]`, and the pin's type with them taken off."""
+        inside, pin_type_annotation = port_words_and_annotation_without_them(
+            pin_type_annotation, f"`{self._node}`'s pin `{attribute_name}`"
+        )
+        return (
+            PortWords(
+                beside.description if beside.description is not None else inside.description,
+                beside.label if beside.label is not None else inside.label,
+            ),
+            pin_type_annotation,
+        )
+
     def _output_pin(
-        self, attribute_name: str, pin_type_annotation: Any, description: Optional[str]
+        self, attribute_name: str, pin_type_annotation: Any, port_words: PortWords
     ) -> DeclaredPort:
-        if description is None:
-            description, pin_type_annotation = description_and_annotation_without_it(
-                pin_type_annotation, f"`{self._node}`'s pin `{attribute_name}`"
-            )
+        port_words, pin_type_annotation = self._port_words_beside_and_inside_the_pin(
+            attribute_name, pin_type_annotation, port_words
+        )
         declared = read_pin_declaration(
             self._node,
             attribute_name,
@@ -544,7 +566,7 @@ class _ClassNodeReading:
             self._among_of_each_choosing_setting[port_name] = declared.chosen_among
         return {
             "name": port_name,
-            "description": description or "",
+            **port_words.on_a_port(),
             "pin_declaration": declared.declaration,
         }
 
@@ -703,11 +725,11 @@ class _NodeFunctionReading(_ClassNodeReading):
         return declared.default
 
     def _field(
-        self, attribute_name: str, annotation: Any, description: Optional[str]
+        self, attribute_name: str, annotation: Any, port_words: PortWords
     ) -> tuple[DeclaredPort, Optional[DeclaredPort]]:
         """A class's field, but an input choosing a pin type is live as every other input of a
         node function is: a set re-types the pin it chooses and is written to the node's scope."""
-        port, published_on = super()._field(attribute_name, annotation, description)
+        port, published_on = super()._field(attribute_name, annotation, port_words)
         if _chooses_a_pin_type(port["pin_declaration"]):
             port["input_mode"] = {"mode": "wire_or_value"}
         return port, published_on

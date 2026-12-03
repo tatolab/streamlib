@@ -20,6 +20,7 @@ from typing import Annotated
 from tatolab.stream import (
     Description,
     Input,
+    Label,
     NumberRange,
     OutputPin,
     PinControl,
@@ -96,6 +97,7 @@ def CameraSource(
             Description(
                 "How many converted frames the output pool rotates before reusing a free slot."
             ),
+            Label("Frame pool size"),
         ]
     ] = Input(4),
     video: OutputPin[
