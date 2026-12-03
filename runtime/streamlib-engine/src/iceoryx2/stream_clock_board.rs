@@ -131,10 +131,10 @@ impl StreamClockBoard {
         }
     }
 
-    /// Mark `entry`, the clock every reader reads now, as about to be replaced, without waking
-    /// any helper: a reader waits for the replacement from here on. The engine marks it before
-    /// it reads the machine time the replacement is taken at.
-    pub fn mark_about_to_be_replaced(&self, entry: StreamClockBoardEntry) {
+    /// Mark `entry`, which must be the entry this board last published, as about to be
+    /// replaced, without waking any helper: a reader waits for the replacement from here on.
+    /// The engine marks it before it reads the machine time the replacement is taken at.
+    pub(crate) fn mark_about_to_be_replaced(&self, entry: StreamClockBoardEntry) {
         self.board_write_handles
             .lock()
             .entry
@@ -504,6 +504,50 @@ mod tests {
         });
 
         assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
+    }
+
+    #[test]
+    fn a_steady_read_waits_out_a_marked_entry_and_goes_round_again_on_a_changed_one() {
+        let first = StreamClock::starting_at(StreamClockSpec::Real, 1_000).published();
+        let marked = streamlib_ipc_types::StreamClockBoardEntry {
+            about_to_be_replaced: 1,
+            ..first
+        };
+        let held = streamlib_ipc_types::StreamClockBoardEntry {
+            time_is_held: 1,
+            held_at_stream_ns: 4_000,
+            ..first
+        };
+        let board_reads = [first, marked, marked, first, held, held, held];
+        let board_reads_taken = std::cell::Cell::new(0);
+        let machine_times_read = std::cell::Cell::new(0);
+
+        let read = super::read_a_steady_entry_at_a_machine_time(
+            || {
+                let taken = board_reads_taken.get();
+                board_reads_taken.set(taken + 1);
+                board_reads[taken]
+            },
+            || {
+                machine_times_read.set(machine_times_read.get() + 1);
+                9_000
+            },
+            |entry, machine_now_ns| (*entry, machine_now_ns),
+        );
+
+        assert_eq!(read, (held, 9_000));
+        assert_eq!(
+            board_reads_taken.get(),
+            board_reads.len(),
+            "a read of the first entry that turns marked goes round, two marked reads are \
+             waited out, a read of the first entry that turns held goes round, and the held \
+             entry read twice is the one read"
+        );
+        assert_eq!(
+            machine_times_read.get(),
+            3,
+            "the machine time is read only against an unmarked entry"
+        );
     }
 
     #[test]

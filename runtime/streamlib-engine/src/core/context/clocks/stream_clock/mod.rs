@@ -537,10 +537,7 @@ impl StreamClock {
     /// Carry stream time on from the machine time `machine_now_ns` reads, read under the
     /// published lock and after the board is marked, so no reader in this process or a helper
     /// can have read a later machine time against the held entry.
-    pub(crate) fn carry_on_from_where_it_was_held_when(
-        &self,
-        machine_now_ns: impl FnOnce() -> i64,
-    ) {
+    fn carry_on_from_where_it_was_held_when(&self, machine_now_ns: impl FnOnce() -> i64) {
         let mut published = self.published.write();
         if !published.stream_time_is_held() {
             return;

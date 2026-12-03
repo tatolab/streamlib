@@ -42,6 +42,7 @@ pub(crate) fn helper_stream_clock_now_ns() -> i64 {
     on_the_adopted_board_or_the_machine_clock(
         machine_monotonic_now_ns,
         stream_time_ns_on_a_published_clock,
+        |machine_now_ns| machine_now_ns,
     )
 }
 
@@ -51,6 +52,7 @@ pub(crate) fn helper_stream_time_ns_of_a_machine_instant(machine_instant_ns: i64
     on_the_adopted_board_or_the_machine_clock(
         || machine_instant_ns,
         stream_time_ns_on_a_published_clock,
+        |machine_now_ns| machine_now_ns,
     )
 }
 
@@ -60,20 +62,23 @@ fn helper_stream_clock_pace_now_ns() -> i64 {
     on_the_adopted_board_or_the_machine_clock(
         machine_monotonic_now_ns,
         pace_time_ns_on_a_published_clock,
+        |machine_now_ns| machine_now_ns,
     )
 }
 
 /// `on_the_board` of the board this helper adopted at the machine time `machine_ns` reads, or
-/// that machine time itself before it adopts one, when its stream time is the machine's clock.
+/// `before_a_board` of that machine time before it adopts one, when its stream time is the
+/// machine's clock.
 /// The machine time is read while the board holds one entry no hold or release is replacing, so
 /// one published meanwhile can never set a reading of now back.
-fn on_the_adopted_board_or_the_machine_clock(
+fn on_the_adopted_board_or_the_machine_clock<T>(
     machine_ns: impl Fn() -> i64,
-    on_the_board: impl FnOnce(&StreamClockBoardEntry, i64) -> i64,
-) -> i64 {
+    on_the_board: impl FnOnce(&StreamClockBoardEntry, i64) -> T,
+    before_a_board: impl FnOnce(i64) -> T,
+) -> T {
     match STREAM_CLOCK_BOARD_THIS_HELPER_READS.get() {
         Some(board) => board.read_at_a_machine_time(machine_ns, on_the_board),
-        None => machine_ns(),
+        None => before_a_board(machine_ns()),
     }
 }
 
@@ -84,16 +89,14 @@ fn machine_monotonic_now_ns() -> i64 {
 /// Machine nanoseconds until this helper's stream clock reaches pace time
 /// `pace_deadline_ns`, as the clock runs now; zero or less once it has.
 fn machine_nanoseconds_until_this_helpers_stream_clock_reaches(pace_deadline_ns: i64) -> i64 {
-    let machine_now_ns = monotonic_clock_now_ns() as i64;
-    let machine_time_ns_reaching_the_deadline = match STREAM_CLOCK_BOARD_THIS_HELPER_READS.get() {
-        Some(board) => machine_time_ns_a_published_clock_reaches(
-            &board.read(),
-            pace_deadline_ns,
-            machine_now_ns,
-        ),
-        None => pace_deadline_ns,
-    };
-    machine_time_ns_reaching_the_deadline.saturating_sub(machine_now_ns)
+    on_the_adopted_board_or_the_machine_clock(
+        machine_monotonic_now_ns,
+        |published, machine_now_ns| {
+            machine_time_ns_a_published_clock_reaches(published, pace_deadline_ns, machine_now_ns)
+                .saturating_sub(machine_now_ns)
+        },
+        |machine_now_ns| pace_deadline_ns.saturating_sub(machine_now_ns),
+    )
 }
 
 /// This helper's stream clock, as its scheduling loop paces on it.
