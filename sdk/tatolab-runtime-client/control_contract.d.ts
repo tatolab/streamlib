@@ -190,7 +190,7 @@ export interface ProjectFilePlaceOnTheWire {
 /**
  * Why a node a refused action reached for does not run.
  */
-export type NodeNotRunningBecauseOnTheWire = "playback_stopped" | "preparing" | "node_failed";
+export type NodeNotRunningBecauseOnTheWire = "stream_failed" | "preparing" | "node_failed";
 
 /**
  * A call a refusal suggests: the arguments `call_operation` takes, or a listed tool by its
@@ -564,12 +564,12 @@ export interface ListStreamsToolResultStream {
    */
   location?: StreamLocationOnTheWire | null;
   /**
-   * Whether it is running, stopped or failed, in one word; `condition` answers its load,
-   * playback and health apart.
+   * Whether it is running, failed or closed, in one word; `condition` answers its load and
+   * health apart.
    */
   state: ListedStreamState;
   /**
-   * Whether its graph is loaded, whether it plays and whether it is healthy, apart, with
+   * Whether its graph is loaded and whether it is healthy, apart, with
    * each diagnostic behind its health. Every runtime of contract revision 9 or later answers
    * it; absent from an earlier runtime's listing.
    */
@@ -622,20 +622,16 @@ export interface StreamLocationOnTheWire {
 /**
  * The state of one stream `list_streams` lists.
  */
-export type ListedStreamState = "running" | "stopped" | "closed" | "failed" | "preparing" | "stopping";
+export type ListedStreamState = "running" | "closed" | "failed" | "preparing" | "closing";
 
 /**
- * A stream's load, playback and health, and every diagnostic that explains its health.
+ * A stream's load and health, and every diagnostic that explains its health.
  */
 export interface StreamConditionOnTheWire {
   /**
    * Whether its graph is loaded in the runtime.
    */
   load: StreamLoadOnTheWire;
-  /**
-   * Whether it plays.
-   */
-  playback: StreamPlaybackOnTheWire;
   /**
    * Whether it is healthy.
    */
@@ -652,11 +648,6 @@ export interface StreamConditionOnTheWire {
  * know reads as `not_loaded`.
  */
 export type StreamLoadOnTheWire = "loading" | "loaded" | "unloading" | "not_loaded";
-
-/**
- * Whether a stream plays. The set grows: a value a client does not know reads as `stopped`.
- */
-export type StreamPlaybackOnTheWire = "starting" | "playing" | "stopping" | "stopped";
 
 /**
  * Whether a stream is healthy. The set grows: a value a client does not know reads as
@@ -690,7 +681,7 @@ export interface DiagnosticOnTheWire {
  * What a problem is. The set grows: a kind a client does not know reads as `other`, shown by
  * its `words` and recovered by its `recovery`.
  */
-export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "start_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_failed" | "node_raising" | "node_not_ready" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "node_start_failed" | "node_failed_itself" | "helper_process_stopped_answering" | "helper_process_keeps_dying" | "helper_process_not_restarted" | "node_paces_itself_in_a_stepped_clock" | "node_setup_refused" | "capture_device_access_never_asked_for" | "device_stream_format_never_settled" | "node_isolation_tier_untrusted" | "shader_node_in_a_cycle" | "node_panicked" | "stream_shutting_down" | "graph_edits_held_open" | "gpu_context_not_made" | "stream_clock_not_runnable" | "stream_clock_board_not_made" | "graph_compile_failed" | "step_coordinator_not_started" | "device_missing" | "device_busy" | "device_not_permitted" | "device_list_not_read" | "other";
+export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" | "node_type_not_described" | "link_refused" | "keeps_crashing_the_runtime" | "recorded_by_an_earlier_runtime" | "node_raising" | "node_not_ready" | "link_not_wired" | "link_pin_types_differ" | "computed_value_not_yet_built" | "computed_value_build_failed" | "computed_value_build_panicked" | "computed_value_comparison_panicked" | "node_start_failed" | "node_failed_itself" | "helper_process_stopped_answering" | "helper_process_keeps_dying" | "helper_process_not_restarted" | "node_paces_itself_in_a_stepped_clock" | "node_setup_refused" | "capture_device_access_never_asked_for" | "device_stream_format_never_settled" | "node_isolation_tier_untrusted" | "shader_node_in_a_cycle" | "node_panicked" | "stream_shutting_down" | "graph_edits_held_open" | "gpu_context_not_made" | "stream_clock_not_runnable" | "stream_clock_board_not_made" | "graph_compile_failed" | "step_coordinator_not_started" | "device_missing" | "device_busy" | "device_not_permitted" | "device_list_not_read" | "other";
 
 /**
  * Where a problem applies.
@@ -731,7 +722,7 @@ export type DiagnosticPlaceOnTheWire = {
  * What recovers from a problem. The set grows: a recovery a client does not know reads as
  * `retry_the_load`.
  */
-export type DiagnosticRecoveryOnTheWire = "fix_the_code" | "fix_the_dependencies" | "fix_the_link" | "restart_the_playback" | "remove_the_stream" | "wait_for_the_node" | "change_an_input_the_build_read" | "change_an_input" | "wait_while_the_runtime_retries" | "close_and_open_the_project" | "wait_for_the_start" | "retry_the_load";
+export type DiagnosticRecoveryOnTheWire = "fix_the_code" | "fix_the_dependencies" | "fix_the_link" | "remove_the_stream" | "wait_for_the_node" | "change_an_input_the_build_read" | "change_an_input" | "wait_while_the_runtime_retries" | "close_and_open_the_project" | "wait_for_the_start" | "retry_the_load";
 
 /**
  * A capture device the platform gates behind a privacy prompt, as `list_streams` spells it.
@@ -741,7 +732,7 @@ export type CaptureDeviceOnTheWire = "camera" | "microphone";
 /**
  * The step a running stream action is on.
  */
-export type StreamActionStepOnTheWire = "making_the_venv" | "reading_the_graph_documents" | "starting" | "stopping";
+export type StreamActionStepOnTheWire = "making_the_venv" | "reading_the_graph_documents" | "starting" | "unloading";
 
 /**
  * `graph`'s params.
@@ -3041,8 +3032,8 @@ export interface OpenOrReloadProjectRequest {
 }
 
 /**
- * The result of `open_project`, `reload_project`, `start_playback`, `stop_playback` and
- * `close_project`: the stream action each queued on the project's queue.
+ * The result of `open_project`, `reload_project` and `close_project`: the stream action each
+ * queued on the project's queue.
  */
 export interface ProjectStreamActionQueuedToolResult {
   /**
@@ -3131,7 +3122,7 @@ export interface DescribeStreamActionToolResult {
 /**
  * What a stream action does.
  */
-export type StreamActionKindOnTheWire = "open" | "load" | "start_playback" | "stop" | "close" | "remove" | "delete" | "reload_at_start" | "make_venv_current";
+export type StreamActionKindOnTheWire = "open" | "load" | "close" | "remove" | "delete" | "reload_at_start" | "make_venv_current";
 
 /**
  * Where a stream action is in its life.
@@ -6218,7 +6209,7 @@ export interface StreamGraphChangedNotificationParams {
 /**
  * What changed in a loaded stream's live graph.
  */
-export type StreamGraphChangeKindOnTheWire = "edited" | "node_state_changed" | "playback_state_changed" | "drops_raises_or_link_states_changed" | "missed";
+export type StreamGraphChangeKindOnTheWire = "edited" | "node_state_changed" | "started_or_ended" | "drops_raises_or_link_states_changed" | "missed";
 
 /**
  * `input_value_changed`'s params.
@@ -6519,7 +6510,6 @@ export interface ControlContractComponents {
   ListedStreamState: ListedStreamState;
   StreamConditionOnTheWire: StreamConditionOnTheWire;
   StreamLoadOnTheWire: StreamLoadOnTheWire;
-  StreamPlaybackOnTheWire: StreamPlaybackOnTheWire;
   StreamHealthOnTheWire: StreamHealthOnTheWire;
   DiagnosticOnTheWire: DiagnosticOnTheWire;
   DiagnosticKindOnTheWire: DiagnosticKindOnTheWire;
@@ -6837,7 +6827,7 @@ export interface ControlOperations {
   /**
    * Send this connection a `stream_graph_changed` notification for each change in the named loaded streams' live graphs.
    *
-   * Subscribe the connection to the live graphs of `streams`, by stream id, each loaded: from then on, each edit of one's graph is sent as a `stream_graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start or stop of its playback, or failure of one, with `playback_state_changed`, until the connection closes. A connection that falls behind, and a stream loaded again or unloaded, is sent `missed`, and the client reads the stream's `graph` again; the subscription follows the stream id across a reload. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.
+   * Subscribe the connection to the live graphs of `streams`, by stream id, each loaded: from then on, each edit of one's graph is sent as a `stream_graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the stream, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a stream loaded again or unloaded, is sent `missed`, and the client reads the stream's `graph` again; the subscription follows the stream id across a reload. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.
    *
    * Since contract version 2, experimental.
    */
@@ -6914,7 +6904,7 @@ export interface ControlOperations {
   /**
    * List every stream the runtime holds, by stream id, with its location and state.
    *
-   * List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (playing, or recorded playing and re-loaded playing at the runtime's next start), `stopped` (open with its playback stopped, its graph loaded to read and edit while its node count is set, until `start_playback`), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project`, `reload_project` or `start_playback` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `stopping` (a `stop_playback`, `close_project` or `remove_project` of its project is queued or under way on it, named by `action`, on the step `stopping`, `null` while it waits), or `failed` (its code, its venv or its load failed, and held stopped from its document when that reads, its graph there to read and edit, until a play or a `reload_project` retries it; its start was refused, and held loaded with its graph to read and edit while the runtime starts it again by itself, after doubling waits and on each edit, at its next start too, until a start lands or a `stop_playback` or `close_project` ends the tries; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load, playback and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, failed or not — or `unloading`), `playback` (`stopped`, `starting`, `playing` or `stopping`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, whatever its playback, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{"on": "stream"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project, or a `start_playback` while its graph is loaded), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `restart_the_playback`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime tries again by itself, waiting twice as long after each failure, making the failed node anew in place or building again the computed value of it a device refused), `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access) or `wait_for_the_start` (nothing: the runtime starts the stream again by itself, and an edit that removes what the words name starts it at once). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `stopped`, `failed` and `retry_the_load` for the rest.
+   * List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (its project open and the stream running, or recorded open and run again at the runtime's next start), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project` or `reload_project` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `closing` (a `close_project`, `remove_project` or `delete_project` of its project is queued or under way on it, named by `action`, on the step `unloading`, `null` while it waits), or `failed` (its code, its venv or its load failed, and held from its document when that reads, its graph there to read and edit and nothing running, until a `reload_project` retries it; its start was refused, and held loaded with its graph to read and edit while the runtime starts it again by itself, after doubling waits and on each edit, at its next start too, until a start lands or a `close_project` ends the tries; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, running unless it failed — or `unloading`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{"on": "stream"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime tries again by itself, waiting twice as long after each failure, making the failed node anew in place or building again the computed value of it a device refused), `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access) or `wait_for_the_start` (nothing: the runtime starts the stream again by itself, and an edit that removes what the words name starts it at once). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `failed` and `retry_the_load` for the rest.
    *
    * Since contract version 1, stable.
    */
@@ -7022,7 +7012,7 @@ export interface ControlOperations {
   /**
    * Set the value one input of one node holds while no link feeds it, saved or live, as one transaction.
    *
-   * Set the value one input of one node holds while no link feeds it, as one transaction, on every kind of node: an input `graph` lists under the node's `ports.inputs`, or an input it is handed among its `input_values`. With `mode` `commit`, the default, the value is saved in the graph document, set on the running node and recorded as one commit that undo reverses to the value it replaced; with `mode` `live` it is set on the running node alone. A live value follows the lifetime its input declares: on a `kept` input, the default, it outlives Stop, the project's close and a restart of the runtime, and is held while the stream is stopped for its next Play; on a `reset` input it is taken off at Stop, so the input reads its saved value again, and a live set on it while the stream is stopped is refused with `node_not_running` and `not_running_because` `playback_stopped`. Omit `value`, or send `null`, to take the value off, so the input reads its declared default. The value is checked before anything is set: an input the node does not have is refused with `port_not_found`, an input that takes only a link with `input_takes_no_value`, and a value of another type or outside its range with `input_value_not_valid`, never clamped; each refusal names the node and the input. A set on an input a link feeds is kept and answered under `overridden_by_links`, since the link's messages are what the node reads. A set on an input its node is handed that a link feeds is kept and answered there too: the node goes on reading what the link carries, and is handed the set value once the link is removed. Omit `node` to set one of the stream's own inputs at the stream's own level: `input` names the port a top-level `GraphInput` declares, the set is made on that node's `value` input, which takes a value of the kind the `GraphInput` declares, a number within its `range`, and lasts as its `lifetime` says; a name no `GraphInput` declares is refused with `port_not_found`, naming the stream's inputs. A set of the `pin_type` of a top-level `GraphInput` that saves a value carries that value into the new type in the same commit, which one undo reverses whole: when exactly one conversion the stream registers takes the former type and gives the new one, the value is cast by it and then held within the Input's `range`, among them the built-in `FloatToInteger`, which truncates toward zero within an Integer's range, `IntegerToFloat`, exact, and `BooleanToInteger`, `IntegerToBoolean`, `BooleanToFloat` and `FloatToBoolean`, 0 and 1; with none, or when the one that fits is a module's, a node body that converts only inside a started stream, a value the new type takes as it is is kept; otherwise the value gives way to the new type's default, no saved value, as it does when more than one conversion fits, the cast is refused, or an Integer's `range` holds no whole number. Each such value is answered under `saved_values_retyped`: its `value_before`, the `value` it now saves and the conversion under `cast_by`, or why it took the default under `default_because` with each conversion that fits under `conversions_that_fit`. It is also an operation of `transact`, where a `live` transaction sets each input of a node once: a second live set of the same input is refused with `refused`, since each value set live is published as its own write.
+   * Set the value one input of one node holds while no link feeds it, as one transaction, on every kind of node: an input `graph` lists under the node's `ports.inputs`, or an input it is handed among its `input_values`. With `mode` `commit`, the default, the value is saved in the graph document, set on the running node and recorded as one commit that undo reverses to the value it replaced; with `mode` `live` it is set on the running node alone. A live value follows the lifetime its input declares: on a `kept` input, the default, it outlives the project's close and a restart of the runtime; on a `reset` input it lasts until the project closes or the runtime ends, and the input reads its saved value again at the next open. Omit `value`, or send `null`, to take the value off, so the input reads its declared default. The value is checked before anything is set: an input the node does not have is refused with `port_not_found`, an input that takes only a link with `input_takes_no_value`, and a value of another type or outside its range with `input_value_not_valid`, never clamped; each refusal names the node and the input. A set on an input a link feeds is kept and answered under `overridden_by_links`, since the link's messages are what the node reads. A set on an input its node is handed that a link feeds is kept and answered there too: the node goes on reading what the link carries, and is handed the set value once the link is removed. Omit `node` to set one of the stream's own inputs at the stream's own level: `input` names the port a top-level `GraphInput` declares, the set is made on that node's `value` input, which takes a value of the kind the `GraphInput` declares, a number within its `range`, and lasts as its `lifetime` says; a name no `GraphInput` declares is refused with `port_not_found`, naming the stream's inputs. A set of the `pin_type` of a top-level `GraphInput` that saves a value carries that value into the new type in the same commit, which one undo reverses whole: when exactly one conversion the stream registers takes the former type and gives the new one, the value is cast by it and then held within the Input's `range`, among them the built-in `FloatToInteger`, which truncates toward zero within an Integer's range, `IntegerToFloat`, exact, and `BooleanToInteger`, `IntegerToBoolean`, `BooleanToFloat` and `FloatToBoolean`, 0 and 1; with none, or when the one that fits is a module's, a node body that converts only inside a started stream, a value the new type takes as it is is kept; otherwise the value gives way to the new type's default, no saved value, as it does when more than one conversion fits, the cast is refused, or an Integer's `range` holds no whole number. Each such value is answered under `saved_values_retyped`: its `value_before`, the `value` it now saves and the conversion under `cast_by`, or why it took the default under `default_because` with each conversion that fits under `conversions_that_fit`. It is also an operation of `transact`, where a `live` transaction sets each input of a node once: a second live set of the same input is refused with `refused`, since each value set live is published as its own write.
    *
    * Since contract version 3, stable.
    */
@@ -7143,7 +7133,7 @@ export interface ControlOperations {
   /**
    * Queue the open of a project: its streams are loaded running.
    *
-   * Open the project in `project_directory`: queue its open on its own stream action queue and answer at once with the action's id as `action`. The open reads its `tatolab-project.json` and each stream asset's graph document, makes the project's `.venv` with the uv the runtime carries when its `.venv/bin/python` does not run — however long uv takes — then loads each stream under its stream id, `<project>-<stream>-<hash>`, the hash over the project's UUID and the stream asset's UUID, and starts it, asking the user for a camera or microphone a node of it claims, recording each stream running or failed: a graph document that does not load, or a load that is refused, with its reason, and a `.venv` uv cannot make — uv's own words — failing every stream of the project; a stream whose start is refused is held loaded and started again by itself, as any refused start is. No `start_playback` is needed. Once it is done, `graph`, every graph edit and the node catalog answer for each stream. The project stays open across the runtime's restarts until `close_project`, and is loaded at the runtime's next start running, or stopped when a `stop_playback` since left it so. It opens a project that was never opened, one `close_project` closed, and one whose every stream failed, retrying them. Given `from_scratch`, it first brings the project to this runtime from nothing: each import the project records is copied again from where it was copied from before the open is queued, as `update_dependency` copies it and by the runtime as its author, one edited since its copy or whose source is gone left as it is; with `remove_unrecorded_import_folders`, each folder under `imports/` the project file records no import in is moved to this machine's Trash; its first-party packages are locked at this runtime's version, whatever an earlier move or its undo left; its `.venv` is removed and made again; and once that is done the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. A step of it that fails fails every stream of the project in its own words and leaves that record as it was; a record that cannot be written is only warned of in the runtime's log. One project's actions run one at a time, in the order they were queued; different projects' run side by side. Follow the action with `describe_stream_action`, its streams with `list_streams` — `preparing`, with the action and its `step`, until it ends — and its records with `logs` given `action`. A directory that does not exist or holds no `tatolab-project.json` fails the action, never the call. Refused, with nothing queued: a `project_directory` that is not absolute, and a project open once its queued actions run, which `reload_project` refreshes, and `remove_unrecorded_import_folders` without `from_scratch`.
+   * Open the project in `project_directory`: queue its open on its own stream action queue and answer at once with the action's id as `action`. The open reads its `tatolab-project.json` and each stream asset's graph document, makes the project's `.venv` with the uv the runtime carries when its `.venv/bin/python` does not run — however long uv takes — then loads each stream under its stream id, `<project>-<stream>-<hash>`, the hash over the project's UUID and the stream asset's UUID, and starts it, asking the user for a camera or microphone a node of it claims, recording each stream running or failed: a graph document that does not load, or a load that is refused, with its reason, and a `.venv` uv cannot make — uv's own words — failing every stream of the project; a stream whose start is refused is held loaded and started again by itself, as any refused start is. An open project runs: nothing else starts it, and nothing stops it short of `close_project`. Once it is done, `graph`, every graph edit and the node catalog answer for each stream. The project stays open across the runtime's restarts until `close_project`, and is loaded running at the runtime's next start. It opens a project that was never opened, one `close_project` closed, and one whose every stream failed, retrying them. Given `from_scratch`, it first brings the project to this runtime from nothing: each import the project records is copied again from where it was copied from before the open is queued, as `update_dependency` copies it and by the runtime as its author, one edited since its copy or whose source is gone left as it is; with `remove_unrecorded_import_folders`, each folder under `imports/` the project file records no import in is moved to this machine's Trash; its first-party packages are locked at this runtime's version, whatever an earlier move or its undo left; its `.venv` is removed and made again; and once that is done the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. A step of it that fails fails every stream of the project in its own words and leaves that record as it was; a record that cannot be written is only warned of in the runtime's log. One project's actions run one at a time, in the order they were queued; different projects' run side by side. Follow the action with `describe_stream_action`, its streams with `list_streams` — `preparing`, with the action and its `step`, until it ends — and its records with `logs` given `action`. A directory that does not exist or holds no `tatolab-project.json` fails the action, never the call. Refused, with nothing queued: a `project_directory` that is not absolute, and a project open once its queued actions run, which `reload_project` refreshes, and `remove_unrecorded_import_folders` without `from_scratch`.
    *
    * Since contract version 1, stable.
    */
@@ -7152,9 +7142,9 @@ export interface ControlOperations {
     result: ProjectStreamActionQueuedToolResult;
   };
   /**
-   * Queue a soft reload of an open project from disk, keeping its playback.
+   * Queue a soft reload of an open project from disk.
    *
-   * Softly reload the open project in `project_directory` from disk: queue the load on its stream action queue and answer at once with the action's id as `action`. It re-reads every stream asset's graph document. While the project's node code — its `.py` files, `pyproject.toml`, `uv.lock` and views' `tatolab_view.json` — is as it was at a stream's load, the stream stays loaded and its graph is brought to its document in place, each node matched by its UUID, so only the nodes and links that changed change; otherwise the stream is loaded again under its same id, keeping its display name. A stream whose graph document is gone is unloaded and forgotten, a failed stream is loaded again, and the project's `.venv` is synced only when its dependency files changed or its `.venv/bin/python` does not run. The project keeps its playback: a playing project's streams start playing, and a stopped one's are held stopped. Given `from_scratch`, it brings the project to this runtime from nothing first, as `open_project` given it does, and loads every stream again whatever its node code. `tatolab dev` asks for it on each save. A hard reload is `close_project` then `open_project`. Follow it as `open_project`'s open. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open, which `open_project` opens, and `remove_unrecorded_import_folders` without `from_scratch`.
+   * Softly reload the open project in `project_directory` from disk: queue the load on its stream action queue and answer at once with the action's id as `action`. It re-reads every stream asset's graph document. While the project's node code — its `.py` files, `pyproject.toml`, `uv.lock` and views' `tatolab_view.json` — is as it was at a stream's load, the stream stays loaded and its graph is brought to its document in place, each node matched by its UUID, so only the nodes and links that changed change; otherwise the stream is loaded again under its same id, keeping its display name. A stream whose graph document is gone is unloaded and forgotten, a failed stream is loaded again, and the project's `.venv` is synced only when its dependency files changed or its `.venv/bin/python` does not run. Given `from_scratch`, it brings the project to this runtime from nothing first, as `open_project` given it does, and loads every stream again whatever its node code. `tatolab dev` asks for it on each save. A hard reload, which starts every stream from scratch, is `close_project` then `open_project`. Follow it as `open_project`'s open. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open, which `open_project` opens, and `remove_unrecorded_import_folders` without `from_scratch`.
    *
    * Since contract version 1, stable.
    */
@@ -7165,7 +7155,7 @@ export interface ControlOperations {
   /**
    * Queue the close of an open project: its streams are unloaded and stay closed until it is opened.
    *
-   * Close the open project in `project_directory`: queue the close on its stream action queue and answer at once with the action's id as `action`. Once the project's earlier actions have run, it ends the playback of every stream of the project, unloads each, forgets its function-node state, and records each closed, so the runtime leaves the project unloaded across its restarts until `open_project` opens it again. It deletes nothing: the project's files, its `.venv` and what uv synced into it stay. Its streams are `stopping` in `list_streams` until it ends, then `closed`; follow it with `describe_stream_action`. Each recorded stream carries the close on its record until it has run, so a runtime crash finishes it at the next start. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open once its queued actions run.
+   * Close the open project in `project_directory`: queue the close on its stream action queue and answer at once with the action's id as `action`. Once the project's earlier actions have run, it ends every stream of the project — every node, device claim and clock torn down — unloads each, forgets its function-node state, and records each closed, so the runtime leaves the project unloaded across its restarts until `open_project` opens it again. It deletes nothing: the project's files, its `.venv` and what uv synced into it stay. Closing is how a project stops: told to stop a project, close it, and `open_project` runs it again from scratch. Its streams are `closing` in `list_streams` until it ends, then `closed`; follow it with `describe_stream_action`. Each recorded stream carries the close on its record until it has run, so a runtime crash finishes it at the next start. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open once its queued actions run.
    *
    * Since contract version 1, stable.
    */
@@ -7174,9 +7164,9 @@ export interface ControlOperations {
     result: ProjectStreamActionQueuedToolResult;
   };
   /**
-   * Queue the removal of a project from the runtime: its streams are stopped and their records forgotten.
+   * Queue the removal of a project from the runtime: its streams are unloaded and their records forgotten.
    *
-   * Queue the removal of the whole project in `project_directory` on its stream action queue and answer at once with the action's id as `action`: once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, so the runtime no longer re-loads any of them, and deletes no file. `delete_asset` on a stream asset unloads and forgets that one stream. The project's streams are `stopping` in `list_streams` until it ends; follow it with `describe_stream_action`. Refused, with nothing queued: a `project_directory` that is not absolute, and a project the runtime holds no stream of.
+   * Queue the removal of the whole project in `project_directory` on its stream action queue and answer at once with the action's id as `action`: once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, so the runtime no longer re-loads any of them, and deletes no file. `delete_asset` on a stream asset unloads and forgets that one stream. The project's streams are `closing` in `list_streams` until it ends; follow it with `describe_stream_action`. Refused, with nothing queued: a `project_directory` that is not absolute, and a project the runtime holds no stream of.
    *
    * Since contract version 1, stable.
    */
@@ -7185,31 +7175,9 @@ export interface ControlOperations {
     result: RemoveProjectToolResult;
   };
   /**
-   * Queue the start of an open project's playback.
-   *
-   * Start the playback of the open project in `project_directory`: queue it on the project's stream action queue and answer at once with the action's id as `action`. Once the project's earlier actions have run, each stream the project holds stopped starts fresh from the graph it holds, edits made while stopped included, reading no graph document and making no `.venv`: every node instance is made anew, so only the state a node persists itself carries over from an earlier playback. Each stream is recorded running, so the runtime plays the project again across its restarts until `stop_playback`. A project plays or stops as a whole: no tool plays or stops one of its streams. Follow it with `describe_stream_action`. Refused, with nothing queued: a `project_directory` that is not absolute; a project that is not open, which `open_project` opens; and a project that plays once its queued actions run, which `stop_playback` stops.
-   *
-   * Since contract version 1, stable.
-   */
-  start_playback: {
-    params: OneProjectByItsDirectoryRequest;
-    result: ProjectStreamActionQueuedToolResult;
-  };
-  /**
-   * Queue the stop of a project's playback, its streams staying loaded.
-   *
-   * Stop the playback of the whole project in `project_directory`: queue the stop on its stream action queue and answer at once with the action's id as `action` beside the `project_directory`. Once the project's earlier actions have run, it ends the playback of every loaded stream of the project — every node instance, device claim, function-node state and the clock torn down — keeps each stream's graph loaded, so `graph`, every graph edit and the node catalog still answer for it, and records each stopped, so the runtime holds the project open and stopped across its restarts until `start_playback` plays it again from the graph it holds. Its streams are `stopping` in `list_streams` until it ends; follow it with `describe_stream_action`. Each recorded stream carries the stop on its record until it has run, so a runtime crash finishes it at the next start. Refused, with nothing queued: a `project_directory` that is not absolute, a project whose removal is queued, and a project none of whose streams plays once the actions queued before it run.
-   *
-   * Since contract version 1, stable.
-   */
-  stop_playback: {
-    params: OneProjectByItsDirectoryRequest;
-    result: ProjectStreamActionQueuedToolResult;
-  };
-  /**
    * Describe one stream action by its id: its state, its step and each stream it reached.
    *
-   * Describe the stream action `action`: its project, `kind` (`open`, `load`, `start_playback`, `stop`, `close`, `remove`, `delete`, `reload_at_start` or `make_venv_current`), `state` — `queued` behind the project's earlier actions, `in_progress` on its `step` (`reading_the_graph_documents`, `making_the_venv`, `starting`), `done`, `failed` with `failed_because`, or `cancelled` by `cancel_stream_action` — its `venv_sync`, what its latest uv sync of the project's `.venv` has done, read from uv's own lines from the moment uv starts and kept once it ends, `null` for an action that has not synced: its `phase` (`resolving`, `downloading`, `building`, `installing`, `installed`), `packages_resolved`, `packages_prepared` and `packages_installed` as uv counts them, `downloads_started` and `downloads_done` of the downloads uv names — only those over about a MiB — and under `packages` each package uv named, first named first, by `name`, `version` once uv names it, `kind` (`distribution` or `python_interpreter`), `state` (`downloading`, `downloaded`, `building`, `built`, `installed`, `uninstalled`) and `download_size_bytes` as uv states it; uv names no byte of a download as it arrives — and `streams`, each stream its project's graph documents named by `stream` id and `display_name`, with its `state` `running`, `stopped` or `failed` once the action took it in. Followed live as the resource `streamlib://stream-action/<action>`, which a `subscriptions/listen` naming it is sent `notifications/resources/updated` for each time the action changes. The runtime holds every queued and running action and the last 64 finished ones of each project; an older one is refused, its records still in the project's `logs`.
+   * Describe the stream action `action`: its project, `kind` (`open`, `load`, `close`, `remove`, `delete`, `reload_at_start` or `make_venv_current`), `state` — `queued` behind the project's earlier actions, `in_progress` on its `step` (`reading_the_graph_documents`, `making_the_venv`, `starting`, `unloading`), `done`, `failed` with `failed_because`, or `cancelled` by `cancel_stream_action` — its `venv_sync`, what its latest uv sync of the project's `.venv` has done, read from uv's own lines from the moment uv starts and kept once it ends, `null` for an action that has not synced: its `phase` (`resolving`, `downloading`, `building`, `installing`, `installed`), `packages_resolved`, `packages_prepared` and `packages_installed` as uv counts them, `downloads_started` and `downloads_done` of the downloads uv names — only those over about a MiB — and under `packages` each package uv named, first named first, by `name`, `version` once uv names it, `kind` (`distribution` or `python_interpreter`), `state` (`downloading`, `downloaded`, `building`, `built`, `installed`, `uninstalled`) and `download_size_bytes` as uv states it; uv names no byte of a download as it arrives — and `streams`, each stream its project's graph documents named by `stream` id and `display_name`, with its `state` `running`, `failed` or `closed` once the action took it in. Followed live as the resource `streamlib://stream-action/<action>`, which a `subscriptions/listen` naming it is sent `notifications/resources/updated` for each time the action changes. The runtime holds every queued and running action and the last 64 finished ones of each project; an older one is refused, its records still in the project's `logs`.
    *
    * Since contract version 1, stable.
    */
@@ -7220,7 +7188,7 @@ export interface ControlOperations {
   /**
    * Cancel one stream action that is still queued or under way.
    *
-   * Cancel the stream action `action`, the only way an action ends early; nothing replaces or edits a queued one. A queued action is dropped from its project's queue, its pending mark taken off each stream's record so the record stays as it was, and answers `cancelled`. A running `open`, `load`, `reload_at_start` or `make_venv_current` answers `in_progress` and stops at the step it is on — a running uv sync is killed and a half-made `.venv` removed — then ends `cancelled`: a stream it was loading is recorded failed, and the streams it had not reached stay as recorded. Refused for a running `stop`, `close` or `remove`, whose unload has begun and cannot be cut short, which ends `done`; for an action already finished; and for one the runtime does not hold.
+   * Cancel the stream action `action`, the only way an action ends early; nothing replaces or edits a queued one. A queued action is dropped from its project's queue, its pending mark taken off each stream's record so the record stays as it was, and answers `cancelled`. A running `open`, `load`, `reload_at_start` or `make_venv_current` answers `in_progress` and stops at the step it is on — a running uv sync is killed and a half-made `.venv` removed — then ends `cancelled`: a stream it was loading is recorded failed, and the streams it had not reached stay as recorded. Refused for a running `close`, `remove` or `delete`, whose unload has begun and cannot be cut short, which ends `done`; for an action already finished; and for one the runtime does not hold.
    *
    * Since contract version 1, stable.
    */
@@ -7275,7 +7243,7 @@ export interface ControlOperations {
   /**
    * Queue the deletion of a whole project.
    *
-   * Delete the whole project in `project_directory`: queue its deletion on its stream action queue and answer at once with the action's id as `action` beside the `project_directory`. Once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, as `remove_project` does, then moves the project's folder to this machine's Trash, from which its owner can put it back. Its streams are `stopping` in `list_streams` until it ends; follow it with `describe_stream_action`, which answers `failed` with why when the folder could not be moved. Refused, with nothing queued: a `project_directory` that is not absolute, and a folder holding no `tatolab-project.json`.
+   * Delete the whole project in `project_directory`: queue its deletion on its stream action queue and answer at once with the action's id as `action` beside the `project_directory`. Once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, as `remove_project` does, then moves the project's folder to this machine's Trash, from which its owner can put it back. Its streams are `closing` in `list_streams` until it ends; follow it with `describe_stream_action`, which answers `failed` with why when the folder could not be moved. Refused, with nothing queued: a `project_directory` that is not absolute, and a folder holding no `tatolab-project.json`.
    *
    * Since contract version 1, stable.
    */
@@ -7627,7 +7595,7 @@ export interface ControlOperations {
   /**
    * Open a viewer of a node's output port, held open for the connection that opened it.
    *
-   * Open a viewer of any output port of a running node, adding no node and changing no graph: the runtime holds the port's channel open and answers the `viewer` id, the `iceoryx2_domain_root`, the `channel` whose reserved subscriber slot the viewer takes from its own process, and the `wake_service` the node notifies on each write, whose one listener the viewer takes so it waits for a message rather than reading on a timer. The answer's `pin_type` is the port's pin type, resolved as `graph` serves it on the port, absent on a port with none, and `viewer_reads` says which messages the viewer reads: `every_message` for a port carrying samples, an Audio port or one with no pin type whose messages are sample blocks, in order as far back as the channel holds them for it, so a viewer can play the sound, and `latest_message` for every other port, a port of a number type included, skipping what it falls behind on; either way the channel overwrites what the viewer has not read, so it never slows the stream; a Texture message names a pooled frame rather than carrying its pixels, and the viewer imports that frame's surface from the `surface_share_address` the way a helper process does. The viewer stays open until `close_viewer` or the end of the connection that opened it, so it is opened only over a connection that stays open: `/mcp/stdio` or `/control/ws`. Refused for a node that is not running, with `structuredContent.refusal.not_running_because` naming why: `playback_stopped`, `preparing` or `node_failed`, the runtime's words beside it in `runtime_words`.
+   * Open a viewer of any output port of a running node, adding no node and changing no graph: the runtime holds the port's channel open and answers the `viewer` id, the `iceoryx2_domain_root`, the `channel` whose reserved subscriber slot the viewer takes from its own process, and the `wake_service` the node notifies on each write, whose one listener the viewer takes so it waits for a message rather than reading on a timer. The answer's `pin_type` is the port's pin type, resolved as `graph` serves it on the port, absent on a port with none, and `viewer_reads` says which messages the viewer reads: `every_message` for a port carrying samples, an Audio port or one with no pin type whose messages are sample blocks, in order as far back as the channel holds them for it, so a viewer can play the sound, and `latest_message` for every other port, a port of a number type included, skipping what it falls behind on; either way the channel overwrites what the viewer has not read, so it never slows the stream; a Texture message names a pooled frame rather than carrying its pixels, and the viewer imports that frame's surface from the `surface_share_address` the way a helper process does. The viewer stays open until `close_viewer` or the end of the connection that opened it, so it is opened only over a connection that stays open: `/mcp/stdio` or `/control/ws`. Refused for a node that is not running, with `structuredContent.refusal.not_running_because` naming why: `stream_failed`, `preparing` or `node_failed`, the runtime's words beside it in `runtime_words`.
    *
    * Since contract version 1, stable.
    */
@@ -7649,7 +7617,7 @@ export interface ControlOperations {
   /**
    * Run a started stream's scaled clock at another scale from now on.
    *
-   * Run a started stream's scaled clock at `scale` from now on: its stream time carries on from where it stands, never jumping or running backwards, and every node's `ctx.time`, write stamps and continuous pace follow the new scale. Above 1 the clock runs in steps of its `step_ns`, paced at the scale, behind the step barrier every node runs on; back at or under 1 it runs free again. Refused for a stream on the real or a stepped clock, and for a scale above 1 while the stream holds a node that paces itself (execution = manual) and is not paced by real time. Live only: the stream's next start runs the clock its graph document names.
+   * Run a started stream's scaled clock at `scale` from now on: its stream time carries on from where it stands, never jumping or running backwards, and every node's `ctx.time`, write stamps and continuous pace follow the new scale. Above 1 the clock runs in steps of its `step_ns`, paced at the scale, behind the step barrier every node runs on; back at or under 1 it runs free again. Refused for a stream on the real or a stepped clock, and for a scale above 1 while the stream holds a node that paces itself (execution = manual) and is not paced by real time. Live only: the stream's next load runs the clock its graph document names.
    *
    * Since contract version 1, stable.
    */
@@ -7723,7 +7691,7 @@ export interface ControlNotifications {
    */
   project_changed: ProjectChangedNotificationParams;
   /**
-   * A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a playback change, new drops, raises or link states, or `missed`.
+   * A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.
    *
    * Since contract version 2, experimental.
    */
@@ -7758,7 +7726,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 1;
+export declare const CONTROL_CONTRACT_REVISION: 2;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

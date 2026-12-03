@@ -84,7 +84,7 @@ def run_the_stream_entry(
     run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
     files: "dict[str, str]",
 ) -> StreamRunWithNoVulkanDriverOutcome:
-    """`tatolab open --play` a project holding `files`, on a `tatolabd` that reaches no Vulkan driver."""
+    """`tatolab open` a project holding `files`, on a `tatolabd` that reaches no Vulkan driver."""
     project_directory = make_tatolab_project(files)
     return run_stream_on_tatolabd_with_no_vulkan_driver(
         TatolabRunOfAProject(working_directory=project_directory)

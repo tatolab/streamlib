@@ -163,8 +163,8 @@ pub enum CoreMediaIoCameraRefusal {
     /// The extension refused to start the sink: another stream feeds the
     /// camera, and only one does at a time.
     #[error(
-        "{camera_name} is already showing another stream. Stop that stream, or give this \
-         camera another name, then play again"
+        "{camera_name} is already showing another stream. Close that stream's project, or give \
+         this camera another name, then open the project again"
     )]
     CameraFedByAnotherStream { camera_name: String },
     /// A CoreMediaIO, CoreVideo or CoreMedia call failed.

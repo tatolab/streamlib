@@ -144,29 +144,29 @@ fn state_without_the_device(
     }
 }
 
-/// What the person does about `state` before playing again.
+/// What the person does about `state` before opening the project again.
 fn what_the_person_does_in(state: &TatoStudioCameraStateOnTheWire) -> String {
     match state {
         TatoStudioCameraStateOnTheWire::NotCarried => {
-            "Open Tato Studio, which carries it, then play again".to_owned()
+            "Open Tato Studio, which carries it, then open the project again".to_owned()
         }
         TatoStudioCameraStateOnTheWire::TurningOn => {
-            "macOS is still turning it on. Play again in a moment".to_owned()
+            "macOS is still turning it on. Open the project again in a moment".to_owned()
         }
         TatoStudioCameraStateOnTheWire::WaitingForApproval => {
-            format!("Allow it in {WHERE_THE_CAMERA_IS_ALLOWED}, then play again")
+            format!("Allow it in {WHERE_THE_CAMERA_IS_ALLOWED}, then open the project again")
         }
         TatoStudioCameraStateOnTheWire::WaitingForRestart => {
-            "Restart your Mac to finish turning it on, then play again".to_owned()
+            "Restart your Mac to finish turning it on, then open the project again".to_owned()
         }
         TatoStudioCameraStateOnTheWire::NotRunning => format!(
             "macOS did not start it. Turn it off and on again in {WHERE_THE_CAMERA_IS_ALLOWED}, \
-             then play again"
+             then open the project again"
         ),
         TatoStudioCameraStateOnTheWire::Refused { because } => {
-            format!("{because}, then play again")
+            format!("{because}, then open the project again")
         }
-        TatoStudioCameraStateOnTheWire::Running => "Play again".to_owned(),
+        TatoStudioCameraStateOnTheWire::Running => "Open the project again".to_owned(),
     }
 }
 

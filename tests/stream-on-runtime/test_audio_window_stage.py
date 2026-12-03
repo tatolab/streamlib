@@ -379,7 +379,7 @@ def test_a_helper_placed_windowed_consumers_flush_renders_its_discarded_samples_
         f"discarded samples on {link_id}",
         tatolabd,
     )
-    assert tatolab_run.stop_the_stream() == 0
+    assert tatolab_run.close_the_project() == 0
 
     assert set(metrics) == {
         "frames_dropped",

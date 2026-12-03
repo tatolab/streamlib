@@ -87,7 +87,7 @@ SUITE_DIRECTORY_ENTRIES_A_WRITTEN_PROJECT_LINKS_NONE_OF = frozenset(
 
 @dataclass(frozen=True)
 class TatolabRunOfAProject:
-    """`tatolab open --play --dir <dir_as_typed>` from `working_directory`: a load of every stream
+    """`tatolab open --dir <dir_as_typed>` from `working_directory`: a load of every stream
     of the project `--dir` names, the working directory itself unless `dir_as_typed` is given."""
 
     working_directory: Path
@@ -95,12 +95,12 @@ class TatolabRunOfAProject:
 
     @property
     def dir_argument(self) -> str:
-        """The `--dir` `tatolab open --play` and `dev` are given."""
+        """The `--dir` `tatolab open` and `dev` are given."""
         return self.dir_as_typed if self.dir_as_typed is not None else str(self.working_directory)
 
 
 #: A `@graph_generator` function of a suite module, a hand-written graph (a dict, or its
-#: text verbatim), or a project's own `tatolab open --play`.
+#: text verbatim), or a project's own `tatolab open`.
 StreamOrGraph = Any
 
 
@@ -244,7 +244,7 @@ def write_a_one_stream_project_of_a_suite_stream_function(
 ) -> TatolabRunOfAProject:
     """Write a project at `project_directory` holding one graph document,
     `streams/<function>.graph.json`, the graph `stream_function` compiles to in this
-    process; return the `tatolab open --play` of it.
+    process; return the `tatolab open` of it.
 
     Refused by name for a function whose node classes the project could not import:
     one defined inside another function, in a test module, or in `__main__`.
@@ -369,7 +369,7 @@ class HandWrittenGraphProject:
 
     @property
     def tatolab_run(self) -> TatolabRunOfAProject:
-        """`tatolab open --play` from the project, loading its graph documents."""
+        """`tatolab open` from the project, loading its graph documents."""
         return TatolabRunOfAProject(working_directory=self.project_directory)
 
     @property

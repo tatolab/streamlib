@@ -80,11 +80,9 @@ mod against_an_isolated_machine {
 
         for verb_arguments in [
             &["open", "--dir", project_directory][..],
-            &["play", "--dir", project_directory][..],
             &["close", "--dir", project_directory][..],
             &["reload", "--dir", project_directory][..],
             &["dev", "--dir", project_directory][..],
-            &["stop", "--dir", project_directory][..],
             &["rm", "--dir", project_directory][..],
             &["streams"][..],
             &["graph"][..],

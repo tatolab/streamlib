@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The streams the machine's runtime holds, managed one call at a time: `new`, `open`, `reload`,
-//! `close`, `play`, `stop`, `rm`, `cancel`, `streams` and `clock`, each the
+//! `close`, `rm`, `cancel`, `streams` and `clock`, each the
 //! local API tool of the same purpose, and the lines or table each prints. A verb naming one
 //! stream resolves its stream argument to an id through `list_streams` first. `open`, `reload` and
 //! `dev` share the project load request.
@@ -24,21 +24,17 @@ use crate::stream_argument_resolution_through_the_listing::stream_id_the_stream_
 use crate::verb_output_table::rendered_padded_table;
 use crate::verb_standard_output::write_verb_standard_output;
 
-/// A local API tool that runs, stops or reads the streams the runtime holds.
+/// A local API tool that opens, closes or reads the streams the runtime holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StreamActionTool {
-    /// Queues the open of a project, holding each of its streams loaded and stopped.
+    /// Queues the open of a project, which loads each of its streams running.
     OpenProject,
-    /// Queues a soft re-load from disk of every stream of an open project, keeping its playback.
+    /// Queues a soft re-load from disk of every stream of an open project.
     ReloadProject,
-    /// Queues the close of an open project: its playback ended and every stream unloaded.
+    /// Queues the close of an open project: every stream of it stopped and unloaded.
     CloseProject,
-    /// Queues the playback of an open project's held streams.
-    StartPlayback,
     /// Creates a project and queues its load.
     CreateProject,
-    /// Ends the playback of every stream of a project, holding its graph, recording each stopped.
-    StopPlayback,
     /// Unloads every stream of a project and forgets every record of it.
     RemoveProject,
     /// Drops a queued stream action, or stops a running one at its step.
@@ -56,9 +52,7 @@ impl StreamActionTool {
             StreamActionTool::OpenProject => "open_project",
             StreamActionTool::ReloadProject => "reload_project",
             StreamActionTool::CloseProject => "close_project",
-            StreamActionTool::StartPlayback => "start_playback",
             StreamActionTool::CreateProject => "create_project",
-            StreamActionTool::StopPlayback => "stop_playback",
             StreamActionTool::RemoveProject => "remove_project",
             StreamActionTool::CancelStreamAction => "cancel_stream_action",
             StreamActionTool::ListStreams => "list_streams",
@@ -74,7 +68,7 @@ pub(crate) const STREAM_ARGUMENT_HELP: &str = "The stream: its id, or a display 
 /// The long help of a verb's stream argument.
 pub(crate) const STREAM_ARGUMENT_LONG_HELP: &str = "The stream: a stream id, or a display name \
     exactly one stream holds. Omitted, it is the one stream loaded from the working directory, \
-    stopped and failed ones included. An argument several streams match, or none, is refused \
+    closed and failed ones included. An argument several streams match, or none, is refused \
     listing each candidate's id and display name.";
 
 /// What `streams` prints when the runtime holds none.
@@ -181,7 +175,7 @@ pub(crate) fn call_one_stream_action_tool<ToolResult: DeserializeOwned>(
     )
 }
 
-/// `tatolab open`, `reload`, `close` or `play [--dir DIR]`, each queuing the action
+/// `tatolab open`, `reload` or `close [--dir DIR]`, each queuing the action
 /// `project_action_tool` names on the project, of the kind `stream_action_kind` prints: print the
 /// action it queued and how to follow it, and return; the action's outcome is in the project's
 /// log and in `tatolab streams`.
@@ -325,28 +319,6 @@ fn stream_tool_arguments(stream: &str) -> serde_json::Map<String, serde_json::Va
     let mut stream_arguments = serde_json::Map::new();
     stream_arguments.insert("stream".to_owned(), stream.into());
     stream_arguments
-}
-
-/// `tatolab stop [--dir DIR]`: the stop of the whole project's playback — `--dir` resolved
-/// against `caller_working_directory`, else the working directory itself.
-pub(crate) fn stop_playback(
-    caller_working_directory: &Path,
-    requested_project_directory: Option<&Path>,
-) -> Result<u8, TatolabCommandFailure> {
-    let project_directory =
-        the_project_directory_a_verb_names(caller_working_directory, requested_project_directory)?;
-    let mut stop_playback_arguments = serde_json::Map::new();
-    stop_playback_arguments.insert(
-        "project_directory".to_owned(),
-        project_directory.display().to_string().into(),
-    );
-    let stop_playback_result: ProjectStreamActionQueuedToolResult =
-        call_one_stream_action_tool(StreamActionTool::StopPlayback, stop_playback_arguments)?;
-    write_verb_standard_output(&rendered_queued_stream_action_line(
-        &stop_playback_result.action,
-        "stop",
-        &stop_playback_result.project_directory.display().to_string(),
-    ))
 }
 
 /// `tatolab rm [--dir DIR]`: the removal of the whole project — `--dir` resolved against
@@ -541,7 +513,7 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
         let waiting_line = match &listed_stream.location {
             Some(location) => format!(
                 "{stream_id} is waiting for {capture_devices} access, which nobody has asked for \
-                 yet: `tatolab stop --dir {project_directory}` then `tatolab play --dir \
+                 yet: `tatolab close --dir {project_directory}` then `tatolab open --dir \
                  {project_directory}` asks for it.\n",
                 project_directory = location.project_directory.display()
             ),
@@ -647,10 +619,10 @@ mod tests {
     }
 
     #[test]
-    fn stop_and_rm_say_which_action_they_queued() {
+    fn close_and_rm_say_which_action_they_queued() {
         assert_eq!(
-            rendered_queued_stream_action_line("R-7", "stop", "camera"),
-            "R-7 queued: stop of camera\n"
+            rendered_queued_stream_action_line("R-7", "close", "/srv/project"),
+            "R-7 queued: close of /srv/project\n"
         );
         assert_eq!(
             rendered_queued_stream_action_line("R-9", "remove", "/srv/project"),
@@ -664,10 +636,10 @@ mod tests {
             "streams": [
                 {"stream": "cam-main-0a1b2c", "display_name": "Desk camera", "state": "running",
                  "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
-                 "node_count": 4, "capture_devices_whose_access_was_never_asked_for": [], "condition": {"load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": []}},
-                {"stream": "a-back-9f8e7d", "display_name": "back", "state": "stopped",
+                 "node_count": 4, "capture_devices_whose_access_was_never_asked_for": [], "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
+                {"stream": "a-back-9f8e7d", "display_name": "back", "state": "closed",
                  "location": {"project_directory": "/srv/a", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f"},
-                 "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "condition": {"load": "not_loaded", "playback": "stopped", "health": "healthy", "diagnostics": []}},
+                 "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}},
             ]
         }))
         .unwrap();
@@ -676,7 +648,7 @@ mod tests {
             rendered_streams_table(&list_streams_result.streams),
             "ID               NAME         STATE    NODES  PROJECT   ASSET\n\
              cam-main-0a1b2c  Desk camera  running  4      /srv/cam  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
-             a-back-9f8e7d    back         stopped  -      /srv/a    0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f\n"
+             a-back-9f8e7d    back         closed   -      /srv/a    0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f\n"
         );
         assert_eq!(rendered_streams_table(&[]), "No streams in this runtime.\n");
     }
@@ -688,10 +660,10 @@ mod tests {
                 {"stream": "cam-main-0a1b2c", "display_name": "main", "state": "running",
                  "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
                  "node_count": 4, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
-                 "condition": {"load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": []}},
+                 "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
                 {"stream": "main", "display_name": "main", "state": "failed", "location": null,
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": "an earlier runtime recorded it",
-                 "condition": {"load": "not_loaded", "playback": "stopped", "health": "failed", "diagnostics": [{"kind": "recorded_by_an_earlier_runtime", "place": {"on": "stream"}, "words": "an earlier runtime recorded it", "recovery": "remove_the_stream"}]}},
+                 "condition": {"load": "not_loaded", "health": "failed", "diagnostics": [{"kind": "recorded_by_an_earlier_runtime", "place": {"on": "stream"}, "words": "an earlier runtime recorded it", "recovery": "remove_the_stream"}]}},
             ]
         }))
         .unwrap();
@@ -713,7 +685,7 @@ mod tests {
                 {"stream": "desk-0a1b2c", "display_name": "desk", "state": "running",
                  "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
                  "node_count": 3,
-                 "capture_devices_whose_access_was_never_asked_for": ["camera", "microphone"], "condition": {"load": "loaded", "playback": "playing", "health": "healthy", "diagnostics": []}},
+                 "capture_devices_whose_access_was_never_asked_for": ["camera", "microphone"], "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
             ]
         }))
         .unwrap();
@@ -724,7 +696,7 @@ mod tests {
              desk-0a1b2c  desk  running  3      /srv/desk  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
              \n\
              desk-0a1b2c is waiting for camera and microphone access, which nobody has asked \
-             for yet: `tatolab stop --dir /srv/desk` then `tatolab play --dir /srv/desk` asks for it.\n"
+             for yet: `tatolab close --dir /srv/desk` then `tatolab open --dir /srv/desk` asks for it.\n"
         );
     }
 
@@ -734,10 +706,10 @@ mod tests {
             "streams": [
                 {"stream": "desk-0a1b2c", "display_name": "desk", "state": "preparing",
                  "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
-                 "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "action": "Rabc-1", "step": "making_the_venv", "condition": {"load": "loading", "playback": "stopped", "health": "healthy", "diagnostics": []}},
+                 "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "action": "Rabc-1", "step": "making_the_venv", "condition": {"load": "loading", "health": "healthy", "diagnostics": []}},
                 {"stream": "hall-3d4e5f", "display_name": "hall", "state": "preparing",
                  "location": {"project_directory": "/srv/hall", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f"},
-                 "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "action": "Rabc-2", "step": null, "condition": {"load": "loading", "playback": "stopped", "health": "healthy", "diagnostics": []}},
+                 "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "action": "Rabc-2", "step": null, "condition": {"load": "loading", "health": "healthy", "diagnostics": []}},
             ]
         }))
         .unwrap();
@@ -756,13 +728,13 @@ mod tests {
     #[test]
     fn an_answer_that_is_not_the_tools_result_is_refused_naming_the_tool() {
         let refusal = tool_result_from::<ProjectStreamActionQueuedToolResult>(
-            StreamActionTool::StopPlayback.tool_name(),
+            StreamActionTool::CloseProject.tool_name(),
             "{}",
         )
         .unwrap_err();
 
         assert!(
-            refusal.starts_with("stop_playback answered something other than its result ("),
+            refusal.starts_with("close_project answered something other than its result ("),
             "{refusal}"
         );
     }

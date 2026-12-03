@@ -146,8 +146,6 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
             false,
         ),
     ];
-    let mut parked = parked;
-    parked.closed = true;
     for record in [&front, &parked, &orphan] {
         stream_records.write(record).unwrap();
         assert!(
@@ -195,7 +193,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
             front.stream_id
         ),
         format!(
-            "the stream `{}` re-loaded held stopped from its document, and is failed",
+            "the stream `{}` re-loaded held from its document, and is failed",
             orphan.stream_id
         ),
     ] {
@@ -234,7 +232,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     );
     assert!(
         standard_error.contains(&format!(
-            "the stream `{}` re-loaded held stopped from its document, and is failed",
+            "the stream `{}` re-loaded held from its document, and is failed",
             orphan.stream_id
         )),
         "{standard_error}"
@@ -299,15 +297,9 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         (
             &front_listing["state"],
             &front_listing["condition"]["load"],
-            &front_listing["condition"]["playback"],
             &front_listing["node_count"],
         ),
-        (
-            &"failed".into(),
-            &"loaded".into(),
-            &"stopped".into(),
-            &1.into()
-        ),
+        (&"failed".into(), &"loaded".into(), &1.into()),
         "a start the missing GPU refused holds the stream loaded, failed: {listed}"
     );
     assert_eq!(
@@ -322,7 +314,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     );
     assert_eq!(
         listing_of(&parked.stream_id),
-        serde_json::json!({"stream": parked.stream_id, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": {"load": "not_loaded", "playback": "stopped", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null})
+        serde_json::json!({"stream": parked.stream_id, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null})
     );
     let orphan_listing = listing_of(&orphan.stream_id);
     assert_eq!(orphan_listing["state"], "failed", "{listed}");
@@ -365,28 +357,28 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
 }
 
 /// Started with `--closes-every-project-at-its-start`, as an app runs it, the runtime
-/// re-loads nothing: a stream an earlier run left playing and one it left stopped are
+/// re-loads nothing: two streams an earlier run left running are
 /// recorded closed and listed closed, unloaded, and a later start leaves them closed.
 #[test]
 fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
     let stream_records = machine_root.stream_records();
-    let playing = a_stream_record(
-        "playing",
-        a_native_only_stream_graph("playing"),
+    let front = a_stream_record(
+        "front",
+        a_native_only_stream_graph("front"),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
     );
-    let stopped = a_stream_record(
-        "stopped",
-        a_native_only_stream_graph("stopped"),
+    let back = a_stream_record(
+        "back",
+        a_native_only_stream_graph("back"),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
-        true,
+        false,
     );
-    for record in [&playing, &stopped] {
+    for record in [&front, &back] {
         stream_records.write(record).unwrap();
     }
 
@@ -420,7 +412,7 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
         assert_eq!(listing["state"], "closed", "{listed}");
         assert_eq!(listing["condition"]["load"], "not_loaded", "{listed}");
     }
-    for record in [&playing, &stopped] {
+    for record in [&front, &back] {
         assert!(
             machine_root
                 .current_stream_record_of(&record.stream_id)
@@ -438,7 +430,7 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
     assert!(
         standard_error.contains(&format!(
             "the stream `{}` is closed with its project, so it is not re-loaded",
-            playing.stream_id
+            front.stream_id
         )),
         "{standard_error}"
     );
@@ -503,21 +495,9 @@ fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_i
     );
 }
 
-/// The one re-load `runtime` queued at its start, once it holds the parked stream stopped.
-fn the_reload_queued_at_the_start_once_ended(
-    runtime: &SpawnedTatolabd,
-    machine_root: &TatolabTestMachineRoot,
-) {
-    let reloads_queued = the_reloads_queued_at_the_start(&runtime.standard_error());
-    assert_eq!(reloads_queued.len(), 1, "{}", runtime.standard_error());
-    let reload_once_ended =
-        the_stream_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
-    assert_eq!(reload_once_ended["state"], "done", "{reload_once_ended}");
-}
-
 /// A recorded stream's record round-trips through the runtime: it stays
 /// owner-only through a runtime, is read again by the next runtime on the
-/// machine, and `remove_project` forgets it.
+/// machine, which leaves its closed project unloaded, and `remove_project` forgets it.
 #[test]
 fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
@@ -543,19 +523,27 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
     let mut first_runtime = SpawnedTatolabd::spawn_and_wait_until_serving(
         machine_root.tatolabd_command(&runtime_unit.tatolabd),
     );
-    the_reload_queued_at_the_start_once_ended(&first_runtime, &machine_root);
+    assert!(
+        the_reloads_queued_at_the_start(&first_runtime.standard_error()).is_empty(),
+        "{}",
+        first_runtime.standard_error()
+    );
     first_runtime.interrupt_and_expect_a_clean_exit();
 
     assert_eq!(the_mode_of(&record_path), 0o600);
     let recorded = machine_root
         .current_stream_record_of(&parked_stream_id)
         .expect("the record stays");
-    assert!(recorded.stopped);
+    assert!(recorded.closed);
 
     let mut second_runtime = SpawnedTatolabd::spawn_and_wait_until_serving(
         machine_root.tatolabd_command(&runtime_unit.tatolabd),
     );
-    the_reload_queued_at_the_start_once_ended(&second_runtime, &machine_root);
+    assert!(
+        the_reloads_queued_at_the_start(&second_runtime.standard_error()).is_empty(),
+        "{}",
+        second_runtime.standard_error()
+    );
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
         "list_streams",
@@ -581,7 +569,7 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
         parked_stream_id.as_str(),
         "{listed}"
     );
-    assert_eq!(listed["streams"][0]["state"], "stopped", "{listed}");
+    assert_eq!(listed["streams"][0]["state"], "closed", "{listed}");
     assert_eq!(
         (&removal_once_ended["kind"], &removal_once_ended["state"]),
         (&"remove".into(), &"done".into()),

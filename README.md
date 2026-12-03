@@ -184,23 +184,22 @@ no directory, the runtime creates the project in a new folder under `~/streams` 
 `<adjective>-<noun>`.
 
 `tatolabd` is the one runtime on this machine, and every stream runs inside it; no `tatolab` verb
-starts one. `dev` opens the project in the working directory, plays it and follows the project's
+starts one. `dev` opens the project in the working directory, which runs it, and follows the project's
 log: the runtime syncs the project's `.venv` with the uv it carries, reads every graph document
-in the project, loads each one as its own stream, and starts its playback, and `dev` prints every
+in the project, loads each one as its own stream, and starts it, and `dev` prints every
 record in your terminal. Save an edit and `dev` queues a reload, and the runtime replaces the
-streams with the edit, keeping the project's playback. An edit that fails unloads its stream and records it failed: the reason
+streams with the edit. An edit that fails unloads its stream and records it failed: the reason
 lands in the log `dev` prints, and the next save loads it again. An edit that leaves
 `tatolab-project.json` unreadable fails the load itself and leaves the running streams as they
 were. Ctrl-C ends `dev`
-and leaves the streams running. A project is open or closed, and an open project's playback is
-stopped or playing; its graph reads and edits whatever its playback does. A project plays
-and stops as a whole: every stream the runtime loads is recorded, the project stays open until
-`tatolab close` or `tatolab rm`, and the runtime opens it again, held stopped or playing as it
-was, each time it starts. `tatolab open` queues the open once, without watching for edits, prints
-the action's id and returns at once, and `tatolab open --play` also queues its playback;
+and leaves the streams running. A project is open or closed, and an open project runs: its
+streams run until one fails or the project closes, and `tatolab close` is how a project stops.
+Every stream the runtime loads is recorded, the project stays open until `tatolab close` or
+`tatolab rm`, and the runtime opens it again, running, each time it starts. `tatolab open` queues
+the open once, without watching for edits, prints the action's id and returns at once;
 `tatolab logs -f` follows the actions and the streams' records. `tatolab cancel <action>` takes an
 action back: a queued one is dropped, and a running load stops at the step it is on, its uv sync
-killed, leaving the streams it had not reached as they were. A stop, close or `rm` that has
+killed, leaving the streams it had not reached as they were. A close or `rm` that has
 begun runs to the end.
 
 ## Writing a stream
@@ -372,16 +371,15 @@ the host's connection: an agent's next session finds it in `list_streams`.
 
 The tools are `graph`, `logs` and `describe_runtime` — the runtime's version, build id, uptime
 and the folder of its own log — to observe; `add_node`, `connect`, `disconnect` and
-`remove_node` to change a graph; `open_project`, which queues the open of a project, its
-playback stopped, and `reload_project`, which queues a soft re-read from disk of an open one,
+`remove_node` to change a graph; `open_project`, which queues the open of a project, which
+runs it, and `reload_project`, which queues a soft re-read from disk of an open one,
 each answering at once with an action `describe_stream_action` follows and `cancel_stream_action` ends
 early, `create_project`, which creates a project as `tatolab new` does and queues its run the
 same way, and `list_assets`, `describe_asset`, `import_asset`, `relocate_asset`, `replace_asset`,
 `set_asset_settings` and `delete_asset` over the project's assets, and `create_stream`, `delete_stream` and
 `set_stream_display_name` over its streams, and `list_project_files`, `read_project_file` and
 `write_project_file` over its other files, and `create_node_file`, which writes a new node
-file from the runtime's node template; `start_playback` and `stop_playback`, which queue the
-playback of a whole open project and its end, `close_project`, which ends its playback and unloads it, `remove_project`, `set_stream_clock_scale` and
+file from the runtime's node template; `close_project`, which stops a project's streams and unloads them, `remove_project`, `set_stream_clock_scale` and
 `list_streams` to manage the streams the runtime holds; and `open_viewer` and `close_viewer` to hold a node's output port open for a viewer on this
 machine, naming the node by the `id` `graph` lists; `set_node_input_value` sets the value of any
 input, and set live on a node of one of the project's Tato Studio views it is a value the view
@@ -409,14 +407,13 @@ machine's lock, so a second `tatolabd` is refused naming the first one's user, p
 and serves its local socket at a fixed path. It keeps its state in
 `$XDG_STATE_HOME/tatolab/` (else `~/.local/state/tatolab/`), or `~/Library/Application
 Support/Tatolab/` on macOS: a record of each stream it runs — its project and stream asset,
-interpreter, and whether it is stopped or closed — and its own log. At each start it loads every
-recorded stream that is neither closed nor failed, holding each stopped one stopped.
+interpreter, and whether it is closed — and its own log. At each start it loads and runs every
+recorded stream that is neither closed nor failed.
 
 `tatolab open` queues the open of a project. The runtime syncs the project's `.venv`, reads
-`tatolab-project.json` and each graph document in the project, then loads each graph, holds it
-stopped and records it, writing every step to the project's log; `tatolab play` starts its
-playback. Each returns as soon as its action is queued, and `tatolab reload` queues a soft
-reload of an open project, keeping its playback.
+`tatolab-project.json` and each graph document in the project, then loads each graph, starts it
+and records it, writing every step to the project's log. Each returns as soon as its action is
+queued, and `tatolab reload` queues a soft reload of an open project, which keeps it running.
 
 `tatolabd` is native: the engine, the built-in nodes, and the local socket the CLI and MCP hosts
 talk to. No Python runs in its process, and it never imports your code — it learns a Python node's

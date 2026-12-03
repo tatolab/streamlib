@@ -278,7 +278,7 @@ def start_the_pattern_stream(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     project_files: "dict[str, str]",
 ) -> PatternStreamRunning:
-    """`tatolab open --play` on a project holding the one-source stream and `project_files`,
+    """`tatolab open` on a project holding the one-source stream and `project_files`,
     once its engine has started and its source is running."""
     app_directory = make_tatolab_project(
         {"stream.py": STREAM_WITH_ONE_PATTERN_SOURCE, **project_files}
@@ -448,7 +448,7 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
     assert node_named(graph_after_remove, "second-effect")["components"]["state"] == "Running"
     assert node_named(graph_after_remove, "downstream-effect")["components"]["state"] == "Running"
 
-    assert pattern_stream.tatolab_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert pattern_stream.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 # How long the slowly importing helper below sleeps at import. The calls made
@@ -554,7 +554,7 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
         "the link connected during the import is wired once the helper is up"
     )
 
-    assert pattern_stream.tatolab_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert pattern_stream.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 @pytest.mark.requires_gpu
@@ -599,4 +599,4 @@ def test_a_mutation_that_cannot_take_is_refused_by_the_call_itself(
     )
     assert "no_such_port" in port_refusal
 
-    assert pattern_stream.tatolab_run.stop_the_stream(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert pattern_stream.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0

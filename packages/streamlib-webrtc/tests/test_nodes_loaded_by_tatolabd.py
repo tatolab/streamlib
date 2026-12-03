@@ -328,7 +328,6 @@ def node_names_loaded_by_tatolabd(
             "open",
             "--dir",
             str(project_directory),
-            "--play",
         ],
         cwd=working_directory,
         env=tatolabd.cli_environment,
@@ -341,12 +340,12 @@ def node_names_loaded_by_tatolabd(
 
     def what_the_run_and_the_runtime_said() -> str:
         return (
-            f"`tatolab open --play` exited {tatolab_run.returncode}:\n{tatolab_run.stdout[-4000:]}"
+            f"`tatolab open` exited {tatolab_run.returncode}:\n{tatolab_run.stdout[-4000:]}"
             f"{tatolab_run.stderr[-4000:]}\n"
             f"tatolabd:\n{tatolabd.standard_error_text_since(standard_error_mark)[-8000:]}"
         )
 
-    # The queued load runs after `tatolab open --play` exits, and its lines reach this
+    # The queued load runs after `tatolab open` exits, and its lines reach this
     # process through the drain thread.
     load_lines_deadline = time.monotonic() + LOAD_DEADLINE_SECONDS
     while True:

@@ -656,14 +656,14 @@ def assert_graph_shows_the_graph_it_was_given(graph: dict, when: str) -> None:
     ), f"{when}, each link's ends are nodes `graph` shows: {graph['links']}"
 
 
-def test_a_stream_whose_pool_runs_takes_an_edit_and_stops_and_plays_again(
+def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     start_tatolabd_running_stream: StartTatolabdRunningStream,
 ):
     """A stream whose pool runs shows the graph it was given, takes an edit applied by
-    reconciling the live graph to its document, and stops and plays again with the pool.
+    reconciling the live graph to its document, and closes and opens again with the pool.
 
     Fail-without-fix: `graph` shows the pool as a node, a reconcile treats it as a node the
-    document lacks, and the put-back of a stop connects a link to a pool port no pool has.
+    document lacks, and the load at the open connects a link to a pool port no pool has.
     """
     tatolabd = start_tatolabd_running_stream(
         python_level_source_through_a_gate_into_a_native_converter
@@ -697,23 +697,20 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_stops_and_plays_again(
     )
     assert len(edited["function_node_pool"]["input_values"]["carries"]) == 1, edited["function_node_pool"]
 
-    stopped = local_api.call_tool("stop_playback", {"project_directory": project_directory})
-    stop_ended = local_api.stream_action_once_ended(stopped["action"])
-    assert stop_ended["state"] == "done", f"the stop failed: {stop_ended}"
-    assert_graph_shows_the_graph_it_was_given(
-        local_api.call_tool("graph", {"stream": stream_id}), "held stopped"
-    )
+    closed = local_api.call_tool("close_project", {"project_directory": project_directory})
+    close_ended = local_api.stream_action_once_ended(closed["action"])
+    assert close_ended["state"] == "done", f"the close failed: {close_ended}"
 
-    played = local_api.call_tool("start_playback", {"project_directory": project_directory})
-    play_ended = local_api.stream_action_once_ended(played["action"])
-    assert play_ended["state"] == "done", f"playing again failed: {play_ended}"
+    opened = local_api.call_tool("open_project", {"project_directory": project_directory})
+    open_ended = local_api.stream_action_once_ended(opened["action"])
+    assert open_ended["state"] == "done", f"opening again failed: {open_ended}"
     levels_read_again = tatolabd.await_marker("LEVELS_READ", occurrence=2)
-    played_again = local_api.call_tool("graph", {"stream": stream_id})
+    opened_again = local_api.call_tool("graph", {"stream": stream_id})
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert_graph_shows_the_graph_it_was_given(played_again, "played again")
-    assert len(played_again["function_node_pool"]["input_values"]["carries"]) == 1, played_again[
+    assert_graph_shows_the_graph_it_was_given(opened_again, "opened again")
+    assert len(opened_again["function_node_pool"]["input_values"]["carries"]) == 1, opened_again[
         "function_node_pool"
     ]
     assert len(levels_read_again["levels"]) > 0

@@ -52,16 +52,16 @@ fn a_camera_that_needs_the_person_says_what_to_do() {
     assert_eq!(
         what_the_person_does_in(&TatoStudioCameraStateOnTheWire::WaitingForApproval),
         "Allow it in System Settings › General › Login Items & Extensions › Camera Extensions, \
-         then play again"
+         then open the project again"
     );
     assert_eq!(
         what_the_person_does_in(&TatoStudioCameraStateOnTheWire::WaitingForRestart),
-        "Restart your Mac to finish turning it on, then play again"
+        "Restart your Mac to finish turning it on, then open the project again"
     );
     assert_eq!(
         what_the_person_does_in(&TatoStudioCameraStateOnTheWire::NotRunning),
         "macOS did not start it. Turn it off and on again in System Settings › General › Login \
-         Items & Extensions › Camera Extensions, then play again"
+         Items & Extensions › Camera Extensions, then open the project again"
     );
 }
 

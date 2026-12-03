@@ -159,7 +159,6 @@ mod tests {
 
     use streamlib_runtime_client_contract::local_api_wire_contract::{
         ListedStreamState, StreamConditionOnTheWire, StreamLoadOnTheWire, StreamLocationOnTheWire,
-        StreamPlaybackOnTheWire,
     };
 
     use super::*;
@@ -184,7 +183,6 @@ mod tests {
             state,
             condition: Some(StreamConditionOnTheWire::healthy(
                 StreamLoadOnTheWire::NotLoaded,
-                StreamPlaybackOnTheWire::Stopped,
             )),
             node_count: None,
             failed_because: None,
@@ -206,7 +204,7 @@ mod tests {
                 "rig-front-0a1b2c",
                 "camera",
                 Some("/srv/rig"),
-                ListedStreamState::Stopped,
+                ListedStreamState::Closed,
             ),
             listed(
                 "rig-back-9f8e7d",
@@ -338,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn an_omitted_argument_counts_stopped_and_failed_streams_of_the_directory() {
+    fn an_omitted_argument_counts_closed_and_failed_streams_of_the_directory() {
         let listed_streams = vec![listed(
             "rig-back-9f8e7d",
             "camera",

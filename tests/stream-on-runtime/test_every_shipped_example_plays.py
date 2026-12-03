@@ -356,13 +356,13 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
             f"{tatolabd.recent_stderr()}"
         )
 
-    stopped = local_api.call_tool(
-        "stop_playback", {"project_directory": project_directory}
+    closed = local_api.call_tool(
+        "close_project", {"project_directory": project_directory}
     )
     ended = local_api.stream_action_once_ended(
-        stopped["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
+        closed["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
-    assert ended["state"] == "done", f"{example} did not stop: {json.dumps(ended)}"
+    assert ended["state"] == "done", f"{example} did not close: {json.dumps(ended)}"
     assert A_NODE_THREAD_IGNORED_STOP not in tatolabd.stderr_text, (
         f"a node thread of {example} ignored Stop:\n{tatolabd.recent_stderr()}"
     )

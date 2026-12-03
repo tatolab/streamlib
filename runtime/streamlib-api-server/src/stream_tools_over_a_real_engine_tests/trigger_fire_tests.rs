@@ -2,18 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Trigger input fired over a real engine: a live `set_node_input_value` of no value fires an
-//! unlinked Trigger of a playing stream once, each fire one run of its reader, and is neither
-//! saved nor held; a fire carrying a value, one in `commit`, one of a linked Trigger, one in a
-//! transaction that is not value sets alone and one on a stopped stream are each refused.
+//! unlinked Trigger of a running stream once, each fire one run of its reader, and is neither
+//! saved nor held; a fire carrying a value, one in `commit`, one of a linked Trigger and one in a
+//! transaction that is not value sets alone are each refused.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use streamlib::sdk::context::RuntimeContextLimitedAccess;
 use streamlib::sdk::iceoryx2::InputMailboxes;
-use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ControlOperationRefusalCode, NodeNotRunningBecauseOnTheWire,
-};
+use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
 
 use super::*;
 
@@ -183,4 +181,3 @@ async fn each_live_fire_of_an_unlinked_trigger_runs_its_reader_once_and_the_rest
     );
     assert_eq!(project.the_graph_document_of("main"), saved_before);
 }
-

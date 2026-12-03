@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolab`: `new` writes a stream project; `open`, `close`, `play`, `reload`, `dev`, `stop`, `rm`,
+//! `tatolab`: `new` writes a stream project; `open`, `close`, `reload`, `dev`, `rm`,
 //! `streams` and `clock` load and manage the streams the machine's runtime holds; `graph`, `logs` and
 //! `mcp` observe them; `call` runs any operation by name — each through the runtime's local API socket, at its fixed path; `logs` also reads a stream's JSONL log files; `enable-virtual-camera` grants this
 //! machine's users the virtual camera's loopback device, once; `--version` adds the runtime's
@@ -138,58 +138,39 @@ enum TatolabVerb {
                       document replaces it. Refused when the project is already open (`tatolab \
                       reload` re-reads it). Prints `<action> queued: open of <project>` and how \
                       to follow it with `tatolab logs -f`; `tatolab streams` shows each stream \
-                      `preparing` until the open has run. --play is still taken and adds \
-                      nothing, since the open runs the project. Exits 0 once queued, and 1 only \
-                      when the request is refused or no runtime answers."
+                      `preparing` until the open has run. An open project runs: nothing else \
+                      starts it, and `tatolab close` is how it stops. Exits 0 once queued, and \
+                      1 only when the request is refused or no runtime answers."
     )]
     Open {
         /// The project's directory (default: the working directory).
         #[arg(long = "dir", value_name = "DIR")]
         project_directory: Option<PathBuf>,
-        /// Taken and ignored: the open runs the project.
-        #[arg(long = "play")]
-        play_once_open: bool,
     },
-    /// Close this project: end its playback and unload its streams, deleting nothing.
+    /// Close this project: stop and unload its streams, deleting nothing.
     #[command(
         long_about = "Queue a close of the project on its stream action queue: once the \
-                      project's earlier actions have run, its playback ends and every stream of \
-                      it is unloaded and recorded closed, so the runtime leaves it unloaded \
-                      across its restarts until `tatolab open`. Nothing is deleted: its files and \
-                      its .venv stay. Refused when the project is not open. Prints `<action> \
-                      queued: close of <project>` and how to follow it with `tatolab logs -f`."
+                      project's earlier actions have run, every stream of it stops, is unloaded \
+                      and is recorded closed, so the runtime leaves it unloaded across its \
+                      restarts until `tatolab open` runs it again from scratch. Closing is how a \
+                      project stops. Nothing is deleted: its files and its .venv stay. Refused \
+                      when the project is not open. Prints `<action> queued: close of <project>` \
+                      and how to follow it with `tatolab logs -f`."
     )]
     Close {
         /// The project's directory (default: the working directory).
         #[arg(long = "dir", value_name = "DIR")]
         project_directory: Option<PathBuf>,
     },
-    /// Play this open project: start its held streams fresh from the graph each holds.
-    #[command(
-        long_about = "Queue the playback of the open project on its stream action queue: once \
-                      the project's earlier actions have run, each stream it holds stopped \
-                      starts fresh from the graph it holds, edits made while stopped included, \
-                      reading no graph document and making no .venv. Each stream is recorded \
-                      running, so the runtime plays the project across its restarts until \
-                      `tatolab stop`. Refused when the project is not open (`tatolab open` \
-                      opens it) or already plays. \
-                      Prints `<action> queued: start_playback of <project>` and how to follow it \
-                      with `tatolab logs -f`."
-    )]
-    Play {
-        /// The project's directory (default: the working directory).
-        #[arg(long = "dir", value_name = "DIR")]
-        project_directory: Option<PathBuf>,
-    },
-    /// Reload this open project: queue a soft re-read of its streams from disk, keeping its playback.
+    /// Reload this open project: queue a soft re-read of its streams from disk.
     #[command(
         long_about = "Queue a reload of the open project on its stream action queue and return \
                       at once: the runtime reads every graph document again; while the project's \
                       node code and dependency files are as they were at a stream's load, it \
                       brings that stream's graph to its document in place, and otherwise loads \
-                      the stream again under the same id, retrying a failed one. The project \
-                      keeps its playback: playing or stopped. A hard reload is `tatolab close` \
-                      then `tatolab open`. With --from-scratch the project is first brought to \
+                      the stream again under the same id, retrying a failed one. A hard \
+                      reload, which starts every stream from scratch, is `tatolab close` then \
+                      `tatolab open`. With --from-scratch the project is first brought to \
                       this runtime from nothing: each import it records is copied again from its \
                       source, its first-party packages are locked at this runtime's version, \
                       its .venv is removed and made again, and every stream is loaded again; \
@@ -212,11 +193,11 @@ enum TatolabVerb {
     /// Queue a load of this project, follow its log, and queue another on every saved edit.
     #[command(
         long_about = "`open`, which runs the project — or `reload`, when the project is already \
-                      open, keeping its playback — then the project's log followed — each \
+                      open — then the project's log followed — each \
                       record under the project's folder name — plus a watch on the project's .py files, graph documents, \
                       tatolab-project.json and pyproject.toml: each settled save queues a \
-                      reload, which replaces each stream and keeps the project's playback, and \
-                      is refused once the project is closed; a saved .py file first refreshes \
+                      reload, which replaces each stream, and is refused once the project is \
+                      closed; a saved .py file first refreshes \
                       every fragment whose graph generator its module defines. A save whose \
                       stream fails to load \
                       records it failed, with why in the log, until a save that loads. Ctrl-C ends dev and leaves the streams loaded. When the runtime \
@@ -228,30 +209,13 @@ enum TatolabVerb {
         #[arg(long = "dir", value_name = "DIR")]
         project_directory: Option<PathBuf>,
     },
-    /// Stop this project's playback: queue the teardown of every running instance, keeping its graph to edit, stopped across restarts.
-    #[command(
-        long_about = "Queue a stop of the whole project on its stream action queue: once the \
-                      project's earlier actions have run, every running instance of it is torn \
-                      down — its device claims, function-node state and clock included — and \
-                      each stream is recorded stopped, its graph kept to read and edit; the \
-                      runtime holds the project open and stopped across its restarts until \
-                      `tatolab play` plays it again. A project plays and stops as a \
-                      whole; no verb stops one stream of it. Prints `<action> queued: stop of \
-                      <project>` and exits 0 once queued; `tatolab streams` shows the project's \
-                      streams `stopping` until it is done."
-    )]
-    Stop {
-        /// The project's directory (default: the working directory).
-        #[arg(long = "dir", value_name = "DIR")]
-        project_directory: Option<PathBuf>,
-    },
     /// Remove this project from the runtime: unload every stream of it and forget them.
     #[command(
         long_about = "Queue the removal of the whole project on its stream action queue: once \
                       the project's earlier actions have run, every stream of it is unloaded and \
                       forgotten, so the runtime no longer re-loads it. No file is deleted. Prints \
                       `<action> queued: remove of <project>` and exits 0 once queued; \
-                      `tatolab streams` shows the project's streams `stopping` until it is done."
+                      `tatolab streams` shows the project's streams `closing` until it is done."
     )]
     Rm {
         /// The project's directory (default: the working directory).
@@ -260,19 +224,19 @@ enum TatolabVerb {
     },
     /// Cancel a stream action: drop a queued one, or stop a running load at its step.
     #[command(
-        long_about = "Cancel the stream action ACTION, the id `open`, `reload`, `close`, `play`, `dev`, `stop` or `rm` \
+        long_about = "Cancel the stream action ACTION, the id `open`, `reload`, `close`, `dev` or `rm` \
                       printed. A queued action is dropped and its streams' records stay as \
                       they were; prints `<action> cancelled`. A running open or load stops at \
                       the step it is on — a running uv sync is killed and a half-made \
                       .venv removed — and the streams it had not reached stay as recorded; \
-                      prints `<action> cancelling` and ends cancelled. A running stop, close or rm has \
+                      prints `<action> cancelling` and ends cancelled. A running close or rm has \
                       begun unloading and cannot be cut short: it is refused, and ends done."
     )]
     Cancel {
         /// The stream action's id.
         action: String,
     },
-    /// List the streams the runtime holds: running, stopped, closed or failed, and why each failed.
+    /// List the streams the runtime holds: preparing, running, failed, closing or closed, and why each failed.
     Streams,
     /// Run a stream's scaled clock at another scale, live.
     #[command(
@@ -459,16 +423,6 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
                 )
             })
         }
-        TatolabVerb::Play { project_directory } => {
-            caller_working_directory().and_then(|caller_working_directory| {
-                stream_actions_on_the_runtime::queue_a_project_stream_action(
-                    StreamActionTool::StartPlayback,
-                    "start_playback",
-                    &caller_working_directory,
-                    project_directory.as_deref(),
-                )
-            })
-        }
         TatolabVerb::Reload {
             project_directory,
             from_scratch,
@@ -484,14 +438,6 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Dev { project_directory } => {
             caller_working_directory().and_then(|caller_working_directory| {
                 stream_followed_and_reloaded_on_every_save::follow_the_project_log_and_load_the_project_on_every_save(
-                    &caller_working_directory,
-                    project_directory.as_deref(),
-                )
-            })
-        }
-        TatolabVerb::Stop { project_directory } => {
-            caller_working_directory().and_then(|caller_working_directory| {
-                stream_actions_on_the_runtime::stop_playback(
                     &caller_working_directory,
                     project_directory.as_deref(),
                 )

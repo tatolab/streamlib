@@ -60,8 +60,8 @@ use crate::stream_graph_transaction_executor::{
 mod contract_a_client_names;
 mod discovery_and_subscription_operation_answers;
 mod graph_edit_operation_answers;
-mod stream_action_operation_answers;
 mod project_lifecycle_operation_answers;
+mod stream_action_operation_answers;
 mod stream_listing_on_the_wire;
 
 use stream_listing_on_the_wire::capture_device_on_the_wire;

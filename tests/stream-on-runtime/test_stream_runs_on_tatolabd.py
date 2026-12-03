@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""How the harness turns what a test hands it into the project `tatolab open --play` loads.
+"""How the harness turns what a test hands it into the project `tatolab open` loads.
 
-Needs no runtime: these check the project the harness would hand `tatolab open --play` — its
+Needs no runtime: these check the project the harness would hand `tatolab open` — its
 project file, the graph documents it writes and the venv it links — and the interpreter of
 a hand-written graph's project, run directly.
 """

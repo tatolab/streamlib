@@ -264,15 +264,19 @@ async fn read_project_changes_over_control_answers_the_change_feed_its_resource_
     assert_eq!(*change_feed, change_feed_over_mcp);
 }
 
-/// The params of the next `stream_graph_changed` that is not a sample of drops, raises and link
-/// states, which a subscriber is sent on each stream's first sample.
-async fn the_next_stream_graph_change_but_its_samples(
+/// The params of the next `stream_graph_changed` that is neither a sample of drops, raises and
+/// link states, which a subscriber is sent on each stream's first sample, nor a node of the
+/// running stream changing its state.
+async fn the_next_stream_graph_edit(
     subscriber: &mut crate::control_json_rpc_adapter::tests::ControlWebSocketMessages,
 ) -> Value {
     loop {
         let stream_graph_change =
             the_next_notification_under(subscriber, "stream_graph_changed").await;
-        if stream_graph_change["change"] != "drops_raises_or_link_states_changed" {
+        if !matches!(
+            stream_graph_change["change"].as_str(),
+            Some("drops_raises_or_link_states_changed" | "node_state_changed")
+        ) {
             return stream_graph_change;
         }
     }
@@ -332,7 +336,7 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
         .await;
     assert!(added.get("result").is_some(), "{added}");
     assert_eq!(
-        the_next_stream_graph_change_but_its_samples(&mut subscriber).await,
+        the_next_stream_graph_edit(&mut subscriber).await,
         json!({ "stream": stream_id, "change": "edited", "node": null, "node_state": null })
     );
 

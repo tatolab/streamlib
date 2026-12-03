@@ -142,14 +142,6 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("remove_project", params, callOptions);
   }
 
-  start_playback(params, callOptions) {
-    return this.call("start_playback", params, callOptions);
-  }
-
-  stop_playback(params, callOptions) {
-    return this.call("stop_playback", params, callOptions);
-  }
-
   describe_stream_action(params, callOptions) {
     return this.call("describe_stream_action", params, callOptions);
   }

@@ -244,16 +244,6 @@ async fn a_stream_action_the_runtime_refuses_is_a_tool_error_in_its_own_words() 
             "reload_project",
         ),
         (
-            "stop_playback",
-            json!({ "project_directory": "/home/someone/projects/camera" }),
-            "stop_playback",
-        ),
-        (
-            "start_playback",
-            json!({ "project_directory": "/home/someone/projects/camera" }),
-            "start_playback",
-        ),
-        (
             "close_project",
             json!({ "project_directory": "/home/someone/projects/camera" }),
             "close_project",
