@@ -35,6 +35,7 @@ from ._node_type_source_reader import (
 __all__ = [
     "list_the_node_types_and_graph_generators_of_a_project",
     "main",
+    "project_module_name_of_a_path",
     "project_module_sources",
 ]
 
@@ -51,6 +52,9 @@ _PROJECT_DIRECTORY_NAMES_NEVER_READ = ("__pycache__", "node_modules")
 
 # The project's own directory whose folders each hold an import, listed as its own source.
 _PROJECT_IMPORTS_DIRECTORY_NAME = "imports"
+
+# The project's directory that a src layout holds its packages in, each imported by its own name.
+_PROJECT_SRC_LAYOUT_DIRECTORY_NAME = "src"
 
 
 def list_the_node_types_and_graph_generators_of_a_project(
@@ -112,10 +116,24 @@ def project_module_sources(project_directory: Path) -> Iterator[tuple[str, str, 
         for file_name in sorted(file_names):
             file_path = Path(directory) / file_name
             relative_path = file_path.relative_to(project_directory).as_posix()
-            module_name = module_name_of_a_source_path(relative_path)
+            module_name = project_module_name_of_a_path(project_directory, relative_path)
             if module_name is None:
                 continue
             yield module_name, relative_path, _source_text_of(file_path)
+
+
+def project_module_name_of_a_path(project_directory: Path, relative_path: str) -> str | None:
+    """The import name of the project's `.py` file at `relative_path`, or `None` for one no import names.
+
+    A file under a top-level `src/` that is no package itself, a src layout, is imported by its
+    path inside `src/`, as the package installed into the project's venv is.
+    """
+    src_prefix = f"{_PROJECT_SRC_LAYOUT_DIRECTORY_NAME}/"
+    if relative_path.startswith(src_prefix) and not (
+        project_directory / _PROJECT_SRC_LAYOUT_DIRECTORY_NAME / "__init__.py"
+    ).is_file():
+        return module_name_of_a_source_path(relative_path.removeprefix(src_prefix))
+    return module_name_of_a_source_path(relative_path)
 
 
 def _dependency_module_sources(files: dict[str, str]) -> Iterator[tuple[str, str, str | OSError]]:

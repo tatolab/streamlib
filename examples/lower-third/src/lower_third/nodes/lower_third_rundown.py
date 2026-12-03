@@ -13,14 +13,22 @@ from ..lower_third_template import DEMO_RUNDOWN
 SECONDS_ON_AIR_PER_LOWER_THIRD = 4
 
 
-@node.meta(description="Sends the next lower third of the rundown to the page")
+@node.meta(
+    description=(
+        "Every 4 seconds, sends the page the next of four demo lower thirds: a style, a title and "
+        "a subtitle"
+    )
+)
 @node(execution="continuous", interval_ms=SECONDS_ON_AIR_PER_LOWER_THIRD * 1000)
 def LowerThirdRundown(
     *,
     lower_third_to_page: OutputPin[
         Annotated[
             PageMessage,
-            Description("One `LowerThirdTemplate` per message, for the page"),
+            Description(
+                "One lower third per message: its `variant` (live, guest or breaking), `title` "
+                "and `subtitle`, which the page shows"
+            ),
             Label("Lower third"),
         ]
     ],

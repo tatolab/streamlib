@@ -44,12 +44,11 @@ from typing import Any, BinaryIO, Optional
 
 from ._entry_standard_output import carry_every_later_stdout_write_to_stderr
 from ._node_type_source_reader import (
-    module_name_of_a_source_path,
     read_node_types_and_graph_generators_from_module_sources,
     read_retired_declarations_from_module_source,
 )
 from ._pin_declaration import NodeDeclarationRefusal
-from ._project_node_type_listing_entry import project_module_sources
+from ._project_node_type_listing_entry import project_module_name_of_a_path, project_module_sources
 from ._retired_declarations import RETIRED_DECLARATION_FINDING_CODE, RetiredImportRefusal
 
 __all__ = ["check_the_node_declarations_of_a_project", "main"]
@@ -97,7 +96,7 @@ def _the_modules_to_check(
     """Each `(module name, path)` to check, in order; a path no module is named by has no module name."""
     if paths is not None:
         return [
-            (module_name_of_a_source_path(path), path)
+            (project_module_name_of_a_path(project_directory, path), path)
             for path in sorted({PurePosixPath(path).as_posix() for path in paths})
         ]
     module_sources = list(project_module_sources(project_directory))
@@ -115,7 +114,10 @@ def _the_modules_to_check(
         if isinstance(source_text, str)
         and read_retired_declarations_from_module_source(module_name, path, source_text)
     )
-    return [(module_name_of_a_source_path(path), path) for path in sorted(paths_to_check)]
+    return [
+        (project_module_name_of_a_path(project_directory, path), path)
+        for path in sorted(paths_to_check)
+    ]
 
 
 def _the_findings_of_one_module(

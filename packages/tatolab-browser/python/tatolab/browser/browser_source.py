@@ -79,7 +79,8 @@ class PageVideoInput:
             Texture,
             StreamDelivery("newest"),
             Description(
-                'A video the page takes as `window.tatolab.inputTrack("video_in", index)`'
+                'A video the page\'s script can draw, as `window.tatolab.inputTrack("video_in", '
+                "index)`; a page that never asks for it shows none of it"
             ),
         ]
     ]
@@ -93,7 +94,10 @@ class PageAudioInput:
         Annotated[
             Audio,
             StreamDelivery("ordered"),
-            Description('Audio the page takes as `window.tatolab.inputTrack("audio_in", index)`'),
+            Description(
+                'Audio the page\'s script can play, as `window.tatolab.inputTrack("audio_in", '
+                "index)`; a page that never asks for it plays none of it"
+            ),
         ]
     ]
 
@@ -226,7 +230,10 @@ def BrowserSource(
         Annotated[
             PageMessage,
             StreamDelivery("ordered"),
-            Description("Each message is dispatched to the page as a `tatolab:data` event"),
+            Description(
+                "Messages for the page's script: each arrives as a `tatolab:data` event whose "
+                "`detail` is the message"
+            ),
         ]
     ],
     video_in: PinGroup[PageVideoInput],
@@ -247,7 +254,10 @@ def BrowserSource(
     events: OutputPin[
         Annotated[
             PageMessage,
-            Description("One message per `window.tatolab.publish(object)` call"),
+            Description(
+                "What the page's script sends out, one message per "
+                "`window.tatolab.publish(object)` call"
+            ),
         ]
     ],
     ctx: RuntimeContextFullAccess,

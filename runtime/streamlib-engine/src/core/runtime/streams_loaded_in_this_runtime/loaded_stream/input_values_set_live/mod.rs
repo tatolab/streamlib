@@ -507,6 +507,8 @@ mod bundle_member_links_tests;
 #[cfg(test)]
 mod bundle_member_sets_tests;
 #[cfg(test)]
+mod pin_group_count_sets_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod trigger_fires_set_live_tests;
