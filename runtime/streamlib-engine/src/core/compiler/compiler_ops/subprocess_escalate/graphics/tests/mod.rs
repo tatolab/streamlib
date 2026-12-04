@@ -8,10 +8,8 @@ use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
     plan_supplied_surface_bound_kernel_bindings,
 };
-use super::linux_and_macos::{
-    graphics_binding_kind_to_wire, graphics_pipeline_state_from_wire,
-    surface_bound_graphics_binding_kind,
-};
+use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGraphicsBindingKind, EscalateRequestRegisterGraphicsKernel,
