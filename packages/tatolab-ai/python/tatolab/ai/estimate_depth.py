@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from tatolab.stream import (
     ColorInfo,
@@ -37,12 +37,13 @@ from tatolab.stream import (
 )
 
 from .depth_estimation_values import (
-    DEFAULT_MODEL_INPUT_SIZE,
     DEPTH_ANYTHING_IMAGE_MEAN,
     DEPTH_ANYTHING_IMAGE_STD,
     DEPTH_MODEL_BY_SIZE,
     DepthModelSize,
     model_input_side,
+    nearness_of,
+    within_the_frame,
 )
 
 __all__ = ["EstimateDepth"]
@@ -52,10 +53,6 @@ VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
 
 DEPTH_TEXTURE_FORMAT = "r32_float"
 
-# The least spread of the model's answer over a frame that is stretched to 0 to 1; a flatter
-# answer, such as a blank frame's, is all far.
-_LEAST_DEPTH_SPREAD = 1e-6
-
 
 @dataclass(frozen=True)
 class LoadedDepthModel:
@@ -63,7 +60,6 @@ class LoadedDepthModel:
 
     model: Any
     device: Any
-    dtype: Any
 
 
 def loaded_depth_model(size: DepthModelSize) -> LoadedDepthModel:
@@ -78,35 +74,35 @@ def loaded_depth_model(size: DepthModelSize) -> LoadedDepthModel:
             "torch sees no usable GPU, and Estimate depth reads the frame where the engine "
             "left it, on the GPU"
         )
-    depth_model = DEPTH_MODEL_BY_SIZE[size]
+    depth_checkpoint = DEPTH_MODEL_BY_SIZE[size]
     model = AutoModelForDepthEstimation.from_pretrained(
-        depth_model.repository,
-        revision=depth_model.revision,
+        depth_checkpoint.repository,
+        revision=depth_checkpoint.revision,
         dtype=torch.float16,
     )
     model.to(device).eval()
     log.info(
         "depth model ready",
-        repository=depth_model.repository,
-        licence=depth_model.licence,
+        repository=depth_checkpoint.repository,
+        licence=depth_checkpoint.licence,
         device=str(device),
     )
-    return LoadedDepthModel(model=model, device=device, dtype=torch.float16)
+    return LoadedDepthModel(model=model, device=device)
 
 
 def model_input_kernel_of_side(
     ctx: RuntimeContextFullAccess, side: int
 ) -> ModelInputTensorKernel:
-    """The kernel that stretches a frame to the model's `side` x `side` input, normalised as
-    Depth Anything's image processor normalises it."""
+    """The kernel that fits a frame, its aspect kept, into the model's `side` x `side` input in
+    half precision, normalised as Depth Anything was trained."""
     return ModelInputTensorKernel.compile(
         ctx.gpu_limited_access,
         width=side,
         height=side,
-        fit="stretch",
+        fit="letterbox",
         channel_order="rgb",
         layout="nchw",
-        dtype="float32",
+        dtype="float16",
         scale=1.0 / 255.0,
         mean=DEPTH_ANYTHING_IMAGE_MEAN,
         std=DEPTH_ANYTHING_IMAGE_STD,
@@ -132,7 +128,8 @@ def EstimateDepth(
     ],
     size: Input[
         Annotated[
-            DepthModelSize,
+            # Written out, as the catalog reads each choice out of the source.
+            Literal["small", "base", "large"],
             Description(
                 "Which Depth Anything V2 model runs: Small is the fastest, Large the finest. "
                 "Small is Apache 2.0; Base and Large are for non-commercial use only "
@@ -146,12 +143,12 @@ def EstimateDepth(
             int,
             NumberRange(minimum=140, maximum=1036),
             Description(
-                "The side, in pixels, of the square each frame is resized to before the model "
-                "reads it: larger is finer and slower."
+                "The side, in pixels, of the square each frame is fitted into, its aspect "
+                "kept, before the model reads it: larger is finer and slower."
             ),
             Label("Input size"),
         ]
-    ] = Input(DEFAULT_MODEL_INPUT_SIZE),
+    ] = Input(518),
     depth: OutputPin[
         Annotated[
             Texture,
@@ -172,12 +169,18 @@ def EstimateDepth(
         DEPTH_TEXTURE_FORMAT, ["storage_binding", "texture_binding"]
     )
     # A kernel is created off the frame thread, so its extent follows only the input size: every
-    # frame is stretched to one square, and the depth is stretched back to the frame's size.
-    model_input_kernel = computed(
-        lambda: model_input_kernel_of_side(
-            ctx, model_input_side(model_input_size.get())
-        )
-    )
+    # frame is letterboxed into one square. A kernel holds its own GPU pools until the node
+    # stops, so each side is compiled once and kept: at most one kernel per side Input size
+    # reaches.
+    model_input_kernel_by_side: dict[int, ModelInputTensorKernel] = {}
+
+    def model_input_kernel_for_the_input_size() -> ModelInputTensorKernel:
+        side = model_input_side(model_input_size.get())
+        if side not in model_input_kernel_by_side:
+            model_input_kernel_by_side[side] = model_input_kernel_of_side(ctx, side)
+        return model_input_kernel_by_side[side]
+
+    model_input_kernel = computed(model_input_kernel_for_the_input_size)
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
@@ -186,29 +189,27 @@ def EstimateDepth(
         import torch
         import torch.nn.functional as functional
 
-        depth_model = loaded_model.get()
+        depth_model_now = loaded_model.get()
         gpu = frame_ctx.gpu_limited_access
         with gpu.resolve_surface(frame.surface_id) as frame_surface:
             model_input = model_input_kernel.get().apply_to_surface(gpu, frame_surface)
         with torch.inference_mode():
             with model_input.tensor_surface as model_input_surface:
                 pixel_values = torch.from_dlpack(model_input_surface).to(
-                    depth_model.device, depth_model.dtype
+                    depth_model_now.device
                 )
                 # Depth Anything answers relative inverse depth: larger is nearer.
-                inverse_depth = depth_model.model(
+                inverse_depth = depth_model_now.model(
                     pixel_values=pixel_values
-                ).predicted_depth
-            inverse_depth = functional.interpolate(
-                inverse_depth[:, None].float(),
+                ).predicted_depth[0]
+            framed_inverse_depth = within_the_frame(inverse_depth, model_input.geometry)
+            inverse_depth_at_frame_size = functional.interpolate(
+                framed_inverse_depth[None, None].float(),
                 size=(frame.height, frame.width),
                 mode="bilinear",
                 align_corners=False,
             )[0, 0]
-            nearest, farthest = inverse_depth.amax(), inverse_depth.amin()
-            nearness = (inverse_depth - farthest) / (nearest - farthest).clamp_min(
-                _LEAST_DEPTH_SPREAD
-            )
+            nearness = nearness_of(inverse_depth_at_frame_size)
             depth_texture = depth_textures.next_texture_for_this_frame(
                 gpu, frame.width, frame.height
             )
