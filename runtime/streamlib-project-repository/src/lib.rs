@@ -90,6 +90,8 @@ pub use project_history_repository::{
     PROJECT_HISTORY_BRANCH, PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER,
     ProjectHistoryCommit, ProjectHistoryCommitWritten, ProjectHistoryRepository,
 };
+#[cfg(feature = "history")]
+pub use project_import_copy::the_module_release_an_archive_url_names;
 pub use project_import_folders::{
     every_unrecorded_import_folder_in, the_file_of_an_imported_asset, the_folder_of_an_import,
 };
@@ -100,7 +102,7 @@ pub use project_node_ui_elements::{
 pub use project_pyproject_import_sources::{
     FirstPartyModuleDeclaredByAProject, PROJECT_CARRIED_WHEELS_LINK,
     PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, PYPROJECT_FILE_NAME, distribution_names_are_one,
-    first_party_module_links_a_pyproject_names,
+    first_party_module_links_a_pyproject_names, module_requirements_an_index_serves,
     pyproject_with_each_first_party_module_as_a_uv_path_source,
     pyproject_with_each_import_as_a_uv_path_source,
     pyproject_with_the_carried_wheels_as_a_uv_find_links_source,
@@ -112,8 +114,8 @@ pub use project_repositories_open_in_this_runtime::{
 };
 #[cfg(feature = "history")]
 pub use project_repository::{
-    CoreProjectDirectoryTheRuntimeCarries, ModuleArchivesTheRuntimeFetches, ProjectImportListed,
-    ProjectPythonRequirementsLock, ProjectRepository,
+    CoreProjectDirectoryTheRuntimeCarries, ModuleArchiveImport, ModuleArchivesTheRuntimeFetches,
+    ProjectImportListed, ProjectPythonRequirementsLock, ProjectRepository,
 };
 pub use project_repository_refusal::ProjectRepositoryRefusal;
 pub use project_runtime_version_last_updated_with::{

@@ -4,6 +4,23 @@
 use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
+/// A module archive [`ProjectRepository::import_module_archives`] brings into a project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModuleArchiveImport {
+    /// A new import of the archive at `source`, an `https://` URL.
+    Added {
+        /// The archive's URL.
+        source: String,
+    },
+    /// The import of `project` copied again from the archive at `source`.
+    Moved {
+        /// The imported project.
+        project: Uuid,
+        /// The archive's URL.
+        source: String,
+    },
+}
+
 impl ProjectRepository {
     /// Import the project `source` holds, a project folder or a `.zip` of one on this machine by
     /// absolute path or a module archive by its `https://` URL, as one transaction by `author`: it is copied whole into
@@ -131,6 +148,96 @@ impl ProjectRepository {
             let _ = std::fs::remove_dir_all(self.project_directory.join(&staged.staged_at));
         }
         updated.map(ProjectActionApplyOutcome::AppliedNow)
+    }
+
+    /// Bring module archives into the project as one transaction by `author`: each
+    /// [`ModuleArchiveImport::Added`] is copied into a folder of its own under `imports/` and
+    /// recorded as `add_dependency` records one, and each [`ModuleArchiveImport::Moved`] is copied
+    /// again from its new source over the import it names, as `update_dependency` copies one.
+    /// Refused, nothing copied, when any one of them is: an archive that does not fetch or holds
+    /// no project, a project already imported, an import moved to an archive of another project,
+    /// or one whose folder was edited since its copy.
+    pub fn import_module_archives(
+        &mut self,
+        author: &ProjectTransactionAuthor,
+        idempotency_key: Option<&ProjectActionIdempotencyKey>,
+        module_archives: &[ModuleArchiveImport],
+    ) -> Result<ProjectActionApplyOutcome, ProjectRepositoryRefusal> {
+        refuse_an_author_without_a_name(author)?;
+        if let Some(applied_before) =
+            self.the_transaction_applied_under_a_key_the_caller_sent(idempotency_key)?
+        {
+            return Ok(ProjectActionApplyOutcome::AppliedBeforeUnderItsKey(
+                applied_before,
+            ));
+        }
+        let mut staged_at_each = Vec::new();
+        let imported = (|| {
+            let mut operations = Vec::new();
+            for module_archive in module_archives {
+                let (source, held) = match module_archive {
+                    ModuleArchiveImport::Added { source } => (source, None),
+                    ModuleArchiveImport::Moved { project, source } => {
+                        let held = self.import(*project)?;
+                        let edited_files = self.files_edited_in_the_import(&held)?;
+                        if !edited_files.is_empty() {
+                            return Err(ProjectRepositoryRefusal::ImportEditedSinceItsCopy {
+                                folder: held.folder,
+                                edited_files,
+                            });
+                        }
+                        (source, Some(held))
+                    }
+                };
+                let staged = stage_a_copy_of_the_project_source(
+                    &self.project_directory,
+                    source,
+                    self.module_archives_the_runtime_fetches.as_ref(),
+                )?;
+                staged_at_each.push(staged.staged_at.clone());
+                if let Some(held) = &held
+                    && staged.project != held.project
+                {
+                    return Err(ProjectRepositoryRefusal::ImportSourceHoldsAnotherProject {
+                        import_source: source.clone(),
+                        expected: held.project,
+                        held: staged.project,
+                    });
+                }
+                let import = ProjectImport {
+                    project: staged.project,
+                    folder: held.as_ref().map_or_else(
+                        || the_import_folder_named_after(&staged.name),
+                        |held| held.folder.clone(),
+                    ),
+                    source: source.clone(),
+                    version: staged.version()?,
+                    copied_files: staged.copied_files.clone(),
+                };
+                operations.push(ProjectOperation::Import(
+                    ProjectImportOperation::PlaceImport {
+                        import,
+                        replacing: held,
+                        files: ProjectImportFiles::StagedCopy {
+                            staged_at: staged.staged_at,
+                        },
+                    },
+                ));
+            }
+            self.apply_and_commit_project_operations(
+                author,
+                idempotency_key,
+                Vec::new(),
+                operations,
+                ProjectTransactionLineage::NewEdit,
+            )
+        })();
+        if imported.is_err() {
+            for staged_at in &staged_at_each {
+                let _ = std::fs::remove_dir_all(self.project_directory.join(staged_at));
+            }
+        }
+        imported.map(ProjectActionApplyOutcome::AppliedNow)
     }
 
     /// The import of `project` as the project file records it.

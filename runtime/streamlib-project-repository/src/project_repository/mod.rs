@@ -64,6 +64,7 @@ mod asset_operations;
 mod assets_and_transactions;
 mod creating_and_opening;
 mod imports_and_dependencies;
+pub use imports_and_dependencies::ModuleArchiveImport;
 mod node_ui_elements_created;
 mod placed_stream_ports;
 mod project_files;

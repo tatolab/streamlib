@@ -59,6 +59,26 @@ pub(crate) fn version_of_the_copied_files(
 /// The scheme of a module archive an import names by its URL.
 const MODULE_ARCHIVE_URL_SCHEME: &str = "https://";
 
+/// The module distribution and release a module archive's URL names, `tatolab-camera` and
+/// `0.72.13` of `https://get.tatolab.com/modules/tatolab-camera-0.72.13.zip`: its file name is
+/// the distribution, a `-`, and a release starting with a number. `None` for any other source.
+pub fn the_module_release_an_archive_url_names(source: &str) -> Option<(String, String)> {
+    let file_name = source
+        .strip_prefix(MODULE_ARCHIVE_URL_SCHEME)?
+        .rsplit('/')
+        .next()?
+        .strip_suffix(".zip")?;
+    let (distribution, release) = file_name.char_indices().rev().find_map(|(at, character)| {
+        (character == '-'
+            && file_name[at + 1..]
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_digit()))
+        .then(|| (&file_name[..at], &file_name[at + 1..]))
+    })?;
+    (!distribution.is_empty()).then(|| (distribution.to_owned(), release.to_owned()))
+}
+
 /// Copy the project `source` holds into a fresh staging folder of the project at
 /// `project_directory`: `source` is a project folder or a `.zip` of one, a GitHub archive's
 /// one top folder included, by absolute path, or a module archive by its `https://` URL, which

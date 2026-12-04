@@ -6,6 +6,7 @@
 //! and an import updated, removed, undone and redone.
 
 use super::*;
+use streamlib_project_repository::ModuleArchiveImport;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
@@ -131,6 +132,165 @@ fn a_module_archive_named_by_its_url_is_fetched_copied_and_recorded_by_that_url(
         [ARCHIVE_URL, ARCHIVE_URL],
         "an update copies the import again from the URL it records"
     );
+}
+
+/// A fetcher serving each archive URL from the `.zip` of a module folder, zipped as it is when
+/// handed in.
+fn a_fetcher_serving(
+    root: &Path,
+    archives: &[(&str, std::path::PathBuf)],
+) -> streamlib_project_repository::ModuleArchivesTheRuntimeFetches {
+    let mut zip_of_each_url = std::collections::BTreeMap::new();
+    for (url, module_directory) in archives {
+        let archive = root.join("fetched").join(url.rsplit('/').next().unwrap());
+        create_directory_and_its_missing_parents_at_the_process_umask(archive.parent().unwrap())
+            .unwrap();
+        zip_the_folder(module_directory, &archive, None);
+        zip_of_each_url.insert((*url).to_owned(), archive);
+    }
+    Arc::new(move |url: &str| {
+        zip_of_each_url
+            .get(url)
+            .cloned()
+            .ok_or_else(|| "the server answered 404 Not Found".to_owned())
+    })
+}
+
+#[test]
+fn module_archives_are_added_and_moved_as_one_transaction_an_undo_reverses() {
+    const ARM_1_0: &str = "https://get.tatolab.com/modules/robot-arm-1.0.0.zip";
+    const ARM_1_1: &str = "https://get.tatolab.com/modules/robot-arm-1.1.0.zip";
+    const GRIPPER_1_0: &str = "https://get.tatolab.com/modules/gripper-1.0.0.zip";
+    let mut imports = CellImportingArm::new();
+    let gripper = ProjectWithOneStream::created_in(imports.root.path(), "gripper");
+    let arm_1_0 = a_fetcher_serving(imports.root.path(), &[(ARM_1_0, imports.arm.directory())]);
+    imports.cell.repository.fetch_module_archives_with(arm_1_0);
+    imports
+        .cell
+        .repository
+        .add_dependency(&a_person(), None, ARM_1_0, None)
+        .unwrap();
+    imports.arm.add_a_node("tint", "nodes.arm:Tint", json!({}));
+    imports
+        .cell
+        .repository
+        .fetch_module_archives_with(a_fetcher_serving(
+            imports.root.path(),
+            &[
+                (ARM_1_1, imports.arm.directory()),
+                (GRIPPER_1_0, gripper.directory()),
+            ],
+        ));
+
+    imports
+        .cell
+        .repository
+        .import_module_archives(
+            &ProjectTransactionAuthor::the_runtime(),
+            None,
+            &[
+                ModuleArchiveImport::Moved {
+                    project: imports.arm.project(),
+                    source: ARM_1_1.to_owned(),
+                },
+                ModuleArchiveImport::Added {
+                    source: GRIPPER_1_0.to_owned(),
+                },
+            ],
+        )
+        .unwrap()
+        .into_applied_transaction();
+
+    let repository = &imports.cell.repository;
+    assert_eq!(
+        repository.import(imports.arm.project()).unwrap().source,
+        ARM_1_1
+    );
+    assert_eq!(
+        repository.import(gripper.project()).unwrap().folder,
+        "gripper"
+    );
+    assert!(
+        imports
+            .cell
+            .directory()
+            .join("imports/gripper/streams/main.graph.json")
+            .is_file()
+    );
+
+    let reversal = imports
+        .cell
+        .repository
+        .undo_by(&ProjectTransactionAuthor::the_runtime())
+        .unwrap();
+    imports
+        .cell
+        .repository
+        .apply_project_operations(
+            &ProjectTransactionAuthor::the_runtime(),
+            None,
+            Vec::new(),
+            reversal.operations,
+            reversal.lineage,
+        )
+        .unwrap();
+
+    let repository = &imports.cell.repository;
+    assert_eq!(
+        repository.import(imports.arm.project()).unwrap().source,
+        ARM_1_0,
+        "one undo puts the moved import back"
+    );
+    assert!(
+        repository.import(gripper.project()).is_err(),
+        "and takes the added one out"
+    );
+}
+
+#[test]
+fn module_archives_are_refused_whole_when_one_does_not_fetch() {
+    const ARM_1_0: &str = "https://get.tatolab.com/modules/robot-arm-1.0.0.zip";
+    const MISSING: &str = "https://get.tatolab.com/modules/gripper-9.0.0.zip";
+    let mut imports = CellImportingArm::new();
+    let fetcher = a_fetcher_serving(imports.root.path(), &[(ARM_1_0, imports.arm.directory())]);
+    imports.cell.repository.fetch_module_archives_with(fetcher);
+
+    let refusal = imports
+        .cell
+        .repository
+        .import_module_archives(
+            &ProjectTransactionAuthor::the_runtime(),
+            None,
+            &[
+                ModuleArchiveImport::Added {
+                    source: ARM_1_0.to_owned(),
+                },
+                ModuleArchiveImport::Added {
+                    source: MISSING.to_owned(),
+                },
+            ],
+        )
+        .unwrap_err();
+
+    assert_eq!(
+        refusal.to_string(),
+        format!(
+            "the module archive {MISSING} could not be fetched: the server answered 404 Not Found"
+        )
+    );
+    assert!(
+        imports
+            .cell
+            .repository
+            .project_file()
+            .dependencies
+            .is_empty()
+    );
+    assert!(!imports.cell.directory().join("imports/robot-arm").exists());
+    let staged = std::fs::read_dir(imports.cell.directory().join(".tatolab/staged-imports"))
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    assert_eq!(staged, 0, "nothing is left staged");
 }
 
 #[test]

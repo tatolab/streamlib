@@ -22,7 +22,7 @@ pub struct OpenOrReloadProjectRequest {
     pub project_directory: PathBuf,
     /// Bring the project to this runtime from nothing before its streams load.
     #[schemars(
-        description = "Bring the project to this runtime from nothing before its streams load: each import it records is copied again from where it was copied from, one edited since its copy or whose source is gone left as it is, its first-party packages are locked at this runtime's version, its `.venv` is removed and made again, every stream is loaded afresh, and the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. Without it, the load makes current only what changed."
+        description = "Bring the project to this runtime from nothing before its streams load: each `tatolab-*` module its `pyproject.toml` requires from an index becomes an import of that module's archive, and each import of such an archive moves to the newest release up to this runtime's version, as one transaction by the runtime; each other import it records is copied again from where it was copied from, one edited since its copy or whose source is gone left as it is, its first-party packages are locked at this runtime's version, its `.venv` is removed and made again, every stream is loaded afresh, and the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. Without it, the load makes current only what changed."
     )]
     pub from_scratch: Option<bool>,
     /// Move each folder under `imports/` the project file records no import in to the Trash.
