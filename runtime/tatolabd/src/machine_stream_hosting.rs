@@ -201,12 +201,9 @@ pub(crate) fn host_the_machines_streams_until_a_machine_shutdown(
     }
     if let Err(first_commit_refusal) =
         engine.set_created_project_first_commit(std::sync::Arc::new(|project_directory| {
-            streamlib_project_repository::ProjectRepository::commit_a_written_project_as_its_first(
+            streamlib_api_server::commit_a_created_project_with_its_modules_as_imports(
                 project_directory,
-                &streamlib_project_repository::ProjectTransactionAuthor::the_runtime(),
             )
-            .map(|_| ())
-            .map_err(|refusal| refusal.to_string())
         }))
     {
         return write_refusal_to_standard_error(&format!(
