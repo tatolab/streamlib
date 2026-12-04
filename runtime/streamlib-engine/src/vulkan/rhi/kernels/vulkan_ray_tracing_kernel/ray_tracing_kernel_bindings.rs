@@ -40,40 +40,45 @@ impl VulkanRayTracingKernelInner {
         Ok(())
     }
 
-    /// Bind a storage buffer. Accepts either
-    /// [`crate::core::rhi::PixelBuffer`] or
-    /// [`crate::core::rhi::StorageBuffer`] via
-    /// [`crate::vulkan::rhi::VulkanStorageBindable`].
+    /// Bind a storage buffer: a [`crate::core::rhi::Buffer`] created for
+    /// storage, or a [`crate::core::rhi::PixelBuffer`].
     pub(crate) fn set_storage_buffer(
         &self,
         binding: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanStorageBindable + ?Sized),
+        buffer: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.expect_kind(binding, RayTracingBindingKind::StorageBuffer)?;
+        let (vk_buffer, size) = buffer
+            .vk_buffer_bound_as(crate::core::rhi::BufferUsages::STORAGE, || {
+                format!("Ray tracing kernel '{}' binding {binding}", self.label)
+            })?;
         self.pending.lock().bindings.insert(
             binding,
             BindingResource::Buffer {
-                buffer: buffer.vk_buffer(),
-                size: buffer.vk_buffer_size(),
+                buffer: vk_buffer,
+                size,
             },
         );
         Ok(())
     }
 
-    /// Bind a uniform buffer. Accepts only
-    /// [`crate::core::rhi::UniformBuffer`] via
-    /// [`crate::vulkan::rhi::VulkanUniformBindable`].
+    /// Bind a uniform buffer: a [`crate::core::rhi::Buffer`] created for
+    /// uniforms.
     pub(crate) fn set_uniform_buffer(
         &self,
         binding: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanUniformBindable + ?Sized),
+        buffer: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.expect_kind(binding, RayTracingBindingKind::UniformBuffer)?;
+        let (vk_buffer, size) = buffer
+            .vk_buffer_bound_as(crate::core::rhi::BufferUsages::UNIFORM, || {
+                format!("Ray tracing kernel '{}' binding {binding}", self.label)
+            })?;
         self.pending.lock().bindings.insert(
             binding,
             BindingResource::Buffer {
-                buffer: buffer.vk_buffer(),
-                size: buffer.vk_buffer_size(),
+                buffer: vk_buffer,
+                size,
             },
         );
         Ok(())

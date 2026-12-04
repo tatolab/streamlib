@@ -182,7 +182,7 @@ impl SurfaceStoreInner {
     pub(crate) fn register_storage_buffer(
         &self,
         surface_id: &str,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
         tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> Result<()> {
         let mut registration = serde_json::json!({

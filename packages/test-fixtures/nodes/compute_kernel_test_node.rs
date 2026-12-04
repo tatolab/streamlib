@@ -5,7 +5,7 @@
 //! binding methods end-to-end.
 //!
 //! Its one computed value, built from `element_count`:
-//!   a. Acquires input + output `StorageBuffer` handles via
+//!   a. Acquires input + output `Buffer` handles via
 //!      `acquire_storage_buffer(...)` on the limited access with a
 //!      byte-shaped `TensorStorageBufferLayout`: HOST_VISIBLE
 //!      allocations, the persistently-mapped pointer cached on the
@@ -14,7 +14,7 @@
 //!      SPIR-V shader through `escalate(|full| full.create_compute_kernel(...))`.
 //!   c. Populates input through `mapped_ptr()` with `[1, 2, 3, ...,
 //!      element_count]`.
-//!   d. Binds input + output through `kernel.set_storage_buffer_storage(...)`,
+//!   d. Binds input + output through `kernel.set_storage_buffer(...)`,
 //!      stages push constants via `kernel.set_push_constants_value(&element_count)`
 //!      and dispatches via `kernel.dispatch(group_count, 1, 1)`.
 //!   e. Reads the output buffer back via its `mapped_ptr()` and compares
@@ -28,7 +28,7 @@
 //!
 //! What this locks: a regression that breaks any of
 //! `create_compute_kernel`, `acquire_storage_buffer`,
-//! `set_storage_buffer_storage`, `set_push_constants`, or
+//! `set_storage_buffer`, `set_push_constants`, or
 //! `dispatch` surfaces here as either:
 //!   - A missing output file (the build panicked).
 //!   - `ERR:<message>` in the file (one of the calls returned an
@@ -165,11 +165,11 @@ fn run_compute_kernel_round_trip(gpu: &GpuContextLimitedAccess, element_count: u
     }
 
     kernel
-        .set_storage_buffer_storage(0, &input)
-        .map_err(|e| Error::Runtime(format!("set_storage_buffer_storage (binding 0): {e}")))?;
+        .set_storage_buffer(0, &*input)
+        .map_err(|e| Error::Runtime(format!("set_storage_buffer (binding 0): {e}")))?;
     kernel
-        .set_storage_buffer_storage(1, &output)
-        .map_err(|e| Error::Runtime(format!("set_storage_buffer_storage (binding 1): {e}")))?;
+        .set_storage_buffer(1, &*output)
+        .map_err(|e| Error::Runtime(format!("set_storage_buffer (binding 1): {e}")))?;
 
     kernel
         .set_push_constants_value(&element_count)

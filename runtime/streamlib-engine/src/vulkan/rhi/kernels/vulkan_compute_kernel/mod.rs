@@ -24,11 +24,13 @@ use parking_lot::Mutex;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use crate::core::rhi::{ComputeBindingKind, ComputeBindingSpec, ComputeKernelDescriptor, Texture};
+use crate::core::rhi::{
+    BufferUsages, ComputeBindingKind, ComputeBindingSpec, ComputeKernelDescriptor, Texture,
+};
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
-use crate::vulkan::rhi::{HostVulkanDevice, SampledImageReadLayout};
+use crate::vulkan::rhi::{HostVulkanDevice, SampledImageReadLayout, VulkanBufferLike};
 
 /// Rich data backing a [`VulkanComputeKernel`], reached through the
 /// kernel's opaque handle: shader pipeline, descriptor sets and the dispatch
@@ -144,10 +146,13 @@ impl VulkanComputeKernelInner {
         &self,
         staged: &mut PendingState,
         binding: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanStorageBindable + ?Sized),
+        buffer: &(impl VulkanBufferLike + ?Sized),
         byte_offset: vk::DeviceSize,
     ) -> Result<()> {
         self.expect_kind(binding, ComputeBindingKind::StorageBuffer)?;
+        let (vk_buffer, buffer_size) = buffer.vk_buffer_bound_as(BufferUsages::STORAGE, || {
+            format!("Compute kernel '{}' binding {binding}", self.label)
+        })?;
         let alignment = self.vulkan_device.min_storage_buffer_offset_alignment();
         if alignment != 0 && !byte_offset.is_multiple_of(alignment) {
             return Err(Error::Configuration(format!(
@@ -156,7 +161,6 @@ impl VulkanComputeKernelInner {
                 self.label
             )));
         }
-        let buffer_size = buffer.vk_buffer_size();
         if byte_offset >= buffer_size {
             return Err(Error::Configuration(format!(
                 "Compute kernel '{}': storage-buffer offset {byte_offset} at binding {binding} is \
@@ -167,7 +171,7 @@ impl VulkanComputeKernelInner {
         staged.bindings.insert(
             binding,
             BindingResource::Buffer {
-                buffer: buffer.vk_buffer(),
+                buffer: vk_buffer,
                 offset: byte_offset,
                 range: buffer_size - byte_offset,
             },
@@ -176,25 +180,24 @@ impl VulkanComputeKernelInner {
     }
 
     /// Bind a uniform buffer at `binding`. The slot must be declared as
-    /// [`ComputeBindingKind::UniformBuffer`] in the descriptor.
-    ///
-    /// Accepts only [`crate::core::rhi::UniformBuffer`]. Pixel buffers
-    /// cannot be bound as UBOs because their allocations don't carry
-    /// `UNIFORM_BUFFER` usage; this is enforced at compile time via
-    /// [`crate::vulkan::rhi::VulkanUniformBindable`].
+    /// [`ComputeBindingKind::UniformBuffer`] in the descriptor, and the
+    /// buffer created with [`BufferUsages::UNIFORM`].
     fn stage_uniform_buffer(
         &self,
         staged: &mut PendingState,
         binding: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanUniformBindable + ?Sized),
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.expect_kind(binding, ComputeBindingKind::UniformBuffer)?;
+        let (vk_buffer, buffer_size) = buffer.vk_buffer_bound_as(BufferUsages::UNIFORM, || {
+            format!("Compute kernel '{}' binding {binding}", self.label)
+        })?;
         staged.bindings.insert(
             binding,
             BindingResource::Buffer {
-                buffer: buffer.vk_buffer(),
+                buffer: vk_buffer,
                 offset: 0,
-                range: buffer.vk_buffer_size(),
+                range: buffer_size,
             },
         );
         Ok(())
@@ -478,46 +481,26 @@ impl VulkanComputeKernel {
         stage(kernel, &mut kernel.pending.lock())
     }
 
-    /// Bind a [`crate::core::rhi::PixelBuffer`]-shaped storage buffer
-    /// (SSBO) at `binding`. Pixel-shape SSBO is legitimate — pixel
-    /// buffer allocations carry `STORAGE_BUFFER` usage from birth.
-    ///
-    /// Per-input-type concrete shape (no generic), without a kind
-    /// discriminator. Mirrors the typed-binding pattern in Dawn / WebGPU
-    /// (`wgpuComputePassEncoderSetBindGroup` family) and Unreal RHI
-    /// (typed `SetShaderResourceViewParameter`).
-    pub fn set_storage_buffer_pixel(
+    /// Bind a storage buffer (SSBO) at `binding`: a
+    /// [`crate::core::rhi::Buffer`] created with [`BufferUsages::STORAGE`], or
+    /// a [`crate::core::rhi::PixelBuffer`], whose allocations carry it from
+    /// birth.
+    pub fn set_storage_buffer(
         &self,
         binding: u32,
-        buffer: &crate::core::rhi::PixelBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.stage_on_the_kernel(|kernel, staged| {
             kernel.stage_storage_buffer_from_byte_offset(staged, binding, buffer, 0)
         })
     }
 
-    /// Bind a raw-bytes [`crate::core::rhi::StorageBuffer`] at
-    /// `binding` — the canonical shape from
-    /// [`crate::core::context::GpuContext::acquire_storage_buffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn set_storage_buffer_storage(
-        &self,
-        binding: u32,
-        buffer: &crate::core::rhi::StorageBuffer,
-    ) -> Result<()> {
-        self.stage_on_the_kernel(|kernel, staged| {
-            kernel.stage_storage_buffer_from_byte_offset(staged, binding, buffer, 0)
-        })
-    }
-
-    /// Bind a [`crate::core::rhi::StorageBuffer`] from `byte_offset` to its
-    /// end at `binding`. See
+    /// Bind a storage buffer from `byte_offset` to its end at `binding`. See
     /// [`VulkanComputeKernelInner::stage_storage_buffer_from_byte_offset`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn set_storage_buffer_storage_from_byte_offset(
+    pub(crate) fn set_storage_buffer_from_byte_offset(
         &self,
         binding: u32,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
         byte_offset: u64,
     ) -> Result<()> {
         self.stage_on_the_kernel(|kernel, staged| {
@@ -525,26 +508,12 @@ impl VulkanComputeKernel {
         })
     }
 
-    /// Bind a [`crate::core::rhi::PixelBuffer`] from `byte_offset` to its end
-    /// at `binding`. See
-    /// [`VulkanComputeKernelInner::stage_storage_buffer_from_byte_offset`].
-    pub(crate) fn set_storage_buffer_pixel_from_byte_offset(
-        &self,
-        binding: u32,
-        buffer: &crate::core::rhi::PixelBuffer,
-        byte_offset: u64,
-    ) -> Result<()> {
-        self.stage_on_the_kernel(|kernel, staged| {
-            kernel.stage_storage_buffer_from_byte_offset(staged, binding, buffer, byte_offset)
-        })
-    }
-
-    /// Bind a [`crate::core::rhi::UniformBuffer`] (UBO) at `binding`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Bind a uniform buffer (UBO) at `binding`: a
+    /// [`crate::core::rhi::Buffer`] created with [`BufferUsages::UNIFORM`].
     pub fn set_uniform_buffer(
         &self,
         binding: u32,
-        buffer: &crate::core::rhi::UniformBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.stage_on_the_kernel(|kernel, staged| {
             kernel.stage_uniform_buffer(staged, binding, buffer)

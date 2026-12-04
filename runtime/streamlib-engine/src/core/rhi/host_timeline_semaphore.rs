@@ -7,7 +7,7 @@
 //! opaque handle; Clone/Drop refcount it directly, and
 //! wait/signal/current_value/export_opaque_fd read the inner.
 //!
-//! Sibling shape of [`super::StorageBuffer`] / [`super::RhiColorConverter`]:
+//! Sibling shape of [`super::Buffer`] / [`super::RhiColorConverter`]:
 //! every field is an opaque pointer, the byte layout is pinned by a
 //! regression test, and the SDK carries a byte-identical twin
 //! (`streamlib_plugin_sdk::rhi::HostTimelineSemaphore`). The exportable

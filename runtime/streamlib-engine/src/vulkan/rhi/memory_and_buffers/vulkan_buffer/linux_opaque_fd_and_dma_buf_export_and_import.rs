@@ -20,7 +20,7 @@ use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memor
 
 use super::{
     HostVisibleAllocationIntent, HostVulkanBuffer, HostVulkanBufferMemoryOrigin,
-    VulkanImportedPlane,
+    TRANSFER_AND_STORAGE_BUFFER_USAGE, VulkanImportedPlane,
 };
 
 impl HostVulkanBuffer {
@@ -123,11 +123,7 @@ impl HostVulkanBuffer {
 
         let buffer_info = vk::BufferCreateInfo::builder()
             .size(size)
-            .usage(
-                vk::BufferUsageFlags::TRANSFER_SRC
-                    | vk::BufferUsageFlags::TRANSFER_DST
-                    | vk::BufferUsageFlags::STORAGE_BUFFER,
-            )
+            .usage(TRANSFER_AND_STORAGE_BUFFER_USAGE)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .push_next(&mut external_buffer_info);
 
@@ -173,6 +169,7 @@ impl HostVulkanBuffer {
             mapped_ptr,
             extra_imported_planes: Vec::new(),
             size,
+            usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
         })
     }
 
@@ -209,11 +206,7 @@ impl HostVulkanBuffer {
 
         let buffer_info = vk::BufferCreateInfo::builder()
             .size(size)
-            .usage(
-                vk::BufferUsageFlags::TRANSFER_SRC
-                    | vk::BufferUsageFlags::TRANSFER_DST
-                    | vk::BufferUsageFlags::STORAGE_BUFFER,
-            )
+            .usage(TRANSFER_AND_STORAGE_BUFFER_USAGE)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .push_next(&mut external_buffer_info);
 
@@ -257,6 +250,7 @@ impl HostVulkanBuffer {
             mapped_ptr: std::ptr::null_mut(),
             extra_imported_planes: Vec::new(),
             size,
+            usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
         })
     }
 
@@ -506,6 +500,7 @@ impl HostVulkanBuffer {
             mapped_ptr: plane0.mapped_ptr,
             extra_imported_planes: imported,
             size: plane0.size,
+            usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
         })
     }
 
@@ -599,6 +594,7 @@ impl HostVulkanBuffer {
             mapped_ptr: plane.mapped_ptr,
             extra_imported_planes: Vec::new(),
             size: plane.size,
+            usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
         })
     }
 
@@ -644,6 +640,7 @@ impl HostVulkanBuffer {
             mapped_ptr: plane.mapped_ptr,
             extra_imported_planes: Vec::new(),
             size: plane.size,
+            usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
         })
     }
 
@@ -661,9 +658,7 @@ impl HostVulkanBuffer {
         Self::new_host_visible_with_usage(
             vulkan_device,
             byte_len,
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::STORAGE_BUFFER,
+            TRANSFER_AND_STORAGE_BUFFER_USAGE,
             HostVisibleAllocationIntent::RandomReadPrivate,
             DeviceMemoryBudgetAdmission::FrameRefusedPastTheDeviceMemoryBudget,
             "HostVulkanBuffer::new_storage_buffer_host_cached_for_cpu_reads",
@@ -710,11 +705,7 @@ fn create_bind_and_map_imported_plane(
         .build();
     let buffer_info = vk::BufferCreateInfo::builder()
         .size(effective_size)
-        .usage(
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::STORAGE_BUFFER,
-        )
+        .usage(TRANSFER_AND_STORAGE_BUFFER_USAGE)
         .sharing_mode(vk::SharingMode::EXCLUSIVE)
         .push_next(&mut external_buffer_info)
         .build();

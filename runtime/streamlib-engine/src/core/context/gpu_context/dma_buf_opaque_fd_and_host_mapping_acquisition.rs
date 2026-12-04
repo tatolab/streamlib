@@ -122,23 +122,23 @@ impl GpuContext {
         }
     }
 
-    /// Import a DMA-BUF FD as a `StorageBuffer`. Camera V4L2 zero-copy
+    /// Import a DMA-BUF FD as a `Buffer`. Camera V4L2 zero-copy
     /// path. Consumes `dma_buf_fd` whatever the outcome: the driver owns
     /// it behind a successful import and a failure closes it.
     pub fn import_dma_buf_storage_buffer(
         &self,
         dma_buf_fd: std::os::fd::OwnedFd,
         byte_size: u64,
-    ) -> Result<crate::core::rhi::StorageBuffer> {
+    ) -> Result<crate::core::rhi::Buffer> {
         let vulkan_device = &self.device.inner;
         let buf = crate::vulkan::rhi::HostVulkanBuffer::from_dma_buf_fd_as_storage_buffer(
             vulkan_device,
             dma_buf_fd,
             byte_size,
         )?;
-        Ok(crate::core::rhi::StorageBuffer::from_host_vulkan_buffer(
-            Arc::new(buf),
-        ))
+        Ok(crate::core::rhi::Buffer::from_host_vulkan_buffer(Arc::new(
+            buf,
+        )))
     }
 
     /// Export a fresh dup'd DMA-BUF FD for `pixel_buffer`, plus its byte
@@ -165,7 +165,7 @@ impl GpuContext {
         Ok((fd, host_buffer.size()))
     }
 
-    /// Allocate an OPAQUE_FD-exportable `VkBuffer` as a `StorageBuffer`.
+    /// Allocate an OPAQUE_FD-exportable `VkBuffer` as a `Buffer`.
     /// `device_local = true` picks the VRAM-resident CUDA-visible pool
     /// (`new_opaque_fd_export_device_local`); `false` picks the
     /// HOST_VISIBLE pool (`new_opaque_fd_export`). Backs
@@ -175,7 +175,7 @@ impl GpuContext {
         &self,
         byte_size: u64,
         device_local: bool,
-    ) -> Result<crate::core::rhi::StorageBuffer> {
+    ) -> Result<crate::core::rhi::Buffer> {
         let vulkan_device = &self.device.inner;
         let buf = if device_local {
             crate::vulkan::rhi::HostVulkanBuffer::new_opaque_fd_export_device_local(
@@ -185,9 +185,9 @@ impl GpuContext {
         } else {
             crate::vulkan::rhi::HostVulkanBuffer::new_opaque_fd_export(vulkan_device, byte_size)?
         };
-        Ok(crate::core::rhi::StorageBuffer::from_host_vulkan_buffer(
-            Arc::new(buf),
-        ))
+        Ok(crate::core::rhi::Buffer::from_host_vulkan_buffer(Arc::new(
+            buf,
+        )))
     }
 
     /// Export a fresh dup'd OPAQUE_FD from `buffer` plus its byte size
@@ -200,7 +200,7 @@ impl GpuContext {
     /// (#1262).
     pub fn export_storage_buffer_opaque_fd(
         &self,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
     ) -> Result<(std::os::unix::io::RawFd, u64, [u8; 16])> {
         let host_inner = buffer.host_inner();
         let fd = host_inner.export_opaque_fd_memory()?;
@@ -209,14 +209,14 @@ impl GpuContext {
         // name the device that actually owns the exported memory, not the
         // `GpuContext`'s own device. Under the single-GPU invariant these
         // are the same, but sourcing from the buffer's owning
-        // `HostVulkanDevice` keeps the binding correct if a `StorageBuffer`
+        // `HostVulkanDevice` keeps the binding correct if a `Buffer`
         // ever originates from a different device (never a silent
         // mismatch).
         let uuid = host_inner.vulkan_device().physical_device_uuid();
         Ok((fd, size, uuid))
     }
 
-    /// Wrap an existing OPAQUE_FD `StorageBuffer` (flat `VkBuffer`) as a
+    /// Wrap an existing OPAQUE_FD `Buffer` (flat `VkBuffer`) as a
     /// `PixelBuffer` sharing the same `Arc<HostVulkanBuffer>`, so the flat
     /// CUDA buffer can register through the existing
     /// `SurfaceStore::register_pixel_buffer_with_timeline` path. Backs
@@ -224,7 +224,7 @@ impl GpuContext {
     /// (#1262).
     pub fn wrap_storage_buffer_as_pixel_buffer(
         &self,
-        storage_buffer: &crate::core::rhi::StorageBuffer,
+        storage_buffer: &crate::core::rhi::Buffer,
         width: u32,
         height: u32,
         bytes_per_pixel: u32,
@@ -259,7 +259,7 @@ impl GpuContext {
         &self,
         source_texture: &crate::core::rhi::Texture,
         source_layout: crate::core::rhi::VulkanLayout,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         consume_done: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)>,
         produce_done: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)>,
     ) -> Result<()> {

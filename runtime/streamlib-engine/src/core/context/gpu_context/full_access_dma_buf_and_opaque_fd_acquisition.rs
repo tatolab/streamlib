@@ -40,14 +40,14 @@ impl GpuContextFullAccess {
         )
     }
 
-    /// Import a DMA-BUF FD as a `StorageBuffer` handle. Camera V4L2
+    /// Import a DMA-BUF FD as a `Buffer` handle. Camera V4L2
     /// zero-copy path. Consumes `dma_buf_fd` whatever the outcome: the
     /// driver owns it behind a successful import and a failure closes it.
     pub fn import_dma_buf_storage_buffer(
         &self,
         dma_buf_fd: std::os::fd::OwnedFd,
         byte_size: u64,
-    ) -> Result<crate::core::rhi::StorageBuffer> {
+    ) -> Result<crate::core::rhi::Buffer> {
         self.host_inner()
             .import_dma_buf_storage_buffer(dma_buf_fd, byte_size)
     }
@@ -66,33 +66,33 @@ impl GpuContextFullAccess {
             .export_pixel_buffer_dma_buf_fd(pixel_buffer)
     }
 
-    /// Allocate an OPAQUE_FD-exportable `VkBuffer` as a `StorageBuffer`
+    /// Allocate an OPAQUE_FD-exportable `VkBuffer` as a `Buffer`
     /// (`device_local` picks VRAM-resident vs HOST_VISIBLE). The
     /// OPAQUE_FD/CUDA producer allocation (#1262).
     pub fn create_opaque_fd_export_buffer(
         &self,
         byte_size: u64,
         device_local: bool,
-    ) -> Result<crate::core::rhi::StorageBuffer> {
+    ) -> Result<crate::core::rhi::Buffer> {
         self.host_inner()
             .create_opaque_fd_export_buffer(byte_size, device_local)
     }
 
     /// Export a fresh dup'd OPAQUE_FD + byte size + exporting-device UUID
-    /// from a `StorageBuffer`. The fd transfers to the caller.
+    /// from a `Buffer`. The fd transfers to the caller.
     pub fn export_storage_buffer_opaque_fd(
         &self,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
     ) -> Result<(std::os::unix::io::RawFd, u64, [u8; 16])> {
         self.host_inner().export_storage_buffer_opaque_fd(buffer)
     }
 
-    /// Wrap an OPAQUE_FD `StorageBuffer` as a `PixelBuffer` sharing the
+    /// Wrap an OPAQUE_FD `Buffer` as a `PixelBuffer` sharing the
     /// same allocation so it can register through the surface-store
     /// `register_pixel_buffer_with_timeline` path (#1262).
     pub fn wrap_storage_buffer_as_pixel_buffer(
         &self,
-        storage_buffer: &crate::core::rhi::StorageBuffer,
+        storage_buffer: &crate::core::rhi::Buffer,
         width: u32,
         height: u32,
         bytes_per_pixel: u32,
@@ -114,7 +114,7 @@ impl GpuContextFullAccess {
         &self,
         source_texture: &crate::core::rhi::Texture,
         source_layout: crate::core::rhi::VulkanLayout,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         consume_done: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)>,
         produce_done: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)>,
     ) -> Result<()> {

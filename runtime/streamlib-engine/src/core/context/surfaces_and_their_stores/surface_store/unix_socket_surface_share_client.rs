@@ -253,7 +253,7 @@ impl SurfaceStoreInner {
     pub(crate) fn register_storage_buffer(
         &self,
         surface_id: &str,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
         tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> Result<()> {
         let host_buffer = buffer.host_inner();

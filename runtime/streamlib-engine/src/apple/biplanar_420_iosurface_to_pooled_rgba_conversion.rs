@@ -22,7 +22,7 @@ use crate::core::context::{
     GpuContextFullAccess, GpuContextLimitedAccess, OneOffAcquisitionCountedForItsNode,
 };
 use crate::core::rhi::{
-    PixelBuffer, PixelFormat, PublishedPixelBufferFrameId, SourceLayoutInfo, StorageBuffer,
+    Buffer, PixelBuffer, PixelFormat, PublishedPixelBufferFrameId, SourceLayoutInfo,
 };
 use crate::core::{Error, Result};
 
@@ -172,7 +172,7 @@ impl Biplanar420IOSurfaceToPooledRgbaConversion {
 /// The storage buffer a CPU upload lands both planes in, luma then chroma,
 /// and the plane geometry it was shaped for.
 struct CpuUploadStagingStorageBuffer {
-    storage_buffer: OneOffAcquisitionCountedForItsNode<StorageBuffer>,
+    storage_buffer: OneOffAcquisitionCountedForItsNode<Buffer>,
     layout: SourceLayoutInfo,
     luma_bytes_per_row: usize,
     luma_height: usize,

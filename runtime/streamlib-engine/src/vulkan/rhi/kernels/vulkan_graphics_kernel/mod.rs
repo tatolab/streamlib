@@ -26,13 +26,13 @@ use vulkanalia::vk;
 use std::ffi::c_void;
 
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, GraphicsKernelDescriptor,
-    GraphicsPipelineState, IndexType, Texture, VertexInputState,
+    BufferUsages, DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec,
+    GraphicsKernelDescriptor, GraphicsPipelineState, IndexType, Texture, VertexInputState,
 };
 use crate::core::{Error, Result};
 
-use crate::vulkan::rhi::HostVulkanDevice;
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
+use crate::vulkan::rhi::{HostVulkanDevice, VulkanBufferLike};
 use pipeline_state_conversions::index_type_to_vk;
 
 /// Rich data backing a [`VulkanGraphicsKernel`], reached through the
@@ -177,19 +177,18 @@ impl VulkanGraphicsKernelInner {
         })
     }
 
-    /// Bind a storage buffer at `(frame_index, binding)`.
-    ///
-    /// Accepts either a [`crate::core::rhi::PixelBuffer`] or a
-    /// [`crate::core::rhi::StorageBuffer`] via [`crate::vulkan::rhi::VulkanStorageBindable`].
+    /// Bind a storage buffer at `(frame_index, binding)`: a
+    /// [`crate::core::rhi::Buffer`] created for storage, or a
+    /// [`crate::core::rhi::PixelBuffer`].
     pub(crate) fn set_storage_buffer(
         &self,
         frame_index: u32,
         binding: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanStorageBindable + ?Sized),
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.expect_kind(binding, GraphicsBindingKind::StorageBuffer)?;
-        let vk_buf = buffer.vk_buffer();
-        let size = buffer.vk_buffer_size();
+        let (vk_buf, size) =
+            buffer.vk_buffer_bound_as(BufferUsages::STORAGE, || self.binding_site(binding))?;
         self.with_slot(frame_index, |slot| {
             slot.bindings.insert(
                 binding,
@@ -202,19 +201,17 @@ impl VulkanGraphicsKernelInner {
         })
     }
 
-    /// Bind a uniform buffer at `(frame_index, binding)`.
-    ///
-    /// Accepts only [`crate::core::rhi::UniformBuffer`] via
-    /// [`crate::vulkan::rhi::VulkanUniformBindable`].
+    /// Bind a uniform buffer at `(frame_index, binding)`: a
+    /// [`crate::core::rhi::Buffer`] created for uniforms.
     pub(crate) fn set_uniform_buffer(
         &self,
         frame_index: u32,
         binding: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanUniformBindable + ?Sized),
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.expect_kind(binding, GraphicsBindingKind::UniformBuffer)?;
-        let vk_buf = buffer.vk_buffer();
-        let size = buffer.vk_buffer_size();
+        let (vk_buf, size) =
+            buffer.vk_buffer_bound_as(BufferUsages::UNIFORM, || self.binding_site(binding))?;
         self.with_slot(frame_index, |slot| {
             slot.bindings.insert(
                 binding,
@@ -276,17 +273,12 @@ impl VulkanGraphicsKernelInner {
 
     /// Bind a vertex buffer at `(frame_index, binding)`. `binding` must
     /// match a `VertexInputBinding` declared in the pipeline's vertex
-    /// input state.
-    ///
-    /// Accepts only [`crate::core::rhi::VertexBuffer`] via
-    /// [`crate::vulkan::rhi::VulkanVertexBindable`] — pixel buffers can't be bound as
-    /// vertex input because their allocations don't carry `VERTEX_BUFFER`
-    /// usage.
+    /// input state, and the buffer created for vertices.
     pub(crate) fn set_vertex_buffer(
         &self,
         frame_index: u32,
         binding: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanVertexBindable + ?Sized),
+        buffer: &(impl VulkanBufferLike + ?Sized),
         offset: u64,
     ) -> Result<()> {
         match &self.pipeline_state.vertex_input {
@@ -305,7 +297,8 @@ impl VulkanGraphicsKernelInner {
                 }
             }
         }
-        let vk_buf = buffer.vk_buffer();
+        let (vk_buf, _) =
+            buffer.vk_buffer_bound_as(BufferUsages::VERTEX, || self.binding_site(binding))?;
         self.with_slot(frame_index, |slot| {
             slot.vertex_buffers.insert(
                 binding,
@@ -318,18 +311,18 @@ impl VulkanGraphicsKernelInner {
         })
     }
 
-    /// Bind an index buffer at `frame_index`.
-    ///
-    /// Accepts only [`crate::core::rhi::IndexBuffer`] via
-    /// [`crate::vulkan::rhi::VulkanIndexBindable`].
+    /// Bind an index buffer at `frame_index`: a [`crate::core::rhi::Buffer`]
+    /// created for indices.
     pub(crate) fn set_index_buffer(
         &self,
         frame_index: u32,
-        buffer: &(impl crate::vulkan::rhi::VulkanIndexBindable + ?Sized),
+        buffer: &(impl VulkanBufferLike + ?Sized),
         offset: u64,
         index_type: IndexType,
     ) -> Result<()> {
-        let vk_buf = buffer.vk_buffer();
+        let (vk_buf, _) = buffer.vk_buffer_bound_as(BufferUsages::INDEX, || {
+            format!("Graphics kernel '{}' index buffer", self.label)
+        })?;
         self.with_slot(frame_index, |slot| {
             slot.index_buffer = Some(BoundIndexBuffer {
                 buffer: vk_buf,
@@ -338,6 +331,11 @@ impl VulkanGraphicsKernelInner {
             });
             Ok(())
         })
+    }
+
+    /// How a refusal names `binding` of this kernel.
+    fn binding_site(&self, binding: u32) -> String {
+        format!("Graphics kernel '{}' binding {binding}", self.label)
     }
 
     fn expect_kind(&self, binding: u32, expected: GraphicsBindingKind) -> Result<()> {
@@ -508,41 +506,26 @@ impl VulkanGraphicsKernel {
             .set_sampled_texture(frame_index, binding, texture)
     }
 
-    /// Bind a [`crate::core::rhi::PixelBuffer`]-shaped storage
-    /// buffer (SSBO) at `(frame_index, binding)`. Per-input-type
-    /// concrete shape (no generic), without a kind discriminator.
-    /// Mirrors `VulkanComputeKernel::set_storage_buffer_pixel`.
-    pub fn set_storage_buffer_pixel(
+    /// Bind a storage buffer (SSBO) at `(frame_index, binding)`: a
+    /// [`crate::core::rhi::Buffer`] created for storage, or a
+    /// [`crate::core::rhi::PixelBuffer`].
+    pub fn set_storage_buffer(
         &self,
         frame_index: u32,
         binding: u32,
-        buffer: &crate::core::rhi::PixelBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.host_inner()
             .set_storage_buffer(frame_index, binding, buffer)
     }
 
-    /// Bind a raw-bytes [`crate::core::rhi::StorageBuffer`] at
-    /// `(frame_index, binding)`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn set_storage_buffer_storage(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        buffer: &crate::core::rhi::StorageBuffer,
-    ) -> Result<()> {
-        self.host_inner()
-            .set_storage_buffer(frame_index, binding, buffer)
-    }
-
-    /// Bind a [`crate::core::rhi::UniformBuffer`] (UBO) at
-    /// `(frame_index, binding)`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Bind a uniform buffer (UBO) at `(frame_index, binding)`: a
+    /// [`crate::core::rhi::Buffer`] created for uniforms.
     pub fn set_uniform_buffer(
         &self,
         frame_index: u32,
         binding: u32,
-        buffer: &crate::core::rhi::UniformBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.host_inner()
             .set_uniform_buffer(frame_index, binding, buffer)
@@ -567,28 +550,26 @@ impl VulkanGraphicsKernel {
             .set_push_constants_value(frame_index, value)
     }
 
-    /// Bind a [`crate::core::rhi::VertexBuffer`] at
-    /// `(frame_index, binding)`. `binding` must match a
-    /// `VertexInputBinding` declared in the pipeline's vertex input
-    /// state.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Bind a vertex buffer at `(frame_index, binding)`: a
+    /// [`crate::core::rhi::Buffer`] created for vertices. `binding` must match
+    /// a `VertexInputBinding` declared in the pipeline's vertex input state.
     pub fn set_vertex_buffer(
         &self,
         frame_index: u32,
         binding: u32,
-        buffer: &crate::core::rhi::VertexBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
         offset: u64,
     ) -> Result<()> {
         self.host_inner()
             .set_vertex_buffer(frame_index, binding, buffer, offset)
     }
 
-    /// Bind a [`crate::core::rhi::IndexBuffer`] at `frame_index`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Bind an index buffer at `frame_index`: a [`crate::core::rhi::Buffer`]
+    /// created for indices.
     pub fn set_index_buffer(
         &self,
         frame_index: u32,
-        buffer: &crate::core::rhi::IndexBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
         offset: u64,
         index_type: IndexType,
     ) -> Result<()> {

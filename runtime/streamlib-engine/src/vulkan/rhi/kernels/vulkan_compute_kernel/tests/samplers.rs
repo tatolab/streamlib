@@ -93,7 +93,7 @@ fn samples_through(
         .set_sampled_texture(0, source)
         .expect("the texture binds");
     kernel
-        .set_storage_buffer_pixel(1, &written)
+        .set_storage_buffer(1, &written)
         .expect("the buffer binds");
     kernel.dispatch(1, 1, 1).expect("one invocation dispatches");
     read_buffer_u32(&written, 2)

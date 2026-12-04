@@ -298,7 +298,7 @@ fn five_texture_frames_over_a_two_slot_pool_import_each_slot_once() {
 #[test]
 fn five_storage_buffer_frames_over_a_two_slot_pool_import_each_slot_once() {
     use streamlib::sdk::engine::HostSurfaceStoreExt as _;
-    use streamlib::sdk::rhi::{StorageBuffer, TensorElementType, TensorStorageBufferLayout};
+    use streamlib::sdk::rhi::{Buffer, TensorElementType, TensorStorageBufferLayout};
 
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
@@ -316,7 +316,7 @@ fn five_storage_buffer_frames_over_a_two_slot_pool_import_each_slot_once() {
             tensor_layout.byte_size(),
         ) {
             Ok(exported) => {
-                storage_buffers.push(StorageBuffer::from_host_vulkan_buffer(Arc::new(exported)))
+                storage_buffers.push(Buffer::from_host_vulkan_buffer(Arc::new(exported)))
             }
             Err(unavailable) => {
                 tracing::warn!(

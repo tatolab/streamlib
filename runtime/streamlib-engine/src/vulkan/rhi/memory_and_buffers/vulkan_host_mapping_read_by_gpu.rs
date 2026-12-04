@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use crate::core::rhi::StorageBuffer;
+use crate::core::rhi::Buffer;
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::{HostVulkanBuffer, HostVulkanDevice};
@@ -43,7 +43,7 @@ impl HostMappingReadByGpuTier {
 /// outlive this value: on the imported tier the driver pins it, and on the
 /// staged tier every stage reads from it.
 pub(crate) struct HostMappingReadByGpu {
-    storage_buffer: StorageBuffer,
+    storage_buffer: Buffer,
     host_range_ptr: *const u8,
     readable_byte_len: usize,
     tier: HostMappingReadByGpuTier,
@@ -94,7 +94,7 @@ impl HostMappingReadByGpu {
             ) {
                 Ok(imported) => {
                     return Ok(Self {
-                        storage_buffer: StorageBuffer::from_host_vulkan_buffer(Arc::new(imported)),
+                        storage_buffer: Buffer::from_host_vulkan_buffer(Arc::new(imported)),
                         host_range_ptr,
                         readable_byte_len,
                         tier: HostMappingReadByGpuTier::ImportedHostPointer,
@@ -150,7 +150,7 @@ impl HostMappingReadByGpu {
             readable_byte_len as u64,
         )?;
         Ok(Self {
-            storage_buffer: StorageBuffer::from_host_vulkan_buffer(Arc::new(staging)),
+            storage_buffer: Buffer::from_host_vulkan_buffer(Arc::new(staging)),
             host_range_ptr,
             readable_byte_len,
             tier: HostMappingReadByGpuTier::HostVisibleStagingCopy,
@@ -159,7 +159,7 @@ impl HostMappingReadByGpu {
     }
 
     /// The buffer a kernel binds as its storage-buffer input.
-    pub(crate) fn storage_buffer(&self) -> &StorageBuffer {
+    pub(crate) fn storage_buffer(&self) -> &Buffer {
         &self.storage_buffer
     }
 

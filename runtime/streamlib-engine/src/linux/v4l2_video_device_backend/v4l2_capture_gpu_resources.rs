@@ -12,16 +12,16 @@ use crate::core::context::capture_and_playback_devices::captured_video_frame_to_
 use crate::core::context::{
     GpuCapabilitiesSnapshot, GpuContextFullAccess, OneOffAcquisitionCountedForItsNode,
 };
-use crate::core::rhi::{PixelFormat, StorageBuffer};
+use crate::core::rhi::{Buffer, PixelFormat};
 
 use super::V4L2_BUFFER_COUNT;
 
 pub(super) struct CameraGpuResources {
     pub(super) conversion_stage: CapturedVideoFrameToPooledRgbaConversionStage,
-    pub(super) input_storage_buffers: Vec<OneOffAcquisitionCountedForItsNode<StorageBuffer>>,
+    pub(super) input_storage_buffers: Vec<OneOffAcquisitionCountedForItsNode<Buffer>>,
     pub(super) input_mapped_ptrs: [*mut u8; 2],
     pub(super) use_dmabuf: bool,
-    pub(super) dmabuf_imported_buffers: Vec<StorageBuffer>,
+    pub(super) dmabuf_imported_buffers: Vec<Buffer>,
     pub(super) vulkan_device_name: String,
     pub(super) vulkan_device_is_software: bool,
     pub(super) buffer_path_to_the_gpu: V4l2CaptureBufferPathToTheGpu,
@@ -105,11 +105,11 @@ pub(super) fn set_up_the_camera_gpu_resources(
     let buffer_path_to_the_gpu =
         choose_v4l2_capture_buffer_path_to_the_gpu(&caps, is_virtual_device);
     let mut use_dmabuf = false;
-    let mut dmabuf_imported_buffers: Vec<StorageBuffer> = Vec::new();
+    let mut dmabuf_imported_buffers: Vec<Buffer> = Vec::new();
     if buffer_path_to_the_gpu
         == V4l2CaptureBufferPathToTheGpu::ProbeTheDmaBufImportOfEveryExportedDriverBuffer
     {
-        let mut imported: Vec<StorageBuffer> = Vec::with_capacity(V4L2_BUFFER_COUNT as usize);
+        let mut imported: Vec<Buffer> = Vec::with_capacity(V4L2_BUFFER_COUNT as usize);
         for i in 0..V4L2_BUFFER_COUNT as usize {
             let fd: i32 = unsafe {
                 let mut expbuf: v4l::v4l_sys::v4l2_exportbuffer = std::mem::zeroed();

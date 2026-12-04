@@ -9,6 +9,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
+use crate::core::rhi::BufferUsages;
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::HostVulkanDevice;
@@ -17,7 +18,10 @@ use crate::vulkan::rhi::device::vulkan_device::{
 };
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::DeviceMemoryBudgetAdmission;
 
-use super::{HostVisibleAllocationIntent, HostVulkanBuffer, HostVulkanBufferMemoryOrigin};
+use super::{
+    HostVisibleAllocationIntent, HostVulkanBuffer, HostVulkanBufferMemoryOrigin,
+    TRANSFER_AND_STORAGE_BUFFER_USAGE,
+};
 
 impl HostVulkanBuffer {
     /// Create a HOST_VISIBLE `VkBuffer` with
@@ -52,9 +56,7 @@ impl HostVulkanBuffer {
         Self::new_host_visible_with_usage(
             vulkan_device,
             size,
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::STORAGE_BUFFER,
+            TRANSFER_AND_STORAGE_BUFFER_USAGE,
             HostVisibleAllocationIntent::SequentialWriteExportable,
             admission,
             "HostVulkanBuffer::new",
@@ -151,6 +153,7 @@ impl HostVulkanBuffer {
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             size,
+            usage,
         })
     }
 
@@ -174,71 +177,37 @@ impl HostVulkanBuffer {
         Self::new_host_visible_with_usage(
             vulkan_device,
             byte_size,
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::STORAGE_BUFFER,
+            TRANSFER_AND_STORAGE_BUFFER_USAGE,
             HostVisibleAllocationIntent::SequentialWriteExportable,
             DeviceMemoryBudgetAdmission::FrameRefusedPastTheDeviceMemoryBudget,
             "HostVulkanBuffer::new_storage_buffer_host_visible",
         )
     }
 
-    /// Create a formatless HOST_VISIBLE uniform buffer for small per-draw
-    /// shader parameters (UBOs). DMA-BUF exportable (shared
-    /// `dma_buf_buffer_pool`) so cross-process consumers can reach it
-    /// when needed; usage carries `UNIFORM_BUFFER | TRANSFER_SRC | TRANSFER_DST`.
+    /// Create a formatless HOST_VISIBLE buffer for `usages` — uniforms,
+    /// vertices, indices, storage, or any mix of them — plus the copies that
+    /// fill and read it back. DMA-BUF exportable via the device's
+    /// `dma_buf_buffer_pool` where it has one. With STORAGE among `usages` it
+    /// is refused past the device memory budget, like every storage buffer a
+    /// node asks for; a uniform, vertex or index buffer the budget never
+    /// weighs.
     #[tracing::instrument(level = "trace", skip(vulkan_device), fields(byte_size))]
-    pub fn new_uniform_buffer_host_visible(
+    pub fn new_host_visible_for(
         vulkan_device: &Arc<HostVulkanDevice>,
         byte_size: u64,
+        usages: BufferUsages,
     ) -> Result<Self> {
         Self::new_host_visible_with_usage(
             vulkan_device,
             byte_size,
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::UNIFORM_BUFFER,
+            vk_buffer_usage_flags_of(usages),
             HostVisibleAllocationIntent::SequentialWriteExportable,
-            DeviceMemoryBudgetAdmission::EngineAllocationTheDeviceMemoryBudgetNeverRefuses,
-            "HostVulkanBuffer::new_uniform_buffer_host_visible",
-        )
-    }
-
-    /// Create a formatless HOST_VISIBLE vertex buffer for graphics pipeline
-    /// vertex input. Usage carries `VERTEX_BUFFER | TRANSFER_SRC | TRANSFER_DST`.
-    #[tracing::instrument(level = "trace", skip(vulkan_device), fields(byte_size))]
-    pub fn new_vertex_buffer_host_visible(
-        vulkan_device: &Arc<HostVulkanDevice>,
-        byte_size: u64,
-    ) -> Result<Self> {
-        Self::new_host_visible_with_usage(
-            vulkan_device,
-            byte_size,
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::VERTEX_BUFFER,
-            HostVisibleAllocationIntent::SequentialWriteExportable,
-            DeviceMemoryBudgetAdmission::EngineAllocationTheDeviceMemoryBudgetNeverRefuses,
-            "HostVulkanBuffer::new_vertex_buffer_host_visible",
-        )
-    }
-
-    /// Create a formatless HOST_VISIBLE index buffer for graphics pipeline
-    /// indexed draws. Usage carries `INDEX_BUFFER | TRANSFER_SRC | TRANSFER_DST`.
-    #[tracing::instrument(level = "trace", skip(vulkan_device), fields(byte_size))]
-    pub fn new_index_buffer_host_visible(
-        vulkan_device: &Arc<HostVulkanDevice>,
-        byte_size: u64,
-    ) -> Result<Self> {
-        Self::new_host_visible_with_usage(
-            vulkan_device,
-            byte_size,
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::INDEX_BUFFER,
-            HostVisibleAllocationIntent::SequentialWriteExportable,
-            DeviceMemoryBudgetAdmission::EngineAllocationTheDeviceMemoryBudgetNeverRefuses,
-            "HostVulkanBuffer::new_index_buffer_host_visible",
+            if usages.contains(BufferUsages::STORAGE) {
+                DeviceMemoryBudgetAdmission::FrameRefusedPastTheDeviceMemoryBudget
+            } else {
+                DeviceMemoryBudgetAdmission::EngineAllocationTheDeviceMemoryBudgetNeverRefuses
+            },
+            "HostVulkanBuffer::new_host_visible_for",
         )
     }
 
@@ -307,6 +276,11 @@ impl HostVulkanBuffer {
         self.size
     }
 
+    /// What the buffer may be bound as, in the engine's own terms.
+    pub fn buffer_usages(&self) -> BufferUsages {
+        buffer_usages_of(self.usage)
+    }
+
     /// Whether this buffer's allocation sits on a HOST_CACHED memory
     /// type — what separates a readback staging a CPU can traverse at
     /// speed from write-combined memory. `None` for imported buffers,
@@ -343,4 +317,34 @@ impl HostVulkanBuffer {
     pub fn buffer(&self) -> vk::Buffer {
         self.buffer
     }
+}
+
+/// Each engine buffer usage and the Vulkan usage flag it is.
+const BUFFER_USAGES_AND_THEIR_VK_FLAGS: [(BufferUsages, vk::BufferUsageFlags); 6] = [
+    (BufferUsages::COPY_SRC, vk::BufferUsageFlags::TRANSFER_SRC),
+    (BufferUsages::COPY_DST, vk::BufferUsageFlags::TRANSFER_DST),
+    (BufferUsages::STORAGE, vk::BufferUsageFlags::STORAGE_BUFFER),
+    (BufferUsages::UNIFORM, vk::BufferUsageFlags::UNIFORM_BUFFER),
+    (BufferUsages::VERTEX, vk::BufferUsageFlags::VERTEX_BUFFER),
+    (BufferUsages::INDEX, vk::BufferUsageFlags::INDEX_BUFFER),
+];
+
+/// The Vulkan usage flags for `usages`, always with the copies that fill and
+/// read a buffer back.
+fn vk_buffer_usage_flags_of(usages: BufferUsages) -> vk::BufferUsageFlags {
+    BUFFER_USAGES_AND_THEIR_VK_FLAGS
+        .into_iter()
+        .filter(|(usage, _)| usages.contains(*usage))
+        .fold(
+            vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST,
+            |flags, (_, vk_flag)| flags | vk_flag,
+        )
+}
+
+/// The engine usages the Vulkan usage flags `flags` grant.
+fn buffer_usages_of(flags: vk::BufferUsageFlags) -> BufferUsages {
+    BUFFER_USAGES_AND_THEIR_VK_FLAGS
+        .into_iter()
+        .filter(|(_, vk_flag)| flags.contains(*vk_flag))
+        .fold(BufferUsages::NONE, |usages, (usage, _)| usages | usage)
 }

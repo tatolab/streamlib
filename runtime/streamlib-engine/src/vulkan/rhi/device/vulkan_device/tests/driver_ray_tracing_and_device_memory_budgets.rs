@@ -133,8 +133,12 @@ fn a_frame_texture_past_a_budget_with_no_room_left_is_refused_while_an_engine_bu
         "a refused frame allocates no device memory"
     );
 
-    crate::vulkan::rhi::HostVulkanBuffer::new_uniform_buffer_host_visible(&device, 256)
-        .expect("a uniform buffer the budget never weighs still allocates past it");
+    crate::vulkan::rhi::HostVulkanBuffer::new_host_visible_for(
+        &device,
+        256,
+        crate::core::rhi::BufferUsages::UNIFORM,
+    )
+    .expect("a uniform buffer the budget never weighs still allocates past it");
 }
 
 /// Every VMA frame constructor, past a budget with no room left, is

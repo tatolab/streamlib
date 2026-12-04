@@ -15,8 +15,8 @@ use crate::core::context::{
     NodeOutputPixelBufferPoolOfOneNativeNode,
 };
 use crate::core::rhi::{
-    PixelBuffer, PixelFormat, PublishedPixelBufferFrameId, RhiColorConverter, SourceLayoutInfo,
-    StorageBuffer, Texture, TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout,
+    Buffer, PixelBuffer, PixelFormat, PublishedPixelBufferFrameId, RhiColorConverter,
+    SourceLayoutInfo, Texture, TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::{
@@ -41,7 +41,7 @@ const DROPPED_FRAMES_BETWEEN_REPORTS: u64 = 300;
 /// bytes in a storage buffer.
 pub(crate) struct CapturedVideoFrameBytesInAStorageBuffer<'a> {
     /// The buffer holding the frame's bytes.
-    pub(crate) storage_buffer: &'a StorageBuffer,
+    pub(crate) storage_buffer: &'a Buffer,
     /// Where the frame's planes sit in `storage_buffer`, and their strides.
     pub(crate) layout: SourceLayoutInfo,
     /// Whether a device other than the GPU wrote the buffer — a camera's
@@ -160,7 +160,7 @@ impl CapturedVideoFrameToPooledRgbaConversionStage {
         let output_transfer = TransferId::Srgb;
         let kernel = self
             .color_converter
-            .prepare_buffer_to_image_storage(
+            .prepare_buffer_to_image(
                 device_bytes.storage_buffer,
                 device_bytes.layout,
                 scratch_texture,

@@ -490,38 +490,23 @@ impl VulkanRayTracingKernel {
         self.host_inner().set_acceleration_structure(binding, tlas)
     }
 
-    /// Bind a [`crate::core::rhi::PixelBuffer`]-shaped storage
-    /// buffer (SSBO) at `binding`. Per-input-type concrete shape
-    /// (no generic) so the cdylib path can dispatch via the
-    /// matching typed plugin ABI slot (`set_storage_buffer_pixel`)
-    /// without a kind discriminator. Mirrors
-    /// `VulkanComputeKernel::set_storage_buffer_pixel`.
-    pub fn set_storage_buffer_pixel(
+    /// Bind a storage buffer (SSBO) at `binding`: a
+    /// [`crate::core::rhi::Buffer`] created for storage, or a
+    /// [`crate::core::rhi::PixelBuffer`].
+    pub fn set_storage_buffer(
         &self,
         binding: u32,
-        buffer: &crate::core::rhi::PixelBuffer,
+        buffer: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.host_inner().set_storage_buffer(binding, buffer)
     }
 
-    /// Bind a raw-bytes [`crate::core::rhi::StorageBuffer`] at
-    /// `binding`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn set_storage_buffer_storage(
-        &self,
-        binding: u32,
-        buffer: &crate::core::rhi::StorageBuffer,
-    ) -> Result<()> {
-        self.host_inner().set_storage_buffer(binding, buffer)
-    }
-
-    /// Bind a [`crate::core::rhi::UniformBuffer`] (UBO) at
-    /// `binding`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Bind a uniform buffer (UBO) at `binding`: a
+    /// [`crate::core::rhi::Buffer`] created for uniforms.
     pub fn set_uniform_buffer(
         &self,
         binding: u32,
-        buffer: &crate::core::rhi::UniformBuffer,
+        buffer: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.host_inner().set_uniform_buffer(binding, buffer)
     }

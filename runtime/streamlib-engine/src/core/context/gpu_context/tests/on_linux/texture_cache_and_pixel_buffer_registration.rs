@@ -20,7 +20,7 @@ fn the_kernel_id_tells_two_entry_points_over_one_module_apart() {
 /// path plus the zeroed-cached-fields regression.
 ///
 /// Mental-revert: if `create_opaque_fd_export_buffer` built the
-/// `StorageBuffer` with a zeroed `byte_size_cached` (the silent
+/// `Buffer` with a zeroed `byte_size_cached` (the silent
 /// all-zero cached size),
 /// the `byte_size() == BYTES` assertion below fails immediately —
 /// with no panic, no export error, just a wrong cached POD. GPU-gated:
@@ -57,7 +57,7 @@ fn opaque_fd_export_buffer_mint_export_wrap_and_non_zero_cache() {
     assert_eq!(
         storage.byte_size(),
         BYTES,
-        "StorageBuffer.byte_size_cached must carry the real allocation size (zeroed-cache regression)"
+        "Buffer.byte_size_cached must carry the real allocation size (zeroed-cache regression)"
     );
     assert!(
         !storage.mapped_ptr().is_null(),

@@ -60,7 +60,7 @@ impl GpuContext {
     pub(crate) fn register_storage_buffer_in_the_parent_wide_map(
         &self,
         id: &str,
-        tensor_storage_buffer: crate::core::rhi::StorageBuffer,
+        tensor_storage_buffer: crate::core::rhi::Buffer,
     ) {
         self.storage_buffer_registrations.lock().insert(
             pool_slot_key_of_surface_id(id).to_string(),
@@ -83,7 +83,7 @@ impl GpuContext {
     pub(crate) fn resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(
         &self,
         surface_id: &str,
-    ) -> Result<crate::core::rhi::StorageBuffer> {
+    ) -> Result<crate::core::rhi::Buffer> {
         self.refuse_a_retired_frame_id(surface_id)?;
         self.storage_buffer_registrations
             .lock()

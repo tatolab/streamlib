@@ -4,6 +4,7 @@
 //! Render Hardware Interface (RHI) - Platform-agnostic GPU abstraction.
 
 pub mod blitter;
+mod buffer;
 mod color_converter;
 pub(crate) mod command_buffer;
 pub(crate) mod command_queue;
@@ -12,7 +13,6 @@ mod device;
 mod external_handle;
 mod graphics_kernel;
 mod host_timeline_semaphore;
-mod index_buffer;
 mod kernel_binding_names;
 pub(crate) mod leaked_arc_strong_count;
 mod pixel_buffer;
@@ -30,13 +30,10 @@ mod shader_specialization_constants_tests;
 mod slang_shader_source_compiler;
 #[cfg(test)]
 pub(crate) mod spirv_module_rewriting_for_tests;
-mod storage_buffer;
 mod tensor_storage_buffer_layout;
 pub(crate) mod texture;
 mod texture_readback;
 mod tone_mapper;
-mod uniform_buffer;
-mod vertex_buffer;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use crate::vulkan::rhi::{
@@ -44,6 +41,7 @@ pub use crate::vulkan::rhi::{
     texture_format_the_image_to_image_kernel_samples, the_image_to_image_kernel_samples_as_stored,
 };
 pub use blitter::RhiBlitter;
+pub use buffer::{Buffer, BufferUsages};
 pub use color_converter::{
     COLOR_CONVERTER_PUSH_CONSTANT_SIZE, ColorConverterPushConstants, RhiColorConverter,
     RhiColorConverterInner, SourceLayoutInfo, pixel_format_color_kind,
@@ -73,8 +71,6 @@ pub use graphics_kernel::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use host_timeline_semaphore::HostTimelineSemaphore;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use index_buffer::IndexBuffer;
 pub(crate) use kernel_binding_names::reflect_spirv_without_what_rspirv_refuses;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use kernel_binding_names::{
@@ -121,17 +117,12 @@ pub use slang_shader_source_compiler::{
     DEFAULT_SHADER_ENTRY_POINT, ShaderCompilationBackend, ShaderCompilationTargetStage,
     SlangShaderSourceCompiler,
 };
-pub use storage_buffer::StorageBuffer;
 pub use tensor_storage_buffer_layout::{TensorElementType, TensorStorageBufferLayout};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use tone_mapper::ToneMapperFinalTextureLayouts;
 pub use tone_mapper::{
     RhiToneMapper, TONE_MAPPER_PUSH_CONSTANT_SIZE, ToneCurveId, ToneMapperPushConstants,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use uniform_buffer::UniformBuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use vertex_buffer::VertexBuffer;
 // Note: RhiPixelBufferPool is intentionally not exported - use GpuContext::acquire_pixel_buffer()
 pub(crate) use pixel_buffer_pool::RhiPixelBufferPool;
 pub use pixel_buffer_ref::PixelBufferRef;

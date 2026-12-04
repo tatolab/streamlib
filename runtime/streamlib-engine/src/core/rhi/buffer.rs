@@ -1,16 +1,16 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Raw byte-shaped GPU storage buffer (SSBO).
+//! One formatless GPU buffer and the uses it was created for.
 //!
 //! `(handle, cached POD)` shape — the handle is
 //! `Arc::into_raw(Arc<HostVulkanBuffer>)`; Clone/Drop refcount it directly.
 //!
 //! Sibling of [`PixelBuffer`](super::PixelBuffer) for callers that
 //! have raw bytes rather than formatted pixel data — V4L2-shape capture
-//! frames pre-conversion, audio→GPU compute inputs, ML tensor uploads.
-//! Exposes byte size and a mapped pointer only; no pixel-shaped
-//! getters that would be meaningless on an SSBO.
+//! frames pre-conversion, audio→GPU compute inputs, tensors, uniforms,
+//! vertices and indices. Exposes byte size, usages and a mapped pointer
+//! only; no pixel-shaped getters.
 
 use crate::core::{Error, Result};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -18,19 +18,75 @@ use std::ffi::c_void;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::sync::Arc;
 
-/// Raw byte-shaped GPU storage buffer (SSBO).
+/// What a [`Buffer`] may be used as, fixed when it is allocated. A binding
+/// site refuses a buffer whose usages lack the role it binds it in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+pub struct BufferUsages(u32);
+
+impl BufferUsages {
+    pub const NONE: Self = Self(0);
+    /// Can be copied from.
+    pub const COPY_SRC: Self = Self(1 << 0);
+    /// Can be copied to.
+    pub const COPY_DST: Self = Self(1 << 1);
+    /// Can be bound as a shader storage buffer.
+    pub const STORAGE: Self = Self(1 << 2);
+    /// Can be bound as a uniform buffer.
+    pub const UNIFORM: Self = Self(1 << 3);
+    /// Can be bound as a vertex buffer.
+    pub const VERTEX: Self = Self(1 << 4);
+    /// Can be bound as an index buffer.
+    pub const INDEX: Self = Self(1 << 5);
+
+    /// Whether every usage in `other` is in `self`.
+    pub fn contains(&self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+}
+
+impl std::ops::BitOr for BufferUsages {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl std::fmt::Display for BufferUsages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = [
+            (Self::COPY_SRC, "copy_src"),
+            (Self::COPY_DST, "copy_dst"),
+            (Self::STORAGE, "storage"),
+            (Self::UNIFORM, "uniform"),
+            (Self::VERTEX, "vertex"),
+            (Self::INDEX, "index"),
+        ]
+        .into_iter()
+        .filter(|(usage, _)| self.contains(*usage))
+        .map(|(_, name)| name)
+        .collect();
+        if names.is_empty() {
+            f.write_str("none")
+        } else {
+            f.write_str(&names.join(" | "))
+        }
+    }
+}
+
+/// One formatless GPU buffer, with the usages it was allocated for.
 ///
-/// SSBO allocation rides the Vulkan RHI path, on Linux and macOS. Compute
-/// kernels bind it via
-/// [`crate::vulkan::rhi::VulkanComputeKernel::set_storage_buffer`].
+/// Allocation rides the Vulkan RHI path, on Linux and macOS. A kernel binds
+/// it in any role its [`BufferUsages`] grant — storage, uniform, vertex or
+/// index — and refuses it, by name, in a role they don't.
 ///
 /// Layout-stable: every field is either a primitive or an opaque
 /// pointer. Engine-internal callers reach the underlying
-/// `Arc<HostVulkanBuffer>` via [`Self::host_inner`]; cdylib callers
-/// route Clone/Drop through the vtable.
+/// `Arc<HostVulkanBuffer>` via [`Self::host_inner`].
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[repr(C)]
-pub struct StorageBuffer {
+pub struct Buffer {
     /// Opaque handle to the host's `Arc<HostVulkanBuffer>` (produced
     /// by `Arc::into_raw`).
     pub(crate) handle: *const c_void,
@@ -49,18 +105,27 @@ pub struct StorageBuffer {
 // null or a persistently-mapped pointer the host's VMA allocator
 // guarantees stable for the buffer's lifetime.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-unsafe impl Send for StorageBuffer {}
+unsafe impl Send for Buffer {}
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-unsafe impl Sync for StorageBuffer {}
+unsafe impl Sync for Buffer {}
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-impl StorageBuffer {
-    /// Wrap an externally-allocated `Arc<HostVulkanBuffer>` as a
-    /// `StorageBuffer`. The inner buffer must have been allocated via
-    /// one of the SSBO constructors
-    /// ([`crate::vulkan::rhi::HostVulkanBuffer::new_storage_buffer_host_visible`]
-    /// or
-    /// [`crate::vulkan::rhi::HostVulkanBuffer::from_dma_buf_fd_as_storage_buffer`]).
+impl Buffer {
+    /// Allocate a HOST_VISIBLE, persistently mapped buffer of `byte_size`
+    /// bytes for `usages`, which also always carry the copies that fill and
+    /// read it back.
+    pub fn new_host_visible(
+        device: &Arc<crate::vulkan::rhi::HostVulkanDevice>,
+        byte_size: u64,
+        usages: BufferUsages,
+    ) -> Result<Self> {
+        let inner =
+            crate::vulkan::rhi::HostVulkanBuffer::new_host_visible_for(device, byte_size, usages)?;
+        Ok(Self::from_arc_into_raw(Arc::new(inner)))
+    }
+
+    /// Wrap an externally-allocated `Arc<HostVulkanBuffer>` as a `Buffer`;
+    /// its usages are the ones it was created with.
     pub fn from_host_vulkan_buffer(inner: Arc<crate::vulkan::rhi::HostVulkanBuffer>) -> Self {
         Self::from_arc_into_raw(inner)
     }
@@ -90,6 +155,13 @@ impl StorageBuffer {
         unsafe { &*(self.handle as *const crate::vulkan::rhi::HostVulkanBuffer) }
     }
 
+    /// What this buffer may be bound as. Read from the host-owned buffer, so,
+    /// like [`Self::host_inner`], it panics if called from cdylib code — and
+    /// `Debug` leaves it out for that reason.
+    pub fn usages(&self) -> BufferUsages {
+        self.host_inner().buffer_usages()
+    }
+
     /// Total buffer size in bytes. Cached at construction; pure POD
     /// read.
     pub fn byte_size(&self) -> u64 {
@@ -112,7 +184,7 @@ impl StorageBuffer {
     pub fn write_from(&self, bytes: &[u8]) -> Result<()> {
         if bytes.len() as u64 > self.byte_size() {
             return Err(Error::GpuError(format!(
-                "this storage buffer holds {} bytes and {} were offered",
+                "this buffer holds {} bytes and {} were offered",
                 self.byte_size(),
                 bytes.len()
             )));
@@ -120,7 +192,7 @@ impl StorageBuffer {
         let mapped = self.mapped_ptr();
         if mapped.is_null() {
             return Err(Error::GpuError(
-                "this storage buffer is not host-mapped, so nothing can be written into it".into(),
+                "this buffer is not host-mapped, so nothing can be written into it".into(),
             ));
         }
         // SAFETY: the mapping is `byte_size()` bytes long, which the check
@@ -169,7 +241,7 @@ impl StorageBuffer {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-impl Clone for StorageBuffer {
+impl Clone for Buffer {
     fn clone(&self) -> Self {
         if !self.handle.is_null() {
             // SAFETY: `handle` is `Arc::into_raw(Arc<crate::vulkan::rhi::HostVulkanBuffer>)`
@@ -189,7 +261,7 @@ impl Clone for StorageBuffer {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-impl Drop for StorageBuffer {
+impl Drop for Buffer {
     fn drop(&mut self) {
         if !self.handle.is_null() {
             // SAFETY: matched with the `Arc::into_raw` in
@@ -204,9 +276,9 @@ impl Drop for StorageBuffer {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-impl std::fmt::Debug for StorageBuffer {
+impl std::fmt::Debug for Buffer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StorageBuffer")
+        f.debug_struct("Buffer")
             .field("byte_size", &self.byte_size_cached)
             .finish()
     }
@@ -217,8 +289,8 @@ mod layout_tests {
     use super::*;
 
     #[test]
-    fn storage_buffer_is_send_sync() {
+    fn buffer_is_send_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<StorageBuffer>();
+        assert_send_sync::<Buffer>();
     }
 }

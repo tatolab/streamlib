@@ -9,7 +9,7 @@ use std::sync::Arc;
 use objc2_core_foundation::CFRetained;
 use objc2_io_surface::IOSurfaceRef;
 
-use crate::core::rhi::{PixelFormat, SourceLayoutInfo, StorageBuffer};
+use crate::core::rhi::{Buffer, PixelFormat, SourceLayoutInfo};
 use crate::core::{Error, Result};
 
 use crate::apple::iosurface::{
@@ -29,11 +29,11 @@ const TENSOR_STORAGE_BUFFER_IOSURFACE_ROW_BYTE_SIZE: u32 = 16384;
 /// The buffer aliases the surface's pages: what the producer writes, a
 /// kernel reading the buffer sees, with no copy in between. The buffer
 /// itself keeps the surface alive — this value and every clone of its
-/// [`StorageBuffer`] hold it — so the pages outlive the memory that aliases
+/// [`Buffer`] hold it — so the pages outlive the memory that aliases
 /// them. As with any buffer, the last clone must outlive every submission
 /// that reads it.
 pub struct ImportedIOSurfaceStorageBuffer {
-    storage_buffer: StorageBuffer,
+    storage_buffer: Buffer,
     iosurface: RetainedIOSurfaceSharedAcrossThreads,
     imported_base_address: usize,
 }
@@ -56,7 +56,7 @@ impl ImportedIOSurfaceStorageBuffer {
     ) -> Result<Self> {
         let buffer = HostVulkanBuffer::from_iosurface_pages(vulkan_device, iosurface, None)?;
         Ok(Self {
-            storage_buffer: StorageBuffer::from_host_vulkan_buffer(Arc::new(buffer)),
+            storage_buffer: Buffer::from_host_vulkan_buffer(Arc::new(buffer)),
             iosurface: RetainedIOSurfaceSharedAcrossThreads::new(CFRetained::from(iosurface)),
             imported_base_address: iosurface.base_address().as_ptr() as usize,
         })
@@ -64,7 +64,7 @@ impl ImportedIOSurfaceStorageBuffer {
 
     /// The imported memory as a storage buffer, from the surface's base
     /// address.
-    pub fn storage_buffer(&self) -> &StorageBuffer {
+    pub fn storage_buffer(&self) -> &Buffer {
         &self.storage_buffer
     }
 
@@ -351,8 +351,8 @@ mod tests {
     use crate::core::color::{MatrixId, PrimariesId, RangeId, ResolvedColorInfo, TransferId};
     use crate::core::context::{GpuContext, GpuContextFullAccess, GpuContextLimitedAccess};
     use crate::core::rhi::{
-        PixelFormat, RhiColorConverter, SourceLayoutInfo, StorageBuffer, Texture,
-        TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout,
+        Buffer, PixelFormat, RhiColorConverter, SourceLayoutInfo, Texture, TextureDescriptor,
+        TextureFormat, TextureUsages, VulkanLayout,
     };
     use crate::vulkan::rhi::frame_conversion::vulkan_color_converter::COLOR_CONVERTER_WORKGROUP_SIZE;
     use crate::vulkan::rhi::{ImageCopyRegion, VulkanAccess, VulkanStage};
@@ -481,7 +481,7 @@ mod tests {
     fn copy_the_planes_into_a_plain_storage_buffer(
         full: &GpuContextFullAccess,
         surface: &IOSurfaceRef,
-    ) -> (StorageBuffer, SourceLayoutInfo) {
+    ) -> (Buffer, SourceLayoutInfo) {
         let locked = unsafe { surface.lock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut()) };
         assert_eq!(locked, 0, "IOSurfaceLock");
         let mut packed = Vec::new();
@@ -545,7 +545,7 @@ mod tests {
     /// two dispatches of the same recording.
     fn convert_each_nv12_source_to_rgba(
         full: &GpuContextFullAccess,
-        sources: &[(&StorageBuffer, SourceLayoutInfo)],
+        sources: &[(&Buffer, SourceLayoutInfo)],
         width: u32,
         height: u32,
     ) -> Vec<Vec<u8>> {
@@ -567,7 +567,7 @@ mod tests {
                     .expect("NV12 → RGBA converter")
             })
             .collect();
-        let readbacks: Vec<StorageBuffer> = sources
+        let readbacks: Vec<Buffer> = sources
             .iter()
             .map(|_| {
                 full.host_inner()
@@ -603,7 +603,7 @@ mod tests {
                 )
                 .expect("target → GENERAL");
             let kernel = converter
-                .prepare_buffer_to_image_storage(source, *layout, target, &info, TransferId::Srgb)
+                .prepare_buffer_to_image(source, *layout, target, &info, TransferId::Srgb)
                 .expect("prepare");
             recorder
                 .record_dispatch(

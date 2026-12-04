@@ -56,9 +56,8 @@ pub use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanTexture, HostVulkanTimelineSemaphore, IDENTITY_TRANSFORM,
     ImageCopyRegion, OffscreenColorTarget, OffscreenDraw, RayTracingPipelineProperties,
     RhiCommandRecorder, TlasInstanceDesc, VulkanAccelerationStructure, VulkanAccess,
-    VulkanBufferLike, VulkanComputeKernel, VulkanGraphicsKernel, VulkanIndexBindable,
-    VulkanRayTracingKernel, VulkanStage, VulkanStorageBindable, VulkanTextureReadback,
-    VulkanUniformBindable, VulkanVertexBindable,
+    VulkanBufferLike, VulkanComputeKernel, VulkanGraphicsKernel, VulkanRayTracingKernel,
+    VulkanStage, VulkanTextureReadback,
 };
 
 /// The EGL/DRM modifier probe. Linux-bound by its mechanism, not by its
@@ -232,7 +231,7 @@ pub trait HostSurfaceStoreExt {
     fn register_storage_buffer(
         &self,
         surface_id: &str,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
         tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> crate::core::error::Result<()>;
 }
@@ -267,7 +266,7 @@ pub trait HostSurfaceStoreExt {
     fn register_storage_buffer(
         &self,
         surface_id: &str,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
         tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> crate::core::error::Result<()>;
 }
@@ -301,7 +300,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
     fn register_storage_buffer(
         &self,
         surface_id: &str,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
         tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> crate::core::error::Result<()> {
         self.host_register_storage_buffer(surface_id, buffer, tensor_layout)
@@ -313,7 +312,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
     fn register_storage_buffer(
         &self,
         surface_id: &str,
-        buffer: &crate::core::rhi::StorageBuffer,
+        buffer: &crate::core::rhi::Buffer,
         tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> crate::core::error::Result<()> {
         self.host_register_storage_buffer(surface_id, buffer, tensor_layout)

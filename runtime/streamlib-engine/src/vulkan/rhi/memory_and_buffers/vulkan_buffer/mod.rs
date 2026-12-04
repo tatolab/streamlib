@@ -19,6 +19,15 @@ use crate::vulkan::rhi::HostVulkanDevice;
 #[cfg(target_os = "linux")]
 use linux_opaque_fd_and_dma_buf_export_and_import::teardown_imported_plane;
 
+/// The usage every storage-buffer allocation carries: written and read by
+/// transfers, and bound as a shader storage buffer.
+pub(crate) const TRANSFER_AND_STORAGE_BUFFER_USAGE: vk::BufferUsageFlags =
+    vk::BufferUsageFlags::from_bits_truncate(
+        vk::BufferUsageFlags::TRANSFER_SRC.bits()
+            | vk::BufferUsageFlags::TRANSFER_DST.bits()
+            | vk::BufferUsageFlags::STORAGE_BUFFER.bits(),
+    );
+
 /// Process-global HostVulkanDevice reference for external-handle import —
 /// DMA-BUF on Linux, IOSurface on macOS.
 ///
@@ -74,6 +83,9 @@ pub struct HostVulkanBuffer {
     backing_iosurface: Option<crate::apple::iosurface::RetainedIOSurfaceSharedAcrossThreads>,
     /// Plane 0 size in bytes.
     size: vk::DeviceSize,
+    /// What the buffer was created to be used as; a binding site refuses a
+    /// role these flags do not grant.
+    usage: vk::BufferUsageFlags,
 }
 
 /// Where a [`HostVulkanBuffer`]'s memory came from.

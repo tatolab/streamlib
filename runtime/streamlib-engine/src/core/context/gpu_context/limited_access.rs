@@ -269,7 +269,7 @@ impl GpuContextLimitedAccess {
     pub fn acquire_storage_buffer(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
-    ) -> Result<OneOffAcquisitionCountedForItsNode<crate::core::rhi::StorageBuffer>> {
+    ) -> Result<OneOffAcquisitionCountedForItsNode<crate::core::rhi::Buffer>> {
         acquire_storage_buffer_counted_against_the_node(
             self.host_inner(),
             self.one_off_acquisitions_of_the_node.as_ref(),
@@ -277,28 +277,22 @@ impl GpuContextLimitedAccess {
         )
     }
 
-    /// Acquire a HOST_VISIBLE uniform buffer.
-    /// See [`GpuContext::acquire_uniform_buffer`].
+    /// Acquire a HOST_VISIBLE buffer for `usages`.
+    /// See [`GpuContext::acquire_buffer`].
+    /// Counted against this node's one-offs of its shape; see
+    /// [`OneOffAcquisitionCountedForItsNode`].
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn acquire_uniform_buffer(
+    pub fn acquire_buffer(
         &self,
         byte_size: u64,
-    ) -> Result<crate::core::rhi::UniformBuffer> {
-        self.host_inner().acquire_uniform_buffer(byte_size)
-    }
-
-    /// Acquire a HOST_VISIBLE vertex buffer.
-    /// See [`GpuContext::acquire_vertex_buffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn acquire_vertex_buffer(&self, byte_size: u64) -> Result<crate::core::rhi::VertexBuffer> {
-        self.host_inner().acquire_vertex_buffer(byte_size)
-    }
-
-    /// Acquire a HOST_VISIBLE index buffer.
-    /// See [`GpuContext::acquire_index_buffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn acquire_index_buffer(&self, byte_size: u64) -> Result<crate::core::rhi::IndexBuffer> {
-        self.host_inner().acquire_index_buffer(byte_size)
+        usages: crate::core::rhi::BufferUsages,
+    ) -> Result<OneOffAcquisitionCountedForItsNode<crate::core::rhi::Buffer>> {
+        acquire_buffer_counted_against_the_node(
+            self.host_inner(),
+            self.one_off_acquisitions_of_the_node.as_ref(),
+            byte_size,
+            usages,
+        )
     }
 
     /// Get a pixel buffer by its published surface id (Split: local cache).
