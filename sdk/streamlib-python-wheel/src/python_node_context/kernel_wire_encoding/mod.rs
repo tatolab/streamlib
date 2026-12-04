@@ -360,17 +360,16 @@ pub(super) struct GraphicsPipelineStateArguments<'a, 'py> {
     pub(super) color_write_channels: &'a str,
     pub(super) color_blend: Option<&'a Bound<'py, PyDict>>,
     pub(super) dynamic_state: &'a str,
+    pub(super) vertex_input: Option<&'a Bound<'py, PyAny>>,
 }
 
 /// Flatten the pipeline state into the one-level document the wire carries.
 ///
 /// Every field is present because the wire is flat — JSON has no sum types —
-/// and the flags decide which ones mean anything. Three groups are pinned here
+/// and the flags decide which ones mean anything. Two groups are pinned here
 /// rather than offered as arguments, because a caller could only ever set them
 /// to a shape that fails:
 /// - `multisample_samples`, since the host builds single-sampled pipelines only.
-/// - the vertex-input arrays, since no escalate op mints a vertex buffer for a
-///   draw to pull through them.
 /// - the depth fields, since the offscreen pass a draw runs attaches colour
 ///   targets only.
 pub(super) fn graphics_pipeline_state_to_wire<'py>(
@@ -426,8 +425,10 @@ pub(super) fn graphics_pipeline_state_to_wire<'py>(
     )?;
     wire.set_item("rasterization_line_width", state.line_width)?;
     wire.set_item("multisample_samples", 1u32)?;
-    wire.set_item("vertex_input_bindings", PyList::empty(python))?;
-    wire.set_item("vertex_input_attributes", PyList::empty(python))?;
+    let (vertex_input_bindings, vertex_input_attributes) =
+        vertex_input_to_wire(python, state.vertex_input)?;
+    wire.set_item("vertex_input_bindings", vertex_input_bindings)?;
+    wire.set_item("vertex_input_attributes", vertex_input_attributes)?;
     wire.set_item("depth_stencil_enabled", false)?;
     wire.set_item("depth_write", false)?;
     wire.set_item("depth_compare_op", "always")?;
@@ -844,3 +845,138 @@ fn bound_acceleration_structure_id(name: &str, bound_to: &Bound<'_, PyAny>) -> P
 /// nothing here reaches the exchange client.
 #[cfg(test)]
 mod kernel_argument_tests;
+
+const VERTEX_INPUT_BINDING_KEYS: &[&str] = &["attributes", "input_rate", "stride"];
+const VERTEX_INPUT_ATTRIBUTE_KEYS: &[&str] = &["format", "location", "offset"];
+const VERTEX_INPUT_RATE_WIRE_NAMES: &[&str] = &["instance", "vertex"];
+const VERTEX_ATTRIBUTE_FORMAT_WIRE_NAMES: &[&str] = &[
+    "r32_float",
+    "r32_sint",
+    "r32_uint",
+    "rg32_float",
+    "rg32_sint",
+    "rg32_uint",
+    "rgb32_float",
+    "rgb32_sint",
+    "rgb32_uint",
+    "rgba32_float",
+    "rgba32_sint",
+    "rgba32_uint",
+    "rgba8_snorm",
+    "rgba8_unorm",
+];
+
+/// The wire's two flat vertex-input arrays for `create_graphics_kernel`'s
+/// `vertex_input`: one mapping per vertex buffer a draw binds, in binding
+/// order, each `{"stride": …, "attributes": [{"location": …, "format": …,
+/// "offset": …}, …], "input_rate": "vertex" | "instance"}`. `None` is a
+/// vertex stage that makes its own positions.
+fn vertex_input_to_wire<'py>(
+    python: Python<'py>,
+    vertex_input: Option<&Bound<'py, PyAny>>,
+) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
+    let wire_bindings = PyList::empty(python);
+    let wire_attributes = PyList::empty(python);
+    let Some(vertex_input) = vertex_input else {
+        return Ok((wire_bindings, wire_attributes));
+    };
+    for (binding, declared) in vertex_input.try_iter()?.enumerate() {
+        let declared = declared?;
+        let label = format!("vertex_input[{binding}]");
+        let declared = declared.cast::<PyDict>().map_err(|_| {
+            PyTypeError::new_err(format!(
+                "{label} must be a mapping of `stride`, `attributes` and optionally `input_rate`"
+            ))
+        })?;
+        refuse_unaccepted_mapping_keys(&label, declared, VERTEX_INPUT_BINDING_KEYS)?;
+        let stride = optional_u32_in(declared, "stride")?.ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "{label} names no `stride`, the bytes from one vertex to the next"
+            ))
+        })?;
+        let input_rate = match optional_string_in(declared, "input_rate")? {
+            Some(spelled) => {
+                parse_wire_vocabulary_word("input rate", &spelled, VERTEX_INPUT_RATE_WIRE_NAMES)?
+            }
+            None => "vertex",
+        };
+        let wire_binding = PyDict::new(python);
+        wire_binding.set_item("binding", binding)?;
+        wire_binding.set_item("stride", stride)?;
+        wire_binding.set_item("input_rate", input_rate)?;
+        wire_bindings.append(wire_binding)?;
+
+        let attributes = declared.get_item("attributes")?.ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "{label} names no `attributes`, the inputs the vertex stage reads from it"
+            ))
+        })?;
+        for (position, attribute) in attributes.try_iter()?.enumerate() {
+            let attribute = attribute?;
+            let attribute_label = format!("{label}.attributes[{position}]");
+            let attribute = attribute.cast::<PyDict>().map_err(|_| {
+                PyTypeError::new_err(format!(
+                    "{attribute_label} must be a mapping of `location`, `format` and optionally \
+                     `offset`"
+                ))
+            })?;
+            refuse_unaccepted_mapping_keys(
+                &attribute_label,
+                attribute,
+                VERTEX_INPUT_ATTRIBUTE_KEYS,
+            )?;
+            let location = optional_u32_in(attribute, "location")?.ok_or_else(|| {
+                PyValueError::new_err(format!("{attribute_label} names no `location`"))
+            })?;
+            let format = optional_string_in(attribute, "format")?.ok_or_else(|| {
+                PyValueError::new_err(format!("{attribute_label} names no `format`"))
+            })?;
+            let wire_attribute = PyDict::new(python);
+            wire_attribute.set_item("binding", binding)?;
+            wire_attribute.set_item("location", location)?;
+            wire_attribute.set_item(
+                "format",
+                parse_wire_vocabulary_word(
+                    "vertex attribute format",
+                    &format,
+                    VERTEX_ATTRIBUTE_FORMAT_WIRE_NAMES,
+                )?,
+            )?;
+            wire_attribute
+                .set_item("offset", optional_u32_in(attribute, "offset")?.unwrap_or(0))?;
+            wire_attributes.append(wire_attribute)?;
+        }
+    }
+    Ok((wire_bindings, wire_attributes))
+}
+
+const GEOMETRY_BUFFER_USAGE_WIRE_NAMES: &[&str] = &["index", "vertex"];
+
+/// The wire spelling of each usage `create_geometry_buffer` was given, each once.
+pub(super) fn geometry_buffer_usage_to_wire(usage: &[String]) -> PyResult<Vec<&'static str>> {
+    let mut wire = Vec::with_capacity(usage.len());
+    for spelled in usage {
+        let word = parse_wire_vocabulary_word(
+            "geometry buffer usage",
+            spelled,
+            GEOMETRY_BUFFER_USAGE_WIRE_NAMES,
+        )?;
+        if !wire.contains(&word) {
+            wire.push(word);
+        }
+    }
+    if wire.is_empty() {
+        return Err(PyValueError::new_err(
+            "usage is empty; a geometry buffer is bound as \"vertex\", \"index\" or both",
+        ));
+    }
+    Ok(wire)
+}
+
+const INDEX_TYPE_WIRE_NAMES: &[&str] = &["uint16", "uint32"];
+
+/// The wire spelling of an index type and how many bytes one index takes.
+pub(super) fn index_type_to_wire(index_type: &str) -> PyResult<(&'static str, u64)> {
+    let word = parse_wire_vocabulary_word("index type", index_type, INDEX_TYPE_WIRE_NAMES)?;
+    Ok((word, if word == "uint16" { 2 } else { 4 }))
+}

@@ -325,6 +325,22 @@ pub enum VertexAttributeFormat {
     Rgba8Snorm,
 }
 
+impl VertexAttributeFormat {
+    /// How many bytes of a vertex one attribute of this format reads.
+    pub fn byte_size(self) -> u32 {
+        match self {
+            Self::R32Float
+            | Self::R32Uint
+            | Self::R32Sint
+            | Self::Rgba8Unorm
+            | Self::Rgba8Snorm => 4,
+            Self::Rg32Float | Self::Rg32Uint | Self::Rg32Sint => 8,
+            Self::Rgb32Float | Self::Rgb32Uint | Self::Rgb32Sint => 12,
+            Self::Rgba32Float | Self::Rgba32Uint | Self::Rgba32Sint => 16,
+        }
+    }
+}
+
 /// Whether a vertex input binding advances per-vertex or per-instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VertexInputRate {
@@ -625,6 +641,16 @@ pub struct GraphicsKernelDescriptor<'a> {
 pub enum IndexType {
     Uint16,
     Uint32,
+}
+
+impl IndexType {
+    /// How many bytes one index of this type takes.
+    pub fn byte_size(self) -> u64 {
+        match self {
+            Self::Uint16 => 2,
+            Self::Uint32 => 4,
+        }
+    }
 }
 
 /// Viewport rectangle for a draw when the pipeline declares dynamic viewport

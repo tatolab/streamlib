@@ -50,8 +50,9 @@ use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_kernels::{
-    HelperProcessGraphicsDraw, HelperProcessGraphicsKernelRegistration,
-    HelperProcessRayTracingKernelRegistration, compute_dispatch_wire_entry,
+    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices,
+    HelperProcessGraphicsKernelRegistration, HelperProcessRayTracingKernelRegistration,
+    compute_dispatch_wire_entry,
 };
 
 #[cfg(target_os = "linux")]

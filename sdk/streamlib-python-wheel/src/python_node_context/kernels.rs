@@ -16,13 +16,17 @@ use pyo3::types::PyList;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::python_helper_process_pixel_exchange::HelperProcessGraphicsDraw;
+use crate::python_helper_process_pixel_exchange::{
+    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices,
+};
 
+use super::geometry_buffer::PythonGeometryBuffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
-    encode_lowercase_hex, require_declared_push_constant_size, supplied_kernel_bindings_to_wire,
+    encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
+    supplied_kernel_bindings_to_wire,
 };
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
@@ -486,15 +490,27 @@ impl PythonGraphicsKernel {
     /// them. The pass discards each colour target's previous contents and
     /// starts from transparent black. Returns when the GPU work has retired and
     /// the pixels are visible.
+    ///
+    /// `vertex_buffers` fills the kernel's vertex input, one geometry buffer
+    /// per binding in order. With an `index_buffer` the draw is indexed: it
+    /// reads `index_count` indices of `index_type` from `first_index` — all of
+    /// them by default — each offset by `vertex_offset`. Without one it reads
+    /// `vertex_count` vertices from `first_vertex`.
     #[pyo3(signature = (
         bindings,
         color_targets,
         extent,
-        vertex_count,
+        vertex_count = None,
         instance_count = 1,
         first_vertex = 0,
         first_instance = 0,
         push_constants = None,
+        vertex_buffers = Vec::new(),
+        index_buffer = None,
+        index_type = "uint32",
+        index_count = None,
+        first_index = 0,
+        vertex_offset = 0,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -506,14 +522,72 @@ impl PythonGraphicsKernel {
         bindings: &Bound<'_, PyDict>,
         color_targets: &Bound<'_, PyAny>,
         extent: (u32, u32),
-        vertex_count: u32,
+        vertex_count: Option<u32>,
         instance_count: u32,
         first_vertex: u32,
         first_instance: u32,
         push_constants: Option<&[u8]>,
+        vertex_buffers: Vec<PyRef<'_, PythonGeometryBuffer>>,
+        index_buffer: Option<PyRef<'_, PythonGeometryBuffer>>,
+        index_type: &str,
+        index_count: Option<u32>,
+        first_index: u32,
+        vertex_offset: i32,
     ) -> PyResult<()> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
+            let vertex_buffer_surface_ids: Vec<String> = vertex_buffers
+                .iter()
+                .map(|vertex_buffer| vertex_buffer.surface_id.clone())
+                .collect();
+            let (vertex_count, indices) = match &index_buffer {
+                Some(index_buffer) => {
+                    if vertex_count.is_some() || first_vertex != 0 {
+                        return Err(PyValueError::new_err(
+                            "an indexed draw reads `index_count` indices from `first_index`, each \
+                             offset by `vertex_offset`; `vertex_count` and `first_vertex` are for a \
+                             draw with no index_buffer",
+                        ));
+                    }
+                    let (index_type, index_size) = index_type_to_wire(index_type)?;
+                    let index_count = match index_count {
+                        Some(index_count) => index_count,
+                        None => indices_held_past(
+                            index_buffer.byte_size / index_size,
+                            first_index,
+                            index_type,
+                        )?,
+                    };
+                    (
+                        0,
+                        Some(HelperProcessGraphicsDrawIndices {
+                            index_buffer_surface_id: &index_buffer.surface_id,
+                            index_type,
+                            index_count,
+                            first_index,
+                            vertex_offset,
+                        }),
+                    )
+                }
+                None => {
+                    if index_count.is_some()
+                        || first_index != 0
+                        || vertex_offset != 0
+                        || index_type != DEFAULT_INDEX_TYPE
+                    {
+                        return Err(PyValueError::new_err(
+                            "index_type, index_count, first_index and vertex_offset describe the \
+                             indices of an indexed draw, and this draw names no index_buffer",
+                        ));
+                    }
+                    let vertex_count = vertex_count.ok_or_else(|| {
+                        PyValueError::new_err(
+                            "a draw with no index_buffer reads `vertex_count` vertices; pass it",
+                        )
+                    })?;
+                    (vertex_count, None)
+                }
+            };
             let push_constants = push_constants.unwrap_or_default();
             require_declared_push_constant_size(self.push_constant_size, push_constants)?;
             let target_surface_ids = PyList::empty(python);
@@ -554,6 +628,8 @@ impl PythonGraphicsKernel {
                     first_instance,
                     extent_width: extent.0,
                     extent_height: extent.1,
+                    vertex_buffer_surface_ids: &vertex_buffer_surface_ids,
+                    indices,
                 },
             )
         }
@@ -569,6 +645,12 @@ impl PythonGraphicsKernel {
                 first_vertex,
                 first_instance,
                 push_constants,
+                vertex_buffers,
+                index_buffer,
+                index_type,
+                index_count,
+                first_index,
+                vertex_offset,
             );
             Err(gpu_unreachable_from_a_helper_process_error())
         }
@@ -744,6 +826,31 @@ pub(super) fn bound_surface_id(name: &str, bound_to: &Bound<'_, PyAny>) -> PyRes
     bound_to.extract::<String>().map_err(|_| {
         PyTypeError::new_err(format!(
             "binding {name:?} must be a GpuSurfaceHandle or a surface id string"
+        ))
+    })
+}
+
+/// The index type a draw's signature defaults to; a draw with no index buffer
+/// refuses any other, since it would name indices it never reads.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const DEFAULT_INDEX_TYPE: &str = "uint32";
+
+/// How many indices an indexed draw reads when it names no `index_count`:
+/// every one the buffer holds from `first_index` on.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn indices_held_past(indices_held: u64, first_index: u32, index_type: &str) -> PyResult<u32> {
+    let remaining = indices_held
+        .checked_sub(u64::from(first_index))
+        .ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "first_index {first_index} is past the {indices_held} {index_type} indices the \
+                 index buffer holds"
+            ))
+        })?;
+    u32::try_from(remaining).map_err(|_| {
+        PyValueError::new_err(format!(
+            "the index buffer holds {remaining} indices past first_index, more than one draw \
+             reads; pass index_count"
         ))
     })
 }

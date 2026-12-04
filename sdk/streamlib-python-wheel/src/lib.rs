@@ -97,6 +97,7 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonGraphicsKernel>()?;
     module.add_class::<python_node_context::PythonRayTracingKernel>()?;
     module.add_class::<python_node_context::PythonAccelerationStructureHandle>()?;
+    module.add_class::<python_node_context::PythonGeometryBuffer>()?;
     module.add_class::<python_node_context::PythonKernelDispatchBatch>()?;
     module.add_class::<python_node_context::PythonLinkInputDataReader>()?;
     module.add_class::<python_node_context::PythonLinkOutputDataWriter>()?;

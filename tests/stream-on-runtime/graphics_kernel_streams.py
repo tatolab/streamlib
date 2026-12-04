@@ -5,17 +5,20 @@
 
 A kernel probe needs no upstream: it acquires its own input texture and colour
 target and reports from `setup`, so its stream is one node. The rendered-frame
-reader is the exception — it reads, downstream, the frame a producer rendered.
+readers are the exception — each reads, downstream, the frame a producer
+rendered.
 """
 
 from tatolab.stream import StreamBuilder, graph_generator
 
 from graphics_kernel_probes import (
     FullscreenTriangleDrawProbe,
+    GeometryBufferRefusalProbe,
     GraphicsBindingRefusalProbe,
     GraphicsBufferBindingRefusalProbe,
     GraphicsPassShapeRefusalProbe,
     GraphicsStageMismatchProbe,
+    IndexedQuadsFrameProducer,
     RenderedFrameCpuReader,
     RenderedTextureFrameProducer,
 )
@@ -47,8 +50,22 @@ def graphics_pass_shape_refusal_probe_alone(stream_builder: StreamBuilder) -> No
 
 
 @graph_generator
+def geometry_buffer_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
+    stream_builder.add(GeometryBufferRefusalProbe)
+
+
+@graph_generator
 def rendered_texture_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
     producer = stream_builder.add(RenderedTextureFrameProducer)
+    reader = stream_builder.add(RenderedFrameCpuReader)
+    stream_builder.connect(
+        producer.output("video_to_downstream"), reader.input("video_from_upstream")
+    )
+
+
+@graph_generator
+def indexed_quads_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
+    producer = stream_builder.add(IndexedQuadsFrameProducer)
     reader = stream_builder.add(RenderedFrameCpuReader)
     stream_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")

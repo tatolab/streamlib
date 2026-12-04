@@ -186,11 +186,11 @@ pub struct GpuContext {
         >,
     >,
     buffer_texture_cache: Arc<Mutex<HashMap<String, Texture>>>,
-    /// Tensor storage buffers a helper process acquired, keyed by pool slot —
-    /// the parent-wide map a dispatch in any helper binds another helper's
-    /// tensor surface from.
+    /// Buffers a helper process acquired or created, keyed by pool slot — the
+    /// parent-wide map a dispatch in any helper binds another helper's tensor
+    /// surface from, and a draw pulls its vertices and indices from.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    storage_buffer_registrations: Arc<Mutex<HashMap<String, crate::core::rhi::Buffer>>>,
+    buffer_registrations: Arc<Mutex<HashMap<String, crate::core::rhi::Buffer>>>,
     /// Engine-wide cache of `(src, dst)`-keyed color converters. Per-frame
     /// `ResolvedColorInfo` lives in push constants, so a single cached
     /// converter handles every variation of source color description.
@@ -339,7 +339,7 @@ impl GpuContext {
             surface_export_stagings: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             buffer_texture_cache,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            storage_buffer_registrations: Arc::new(Mutex::new(HashMap::new())),
+            buffer_registrations: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             color_converter_cache: Arc::new(RwLock::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

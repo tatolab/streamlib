@@ -13,6 +13,7 @@ use super::super::surface_bound_kernel_binding::{
     resolve_planned_surface_bound_kernel_bindings,
     transition_bound_kernel_inputs_into_descriptor_layouts,
 };
+use super::geometry_buffers::resolve_and_check_the_geometry_of_one_draw;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGraphicsBindingKind, EscalateRequestRegisterGraphicsKernel,
@@ -27,8 +28,12 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode,
     EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationFrontFace,
     EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationPolygonMode,
-    EscalateRequestRegisterGraphicsKernelPipelineStateTopology, EscalateRequestRunGraphicsDraw,
-    EscalateRequestRunGraphicsDrawDrawKind,
+    EscalateRequestRegisterGraphicsKernelPipelineStateTopology,
+    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute,
+    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat,
+    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding,
+    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate,
+    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawDrawKind,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
@@ -179,9 +184,10 @@ pub(super) fn prepare_graphics_kernel_registration(
 /// 3. `pipeline_state` names a shape a draw cannot run — MSAA, other than
 ///    exactly one colour attachment, `depth_stencil_enabled` or an
 ///    `attachment_depth_format` (the offscreen pass a draw runs through
-///    attaches colour targets only), a `vertex_input_bindings` or
-///    `vertex_input_attributes` entry (no escalate op mints a vertex buffer to
-///    fill one), an unknown colour format, or a write mask no channel owns.
+///    attaches colour targets only), a vertex input whose attributes name an
+///    undeclared binding, repeat a binding or a location, or overrun their
+///    binding's stride, an unknown colour format, or a write mask no channel
+///    owns.
 /// 4. The blobs' `OpName` decorations were stripped — bindings resolve by name,
 ///    so an unnamed binding cannot be bound at all.
 /// 5. The declaration disagrees with reflection on a name, a kind, or a stage.
@@ -267,14 +273,14 @@ pub(in super::super) fn handle_register_graphics_kernel(
 /// retired and the writes to the colour targets are visible to any later
 /// submission on the same device.
 ///
-/// Three shapes the wire carries have no host path and are refused rather than
-/// silently dropped:
-/// - `vertex_buffers` / `index_buffer` / an indexed draw. The setters take a
-///   [`crate::core::rhi::Buffer`] made with VERTEX or INDEX usage, and no
-///   escalate op mints one — a helper can acquire a pixel buffer, a texture or
-///   an image, none of which those setters accept.
-/// - `depth_target_uuid`. The offscreen pass attaches colour targets only, so a
-///   depth attachment would never be tested against.
+/// Vertex and index buffers are geometry buffers the helper created, each
+/// checked against the kernel's vertex input before anything binds; see
+/// [`resolve_and_check_the_geometry_of_one_draw`].
+///
+/// Two shapes the wire carries have no host path and are refused rather than
+/// silently dropped: `depth_target_uuid`, because the offscreen pass attaches
+/// colour targets only so a depth attachment would never be tested against,
+/// and any count of colour targets other than exactly one.
 ///
 /// Every binding error raises before anything is submitted, and names the
 /// kernel's own bindings so the caller can see what it should have supplied.
@@ -283,26 +289,7 @@ pub(in super::super) fn handle_run_graphics_draw(
     rid: String,
     req: EscalateRequestRunGraphicsDraw,
 ) -> EscalateResponse {
-    let unsupported = if !req.vertex_buffers.is_empty() {
-        Some(format!(
-            "vertex_buffers names {} buffer(s), and no escalate op mints a VertexBuffer — a \
-             helper can acquire a pixel buffer, a texture or an image, and the vertex-buffer \
-             setter takes none of them. Fabricate vertices from gl_VertexIndex instead",
-            req.vertex_buffers.len()
-        ))
-    } else if req.index_buffer.is_some()
-        || matches!(
-            req.draw.kind,
-            EscalateRequestRunGraphicsDrawDrawKind::DrawIndexed
-        )
-    {
-        Some(
-            "an indexed draw needs an IndexBuffer, and no escalate op mints one — a helper can \
-             acquire a pixel buffer, a texture or an image, and the index-buffer setter takes \
-             none of them"
-                .to_string(),
-        )
-    } else if req.depth_target_uuid.is_some() {
+    let unsupported = if req.depth_target_uuid.is_some() {
         Some(
             "depth_target_uuid is set, and the offscreen pass this op drives attaches colour \
              targets only — the depth attachment would never be tested against"
@@ -382,7 +369,7 @@ pub(super) fn bind_and_render_graphics_kernel(
     push_constants: &[u8],
 ) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
     use crate::core::error::Error;
-    use crate::core::rhi::{DrawCall, ScissorRect, Viewport, VulkanLayout};
+    use crate::core::rhi::{DrawCall, DrawIndexedCall, ScissorRect, Viewport, VulkanLayout};
     use crate::vulkan::rhi::{OffscreenColorTarget, OffscreenDraw, VulkanStage};
 
     let (kernel, input_transition_recorder_slot) =
@@ -407,6 +394,10 @@ pub(super) fn bind_and_render_graphics_kernel(
         })
         .collect();
     let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)?;
+    // Resolved and checked before anything binds, and held across the render
+    // so no buffer a draw reads is freed under it.
+    let geometry =
+        resolve_and_check_the_geometry_of_one_draw(host_gpu_context, kernel.vertex_input(), req)?;
 
     // Held across the render, not consumed by the bind loop: a registration is
     // a refcount on the texture the descriptor set now points at, and dropping
@@ -475,6 +466,23 @@ pub(super) fn bind_and_render_graphics_kernel(
         }
     }
 
+    for vertex_buffer in &geometry.vertex_buffers {
+        kernel.set_vertex_buffer(
+            req.frame_index,
+            vertex_buffer.binding,
+            &vertex_buffer.buffer,
+            vertex_buffer.offset,
+        )?;
+    }
+    if let Some(index_buffer) = &geometry.index_buffer {
+        kernel.set_index_buffer(
+            req.frame_index,
+            &index_buffer.buffer,
+            index_buffer.offset,
+            index_buffer.index_type,
+        )?;
+    }
+
     // A kernel that declares push constants must be given them even when the
     // payload is empty, so `set_push_constants` produces the size mismatch
     // rather than the draw running against whatever the kernel's staged buffer
@@ -483,26 +491,41 @@ pub(super) fn bind_and_render_graphics_kernel(
         kernel.set_push_constants(req.frame_index, push_constants)?;
     }
 
-    let draw = OffscreenDraw::Draw(DrawCall {
-        vertex_count: req.draw.vertex_count,
-        instance_count: req.draw.instance_count,
-        first_vertex: req.draw.first_vertex,
-        first_instance: req.draw.first_instance,
-        viewport: req.viewport.as_ref().map(|v| Viewport {
-            x: v.x,
-            y: v.y,
-            width: v.width,
-            height: v.height,
-            min_depth: v.min_depth,
-            max_depth: v.max_depth,
-        }),
-        scissor: req.scissor.as_ref().map(|s| ScissorRect {
-            x: s.x,
-            y: s.y,
-            width: s.width,
-            height: s.height,
-        }),
+    let viewport = req.viewport.as_ref().map(|v| Viewport {
+        x: v.x,
+        y: v.y,
+        width: v.width,
+        height: v.height,
+        min_depth: v.min_depth,
+        max_depth: v.max_depth,
     });
+    let scissor = req.scissor.as_ref().map(|s| ScissorRect {
+        x: s.x,
+        y: s.y,
+        width: s.width,
+        height: s.height,
+    });
+    let draw = match req.draw.kind {
+        EscalateRequestRunGraphicsDrawDrawKind::Draw => OffscreenDraw::Draw(DrawCall {
+            vertex_count: req.draw.vertex_count,
+            instance_count: req.draw.instance_count,
+            first_vertex: req.draw.first_vertex,
+            first_instance: req.draw.first_instance,
+            viewport,
+            scissor,
+        }),
+        EscalateRequestRunGraphicsDrawDrawKind::DrawIndexed => {
+            OffscreenDraw::DrawIndexed(DrawIndexedCall {
+                index_count: req.draw.index_count,
+                instance_count: req.draw.instance_count,
+                first_index: req.draw.first_index,
+                vertex_offset: req.draw.vertex_offset,
+                first_instance: req.draw.first_instance,
+                viewport,
+                scissor,
+            })
+        }
+    };
 
     // `clear_color: None` would load an attachment the pass has just
     // transitioned from UNDEFINED, whose contents are undefined by then. The
@@ -603,15 +626,15 @@ macro_rules! blend_op_from_wire {
 ///
 /// Refuses what a draw over this op has no path for — MSAA beyond one sample,
 /// other than exactly one colour attachment, either half of a depth attachment,
-/// either half of a vertex input, a colour format the texture vocabulary doesn't
-/// name, and a write mask naming a bit no channel owns.
+/// a vertex input that disagrees with itself, a colour format the texture
+/// vocabulary doesn't name, and a write mask naming a bit no channel owns.
 pub(super) fn graphics_pipeline_state_from_wire(
     p: EscalateRequestRegisterGraphicsKernelPipelineState,
 ) -> std::result::Result<crate::core::rhi::GraphicsPipelineState, String> {
     use crate::core::rhi::{
         AttachmentFormats, ColorBlendAttachment, ColorBlendState, ColorWriteMask, CullMode,
         DepthStencilState, FrontFace, GraphicsDynamicState, GraphicsPipelineState,
-        MultisampleState, PolygonMode, PrimitiveTopology, RasterizationState, VertexInputState,
+        MultisampleState, PolygonMode, PrimitiveTopology, RasterizationState,
     };
 
     if p.multisample_samples != 1 {
@@ -648,28 +671,8 @@ pub(super) fn graphics_pipeline_state_from_wire(
         );
     }
 
-    // A pipeline pulling from a vertex binding could register and then never
-    // draw: `run_graphics_draw` refuses `vertex_buffers` because no escalate op
-    // mints a vertex buffer, and the kernel refuses a declared binding whose
-    // buffer was never set at every draw. Refused here, the caller meets the
-    // reason where the shape is asked for rather than a submission away from it.
-    if !p.vertex_input_bindings.is_empty() {
-        return Err(format!(
-            "vertex_input_bindings names {} binding(s), and no escalate op mints a VertexBuffer to \
-             fill one — a helper can acquire a pixel buffer, a texture or an image, and the \
-             vertex-buffer setter takes none of them, so this pipeline would register and then be \
-             refused at every draw. Fabricate vertices from gl_VertexIndex instead",
-            p.vertex_input_bindings.len()
-        ));
-    }
-    if !p.vertex_input_attributes.is_empty() {
-        return Err(format!(
-            "vertex_input_attributes names {} attribute(s), and an attribute is pulled from a \
-             vertex binding no escalate op can mint a buffer for. Fabricate vertices from \
-             gl_VertexIndex instead",
-            p.vertex_input_attributes.len()
-        ));
-    }
+    let vertex_input =
+        vertex_input_state_from_wire(&p.vertex_input_bindings, &p.vertex_input_attributes)?;
 
     let topology = match p.topology {
         EscalateRequestRegisterGraphicsKernelPipelineStateTopology::PointList => {
@@ -787,7 +790,7 @@ pub(super) fn graphics_pipeline_state_from_wire(
 
     Ok(GraphicsPipelineState {
         topology,
-        vertex_input: VertexInputState::None,
+        vertex_input,
         rasterization,
         multisample: MultisampleState {
             samples: p.multisample_samples,
@@ -796,5 +799,133 @@ pub(super) fn graphics_pipeline_state_from_wire(
         color_blend,
         attachment_formats,
         dynamic_state,
+    })
+}
+
+/// The RHI vertex input the wire's two flat arrays describe, refusing
+/// attributes that name a binding the arrays do not declare, a binding or a
+/// location declared twice, and an attribute reaching past its binding's
+/// stride. Both arrays empty is a vertex stage that makes its own positions.
+/// The vertex-input limits every Vulkan device guarantees at least
+/// (`maxVertexInputBindings`, `maxVertexInputAttributes`,
+/// `maxVertexInputBindingStride`, `maxVertexInputAttributeOffset`). A wire
+/// shape is held to these floors so a pipeline is never created past what the
+/// device it lands on supports.
+const VERTEX_INPUT_BINDINGS_EVERY_DEVICE_SUPPORTS: u32 = 16;
+const VERTEX_INPUT_ATTRIBUTES_EVERY_DEVICE_SUPPORTS: u32 = 16;
+const VERTEX_INPUT_BINDING_STRIDE_EVERY_DEVICE_SUPPORTS: u32 = 2048;
+const VERTEX_INPUT_ATTRIBUTE_OFFSET_EVERY_DEVICE_SUPPORTS: u32 = 2047;
+
+fn vertex_input_state_from_wire(
+    wire_bindings: &[EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding],
+    wire_attributes: &[EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute],
+) -> std::result::Result<crate::core::rhi::VertexInputState, String> {
+    use crate::core::rhi::{
+        VertexAttributeFormat, VertexInputAttribute, VertexInputBinding, VertexInputRate,
+        VertexInputState,
+    };
+    use EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat as W;
+
+    if wire_bindings.is_empty() && wire_attributes.is_empty() {
+        return Ok(VertexInputState::None);
+    }
+    let mut bindings: Vec<VertexInputBinding> = Vec::with_capacity(wire_bindings.len());
+    for wire in wire_bindings {
+        if wire.binding >= VERTEX_INPUT_BINDINGS_EVERY_DEVICE_SUPPORTS {
+            return Err(format!(
+                "vertex_input_bindings declares binding {}, and bindings run 0..\
+                 {VERTEX_INPUT_BINDINGS_EVERY_DEVICE_SUPPORTS} on every device",
+                wire.binding
+            ));
+        }
+        if wire.stride > VERTEX_INPUT_BINDING_STRIDE_EVERY_DEVICE_SUPPORTS {
+            return Err(format!(
+                "binding {}'s stride of {} is past the \
+                 {VERTEX_INPUT_BINDING_STRIDE_EVERY_DEVICE_SUPPORTS} bytes every device supports",
+                wire.binding, wire.stride
+            ));
+        }
+        if bindings.iter().any(|b| b.binding == wire.binding) {
+            return Err(format!(
+                "vertex_input_bindings declares binding {} twice",
+                wire.binding
+            ));
+        }
+        bindings.push(VertexInputBinding {
+            binding: wire.binding,
+            stride: wire.stride,
+            input_rate: match wire.input_rate {
+                EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate::Vertex => {
+                    VertexInputRate::Vertex
+                }
+                EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate::Instance => {
+                    VertexInputRate::Instance
+                }
+            },
+        });
+    }
+    let mut attributes: Vec<VertexInputAttribute> = Vec::with_capacity(wire_attributes.len());
+    for wire in wire_attributes {
+        if wire.location >= VERTEX_INPUT_ATTRIBUTES_EVERY_DEVICE_SUPPORTS {
+            return Err(format!(
+                "vertex_input_attributes declares location {}, and locations run 0..\
+                 {VERTEX_INPUT_ATTRIBUTES_EVERY_DEVICE_SUPPORTS} on every device",
+                wire.location
+            ));
+        }
+        if wire.offset > VERTEX_INPUT_ATTRIBUTE_OFFSET_EVERY_DEVICE_SUPPORTS {
+            return Err(format!(
+                "vertex input location {} starts at byte {}, past the \
+                 {VERTEX_INPUT_ATTRIBUTE_OFFSET_EVERY_DEVICE_SUPPORTS} every device supports",
+                wire.location, wire.offset
+            ));
+        }
+        let Some(binding) = bindings.iter().find(|b| b.binding == wire.binding) else {
+            return Err(format!(
+                "vertex input location {} reads binding {}, which vertex_input_bindings does not \
+                 declare",
+                wire.location, wire.binding
+            ));
+        };
+        if attributes.iter().any(|a| a.location == wire.location) {
+            return Err(format!(
+                "vertex_input_attributes declares location {} twice",
+                wire.location
+            ));
+        }
+        let format = match wire.format {
+            W::R32Float => VertexAttributeFormat::R32Float,
+            W::R32Sint => VertexAttributeFormat::R32Sint,
+            W::R32Uint => VertexAttributeFormat::R32Uint,
+            W::Rg32Float => VertexAttributeFormat::Rg32Float,
+            W::Rg32Sint => VertexAttributeFormat::Rg32Sint,
+            W::Rg32Uint => VertexAttributeFormat::Rg32Uint,
+            W::Rgb32Float => VertexAttributeFormat::Rgb32Float,
+            W::Rgb32Sint => VertexAttributeFormat::Rgb32Sint,
+            W::Rgb32Uint => VertexAttributeFormat::Rgb32Uint,
+            W::Rgba32Float => VertexAttributeFormat::Rgba32Float,
+            W::Rgba32Sint => VertexAttributeFormat::Rgba32Sint,
+            W::Rgba32Uint => VertexAttributeFormat::Rgba32Uint,
+            W::Rgba8Snorm => VertexAttributeFormat::Rgba8Snorm,
+            W::Rgba8Unorm => VertexAttributeFormat::Rgba8Unorm,
+        };
+        let attribute_end = u64::from(wire.offset) + u64::from(format.byte_size());
+        if binding.stride != 0 && attribute_end > u64::from(binding.stride) {
+            return Err(format!(
+                "vertex input location {} reads bytes {}..{attribute_end} of each vertex, past \
+                 binding {}'s stride of {}",
+                wire.location, wire.offset, wire.binding, binding.stride
+            ));
+        }
+        attributes.push(VertexInputAttribute {
+            location: wire.location,
+            binding: wire.binding,
+            format,
+            offset: wire.offset,
+        });
+    }
+    Ok(VertexInputState::Buffers {
+        bindings,
+        attributes,
     })
 }

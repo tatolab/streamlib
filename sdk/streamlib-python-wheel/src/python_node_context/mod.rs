@@ -7,6 +7,7 @@ use pyo3::prelude::*;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod computed_kernel_tests;
 mod format_vocabulary;
+mod geometry_buffer;
 mod gpu_context;
 mod gpu_surface_check_out_lease;
 mod gpu_surface_device_tensor_scope;
@@ -19,6 +20,7 @@ mod runtime_context;
 mod store_scoped_to_this_node;
 
 pub(crate) use format_vocabulary::parse_pixel_format_name;
+pub(crate) use geometry_buffer::PythonGeometryBuffer;
 pub(crate) use gpu_context::{
     PooledGpuFrameClaimHeldByARead, PythonGpuContextFullAccess, PythonGpuContextLimitedAccess,
     gpu_operation_error,

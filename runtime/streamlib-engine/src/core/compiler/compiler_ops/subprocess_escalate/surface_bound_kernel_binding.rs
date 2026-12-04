@@ -220,7 +220,7 @@ fn resolve_tensor_storage_buffer(
     surface_id: &str,
 ) -> crate::core::error::Result<crate::core::rhi::Buffer> {
     host_gpu_context
-        .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
+        .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
         .map_err(|e| {
             crate::core::error::Error::GpuError(format!(
                 "binding `{binding_name}` names surface {surface_id:?}, which this graph \

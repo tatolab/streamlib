@@ -82,10 +82,11 @@ pub(crate) enum RegisteredHandle {
         produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
         consume_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
     },
-    /// Tensor storage buffer handed out via `AcquireStorageBuffer`, registered
-    /// with surface-share and the parent-wide storage buffer map.
+    /// A buffer in the parent-wide buffer map: a tensor storage buffer from
+    /// `AcquireStorageBuffer`, also registered with surface-share, or a
+    /// geometry buffer from `CreateGeometryBuffer`, which only a draw reads.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    StorageBuffer { buffer: crate::core::rhi::Buffer },
+    Buffer { buffer: crate::core::rhi::Buffer },
 }
 
 impl RegisteredHandle {
@@ -99,7 +100,7 @@ impl RegisteredHandle {
             #[cfg(target_os = "linux")]
             Self::Image { .. } => true,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::StorageBuffer { .. } => false,
+            Self::Buffer { .. } => false,
         }
     }
 
@@ -111,7 +112,7 @@ impl RegisteredHandle {
             #[cfg(target_os = "linux")]
             Self::Image { .. } => false,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::StorageBuffer { .. } => false,
+            Self::Buffer { .. } => false,
         }
     }
 
@@ -131,19 +132,19 @@ impl RegisteredHandle {
             #[cfg(target_os = "linux")]
             Self::Image { .. } => {}
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::StorageBuffer { .. } => {}
+            Self::Buffer { .. } => {}
         }
     }
 
-    /// Whether releasing this handle also owes the parent-wide storage buffer
-    /// map an eviction.
+    /// Whether releasing this handle also owes the parent-wide buffer map an
+    /// eviction.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn is_storage_buffer_backed(&self) -> bool {
+    pub(crate) fn is_buffer_backed(&self) -> bool {
         match self {
             Self::PixelBuffer(_) | Self::Texture { .. } => false,
             #[cfg(target_os = "linux")]
             Self::Image { .. } => false,
-            Self::StorageBuffer { .. } => true,
+            Self::Buffer { .. } => true,
         }
     }
 }
@@ -537,10 +538,10 @@ pub(crate) fn release_surface_share_and_parent_caches_for_handle(
             .forget_pixel_buffer_looked_up_through_the_surface_store(handle_id);
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if removed_handle.is_storage_buffer_backed() {
+    if removed_handle.is_buffer_backed() {
         sandbox
             .host_inner()
-            .unregister_storage_buffer_from_the_parent_wide_map(handle_id);
+            .unregister_buffer_from_the_parent_wide_map(handle_id);
     }
 }
 
@@ -626,7 +627,7 @@ pub(super) fn release_surface_share_surface(
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if (cfg!(target_os = "linux")
         || removed_handle.is_texture_backed()
-        || removed_handle.is_storage_buffer_backed())
+        || removed_handle.is_buffer_backed())
         && let Some(store) = sandbox.surface_store()
         && let Err(e) = store.release(handle_id)
     {

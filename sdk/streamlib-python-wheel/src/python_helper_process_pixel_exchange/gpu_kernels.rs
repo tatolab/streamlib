@@ -63,6 +63,21 @@ pub(crate) struct HelperProcessGraphicsDraw<'a, 'py> {
     pub(crate) first_instance: u32,
     pub(crate) extent_width: u32,
     pub(crate) extent_height: u32,
+    /// The geometry buffer each vertex input binding pulls from, by binding
+    /// index.
+    pub(crate) vertex_buffer_surface_ids: &'a [String],
+    /// What an indexed draw reads its indices from; `None` for a draw driven
+    /// by `vertex_count`.
+    pub(crate) indices: Option<HelperProcessGraphicsDrawIndices<'a>>,
+}
+
+/// The index buffer of an indexed draw and the range of it the draw reads.
+pub(crate) struct HelperProcessGraphicsDrawIndices<'a> {
+    pub(crate) index_buffer_surface_id: &'a str,
+    pub(crate) index_type: &'static str,
+    pub(crate) index_count: u32,
+    pub(crate) first_index: u32,
+    pub(crate) vertex_offset: i32,
 }
 
 /// Everything a `register_ray_tracing_kernel` carries beyond the op name.
@@ -231,17 +246,40 @@ impl HelperProcessGpuExchangeClient {
         draw: &HelperProcessGraphicsDraw<'_, '_>,
     ) -> PyResult<()> {
         let draw_call = PyDict::new(python);
-        draw_call.set_item("kind", "draw")?;
         draw_call.set_item("vertex_count", draw.vertex_count)?;
         draw_call.set_item("instance_count", draw.instance_count)?;
         draw_call.set_item("first_vertex", draw.first_vertex)?;
         draw_call.set_item("first_instance", draw.first_instance)?;
-        // Present because the wire shape is regular, and ignored host-side for
-        // a non-indexed draw — which is the only kind reachable from here,
-        // since no escalate op mints an index buffer.
-        draw_call.set_item("first_index", 0u32)?;
-        draw_call.set_item("index_count", 0u32)?;
-        draw_call.set_item("vertex_offset", 0i32)?;
+        // Every field is present because the wire shape is regular; the host
+        // reads the ones the draw's kind uses.
+        let index_buffer = match &draw.indices {
+            Some(indices) => {
+                draw_call.set_item("kind", "draw_indexed")?;
+                draw_call.set_item("first_index", indices.first_index)?;
+                draw_call.set_item("index_count", indices.index_count)?;
+                draw_call.set_item("vertex_offset", indices.vertex_offset)?;
+                let index_buffer = PyDict::new(python);
+                index_buffer.set_item("surface_uuid", indices.index_buffer_surface_id)?;
+                index_buffer.set_item("offset", "0")?;
+                index_buffer.set_item("index_type", indices.index_type)?;
+                Some(index_buffer)
+            }
+            None => {
+                draw_call.set_item("kind", "draw")?;
+                draw_call.set_item("first_index", 0u32)?;
+                draw_call.set_item("index_count", 0u32)?;
+                draw_call.set_item("vertex_offset", 0i32)?;
+                None
+            }
+        };
+        let vertex_buffers = PyList::empty(python);
+        for (binding, surface_id) in draw.vertex_buffer_surface_ids.iter().enumerate() {
+            let vertex_buffer = PyDict::new(python);
+            vertex_buffer.set_item("binding", binding)?;
+            vertex_buffer.set_item("offset", "0")?;
+            vertex_buffer.set_item("surface_uuid", surface_id)?;
+            vertex_buffers.append(vertex_buffer)?;
+        }
 
         let op = PyDict::new(python);
         op.set_item("op", "run_graphics_draw")?;
@@ -253,10 +291,10 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("extent_height", draw.extent_height)?;
         op.set_item("frame_index", 0u32)?;
         op.set_item("push_constants_hex", draw.push_constants_hex)?;
-        // No escalate op mints a VertexBuffer, so this array is always empty
-        // and the shaders fabricate their vertices from the vertex index. The
-        // field is required on the wire, and the host refuses a non-empty one.
-        op.set_item("vertex_buffers", PyList::empty(python))?;
+        op.set_item("vertex_buffers", vertex_buffers)?;
+        if let Some(index_buffer) = index_buffer {
+            op.set_item("index_buffer", index_buffer)?;
+        }
         // `viewport` / `scissor` are omitted: the host fills them with the
         // render area, which is the whole target this op ever draws into.
         let run_response =
@@ -348,6 +386,34 @@ impl HelperProcessGpuExchangeClient {
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         response_field(&response, "handle_id")?.extract()
+    }
+
+    /// Create a buffer a draw pulls vertices or indices from, filled with
+    /// `data_hex`, and take back the surface id the parent registered it under.
+    pub(crate) fn create_geometry_buffer(
+        &self,
+        python: Python<'_>,
+        data_hex: &str,
+        usage: &[&'static str],
+    ) -> PyResult<String> {
+        let op = PyDict::new(python);
+        op.set_item("op", "create_geometry_buffer")?;
+        op.set_item("data_hex", data_hex)?;
+        op.set_item("usage", usage)?;
+        let response =
+            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
+        response_field(&response, "handle_id")?.extract()
+    }
+
+    /// Hand a geometry buffer this helper created back to the parent, which
+    /// frees it once no draw holds it.
+    pub(crate) fn release_geometry_buffer(&self, python: Python<'_>, surface_id: &str) {
+        self.release_to_the_parent_logging_a_failure(
+            python,
+            surface_id,
+            "geometry buffer",
+            "its device memory",
+        );
     }
 
     /// Hand an acceleration structure this helper built back to the parent,

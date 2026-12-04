@@ -106,7 +106,7 @@ fn a_tensor_storage_buffer_registers_its_shape_and_leaves_every_table_on_release
     assert!(checkout.exporting_device_uuid.is_some());
     let registered = sandbox
         .host_inner()
-        .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(&surface_id)
+        .resolve_buffer_from_the_parent_wide_map_by_surface_id(&surface_id)
         .expect("the parent-wide map resolves the tensor by its id");
     assert_eq!(registered.byte_size(), expected_layout.byte_size());
     drop(registered);
@@ -128,7 +128,7 @@ fn a_tensor_storage_buffer_registers_its_shape_and_leaves_every_table_on_release
     assert!(matches!(
         sandbox
             .host_inner()
-            .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(&surface_id),
+            .resolve_buffer_from_the_parent_wide_map_by_surface_id(&surface_id),
         Err(Error::NotFound(_))
     ));
     live_service.stop();
@@ -186,7 +186,7 @@ fn a_tensor_storage_buffer_crosses_on_a_byte_shaped_iosurface_and_leaves_every_t
         assert_eq!(registration.iosurface.height(), row_count, "{shape:?}");
         let registered = sandbox
             .host_inner()
-            .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(&surface_id)
+            .resolve_buffer_from_the_parent_wide_map_by_surface_id(&surface_id)
             .expect("the parent-wide map resolves the tensor by its id");
         assert_eq!(
             registered.byte_size(),
@@ -221,7 +221,7 @@ fn a_tensor_storage_buffer_crosses_on_a_byte_shaped_iosurface_and_leaves_every_t
         assert!(matches!(
             sandbox
                 .host_inner()
-                .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(&surface_id),
+                .resolve_buffer_from_the_parent_wide_map_by_surface_id(&surface_id),
             Err(Error::NotFound(_))
         ));
     }
@@ -291,7 +291,7 @@ fn a_tensor_storage_buffer_pool_never_rewrites_a_tensor_a_consumer_holds() {
     );
     sandbox
         .host_inner()
-        .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(&held_tensor)
+        .resolve_buffer_from_the_parent_wide_map_by_surface_id(&held_tensor)
         .expect("the held tensor still resolves");
     let recycled_tensor = while_held
         .iter()
@@ -306,7 +306,7 @@ fn a_tensor_storage_buffer_pool_never_rewrites_a_tensor_a_consumer_holds() {
         matches!(
             sandbox
                 .host_inner()
-                .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(recycled_tensor),
+                .resolve_buffer_from_the_parent_wide_map_by_surface_id(recycled_tensor),
             Err(Error::SurfaceFrameRecycled { .. })
         ),
         "a recycled tensor's id {recycled_tensor} must be refused as recycled"
@@ -335,7 +335,7 @@ fn a_tensor_storage_buffer_pool_never_rewrites_a_tensor_a_consumer_holds() {
         assert!(
             sandbox
                 .host_inner()
-                .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(pool_slot_key)
+                .resolve_buffer_from_the_parent_wide_map_by_surface_id(pool_slot_key)
                 .is_err(),
             "teardown left tensor slot {pool_slot_key} in the parent-wide map"
         );

@@ -85,7 +85,7 @@ fn pooled_resource_strong_count(registered_handle: &RegisteredHandle) -> Option<
     match registered_handle {
         RegisteredHandle::Texture { texture, .. } => Some(texture.texture().strong_count()),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        RegisteredHandle::StorageBuffer { buffer } => Some(buffer.strong_count()),
+        RegisteredHandle::Buffer { buffer } => Some(buffer.strong_count()),
         _ => None,
     }
 }
