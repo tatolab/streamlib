@@ -198,7 +198,7 @@ jobs:
       ref: ${{ inputs.tag_name }}
   # A pure-Python module: one `py3-none-any` wheel installs on every machine,
   # so it needs no manylinux or Apple Silicon build. A wheel only, as for every
-  # extension: an sdist would archive LICENSE as the symlink it is here.
+  # module: a module project's archive carries wheels and no sdist.
   build-tatolab-ai-distribution:
     name: tatolab-ai wheel
     runs-on: ubuntu-26.04

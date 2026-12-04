@@ -12,9 +12,7 @@ tensor the node publishes.
 
 from __future__ import annotations
 
-import urllib.request
 from collections.abc import Callable
-from pathlib import Path
 from typing import Annotated, Any
 
 import numpy
@@ -29,8 +27,10 @@ from tatolab.stream import (
     StreamDelivery,
     Tensor,
     Texture,
+    TexturePixelFormats,
     Transform,
     computed,
+    log,
     node,
 )
 
@@ -41,18 +41,18 @@ from .face_landmark_values import (
     blendshapes_of,
     face_point_rows_of,
     head_transform_of,
+    next_detection_ms,
+    rgb_channels_of_pixels,
 )
+from .face_landmarker_model import face_landmarker_model_file
 
 __all__ = ["FaceLandmarks"]
 
-FACE_LANDMARKER_MODEL_URL = (
-    "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
-    "face_landmarker/float16/latest/face_landmarker.task"
-)
-MODEL_CACHE_DIRECTORY = Path.home() / ".cache" / "tatolab" / "models"
-
 #: The name the points tensor's one attribute goes by.
 FACE_POINTS_TENSOR_NAME = "points"
+
+#: The frame formats Face Landmarker reads; the engine converts a frame in any other.
+VIDEO_TEXTURE_FORMATS = ("rgba8_unorm", "bgra8_unorm")
 
 _FACE_POINT_VALUE_COUNT = FACE_POINT_COUNT * FACE_POINT_VALUES_PER_POINT
 _POINTS_COPY_WORKGROUP_SIZE = 64
@@ -82,20 +82,6 @@ void main(uint3 invocation : SV_DispatchThreadID) {{
 }}
 """
 
-_NANOSECONDS_PER_MILLISECOND = 1_000_000
-
-
-def face_landmarker_model_file() -> Path:
-    """Face Landmarker's `.task` file, downloaded into the cache the first time."""
-    cached_model = MODEL_CACHE_DIRECTORY / "face_landmarker.task"
-    if not cached_model.is_file():
-        MODEL_CACHE_DIRECTORY.mkdir(parents=True, exist_ok=True)
-        # Fetched under another name, so a download cut short is never taken for the model.
-        half_fetched = cached_model.with_suffix(".task.downloading")
-        urllib.request.urlretrieve(FACE_LANDMARKER_MODEL_URL, half_fetched)
-        half_fetched.replace(cached_model)
-    return cached_model
-
 
 def loaded_face_landmarker() -> Any:
     """Face Landmarker in video mode, for one face, answering blendshapes and the head's
@@ -116,14 +102,6 @@ def loaded_face_landmarker() -> Any:
     )
 
 
-def rgb_channels_of(frame: Texture) -> numpy.ndarray:
-    """The frame's red, green and blue channels, `[height, width, 3]` uint8, read on the CPU."""
-    pixels = numpy.from_dlpack(frame, device="cpu")
-    if frame.format.startswith("bgra"):
-        return pixels[:, :, 2::-1]
-    return pixels[:, :, :3]
-
-
 @node.meta(
     category="AI",
     description="Find a face in each frame with MediaPipe Face Landmarker: its points, how far it "
@@ -135,6 +113,7 @@ def FaceLandmarks(
     video: InputPin[
         Annotated[
             Texture,
+            TexturePixelFormats(*VIDEO_TEXTURE_FORMATS),
             StreamDelivery("newest"),
             Description("Frames to find a face in"),
             Label("Video"),
@@ -168,7 +147,9 @@ def FaceLandmarks(
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on what Face Landmarker finds in each frame it reads. A frame with no face writes
-    nothing, so each output keeps the last face it handed on."""
+    nothing, so each output keeps the last face it handed on. A frame whose points cannot be
+    published, when every slot of the points pool is still held, still hands on its blendshapes
+    and head transform."""
     face_landmarker = computed(loaded_face_landmarker)
     face_points_copy_kernel = ctx.gpu_limited_access.create_compute_kernel(
         source=_FACE_POINTS_COPY_SLANG,
@@ -177,69 +158,94 @@ def FaceLandmarks(
             "face_points": "storage_buffer",
         },
     )
-    face_point_value_textures = NodeOutputTextureRing(
+    face_point_values_textures = NodeOutputTextureRing(
         "r32_float", ["texture_binding"], depth=1
     )
-    last_detection_ms = -1
+    last_detection_ms: int | None = None
+    a_points_publish_failure_was_logged = False
 
-    def publish_face_points(
-        ctx: RuntimeContextLimitedAccess, rows: numpy.ndarray
+    def write_face_points(
+        frame_ctx: RuntimeContextLimitedAccess, face_point_rows: numpy.ndarray
     ) -> None:
-        gpu = ctx.gpu_limited_access
-        values = face_point_value_textures.next_texture_for_this_frame(
-            gpu, FACE_POINT_VALUES_PER_POINT, FACE_POINT_COUNT
+        gpu = frame_ctx.gpu_limited_access
+        face_point_values_texture = (
+            face_point_values_textures.next_texture_for_this_frame(
+                gpu, FACE_POINT_VALUES_PER_POINT, FACE_POINT_COUNT
+            )
         )
-        values.lock(read_only=False)
+        face_point_values_texture.lock(read_only=False)
         try:
-            values.as_numpy()[:] = rows
+            face_point_values_texture.as_numpy()[:] = face_point_rows
         finally:
-            values.unlock()
+            face_point_values_texture.unlock()
         with gpu.acquire_storage_buffer_from_node_output_pool(
             _POINTS_COPY_POOL_KEY,
             _POINTS_COPY_POOL_DEPTH,
             [FACE_POINT_COUNT, FACE_POINT_VALUES_PER_POINT],
             "float32",
-        ) as points:
+        ) as face_points_tensor_surface:
+            # The dispatch returns once the copy has retired, so the tensor is whole when it is
+            # written.
             face_points_copy_kernel.dispatch(
-                bindings={"face_point_values": values, "face_points": points},
+                bindings={
+                    "face_point_values": face_point_values_texture,
+                    "face_points": face_points_tensor_surface,
+                },
                 group_count=(
                     -(-_FACE_POINT_VALUE_COUNT // _POINTS_COPY_WORKGROUP_SIZE),
                     1,
                     1,
                 ),
             )
-        # A Tensor write takes a mapping of name to tensor surface, which the pin's typed
-        # overloads do not state.
-        face_points.write({FACE_POINTS_TENSOR_NAME: points})  # pyright: ignore[reportArgumentType]
+            # A Tensor write takes a mapping of name to tensor surface, which the pin's typed
+            # overloads do not state.
+            face_points.write({FACE_POINTS_TENSOR_NAME: face_points_tensor_surface})  # pyright: ignore[reportArgumentType]
 
-    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+    def publish_face_points(
+        frame_ctx: RuntimeContextLimitedAccess, face_point_rows: numpy.ndarray
+    ) -> None:
+        nonlocal a_points_publish_failure_was_logged
+        try:
+            write_face_points(frame_ctx, face_point_rows)
+        except Exception as failure:  # noqa: BLE001 — the value outputs go on without the points
+            if not a_points_publish_failure_was_logged:
+                a_points_publish_failure_was_logged = True
+                log.warn(
+                    "a frame's face points could not be published, so its points are dropped; "
+                    "the blendshapes and the head transform still go out. Not logged again.",
+                    failure=str(failure),
+                )
+
+    def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal last_detection_ms
         frame = video.read()
         if frame is None:
             return
         import mediapipe
 
-        # Video mode tracks the face from frame to frame and refuses a timestamp that does not
-        # move forward.
-        detection_ms = max(
-            frame.timestamp_ns // _NANOSECONDS_PER_MILLISECOND, last_detection_ms + 1
-        )
+        detection_ms = next_detection_ms(frame.timestamp_ns, last_detection_ms)
         last_detection_ms = detection_ms
-        rgb = numpy.ascontiguousarray(rgb_channels_of(frame))
-        result = face_landmarker.get().detect_for_video(
-            mediapipe.Image(image_format=mediapipe.ImageFormat.SRGB, data=rgb),
+        frame_rgb = rgb_channels_of_pixels(
+            numpy.from_dlpack(frame, device="cpu"), frame.format
+        )
+        face_landmarker_result = face_landmarker.get().detect_for_video(
+            mediapipe.Image(image_format=mediapipe.ImageFormat.SRGB, data=frame_rgb),
             detection_ms,
         )
-        if not result.face_landmarks:
+        if not face_landmarker_result.face_landmarks:
             return
-        rows = face_point_rows_of(result.face_landmarks[0])
-        if rows is not None:
-            publish_face_points(ctx, rows)
-        if result.face_blendshapes:
-            blendshapes.write(blendshapes_of(result.face_blendshapes[0]))
-        if result.facial_transformation_matrixes:
-            transform = head_transform_of(result.facial_transformation_matrixes[0])
+        if face_landmarker_result.face_blendshapes:
+            blendshapes.write(
+                blendshapes_of(face_landmarker_result.face_blendshapes[0])
+            )
+        if face_landmarker_result.facial_transformation_matrixes:
+            transform = head_transform_of(
+                face_landmarker_result.facial_transformation_matrixes[0]
+            )
             if transform is not None:
                 head_transform.write(transform)
+        face_point_rows = face_point_rows_of(face_landmarker_result.face_landmarks[0])
+        if face_point_rows is not None:
+            publish_face_points(frame_ctx, face_point_rows)
 
     return each_frame

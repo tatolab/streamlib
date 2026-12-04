@@ -3,8 +3,6 @@
 
 """What `FaceLandmarks` hands on, read out of one Face Landmarker result: the blendshapes as a
 bundle, the head as a Transform and the face points as the rows the points tensor holds.
-
-Kept apart from the node so each is a plain function of a result, with no model and no runtime.
 """
 
 from __future__ import annotations
@@ -26,6 +24,8 @@ __all__ = [
     "blendshapes_of",
     "face_point_rows_of",
     "head_transform_of",
+    "next_detection_ms",
+    "rgb_channels_of_pixels",
 ]
 
 #: The points Face Landmarker places on a face: its 468 mesh points and the 10 iris points.
@@ -168,3 +168,21 @@ def face_point_rows_of(landmarks: Sequence[Landmark]) -> numpy.ndarray | None:
     if not numpy.isfinite(rows).all():
         return None
     return rows
+
+
+def rgb_channels_of_pixels(pixels: numpy.ndarray, texture_format: str) -> numpy.ndarray:
+    """The red, green and blue channels of a `[height, width, 4]` frame in `texture_format`, one
+    of the 8-bit RGBA or BGRA formats, as a contiguous `[height, width, 3]` uint8 array."""
+    if texture_format.startswith("bgra"):
+        return numpy.ascontiguousarray(pixels[:, :, 2::-1])
+    return numpy.ascontiguousarray(pixels[:, :, :3])
+
+
+def next_detection_ms(frame_timestamp_ns: int, last_detection_ms: int | None) -> int:
+    """The timestamp in milliseconds Face Landmarker's video mode is given for a frame stamped
+    `frame_timestamp_ns`: the frame's own, or one past the last when the frame's does not move
+    forward, since video mode refuses a timestamp that does not."""
+    frame_ms = frame_timestamp_ns // 1_000_000
+    if last_detection_ms is None:
+        return frame_ms
+    return max(frame_ms, last_detection_ms + 1)
