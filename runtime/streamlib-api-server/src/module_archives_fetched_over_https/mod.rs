@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use streamlib_runtime_client_contract::tatolab_state_directory::TatolabStateDirectory;
 
 /// How long one fetch of a module archive may take before it is refused.
@@ -49,7 +50,7 @@ fn the_module_archive_kept_in(
     if kept_at.is_file() {
         return Ok(kept_at);
     }
-    std::fs::create_dir_all(cache_directory)
+    create_directory_and_its_missing_parents_at_the_process_umask(cache_directory)
         .map_err(|why| format!("{} could not be made: {why}", cache_directory.display()))?;
     let being_written = tempfile::NamedTempFile::new_in(cache_directory).map_err(|why| {
         format!(
@@ -162,127 +163,4 @@ fn fetch_the_bytes_at(url: &str, into: &mut dyn Write) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ARCHIVE_URL: &str = "https://get.tatolab.com/modules/tatolab-camera-0.72.13.zip";
-
-    fn a_zip() -> Vec<u8> {
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        let mut writer = zip::ZipWriter::new(&mut bytes);
-        writer
-            .start_file(
-                "tatolab-project.json",
-                zip::write::SimpleFileOptions::default(),
-            )
-            .unwrap();
-        writer.write_all(b"{}").unwrap();
-        writer.finish().unwrap();
-        bytes.into_inner()
-    }
-
-    #[test]
-    fn an_archive_is_fetched_once_and_read_from_the_cache_after() {
-        let cache = tempfile::tempdir().unwrap();
-        let zip = a_zip();
-        let kept_at =
-            the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 1 << 20, |url, into| {
-                assert_eq!(url, ARCHIVE_URL);
-                into.write_all(&zip).map_err(|why| why.to_string())
-            })
-            .unwrap();
-        assert_eq!(std::fs::read(&kept_at).unwrap(), zip);
-        assert!(
-            kept_at
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .ends_with("-tatolab-camera-0.72.13.zip")
-        );
-
-        let kept_again = the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 1 << 20, |_, _| {
-            panic!("a kept archive is never fetched again")
-        })
-        .unwrap();
-        assert_eq!(kept_again, kept_at);
-    }
-
-    #[test]
-    fn a_refused_fetch_keeps_nothing_and_says_why() {
-        let cache = tempfile::tempdir().unwrap();
-        let refusal = the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 1 << 20, |_, _| {
-            Err("the server answered 404 Not Found".to_owned())
-        })
-        .unwrap_err();
-        assert_eq!(refusal, "the server answered 404 Not Found");
-        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn an_answer_that_is_no_zip_is_never_kept_so_the_next_import_fetches_again() {
-        let cache = tempfile::tempdir().unwrap();
-        let refusal = the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 1 << 20, |_, into| {
-            into.write_all(b"<html>down for maintenance</html>")
-                .map_err(|why| why.to_string())
-        })
-        .unwrap_err();
-        assert!(
-            refusal.starts_with("the server answered something that is no .zip"),
-            "{refusal}"
-        );
-        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
-
-        let mut no_project = std::io::Cursor::new(Vec::new());
-        let mut writer = zip::ZipWriter::new(&mut no_project);
-        writer
-            .start_file("README.md", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        writer.write_all(b"not a module").unwrap();
-        writer.finish().unwrap();
-        let no_project = no_project.into_inner();
-        let refusal = the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 1 << 20, |_, into| {
-            into.write_all(&no_project).map_err(|why| why.to_string())
-        })
-        .unwrap_err();
-        assert_eq!(
-            refusal,
-            "the server answered a .zip holding no tatolab-project.json at its root or in its one top folder"
-        );
-        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
-
-        let zip = a_zip();
-        let kept_at = the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 1 << 20, |_, into| {
-            into.write_all(&zip).map_err(|why| why.to_string())
-        })
-        .unwrap();
-        assert_eq!(std::fs::read(kept_at).unwrap(), zip);
-    }
-
-    #[test]
-    fn an_answer_past_the_byte_limit_is_refused_as_it_is_read_and_kept_nowhere() {
-        let cache = tempfile::tempdir().unwrap();
-        let refusal = the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 8, |_, into| {
-            into.write_all(&[0; 9]).map_err(|why| why.to_string())
-        })
-        .unwrap_err();
-        assert_eq!(refusal, "the archive holds more than 8 bytes");
-        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn a_url_naming_no_zip_is_refused_before_anything_is_fetched() {
-        let cache = tempfile::tempdir().unwrap();
-        for url in [
-            "https://get.tatolab.com/modules/",
-            "https://get.tatolab.com/modules/x.tar.gz",
-            "https://get.tatolab.com/a%2F..%2Fb.zip",
-        ] {
-            let refusal = the_module_archive_kept_in(cache.path(), url, 1 << 20, |_, _| {
-                panic!("nothing is fetched for {url}")
-            })
-            .unwrap_err();
-            assert_eq!(refusal, format!("{url} names no .zip"));
-        }
-    }
-}
+mod tests;
