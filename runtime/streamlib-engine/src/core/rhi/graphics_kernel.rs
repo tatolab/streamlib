@@ -339,6 +339,15 @@ impl VertexAttributeFormat {
             Self::Rgba32Float | Self::Rgba32Uint | Self::Rgba32Sint => 16,
         }
     }
+
+    /// How many bytes one component of this format takes: what Vulkan
+    /// requires every attribute address of the format to be a multiple of.
+    pub fn component_byte_size(self) -> u32 {
+        match self {
+            Self::Rgba8Unorm | Self::Rgba8Snorm => 1,
+            _ => 4,
+        }
+    }
 }
 
 /// Whether a vertex input binding advances per-vertex or per-instance.

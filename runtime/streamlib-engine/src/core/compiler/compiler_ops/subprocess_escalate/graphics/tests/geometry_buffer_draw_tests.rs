@@ -481,10 +481,7 @@ fn an_offset_outside_its_buffer_or_off_the_index_size_is_refused_and_an_inside_o
     );
 
     let message = refusal_message(draw(&sandbox, &registry, with_index_offset("1", 3)));
-    assert!(
-        message.contains("not a multiple of the 2-byte index size"),
-        "{message}"
-    );
+    assert!(message.contains("not a multiple of 2 bytes"), "{message}");
 
     // Two indices in, four remain: reading five is refused, reading four draws.
     let message = refusal_message(draw(&sandbox, &registry, with_index_offset("4", 5)));
@@ -510,6 +507,20 @@ fn an_offset_outside_its_buffer_or_off_the_index_size_is_refused_and_an_inside_o
     let message = refusal_message(draw(&sandbox, &registry, vertex_offset_past_the_end));
     assert!(
         message.contains("vertex binding 0's offset 32") && message.contains("not inside"),
+        "{message}"
+    );
+    // An offset that would misalign the float positions it reads.
+    let mut misaligned_vertex_offset = indexed_quad_draw_req(
+        &kernel_id,
+        "offset-target",
+        &vertex_buffer,
+        &index_buffer,
+        6,
+    );
+    misaligned_vertex_offset.vertex_buffers[0].offset = "2".to_string();
+    let message = refusal_message(draw(&sandbox, &registry, misaligned_vertex_offset));
+    assert!(
+        message.contains("vertex binding 0's offset 2") && message.contains("multiple of 4"),
         "{message}"
     );
     let mut one_vertex_in = indexed_quad_draw_req(

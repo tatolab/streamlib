@@ -169,7 +169,17 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw(
             &supplied.surface_uuid,
             BufferUsages::VERTEX,
         )?;
-        let offset = parse_byte_offset_inside(&what, &supplied.offset, &buffer, 1)?;
+        // Every attribute address is the offset plus a multiple of the stride
+        // plus the attribute's own offset, and registration made the last two
+        // multiples of each attribute's component size, so the offset must be
+        // one too.
+        let alignment = declared_attributes
+            .iter()
+            .filter(|attribute| attribute.binding == supplied.binding)
+            .map(|attribute| u64::from(attribute.format.component_byte_size()))
+            .max()
+            .unwrap_or(1);
+        let offset = parse_byte_offset_inside(&what, &supplied.offset, &buffer, alignment)?;
         vertex_buffers.push(VertexBufferBoundForOneDraw {
             binding: supplied.binding,
             buffer,
@@ -297,7 +307,8 @@ fn parse_byte_offset_inside(
     }
     if parsed % alignment != 0 {
         return Err(Error::Configuration(format!(
-            "{what}'s offset {parsed} is not a multiple of the {alignment}-byte index size"
+            "{what}'s offset {parsed} is not a multiple of {alignment} bytes, the size of each \
+             component read from it"
         )));
     }
     Ok(parsed)
