@@ -599,7 +599,7 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     /// Fixed-function pipeline state plus attachment formats for the graphics
     /// pipeline. Mirrors the host `GraphicsPipelineState` shape; a shape a draw
     /// cannot run is an `err` response — MSAA, other than exactly one colour
-    /// attachment, either half of a depth attachment, either half of a vertex
+    /// attachment, half of a depth attachment, either half of a vertex
     /// input, or a write mask no channel owns.
     pub(crate) pipeline_state: EscalateRequestRegisterGraphicsKernelPipelineState,
 
