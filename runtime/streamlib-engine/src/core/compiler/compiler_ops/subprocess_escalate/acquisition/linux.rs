@@ -56,6 +56,7 @@ pub(super) fn allocate_registered_texture_for_helper(
             );
             if importability == TextureCrossProcessImportability::NotImportable
                 && !device_capabilities.exports_dma_buf
+                && !parsed_format.is_depth()
             {
                 return Err(crate::core::error::Error::NotSupported(format!(
                     "acquire_texture: {} exports no DMA-BUF and cannot export a {} texture with \
@@ -316,7 +317,8 @@ impl TextureExportCapabilitiesOfTheDevice {
 /// flavor, and OPAQUE_FD is kept to the CUDA-mappable formats within its
 /// fixed usage set. Only single-plane formats cross either way — a
 /// multi-plane registration ships one fd against N plane offsets, which
-/// every consumer import rejects. Everything else keeps the non-importable
+/// every consumer import rejects. A depth texture never crosses: only the
+/// draw that attaches it reads it. Everything else keeps the non-importable
 /// allocation, which the acquisition refuses where DMA-BUF is absent and a
 /// later cross-process import refuses by naming the flavor elsewhere.
 pub(super) fn derive_texture_cross_process_importability(
@@ -324,6 +326,9 @@ pub(super) fn derive_texture_cross_process_importability(
     usage: TextureUsages,
     device: TextureExportCapabilitiesOfTheDevice,
 ) -> TextureCrossProcessImportability {
+    if format.is_depth() {
+        return TextureCrossProcessImportability::NotImportable;
+    }
     let format_is_single_plane = format.plane_count() == 1;
     if !device.exports_dma_buf {
         return if device.allocates_the_request_as_an_opaque_fd_image() && format_is_single_plane {

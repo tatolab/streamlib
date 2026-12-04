@@ -13,9 +13,9 @@ import inspect
 from tatolab.stream import GeometryBuffer, GpuContextFullAccess, GraphicsKernel
 
 
-def test_a_draw_binds_vertex_and_index_buffers_but_no_depth_target():
+def test_a_draw_binds_vertex_and_index_buffers_and_an_optional_depth_target():
     """Geometry reaches a draw through the buffers `create_geometry_buffer`
-    makes; the offscreen pass attaches colour targets only, so no depth knob."""
+    makes; a depth target is named only by a depth-tested kernel's draw."""
     parameters = inspect.signature(GraphicsKernel.draw).parameters
     for name in ("vertex_buffers", "index_buffer", "index_type", "index_count",
                  "first_index", "vertex_offset", "vertex_count"):
@@ -24,17 +24,22 @@ def test_a_draw_binds_vertex_and_index_buffers_but_no_depth_target():
         "an indexed draw counts indices, so vertex_count is optional"
     )
     depth = [name for name in parameters if "depth" in name]
-    assert depth == [], f"the pass attaches colour targets only: {depth}"
+    assert depth == ["depth_target"], f"a draw's one depth knob is its target: {depth}"
+    assert parameters["depth_target"].default is None
 
 
-def test_a_graphics_kernel_declares_vertex_input_but_no_depth_or_multisample_state():
-    """The pipeline the wire builds takes a vertex input, and is single-sampled
-    and colour-only."""
+def test_a_graphics_kernel_declares_vertex_input_and_depth_but_no_multisample_state():
+    """The pipeline the wire builds takes a vertex input and an optional depth
+    test, and is single-sampled."""
     parameters = inspect.signature(GpuContextFullAccess.create_graphics_kernel).parameters
     assert parameters["vertex_input"].default is None
-    unsupported = [name for name in parameters if "depth" in name or "multisample" in name]
-    assert unsupported == [], (
-        f"the graphics kernel builds single-sampled colour-only pipelines: {unsupported}"
+    depth = [name for name in parameters if "depth" in name]
+    assert depth == ["depth_test", "depth_write"], f"the depth knobs: {depth}"
+    assert parameters["depth_test"].default is None
+    assert parameters["depth_write"].default is None
+    multisample = [name for name in parameters if "multisample" in name]
+    assert multisample == [], (
+        f"the graphics kernel builds single-sampled pipelines: {multisample}"
     )
 
 

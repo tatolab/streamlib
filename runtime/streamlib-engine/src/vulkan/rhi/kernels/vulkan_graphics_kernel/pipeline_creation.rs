@@ -21,9 +21,9 @@ use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
 
 use super::pipeline_state_conversions::{
     blend_factor_to_vk, blend_op_to_vk, color_write_mask_to_vk, cull_mode_to_vk,
-    depth_compare_op_to_vk, depth_format_to_vk, descriptor_kind_to_vk, front_face_to_vk,
-    graphics_stage_to_vk, polygon_mode_to_vk, primitive_topology_to_vk, shader_stage_flags_to_vk,
-    texture_format_to_vk, vertex_attribute_format_to_vk, vertex_input_rate_to_vk,
+    depth_compare_op_to_vk, descriptor_kind_to_vk, front_face_to_vk, graphics_stage_to_vk,
+    polygon_mode_to_vk, primitive_topology_to_vk, shader_stage_flags_to_vk, texture_format_to_vk,
+    vertex_attribute_format_to_vk, vertex_input_rate_to_vk,
 };
 
 pub(super) fn create_shader_modules(
@@ -342,7 +342,7 @@ pub(super) fn create_graphics_pipeline_with_cache(
         .color_attachment_formats(&color_attachment_formats);
     if let Some(df) = state.attachment_formats.depth {
         rendering_info_builder =
-            rendering_info_builder.depth_attachment_format(depth_format_to_vk(df));
+            rendering_info_builder.depth_attachment_format(texture_format_to_vk(df));
     }
     let mut pipeline_rendering_info = rendering_info_builder.build();
 

@@ -4,9 +4,9 @@
 use vulkanalia::vk;
 
 use crate::core::rhi::{
-    BlendFactor, BlendOp, ColorWriteMask, CullMode, DepthCompareOp, DepthFormat, FrontFace,
-    GraphicsBindingKind, GraphicsShaderStage, GraphicsShaderStageFlags, IndexType, PolygonMode,
-    PrimitiveTopology, VertexAttributeFormat, VertexInputRate,
+    BlendFactor, BlendOp, ColorWriteMask, CullMode, DepthCompareOp, FrontFace, GraphicsBindingKind,
+    GraphicsShaderStage, GraphicsShaderStageFlags, IndexType, PolygonMode, PrimitiveTopology,
+    VertexAttributeFormat, VertexInputRate,
 };
 
 pub(super) fn descriptor_kind_to_vk(kind: GraphicsBindingKind) -> vk::DescriptorType {
@@ -158,14 +158,6 @@ pub(super) fn vertex_input_rate_to_vk(r: VertexInputRate) -> vk::VertexInputRate
 }
 
 pub(super) use streamlib_consumer_rhi::texture_format_to_vk;
-
-pub(super) fn depth_format_to_vk(f: DepthFormat) -> vk::Format {
-    match f {
-        DepthFormat::D16Unorm => vk::Format::D16_UNORM,
-        DepthFormat::D32Sfloat => vk::Format::D32_SFLOAT,
-        DepthFormat::D24UnormS8Uint => vk::Format::D24_UNORM_S8_UINT,
-    }
-}
 
 pub(super) fn index_type_to_vk(t: IndexType) -> vk::IndexType {
     match t {

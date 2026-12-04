@@ -465,25 +465,10 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputB
     pub(crate) stride: u32,
 }
 
-/// Depth attachment format. Absent disables depth attachments — the
-/// depth_stencil flags must be consistent (`depth_stencil_enabled = false` when
-/// this is absent).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) enum EscalateRequestRegisterGraphicsKernelPipelineStateAttachmentDepthFormat {
-    #[serde(rename = "d16_unorm")]
-    D16Unorm,
-
-    #[serde(rename = "d24_unorm_s8_uint")]
-    D24UnormS8Uint,
-
-    #[serde(rename = "d32_sfloat")]
-    D32Sfloat,
-}
-
 /// Fixed-function pipeline state plus attachment formats for the graphics
 /// pipeline. Mirrors the host `GraphicsPipelineState` shape; unsupported
-/// combinations — MSAA samples > 1, other than one colour attachment, either
-/// half of a depth attachment — are rejected with an `err` response.
+/// combinations — MSAA samples > 1, other than one colour attachment, half of
+/// a depth attachment — are rejected with an `err` response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
@@ -519,16 +504,17 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
     /// attachment's `color_write_mask` when enabled.
     pub(crate) color_write_mask: u32,
 
-    /// Never read: `depth_stencil_enabled` must be false, so there is no depth
-    /// test to configure. Required on the wire, so send `always`.
+    /// How a fragment's depth is compared with the depth attachment's. Read
+    /// only when `depth_stencil_enabled`; otherwise send `always`.
     pub(crate) depth_compare_op: EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp,
 
-    /// Must be false. The offscreen pass a draw runs through attaches colour
-    /// targets only, so a depth-testing pipeline has no attachment to test
-    /// against; true is an `err` response.
+    /// Whether the pipeline tests fragments against a depth attachment. True
+    /// exactly when `attachment_depth_format` is present; either one alone is
+    /// an `err` response.
     pub(crate) depth_stencil_enabled: bool,
 
-    /// Never read, for the same reason `depth_compare_op` is not. Send false.
+    /// Whether a fragment that passes the test writes its depth. Read only
+    /// when `depth_stencil_enabled`; otherwise send false.
     pub(crate) depth_write: bool,
 
     /// Which pipeline state is set dynamically per draw vs baked into the
@@ -568,13 +554,12 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
     pub(crate) vertex_input_bindings:
         Vec<EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding>,
 
-    /// Must be absent, for the same reason `depth_stencil_enabled` must be
-    /// false: the pass attaches colour targets only, so a pipeline declaring a
-    /// depth format would disagree with it at every draw. A present one is an
-    /// `err` response.
+    /// The depth attachment's texture format, spelled as `acquire_texture`
+    /// spells it: `depth32_float`. Present exactly when
+    /// `depth_stencil_enabled`; every draw then attaches a depth target of
+    /// this format.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) attachment_depth_format:
-        Option<EscalateRequestRegisterGraphicsKernelPipelineStateAttachmentDepthFormat>,
+    pub(crate) attachment_depth_format: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -818,9 +803,10 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// created with `vertex` usage. Empty for a kernel that declared none.
     pub(crate) vertex_buffers: Vec<EscalateRequestRunGraphicsDrawVertexBuffer>,
 
-    /// UUID of a depth attachment texture. Always absent: the offscreen pass
-    /// this op drives attaches colour targets only, so a depth attachment would
-    /// never be tested against. A present one is an `err` response.
+    /// UUID of the depth attachment texture, acquired as `depth32_float` with
+    /// `depth_attachment` usage. Present exactly when the kernel declared an
+    /// `attachment_depth_format`; the pass clears it to the far plane before
+    /// drawing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) depth_target_uuid: Option<String>,
 

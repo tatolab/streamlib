@@ -125,6 +125,17 @@ pub struct OffscreenColorTarget<'a> {
     pub clear_color: Option<[f32; 4]>,
 }
 
+/// The depth attachment for [`VulkanGraphicsKernel::offscreen_render`]: a
+/// texture of the depth format the kernel's pipeline declares, at least the
+/// pass's extent. The pass clears it to `clear_depth` before drawing, so
+/// nothing a pass leaves in it reaches the next one.
+pub struct OffscreenDepthTarget<'a> {
+    pub texture: &'a Texture,
+    /// The depth every pixel starts the pass at: 1.0, the far plane, for a
+    /// `Less` or `LessOrEqual` test.
+    pub clear_depth: f32,
+}
+
 /// Draw variant for [`VulkanGraphicsKernel::offscreen_render`].
 pub enum OffscreenDraw {
     Draw(DrawCall),
@@ -588,11 +599,12 @@ impl VulkanGraphicsKernel {
         &self,
         frame_index: u32,
         color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
+        depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
         draw: crate::vulkan::rhi::OffscreenDraw,
     ) -> Result<()> {
         self.host_inner()
-            .offscreen_render(frame_index, color_targets, extent, draw)
+            .offscreen_render(frame_index, color_targets, depth_target, extent, draw)
     }
 }
 

@@ -5,7 +5,7 @@
 use super::linux::{
     TextureExportCapabilitiesOfTheDevice, derive_texture_cross_process_importability,
 };
-use super::{parse_texture_format, parse_texture_usages};
+use super::{parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch};
 #[cfg(target_os = "linux")]
 use crate::core::context::TextureCrossProcessImportability;
 use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages, texture_usages_to_wire};
@@ -360,4 +360,88 @@ fn texture_usages_to_wire_is_stable_order() {
             "storage_binding".to_string()
         ]
     );
+}
+
+#[test]
+fn a_depth_texture_is_asked_for_by_its_format_and_depth_attachment_usage() {
+    assert_eq!(
+        parse_texture_format("depth32_float"),
+        Ok(TextureFormat::Depth32Float)
+    );
+    let usage = parse_texture_usages(&["depth_attachment".to_string()]).unwrap();
+    assert_eq!(
+        usage,
+        TextureUsages::DEPTH_ATTACHMENT | TextureUsages::COPY_SRC | TextureUsages::COPY_DST
+    );
+    assert!(texture_usages_to_wire(usage).contains(&"depth_attachment".to_string()));
+    assert_eq!(
+        refuse_a_depth_mismatch(TextureFormat::Depth32Float, usage, false),
+        Ok(())
+    );
+    assert_eq!(
+        refuse_a_depth_mismatch(
+            TextureFormat::Depth32Float,
+            usage | TextureUsages::TEXTURE_BINDING,
+            false
+        ),
+        Ok(()),
+        "a depth texture may be sampled after the pass"
+    );
+}
+
+#[test]
+fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
+    let depth_attachment = TextureUsages::DEPTH_ATTACHMENT | TextureUsages::COPY_SRC;
+    let message = refuse_a_depth_mismatch(TextureFormat::Rgba8Unorm, depth_attachment, false)
+        .expect_err("a colour format as a depth attachment");
+    assert!(
+        message.contains("cannot be a depth attachment"),
+        "{message}"
+    );
+
+    for usage_a_depth_texture_cannot_take in [
+        TextureUsages::TEXTURE_BINDING,
+        depth_attachment | TextureUsages::RENDER_ATTACHMENT,
+        depth_attachment | TextureUsages::STORAGE_BINDING,
+    ] {
+        let message = refuse_a_depth_mismatch(
+            TextureFormat::Depth32Float,
+            usage_a_depth_texture_cannot_take,
+            false,
+        )
+        .expect_err("a depth texture asked for a usage it cannot take");
+        assert!(message.contains("takes depth_attachment"), "{message}");
+    }
+
+    let message = refuse_a_depth_mismatch(TextureFormat::Depth32Float, depth_attachment, true)
+        .expect_err("a depth texture from a node output pool");
+    assert!(message.contains("not a node output pool"), "{message}");
+
+    assert_eq!(
+        refuse_a_depth_mismatch(
+            TextureFormat::Rgba8Unorm,
+            TextureUsages::RENDER_ATTACHMENT,
+            true
+        ),
+        Ok(()),
+        "a colour texture is not the depth rule's business"
+    );
+}
+
+/// A depth texture never crosses to another process, so it is device-local
+/// on every device, whatever the device could export.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_depth_texture_is_not_importable_on_any_device() {
+    let usage = TextureUsages::DEPTH_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    for device in [
+        A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+        A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER,
+        THE_SOFTWARE_DEVICE,
+    ] {
+        assert_eq!(
+            derive_texture_cross_process_importability(TextureFormat::Depth32Float, usage, device),
+            TextureCrossProcessImportability::NotImportable,
+        );
+    }
 }

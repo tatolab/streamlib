@@ -95,37 +95,6 @@ fn run_with_invalid_push_constants_hex_returns_err() {
     }
 }
 
-/// The offscreen pass attaches colour targets only, so a depth target
-/// would never be tested against — and a caller who set one is asking
-/// for depth testing that would not happen.
-#[test]
-fn a_draw_naming_a_depth_target_is_refused() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_draw_naming_a_depth_target: no GPU — skipping");
-        return;
-    };
-    let registry = EscalateHandleRegistry::new();
-    let mut req = make_run_req("req-depth", "kernel-x", "surface-y");
-    req.depth_target_uuid = Some("depth-uuid".to_string());
-    let message = refusal_message(
-        handle_escalate_op(
-            &sandbox,
-            &registry,
-            &WhatAHelperPlacedNodeReaches::default(),
-            EscalateRequest::RunGraphicsDraw(req),
-        )
-        .expect("must produce a response"),
-    );
-    assert!(
-        message.contains("depth_target_uuid is set"),
-        "must name the field, got: {message}"
-    );
-    assert!(
-        message.contains("colour targets only"),
-        "must say why, got: {message}"
-    );
-}
-
 #[test]
 fn a_draw_naming_other_than_one_colour_target_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {

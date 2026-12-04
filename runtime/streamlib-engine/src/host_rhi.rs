@@ -54,10 +54,10 @@ use std::sync::Arc;
 pub use crate::vulkan::rhi::{
     AccelerationStructureKind, ComputeKernelDispatch, HostMarker, HostVulkanBuffer,
     HostVulkanDevice, HostVulkanTexture, HostVulkanTimelineSemaphore, IDENTITY_TRANSFORM,
-    ImageCopyRegion, OffscreenColorTarget, OffscreenDraw, RayTracingPipelineProperties,
-    RhiCommandRecorder, TlasInstanceDesc, VulkanAccelerationStructure, VulkanAccess,
-    VulkanBufferLike, VulkanComputeKernel, VulkanGraphicsKernel, VulkanRayTracingKernel,
-    VulkanStage, VulkanTextureReadback,
+    ImageCopyRegion, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
+    RayTracingPipelineProperties, RhiCommandRecorder, TlasInstanceDesc,
+    VulkanAccelerationStructure, VulkanAccess, VulkanBufferLike, VulkanComputeKernel,
+    VulkanGraphicsKernel, VulkanRayTracingKernel, VulkanStage, VulkanTextureReadback,
 };
 
 /// The EGL/DRM modifier probe. Linux-bound by its mechanism, not by its

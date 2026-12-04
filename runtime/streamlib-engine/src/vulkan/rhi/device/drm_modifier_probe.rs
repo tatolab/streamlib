@@ -55,7 +55,8 @@ pub mod fourcc {
 
     /// The DRM FOURCC an engine [`TextureFormat`] maps to, or `None` for
     /// formats the runtime never crosses as DMA-BUF (the float formats and
-    /// the one- and two-channel formats cross processes as OPAQUE_FD).
+    /// the one- and two-channel formats cross processes as OPAQUE_FD, and a
+    /// depth texture never crosses).
     ///
     /// [`TextureFormat`]: crate::core::rhi::TextureFormat
     pub fn drm_fourcc_for_texture_format(format: crate::core::rhi::TextureFormat) -> Option<u32> {
@@ -69,7 +70,8 @@ pub mod fourcc {
             | TextureFormat::R8Unorm
             | TextureFormat::R16Float
             | TextureFormat::R32Float
-            | TextureFormat::Rg16Float => None,
+            | TextureFormat::Rg16Float
+            | TextureFormat::Depth32Float => None,
         }
     }
 }
