@@ -30,8 +30,8 @@ dependencies = [
 # The node catalog lists these in every stream whose environment installs this distribution,
 # before a graph names them.
 [project.entry-points."tatolab.nodes"]
-EstimateDepth = "tatolab.ai:EstimateDepth"
-FaceLandmarks = "tatolab.ai:FaceLandmarks"
+EstimateDepth = "tatolab.ai.estimate_depth:EstimateDepth"
+FaceLandmarks = "tatolab.ai.face_landmarks:FaceLandmarks"
 
 [tool.tatolab.catalog]
 category = "Effects"
