@@ -19,12 +19,14 @@ classifiers = [
 # A minimum, never an exact pin, as a third party's package depends on it. MediaPipe 1.0.1's
 # macOS arm64 wheel aborts the process when a landmarker graph opens. torch 2.10 is the floor
 # where a frame's Metal DLPack capsule imports; transformers 4.56 takes `dtype` when it loads a model.
+# torchvision 0.25 is the release built against torch 2.10.
 dependencies = [
     "tatolab-stream>=0.68.82",  # x-release-version
     "mediapipe>=0.10.14,!=1.0.1",
     "numpy>=2.1",
     "tflite>=2.18",
     "torch>=2.10",
+    "torchvision>=0.25",
     "transformers>=4.56",
 ]
 
@@ -33,6 +35,7 @@ dependencies = [
 [project.entry-points."tatolab.nodes"]
 EstimateDepth = "tatolab.ai.estimate_depth:EstimateDepth"
 FaceLandmarks = "tatolab.ai.face_landmarks:FaceLandmarks"
+OpticalFlow = "tatolab.ai.optical_flow:OpticalFlow"
 SegmentBodyParts = "tatolab.ai.segment_body_parts:SegmentBodyParts"
 
 [tool.tatolab.catalog]

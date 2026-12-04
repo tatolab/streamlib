@@ -5,18 +5,11 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import numpy
 import pytest
+from pinned_test_picture import PORTRAIT, fetched_or_skipped
 from tatolab.ai.body_part_values import BODY_PARTS_MODEL_INPUT_SIDE, BodyPartClass
-from tatolab.ai.mediapipe_model_file import (
-    BODY_PARTS_SEGMENTER_MODEL,
-    MODEL_CACHE_DIRECTORY,
-    MediaPipeModel,
-    mediapipe_model_file,
-)
+from tatolab.ai.mediapipe_model_file import BODY_PARTS_SEGMENTER_MODEL
 from tatolab.ai.tflite_graph_in_torch import same_padding
 
 
@@ -30,15 +23,6 @@ def test_same_padding_puts_an_odd_pixel_after(
     assert same_padding(extent, kernel, stride) == padding
 
 
-#: MediaPipe's own sample portrait, a woman from the waist up against a plain wall, at its
-#: pinned bytes: a picture in which the segmenter finds hair, skin and clothes.
-PORTRAIT = MediaPipeModel(
-    name="portrait",
-    url="https://storage.googleapis.com/mediapipe-assets/portrait.jpg",
-    sha256="a6f11efaa834706db23f275b6115058fa87fc7f14362681e6abe14e82749de3e",
-    suffix=".jpg",
-)
-
 #: The least share of the portrait's pixels each body part wins in MediaPipe's answer, so the
 #: comparison covers every class the node reads, not only the background.
 LEAST_SHARE_OF_EACH_PART = 0.01
@@ -46,14 +30,6 @@ LEAST_SHARE_OF_EACH_PART = 0.01
 #: How far the graph in torch may land from MediaPipe at any pixel and class. On a CPU it lands
 #: within 4e-6; a wrong padding or resize lands 1e-2 or more away.
 MOST_LIKELIHOOD_DIFFERENCE = 1e-4
-
-
-def fetched_or_skipped(pinned: MediaPipeModel) -> Path:
-    """`pinned`, fetched once into the model cache; skipped only where the environment says the
-    network is off."""
-    if os.environ.get("TATOLAB_AI_TESTS_OFFLINE") == "1":
-        pytest.skip(f"TATOLAB_AI_TESTS_OFFLINE=1: {pinned.name} cannot be fetched")
-    return mediapipe_model_file(pinned, MODEL_CACHE_DIRECTORY)
 
 
 def the_portrait_at_the_segmenter_side() -> numpy.ndarray:
