@@ -523,12 +523,7 @@ fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares
         [vec!["tint"], vec!["blur", "blend"], vec!["tint_and_shift"]]
     );
     let compiler = SlangShaderSourceCompiler::new();
-    for backing in [
-        ShaderNodeImageInputBacking::SampledTexture,
-        ShaderNodeImageInputBacking::Rgba8PixelBuffer,
-        ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer,
-        ShaderNodeImageInputBacking::Rgba32FloatPixelBuffer,
-    ] {
+    for backing in ShaderNodeImageInputBacking::EVERY_BACKING {
         for (kernel_index, kernel) in kernels.iter().enumerate() {
             let backings: Vec<ShaderNodeImageInputBacking> = kernel
                 .image_arguments

@@ -23,6 +23,7 @@ from shader_node_probes import (
     QUARTER_AMOUNT,
     SAMPLED_COLUMNS,
     known_pixel_at_column,
+    known_pixel_at_column_as_a_shader_node_reads_it,
 )
 from shader_node_shaders import TINT_AMOUNT
 
@@ -60,11 +61,50 @@ def test_a_shader_node_tints_each_frame_on_the_gpu_with_no_process_of_its_own(
         assert all(
             abs(shaded_channel - expected_channel) <= ONE_STEP_OF_AN_8_BIT_CHANNEL
             for shaded_channel, expected_channel in zip(shaded, expected)
-        ), f"column {column}: the shader wrote {shaded}, and the tint of the source is {expected}"
+        ), (
+            f"column {column}: the shader wrote {shaded}, and the tint of the source is {expected}"
+        )
 
     assert len(helper_process_ids_started_in(stderr_text)) == (
         HELPER_PROCESSES_OF_THE_PYTHON_SOURCE_AND_SINK
-    ), "the shader node runs in the runtime, so only the Python source and sink start a helper"
+    ), (
+        "the shader node runs in the runtime, so only the Python source and sink start a helper"
+    )
+
+
+@pytest.mark.parametrize(
+    ("texture_format", "stream"),
+    [
+        ("r8_unorm", shader_node_streams.r8_source_into_tint_into_sink),
+        ("r16_float", shader_node_streams.r16_float_source_into_tint_into_sink),
+        ("r32_float", shader_node_streams.r32_float_source_into_tint_into_sink),
+        ("rg16_float", shader_node_streams.rg16_float_source_into_tint_into_sink),
+    ],
+)
+def test_a_shader_node_reads_one_channel_as_grey_and_two_as_red_and_green(
+    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    texture_format: str,
+    stream: "Callable[..., None]",
+):
+    tatolabd = start_tatolabd_running_stream(stream)
+    report = tatolabd.await_marker("PROBE_RESULT")
+    stderr_text = tatolabd.stderr_text
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    assert isinstance(report, dict), f"no parseable probe result:\n{stderr_text}"
+    assert "failure" not in report, report.get("failure")
+    assert report["extent"] == [FRAME_WIDTH, FRAME_HEIGHT]
+    for column in SAMPLED_COLUMNS:
+        red, green, blue, alpha = known_pixel_at_column_as_a_shader_node_reads_it(
+            column, texture_format
+        )
+        expected = [red * TINT_AMOUNT, green * TINT_AMOUNT, blue * TINT_AMOUNT, alpha]
+        shaded = report["pixels_by_column"][str(column)]
+        assert _is_within_one_step(shaded, expected), (
+            f"{texture_format} column {column}: the shader wrote {shaded}, and the tint of the "
+            f"source as a shader node reads it is {expected}"
+        )
 
 
 def test_a_shader_node_refuses_a_bgra_image_naming_its_format_and_the_conversion(
@@ -126,12 +166,16 @@ def test_a_function_node_linked_into_a_float_input_of_a_shader_node_sets_it(
     for occurrence in range(1, REPORTS_AWAITED_FOR_THE_LINKED_AMOUNT + 1):
         report = tatolabd.await_marker("PROBE_RESULT", occurrence=occurrence)
         reports.append(report)
-        if isinstance(report, dict) and "pixels_by_column" in report and all(
-            _is_within_one_step(
-                report["pixels_by_column"][str(column)],
-                shaded_pixel_of(*known_pixel_at_column(column)),
+        if (
+            isinstance(report, dict)
+            and "pixels_by_column" in report
+            and all(
+                _is_within_one_step(
+                    report["pixels_by_column"][str(column)],
+                    shaded_pixel_of(*known_pixel_at_column(column)),
+                )
+                for column in SAMPLED_COLUMNS
             )
-            for column in SAMPLED_COLUMNS
         ):
             break
     else:

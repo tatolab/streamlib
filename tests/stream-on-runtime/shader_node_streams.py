@@ -25,7 +25,9 @@ from shader_node_shaders import (
 FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL = 2000
 
 
-def _source_into_tint_into_sink(stream_builder: StreamBuilder, texture_format: str) -> None:
+def _source_into_tint_into_sink(
+    stream_builder: StreamBuilder, texture_format: str
+) -> None:
     source = stream_builder.add(
         KnownPixelsVideoSource, input_values={"texture_format": texture_format}
     )
@@ -45,10 +47,32 @@ def bgra_source_into_tint_into_sink(stream_builder: StreamBuilder) -> None:
     _source_into_tint_into_sink(stream_builder, "bgra8_unorm")
 
 
+@graph_generator
+def r8_source_into_tint_into_sink(stream_builder: StreamBuilder) -> None:
+    _source_into_tint_into_sink(stream_builder, "r8_unorm")
+
+
+@graph_generator
+def r16_float_source_into_tint_into_sink(stream_builder: StreamBuilder) -> None:
+    _source_into_tint_into_sink(stream_builder, "r16_float")
+
+
+@graph_generator
+def r32_float_source_into_tint_into_sink(stream_builder: StreamBuilder) -> None:
+    _source_into_tint_into_sink(stream_builder, "r32_float")
+
+
+@graph_generator
+def rg16_float_source_into_tint_into_sink(stream_builder: StreamBuilder) -> None:
+    _source_into_tint_into_sink(stream_builder, "rg16_float")
+
+
 def _source_into_shader_chain_into_sink(
     stream_builder: StreamBuilder, shader_nodes, *, every_intermediate_read_twice: bool
 ) -> None:
-    source = stream_builder.add(KnownPixelsVideoSource, input_values={"texture_format": "rgba8_unorm"})
+    source = stream_builder.add(
+        KnownPixelsVideoSource, input_values={"texture_format": "rgba8_unorm"}
+    )
     upstream = source.output("video")
     for position, shader_node in enumerate(shader_nodes):
         shaded = stream_builder.add(shader_node, name=shader_node.__name__)
@@ -84,7 +108,9 @@ def point_wise_chain_unfused_by_a_second_reader_of_each_intermediate(
 
 
 @graph_generator
-def tint_into_invert_fused_publishing_until_stopped(stream_builder: StreamBuilder) -> None:
+def tint_into_invert_fused_publishing_until_stopped(
+    stream_builder: StreamBuilder,
+) -> None:
     source = stream_builder.add(
         KnownPixelsVideoSource,
         name="source",
@@ -148,7 +174,9 @@ def tint_and_invert_each_an_island_of_its_own_publishing_until_stopped(
 @graph_generator
 def chain_with_a_blur_in_the_middle(stream_builder: StreamBuilder) -> None:
     _source_into_shader_chain_into_sink(
-        stream_builder, CHAIN_WITH_A_BLUR_IN_THE_MIDDLE, every_intermediate_read_twice=False
+        stream_builder,
+        CHAIN_WITH_A_BLUR_IN_THE_MIDDLE,
+        every_intermediate_read_twice=False,
     )
 
 
@@ -191,7 +219,9 @@ def function_node_into_the_amount_of_a_tint_fused_into_invert(
 def source_into_a_shader_reading_only_the_extent_of_its_image(
     stream_builder: StreamBuilder,
 ) -> None:
-    source = stream_builder.add(KnownPixelsVideoSource, input_values={"texture_format": "rgba8_unorm"})
+    source = stream_builder.add(
+        KnownPixelsVideoSource, input_values={"texture_format": "rgba8_unorm"}
+    )
     ramp = stream_builder.add(red_ramp_of_the_extent_of)
     sink = stream_builder.add(ShadedFramePixelReadingSink)
     stream_builder.connect(source.output("video"), ramp.input("extent_from"))
@@ -219,9 +249,13 @@ def _source_into_a_color_tint_into_sink(
 
 @graph_generator
 def source_into_a_color_tint_into_sink(stream_builder: StreamBuilder) -> None:
-    _source_into_a_color_tint_into_sink(stream_builder, color_linked_from_a_function_node=False)
+    _source_into_a_color_tint_into_sink(
+        stream_builder, color_linked_from_a_function_node=False
+    )
 
 
 @graph_generator
 def function_node_into_the_color_of_a_tint(stream_builder: StreamBuilder) -> None:
-    _source_into_a_color_tint_into_sink(stream_builder, color_linked_from_a_function_node=True)
+    _source_into_a_color_tint_into_sink(
+        stream_builder, color_linked_from_a_function_node=True
+    )

@@ -145,19 +145,61 @@ pub(crate) struct ShaderNodeSignatureInput {
 /// What an Image input of a shader node is bound as for one evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ShaderNodeImageInputBacking {
-    /// A registered texture, read through a combined sampler.
+    /// A registered four-channel texture, read through a combined sampler.
     SampledTexture,
+    /// A registered one-channel texture, read through a combined sampler.
+    SampledOneChannelTexture,
+    /// A registered two-channel texture, read through a combined sampler.
+    SampledTwoChannelTexture,
     /// A pixel buffer of four 8-bit channels, read as a storage buffer.
     Rgba8PixelBuffer,
     /// A pixel buffer of four half floats, read as a storage buffer.
     Rgba16FloatPixelBuffer,
     /// A pixel buffer of four floats, read as a storage buffer.
     Rgba32FloatPixelBuffer,
+    /// A pixel buffer of one 8-bit channel, four pixels to a word.
+    R8PixelBuffer,
+    /// A pixel buffer of one half float, two pixels to a word.
+    R16FloatPixelBuffer,
+    /// A pixel buffer of one float.
+    R32FloatPixelBuffer,
+    /// A pixel buffer of two half floats, one pixel to a word.
+    Rg16FloatPixelBuffer,
 }
 
 impl ShaderNodeImageInputBacking {
+    #[cfg(test)]
+    pub(crate) const EVERY_BACKING: [Self; 10] = [
+        Self::SampledTexture,
+        Self::SampledOneChannelTexture,
+        Self::SampledTwoChannelTexture,
+        Self::Rgba8PixelBuffer,
+        Self::Rgba16FloatPixelBuffer,
+        Self::Rgba32FloatPixelBuffer,
+        Self::R8PixelBuffer,
+        Self::R16FloatPixelBuffer,
+        Self::R32FloatPixelBuffer,
+        Self::Rg16FloatPixelBuffer,
+    ];
+
+    /// The backing a registered texture of `format` is read through; `None`
+    /// for a format a shader node does not take.
+    pub(crate) fn of_a_registered_texture_of(format: TextureFormat) -> Option<Self> {
+        match format {
+            TextureFormat::Rgba8Unorm
+            | TextureFormat::Rgba8UnormSrgb
+            | TextureFormat::Rgba16Float
+            | TextureFormat::Rgba32Float => Some(Self::SampledTexture),
+            TextureFormat::R8Unorm | TextureFormat::R16Float | TextureFormat::R32Float => {
+                Some(Self::SampledOneChannelTexture)
+            }
+            TextureFormat::Rg16Float => Some(Self::SampledTwoChannelTexture),
+            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12 => None,
+        }
+    }
+
     /// The backing a pixel buffer of `format` is read through; `None` for a
-    /// format that is not RGBA.
+    /// format a shader node does not take.
     pub(crate) fn of_a_pixel_buffer_of(format: TextureFormat) -> Option<Self> {
         match format {
             TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb => {
@@ -165,28 +207,65 @@ impl ShaderNodeImageInputBacking {
             }
             TextureFormat::Rgba16Float => Some(Self::Rgba16FloatPixelBuffer),
             TextureFormat::Rgba32Float => Some(Self::Rgba32FloatPixelBuffer),
-            TextureFormat::Bgra8Unorm
-            | TextureFormat::Bgra8UnormSrgb
-            | TextureFormat::Nv12
-            | TextureFormat::R8Unorm
-            | TextureFormat::R16Float
-            | TextureFormat::R32Float
-            | TextureFormat::Rg16Float => None,
+            TextureFormat::R8Unorm => Some(Self::R8PixelBuffer),
+            TextureFormat::R16Float => Some(Self::R16FloatPixelBuffer),
+            TextureFormat::R32Float => Some(Self::R32FloatPixelBuffer),
+            TextureFormat::Rg16Float => Some(Self::Rg16FloatPixelBuffer),
+            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12 => None,
         }
     }
 
     pub(crate) fn binding_kind(self) -> ComputeBindingKind {
         match self {
-            Self::SampledTexture => ComputeBindingKind::SampledTexture,
+            Self::SampledTexture
+            | Self::SampledOneChannelTexture
+            | Self::SampledTwoChannelTexture => ComputeBindingKind::SampledTexture,
             Self::Rgba8PixelBuffer
             | Self::Rgba16FloatPixelBuffer
-            | Self::Rgba32FloatPixelBuffer => ComputeBindingKind::StorageBuffer,
+            | Self::Rgba32FloatPixelBuffer
+            | Self::R8PixelBuffer
+            | Self::R16FloatPixelBuffer
+            | Self::R32FloatPixelBuffer
+            | Self::Rg16FloatPixelBuffer => ComputeBindingKind::StorageBuffer,
+        }
+    }
+
+    /// The Slang type the kernel declares this backing's binding as.
+    pub(crate) fn slang_binding_type(self) -> &'static str {
+        match self {
+            Self::SampledTexture
+            | Self::SampledOneChannelTexture
+            | Self::SampledTwoChannelTexture => "Sampler2D",
+            Self::Rgba8PixelBuffer
+            | Self::R8PixelBuffer
+            | Self::R16FloatPixelBuffer
+            | Self::Rg16FloatPixelBuffer => "StructuredBuffer<uint>",
+            Self::Rgba16FloatPixelBuffer => "StructuredBuffer<uint2>",
+            Self::Rgba32FloatPixelBuffer => "StructuredBuffer<float4>",
+            Self::R32FloatPixelBuffer => "StructuredBuffer<float>",
+        }
+    }
+
+    /// The Slang function widening one channel to grey or two to red and green; `None` for four.
+    pub(crate) fn channel_widening_function(self) -> Option<&'static str> {
+        match self {
+            Self::SampledOneChannelTexture
+            | Self::R8PixelBuffer
+            | Self::R16FloatPixelBuffer
+            | Self::R32FloatPixelBuffer => Some("streamlib_shader_node_one_channel_as_grey"),
+            Self::SampledTwoChannelTexture | Self::Rg16FloatPixelBuffer => {
+                Some("streamlib_shader_node_two_channels_as_red_and_green")
+            }
+            Self::SampledTexture
+            | Self::Rgba8PixelBuffer
+            | Self::Rgba16FloatPixelBuffer
+            | Self::Rgba32FloatPixelBuffer => None,
         }
     }
 }
 
-/// Whether a shader node takes an Image of `format`: one of four channels in
-/// RGBA order.
+/// Whether a shader node takes an Image of `format`: one, two or four
+/// channels, the four in RGBA order.
 pub(crate) fn a_shader_node_takes_an_image_of(format: TextureFormat) -> bool {
     ShaderNodeImageInputBacking::of_a_pixel_buffer_of(format).is_some()
 }
@@ -381,25 +460,18 @@ mod tests {
     }
 
     #[test]
-    fn only_rgba_images_are_taken() {
-        for format in [
-            TextureFormat::Rgba8Unorm,
-            TextureFormat::Rgba8UnormSrgb,
-            TextureFormat::Rgba16Float,
-            TextureFormat::Rgba32Float,
-        ] {
-            assert!(a_shader_node_takes_an_image_of(format), "{format:?}");
-        }
-        for format in [
-            TextureFormat::Bgra8Unorm,
-            TextureFormat::Bgra8UnormSrgb,
-            TextureFormat::Nv12,
-            TextureFormat::R8Unorm,
-            TextureFormat::R16Float,
-            TextureFormat::R32Float,
-            TextureFormat::Rg16Float,
-        ] {
-            assert!(!a_shader_node_takes_an_image_of(format), "{format:?}");
+    fn rgba_and_one_and_two_channel_images_are_taken() {
+        for format in TextureFormat::EVERY_FORMAT {
+            let taken = !matches!(
+                format,
+                TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12
+            );
+            assert_eq!(a_shader_node_takes_an_image_of(format), taken, "{format:?}");
+            assert_eq!(
+                ShaderNodeImageInputBacking::of_a_registered_texture_of(format).is_some(),
+                taken,
+                "{format:?}"
+            );
         }
     }
 

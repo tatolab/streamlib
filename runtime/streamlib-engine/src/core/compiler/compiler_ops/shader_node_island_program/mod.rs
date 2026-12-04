@@ -480,12 +480,7 @@ impl ShaderNodeIslandKernel {
             "[[vk::binding(0, 0)]] RWStructuredBuffer<uint> {SHADER_NODE_OUTPUT_BINDING_NAME};"
         );
         for (image_argument_index, backing) in image_argument_backings.iter().enumerate() {
-            let binding_type = match backing {
-                ShaderNodeImageInputBacking::SampledTexture => "Sampler2D",
-                ShaderNodeImageInputBacking::Rgba8PixelBuffer => "StructuredBuffer<uint>",
-                ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer => "StructuredBuffer<uint2>",
-                ShaderNodeImageInputBacking::Rgba32FloatPixelBuffer => "StructuredBuffer<float4>",
-            };
+            let binding_type = backing.slang_binding_type();
             let _ = writeln!(
                 kernel,
                 "[[vk::binding({}, 0)]] {binding_type} {};",
@@ -628,6 +623,36 @@ float4 streamlib_shader_node_unpack_rgba16_float(uint2 packed)
     return float4(f16tof32(packed.x & 0xFFFFu), f16tof32(packed.x >> 16), f16tof32(packed.y & 0xFFFFu), f16tof32(packed.y >> 16));
 }
 
+float4 streamlib_shader_node_one_channel_as_grey(float4 texel)
+{
+    return float4(texel.rrr, 1.0);
+}
+
+float4 streamlib_shader_node_two_channels_as_red_and_green(float4 texel)
+{
+    return float4(texel.rg, 0.0, 1.0);
+}
+
+float4 streamlib_shader_node_unpack_r8(StructuredBuffer<uint> pixels, uint pixel_index)
+{
+    return float4(((pixels[pixel_index >> 2] >> ((pixel_index & 3u) * 8u)) & 0xFFu) / 255.0, 0.0, 0.0, 0.0);
+}
+
+float4 streamlib_shader_node_unpack_r16_float(StructuredBuffer<uint> pixels, uint pixel_index)
+{
+    return float4(f16tof32((pixels[pixel_index >> 1] >> ((pixel_index & 1u) * 16u)) & 0xFFFFu), 0.0, 0.0, 0.0);
+}
+
+float4 streamlib_shader_node_unpack_r32_float(float pixel)
+{
+    return float4(pixel, 0.0, 0.0, 0.0);
+}
+
+float4 streamlib_shader_node_unpack_rg16_float(uint packed)
+{
+    return float4(f16tof32(packed & 0xFFFFu), f16tof32(packed >> 16), 0.0, 0.0);
+}
+
 uint streamlib_shader_node_pack_rgba8(float4 pixel)
 {
     uint4 channel_bytes = uint4(round(saturate(pixel) * 255.0));
@@ -650,27 +675,54 @@ fn image_argument_load_and_sample_functions(
     let row_pitch = format!(
         "streamlib_shader_node_push_constants.input_{image_argument_index}_row_pitch_in_pixels"
     );
-    let texel_decoded = match backing {
-        ShaderNodeImageInputBacking::SampledTexture => {
+    let pixel_index = format!("clamped_texel.y * {row_pitch} + clamped_texel.x");
+    let widened = |texel: String| match backing.channel_widening_function() {
+        Some(widening_function) => format!("{widening_function}({texel})"),
+        None => texel,
+    };
+    let texel_decoded = widened(match backing {
+        ShaderNodeImageInputBacking::SampledTexture
+        | ShaderNodeImageInputBacking::SampledOneChannelTexture
+        | ShaderNodeImageInputBacking::SampledTwoChannelTexture => {
             format!("{binding}.Load(int3(clamped_texel, 0))")
         }
-        ShaderNodeImageInputBacking::Rgba8PixelBuffer => format!(
-            "streamlib_shader_node_unpack_rgba8({binding}[clamped_texel.y * {row_pitch} + \
-             clamped_texel.x])"
-        ),
-        ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer => format!(
-            "streamlib_shader_node_unpack_rgba16_float({binding}[clamped_texel.y * {row_pitch} + \
-             clamped_texel.x])"
-        ),
-        ShaderNodeImageInputBacking::Rgba32FloatPixelBuffer => {
-            format!("{binding}[clamped_texel.y * {row_pitch} + clamped_texel.x]")
+        ShaderNodeImageInputBacking::Rgba8PixelBuffer => {
+            format!("streamlib_shader_node_unpack_rgba8({binding}[{pixel_index}])")
         }
-    };
+        ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer => {
+            format!("streamlib_shader_node_unpack_rgba16_float({binding}[{pixel_index}])")
+        }
+        ShaderNodeImageInputBacking::Rgba32FloatPixelBuffer => {
+            format!("{binding}[{pixel_index}]")
+        }
+        ShaderNodeImageInputBacking::R8PixelBuffer => {
+            format!("streamlib_shader_node_unpack_r8({binding}, {pixel_index})")
+        }
+        ShaderNodeImageInputBacking::R16FloatPixelBuffer => {
+            format!("streamlib_shader_node_unpack_r16_float({binding}, {pixel_index})")
+        }
+        ShaderNodeImageInputBacking::R32FloatPixelBuffer => {
+            format!("streamlib_shader_node_unpack_r32_float({binding}[{pixel_index}])")
+        }
+        ShaderNodeImageInputBacking::Rg16FloatPixelBuffer => {
+            format!("streamlib_shader_node_unpack_rg16_float({binding}[{pixel_index}])")
+        }
+    });
+    // A one- or two-channel texture is filtered here from its loaded texels rather than by the
+    // sampler, as linear filtering of a 32-bit float format is optional in Vulkan.
     let sample = match backing {
         ShaderNodeImageInputBacking::SampledTexture => {
             format!("    return {binding}.SampleLevel(uv, 0.0);\n")
         }
-        _ => format!(
+        ShaderNodeImageInputBacking::SampledOneChannelTexture
+        | ShaderNodeImageInputBacking::SampledTwoChannelTexture
+        | ShaderNodeImageInputBacking::Rgba8PixelBuffer
+        | ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer
+        | ShaderNodeImageInputBacking::Rgba32FloatPixelBuffer
+        | ShaderNodeImageInputBacking::R8PixelBuffer
+        | ShaderNodeImageInputBacking::R16FloatPixelBuffer
+        | ShaderNodeImageInputBacking::R32FloatPixelBuffer
+        | ShaderNodeImageInputBacking::Rg16FloatPixelBuffer => format!(
             "    float2 at = uv * float2({extent}) - 0.5;\n    int2 base = int2(floor(at));\n    \
              float2 weight = at - float2(base);\n    float4 top = \
              lerp(streamlib_shader_node_load_input_{image_argument_index}(base), \

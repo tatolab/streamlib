@@ -427,7 +427,9 @@ class NodeDeclarationDecorator:
         arrives as a value, a push constant. The return
         is one `Texture`, the output `result`, at the extent of the first
         `Texture` input. The runtime compiles and runs it on the GPU with no
-        Python process, and takes RGBA Images only.
+        Python process. It takes RGBA Images, and one- and two-channel Images:
+        a one-channel Image, such as a mask, reads as grey with alpha 1, and a
+        two-channel Image as red and green with blue 0 and alpha 1.
         """
 
         def apply_to_function(
