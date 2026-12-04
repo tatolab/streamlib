@@ -61,12 +61,16 @@ fn an_image_frame_becomes_one_attribute_borrowing_its_own_slot() {
 }
 
 #[test]
-fn each_single_plane_format_is_a_tensor_of_its_element_type() {
-    for (format, dtype) in [
-        (TextureFormat::Rgba8UnormSrgb, "uint8"),
-        (TextureFormat::Bgra8Unorm, "uint8"),
-        (TextureFormat::Rgba16Float, "float16"),
-        (TextureFormat::Rgba32Float, "float32"),
+fn each_single_plane_format_is_a_tensor_of_its_element_type_and_channels() {
+    for (format, dtype, channels) in [
+        (TextureFormat::Rgba8UnormSrgb, "uint8", 4),
+        (TextureFormat::Bgra8Unorm, "uint8", 4),
+        (TextureFormat::Rgba16Float, "float16", 4),
+        (TextureFormat::Rgba32Float, "float32", 4),
+        (TextureFormat::R8Unorm, "uint8", 1),
+        (TextureFormat::R16Float, "float16", 1),
+        (TextureFormat::R32Float, "float32", 1),
+        (TextureFormat::Rg16Float, "float16", 2),
     ] {
         let (image_descriptor, _) = image_frame_of(format);
         let (array_descriptor, array_payload) =
@@ -77,6 +81,7 @@ fn each_single_plane_format_is_a_tensor_of_its_element_type() {
         )
         .unwrap();
         assert_eq!(rows[0].dtype, dtype, "{format:?}");
+        assert_eq!(rows[0].shape, vec![360, 640, channels], "{format:?}");
     }
 }
 

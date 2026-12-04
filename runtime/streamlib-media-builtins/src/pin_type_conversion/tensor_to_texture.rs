@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Built-in `TensorToTexture`: one `[h, w, 4]` attribute of each Array frame as
+//! Built-in `TensorToTexture`: one `[h, w, c]` attribute of each Array frame as
 //! one Image frame.
 
 use streamlib::sdk::context::{
@@ -55,7 +55,11 @@ fn default_image_format_wire_name() -> String {
             "bgra8_unorm",
             "bgra8_unorm_srgb",
             "rgba16_float",
-            "rgba32_float"
+            "rgba32_float",
+            "r8_unorm",
+            "r16_float",
+            "r32_float",
+            "rg16_float"
         ]
     ),
     output(
@@ -68,7 +72,11 @@ fn default_image_format_wire_name() -> String {
             "bgra8_unorm",
             "bgra8_unorm_srgb",
             "rgba16_float",
-            "rgba32_float"
+            "rgba32_float",
+            "r8_unorm",
+            "r16_float",
+            "r32_float",
+            "rg16_float"
         ]
     ),
 )]
@@ -77,10 +85,12 @@ fn default_image_format_wire_name() -> String {
     description = "Converts one attribute of each Array frame on `array`, `attribute` (`image` \
                    by default), into one Image frame on `image` stating `format` \
                    (`rgba8_unorm` by default; also `rgba8_unorm_srgb`, `bgra8_unorm`, \
-                   `bgra8_unorm_srgb`, `rgba16_float` and `rgba32_float`). The attribute is an \
-                   `[h, w, 4]` tensor of the format's element type, its channels in the format's \
-                   order: `uint8` for the 8-bit formats, `float16` for `rgba16_float` and \
-                   `float32` for `rgba32_float`. A GPU attribute's pool slot becomes the Image \
+                   `bgra8_unorm_srgb`, `rgba16_float`, `rgba32_float`, `r8_unorm`, `r16_float`, \
+                   `r32_float` and `rg16_float`). The attribute is an `[h, w, c]` tensor of the \
+                   format's element type and its `c` channels, in the format's order: `uint8` for \
+                   the 8-bit formats, `float16` for the 16-bit float formats and `float32` for \
+                   the 32-bit float formats; `c` is 4 for the four-channel formats, 2 for \
+                   `rg16_float` and 1 for `r8_unorm`, `r16_float` and `r32_float`. A GPU attribute's pool slot becomes the Image \
                    frame's slot and nothing is copied, so the slot holds what `format` states, \
                    as an attribute `TextureToTensor` wrote does. A CPU attribute is copied once \
                    into a pixel buffer from this node's own output pool. A frame without the \
@@ -199,7 +209,8 @@ pub fn image_format_named(format: &str) -> Result<TextureFormat> {
         .ok_or_else(|| {
             Error::Configuration(format!(
                 "TensorToTexture: `format` is {format:?}; it is one of rgba8_unorm, \
-                 rgba8_unorm_srgb, bgra8_unorm, bgra8_unorm_srgb, rgba16_float and rgba32_float"
+                 rgba8_unorm_srgb, bgra8_unorm, bgra8_unorm_srgb, rgba16_float, rgba32_float, \
+                 r8_unorm, r16_float, r32_float and rg16_float"
             ))
         })
 }

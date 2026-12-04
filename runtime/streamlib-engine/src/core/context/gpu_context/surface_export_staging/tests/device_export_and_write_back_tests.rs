@@ -524,3 +524,142 @@ fn a_float_format_texture_sizes_its_staging_by_its_own_pixel_width() {
     );
     assert!(staging.writable(), "a texture-backed export is writable");
 }
+
+/// What a reader's staging holds before its refill, which no written
+/// value equals in full.
+const STALE_STAGING_STAMP: u8 = 0xee;
+
+/// Bytes of one value per channel of each pixel of a `SURFACE_WIDTH` by
+/// `SURFACE_HEIGHT` surface of `format`, each value its own: the float
+/// formats hold a distinct float per channel, `r8_unorm` a byte.
+fn distinct_channel_values_of(format: TextureFormat) -> Vec<u8> {
+    let channels = format.channel_count().expect("a single-plane format");
+    let channel_values = 0..SURFACE_WIDTH * SURFACE_HEIGHT * channels;
+    match format {
+        TextureFormat::R32Float => channel_values
+            .flat_map(|index| (index as f32 * 0.25 - 100.0).to_le_bytes())
+            .collect(),
+        // Half floats from 1.0 (0x3c00) up, each a finite value of its own.
+        TextureFormat::R16Float | TextureFormat::Rg16Float => channel_values
+            .flat_map(|index| (0x3c00 + index as u16).to_le_bytes())
+            .collect(),
+        TextureFormat::R8Unorm => channel_values
+            .map(|index| (index * 31 % 251) as u8)
+            .collect(),
+        other => panic!("{other:?} is not a one- or two-channel format"),
+    }
+}
+
+/// A one- or two-channel texture a node writes and registers as its
+/// output is read back by a downstream reader, value for value: the
+/// writer publishes distinct channel values through its export, and a
+/// reader's export refilled from the texture holds those same values,
+/// sized by the format's own pixel width and named by its own host
+/// view. GPU-gated: skips when no device is present.
+///
+/// Mental-revert: a format mapped to a Vulkan format of another width
+/// (`r32_float` as `R16_SFLOAT`) mis-sizes the copy and the values
+/// read back differ; one mapped to a four-channel format stretches the
+/// staging past the bytes written.
+#[test]
+fn a_one_or_two_channel_texture_a_node_writes_is_read_back_value_for_value() {
+    let Some(gpu) = gpu_context_or_skip() else {
+        return;
+    };
+    for format in [
+        TextureFormat::R32Float,
+        TextureFormat::R16Float,
+        TextureFormat::Rg16Float,
+        TextureFormat::R8Unorm,
+    ] {
+        let surface_id = uuid::Uuid::new_v4().to_string();
+        let descriptor = TextureDescriptor::new(SURFACE_WIDTH, SURFACE_HEIGHT, format).with_usage(
+            TextureUsages::COPY_SRC
+                | TextureUsages::COPY_DST
+                | TextureUsages::TEXTURE_BINDING
+                | TextureUsages::STORAGE_BINDING,
+        );
+        let texture = gpu
+            .device()
+            .create_texture(&descriptor)
+            .unwrap_or_else(|refusal| panic!("a {format:?} texture: {refusal}"));
+        gpu.register_texture_with_layout(&surface_id, texture, VulkanLayout::UNDEFINED);
+
+        let writer_staging = gpu
+            .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
+            .unwrap_or_else(|refusal| panic!("the writer's {format:?} staging: {refusal}"));
+        assert_eq!(
+            writer_staging.staging_byte_size(),
+            u64::from(SURFACE_WIDTH * SURFACE_HEIGHT * format.bytes_per_pixel()),
+            "a {format:?} staging spans the format's own pixel width"
+        );
+        assert_eq!(
+            writer_staging.pixel_format(),
+            format.host_view_pixel_format(),
+            "a {format:?} staging keeps its own host view"
+        );
+        let written = distinct_channel_values_of(format);
+        gpu.refill_surface_export_staging(&writer_staging, &surface_id)
+            .expect("read the never-written texture in");
+        write_into_device_export_staging(&gpu, &writer_staging, &written);
+        gpu.copy_surface_export_staging_back_to_surface(&writer_staging, &surface_id)
+            .unwrap_or_else(|refusal| panic!("publish the {format:?} values: {refusal}"));
+
+        let reader_staging = gpu
+            .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
+            .unwrap_or_else(|refusal| panic!("the reader's {format:?} staging: {refusal}"));
+        // Whatever the staging held before is overwritten, so only the
+        // refill can put the written values back.
+        stamp_every_byte_of_device_export_staging(&gpu, &reader_staging, STALE_STAGING_STAMP);
+        gpu.refill_surface_export_staging(&reader_staging, &surface_id)
+            .unwrap_or_else(|refusal| panic!("refill the reader's {format:?} staging: {refusal}"));
+        assert!(
+            read_device_export_staging_into_host_bytes(&gpu, &reader_staging) == written,
+            "the {format:?} values a reader reads back differ from those written"
+        );
+    }
+}
+
+/// A node that writes its one- or two-channel output into a pixel
+/// buffer from its pool, as `TensorToTexture` does with a CPU tensor,
+/// publishes values a downstream reader's export reads back unchanged.
+/// GPU-gated: skips when no device is present.
+///
+/// Mental-revert: a host view one channel short (`r32_float` read as
+/// `r16_float`) sizes the reader's staging at half the bytes written.
+#[test]
+fn a_one_or_two_channel_pixel_buffer_a_node_writes_is_read_back_value_for_value() {
+    let Some(gpu) = gpu_context_or_skip() else {
+        return;
+    };
+    for format in [
+        TextureFormat::R32Float,
+        TextureFormat::R16Float,
+        TextureFormat::Rg16Float,
+        TextureFormat::R8Unorm,
+    ] {
+        let host_view = format.host_view_pixel_format().expect("a host view");
+        let (pool_id, pooled_backing) = gpu
+            .acquire_pixel_buffer(SURFACE_WIDTH, SURFACE_HEIGHT, host_view)
+            .unwrap_or_else(|refusal| panic!("a {format:?} pixel buffer: {refusal}"));
+        let written = distinct_channel_values_of(format);
+        pooled_backing
+            .write_this_plane_from(0, &written)
+            .unwrap_or_else(|refusal| panic!("write the {format:?} values: {refusal}"));
+
+        let surface_id = pool_id.to_string();
+        let reader_staging = gpu
+            .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
+            .unwrap_or_else(|refusal| panic!("the reader's {format:?} staging: {refusal}"));
+        assert_eq!(reader_staging.pixel_format(), Some(host_view));
+        // Whatever the staging held before is overwritten, so only the
+        // refill can put the written values back.
+        stamp_every_byte_of_device_export_staging(&gpu, &reader_staging, STALE_STAGING_STAMP);
+        gpu.refill_surface_export_staging(&reader_staging, &surface_id)
+            .unwrap_or_else(|refusal| panic!("refill the reader's {format:?} staging: {refusal}"));
+        assert!(
+            read_device_export_staging_into_host_bytes(&gpu, &reader_staging) == written,
+            "the {format:?} values a reader reads back differ from those written"
+        );
+    }
+}

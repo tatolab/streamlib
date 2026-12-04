@@ -149,7 +149,7 @@ export type VectorComponentCount = "two" | "three" | "four";
 /**
  * A texture format, spelled as the escalate wire spells it.
  */
-export type TexturePixelFormat = "rgba8_unorm" | "rgba8_unorm_srgb" | "bgra8_unorm" | "bgra8_unorm_srgb" | "rgba16_float" | "rgba32_float" | "nv12";
+export type TexturePixelFormat = "rgba8_unorm" | "rgba8_unorm_srgb" | "bgra8_unorm" | "bgra8_unorm_srgb" | "rgba16_float" | "rgba32_float" | "nv12" | "r8_unorm" | "r16_float" | "r32_float" | "rg16_float";
 
 /**
  * What an asset holds, as its media facts or its kind name it.

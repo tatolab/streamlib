@@ -353,6 +353,10 @@ type TexturePixelFormat = Literal[
     "rgba16_float",
     "rgba32_float",
     "nv12",
+    "r8_unorm",
+    "r16_float",
+    "r32_float",
+    "rg16_float",
 ]
 """A texture format, spelled as the escalate wire spells it."""
 

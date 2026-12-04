@@ -129,7 +129,22 @@ fn stamp_every_byte_of_device_export_staging(
     staging: &SurfaceExportStaging,
     stamp: u8,
 ) {
+    write_into_device_export_staging(
+        gpu,
+        staging,
+        &vec![stamp; staging.staging_byte_size() as usize],
+    );
+}
+
+/// The device-side write of `bytes`, the staging's whole span, as a
+/// consumer makes it through a writable export.
+fn write_into_device_export_staging(
+    gpu: &GpuContext,
+    staging: &SurfaceExportStaging,
+    bytes: &[u8],
+) {
     let byte_size = staging.staging_byte_size();
+    assert_eq!(bytes.len() as u64, byte_size, "the write spans the staging");
     let host_upload = gpu
         .acquire_storage_buffer(
             &crate::core::rhi::TensorStorageBufferLayout::of_bytes(byte_size)
@@ -138,7 +153,7 @@ fn stamp_every_byte_of_device_export_staging(
         .expect("host-visible upload allocation");
     let mapped = host_upload.mapped_ptr();
     assert!(!mapped.is_null(), "the upload allocation must be mapped");
-    unsafe { std::ptr::write_bytes(mapped, stamp, byte_size as usize) };
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapped, bytes.len()) };
 
     let mut recorder = gpu
         .create_command_recorder("device_export_staging_test_upload")

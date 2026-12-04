@@ -25,6 +25,7 @@ use super::*;
     output("video", pin_type = Texture, formats = ["rgba8_unorm"]),
     output("bgra_video_out", pin_type = Texture, formats = ["bgra8_unorm"]),
     output("half_float_video", pin_type = Texture, formats = ["rgba16_float"]),
+    output("depth", pin_type = Texture, formats = ["r32_float"]),
     output("tensor_out", pin_type = Tensor),
     output("gate", pin_type = Boolean),
     output("level", pin_type = Float),

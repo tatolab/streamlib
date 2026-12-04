@@ -54,8 +54,8 @@ pub mod fourcc {
     pub const DRM_FORMAT_NV12: u32 = 0x3231_564E;
 
     /// The DRM FOURCC an engine [`TextureFormat`] maps to, or `None` for
-    /// formats with no DMA-BUF wire representation (float formats have no
-    /// FOURCC — they cross processes as OPAQUE_FD, never as DMA-BUF).
+    /// formats the runtime never crosses as DMA-BUF (the float formats and
+    /// the one- and two-channel formats cross processes as OPAQUE_FD).
     ///
     /// [`TextureFormat`]: crate::core::rhi::TextureFormat
     pub fn drm_fourcc_for_texture_format(format: crate::core::rhi::TextureFormat) -> Option<u32> {
@@ -64,7 +64,12 @@ pub mod fourcc {
             TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb => Some(DRM_FORMAT_ARGB8888),
             TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb => Some(DRM_FORMAT_ABGR8888),
             TextureFormat::Nv12 => Some(DRM_FORMAT_NV12),
-            TextureFormat::Rgba16Float | TextureFormat::Rgba32Float => None,
+            TextureFormat::Rgba16Float
+            | TextureFormat::Rgba32Float
+            | TextureFormat::R8Unorm
+            | TextureFormat::R16Float
+            | TextureFormat::R32Float
+            | TextureFormat::Rg16Float => None,
         }
     }
 }

@@ -99,10 +99,11 @@ async fn two_textures_of_different_formats_connect_through_a_texture_format_conv
 /// A Texture linked into one of another format is refused with
 /// `link_pin_types_do_not_connect`, its words naming both formats, and nothing is added, both
 /// when `TextureFormatConvert` does not take the output's format and when it does not write the
-/// input's.
+/// input's; a one-channel `r32_float` Texture into an `rgba8_unorm` input is one of them.
 ///
 /// Mental-revert: a `TextureFormatConvert` declaring `rgba16_float` on its input is placed on
-/// the first link, and one declaring `bgra8_unorm` on its output on the second.
+/// the first link, one declaring `bgra8_unorm` on its output on the second, and one declaring
+/// `r32_float` on its input on the third.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_textures_whose_formats_no_conversion_covers_are_refused_naming_both() {
     for (output_port, input_port, output_format, input_format) in [
@@ -113,6 +114,7 @@ async fn two_textures_whose_formats_no_conversion_covers_are_refused_naming_both
             "rgba8_unorm",
         ),
         ("video", "bgra_video", "rgba8_unorm", "bgra8_unorm"),
+        ("depth", "rgba_video", "r32_float", "rgba8_unorm"),
     ] {
         let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
         let project = a_project_whose_main_stream_holds_a_camera_and_a_model();

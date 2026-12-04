@@ -59,6 +59,32 @@ fn single_plane_shape(format: PixelFormat) -> Option<(u32, DataType, Option<i64>
             Some(4),
         ),
         PixelFormat::Gray8 => (DataType::U8, None),
+        // One- and two-channel floats: a single channel drops the channel
+        // axis, as `Gray8` does.
+        PixelFormat::R16Float => (
+            DataType {
+                code: DataTypeCode::Float,
+                bits: 16,
+                lanes: 1,
+            },
+            None,
+        ),
+        PixelFormat::R32Float => (
+            DataType {
+                code: DataTypeCode::Float,
+                bits: 32,
+                lanes: 1,
+            },
+            None,
+        ),
+        PixelFormat::Rg16Float => (
+            DataType {
+                code: DataTypeCode::Float,
+                bits: 16,
+                lanes: 1,
+            },
+            Some(2),
+        ),
         // Packed 4:2:2 — two bytes per pixel, but the byte pair is not a
         // per-pixel channel tuple. Exported as raw bytes with the trailing
         // axis naming the pair; interpreting it as colour is the

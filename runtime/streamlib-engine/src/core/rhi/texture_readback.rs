@@ -256,16 +256,7 @@ impl TextureReadback {
     /// Pixel format the readback is bound to. Decoded from the cached
     /// `u32` discriminant.
     pub fn format(&self) -> TextureFormat {
-        match self.cached_format_raw {
-            0 => TextureFormat::Rgba8Unorm,
-            1 => TextureFormat::Rgba8UnormSrgb,
-            2 => TextureFormat::Bgra8Unorm,
-            3 => TextureFormat::Bgra8UnormSrgb,
-            4 => TextureFormat::Rgba16Float,
-            5 => TextureFormat::Rgba32Float,
-            6 => TextureFormat::Nv12,
-            _ => TextureFormat::Rgba8Unorm,
-        }
+        TextureFormat::from_repr_value(self.cached_format_raw).unwrap_or(TextureFormat::Rgba8Unorm)
     }
 
     /// Engine-internal borrow of the owned `VulkanTextureReadback`.

@@ -367,6 +367,10 @@ fn display_importable_image_format_of_pixel_format(
         PixelFormat::Bgra32 => Some(TextureFormat::Bgra8Unorm),
         PixelFormat::Rgba16Float => Some(TextureFormat::Rgba16Float),
         PixelFormat::Rgba32Float => Some(TextureFormat::Rgba32Float),
+        PixelFormat::Gray8 => Some(TextureFormat::R8Unorm),
+        PixelFormat::R16Float => Some(TextureFormat::R16Float),
+        PixelFormat::R32Float => Some(TextureFormat::R32Float),
+        PixelFormat::Rg16Float => Some(TextureFormat::Rg16Float),
         _ => None,
     }
 }

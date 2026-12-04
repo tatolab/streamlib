@@ -67,9 +67,8 @@ pub(crate) struct EscalateRequestAcquireStorageBuffer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestAcquireTexture {
-    /// Texture format identifier. Lowercase snake-case names: rgba8_unorm,
-    /// rgba8_unorm_srgb, bgra8_unorm, bgra8_unorm_srgb, rgba16_float,
-    /// rgba32_float, nv12.
+    /// Texture format identifier: a `TextureFormat` wire name, such as
+    /// rgba8_unorm, r32_float or nv12.
     pub(crate) format: String,
 
     /// Pixel height of the texture.

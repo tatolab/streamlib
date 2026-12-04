@@ -376,15 +376,17 @@ class TensorToAudio(BuiltInNode):
 class TensorToTexture(BuiltInNode):
     """Converts one attribute of each Array frame on `array`, `attribute` (`image` by
     default), into one Image frame on `image` stating `format` (`rgba8_unorm` by
-    default; also `rgba8_unorm_srgb`, `bgra8_unorm`, `bgra8_unorm_srgb`, `rgba16_float`
-    and `rgba32_float`). The attribute is an `[h, w, 4]` tensor of the format's element
-    type, its channels in the format's order: `uint8` for the 8-bit formats, `float16`
-    for `rgba16_float` and `float32` for `rgba32_float`. A GPU attribute's pool slot
-    becomes the Image frame's slot and nothing is copied, so the slot holds what
-    `format` states, as an attribute `TextureToTensor` wrote does. A CPU attribute is
-    copied once into a pixel buffer from this node's own output pool. A frame without
-    the attribute, or whose attribute is of another dtype or another shape, is refused
-    and writes nothing. Each Image frame states no colour.
+    default; also `rgba8_unorm_srgb`, `bgra8_unorm`, `bgra8_unorm_srgb`, `rgba16_float`,
+    `rgba32_float`, `r8_unorm`, `r16_float`, `r32_float` and `rg16_float`). The
+    attribute is an `[h, w, c]` tensor of the format's element type and its `c`
+    channels, in the format's order: `uint8` for the 8-bit formats, `float16` for the
+    16-bit float formats and `float32` for the 32-bit float formats; `c` is 4 for the
+    four-channel formats, 2 for `rg16_float` and 1 for `r8_unorm`, `r16_float` and
+    `r32_float`. A GPU attribute's pool slot becomes the Image frame's slot and nothing
+    is copied, so the slot holds what `format` states, as an attribute `TextureToTensor`
+    wrote does. A CPU attribute is copied once into a pixel buffer from this node's own
+    output pool. A frame without the attribute, or whose attribute is of another dtype
+    or another shape, is refused and writes nothing. Each Image frame states no colour.
 
     Inputs:
         `array` (newest): The Array frames whose `attribute` is converted.
@@ -410,7 +412,7 @@ class TensorToTexture(BuiltInNode):
     ] = "image"
 
     format: Annotated[
-        Literal["rgba8_unorm", "rgba8_unorm_srgb", "bgra8_unorm", "bgra8_unorm_srgb", "rgba16_float", "rgba32_float"],
+        Literal["rgba8_unorm", "rgba8_unorm_srgb", "bgra8_unorm", "bgra8_unorm_srgb", "rgba16_float", "rgba32_float", "r8_unorm", "r16_float", "r32_float", "rg16_float"],
         HandedToItsNode(),
         Description("The texture format each Image frame states, by its wire name."),
     ] = "rgba8_unorm"
@@ -460,9 +462,10 @@ class TextureFormatConvert(BuiltInNode):
 
 class TextureToTensor(BuiltInNode):
     """Converts each Image frame on `image` into one Array frame on `array`, whose one
-    GPU attribute `image` is the frame's own pool slot borrowed as an `[h, w, 4]`
-    tensor: `uint8` for an `rgba8` or `bgra8` frame, `float16` for `rgba16_float` and
-    `float32` for `rgba32_float`, its channels in the frame's own order. This node
+    GPU attribute `image` is the frame's own pool slot borrowed as an `[h, w, c]` tensor
+    of the frame's `c` channels: `uint8` for an `rgba8`, `bgra8` or `r8_unorm` frame,
+    `float16` for `rgba16_float`, `r16_float` and `rg16_float`, and `float32` for
+    `rgba32_float` and `r32_float`, its channels in the frame's own order. This node
     copies nothing. A reader whose device maps the slot linearly reads the tensor in
     place, at the slot's own address; one that cannot reads it through one GPU copy into
     a linear staging buffer, as a read of the Image frame itself does. The tensor's rows

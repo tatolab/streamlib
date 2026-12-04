@@ -69,6 +69,56 @@ fn a_gpu_attribute_becomes_the_image_frames_own_slot() {
     assert_eq!(image.colour, ImageFrameH273Colour::UNSPECIFIED);
 }
 
+/// A one-channel float32 tensor becomes an `r32_float` image and a two-channel float16 tensor an
+/// `rg16_float` one, each its own slot passed on with nothing copied.
+///
+/// Mental-revert: reading every format as four channels refuses the `[h, w, 1]` and `[h, w, 2]`
+/// attributes by their shape.
+#[test]
+fn one_and_two_channel_gpu_attributes_become_one_and_two_channel_images() {
+    for (dtype, channels, format) in [
+        ("float32", 1, TextureFormat::R32Float),
+        ("float16", 2, TextureFormat::Rg16Float),
+        ("float16", 1, TextureFormat::R16Float),
+        ("uint8", 1, TextureFormat::R8Unorm),
+    ] {
+        let (descriptor, payload) = array_frame_of_one_gpu_attribute(dtype, vec![16, 64, channels]);
+        let image_descriptor = image_frame_of_the_array_frame(
+            "image",
+            format,
+            descriptor,
+            &payload,
+            no_pixel_buffer_is_acquired,
+        )
+        .unwrap_or_else(|refusal| panic!("{format:?}: {refusal}"));
+        let image = ImageFrameDescriptorBody::from_descriptor_body(&image_descriptor.body);
+        assert_eq!(image.slot, gpu_attribute_slot(), "{format:?}");
+        assert_eq!((image.width, image.height), (64, 16), "{format:?}");
+        assert_eq!(image.format, format as u32, "{format:?}");
+    }
+}
+
+/// An `r32_float` image is read from `[h, w, 1]` float32 alone: four channels, or another dtype,
+/// is refused naming the attribute.
+#[test]
+fn a_one_channel_image_refuses_a_tensor_of_another_channel_count_or_dtype() {
+    for (dtype, shape) in [("float32", vec![16, 64, 4]), ("float16", vec![16, 64, 1])] {
+        let (descriptor, payload) = array_frame_of_one_gpu_attribute(dtype, shape.clone());
+        let refusal = image_frame_of_the_array_frame(
+            "image",
+            TextureFormat::R32Float,
+            descriptor,
+            &payload,
+            no_pixel_buffer_is_acquired,
+        )
+        .expect_err("the attribute is no r32_float image");
+        assert!(
+            refusal.to_string().contains("attribute \"image\""),
+            "{dtype} {shape:?}: {refusal}"
+        );
+    }
+}
+
 #[test]
 fn an_attribute_of_another_dtype_or_shape_is_refused() {
     for (dtype, shape) in [
@@ -122,6 +172,10 @@ fn a_format_with_no_one_tensor_layout_is_refused_by_the_build_of_the_image_forma
     assert_eq!(
         image_format_named("rgba8_unorm").ok(),
         Some(TextureFormat::Rgba8Unorm)
+    );
+    assert_eq!(
+        image_format_named("r32_float").ok(),
+        Some(TextureFormat::R32Float)
     );
 }
 
@@ -263,7 +317,11 @@ fn the_catalog_lists_its_format_as_a_menu_read_each_run() {
                 "bgra8_unorm",
                 "bgra8_unorm_srgb",
                 "rgba16_float",
-                "rgba32_float"
+                "rgba32_float",
+                "r8_unorm",
+                "r16_float",
+                "r32_float",
+                "rg16_float"
             ]
         }),
         "{rendered}"
@@ -304,4 +362,23 @@ fn its_image_output_states_each_format_one_tensor_holds() {
             pixel_formats: the_formats_one_tensor_holds
         }
     );
+}
+
+/// A pin states exactly the texture formats the runtime allocates, each by the same wire name, so
+/// a port can declare every format a node writes and no other.
+///
+/// Mental-revert: a format added to the runtime and not to the pin schema cannot be declared on a
+/// port, and a link from a node writing it is judged as a Texture of no format.
+#[test]
+fn a_pin_states_each_texture_format_the_runtime_allocates() {
+    use streamlib::sdk::descriptors::TexturePixelFormat;
+    let runtime_wire_names: Vec<&str> = TextureFormat::EVERY_FORMAT
+        .into_iter()
+        .map(|format| format.wire_name())
+        .collect();
+    let pin_wire_names: Vec<&str> = TexturePixelFormat::EVERY_FORMAT
+        .into_iter()
+        .map(|format| format.wire_name())
+        .collect();
+    assert_eq!(pin_wire_names, runtime_wire_names);
 }

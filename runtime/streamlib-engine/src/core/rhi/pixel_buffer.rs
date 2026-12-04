@@ -125,29 +125,10 @@ impl PixelBuffer {
 
     /// Cached pixel format. Captured at construction; pure field read.
     pub fn format(&self) -> PixelFormat {
-        // SAFETY: `format_raw` is the `#[repr(u32)]` discriminant of
-        // a `PixelFormat` value that was alive at construction time
-        // (captured via `format as u32`). The mapping is the
-        // identity round-trip the `repr(u32)` enum guarantees;
-        // unknown discriminants are mapped to `PixelFormat::Unknown`
-        // via the public `from_cv_pixel_format_type` on macOS or by
-        // the fallback below — but we never store an unknown
-        // discriminant here because `format_raw` was sourced from a
-        // valid `PixelFormat` value.
-        match self.format_raw {
-            0x42475241 => PixelFormat::Bgra32,
-            0x52474241 => PixelFormat::Rgba32,
-            0x00000020 => PixelFormat::Argb32,
-            0x52476841 => PixelFormat::Rgba64,
-            0x52476846 => PixelFormat::Rgba16Float,
-            0x52476641 => PixelFormat::Rgba32Float,
-            0x34323076 => PixelFormat::Nv12VideoRange,
-            0x34323066 => PixelFormat::Nv12FullRange,
-            0x32767579 => PixelFormat::Uyvy422,
-            0x79757673 => PixelFormat::Yuyv422,
-            0x4C303038 => PixelFormat::Gray8,
-            _ => PixelFormat::Unknown,
-        }
+        // `format_raw` is the `#[repr(u32)]` discriminant of a
+        // `PixelFormat` captured at construction, so it never decodes to
+        // `Unknown` unless it was one.
+        PixelFormat::from_repr_value(self.format_raw)
     }
 
     /// Borrow the underlying [`PixelBufferRef`]. **Engine-only.**
