@@ -13,7 +13,7 @@ from tatolab.ai.depth_estimation_values import (
     DEPTH_ANYTHING_PATCH_SIZE,
     DEPTH_MODEL_BY_SIZE,
     DepthModelSize,
-    model_input_extent,
+    model_input_side,
 )
 
 
@@ -25,30 +25,15 @@ def test_each_size_has_a_checkpoint_pinned_to_one_revision() -> None:
         int(model.revision, 16)
 
 
-def test_a_wide_frame_keeps_its_aspect_with_the_shorter_side_at_the_input_size() -> (
-    None
-):
-    assert model_input_extent(DEFAULT_MODEL_INPUT_SIZE, 1280, 720) == (924, 518)
-
-
-def test_a_tall_frame_has_its_width_at_the_input_size() -> None:
-    assert model_input_extent(DEFAULT_MODEL_INPUT_SIZE, 720, 1280) == (518, 924)
+def test_the_default_input_size_is_a_whole_count_of_patches() -> None:
+    assert model_input_side(DEFAULT_MODEL_INPUT_SIZE) == DEFAULT_MODEL_INPUT_SIZE
 
 
 @pytest.mark.parametrize(
-    ("input_size", "width", "height"),
-    [(518, 640, 480), (300, 1920, 1080), (1000, 333, 777), (14, 4000, 10)],
+    ("input_size", "side"), [(518, 518), (520, 518), (525, 532), (140, 140), (1, 14)]
 )
-def test_each_side_is_a_whole_count_of_patches(
-    input_size: int, width: int, height: int
+def test_the_input_size_rounds_to_the_nearest_whole_count_of_patches(
+    input_size: int, side: int
 ) -> None:
-    model_width, model_height = model_input_extent(input_size, width, height)
-
-    assert model_width % DEPTH_ANYTHING_PATCH_SIZE == 0
-    assert model_height % DEPTH_ANYTHING_PATCH_SIZE == 0
-    assert min(model_width, model_height) >= DEPTH_ANYTHING_PATCH_SIZE
-
-
-def test_a_frame_with_no_pixels_is_refused() -> None:
-    with pytest.raises(ValueError, match="no pixels"):
-        model_input_extent(DEFAULT_MODEL_INPUT_SIZE, 0, 720)
+    assert model_input_side(input_size) == side
+    assert side % DEPTH_ANYTHING_PATCH_SIZE == 0

@@ -42,7 +42,7 @@ from .depth_estimation_values import (
     DEPTH_ANYTHING_IMAGE_STD,
     DEPTH_MODEL_BY_SIZE,
     DepthModelSize,
-    model_input_extent,
+    model_input_side,
 )
 
 __all__ = ["EstimateDepth"]
@@ -82,7 +82,7 @@ def loaded_depth_model(size: DepthModelSize) -> LoadedDepthModel:
     model = AutoModelForDepthEstimation.from_pretrained(
         depth_model.repository,
         revision=depth_model.revision,
-        torch_dtype=torch.float16,
+        dtype=torch.float16,
     )
     model.to(device).eval()
     log.info(
@@ -92,6 +92,25 @@ def loaded_depth_model(size: DepthModelSize) -> LoadedDepthModel:
         device=str(device),
     )
     return LoadedDepthModel(model=model, device=device, dtype=torch.float16)
+
+
+def model_input_kernel_of_side(
+    ctx: RuntimeContextFullAccess, side: int
+) -> ModelInputTensorKernel:
+    """The kernel that stretches a frame to the model's `side` x `side` input, normalised as
+    Depth Anything's image processor normalises it."""
+    return ModelInputTensorKernel.compile(
+        ctx.gpu_limited_access,
+        width=side,
+        height=side,
+        fit="stretch",
+        channel_order="rgb",
+        layout="nchw",
+        dtype="float32",
+        scale=1.0 / 255.0,
+        mean=DEPTH_ANYTHING_IMAGE_MEAN,
+        std=DEPTH_ANYTHING_IMAGE_STD,
+    )
 
 
 @node.meta(
@@ -127,8 +146,8 @@ def EstimateDepth(
             int,
             NumberRange(minimum=140, maximum=1036),
             Description(
-                "The shorter side, in pixels, each frame is resized to before the model reads "
-                "it: larger is finer and slower."
+                "The side, in pixels, of the square each frame is resized to before the model "
+                "reads it: larger is finer and slower."
             ),
             Label("Input size"),
         ]
@@ -152,31 +171,13 @@ def EstimateDepth(
     depth_textures = NodeOutputTextureRing(
         DEPTH_TEXTURE_FORMAT, ["storage_binding", "texture_binding"]
     )
-    # One kernel per model input extent, which follows the input size and the frame's aspect.
-    model_input_kernels: dict[tuple[int, int], ModelInputTensorKernel] = {}
-
-    def model_input_kernel_for(
-        frame_ctx: RuntimeContextLimitedAccess, frame_width: int, frame_height: int
-    ) -> ModelInputTensorKernel:
-        extent = model_input_extent(model_input_size.get(), frame_width, frame_height)
-        kernel = model_input_kernels.get(extent)
-        if kernel is None:
-            model_width, model_height = extent
-            kernel = ModelInputTensorKernel.compile(
-                frame_ctx.gpu_limited_access,
-                width=model_width,
-                height=model_height,
-                fit="stretch",
-                channel_order="rgb",
-                layout="nchw",
-                dtype="float32",
-                scale=1.0 / 255.0,
-                mean=DEPTH_ANYTHING_IMAGE_MEAN,
-                std=DEPTH_ANYTHING_IMAGE_STD,
-            )
-            model_input_kernels.clear()
-            model_input_kernels[extent] = kernel
-        return kernel
+    # A kernel is created off the frame thread, so its extent follows only the input size: every
+    # frame is stretched to one square, and the depth is stretched back to the frame's size.
+    model_input_kernel = computed(
+        lambda: model_input_kernel_of_side(
+            ctx, model_input_side(model_input_size.get())
+        )
+    )
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
@@ -187,11 +188,8 @@ def EstimateDepth(
 
         depth_model = loaded_model.get()
         gpu = frame_ctx.gpu_limited_access
-        model_input_kernel = model_input_kernel_for(
-            frame_ctx, frame.width, frame.height
-        )
         with gpu.resolve_surface(frame.surface_id) as frame_surface:
-            model_input = model_input_kernel.apply_to_surface(gpu, frame_surface)
+            model_input = model_input_kernel.get().apply_to_surface(gpu, frame_surface)
         with torch.inference_mode():
             with model_input.tensor_surface as model_input_surface:
                 pixel_values = torch.from_dlpack(model_input_surface).to(

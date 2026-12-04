@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""What `EstimateDepth` runs: the Depth Anything model behind each Size, and the extent a
-frame is resized to before the model reads it."""
+"""What `EstimateDepth` runs: the Depth Anything model behind each Size, and the side of the
+square a frame is resized to before the model reads it."""
 
 from __future__ import annotations
 
@@ -17,12 +17,12 @@ __all__ = [
     "DEFAULT_MODEL_INPUT_SIZE",
     "DepthModel",
     "DepthModelSize",
-    "model_input_extent",
+    "model_input_side",
 ]
 
 DepthModelSize = Literal["small", "base", "large"]
 
-#: The side Depth Anything was trained at: a frame's shorter side is resized to it.
+#: The side of the square Depth Anything was trained at.
 DEFAULT_MODEL_INPUT_SIZE = 518
 
 #: Depth Anything's ViT reads the frame in square patches of this many pixels, so both sides of
@@ -63,20 +63,10 @@ DEPTH_MODEL_BY_SIZE: dict[DepthModelSize, DepthModel] = {
 }
 
 
-def model_input_extent(
-    model_input_size: int, frame_width: int, frame_height: int
-) -> tuple[int, int]:
-    """The `(width, height)` a `frame_width` x `frame_height` frame is resized to for the model:
-    its shorter side `model_input_size`, its aspect kept, and each side rounded to the nearest
-    whole multiple of the patch size, at least one patch."""
-    if frame_width <= 0 or frame_height <= 0:
-        raise ValueError(
-            f"a frame of {frame_width} x {frame_height} has no pixels to estimate depth in"
-        )
-    scale = model_input_size / min(frame_width, frame_height)
-
-    def whole_patches(side: int) -> int:
-        patches = round(side * scale / DEPTH_ANYTHING_PATCH_SIZE)
-        return max(1, patches) * DEPTH_ANYTHING_PATCH_SIZE
-
-    return whole_patches(frame_width), whole_patches(frame_height)
+def model_input_side(model_input_size: int) -> int:
+    """The side of the square the model reads for an Input size of `model_input_size`: the
+    nearest whole multiple of the patch size, at least one patch."""
+    return (
+        max(1, round(model_input_size / DEPTH_ANYTHING_PATCH_SIZE))
+        * DEPTH_ANYTHING_PATCH_SIZE
+    )
