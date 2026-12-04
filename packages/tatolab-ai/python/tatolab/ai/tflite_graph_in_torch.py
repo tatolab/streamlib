@@ -121,6 +121,20 @@ class TfliteGraphOperator:
     options: TfliteOperatorOptions
 
 
+#: The fused activations a graph may use: none, ReLU, ReLU clamped to -1..1, ReLU6 and tanh.
+_FUSED_ACTIVATIONS_RUN_IN_TORCH = (0, 1, 2, 3, 4)
+
+
+def _fused_activation_of(name: str, options: Any) -> int:
+    """The fused activation of op `name`, refused when the model loads if it has no torch."""
+    fused_activation = options.FusedActivationFunction()
+    if fused_activation not in _FUSED_ACTIVATIONS_RUN_IN_TORCH:
+        raise TfliteModelNotRunInTorch(
+            f"{name} with fused activation {fused_activation}"
+        )
+    return fused_activation
+
+
 def _activation(torch: Any, fused_activation: int) -> Callable[[Any], Any]:
     functional = torch.nn.functional
     if fused_activation == 0:
@@ -368,7 +382,7 @@ def _options_of(tflite: Any, name: str, table: Any) -> TfliteOperatorOptions:
             dilation_h=options.DilationHFactor(),
             dilation_w=options.DilationWFactor(),
             same_padding=options.Padding() == _TFLITE_PADDING_SAME,
-            fused_activation=options.FusedActivationFunction(),
+            fused_activation=_fused_activation_of(name, options),
         )
     if name == "TRANSPOSE_CONV":
         options = read(tflite.TransposeConvOptions)
@@ -376,11 +390,11 @@ def _options_of(tflite: Any, name: str, table: Any) -> TfliteOperatorOptions:
             stride_h=options.StrideH(),
             stride_w=options.StrideW(),
             same_padding=options.Padding() == _TFLITE_PADDING_SAME,
-            fused_activation=options.FusedActivationFunction(),
+            fused_activation=_fused_activation_of(name, options),
         )
     if name in ("ADD", "MUL"):
         options = read(tflite.AddOptions if name == "ADD" else tflite.MulOptions)
-        return ElementwiseOptions(fused_activation=options.FusedActivationFunction())
+        return ElementwiseOptions(fused_activation=_fused_activation_of(name, options))
     if name == "SOFTMAX":
         return SoftmaxOptions(beta=read(tflite.SoftmaxOptions).Beta())
     if name == "SUM":

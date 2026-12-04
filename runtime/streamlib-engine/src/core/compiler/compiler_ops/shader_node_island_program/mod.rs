@@ -708,16 +708,15 @@ fn image_argument_load_and_sample_functions(
             format!("streamlib_shader_node_unpack_rg16_float({binding}[{pixel_index}])")
         }
     });
+    // A one- or two-channel texture is filtered here from its loaded texels rather than by the
+    // sampler, as linear filtering of a 32-bit float format is optional in Vulkan.
     let sample = match backing {
-        ShaderNodeImageInputBacking::SampledTexture
-        | ShaderNodeImageInputBacking::SampledOneChannelTexture
-        | ShaderNodeImageInputBacking::SampledTwoChannelTexture => {
-            format!(
-                "    return {};\n",
-                widened(format!("{binding}.SampleLevel(uv, 0.0)"))
-            )
+        ShaderNodeImageInputBacking::SampledTexture => {
+            format!("    return {binding}.SampleLevel(uv, 0.0);\n")
         }
-        ShaderNodeImageInputBacking::Rgba8PixelBuffer
+        ShaderNodeImageInputBacking::SampledOneChannelTexture
+        | ShaderNodeImageInputBacking::SampledTwoChannelTexture
+        | ShaderNodeImageInputBacking::Rgba8PixelBuffer
         | ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer
         | ShaderNodeImageInputBacking::Rgba32FloatPixelBuffer
         | ShaderNodeImageInputBacking::R8PixelBuffer
