@@ -56,6 +56,9 @@ pub(crate) struct HelperProcessGraphicsDraw<'a, 'py> {
     pub(crate) kernel_id: &'a str,
     pub(crate) bindings: &'a Bound<'py, PyList>,
     pub(crate) color_target_surface_ids: &'a Bound<'py, PyList>,
+    /// The depth target a depth-tested kernel draws against; `None` for a
+    /// kernel with no depth attachment.
+    pub(crate) depth_target_surface_id: Option<&'a str>,
     pub(crate) push_constants_hex: &'a str,
     pub(crate) vertex_count: u32,
     pub(crate) instance_count: u32,
@@ -286,6 +289,9 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("kernel_id", draw.kernel_id)?;
         op.set_item("bindings", draw.bindings)?;
         op.set_item("color_target_uuids", draw.color_target_surface_ids)?;
+        if let Some(depth_target_surface_id) = draw.depth_target_surface_id {
+            op.set_item("depth_target_uuid", depth_target_surface_id)?;
+        }
         op.set_item("draw", &draw_call)?;
         op.set_item("extent_width", draw.extent_width)?;
         op.set_item("extent_height", draw.extent_height)?;

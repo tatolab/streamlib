@@ -563,6 +563,12 @@ impl SurfacesLentToNativeCode {
                     .map_err(|lock_failure| lock_failure.to_string())?;
                 pixel_surface.host_visible_pixel_plane_view()
             }
+            HelperCheckedOutSurface::ParentOnlyTexture(_) => {
+                return Err(format!(
+                    "surface {destination_surface_id} is a depth texture, which takes no pixel \
+                     rows"
+                ));
+            }
             HelperCheckedOutSurface::StorageBuffer(_) => {
                 return Err(format!(
                     "surface {destination_surface_id} is a tensor, which takes no pixel rows"
@@ -693,6 +699,11 @@ impl SurfacesLentToNativeCode {
                     .lock_the_iosurface_for_cpu_access_once(true)
                     .map_err(|lock_failure| lock_failure.to_string())?;
                 pixel_surface.host_visible_pixel_plane_view()
+            }
+            HelperCheckedOutSurface::ParentOnlyTexture(_) => {
+                return Err(format!(
+                    "surface {source_surface_id} is a depth texture, which holds no pixel rows"
+                ));
             }
             HelperCheckedOutSurface::StorageBuffer(_) => {
                 return Err(format!(

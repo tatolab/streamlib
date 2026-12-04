@@ -451,6 +451,24 @@ pub enum DepthCompareOp {
     Always,
 }
 
+impl DepthCompareOp {
+    /// The depth a pass clears its depth target to, so the first fragment at
+    /// any depth inside the default range passes: the far plane, 1.0, for a
+    /// test that keeps nearer (smaller) depths, and 0.0 for one that keeps
+    /// greater depths, which a reversed depth range draws with.
+    pub fn depth_every_first_fragment_passes_against(self) -> f32 {
+        match self {
+            Self::Greater | Self::GreaterOrEqual => 0.0,
+            Self::Never
+            | Self::Less
+            | Self::Equal
+            | Self::LessOrEqual
+            | Self::NotEqual
+            | Self::Always => 1.0,
+        }
+    }
+}
+
 /// Depth/stencil test state. Stencil testing is not exposed today (no
 /// in-tree consumer needs it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -563,20 +581,6 @@ impl Default for ColorBlendState {
     }
 }
 
-/// Depth attachment format for graphics-pipeline depth testing.
-///
-/// Lives next to the graphics-kernel API (rather than in the public
-/// `TextureFormat` enum) because depth/stencil formats only show up at
-/// graphics-pipeline boundaries — `streamlib-consumer-rhi`'s
-/// `TextureFormat` covers color-only formats, and depth `Texture`
-/// allocation is a separate concern tracked as a follow-up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DepthFormat {
-    D16Unorm,
-    D32Sfloat,
-    D24UnormS8Uint,
-}
-
 /// Color and depth attachment formats the graphics pipeline targets.
 ///
 /// Used by Vulkan dynamic rendering (`VkPipelineRenderingCreateInfo`); the
@@ -584,7 +588,9 @@ pub enum DepthFormat {
 #[derive(Debug, Clone)]
 pub struct AttachmentFormats {
     pub color: Vec<TextureFormat>,
-    pub depth: Option<DepthFormat>,
+    /// The depth attachment's format, a depth format such as
+    /// [`TextureFormat::Depth32Float`]; `None` for a pass without one.
+    pub depth: Option<TextureFormat>,
 }
 
 impl AttachmentFormats {

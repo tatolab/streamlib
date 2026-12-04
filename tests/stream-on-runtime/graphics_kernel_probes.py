@@ -418,8 +418,27 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
                 bindings=DECLARED_BINDINGS,
             )
         )
+        depth_target = gpu.acquire_texture(
+            SURFACE_WIDTH, SURFACE_HEIGHT, DEPTH_TARGET_FORMAT, DEPTH_TARGET_USAGE
+        )
         return {
-            "depth_target": _refusal_of(lambda: draw_with(depth_target=color_target)),
+            "depth_target": _refusal_of(lambda: draw_with(depth_target=depth_target)),
+            "depth_write_alone": _refusal_of(
+                lambda: gpu.create_graphics_kernel(
+                    color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
+                    vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
+                    fragment_source=INVERT_SAMPLED_INPUT_FRAGMENT_SLANG,
+                    depth_write=True,
+                )
+            ),
+            "colour_texture_as_depth_attachment": _refusal_of(
+                lambda: gpu.acquire_texture(
+                    SURFACE_WIDTH,
+                    SURFACE_HEIGHT,
+                    COLOR_ATTACHMENT_FORMAT,
+                    DEPTH_TARGET_USAGE,
+                )
+            ),
             "two_color_targets": two_color_targets,
             "no_color_target": no_color_target,
             "two_attachment_formats": two_attachment_formats,
@@ -429,12 +448,12 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
 @node.meta(description="Pass shapes a Python draw cannot ask for")
 @node(execution="manual")
 def GraphicsPassShapeRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
-    """A depth target is not an argument, and one colour target is the only count.
+    """One colour target is the only count, and a depth target goes only with
+    a depth-tested kernel.
 
-    The offscreen pass a draw runs attaches colour targets only — so rather
-    than accepting a depth target and dropping it, the surface has no such
-    argument, and the attachment count it does take is checked before anything
-    is submitted.
+    A depth target handed to a kernel with no depth test, a depth write with
+    no test, and a colour texture asked for as a depth attachment are each
+    refused rather than dropped, before anything is submitted.
     """
     _GraphicsPassShapeRefusalProbe().report_from(ctx)
 
@@ -603,6 +622,80 @@ def IndexedQuadsFrameProducer(
             vertex_buffers=[vertices],
             index_buffer=indices,
             index_type="uint16",
+        )
+    except BaseException:
+        _report(lambda: {"failure": "the producer: " + traceback.format_exc()})
+        raise
+
+    return _send_the_rendered_frame_each_tick(video_to_downstream, _color_target)
+
+
+# A depth target is one pass's own attachment, acquired by the node that draws.
+DEPTH_TARGET_FORMAT = "depth32_float"
+DEPTH_TARGET_USAGE = ["depth_attachment"]
+
+# Two quads from one instanced draw of six fabricated vertices each, drawn in
+# this order: the left half's colour over the left half, near, then the right
+# half's colour over the whole frame, far. Only a depth test keeps the left
+# half; without one the far quad, drawn last, paints the whole frame.
+NEAR_LEFT_HALF_THEN_FAR_WHOLE_FRAME_VERTEX_SLANG = """\
+static const float2 QUAD_CORNERS[6] = {
+    float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
+    float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0),
+};
+struct Shaded {
+    float4 position : SV_Position;
+    float4 color : COLOR;
+};
+Shaded main(uint vertex_index : SV_VulkanVertexID, uint instance_index : SV_VulkanInstanceID) {
+    float2 corner = QUAD_CORNERS[vertex_index];
+    bool near_left_half = instance_index == 0;
+    float right_edge = near_left_half ? 0.0 : 1.0;
+    Shaded shaded;
+    shaded.position = float4(
+        lerp(-1.0, right_edge, corner.x), corner.y * 2.0 - 1.0,
+        near_left_half ? 0.25 : 0.75, 1.0);
+    shaded.color = near_left_half ? float4(1.0, 0.0, 0.0, 1.0) : float4(0.0, 0.0, 1.0, 1.0);
+    return shaded;
+}
+"""
+
+
+@node(execution="continuous", interval_ms=10)
+def DepthTestedQuadsFrameProducer(
+    *,
+    video_to_downstream: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
+    ctx: RuntimeContextFullAccess,
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Draws the near left-half quad before the far whole-frame one against a
+    depth target it acquired, once, and sends that frame downstream on every
+    tick: the two halves read back only if the depth test kept the nearer
+    quad."""
+
+    _color_target = None
+
+    try:
+        gpu = ctx.gpu_full_access
+        kernel = gpu.create_graphics_kernel(
+            color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
+            vertex_source=NEAR_LEFT_HALF_THEN_FAR_WHOLE_FRAME_VERTEX_SLANG,
+            fragment_source=VERTEX_COLOR_FRAGMENT_SLANG,
+            label="python-depth-tested-quads",
+            depth_test="less",
+        )
+        depth_target = gpu.acquire_texture(
+            SURFACE_WIDTH, SURFACE_HEIGHT, DEPTH_TARGET_FORMAT, DEPTH_TARGET_USAGE
+        )
+        _color_target = NodeOutputTextureRing(
+            COLOR_ATTACHMENT_FORMAT, COLOR_TARGET_TEXTURE_USAGE, depth=1
+        ).next_texture_for_this_frame(gpu, SURFACE_WIDTH, SURFACE_HEIGHT)
+        kernel.draw(
+            bindings={},
+            color_targets=[_color_target],
+            extent=(SURFACE_WIDTH, SURFACE_HEIGHT),
+            vertex_count=6,
+            instance_count=2,
+            depth_target=depth_target,
         )
     except BaseException:
         _report(lambda: {"failure": "the producer: " + traceback.format_exc()})

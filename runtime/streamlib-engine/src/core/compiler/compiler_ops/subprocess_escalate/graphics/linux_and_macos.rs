@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use super::super::acquisition::parse_texture_format;
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
@@ -14,25 +13,10 @@ use super::super::surface_bound_kernel_binding::{
     transition_bound_kernel_inputs_into_descriptor_layouts,
 };
 use super::geometry_buffers::resolve_and_check_the_geometry_of_one_draw;
+use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGraphicsBindingKind, EscalateRequestRegisterGraphicsKernel,
-    EscalateRequestRegisterGraphicsKernelPipelineState,
-    EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
-    EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendColorOp,
-    EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendDstAlphaFactor,
-    EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendDstColorFactor,
-    EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendSrcAlphaFactor,
-    EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendSrcColorFactor,
-    EscalateRequestRegisterGraphicsKernelPipelineStateDynamicState,
-    EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode,
-    EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationFrontFace,
-    EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationPolygonMode,
-    EscalateRequestRegisterGraphicsKernelPipelineStateTopology,
-    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute,
-    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat,
-    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding,
-    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate,
     EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawDrawKind,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
@@ -277,10 +261,12 @@ pub(in super::super) fn handle_register_graphics_kernel(
 /// checked against the kernel's vertex input before anything binds; see
 /// [`resolve_and_check_the_geometry_of_one_draw`].
 ///
-/// Two shapes the wire carries have no host path and are refused rather than
-/// silently dropped: `depth_target_uuid`, because the offscreen pass attaches
-/// colour targets only so a depth attachment would never be tested against,
-/// and any count of colour targets other than exactly one.
+/// A kernel registered with a depth attachment format draws against
+/// `depth_target_uuid`, which the pass first clears to the depth its compare
+/// op lets every first fragment pass against; whether
+/// the target is present must agree with the kernel, which the host raises
+/// before anything is recorded. Any count of colour targets other than exactly
+/// one has no host path and is refused rather than silently dropped.
 ///
 /// Every binding error raises before anything is submitted, and names the
 /// kernel's own bindings so the caller can see what it should have supplied.
@@ -289,25 +275,14 @@ pub(in super::super) fn handle_run_graphics_draw(
     rid: String,
     req: EscalateRequestRunGraphicsDraw,
 ) -> EscalateResponse {
-    let unsupported = if req.depth_target_uuid.is_some() {
-        Some(
-            "depth_target_uuid is set, and the offscreen pass this op drives attaches colour \
-             targets only — the depth attachment would never be tested against"
-                .to_string(),
-        )
-    } else if req.color_target_uuids.len() != 1 {
-        Some(format!(
-            "color_target_uuids names {} targets; the pipeline is built for exactly one colour \
-             attachment",
-            req.color_target_uuids.len()
-        ))
-    } else {
-        None
-    };
-    if let Some(message) = unsupported {
+    if req.color_target_uuids.len() != 1 {
         return EscalateResponse::Err(EscalateResponseErr {
             request_id: rid,
-            message: format!("run_graphics_draw: {message}"),
+            message: format!(
+                "run_graphics_draw: color_target_uuids names {} targets; the pipeline is built \
+                 for exactly one colour attachment",
+                req.color_target_uuids.len()
+            ),
         });
     }
 
@@ -356,7 +331,7 @@ pub(in super::super) fn handle_run_graphics_draw(
 }
 
 /// Resolve every named binding onto the kernel's slots, render, and publish the
-/// layout each colour target was left in.
+/// layout each colour and depth target was left in.
 ///
 /// The plan is total and every surface is resolved before the first `set_*`
 /// call, so a refused draw never leaves the kernel holding a mix of this draw's
@@ -370,7 +345,9 @@ pub(super) fn bind_and_render_graphics_kernel(
 ) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
     use crate::core::error::Error;
     use crate::core::rhi::{DrawCall, DrawIndexedCall, ScissorRect, Viewport, VulkanLayout};
-    use crate::vulkan::rhi::{OffscreenColorTarget, OffscreenDraw, VulkanStage};
+    use crate::vulkan::rhi::{
+        OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw, VulkanStage,
+    };
 
     let (kernel, input_transition_recorder_slot) =
         held_kernel.kernel_and_input_transition_recorder_slot();
@@ -411,20 +388,19 @@ pub(super) fn bind_and_render_graphics_kernel(
         &bound_inputs,
     )?;
 
-    let mut color_targets = Vec::with_capacity(req.color_target_uuids.len());
-    for surface_id in &req.color_target_uuids {
+    // An attachment enters the pass from UNDEFINED, which discards what it
+    // held — so a binding reading the very image this draw renders into reads
+    // discarded pixels. A target carrying no image is its own error, raised
+    // where the attachment is built.
+    let resolve_attachment_target = |surface_id: &str, role: &str| {
         let registration = host_gpu_context
             .resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)
             .map_err(|e| {
                 Error::GpuError(format!(
-                    "colour target {surface_id:?} is not something this graph can resolve to a \
+                    "{role} target {surface_id:?} is not something this graph can resolve to a \
                      device texture: {e}"
                 ))
             })?;
-        // A colour target enters the pass from UNDEFINED, which discards what
-        // it held — so a binding reading the very image this draw renders into
-        // reads discarded pixels. A target carrying no image is its own error,
-        // raised where the attachment is built.
         let clashing_binding =
             registration
                 .texture()
@@ -437,14 +413,23 @@ pub(super) fn bind_and_render_graphics_kernel(
                 });
         if let Some(clashing) = clashing_binding {
             return Err(Error::GpuError(format!(
-                "binding `{}` (surface {:?}) and colour target {surface_id:?} name one texture; \
-                 the pass discards a colour target's contents on entry, so the binding would \
-                 read pixels this draw has already thrown away",
+                "binding `{}` (surface {:?}) and {role} target {surface_id:?} name one texture; \
+                 the pass discards a {role} target's contents on entry, so the binding would \
+                 read what this draw has already thrown away",
                 clashing.name, clashing.target_id
             )));
         }
-        color_targets.push(registration);
+        Ok(registration)
+    };
+    let mut color_targets = Vec::with_capacity(req.color_target_uuids.len());
+    for surface_id in &req.color_target_uuids {
+        color_targets.push(resolve_attachment_target(surface_id, "colour")?);
     }
+    let depth_target = req
+        .depth_target_uuid
+        .as_deref()
+        .map(|surface_id| resolve_attachment_target(surface_id, "depth"))
+        .transpose()?;
 
     for binding in &bound_inputs {
         match &binding.surface_bound_resource {
@@ -538,22 +523,41 @@ pub(super) fn bind_and_render_graphics_kernel(
             clear_color: Some([0.0, 0.0, 0.0, 0.0]),
         })
         .collect();
+    // Cleared to the depth the kernel's own test lets every first fragment
+    // pass against; a kernel with no test refuses the target in the render.
+    let clear_depth = match kernel.depth_stencil() {
+        crate::core::rhi::DepthStencilState::Enabled { depth_test, .. } => {
+            depth_test.depth_every_first_fragment_passes_against()
+        }
+        crate::core::rhi::DepthStencilState::Disabled => 1.0,
+    };
+    let depth_attachment = depth_target
+        .as_ref()
+        .map(|registration| OffscreenDepthTarget {
+            texture: registration.texture(),
+            clear_depth,
+        });
     let rendered = kernel.offscreen_render(
         req.frame_index,
         &attachments,
+        depth_attachment,
         (req.extent_width, req.extent_height),
         draw,
     );
     drop(attachments);
 
     // `offscreen_render` transitions each colour target into
-    // COLOR_ATTACHMENT_OPTIMAL and never tells its registration, so the record
-    // would otherwise keep claiming the pre-draw layout and the next consumer's
-    // barrier would name the wrong oldLayout. A refused draw transitioned
-    // nothing, so only a rendered one publishes.
+    // COLOR_ATTACHMENT_OPTIMAL, and the depth target into
+    // DEPTH_STENCIL_ATTACHMENT_OPTIMAL, and never tells their registrations, so the
+    // record would otherwise keep claiming the pre-draw layout and the next
+    // consumer's barrier would name the wrong oldLayout. A refused draw
+    // transitioned nothing, so only a rendered one publishes.
     rendered?;
     for registration in &color_targets {
         registration.update_layout(VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
+    }
+    if let Some(registration) = &depth_target {
+        registration.update_layout(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     }
     let mut bound_surfaces = bound_surface_layout_publish_pairs(&bound_inputs);
     bound_surfaces.extend(
@@ -562,379 +566,18 @@ pub(super) fn bind_and_render_graphics_kernel(
             .cloned()
             .zip(color_targets.iter().cloned()),
     );
+    bound_surfaces.extend(
+        req.depth_target_uuid
+            .iter()
+            .cloned()
+            .zip(depth_target.iter().cloned()),
+    );
     let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         &bound_surfaces,
     );
     drop(color_targets);
+    drop(depth_target);
     drop(bound_inputs);
     Ok(texture_layouts_after_the_run)
-}
-
-/// One arm-for-arm mapping from a wire blend-factor enum to the RHI's.
-///
-/// A macro rather than a function per enum: the wire carries four separate
-/// factor enums with identical arms, and four hand-written copies of the same
-/// fifteen-arm match is four things to keep in step.
-macro_rules! blend_factor_from_wire {
-    ($enum:ident, $value:expr) => {{
-        use $enum as W;
-
-        use crate::core::rhi::BlendFactor;
-        match $value {
-            W::Zero => BlendFactor::Zero,
-            W::One => BlendFactor::One,
-            W::SrcColor => BlendFactor::SrcColor,
-            W::OneMinusSrcColor => BlendFactor::OneMinusSrcColor,
-            W::DstColor => BlendFactor::DstColor,
-            W::OneMinusDstColor => BlendFactor::OneMinusDstColor,
-            W::SrcAlpha => BlendFactor::SrcAlpha,
-            W::OneMinusSrcAlpha => BlendFactor::OneMinusSrcAlpha,
-            W::DstAlpha => BlendFactor::DstAlpha,
-            W::OneMinusDstAlpha => BlendFactor::OneMinusDstAlpha,
-            W::ConstantColor => BlendFactor::ConstantColor,
-            W::OneMinusConstantColor => BlendFactor::OneMinusConstantColor,
-            W::ConstantAlpha => BlendFactor::ConstantAlpha,
-            W::OneMinusConstantAlpha => BlendFactor::OneMinusConstantAlpha,
-            W::SrcAlphaSaturate => BlendFactor::SrcAlphaSaturate,
-        }
-    }};
-}
-
-/// One arm-for-arm mapping from a wire blend-op enum to the RHI's, for the same
-/// reason [`blend_factor_from_wire`] is a macro.
-macro_rules! blend_op_from_wire {
-    ($enum:ident, $value:expr) => {{
-        use $enum as W;
-
-        use crate::core::rhi::BlendOp;
-        match $value {
-            W::Add => BlendOp::Add,
-            W::Subtract => BlendOp::Subtract,
-            W::ReverseSubtract => BlendOp::ReverseSubtract,
-            W::Min => BlendOp::Min,
-            W::Max => BlendOp::Max,
-        }
-    }};
-}
-
-/// Flatten the wire's one-level pipeline state into the RHI's nested one.
-///
-/// The wire is flat because JSON has no sum types: every field is present and
-/// the flags decide which ones mean anything. The RHI's sum types are what the
-/// pipeline is actually built from, so the two shapes meet here.
-///
-/// Refuses what a draw over this op has no path for — MSAA beyond one sample,
-/// other than exactly one colour attachment, either half of a depth attachment,
-/// a vertex input that disagrees with itself, a colour format the texture
-/// vocabulary doesn't name, and a write mask naming a bit no channel owns.
-pub(super) fn graphics_pipeline_state_from_wire(
-    p: EscalateRequestRegisterGraphicsKernelPipelineState,
-) -> std::result::Result<crate::core::rhi::GraphicsPipelineState, String> {
-    use crate::core::rhi::{
-        AttachmentFormats, ColorBlendAttachment, ColorBlendState, ColorWriteMask, CullMode,
-        DepthStencilState, FrontFace, GraphicsDynamicState, GraphicsPipelineState,
-        MultisampleState, PolygonMode, PrimitiveTopology, RasterizationState,
-    };
-
-    if p.multisample_samples != 1 {
-        return Err(format!(
-            "multisample_samples is {}; the graphics kernel builds single-sampled pipelines only",
-            p.multisample_samples
-        ));
-    }
-    if p.attachment_color_formats.len() != 1 {
-        return Err(format!(
-            "attachment_color_formats names {} formats; the graphics kernel targets exactly one \
-             colour attachment",
-            p.attachment_color_formats.len()
-        ));
-    }
-    // The offscreen pass a draw runs through attaches colour targets only, so a
-    // pipeline declaring a depth attachment mismatches the rendering info at
-    // every draw. `run_graphics_draw` refuses `depth_target_uuid` for the same
-    // reason; refusing only there would let the mismatch be built at register
-    // time and surface as a driver error a draw away from its cause.
-    if p.depth_stencil_enabled {
-        return Err(
-            "depth_stencil_enabled is set, and the offscreen pass a draw runs through attaches \
-             colour targets only — a depth-testing pipeline has no attachment to test against"
-                .to_string(),
-        );
-    }
-    if p.attachment_depth_format.is_some() {
-        return Err(
-            "attachment_depth_format names a depth attachment, and the offscreen pass a draw runs \
-             through attaches colour targets only — the pipeline's formats would disagree with \
-             the pass at every draw"
-                .to_string(),
-        );
-    }
-
-    let vertex_input =
-        vertex_input_state_from_wire(&p.vertex_input_bindings, &p.vertex_input_attributes)?;
-
-    let topology = match p.topology {
-        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::PointList => {
-            PrimitiveTopology::PointList
-        }
-        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::LineList => {
-            PrimitiveTopology::LineList
-        }
-        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::LineStrip => {
-            PrimitiveTopology::LineStrip
-        }
-        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::TriangleList => {
-            PrimitiveTopology::TriangleList
-        }
-        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::TriangleStrip => {
-            PrimitiveTopology::TriangleStrip
-        }
-        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::TriangleFan => {
-            PrimitiveTopology::TriangleFan
-        }
-    };
-
-    let rasterization = RasterizationState {
-        polygon_mode: match p.rasterization_polygon_mode {
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationPolygonMode::Fill => {
-                PolygonMode::Fill
-            }
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationPolygonMode::Line => {
-                PolygonMode::Line
-            }
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationPolygonMode::Point => {
-                PolygonMode::Point
-            }
-        },
-        cull_mode: match p.rasterization_cull_mode {
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::None => {
-                CullMode::None
-            }
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::Front => {
-                CullMode::Front
-            }
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::Back => {
-                CullMode::Back
-            }
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::FrontAndBack => {
-                CullMode::FrontAndBack
-            }
-        },
-        front_face: match p.rasterization_front_face {
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationFrontFace::CounterClockwise => {
-                FrontFace::CounterClockwise
-            }
-            EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationFrontFace::Clockwise => {
-                FrontFace::Clockwise
-            }
-        },
-        line_width: p.rasterization_line_width,
-    };
-
-    let color_write_mask = ColorWriteMask::from_bits(p.color_write_mask).ok_or_else(|| {
-        format!(
-            "color_write_mask {:#b} sets a bit no colour channel owns (1 = R, 2 = G, 4 = B, \
-             8 = A)",
-            p.color_write_mask
-        )
-    })?;
-    let color_blend = if p.color_blend_enabled {
-        ColorBlendState::Enabled(ColorBlendAttachment {
-            src_color_blend_factor: blend_factor_from_wire!(
-                EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendSrcColorFactor,
-                p.color_blend_src_color_factor
-            ),
-            dst_color_blend_factor: blend_factor_from_wire!(
-                EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendDstColorFactor,
-                p.color_blend_dst_color_factor
-            ),
-            color_blend_op: blend_op_from_wire!(
-                EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendColorOp,
-                p.color_blend_color_op
-            ),
-            src_alpha_blend_factor: blend_factor_from_wire!(
-                EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendSrcAlphaFactor,
-                p.color_blend_src_alpha_factor
-            ),
-            dst_alpha_blend_factor: blend_factor_from_wire!(
-                EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendDstAlphaFactor,
-                p.color_blend_dst_alpha_factor
-            ),
-            alpha_blend_op: blend_op_from_wire!(
-                EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
-                p.color_blend_alpha_op
-            ),
-            color_write_mask,
-        })
-    } else {
-        ColorBlendState::Disabled { color_write_mask }
-    };
-
-    let mut color = Vec::with_capacity(p.attachment_color_formats.len());
-    for format in &p.attachment_color_formats {
-        color.push(
-            parse_texture_format(format).map_err(|e| format!("attachment_color_formats: {e}"))?,
-        );
-    }
-    let attachment_formats = AttachmentFormats { color, depth: None };
-
-    let dynamic_state = match p.dynamic_state {
-        EscalateRequestRegisterGraphicsKernelPipelineStateDynamicState::None => {
-            GraphicsDynamicState::None
-        }
-        EscalateRequestRegisterGraphicsKernelPipelineStateDynamicState::ViewportScissor => {
-            GraphicsDynamicState::ViewportScissor
-        }
-    };
-
-    Ok(GraphicsPipelineState {
-        topology,
-        vertex_input,
-        rasterization,
-        multisample: MultisampleState {
-            samples: p.multisample_samples,
-        },
-        depth_stencil: DepthStencilState::Disabled,
-        color_blend,
-        attachment_formats,
-        dynamic_state,
-    })
-}
-
-/// The RHI vertex input the wire's two flat arrays describe, refusing
-/// attributes that name a binding the arrays do not declare, a binding or a
-/// location declared twice, and an attribute reaching past its binding's
-/// stride. Both arrays empty is a vertex stage that makes its own positions.
-/// The vertex-input limits every Vulkan device guarantees at least
-/// (`maxVertexInputBindings`, `maxVertexInputAttributes`,
-/// `maxVertexInputBindingStride`, `maxVertexInputAttributeOffset`). A wire
-/// shape is held to these floors so a pipeline is never created past what the
-/// device it lands on supports.
-const VERTEX_INPUT_BINDINGS_EVERY_DEVICE_SUPPORTS: u32 = 16;
-const VERTEX_INPUT_ATTRIBUTES_EVERY_DEVICE_SUPPORTS: u32 = 16;
-const VERTEX_INPUT_BINDING_STRIDE_EVERY_DEVICE_SUPPORTS: u32 = 2048;
-const VERTEX_INPUT_ATTRIBUTE_OFFSET_EVERY_DEVICE_SUPPORTS: u32 = 2047;
-
-fn vertex_input_state_from_wire(
-    wire_bindings: &[EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding],
-    wire_attributes: &[EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute],
-) -> std::result::Result<crate::core::rhi::VertexInputState, String> {
-    use crate::core::rhi::{
-        VertexAttributeFormat, VertexInputAttribute, VertexInputBinding, VertexInputRate,
-        VertexInputState,
-    };
-    use EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat as W;
-
-    if wire_bindings.is_empty() && wire_attributes.is_empty() {
-        return Ok(VertexInputState::None);
-    }
-    let mut bindings: Vec<VertexInputBinding> = Vec::with_capacity(wire_bindings.len());
-    for wire in wire_bindings {
-        if wire.binding >= VERTEX_INPUT_BINDINGS_EVERY_DEVICE_SUPPORTS {
-            return Err(format!(
-                "vertex_input_bindings declares binding {}, and bindings run 0..\
-                 {VERTEX_INPUT_BINDINGS_EVERY_DEVICE_SUPPORTS} on every device",
-                wire.binding
-            ));
-        }
-        if wire.stride > VERTEX_INPUT_BINDING_STRIDE_EVERY_DEVICE_SUPPORTS {
-            return Err(format!(
-                "binding {}'s stride of {} is past the \
-                 {VERTEX_INPUT_BINDING_STRIDE_EVERY_DEVICE_SUPPORTS} bytes every device supports",
-                wire.binding, wire.stride
-            ));
-        }
-        if bindings.iter().any(|b| b.binding == wire.binding) {
-            return Err(format!(
-                "vertex_input_bindings declares binding {} twice",
-                wire.binding
-            ));
-        }
-        bindings.push(VertexInputBinding {
-            binding: wire.binding,
-            stride: wire.stride,
-            input_rate: match wire.input_rate {
-                EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate::Vertex => {
-                    VertexInputRate::Vertex
-                }
-                EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate::Instance => {
-                    VertexInputRate::Instance
-                }
-            },
-        });
-    }
-    let mut attributes: Vec<VertexInputAttribute> = Vec::with_capacity(wire_attributes.len());
-    for wire in wire_attributes {
-        if wire.location >= VERTEX_INPUT_ATTRIBUTES_EVERY_DEVICE_SUPPORTS {
-            return Err(format!(
-                "vertex_input_attributes declares location {}, and locations run 0..\
-                 {VERTEX_INPUT_ATTRIBUTES_EVERY_DEVICE_SUPPORTS} on every device",
-                wire.location
-            ));
-        }
-        if wire.offset > VERTEX_INPUT_ATTRIBUTE_OFFSET_EVERY_DEVICE_SUPPORTS {
-            return Err(format!(
-                "vertex input location {} starts at byte {}, past the \
-                 {VERTEX_INPUT_ATTRIBUTE_OFFSET_EVERY_DEVICE_SUPPORTS} every device supports",
-                wire.location, wire.offset
-            ));
-        }
-        let Some(binding) = bindings.iter().find(|b| b.binding == wire.binding) else {
-            return Err(format!(
-                "vertex input location {} reads binding {}, which vertex_input_bindings does not \
-                 declare",
-                wire.location, wire.binding
-            ));
-        };
-        if attributes.iter().any(|a| a.location == wire.location) {
-            return Err(format!(
-                "vertex_input_attributes declares location {} twice",
-                wire.location
-            ));
-        }
-        let format = match wire.format {
-            W::R32Float => VertexAttributeFormat::R32Float,
-            W::R32Sint => VertexAttributeFormat::R32Sint,
-            W::R32Uint => VertexAttributeFormat::R32Uint,
-            W::Rg32Float => VertexAttributeFormat::Rg32Float,
-            W::Rg32Sint => VertexAttributeFormat::Rg32Sint,
-            W::Rg32Uint => VertexAttributeFormat::Rg32Uint,
-            W::Rgb32Float => VertexAttributeFormat::Rgb32Float,
-            W::Rgb32Sint => VertexAttributeFormat::Rgb32Sint,
-            W::Rgb32Uint => VertexAttributeFormat::Rgb32Uint,
-            W::Rgba32Float => VertexAttributeFormat::Rgba32Float,
-            W::Rgba32Sint => VertexAttributeFormat::Rgba32Sint,
-            W::Rgba32Uint => VertexAttributeFormat::Rgba32Uint,
-            W::Rgba8Snorm => VertexAttributeFormat::Rgba8Snorm,
-            W::Rgba8Unorm => VertexAttributeFormat::Rgba8Unorm,
-        };
-        let component_size = format.component_byte_size();
-        if wire.offset % component_size != 0 || binding.stride % component_size != 0 {
-            return Err(format!(
-                "vertex input location {} reads its {component_size}-byte components at byte {} \
-                 of a {}-byte stride; both must be multiples of {component_size}, or the \
-                 attribute's addresses are misaligned",
-                wire.location, wire.offset, binding.stride
-            ));
-        }
-        let attribute_end = u64::from(wire.offset) + u64::from(format.byte_size());
-        if binding.stride != 0 && attribute_end > u64::from(binding.stride) {
-            return Err(format!(
-                "vertex input location {} reads bytes {}..{attribute_end} of each vertex, past \
-                 binding {}'s stride of {}",
-                wire.location, wire.offset, wire.binding, binding.stride
-            ));
-        }
-        attributes.push(VertexInputAttribute {
-            location: wire.location,
-            binding: wire.binding,
-            format,
-            offset: wire.offset,
-        });
-    }
-    Ok(VertexInputState::Buffers {
-        bindings,
-        attributes,
-    })
 }

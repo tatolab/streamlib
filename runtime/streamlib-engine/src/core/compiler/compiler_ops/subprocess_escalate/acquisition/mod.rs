@@ -136,6 +136,14 @@ pub(super) fn handle_acquire_texture(
             });
         }
     };
+    if let Err(message) =
+        refuse_a_depth_mismatch(parsed_format, parsed_usage, node_output_pool.is_some())
+    {
+        return EscalateResponse::Err(EscalateResponseErr {
+            request_id: rid,
+            message,
+        });
+    }
     let acquired = match node_output_pool {
         None => registry
             .acquire_a_one_off_for_the_helper_counted_under_its_shape(
@@ -411,6 +419,48 @@ pub(super) fn parse_texture_format(s: &str) -> std::result::Result<TextureFormat
         .ok_or_else(|| format!("unknown texture format '{normalized}'"))
 }
 
+/// Refuses a texture whose format and usage disagree about depth, or a depth
+/// texture asked of a node output pool.
+///
+/// A depth texture is one pass's own attachment: it is drawn into, never
+/// sampled, written as a storage image or used as a colour target, and never
+/// published downstream. A colour format cannot be a depth attachment.
+pub(super) fn refuse_a_depth_mismatch(
+    format: TextureFormat,
+    usage: TextureUsages,
+    from_a_node_output_pool: bool,
+) -> std::result::Result<(), String> {
+    if !format.is_depth() {
+        if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
+            return Err(format!(
+                "a {} texture cannot be a depth attachment; acquire a {} texture for the \
+                 pass's depth",
+                format.wire_name(),
+                TextureFormat::Depth32Float.wire_name()
+            ));
+        }
+        return Ok(());
+    }
+    if from_a_node_output_pool {
+        return Err(format!(
+            "a {} texture is one pass's own depth attachment and is never published, so it \
+             comes from acquire_texture, not a node output pool",
+            format.wire_name()
+        ));
+    }
+    if !usage.contains(TextureUsages::DEPTH_ATTACHMENT)
+        || !TextureUsages::EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY.contains(usage)
+    {
+        return Err(format!(
+            "a {} texture takes depth_attachment and nothing else; usage {} asks for \
+             something a depth texture cannot be",
+            format.wire_name(),
+            texture_usages_to_wire(usage).join(" | ")
+        ));
+    }
+    Ok(())
+}
+
 /// Parse an array of usage tokens into a combined [`TextureUsages`] bitmask,
 /// with both copy bits implied.
 ///
@@ -437,6 +487,7 @@ pub(super) fn parse_texture_usages(
             "texture_binding" => TextureUsages::TEXTURE_BINDING,
             "storage_binding" => TextureUsages::STORAGE_BINDING,
             "render_attachment" => TextureUsages::RENDER_ATTACHMENT,
+            "depth_attachment" => TextureUsages::DEPTH_ATTACHMENT,
             other => return Err(format!("unknown texture usage '{other}'")),
         };
         out |= flag;

@@ -17,8 +17,9 @@ claim before a kernel exists, the rest before any GPU work is submitted.
 
 A node also draws indexed geometry out of vertex and index buffers it made,
 and a draw that would read past either, or bind one in a role it was not made
-for, is refused before submission. That a draw asks for no depth target is read
-off the declared surface in the stream suite.
+for, is refused before submission. A depth-tested kernel draws against a depth
+target the node acquired, and keeps the nearer of two overlapping quads whatever
+order they are drawn in.
 
 Every probe runs in its own node interpreter and reports one
 `MARKER:PROBE_RESULT` JSON line; each test starts the probe's stream on
@@ -51,6 +52,9 @@ PROBE_STREAMS = {
     ),
     "RenderedFrameCpuReader": (
         graphics_kernel_streams.rendered_texture_frame_read_through_cpu_downstream
+    ),
+    "DepthTestedQuadsFrameReader": (
+        graphics_kernel_streams.depth_tested_quads_frame_read_through_cpu_downstream
     ),
     "IndexedQuadsFrameReader": (
         graphics_kernel_streams.indexed_quads_frame_read_through_cpu_downstream
@@ -314,13 +318,25 @@ def test_a_draw_naming_anything_but_one_colour_target_is_refused(
 
 
 @pytest.mark.requires_gpu
-def test_a_draw_offers_no_argument_for_the_shapes_the_host_cannot_honour(
+def test_a_python_node_draws_the_nearer_of_two_quads_against_its_depth_target(
     start_tatolabd_running_stream,
 ):
-    """The signature test's runtime twin: passing a depth target anyway is a
-    `TypeError` naming the keyword, not a silently dropped argument."""
+    """The near left-half quad is drawn before the far whole-frame one: the
+    halves read back exactly only if the depth test kept the nearer quad, since
+    without one the far quad paints the whole frame."""
+    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "DepthTestedQuadsFrameReader"))
+
+
+@pytest.mark.requires_gpu
+def test_a_depth_target_that_disagrees_with_its_kernel_or_format_is_refused(
+    start_tatolabd_running_stream,
+):
+    """A depth target handed to a kernel with no depth test, a depth write with
+    no test, and a colour texture asked for as a depth attachment each raise
+    rather than draw something the caller did not ask for."""
     observed = run_probe(start_tatolabd_running_stream, "GraphicsPassShapeRefusalProbe")
 
-    refusal = observed["depth_target"]
-    assert "depth_target" in refusal, f"must name the keyword it refuses: {refusal}"
-    assert "unexpected keyword argument" in refusal, refusal
+    assert "declares no depth attachment" in observed["depth_target"], observed["depth_target"]
+    assert "no depth_test" in observed["depth_write_alone"], observed["depth_write_alone"]
+    refusal = observed["colour_texture_as_depth_attachment"]
+    assert "cannot be a depth attachment" in refusal, refusal

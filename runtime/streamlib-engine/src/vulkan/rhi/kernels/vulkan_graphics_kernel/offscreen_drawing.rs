@@ -11,21 +11,22 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use super::{
-    BindingResource, OffscreenColorTarget, OffscreenDraw, OffscreenScaffold, PendingState,
-    VulkanGraphicsKernelInner,
+    BindingResource, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw, OffscreenScaffold,
+    PendingState, VulkanGraphicsKernelInner,
 };
 
 use super::pipeline_creation::{allocate_command_buffer, create_command_pool};
 
 impl VulkanGraphicsKernelInner {
-    /// Render into one or more offscreen color attachments using slot 0 of
-    /// the descriptor ring. Owns its own command buffer and fence; submits,
-    /// waits, and returns. Convenience for unit tests and one-shot
-    /// renderers.
+    /// Render into one or more offscreen color attachments, and the depth
+    /// attachment the pipeline declares, using slot 0 of the descriptor ring.
+    /// Owns its own command buffer and fence; submits, waits, and returns.
+    /// Convenience for unit tests and one-shot renderers.
     pub(crate) fn offscreen_render(
         &self,
         frame_index: u32,
         color_targets: &[OffscreenColorTarget<'_>],
+        depth_target: Option<OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
         draw: OffscreenDraw,
     ) -> Result<()> {
@@ -35,6 +36,7 @@ impl VulkanGraphicsKernelInner {
                 self.label
             )));
         }
+        let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
         let scaffold_handles = self.offscreen_scaffold()?;
         let (command_buffer, fence) = (scaffold_handles.command_buffer, scaffold_handles.fence);
 
@@ -93,28 +95,26 @@ impl VulkanGraphicsKernelInner {
                         self.label
                     ))
                 })?;
-                barriers.push(
-                    vk::ImageMemoryBarrier2::builder()
-                        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-                        .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                        .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                        .old_layout(vk::ImageLayout::UNDEFINED)
-                        .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                        .image(image)
-                        .subresource_range(
-                            vk::ImageSubresourceRange::builder()
-                                .aspect_mask(vk::ImageAspectFlags::COLOR)
-                                .base_mip_level(0)
-                                .level_count(1)
-                                .base_array_layer(0)
-                                .layer_count(1)
-                                .build(),
-                        )
-                        .build(),
-                );
+                barriers.push(attachment_entry_barrier(
+                    image,
+                    vk::ImageAspectFlags::COLOR,
+                    vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                    vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                    vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                ));
+            }
+            if let Some(depth) = &depth_attachment {
+                // The pass clears the depth on entry, so what it held is
+                // discarded rather than carried into the transition.
+                barriers.push(attachment_entry_barrier(
+                    depth.image,
+                    vk::ImageAspectFlags::DEPTH,
+                    vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+                        | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
+                    vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
+                        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+                    vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                ));
             }
             let dep = vk::DependencyInfo::builder()
                 .image_memory_barriers(&barriers)
@@ -146,14 +146,32 @@ impl VulkanGraphicsKernelInner {
                     attachment.build()
                 })
                 .collect();
+            let depth_rendering_attachment = depth_attachment.as_ref().map(|depth| {
+                vk::RenderingAttachmentInfo::builder()
+                    .image_view(depth.view)
+                    .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+                    .load_op(vk::AttachmentLoadOp::CLEAR)
+                    .store_op(vk::AttachmentStoreOp::STORE)
+                    .clear_value(vk::ClearValue {
+                        depth_stencil: vk::ClearDepthStencilValue {
+                            depth: depth.clear_depth,
+                            stencil: 0,
+                        },
+                    })
+                    .build()
+            });
             let rendering_info = vk::RenderingInfo::builder()
                 .render_area(vk::Rect2D {
                     offset: vk::Offset2D { x: 0, y: 0 },
                     extent: vk::Extent2D { width, height },
                 })
                 .layer_count(1)
-                .color_attachments(&color_attachments)
-                .build();
+                .color_attachments(&color_attachments);
+            let rendering_info = match &depth_rendering_attachment {
+                Some(depth) => rendering_info.depth_attachment(depth),
+                None => rendering_info,
+            }
+            .build();
             self.device
                 .cmd_begin_rendering(command_buffer, &rendering_info);
 
@@ -212,6 +230,70 @@ impl VulkanGraphicsKernelInner {
                 })?;
         }
         Ok(())
+    }
+
+    /// The depth attachment a pass of `extent` draws with, checked against the
+    /// depth format the pipeline declares before anything is recorded: a
+    /// pipeline with a depth format draws only with a depth target of that
+    /// format, at least the pass's extent, and one without draws with none.
+    fn depth_attachment_of(
+        &self,
+        depth_target: Option<&OffscreenDepthTarget<'_>>,
+        extent: (u32, u32),
+    ) -> Result<Option<ResolvedDepthAttachment>> {
+        use crate::host_rhi::HostTextureExt;
+        let declared = self.pipeline_state.attachment_formats.depth;
+        let target = match (declared, depth_target) {
+            (None, None) => return Ok(None),
+            (Some(format), None) => {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': the pipeline declares a {} depth attachment, so \
+                     every pass draws with a depth target of that format",
+                    self.label,
+                    format.wire_name()
+                )));
+            }
+            (None, Some(_)) => {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': the pipeline declares no depth attachment, so a \
+                     pass cannot draw with a depth target; build the kernel with one",
+                    self.label
+                )));
+            }
+            (Some(format), Some(target)) => {
+                if target.texture.format() != format {
+                    return Err(Error::GpuError(format!(
+                        "Graphics kernel '{}': the depth target is {}, but the pipeline \
+                         declares a {} depth attachment",
+                        self.label,
+                        target.texture.format().wire_name(),
+                        format.wire_name()
+                    )));
+                }
+                target
+            }
+        };
+        let (width, height) = extent;
+        if target.texture.width() < width || target.texture.height() < height {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': the depth target is {}x{}, smaller than the pass's \
+                 {width}x{height} extent",
+                self.label,
+                target.texture.width(),
+                target.texture.height()
+            )));
+        }
+        let image = target.texture.vulkan_inner().image().ok_or_else(|| {
+            Error::GpuError(format!(
+                "Graphics kernel '{}': the depth target has no VkImage",
+                self.label
+            ))
+        })?;
+        Ok(Some(ResolvedDepthAttachment {
+            image,
+            view: target.texture.vulkan_inner().image_view()?,
+            clear_depth: target.clear_depth,
+        }))
     }
 
     fn record_bind_and_draw_into_the_command_buffer(
@@ -584,4 +666,44 @@ struct OffscreenScaffoldHandles {
 enum DrawKind {
     Draw(DrawCall),
     DrawIndexed(DrawIndexedCall),
+}
+
+/// The barrier that takes an attachment from UNDEFINED into the layout its
+/// pass draws in, waiting on every prior stage and write: the pass discards
+/// what the attachment held, and a pool slot can be handed back while a
+/// reader's submit is still in flight.
+fn attachment_entry_barrier(
+    image: vk::Image,
+    aspect: vk::ImageAspectFlags,
+    dst_stage: vk::PipelineStageFlags2,
+    dst_access: vk::AccessFlags2,
+    new_layout: vk::ImageLayout,
+) -> vk::ImageMemoryBarrier2 {
+    vk::ImageMemoryBarrier2::builder()
+        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
+        .dst_stage_mask(dst_stage)
+        .dst_access_mask(dst_access)
+        .old_layout(vk::ImageLayout::UNDEFINED)
+        .new_layout(new_layout)
+        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .image(image)
+        .subresource_range(
+            vk::ImageSubresourceRange::builder()
+                .aspect_mask(aspect)
+                .base_mip_level(0)
+                .level_count(1)
+                .base_array_layer(0)
+                .layer_count(1)
+                .build(),
+        )
+        .build()
+}
+
+/// A pass's depth attachment, its image and view resolved before recording.
+struct ResolvedDepthAttachment {
+    image: vk::Image,
+    view: vk::ImageView,
+    clear_depth: f32,
 }

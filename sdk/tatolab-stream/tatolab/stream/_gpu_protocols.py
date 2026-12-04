@@ -273,6 +273,8 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         color_blend: Mapping[str, str] | None = None,
         dynamic_state: str = "viewport_scissor",
         vertex_input: Sequence[Mapping[str, Any]] | None = None,
+        depth_test: str | None = None,
+        depth_write: bool | None = None,
     ) -> GraphicsKernel:
         """Build a graphics kernel from Slang sources, or from pre-compiled SPIR-V.
 
@@ -281,8 +283,15 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         its binding names from them — those names are what `draw` resolves
         against. Re-creating an identical kernel is free of compilation.
 
-        Each stage takes `*_source` or `*_spirv`, never both. The pass attaches
-        colour targets only, so the pipeline carries no depth state.
+        Each stage takes `*_source` or `*_spirv`, never both.
+
+        `depth_test` is the compare op a fragment's depth must pass against the
+        depth target: `less`, `less_or_equal`, `greater`, `greater_or_equal`,
+        `equal`, `not_equal`, `always` or `never`. With it every draw names a
+        `depth_target`, a texture acquired as `depth32_float` with
+        `["depth_attachment"]` usage, and a fragment that passes writes its
+        depth unless `depth_write` is false. Without it the kernel draws with
+        no depth target, and `depth_write` alone raises.
 
         `vertex_input` names the vertex buffers every draw binds, one mapping
         per buffer in binding order: `{"stride": 20, "attributes":
@@ -590,12 +599,22 @@ class GraphicsKernel(Protocol):
         index_count: int | None = None,
         first_index: int = 0,
         vertex_offset: int = 0,
+        depth_target: GpuSurfaceHandle | str | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
         Exactly one colour target, `extent` pixels of it. The pass discards
         what the target held and starts from transparent black, so a draw
         paints the whole frame it publishes.
+
+        A kernel created with a `depth_test` draws against `depth_target`, at
+        least `extent` pixels, which the pass clears first to the far end of
+        the test's range: 1.0, or 0.0 for `greater` and `greater_or_equal`.
+        With an ordering test (`less`, `less_or_equal`, `greater`,
+        `greater_or_equal`), `depth_write` on, opaque colour and shapes at
+        distinct depths, the shape the test keeps at each pixel wins whatever
+        order the shapes are drawn in. A kernel created without one takes no
+        `depth_target`.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises

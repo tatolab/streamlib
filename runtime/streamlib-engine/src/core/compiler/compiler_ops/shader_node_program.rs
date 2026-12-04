@@ -194,7 +194,10 @@ impl ShaderNodeImageInputBacking {
                 Some(Self::SampledOneChannelTexture)
             }
             TextureFormat::Rg16Float => Some(Self::SampledTwoChannelTexture),
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12 => None,
+            TextureFormat::Bgra8Unorm
+            | TextureFormat::Bgra8UnormSrgb
+            | TextureFormat::Nv12
+            | TextureFormat::Depth32Float => None,
         }
     }
 
@@ -211,7 +214,10 @@ impl ShaderNodeImageInputBacking {
             TextureFormat::R16Float => Some(Self::R16FloatPixelBuffer),
             TextureFormat::R32Float => Some(Self::R32FloatPixelBuffer),
             TextureFormat::Rg16Float => Some(Self::Rg16FloatPixelBuffer),
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12 => None,
+            TextureFormat::Bgra8Unorm
+            | TextureFormat::Bgra8UnormSrgb
+            | TextureFormat::Nv12
+            | TextureFormat::Depth32Float => None,
         }
     }
 
@@ -464,7 +470,10 @@ mod tests {
         for format in TextureFormat::EVERY_FORMAT {
             let taken = !matches!(
                 format,
-                TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12
+                TextureFormat::Bgra8Unorm
+                    | TextureFormat::Bgra8UnormSrgb
+                    | TextureFormat::Nv12
+                    | TextureFormat::Depth32Float
             );
             assert_eq!(a_shader_node_takes_an_image_of(format), taken, "{format:?}");
             assert_eq!(

@@ -62,8 +62,8 @@ fn pipeline_state_translates_every_enum_arm() {
     assert_eq!(state.rasterization.front_face, FrontFace::Clockwise);
     assert_eq!(state.rasterization.line_width, 2.5);
     assert_eq!(state.multisample.samples, 1);
-    // Not a translated arm: both halves of a depth attachment are
-    // refused above, so the only depth state this can produce is off.
+    // The baseline declares no depth attachment, so depth is off whatever
+    // the compare op says; the depth arms are locked below.
     assert_eq!(state.depth_stencil, DepthStencilState::Disabled);
     match state.color_blend {
         ColorBlendState::Enabled(attachment) => {
@@ -270,10 +270,48 @@ fn every_blend_factor_and_blend_op_arm_reaches_the_rhi_attachment() {
     }
 }
 
+/// A depth attachment turns the test on with the wire's compare op and write
+/// flag. Every compare op is driven through, so a swapped arm builds a
+/// pipeline that orders fragments the other way and fails here.
+#[test]
+fn a_depth_attachment_carries_its_compare_op_and_write_flag() {
+    use crate::core::rhi::{DepthCompareOp, DepthStencilState};
+    use EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp as W;
+
+    for (wire_op, rhi_op, depth_write) in [
+        (W::Never, DepthCompareOp::Never, true),
+        (W::Less, DepthCompareOp::Less, false),
+        (W::Equal, DepthCompareOp::Equal, true),
+        (W::LessOrEqual, DepthCompareOp::LessOrEqual, false),
+        (W::Greater, DepthCompareOp::Greater, true),
+        (W::NotEqual, DepthCompareOp::NotEqual, false),
+        (W::GreaterOrEqual, DepthCompareOp::GreaterOrEqual, true),
+        (W::Always, DepthCompareOp::Always, false),
+    ] {
+        let mut wire = baseline_pipeline_state();
+        wire.depth_stencil_enabled = true;
+        wire.attachment_depth_format = Some("depth32_float".to_string());
+        wire.depth_compare_op = wire_op;
+        wire.depth_write = depth_write;
+        let state = graphics_pipeline_state_from_wire(wire).expect("a depth-tested pipeline");
+        assert_eq!(
+            state.depth_stencil,
+            DepthStencilState::Enabled {
+                depth_test: rhi_op,
+                depth_write,
+            }
+        );
+        assert_eq!(
+            state.attachment_formats.depth,
+            Some(TextureFormat::Depth32Float)
+        );
+    }
+}
+
 /// The wire promises these refusals and nothing downstream enforces
-/// them: an MSAA pipeline, a multi-attachment one, and either half of a
-/// depth attachment or of a vertex input are shapes a draw over this op
-/// has no path for.
+/// them: an MSAA pipeline, a multi-attachment one, half of a depth
+/// attachment, a depth attachment in a colour format, and either half of
+/// a vertex input are shapes a draw over this op has no path for.
 #[test]
 fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
     let mut multisampled = baseline_pipeline_state();
@@ -289,21 +327,31 @@ fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
         .expect_err("two colour attachments must be refused");
     assert!(message.contains("exactly one"), "{message}");
 
-    // The draw op refuses `depth_target_uuid` for the same reason; a
-    // pipeline built with depth state would otherwise disagree with the
-    // colour-only pass at every draw, a submission away from its cause.
-    let mut depth_testing = baseline_pipeline_state();
-    depth_testing.depth_stencil_enabled = true;
-    let message = graphics_pipeline_state_from_wire(depth_testing)
-        .expect_err("depth testing must be refused");
-    assert!(message.contains("colour targets only"), "{message}");
+    let mut test_without_attachment = baseline_pipeline_state();
+    test_without_attachment.depth_stencil_enabled = true;
+    let message = graphics_pipeline_state_from_wire(test_without_attachment)
+        .expect_err("a depth test with no attachment must be refused");
+    assert!(message.contains("no attachment_depth_format"), "{message}");
 
-    let mut depth_attachment = baseline_pipeline_state();
-    depth_attachment.attachment_depth_format =
-        Some(EscalateRequestRegisterGraphicsKernelPipelineStateAttachmentDepthFormat::D32Sfloat);
-    let message = graphics_pipeline_state_from_wire(depth_attachment)
-        .expect_err("a depth attachment must be refused");
-    assert!(message.contains("colour targets only"), "{message}");
+    let mut attachment_without_test = baseline_pipeline_state();
+    attachment_without_test.attachment_depth_format = Some("depth32_float".to_string());
+    let message = graphics_pipeline_state_from_wire(attachment_without_test)
+        .expect_err("a depth attachment no test reads must be refused");
+    assert!(message.contains("depth_stencil_enabled false"), "{message}");
+
+    let mut colour_as_depth = baseline_pipeline_state();
+    colour_as_depth.depth_stencil_enabled = true;
+    colour_as_depth.attachment_depth_format = Some("rgba8_unorm".to_string());
+    let message = graphics_pipeline_state_from_wire(colour_as_depth)
+        .expect_err("a colour format as the depth attachment must be refused");
+    assert!(message.contains("a colour format"), "{message}");
+
+    let mut unnamed_depth_format = baseline_pipeline_state();
+    unnamed_depth_format.depth_stencil_enabled = true;
+    unnamed_depth_format.attachment_depth_format = Some("d32_sfloat".to_string());
+    let message = graphics_pipeline_state_from_wire(unnamed_depth_format)
+        .expect_err("a format the texture vocabulary does not name must be refused");
+    assert!(message.contains("attachment_depth_format"), "{message}");
 
     let mut unowned_write_mask = baseline_pipeline_state();
     unowned_write_mask.color_write_mask = 0b1_0000;

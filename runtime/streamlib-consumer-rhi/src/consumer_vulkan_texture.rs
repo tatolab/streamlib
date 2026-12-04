@@ -34,6 +34,17 @@ pub fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
         TextureFormat::R32Float => vk::Format::R32_SFLOAT,
         TextureFormat::Rg16Float => vk::Format::R16G16_SFLOAT,
         TextureFormat::Nv12 => vk::Format::G8_B8R8_2PLANE_420_UNORM,
+        TextureFormat::Depth32Float => vk::Format::D32_SFLOAT,
+    }
+}
+
+/// The aspect a view of, or a barrier on, a whole texture of `format` names: depth for a depth
+/// format, colour for every other.
+pub fn texture_aspect_to_vk(format: TextureFormat) -> vk::ImageAspectFlags {
+    if format.is_depth() {
+        vk::ImageAspectFlags::DEPTH
+    } else {
+        vk::ImageAspectFlags::COLOR
     }
 }
 

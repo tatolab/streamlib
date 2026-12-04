@@ -153,20 +153,6 @@ fn indexed_quad_draw_req(
     run
 }
 
-fn draw(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &EscalateHandleRegistry,
-    run: EscalateRequestRunGraphicsDraw,
-) -> EscalateResponse {
-    handle_escalate_op(
-        sandbox,
-        registry,
-        &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::RunGraphicsDraw(run),
-    )
-    .expect("must produce a response")
-}
-
 #[test]
 fn an_indexed_draw_paints_the_triangles_its_geometry_buffers_describe() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {

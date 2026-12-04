@@ -9,6 +9,8 @@ mod geometry_buffers;
 mod linux_and_macos;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod neither_linux_nor_macos;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pipeline_state_from_wire;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 

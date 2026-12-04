@@ -134,6 +134,7 @@ fn run_graphics_kernel_smoke(ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
                 texture: texture_handle.texture(),
                 clear_color: Some([0.0, 0.0, 0.0, 1.0]),
             }],
+            None,
             (SMOKE_SURFACE_SIZE, SMOKE_SURFACE_SIZE),
             draw,
         )

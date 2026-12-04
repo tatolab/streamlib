@@ -224,6 +224,7 @@ impl VulkanOffscreenCompositor {
                 texture: destination,
                 clear_color: Some([0.0, 0.0, 0.0, 1.0]),
             }],
+            None,
             destination_extent,
             OffscreenDraw::Draw(FULLSCREEN_TRIANGLE_DRAW_CALL),
         )
