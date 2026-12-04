@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tatolab-ai"
-version = "0.68.82"
+version = "0.72.25"
 description = "Model nodes for Tatolab streams: one node per model, such as Face Landmarks, each loading its own weights."
 requires-python = ">=3.12"
 license = "GPL-3.0-only"
@@ -20,7 +20,7 @@ classifiers = [
 # macOS arm64 wheel aborts the process when a landmarker graph opens. torch 2.10 is the floor
 # where a frame's Metal DLPack capsule imports; transformers 4.56 takes `dtype` when it loads a model.
 dependencies = [
-    "tatolab-stream>=0.68.82",  # x-release-version
+    "tatolab-stream>=0.72.25",  # x-release-version
     "mediapipe>=0.10.14,!=1.0.1",
     "numpy>=2.1",
     "tflite>=2.18",
