@@ -173,6 +173,7 @@ impl GraphInterfacePort {
             takes_a_wire: None,
             value_read: None,
             pin_group_slot: None,
+            counts_the_pin_group: None,
         }
     }
 

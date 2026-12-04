@@ -420,6 +420,41 @@ fn graph_names_the_group_and_slot_of_each_slot_port() {
     assert_eq!(mixed.pin_group_slot, None, "a port of no group names none");
 }
 
+/// Mental-revert: without the count marked, `graph` serves a node of no slot's count input as
+/// a plain integer input, which a reader can tell apart only by describing the node type.
+#[test]
+fn graph_marks_the_count_input_of_each_group_even_while_it_holds_no_slot() {
+    register_the_pin_group_fixture_node_types();
+    let compiler = Arc::new(Compiler::new());
+    let mixer = a_node_of(&compiler, LAYER_MIXER);
+
+    let rendered = compiler.scope(|graph, _tx| {
+        crate::core::json_schema::GraphNodeOutput::from(
+            graph
+                .traversal()
+                .v(&mixer)
+                .first()
+                .expect("the node is held"),
+        )
+    });
+
+    let counts: Vec<(&str, Option<&str>)> = rendered
+        .ports
+        .inputs
+        .iter()
+        .map(|port| (port.name.as_str(), port.counts_the_pin_group.as_deref()))
+        .collect();
+    assert_eq!(counts, [("layers", Some("layers"))]);
+    assert!(
+        rendered
+            .ports
+            .outputs
+            .iter()
+            .all(|port| port.counts_the_pin_group.is_none()),
+        "no output counts a group"
+    );
+}
+
 #[test]
 fn describe_node_types_lists_each_group_with_its_slots_pins_and_its_count_input() {
     register_the_pin_group_fixture_node_types();
