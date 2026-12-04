@@ -25,6 +25,7 @@ dependencies = [
     "numpy>=2.1",
     "tflite>=2.18",
     "torch>=2.10",
+    "torchvision>=0.25",
     "transformers>=4.56",
 ]
 
@@ -33,6 +34,7 @@ dependencies = [
 [project.entry-points."tatolab.nodes"]
 EstimateDepth = "tatolab.ai.estimate_depth:EstimateDepth"
 FaceLandmarks = "tatolab.ai.face_landmarks:FaceLandmarks"
+OpticalFlow = "tatolab.ai.optical_flow:OpticalFlow"
 SegmentBodyParts = "tatolab.ai.segment_body_parts:SegmentBodyParts"
 
 [tool.tatolab.catalog]
