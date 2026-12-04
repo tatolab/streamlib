@@ -90,8 +90,8 @@ fn default_image_format_wire_name() -> String {
                    format's element type and its `c` channels, in the format's order: `uint8` for \
                    the 8-bit formats, `float16` for the 16-bit float formats and `float32` for \
                    the 32-bit float formats; `c` is 4 for the four-channel formats, 2 for \
-                   `rg16_float` and 1 for `r8_unorm`, `r16_float` and `r32_float`. A GPU attribute's pool slot becomes the Image \
-                   frame's slot and nothing is copied, so the slot holds what `format` states, \
+                   `rg16_float` and 1 for `r8_unorm`, `r16_float` and `r32_float`. A GPU \
+                   attribute's pool slot becomes the Image frame's slot and nothing is copied, so the slot holds what `format` states, \
                    as an attribute `TextureToTensor` wrote does. A CPU attribute is copied once \
                    into a pixel buffer from this node's own output pool. A frame without the \
                    attribute, or whose attribute is of another dtype or another shape, is \

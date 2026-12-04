@@ -576,8 +576,9 @@ impl HostVulkanDevice {
     /// allocations' bind requirements (VUID-vkBindImageMemory-memory-01047):
     ///
     /// - `vk::Format::R8G8B8A8_UNORM` — the canonical CUDA-mappable
-    ///   8-bit RGBA format. Other CUDA-mappable variants (`R16G16B16A16_SFLOAT`,
-    ///   `R32G32B32A32_SFLOAT`) share the same DEVICE_LOCAL memory-type
+    ///   8-bit RGBA format. It stands in for every other CUDA-mappable
+    ///   format (the one-, two- and four-channel 16/32-bit float and
+    ///   `R8_UNORM` images), which share the same DEVICE_LOCAL memory-type
     ///   bits on every Vulkan driver shipping today.
     /// - `vk::ImageTiling::OPTIMAL` — LINEAR returns
     ///   `CUDA_ERROR_INVALID_VALUE` from `cuExternalMemoryGetMappedMipmappedArray`;

@@ -56,8 +56,8 @@ pub const TEXTURE_TO_TENSOR_IMAGE_ATTRIBUTE_NAME: &str = "image";
                    c]` tensor of the frame's `c` channels: `uint8` for an `rgba8`, `bgra8` or \
                    `r8_unorm` frame, `float16` for `rgba16_float`, `r16_float` and \
                    `rg16_float`, and `float32` for `rgba32_float` and `r32_float`, its channels in \
-                   the frame's own order. This node copies nothing. A reader whose device maps the slot \
-                   linearly reads the tensor in place, at the slot's own address; one that cannot \
+                   the frame's own order. This node copies nothing. A reader whose device maps \
+                   the slot linearly reads the tensor in place, at the slot's own address; one that cannot \
                    reads it through one GPU copy into a linear staging buffer, as a read of the \
                    Image frame itself does. The tensor's rows are the slot's rows, so a padded \
                    row pitch is a stride, never a copy. An `nv12` frame has two planes and no \

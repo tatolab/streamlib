@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use streamlib_consumer_rhi::{DevicePrivilege, VulkanRhiDevice, VulkanTextureLike};
+use streamlib_consumer_rhi::{DevicePrivilege, TextureFormat, VulkanRhiDevice, VulkanTextureLike};
 use streamlib_surface_adapter::{AdapterError, SurfaceId};
 
 use crate::state::{
@@ -49,7 +49,7 @@ impl<D: VulkanRhiDevice> CudaSurfaceAdapter<D> {
     /// object path.
     ///
     /// Validates that the texture's format is in the CUDA-mappable
-    /// subset (`Rgba8Unorm` / `Rgba16Float` / `Rgba32Float`) at
+    /// subset ([`TextureFormat::is_cuda_mappable`]) at
     /// registration time so the cdylib's later
     /// `cudaExternalMemoryGetMappedMipmappedArray` call doesn't trip on
     /// `CUDA_ERROR_INVALID_VALUE` for an unmappable format. The
@@ -74,8 +74,14 @@ impl<D: VulkanRhiDevice> CudaSurfaceAdapter<D> {
             return Err(AdapterError::BackendRejected {
                 reason: format!(
                     "register_host_image_surface: surface_id={id}: format {format:?} is not \
-                     CUDA-mappable; allowed: Rgba8Unorm, Rgba16Float, Rgba32Float \
-                     (cudaExternalMemoryGetMappedMipmappedArray accepts only this subset)"
+                     CUDA-mappable; allowed: {} \
+                     (cudaExternalMemoryGetMappedMipmappedArray accepts only this subset)",
+                    TextureFormat::EVERY_FORMAT
+                        .into_iter()
+                        .filter(TextureFormat::is_cuda_mappable)
+                        .map(|format| format!("{format:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             });
         }

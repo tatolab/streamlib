@@ -395,6 +395,7 @@ mod tests {
             TextureFormat::Bgra8UnormSrgb,
             TextureFormat::Nv12,
             TextureFormat::R8Unorm,
+            TextureFormat::R16Float,
             TextureFormat::R32Float,
             TextureFormat::Rg16Float,
         ] {
