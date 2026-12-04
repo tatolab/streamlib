@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
 const INDEX_PAGE: &str = r#"<!DOCTYPE html><html><body>
@@ -105,6 +106,25 @@ fn a_module_with_no_release_up_to_the_runtime_or_no_archive_is_left_as_it_is() {
 const CAMERA_0_72_14: &str = "https://get.tatolab.com/modules/tatolab-camera-0.72.14.zip";
 const RIVE_0_72_14: &str = "https://get.tatolab.com/modules/tatolab-rive-0.72.14.zip";
 
+#[test]
+fn the_catalog_leaves_out_each_module_it_does_not_list_unless_it_was_not_read() {
+    let catalogued = the_modules_a_catalog_lists(
+        r#"{"catalog_version": 1, "entries": [{"name": "tatolab-camera"}, {"name": "tatolab-rive"}, {"title": "no name"}]}"#,
+    );
+    assert_eq!(
+        catalogued,
+        Ok(vec!["tatolab-camera".to_owned(), "tatolab-rive".to_owned()])
+    );
+    assert!(!is_left_out_by_the_catalog(&catalogued, "tatolab-camera"));
+    assert!(is_left_out_by_the_catalog(
+        &catalogued,
+        "tatolab-compositor"
+    ));
+    let not_read = the_modules_a_catalog_lists("<html>");
+    assert!(not_read.is_err());
+    assert!(!is_left_out_by_the_catalog(&not_read, "tatolab-compositor"));
+}
+
 fn an_import_from(source: &str) -> ProjectImport {
     ProjectImport {
         project: Uuid::new_v4(),
@@ -158,5 +178,41 @@ fn each_module_requirement_is_imported_and_each_module_archive_import_moved_to_t
         ],
         "an import already at the newest archive, one from elsewhere, the SDK, and a module \
          with no archive or no readable index are left as they are"
+    );
+}
+
+#[test]
+fn a_created_project_whose_modules_each_have_a_source_is_committed_with_them_as_requirements() {
+    let root = a_temporary_directory_at_owner_only_mode().unwrap();
+    let project_directory = root.path().join("lower-third");
+    create_directory_and_its_missing_parents_at_the_process_umask(&project_directory).unwrap();
+    std::fs::write(
+        project_directory.join("tatolab-project.json"),
+        streamlib_project_repository::TatolabProjectFile::of_a_new_project("lower-third")
+            .canonical_bytes()
+            .unwrap(),
+    )
+    .unwrap();
+    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\"tatolab-stream\", \
+                     \"tatolab-camera\"]\n\n[tool.uv.sources]\ntatolab-camera = { path = \
+                     \"/checkout/packages/tatolab-camera\", editable = false }\n";
+    std::fs::write(project_directory.join(PYPROJECT_FILE_NAME), pyproject).unwrap();
+
+    commit_a_created_project_with_its_modules_as_imports(&project_directory).unwrap();
+
+    let project_repository = ProjectRepository::open(&project_directory).unwrap();
+    assert!(project_repository.project_file().dependencies.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(project_directory.join(PYPROJECT_FILE_NAME)).unwrap(),
+        pyproject,
+        "a module with a source of its own, as under a test root, is never fetched"
+    );
+    assert_eq!(
+        project_repository
+            .history()
+            .commits_newest_first()
+            .unwrap()
+            .len(),
+        1
     );
 }

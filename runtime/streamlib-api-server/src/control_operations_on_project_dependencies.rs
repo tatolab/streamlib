@@ -32,7 +32,8 @@ use crate::control_operation_dispatcher::{
 };
 use crate::control_operations_on_project_assets::the_idempotency_key_a_caller_sent;
 use crate::module_archive_releases_up_to_this_runtime::{
-    the_module_archives_the_project_takes_at_this_runtime, the_newest_module_archive_up_to,
+    the_module_archives_the_project_takes_at_this_runtime,
+    the_newest_module_archives_up_to_this_runtime,
 };
 use crate::stream_graph_transaction_executor::StreamGraphTransactionExecutor;
 use streamlib_control_contract::GraphEditMode;
@@ -233,7 +234,7 @@ impl ControlOperationDispatcher {
             let module_archives = the_module_archives_the_project_takes_at_this_runtime(
                 &project_directory,
                 &imports_as_copied,
-                &|distribution| the_newest_module_archive_up_to(distribution, THIS_RUNTIME_VERSION),
+                &the_newest_module_archives_up_to_this_runtime(),
             );
             let mut project_repository_held = project_repository.lock();
             let mut sources_imported_now = Vec::new();

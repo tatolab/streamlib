@@ -6404,7 +6404,6 @@ dependencies = [
  "streamlib",
  "streamlib-api-server",
  "streamlib-media-builtins",
- "streamlib-project-repository",
  "streamlib-runtime-client-contract",
  "tempfile",
  "tokio",
