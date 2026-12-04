@@ -7,14 +7,17 @@
 //! stream resolves its stream argument to an id through `list_streams` first. `open`, `reload` and
 //! `dev` share the project load request.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CancelStreamActionToolResult, CreateProjectToolResult, ListStreamsToolResult,
+    CancelStreamActionToolResult, CreateProjectToolResult, DiagnosticKindOnTheWire,
+    DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, ListStreamsToolResult,
     ListStreamsToolResultStream, ListedStreamState, ProjectStreamActionQueuedToolResult,
     RemoveProjectToolResult, SetStreamClockScaleToolResult, StreamActionStateOnTheWire,
+    StreamConditionOnTheWire, StreamHealthOnTheWire,
 };
 
 use crate::TatolabCommandFailure;
@@ -425,10 +428,66 @@ pub(crate) fn list_streams() -> Result<u8, TatolabCommandFailure> {
     write_verb_standard_output(&rendered_streams_table(&list_streams_result.streams))
 }
 
+/// The condition of `listed_stream` while it is degraded: a node of it failed, keeps raising or
+/// is not ready, or a link of it is not wired. A failed stream is not: the line under the table
+/// says its failure.
+fn condition_of_a_degraded_stream(
+    listed_stream: &ListStreamsToolResultStream,
+) -> Option<&StreamConditionOnTheWire> {
+    listed_stream.condition.as_ref().filter(|condition| {
+        listed_stream.state != ListedStreamState::Failed
+            && condition.health == StreamHealthOnTheWire::Degraded
+    })
+}
+
+/// The diagnostics behind `listed_stream`'s health while it is degraded, each said in a line
+/// under the table; none otherwise. Capture-device access nobody asked for is left out, since
+/// the stream's waiting line already says it and how to ask.
+fn diagnostics_of_a_degraded_stream(
+    listed_stream: &ListStreamsToolResultStream,
+) -> impl Iterator<Item = &DiagnosticOnTheWire> {
+    condition_of_a_degraded_stream(listed_stream)
+        .into_iter()
+        .flat_map(|condition| condition.diagnostics.iter())
+        .filter(|diagnostic| {
+            diagnostic.kind != DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor
+        })
+}
+
+/// `listed_stream`'s STATE cell: its state, with `(degraded)` after it while it is degraded.
+fn stream_state_cell(listed_stream: &ListStreamsToolResultStream) -> String {
+    if condition_of_a_degraded_stream(listed_stream).is_some() {
+        format!("{} (degraded)", listed_stream.state)
+    } else {
+        listed_stream.state.to_string()
+    }
+}
+
+/// The line under the streams table saying where in `stream_id` `diagnostic` applies and the
+/// runtime's words for it.
+fn rendered_degraded_stream_line(stream_id: &str, diagnostic: &DiagnosticOnTheWire) -> String {
+    let place: Cow<'_, str> = match &diagnostic.place {
+        DiagnosticPlaceOnTheWire::Stream => Cow::Borrowed(""),
+        DiagnosticPlaceOnTheWire::Node { node_name, .. } => {
+            Cow::Owned(format!("node {node_name}: "))
+        }
+        DiagnosticPlaceOnTheWire::Link {
+            from_node,
+            from_port,
+            to_node,
+            to_port,
+        } => Cow::Owned(format!(
+            "link {from_node}.{from_port} -> {to_node}.{to_port}: "
+        )),
+    };
+    format!("{stream_id} is degraded: {place}{}.\n", diagnostic.words)
+}
+
 /// The `ID  NAME  STATE  NODES  PROJECT  ASSET` table, each column as wide as its widest cell,
 /// then an `<id> <step>` line per preparing stream, a line per failed stream saying why it
-/// failed and a line per stream waiting for capture-device access nobody has asked for; one line
-/// when there is no stream.
+/// failed, a line per diagnostic of a degraded stream saying where it applies, and a line per
+/// stream waiting for capture-device access nobody has asked for; one line when there is no
+/// stream.
 fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> String {
     if listed_streams.is_empty() {
         return NO_STREAMS_IN_THIS_RUNTIME_LINE.to_owned();
@@ -452,7 +511,7 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
         [
             listed_stream.stream.clone(),
             listed_stream.display_name.clone(),
-            listed_stream.state.to_string(),
+            stream_state_cell(listed_stream),
             listed_stream.node_count.map_or_else(
                 || NOT_LOADED_NODE_COUNT_CELL.to_owned(),
                 |node_count| node_count.to_string(),
@@ -465,6 +524,9 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
     let mut rendered_table = rendered_padded_table(&table_rows);
     if listed_streams.iter().any(|listed_stream| {
         listed_stream.failed_because.is_some()
+            || diagnostics_of_a_degraded_stream(listed_stream)
+                .next()
+                .is_some()
             || listed_stream.state == ListedStreamState::Preparing
             || !listed_stream
                 .capture_devices_whose_access_was_never_asked_for
@@ -495,6 +557,14 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
             None => format!("{stream_id} failed: {failed_because}.\n"),
         };
         rendered_table.push_str(&failed_line);
+    }
+    for listed_stream in listed_streams {
+        for diagnostic in diagnostics_of_a_degraded_stream(listed_stream) {
+            rendered_table.push_str(&rendered_degraded_stream_line(
+                &listed_stream.stream,
+                diagnostic,
+            ));
+        }
     }
     for listed_stream in listed_streams {
         if listed_stream
@@ -679,21 +749,51 @@ mod tests {
     }
 
     #[test]
-    fn the_streams_table_says_under_it_which_access_each_waiting_stream_needs_asked_for() {
+    fn the_streams_table_shows_a_degraded_stream_as_degraded_and_says_under_it_what_is_wrong_where()
+    {
         let list_streams_result: ListStreamsToolResult = serde_json::from_value(json!({
             "streams": [
-                {"stream": "desk-0a1b2c", "display_name": "desk", "state": "running",
-                 "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
-                 "node_count": 3,
-                 "capture_devices_whose_access_was_never_asked_for": ["camera", "microphone"], "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
+                {"stream": "mic-main-0a1b2c", "display_name": "main", "state": "running",
+                 "location": {"project_directory": "/srv/mic", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+                 "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
+                 "condition": {"load": "loaded", "health": "degraded", "diagnostics": [
+                     {"kind": "node_setup_refused", "place": {"on": "node", "node_id": "N1", "node_name": "microphone"}, "words": "no audio input has the id 'usb-9'", "recovery": "change_an_input"},
+                     {"kind": "link_not_wired", "place": {"on": "link", "from_node": "microphone", "from_port": "audio", "to_node": "meter", "to_port": "audio_in"}, "words": "its output has no frames", "recovery": "fix_the_link"}]}},
+                {"stream": "cam-main-9f8e7d", "display_name": "main", "state": "running", "location": null,
+                 "node_count": 2, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
+                 "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
             ]
         }))
         .unwrap();
 
         assert_eq!(
             rendered_streams_table(&list_streams_result.streams),
-            "ID           NAME  STATE    NODES  PROJECT    ASSET\n\
-             desk-0a1b2c  desk  running  3      /srv/desk  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
+            "ID               NAME  STATE               NODES  PROJECT   ASSET\n\
+             mic-main-0a1b2c  main  running (degraded)  3      /srv/mic  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
+             cam-main-9f8e7d  main  running             2      -         -\n\
+             \n\
+             mic-main-0a1b2c is degraded: node microphone: no audio input has the id 'usb-9'.\n\
+             mic-main-0a1b2c is degraded: link microphone.audio -> meter.audio_in: its output has no frames.\n"
+        );
+    }
+
+    #[test]
+    fn the_streams_table_says_under_it_which_access_each_waiting_stream_needs_asked_for() {
+        let list_streams_result: ListStreamsToolResult = serde_json::from_value(json!({
+            "streams": [
+                {"stream": "desk-0a1b2c", "display_name": "desk", "state": "running",
+                 "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+                 "node_count": 3,
+                 "capture_devices_whose_access_was_never_asked_for": ["camera", "microphone"], "condition": {"load": "loaded", "health": "degraded", "diagnostics": [
+                     {"kind": "capture_device_access_never_asked_for", "place": {"on": "node", "node_id": "n1", "node_name": "camera"}, "words": "camera access was never asked for", "recovery": "close_and_open_the_project"}]}},
+            ]
+        }))
+        .unwrap();
+
+        assert_eq!(
+            rendered_streams_table(&list_streams_result.streams),
+            "ID           NAME  STATE               NODES  PROJECT    ASSET\n\
+             desk-0a1b2c  desk  running (degraded)  3      /srv/desk  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
              \n\
              desk-0a1b2c is waiting for camera and microphone access, which nobody has asked \
              for yet: `tatolab close --dir /srv/desk` then `tatolab open --dir /srv/desk` asks for it.\n"
