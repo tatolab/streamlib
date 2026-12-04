@@ -58,6 +58,7 @@ fn the_newest_module_archive_among(
     };
     let mut releases: Vec<(Vec<u64>, String)> = releases_the_index_serves(distribution)?
         .into_iter()
+        .filter(|release| is_a_final_release(release))
         .filter_map(|release| Some((release_numbers_of(&release)?, release)))
         .filter(|(numbers, _)| !is_a_release_after(numbers, &runtime_release))
         .collect();
@@ -145,6 +146,14 @@ fn release_numbers_of(version: &str) -> Option<Vec<u64>> {
         }
     }
     (!numbers.is_empty()).then_some(numbers)
+}
+
+/// Whether `release` is a final release, numbers and dots alone: a pre-, post- or dev release
+/// is never imported in place of one.
+fn is_a_final_release(release: &str) -> bool {
+    release
+        .split('.')
+        .all(|number| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()))
 }
 
 /// Whether the release `version` comes after `runtime_version`, a missing trailing number

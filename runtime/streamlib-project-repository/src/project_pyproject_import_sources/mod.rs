@@ -497,8 +497,9 @@ const TATOLAB_SDK_DISTRIBUTION: &str = "tatolab-stream";
 /// Each `tatolab-*` module the `pyproject.toml` in `pyproject_text` requires from an index, by
 /// its normalized distribution name, in the order it lists them: a requirement of a project made
 /// before a module import was the one way a project gets a Tatolab module. `tatolab-stream`, the
-/// SDK, is none, nor is a requirement the manifest gives a uv source of its own, such as a module
-/// the runtime carries or one an import brings. None when the manifest does not parse.
+/// SDK, is none, nor is a requirement naming its own URL, `tatolab-camera @ https://…`, or one the
+/// manifest gives a uv source of its own, such as a module the runtime carries or one an import
+/// brings. None when the manifest does not parse.
 pub fn module_requirements_an_index_serves(pyproject_text: &str) -> Vec<String> {
     let Ok(pyproject) = pyproject_text.parse::<DocumentMut>() else {
         return Vec::new();
@@ -524,8 +525,13 @@ pub fn module_requirements_an_index_serves(pyproject_text: &str) -> Vec<String> 
         .flatten()
         .filter_map(Value::as_str)
     {
+        let names_its_own_url = requirement
+            .split(';')
+            .next()
+            .is_some_and(|specifier| specifier.contains('@'));
         let name = normalized_distribution_name(the_name_a_requirement_names(requirement));
-        if name.starts_with("tatolab-")
+        if !names_its_own_url
+            && name.starts_with("tatolab-")
             && name != TATOLAB_SDK_DISTRIBUTION
             && !names_given_a_source.contains(&name)
             && !module_requirements.contains(&name)

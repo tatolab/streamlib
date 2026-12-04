@@ -575,7 +575,7 @@ fn the_first_party_module_links_a_pyproject_names_are_each_one_file_in_the_links
 
 #[test]
 fn each_tatolab_module_required_from_an_index_is_found_but_the_sdk_and_sourced_ones() {
-    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\n  \"tatolab-stream>=0.72\",\n  \"tatolab_Camera==0.72.13; sys_platform == 'linux'\",\n  \"tatolab-rive\",\n  \"tatolab-compositor\",\n  \"numpy\",\n  \"tatolab-rive>=0.70\",\n]\n\n[tool.uv.sources]\ntatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.72.14-py3-none-any.whl\" }\n";
+    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\n  \"tatolab-stream>=0.72\",\n  \"tatolab_Camera==0.72.13; sys_platform == 'linux'\",\n  \"tatolab-rive\",\n  \"tatolab-compositor\",\n  \"numpy\",\n  \"tatolab-rive>=0.70\",\n  \"tatolab-opus @ https://example.com/tatolab_opus-0.72.14-py3-none-any.whl\",\n]\n\n[tool.uv.sources]\ntatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.72.14-py3-none-any.whl\" }\n";
 
     assert_eq!(
         module_requirements_an_index_serves(pyproject),

@@ -13,6 +13,7 @@ const INDEX_PAGE: &str = r#"<!DOCTYPE html><html><body>
 <a href="https://get.tatolab.com/files/tatolab_camera-0.72.13-cp312-abi3-macosx_26_0_arm64.whl#sha256=cd">tatolab_camera-0.72.13-cp312-abi3-macosx_26_0_arm64.whl</a>
 <a href="https://get.tatolab.com/files/tatolab_camera-0.72.13-cp312-abi3-manylinux_2_28_x86_64.whl#sha256=ef">tatolab_camera-0.72.13-cp312-abi3-manylinux_2_28_x86_64.whl</a>
 <a href="https://get.tatolab.com/files/tatolab_camera-0.73.0-cp312-abi3-manylinux_2_28_x86_64.whl#sha256=01">tatolab_camera-0.73.0-cp312-abi3-manylinux_2_28_x86_64.whl</a>
+<a href="https://get.tatolab.com/files/tatolab_camera-0.72.13rc1-cp312-abi3-manylinux_2_28_x86_64.whl#sha256=45">tatolab_camera-0.72.13rc1-cp312-abi3-manylinux_2_28_x86_64.whl</a>
 <a href="https://get.tatolab.com/files/tatolab_camera-0.72.12.tar.gz#sha256=23">tatolab_camera-0.72.12.tar.gz</a>
 </body></html>"#;
 
@@ -20,7 +21,7 @@ const INDEX_PAGE: &str = r#"<!DOCTYPE html><html><body>
 fn the_releases_of_a_modules_wheels_are_read_off_its_index_page() {
     assert_eq!(
         the_wheel_releases_a_page_names(INDEX_PAGE, "tatolab-camera"),
-        ["0.72.11", "0.72.13", "0.73.0"]
+        ["0.72.11", "0.72.13", "0.73.0", "0.72.13rc1"]
     );
     assert!(the_wheel_releases_a_page_names(INDEX_PAGE, "tatolab-rive").is_empty());
 }
@@ -59,7 +60,7 @@ fn the_newest_release_up_to_the_runtime_with_an_archive_is_imported() {
             "https://get.tatolab.com/modules/tatolab-camera-0.72.13.zip",
             "https://get.tatolab.com/modules/tatolab-camera-0.72.11.zip",
         ],
-        "a release after the runtime's is never tried"
+        "a release after the runtime's, or a pre-release, is never tried"
     );
 }
 

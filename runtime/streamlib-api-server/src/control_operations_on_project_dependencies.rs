@@ -189,7 +189,8 @@ impl ControlOperationDispatcher {
     /// import of that module's archive, which takes the requirement out, and each import of a
     /// module archive Tatolab publishes moves to the newest release of its module up to this
     /// runtime's version; a module with no such archive is left as the project holds it, and a
-    /// refused transaction is named in the log. Then each other import is copied again from the
+    /// refused transaction is named in the log. Then each import that transaction did not just
+    /// copy is copied again from the
     /// source it was copied from, each as one transaction by the runtime. An import edited
     /// since its copy, or one whose source does not copy, is left as it is and named in the
     /// log, and a directory holding no project is left for the load to fail. Nothing is copied
@@ -235,7 +236,7 @@ impl ControlOperationDispatcher {
                 &|distribution| the_newest_module_archive_up_to(distribution, THIS_RUNTIME_VERSION),
             );
             let mut project_repository_held = project_repository.lock();
-            let mut imports_moved = Vec::new();
+            let mut sources_imported_now = Vec::new();
             if !module_archives.is_empty() {
                 match project_repository_held.import_module_archives(
                     &author,
@@ -247,10 +248,10 @@ impl ControlOperationDispatcher {
                             &project_repository_held,
                             &outcome,
                         );
-                        imports_moved.extend(module_archives.iter().filter_map(|module_archive| {
+                        sources_imported_now.extend(module_archives.iter().map(|module_archive| {
                             match module_archive {
-                                ModuleArchiveImport::Moved { project, .. } => Some(*project),
-                                ModuleArchiveImport::Added { .. } => None,
+                                ModuleArchiveImport::Added { source }
+                                | ModuleArchiveImport::Moved { source, .. } => source.clone(),
                             }
                         }));
                     }
@@ -262,7 +263,7 @@ impl ControlOperationDispatcher {
                 }
             }
             for import in project_repository_held.project_file().dependencies.clone() {
-                if imports_moved.contains(&import.project) {
+                if sources_imported_now.contains(&import.source) {
                     continue;
                 }
                 match project_repository_held.update_dependency(
