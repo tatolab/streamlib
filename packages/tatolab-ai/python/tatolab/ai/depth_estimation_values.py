@@ -74,8 +74,8 @@ def model_input_side(model_input_size: int) -> int:
     )
 
 
-#: Added to the spread of a frame's inverse depth before it is divided by, so a flat answer, such
-#: as a blank frame's, is all far rather than a division by zero.
+#: The least spread of a frame's inverse depth it is divided by, so a flat answer, such as a blank
+#: frame's, is all far rather than a division by zero.
 _SPREAD_FLOOR = 1e-6
 
 
@@ -106,4 +106,5 @@ def nearness_of[Array](inverse_depth: Array) -> Array:
     relative inverse depth, where larger is nearer."""
     farthest = inverse_depth.min()  # type: ignore[attr-defined]
     nearest = inverse_depth.max()  # type: ignore[attr-defined]
-    return (inverse_depth - farthest) / (nearest - farthest + _SPREAD_FLOOR)  # type: ignore[operator]
+    spread = nearest - farthest  # type: ignore[operator]
+    return (inverse_depth - farthest) / max(spread, _SPREAD_FLOOR)  # type: ignore[operator]

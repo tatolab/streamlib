@@ -75,3 +75,12 @@ def test_a_flat_answer_is_all_far() -> None:
     nearness = nearness_of(numpy.full((3, 3), 5.0, dtype=numpy.float32))
 
     assert (nearness == 0.0).all()
+
+
+def test_a_small_spread_still_reaches_1_at_the_nearest() -> None:
+    inverse_depth = numpy.array([[1.0, 1.0 + 4e-6]], dtype=numpy.float64)
+
+    nearness = nearness_of(inverse_depth)
+
+    assert nearness[0, 1] == pytest.approx(1.0)
+    assert nearness[0, 0] == pytest.approx(0.0)
