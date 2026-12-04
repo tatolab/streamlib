@@ -14,9 +14,9 @@ from tensor_storage_buffer_probes import (
     POOL_ROTATION_DEPTH,
     HeldTensorRereadingSink,
     PublishedTensorReadingSink,
-    TensorStorageBufferKernelBindingProbe,
     TensorPinPublishingSource,
     TensorPinReadingSink,
+    TensorStorageBufferKernelBindingProbe,
     TensorStorageBufferPublishingSource,
 )
 
