@@ -498,8 +498,10 @@ impl PythonGraphicsKernel {
     /// `vertex_count` vertices from `first_vertex`.
     ///
     /// A kernel created with a `depth_test` draws against `depth_target`,
-    /// which the pass clears to the far plane first, so the nearest fragment
-    /// at each pixel wins whatever order the shapes are drawn in. A kernel
+    /// which the pass clears first so every first fragment passes the test:
+    /// to 1.0, or to 0.0 for `greater` and `greater_or_equal`. The fragment
+    /// the test keeps at each pixel wins whatever order the shapes are drawn
+    /// in. A kernel
     /// created without one takes no `depth_target`.
     #[pyo3(signature = (
         bindings,

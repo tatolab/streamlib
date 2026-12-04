@@ -279,7 +279,8 @@ pub(in super::super) fn handle_register_graphics_kernel(
 /// [`resolve_and_check_the_geometry_of_one_draw`].
 ///
 /// A kernel registered with a depth attachment format draws against
-/// `depth_target_uuid`, which the pass clears to the far plane first; whether
+/// `depth_target_uuid`, which the pass first clears to the depth its compare
+/// op lets every first fragment pass against; whether
 /// the target is present must agree with the kernel, which the host raises
 /// before anything is recorded. Any count of colour targets other than exactly
 /// one has no host path and is refused rather than silently dropped.
@@ -539,13 +540,19 @@ pub(super) fn bind_and_render_graphics_kernel(
             clear_color: Some([0.0, 0.0, 0.0, 0.0]),
         })
         .collect();
-    // 1.0 is the far plane of the default depth range, so the first fragment
-    // drawn at any depth inside it passes a `less` test.
+    // Cleared to the depth the kernel's own test lets every first fragment
+    // pass against; a kernel with no test refuses the target in the render.
+    let clear_depth = match kernel.depth_stencil() {
+        crate::core::rhi::DepthStencilState::Enabled { depth_test, .. } => {
+            depth_test.depth_every_first_fragment_passes_against()
+        }
+        crate::core::rhi::DepthStencilState::Disabled => 1.0,
+    };
     let depth_attachment = depth_target
         .as_ref()
         .map(|registration| OffscreenDepthTarget {
             texture: registration.texture(),
-            clear_depth: 1.0,
+            clear_depth,
         });
     let rendered = kernel.offscreen_render(
         req.frame_index,

@@ -30,8 +30,11 @@ mod storage_buffer;
 mod texture;
 pub(crate) use storage_buffer::HelperCheckedOutStorageBuffer;
 use storage_buffer::HelperIOSurfaceStorageBufferPoolSlotImport;
-pub(crate) use texture::HelperCheckedOutTextureSurface;
 use texture::HelperIOSurfaceTexturePoolSlotImport;
+pub(crate) use texture::{
+    HelperCheckedOutTextureSurface, HelperParentOnlyTexture,
+    a_texture_that_never_crosses_has_no_pixels,
+};
 
 /// A pixel-buffer pool slot's IOSurface pages imported as host memory on this
 /// helper's consumer device, and the layout every frame over the slot shares;
@@ -137,6 +140,9 @@ impl HelperCheckedOutSurface {
                 None,
             ),
             Self::Texture(texture_surface) => texture_surface.export_iosurface(),
+            Self::ParentOnlyTexture(parent_only_texture) => Err(
+                a_texture_that_never_crosses_has_no_pixels(&parent_only_texture.surface_id),
+            ),
             Self::StorageBuffer(_) => Err(super::a_tensor_surface_is_not_a_pixel_surface()),
         }
     }

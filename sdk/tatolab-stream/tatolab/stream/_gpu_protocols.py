@@ -608,9 +608,10 @@ class GraphicsKernel(Protocol):
         paints the whole frame it publishes.
 
         A kernel created with a `depth_test` draws against `depth_target`, at
-        least `extent` pixels, which the pass clears to the far plane first:
-        the nearest fragment at each pixel wins whatever order the shapes are
-        drawn in. A kernel created without one takes no `depth_target`.
+        least `extent` pixels, which the pass clears first so every first
+        fragment passes the test: to 1.0, or to 0.0 for `greater` and
+        `greater_or_equal`. The fragment the test keeps at each pixel wins
+        whatever order the shapes are drawn in. A kernel created without one takes no `depth_target`.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises

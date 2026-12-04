@@ -451,6 +451,24 @@ pub enum DepthCompareOp {
     Always,
 }
 
+impl DepthCompareOp {
+    /// The depth a pass clears its depth target to, so the first fragment at
+    /// any depth inside the default range passes: the far plane, 1.0, for a
+    /// test that keeps nearer (smaller) depths, and 0.0 for one that keeps
+    /// greater depths, which a reversed depth range draws with.
+    pub fn depth_every_first_fragment_passes_against(self) -> f32 {
+        match self {
+            Self::Greater | Self::GreaterOrEqual => 0.0,
+            Self::Never
+            | Self::Less
+            | Self::Equal
+            | Self::LessOrEqual
+            | Self::NotEqual
+            | Self::Always => 1.0,
+        }
+    }
+}
+
 /// Depth/stencil test state. Stencil testing is not exposed today (no
 /// in-tree consumer needs it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

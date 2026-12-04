@@ -28,6 +28,11 @@ impl GpuSurfaceOwnedMemory {
             HelperCheckedOutSurface::Texture(texture_surface) => {
                 texture_surface.lock_the_iosurface_for_cpu_access_once(read_only)
             }
+            HelperCheckedOutSurface::ParentOnlyTexture(parent_only_texture) => Err(
+                crate::python_helper_process_pixel_exchange::a_texture_that_never_crosses_has_no_pixels(
+                    &parent_only_texture.surface_id,
+                ),
+            ),
             HelperCheckedOutSurface::StorageBuffer(_) => {
                 Err(crate::python_helper_process_pixel_exchange::a_tensor_surface_is_not_a_pixel_surface())
             }
@@ -43,6 +48,7 @@ impl GpuSurfaceOwnedMemory {
             HelperCheckedOutSurface::Texture(texture_surface) => {
                 texture_surface.unlock_the_iosurface_after_cpu_access()
             }
+            HelperCheckedOutSurface::ParentOnlyTexture(_) => Ok(()),
             HelperCheckedOutSurface::StorageBuffer(_) => Ok(()),
         }
     }
@@ -68,6 +74,11 @@ impl GpuSurfaceOwnedMemory {
             HelperCheckedOutSurface::Texture(texture_surface) => {
                 texture_surface.host_visible_pixel_plane_view()
             }
+            HelperCheckedOutSurface::ParentOnlyTexture(parent_only_texture) => Err(
+                crate::python_helper_process_pixel_exchange::a_texture_that_never_crosses_has_no_pixels(
+                    &parent_only_texture.surface_id,
+                ),
+            ),
             HelperCheckedOutSurface::StorageBuffer(_) => {
                 Err(crate::python_helper_process_pixel_exchange::a_tensor_surface_is_not_a_pixel_surface())
             }
@@ -88,6 +99,11 @@ impl GpuSurfaceOwnedMemory {
             HelperCheckedOutSurface::Texture(texture_surface) => {
                 texture_surface.metal_buffer_over_the_iosurface_pages()
             }
+            HelperCheckedOutSurface::ParentOnlyTexture(parent_only_texture) => Err(
+                crate::python_helper_process_pixel_exchange::a_texture_that_never_crosses_has_no_pixels(
+                    &parent_only_texture.surface_id,
+                ),
+            ),
             HelperCheckedOutSurface::StorageBuffer(storage_buffer) => {
                 storage_buffer.metal_buffer_over_the_iosurface_pages()
             }

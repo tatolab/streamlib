@@ -223,11 +223,10 @@ impl TextureUsages {
     pub const EVERY_USAGE_A_CUDA_MAPPED_IMAGE_CARRIES: Self = Self(
         Self::COPY_SRC.0 | Self::COPY_DST.0 | Self::TEXTURE_BINDING.0 | Self::STORAGE_BINDING.0,
     );
-    /// Every usage a depth texture may carry: its pass's attachment, a
-    /// sampled read after the pass, and the copies every texture rides.
-    pub const EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY: Self = Self(
-        Self::DEPTH_ATTACHMENT.0 | Self::TEXTURE_BINDING.0 | Self::COPY_SRC.0 | Self::COPY_DST.0,
-    );
+    /// Every usage a depth texture may carry: its pass's attachment and the
+    /// copies every texture rides.
+    pub const EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY: Self =
+        Self(Self::DEPTH_ATTACHMENT.0 | Self::COPY_SRC.0 | Self::COPY_DST.0);
 
     pub fn contains(&self, other: Self) -> bool {
         (self.0 & other.0) == other.0

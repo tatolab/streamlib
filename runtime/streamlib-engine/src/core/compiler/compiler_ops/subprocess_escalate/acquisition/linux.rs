@@ -190,6 +190,12 @@ pub(super) fn assign_texture_handle_id(
     Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
 )> {
     let handle_id = Uuid::new_v4().to_string();
+    // A depth texture never crosses: only the draw that attaches it reads it,
+    // in this process, so there is no memory to export and nothing for a
+    // helper to check out.
+    if texture.texture().format().is_depth() {
+        return Ok((handle_id, None, None));
+    }
     if let Some(store) = full.surface_store() {
         let host_device = full.host_vulkan_device_arc()?;
         // Single-writer-per-edge timelines. Escalate-IPC consumers

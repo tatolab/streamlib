@@ -805,8 +805,8 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
 
     /// UUID of the depth attachment texture, acquired as `depth32_float` with
     /// `depth_attachment` usage. Present exactly when the kernel declared an
-    /// `attachment_depth_format`; the pass clears it to the far plane before
-    /// drawing.
+    /// `attachment_depth_format`; the pass clears it before drawing, to 0.0
+    /// for a `greater` or `greater_or_equal` test and to 1.0 otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) depth_target_uuid: Option<String>,
 

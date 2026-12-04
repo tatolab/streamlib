@@ -32,25 +32,27 @@ float4 main(float4 position : SV_Position, float4 colour : COLOR0) : SV_Target {
 }
 ";
 
+const LESS: Option<EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp> =
+    Some(EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp::Less);
+
 const NEAR_GREEN_RGBA: [u8; 4] = [0, 255, 0, 255];
 const FAR_RED_RGBA: [u8; 4] = [255, 0, 0, 255];
 
-/// The two-shape kernel, depth-tested with `less` and writing depth when
-/// `depth_tested`, and with no depth attachment otherwise.
+/// The two-shape kernel, depth-tested with `depth_test` and writing depth,
+/// or with no depth attachment when there is none.
 fn register_near_and_far_kernel(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     request_id: &str,
-    depth_tested: bool,
+    depth_test: Option<EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp>,
 ) -> String {
     let mut req = make_register_req(request_id, "", "");
     req.vertex_source = NEAR_GREEN_FAR_RED_VERTEX_SLANG.to_string();
     req.fragment_source = PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG.to_string();
-    if depth_tested {
+    if let Some(depth_test) = depth_test {
         req.pipeline_state.depth_stencil_enabled = true;
         req.pipeline_state.attachment_depth_format = Some("depth32_float".to_string());
-        req.pipeline_state.depth_compare_op =
-            EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp::Less;
+        req.pipeline_state.depth_compare_op = depth_test;
         req.pipeline_state.depth_write = true;
     }
     register_graphics_kernel_or_panic(sandbox, registry, req).handle_id
@@ -131,14 +133,18 @@ fn every_pixel_of(
 /// draw without a depth attachment leaves the shape drawn last, which is
 /// what makes the depth-tested result discriminate.
 #[test]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the test prints its skip reason for whoever reads the run"
+)]
 fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_depth_tested_draw_keeps_the_nearer_shape: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let depth_tested = register_near_and_far_kernel(&sandbox, &registry, "reg-depth", true);
-    let untested = register_near_and_far_kernel(&sandbox, &registry, "reg-no-depth", false);
+    let depth_tested = register_near_and_far_kernel(&sandbox, &registry, "reg-depth", LESS);
+    let untested = register_near_and_far_kernel(&sandbox, &registry, "reg-no-depth", None);
     let held = registered_colour_and_depth_targets(&sandbox, "depth-colour", "depth-depth", 64);
 
     for far_first in [false, true] {
@@ -185,13 +191,17 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the test prints its skip reason for whoever reads the run"
+)]
 fn a_draw_without_the_depth_target_its_kernel_declares_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_draw_without_the_depth_target: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-missing", true);
+    let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-missing", LESS);
     let held = registered_colour_and_depth_targets(&sandbox, "missing-colour", "missing-depth", 64);
     let message = refusal_message(draw(
         &sandbox,
@@ -206,6 +216,10 @@ fn a_draw_without_the_depth_target_its_kernel_declares_is_refused() {
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the test prints its skip reason for whoever reads the run"
+)]
 fn a_draw_naming_a_depth_target_its_kernel_has_no_attachment_for_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!(
@@ -214,7 +228,7 @@ fn a_draw_naming_a_depth_target_its_kernel_has_no_attachment_for_is_refused() {
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-extra", false);
+    let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-extra", None);
     let held = registered_colour_and_depth_targets(&sandbox, "extra-colour", "extra-depth", 64);
     let message = refusal_message(draw(
         &sandbox,
@@ -237,13 +251,17 @@ fn a_draw_naming_a_depth_target_its_kernel_has_no_attachment_for_is_refused() {
 /// A pass resized past its depth target would test fragments outside the
 /// image; the draw is refused rather than recorded.
 #[test]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the test prints its skip reason for whoever reads the run"
+)]
 fn a_depth_target_smaller_than_the_pass_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_depth_target_smaller_than_the_pass: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-small", true);
+    let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-small", LESS);
     let held = registered_colour_and_depth_targets(&sandbox, "small-colour", "small-depth", 32);
     let message = refusal_message(draw(
         &sandbox,
@@ -269,6 +287,10 @@ fn a_depth_target_smaller_than_the_pass_is_refused() {
 /// both orders at 64×64, then again at 96×96 against targets acquired at the
 /// new size, which is what a resize is.
 #[test]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the test prints its skip reason for whoever reads the run"
+)]
 fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize() {
     use crate::core::rhi::{
         AttachmentFormats, ColorBlendState, ColorWriteMask, DepthCompareOp, DepthStencilState,
@@ -383,4 +405,148 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
             Ok(())
         })
         .expect("the Rust node's depth-tested draws");
+}
+
+/// What a Python node does: the depth target comes from the `acquire_texture`
+/// op, with the surface-share service wired in as it is in a running stream.
+/// It never crosses, so it is not exported or registered for checkout, yet a
+/// draw resolves it by the id the op answered; releasing that id hands its
+/// pool slot back.
+#[test]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the test prints its skip reason for whoever reads the run"
+)]
+fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
+    use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+        EscalateRequestAcquireTexture, EscalateRequestReleaseHandle,
+    };
+    use crate::core::test_support::LiveSurfaceShareServiceForATest;
+
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("a_depth_target_from_the_acquire_op: no GPU — skipping");
+        return;
+    };
+    let live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let texture_pool = gpu.texture_pool().clone();
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-op-depth", LESS);
+    let colour = sandbox
+        .escalate(|full| {
+            let colour = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
+                    .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
+            )?;
+            full.register_texture("op-depth-colour", colour.texture().clone());
+            Ok(colour)
+        })
+        .expect("a colour target");
+
+    let depth_in_use_before = texture_pool.stats().textures_in_use;
+    let depth_surface_id = match handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            request_id: "req-op-depth".to_string(),
+            width: 64,
+            height: 64,
+            format: "depth32_float".to_string(),
+            node_output_pool: None,
+            usage: vec!["depth_attachment".to_string()],
+        }),
+    )
+    .expect("must produce a response")
+    {
+        EscalateResponse::Ok(ok) => ok.handle_id,
+        other => panic!("acquiring a depth texture over the op failed: {other:?}"),
+    };
+    assert_eq!(
+        texture_pool.stats().textures_in_use,
+        depth_in_use_before + 1
+    );
+
+    for far_first in [false, true] {
+        let run = near_and_far_draw_req(
+            "run-op-depth",
+            &kernel_id,
+            "op-depth-colour",
+            Some(&depth_surface_id),
+            far_first,
+        );
+        match draw(&sandbox, &registry, run) {
+            EscalateResponse::Ok(_) => {}
+            other => panic!("the draw against the op's depth target failed: {other:?}"),
+        }
+        assert_every_pixel_is(
+            &every_pixel_of(&sandbox, colour.texture()),
+            NEAR_GREEN_RGBA,
+            &format!("far first: {far_first}, the near shape must win"),
+        );
+    }
+
+    match handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        EscalateRequest::ReleaseHandle(EscalateRequestReleaseHandle {
+            request_id: "req-op-depth-release".to_string(),
+            handle_id: depth_surface_id,
+        }),
+    )
+    .expect("must produce a response")
+    {
+        EscalateResponse::Ok(_) => {}
+        other => panic!("releasing the depth texture failed: {other:?}"),
+    }
+    assert_eq!(
+        texture_pool.stats().textures_in_use,
+        depth_in_use_before,
+        "releasing the depth texture's handle hands its pool slot back"
+    );
+    drop(colour);
+    live_service.stop();
+}
+
+/// A `greater` test keeps the greater depth, which only works because the
+/// pass clears to 0.0 for it: cleared to 1.0, no fragment inside the range
+/// would pass, and the frame would stay transparent black.
+#[test]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the test prints its skip reason for whoever reads the run"
+)]
+fn a_greater_depth_test_keeps_the_greater_depth_whichever_is_drawn_first() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_greater_depth_test: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = register_near_and_far_kernel(
+        &sandbox,
+        &registry,
+        "reg-greater",
+        Some(EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp::Greater),
+    );
+    let held = registered_colour_and_depth_targets(&sandbox, "greater-colour", "greater-depth", 64);
+    for far_first in [false, true] {
+        let run = near_and_far_draw_req(
+            "run-greater",
+            &kernel_id,
+            "greater-colour",
+            Some("greater-depth"),
+            far_first,
+        );
+        match draw(&sandbox, &registry, run) {
+            EscalateResponse::Ok(_) => {}
+            other => panic!("the greater-tested draw failed: {other:?}"),
+        }
+        assert_every_pixel_is(
+            &every_pixel_of(&sandbox, held.0.texture()),
+            FAR_RED_RGBA,
+            &format!("far first: {far_first}, the greater depth must win"),
+        );
+    }
+    drop(held);
 }

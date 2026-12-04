@@ -422,9 +422,9 @@ pub(super) fn parse_texture_format(s: &str) -> std::result::Result<TextureFormat
 /// Refuses a texture whose format and usage disagree about depth, or a depth
 /// texture asked of a node output pool.
 ///
-/// A depth texture is one pass's own attachment: it is drawn into and may be
-/// sampled, never written as a storage image or used as a colour target, and
-/// never published downstream. A colour format cannot be a depth attachment.
+/// A depth texture is one pass's own attachment: it is drawn into, never
+/// sampled, written as a storage image or used as a colour target, and never
+/// published downstream. A colour format cannot be a depth attachment.
 pub(super) fn refuse_a_depth_mismatch(
     format: TextureFormat,
     usage: TextureUsages,
@@ -452,8 +452,8 @@ pub(super) fn refuse_a_depth_mismatch(
         || !TextureUsages::EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY.contains(usage)
     {
         return Err(format!(
-            "a {} texture takes depth_attachment, and texture_binding to sample it; usage {} \
-             asks for something a depth texture cannot be",
+            "a {} texture takes depth_attachment and nothing else; usage {} asks for \
+             something a depth texture cannot be",
             format.wire_name(),
             texture_usages_to_wire(usage).join(" | ")
         ));

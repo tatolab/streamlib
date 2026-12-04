@@ -378,15 +378,6 @@ fn a_depth_texture_is_asked_for_by_its_format_and_depth_attachment_usage() {
         refuse_a_depth_mismatch(TextureFormat::Depth32Float, usage, false),
         Ok(())
     );
-    assert_eq!(
-        refuse_a_depth_mismatch(
-            TextureFormat::Depth32Float,
-            usage | TextureUsages::TEXTURE_BINDING,
-            false
-        ),
-        Ok(()),
-        "a depth texture may be sampled after the pass"
-    );
 }
 
 #[test]
@@ -401,6 +392,7 @@ fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
 
     for usage_a_depth_texture_cannot_take in [
         TextureUsages::TEXTURE_BINDING,
+        depth_attachment | TextureUsages::TEXTURE_BINDING,
         depth_attachment | TextureUsages::RENDER_ATTACHMENT,
         depth_attachment | TextureUsages::STORAGE_BINDING,
     ] {
@@ -410,7 +402,10 @@ fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
             false,
         )
         .expect_err("a depth texture asked for a usage it cannot take");
-        assert!(message.contains("takes depth_attachment"), "{message}");
+        assert!(
+            message.contains("takes depth_attachment and nothing else"),
+            "{message}"
+        );
     }
 
     let message = refuse_a_depth_mismatch(TextureFormat::Depth32Float, depth_attachment, true)
@@ -433,7 +428,7 @@ fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_depth_texture_is_not_importable_on_any_device() {
-    let usage = TextureUsages::DEPTH_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    let usage = TextureUsages::DEPTH_ATTACHMENT;
     for device in [
         A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
         A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER,

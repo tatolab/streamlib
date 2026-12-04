@@ -513,6 +513,11 @@ impl VulkanGraphicsKernel {
         &self.host_inner().pipeline_state.vertex_input
     }
 
+    /// The depth test the pipeline runs, as declared at construction.
+    pub fn depth_stencil(&self) -> crate::core::rhi::DepthStencilState {
+        self.host_inner().pipeline_state.depth_stencil
+    }
+
     pub fn set_sampled_texture(
         &self,
         frame_index: u32,
