@@ -470,7 +470,10 @@ mod tests {
         for format in TextureFormat::EVERY_FORMAT {
             let taken = !matches!(
                 format,
-                TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12
+                TextureFormat::Bgra8Unorm
+                    | TextureFormat::Bgra8UnormSrgb
+                    | TextureFormat::Nv12
+                    | TextureFormat::Depth32Float
             );
             assert_eq!(a_shader_node_takes_an_image_of(format), taken, "{format:?}");
             assert_eq!(

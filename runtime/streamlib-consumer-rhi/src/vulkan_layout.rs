@@ -34,8 +34,8 @@ impl VulkanLayout {
     pub const GENERAL: Self = Self(vk::ImageLayout::GENERAL.as_raw());
     pub const COLOR_ATTACHMENT_OPTIMAL: Self =
         Self(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL.as_raw());
-    pub const DEPTH_ATTACHMENT_OPTIMAL: Self =
-        Self(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL.as_raw());
+    pub const DEPTH_STENCIL_ATTACHMENT_OPTIMAL: Self =
+        Self(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL.as_raw());
     pub const SHADER_READ_ONLY_OPTIMAL: Self =
         Self(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL.as_raw());
     pub const TRANSFER_SRC_OPTIMAL: Self = Self(vk::ImageLayout::TRANSFER_SRC_OPTIMAL.as_raw());

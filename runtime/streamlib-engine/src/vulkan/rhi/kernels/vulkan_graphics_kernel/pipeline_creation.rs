@@ -191,11 +191,18 @@ pub(super) fn create_graphics_pipeline_with_cache(
     // Reject NV12 as a color attachment (planar-format output is not a
     // graphics-pipeline target).
     for (i, fmt) in state.attachment_formats.color.iter().enumerate() {
-        if matches!(fmt, TextureFormat::Nv12) {
+        if matches!(fmt, TextureFormat::Nv12) || fmt.is_depth() {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{label}': color attachment {i} format {fmt:?} is not a valid render target"
             )));
         }
+    }
+    if let Some(fmt) = state.attachment_formats.depth
+        && !fmt.is_depth()
+    {
+        return Err(Error::GpuError(format!(
+            "Graphics kernel '{label}': depth attachment format {fmt:?} has no depth component"
+        )));
     }
     if state.multisample.samples != 1 {
         return Err(Error::GpuError(format!(

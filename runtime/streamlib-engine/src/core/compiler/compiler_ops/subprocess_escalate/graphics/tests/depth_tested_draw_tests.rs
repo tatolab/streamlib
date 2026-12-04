@@ -164,7 +164,7 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
                     .expect("the depth target's layout is published");
                 assert_eq!(
                     depth_layout.image_layout,
-                    streamlib_consumer_rhi::VulkanLayout::DEPTH_ATTACHMENT_OPTIMAL.0,
+                    streamlib_consumer_rhi::VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL.0,
                     "the draw must publish the layout it left the depth target in"
                 );
             }

@@ -113,7 +113,7 @@ impl VulkanGraphicsKernelInner {
                         | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
                     vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
                         | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-                    vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+                    vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                 ));
             }
             let dep = vk::DependencyInfo::builder()
@@ -149,7 +149,7 @@ impl VulkanGraphicsKernelInner {
             let depth_rendering_attachment = depth_attachment.as_ref().map(|depth| {
                 vk::RenderingAttachmentInfo::builder()
                     .image_view(depth.view)
-                    .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+                    .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
                     .load_op(vk::AttachmentLoadOp::CLEAR)
                     .store_op(vk::AttachmentStoreOp::STORE)
                     .clear_value(vk::ClearValue {

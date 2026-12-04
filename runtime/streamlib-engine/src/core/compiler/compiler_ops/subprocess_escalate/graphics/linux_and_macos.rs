@@ -565,7 +565,7 @@ pub(super) fn bind_and_render_graphics_kernel(
 
     // `offscreen_render` transitions each colour target into
     // COLOR_ATTACHMENT_OPTIMAL, and the depth target into
-    // DEPTH_ATTACHMENT_OPTIMAL, and never tells their registrations, so the
+    // DEPTH_STENCIL_ATTACHMENT_OPTIMAL, and never tells their registrations, so the
     // record would otherwise keep claiming the pre-draw layout and the next
     // consumer's barrier would name the wrong oldLayout. A refused draw
     // transitioned nothing, so only a rendered one publishes.
@@ -574,7 +574,7 @@ pub(super) fn bind_and_render_graphics_kernel(
         registration.update_layout(VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
     }
     if let Some(registration) = &depth_target {
-        registration.update_layout(VulkanLayout::DEPTH_ATTACHMENT_OPTIMAL);
+        registration.update_layout(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     }
     let mut bound_surfaces = bound_surface_layout_publish_pairs(&bound_inputs);
     bound_surfaces.extend(
