@@ -552,9 +552,11 @@ pub(crate) struct InputValueSetOnANode {
 /// Set the saved value `value` on input `input` of the node `node_run_id` in the graph `graph`
 /// locks, or on its member `member` when one is named, under the input's current name, `None`
 /// taking it off, dropping any value set live on the input, or on that member, first, then
-/// hand that node what the input reads now: its islands under the write lock, its helper or itself with the lock released. Answers the changes to announce: the
-/// input's, and the graph's for an input held on the graph. Whole or not at all: a node or island
-/// not handed the value puts the saved and live values back.
+/// hand that node what the input reads now: its islands under the write lock, its helper or
+/// itself with the lock released. Answers the changes to announce: the input's, and the graph's
+/// for an input held on the graph or a set that gives the node a port or takes one, as a pin
+/// group's count does. Whole or not at all: a node or island not handed the value puts the saved
+/// and live values back.
 pub(in crate::core::runtime) fn set_the_saved_value_and_hand_it_over(
     graph: &RwLock<Graph>,
     node_run_id: &NodeRunId,
@@ -667,7 +669,8 @@ fn set_the_saved_values_of_a_kept_node_and_hand_them_over(
 }
 
 /// Set the saved values `input_values` and the studio fields `studio` on the node `node_run_id`
-/// of `graph`; answers those it held, none when the graph no longer holds the node.
+/// of `graph`, giving it the slots its pin groups' counts hold; answers those it held, none when
+/// the graph no longer holds the node.
 fn set_the_input_values_and_studio_fields(
     graph: &mut Graph,
     node_run_id: &NodeRunId,
@@ -683,6 +686,7 @@ fn set_the_input_values_and_studio_fields(
         std::mem::replace(&mut node.studio, studio),
     );
     node.resolve_the_ports_its_settings_declare();
+    graph.reshape_the_pin_group_slots_of_the_node(node_run_id);
     let node = graph.traversal().v(node_run_id).first()?;
     hold_each_live_value_of_the_node_under_the_lifetime_it_declares(graph, node);
     Some(former)
@@ -712,7 +716,10 @@ fn set_the_saved_value_and_hand_it_to_each_island(
     let delivery = UnlinkedInputValuesDelivery::of_the_node(graph, node);
     let changes_announced: Vec<RuntimeEvent> = the_input_value_change(graph, node, input, member)
         .into_iter()
-        .chain(is_held_on_the_graph(node, &put_back.input).then_some(RuntimeEvent::GraphDidChange))
+        .chain(
+            (is_held_on_the_graph(node, &put_back.input) || put_back.ports_came_or_went)
+                .then_some(RuntimeEvent::GraphDidChange),
+        )
         .collect();
     if let UnlinkedInputValuesDelivery::EachIslandEvaluatingIt(function_node) = &delivery {
         hand_each_island_again_or_put_the_values_back(
@@ -734,6 +741,8 @@ struct SavedSetToPutBack {
     lifetime: NodeValueLifetime,
     saved_value_before: Option<serde_json::Value>,
     live_value_before: Option<serde_json::Value>,
+    /// Whether the set gave the node a port or took one, as a pin group's count does.
+    ports_came_or_went: bool,
 }
 
 impl SavedSetToPutBack {
@@ -810,7 +819,7 @@ fn set_the_saved_value(
         .first_mut()
         .ok_or_else(|| Error::NodeNotFound(node_run_id.to_string()))?;
     let saved_value_before = node.set_input_value(input, value);
-    graph.reshape_the_pin_group_slots_of_the_node(node_run_id);
+    let ports_came_or_went = graph.reshape_the_pin_group_slots_of_the_node(node_run_id);
     let live_value_before = graph
         .live_input_values()
         .set_on_the_input_or_its_member(node_uuid, input, member, None, lifetime);
@@ -824,5 +833,6 @@ fn set_the_saved_value(
         lifetime,
         saved_value_before,
         live_value_before,
+        ports_came_or_went,
     })
 }

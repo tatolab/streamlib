@@ -740,6 +740,48 @@ def test_the_project_source_leaves_out_the_node_code_of_its_imports_folder(
     assert len(project["node_types"]) == 5
 
 
+def test_a_src_layout_projects_node_types_are_named_by_the_package_its_venv_installs(
+    tmp_path: Path,
+) -> None:
+    """Mental-revert: naming a module by its path from the project's root lists the node as
+    `src.gripper.nodes.gripper:Gripper`, a type no stream names, so the studio finds no code for it."""
+    write_files(
+        tmp_path,
+        {
+            "src/gripper/__init__.py": "",
+            "src/gripper/nodes/gripper.py": DEPENDENCY_NODE_SOURCE,
+        },
+    )
+
+    project = the_source(
+        list_the_node_types_and_graph_generators_of_a_project(
+            tmp_path, [], installed_distribution_search_path=[]
+        ),
+        "project",
+    )
+
+    assert list(node_types_by_type(project)) == ["gripper.nodes.gripper:Gripper"]
+    assert node_types_by_type(project)["gripper.nodes.gripper:Gripper"]["path"] == (
+        "src/gripper/nodes/gripper.py"
+    )
+
+
+def test_a_src_package_of_the_project_keeps_its_own_name(tmp_path: Path) -> None:
+    write_files(
+        tmp_path,
+        {"src/__init__.py": "", "src/gripper.py": DEPENDENCY_NODE_SOURCE},
+    )
+
+    project = the_source(
+        list_the_node_types_and_graph_generators_of_a_project(
+            tmp_path, [], installed_distribution_search_path=[]
+        ),
+        "project",
+    )
+
+    assert list(node_types_by_type(project)) == ["src.gripper:Gripper"]
+
+
 def test_a_syntax_error_is_reported_for_its_module_only(tmp_path: Path) -> None:
     project_directory = a_plain_project(tmp_path)
     write_files(
