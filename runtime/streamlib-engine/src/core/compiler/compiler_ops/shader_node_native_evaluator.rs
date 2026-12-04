@@ -604,11 +604,20 @@ pub(crate) fn refusal_of_an_image_a_shader_node_does_not_take(
         || format!("an unknown texture format ({format_wire_value})"),
         |format| format.wire_name().to_string(),
     );
+    let taken_formats: Vec<&str> = TextureFormat::EVERY_FORMAT
+        .into_iter()
+        .filter(|format| a_shader_node_takes_an_image_of(*format))
+        .map(|format| format.wire_name())
+        .collect();
+    let named_taken_formats = match taken_formats.split_last() {
+        Some((last, [])) => (*last).to_string(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    };
     Error::PortError(format!(
         "shader node `{node_name}`: input `{port}` carries a {named_format} Image, and a shader \
-         node takes RGBA Images only: rgba8_unorm, rgba8_unorm_srgb, rgba16_float or \
-         rgba32_float. To fix: put a node that converts its Image to rgba8_unorm in front of \
-         `{port}`"
+         node takes {named_taken_formats} Images. To fix: put a node that converts its Image to \
+         rgba8_unorm in front of `{port}`"
     ))
 }
 
@@ -619,35 +628,24 @@ fn resolve_one_image_input(
     image: &ImageFrameDescriptorBody,
 ) -> Result<ImageInputResolvedForOneEvaluation> {
     let format = TextureFormat::from_repr_value(image.format);
-    if !format.is_some_and(a_shader_node_takes_an_image_of) {
-        return Err(refusal_of_an_image_a_shader_node_does_not_take(
-            node_name,
-            port,
-            format,
-            image.format,
-        ));
-    }
-    let format = format.unwrap_or(TextureFormat::Rgba8Unorm);
+    let refuse =
+        || refusal_of_an_image_a_shader_node_does_not_take(node_name, port, format, image.format);
+    let Some(format) = format.filter(|format| a_shader_node_takes_an_image_of(*format)) else {
+        return Err(refuse());
+    };
     let surface_id = gpu.published_frame_id_of_the_gpu_pool_slot_frame(&image.slot)?;
     let claim_against_producer_reuse = gpu.claim_surface_against_producer_reuse(&surface_id)?;
     let (backing, surface_bound_resource, row_pitch_in_pixels) = match gpu
         .resolve_device_export_source(&surface_id)?
     {
         ResolvedSurfaceBacking::RegisteredTexture(registration) => (
-            ShaderNodeImageInputBacking::SampledTexture,
+            ShaderNodeImageInputBacking::of_a_registered_texture_of(format).ok_or_else(refuse)?,
             SurfaceBoundKernelBindingResource::SampledTexture(registration),
             image.width,
         ),
         ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {
             let backing =
-                ShaderNodeImageInputBacking::of_a_pixel_buffer_of(format).ok_or_else(|| {
-                    refusal_of_an_image_a_shader_node_does_not_take(
-                        node_name,
-                        port,
-                        Some(format),
-                        image.format,
-                    )
-                })?;
+                ShaderNodeImageInputBacking::of_a_pixel_buffer_of(format).ok_or_else(refuse)?;
             let bytes_per_pixel = u64::from(format.bytes_per_pixel());
             let row_pitch_in_pixels = u32::try_from(
                 pixel_buffer.plane_size(0)
@@ -841,7 +839,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_non_rgba_image_is_refused_naming_its_format_the_port_and_the_conversion() {
+    fn an_image_a_shader_node_does_not_take_is_refused_naming_its_format_the_port_and_the_conversion()
+     {
         for format in [
             TextureFormat::Bgra8Unorm,
             TextureFormat::Bgra8UnormSrgb,
@@ -858,6 +857,10 @@ mod tests {
             assert!(refusal.contains("input `image`"), "{refusal}");
             assert!(
                 refusal.contains("converts its Image to rgba8_unorm"),
+                "{refusal}"
+            );
+            assert!(
+                refusal.contains("rgba32_float, r8_unorm, r16_float, r32_float or rg16_float"),
                 "{refusal}"
             );
         }

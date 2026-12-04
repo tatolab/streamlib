@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Face Landmarker's model file is fetched once, at its pinned bytes, and never taken otherwise."""
+"""A MediaPipe model file is fetched once, at its pinned bytes, and never taken otherwise."""
 
 from __future__ import annotations
 
@@ -12,13 +12,30 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from tatolab.ai.face_landmarker_model import (
+from tatolab.ai.mediapipe_model_file import (
+    BODY_PARTS_SEGMENTER_MODEL,
+    FACE_LANDMARKER_MODEL,
+    MediaPipeModel,
     ModelFileNotAsPinned,
-    face_landmarker_model_file,
+    mediapipe_model_file,
 )
 
 MODEL_BYTES = b"a stand-in for the model"
 MODEL_SHA256 = hashlib.sha256(MODEL_BYTES).hexdigest()
+
+
+def stand_in_model(url: str, sha256: str = MODEL_SHA256) -> MediaPipeModel:
+    return MediaPipeModel(
+        name="face_landmarker", url=url, sha256=sha256, suffix=".task"
+    )
+
+
+def test_each_model_is_pinned_to_one_version_and_its_bytes() -> None:
+    for model in (FACE_LANDMARKER_MODEL, BODY_PARTS_SEGMENTER_MODEL):
+        assert "/latest/" not in model.url
+        assert model.url.endswith(model.suffix)
+        assert len(model.sha256) == 64
+        int(model.sha256, 16)
 
 
 @pytest.fixture
@@ -34,7 +51,7 @@ def test_the_first_call_fetches_the_model_into_the_cache(
 ) -> None:
     cache = tmp_path / "cache"
 
-    model = face_landmarker_model_file(cache, served_model, MODEL_SHA256)
+    model = mediapipe_model_file(stand_in_model(served_model), cache)
 
     assert model.read_bytes() == MODEL_BYTES
     assert [path.name for path in cache.iterdir()] == [model.name]
@@ -46,8 +63,8 @@ def test_a_cached_model_is_taken_without_a_fetch(tmp_path: Path) -> None:
     cached = cache / f"face_landmarker-{MODEL_SHA256[:16]}.task"
     cached.write_bytes(MODEL_BYTES)
 
-    model = face_landmarker_model_file(
-        cache, (tmp_path / "nothing-served-here").as_uri(), MODEL_SHA256
+    model = mediapipe_model_file(
+        stand_in_model((tmp_path / "nothing-served-here").as_uri()), cache
     )
 
     assert model == cached
@@ -59,7 +76,7 @@ def test_a_fetch_of_other_bytes_is_refused_and_leaves_nothing(
     cache = tmp_path / "cache"
 
     with pytest.raises(ModelFileNotAsPinned):
-        face_landmarker_model_file(cache, served_model, "0" * 64)
+        mediapipe_model_file(stand_in_model(served_model, "0" * 64), cache)
 
     assert list(cache.iterdir()) == []
 
@@ -72,7 +89,7 @@ def test_a_cached_file_of_other_bytes_is_fetched_again(
     cached = cache / f"face_landmarker-{MODEL_SHA256[:16]}.task"
     cached.write_bytes(b"cut short")
 
-    model = face_landmarker_model_file(cache, served_model, MODEL_SHA256)
+    model = mediapipe_model_file(stand_in_model(served_model), cache)
 
     assert model.read_bytes() == MODEL_BYTES
 
@@ -106,6 +123,6 @@ def test_a_server_that_sends_nothing_gives_up_and_leaves_nothing(
     cache = tmp_path / "cache"
 
     with pytest.raises(OSError):
-        face_landmarker_model_file(cache, silent_server, MODEL_SHA256, timeout_s=0.2)
+        mediapipe_model_file(stand_in_model(silent_server), cache, timeout_s=0.2)
 
     assert list(cache.iterdir()) == []

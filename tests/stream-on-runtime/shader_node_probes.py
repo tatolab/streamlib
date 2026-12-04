@@ -52,7 +52,10 @@ def _report(probe_name: str, observation_body) -> None:
         observation = observation_body()
     except BaseException:  # noqa: BLE001 — re-raised by the asserting test
         observation = {"failure": traceback.format_exc()}
-    log.info(RESULT_MARKER + json.dumps({"probe": probe_name, "pid": os.getpid(), **observation}))
+    log.info(
+        RESULT_MARKER
+        + json.dumps({"probe": probe_name, "pid": os.getpid(), **observation})
+    )
 
 
 #: What `QuarterAmount` hands out: an amount no shader node of these scenarios has as its default.
@@ -75,14 +78,68 @@ def HalfRedQuarterGreen() -> Color:  # noqa: N802
     return HALF_RED_QUARTER_GREEN
 
 
-#: The formats the source can write its ramp in.
-KNOWN_PIXELS_TEXTURE_FORMATS = ("rgba8_unorm", "bgra8_unorm")
+#: The formats the source can write its ramp in. A one-channel format holds only the red ramp,
+#: and `rg16_float` the red ramp and the constant green.
+KNOWN_PIXELS_TEXTURE_FORMATS = (
+    "rgba8_unorm",
+    "bgra8_unorm",
+    "r8_unorm",
+    "r16_float",
+    "r32_float",
+    "rg16_float",
+)
+
+#: How many channels each one- or two-channel format the source writes holds.
+CHANNELS_OF_A_NARROW_FORMAT = {
+    "r8_unorm": 1,
+    "r16_float": 1,
+    "r32_float": 1,
+    "rg16_float": 2,
+}
+
+
+def known_pixel_at_column_as_a_shader_node_reads_it(
+    column: int, texture_format: str
+) -> "list[int]":
+    """The RGBA bytes a shader node reads at `column` of a frame the source wrote in
+    `texture_format`: one channel widened to grey with alpha 1, two to red and green with blue
+    0 and alpha 1."""
+    red, green, blue, alpha = known_pixel_at_column(column)
+    channels = CHANNELS_OF_A_NARROW_FORMAT.get(texture_format)
+    if channels == 1:
+        return [red, red, red, 255]
+    if channels == 2:
+        return [red, green, 0, 255]
+    return [red, green, blue, alpha]
+
+
+def _write_the_ramp(pixels, ring_format: str) -> None:
+    """The ramp into `pixels`, a numpy view of a frame in `ring_format`."""
+    channels = CHANNELS_OF_A_NARROW_FORMAT.get(ring_format)
+    if channels is not None:
+        narrow = pixels.reshape(FRAME_HEIGHT, -1, channels)
+        for column in range(FRAME_WIDTH):
+            red, green, _, _ = known_pixel_at_column(column)
+            values = [red, green][:channels]
+            if ring_format == "r8_unorm":
+                narrow[:, column] = values
+            else:
+                narrow[:, column] = [value / 255.0 for value in values]
+        return
+    for column in range(FRAME_WIDTH):
+        red, green, blue, alpha = known_pixel_at_column(column)
+        if ring_format.startswith("bgra"):
+            pixels[:, column] = [blue, green, red, alpha]
+        else:
+            pixels[:, column] = [red, green, blue, alpha]
 
 
 @node(execution="continuous", interval_ms=30)
 def KnownPixelsVideoSource(
     *,
-    video: OutputPin[Annotated[Texture, TexturePixelFormats(*KNOWN_PIXELS_TEXTURE_FORMATS)]],
+    video: OutputPin[
+        Annotated[Texture, TexturePixelFormats(*KNOWN_PIXELS_TEXTURE_FORMATS)]
+    ],
     texture_format: Input[str] = Input("rgba8_unorm"),
     frames_to_publish: Input[int] = Input(FRAMES_TO_PUBLISH),
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
@@ -107,13 +164,7 @@ def KnownPixelsVideoSource(
         )
         texture.lock(read_only=False)
         try:
-            pixels = texture.as_numpy()
-            for column in range(FRAME_WIDTH):
-                red, green, blue, alpha = known_pixel_at_column(column)
-                if ring_format.startswith("bgra"):
-                    pixels[:, column] = [blue, green, red, alpha]
-                else:
-                    pixels[:, column] = [red, green, blue, alpha]
+            _write_the_ramp(texture.as_numpy(), ring_format)
         finally:
             texture.unlock()
         video.write(TextureToWrite.of_texture(texture, ColorInfo()))

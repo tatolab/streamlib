@@ -44,7 +44,7 @@ from .face_landmark_values import (
     next_detection_ms,
     rgb_channels_of_pixels,
 )
-from .face_landmarker_model import face_landmarker_model_file
+from .mediapipe_model_file import FACE_LANDMARKER_MODEL, mediapipe_model_file
 
 __all__ = ["FaceLandmarks"]
 
@@ -92,7 +92,7 @@ def loaded_face_landmarker() -> Any:
     return vision.FaceLandmarker.create_from_options(
         vision.FaceLandmarkerOptions(
             base_options=BaseOptions(
-                model_asset_path=str(face_landmarker_model_file())
+                model_asset_path=str(mediapipe_model_file(FACE_LANDMARKER_MODEL))
             ),
             running_mode=vision.RunningMode.VIDEO,
             num_faces=1,

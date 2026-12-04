@@ -1,0 +1,214 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""`SegmentBodyParts`: MediaPipe's multi-class selfie segmenter on each frame, handing on a mask
+for the person, the hair, the skin and the clothes, each a one-channel texture.
+
+The frame stays on the GPU throughout: `ModelInputTensorKernel` writes the segmenter's input
+tensor from it, the segmenter's TFLite graph runs in torch on that tensor, and each mask is
+written into its output texture through the texture's device-tensor view.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Annotated, Any
+
+from tatolab.stream import (
+    ColorInfo,
+    Description,
+    InputPin,
+    Label,
+    ModelInputTensorKernel,
+    NodeOutputTextureRing,
+    OutputPin,
+    RuntimeContextFullAccess,
+    RuntimeContextLimitedAccess,
+    StreamDelivery,
+    Texture,
+    TexturePixelFormats,
+    TextureToWrite,
+    computed,
+    log,
+    node,
+)
+
+from .body_part_values import (
+    BODY_PARTS_MODEL_INPUT_SIDE,
+    BODY_PARTS_MODEL_PIXEL_MEAN,
+    BODY_PARTS_MODEL_PIXEL_STD,
+    body_part_masks_of,
+)
+from .mediapipe_model_file import BODY_PARTS_SEGMENTER_MODEL, mediapipe_model_file
+from .tflite_graph_in_torch import TfliteGraphInTorch
+
+__all__ = ["SegmentBodyParts"]
+
+#: The frame format the model input kernel reads; the engine converts a frame in any other.
+VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
+
+MASK_TEXTURE_FORMAT = "r8_unorm"
+
+
+def loaded_body_parts_segmenter() -> TfliteGraphInTorch:
+    """The segmenter's graph, its weights on the accelerator a frame's DLPack capsule imports
+    onto."""
+    import torch
+
+    device = torch.accelerator.current_accelerator(check_available=True)
+    if device is None:
+        raise RuntimeError(
+            "torch sees no usable GPU, and Segment body parts reads the frame where the engine "
+            "left it, on the GPU"
+        )
+    segmenter = TfliteGraphInTorch(
+        mediapipe_model_file(BODY_PARTS_SEGMENTER_MODEL), device, torch.float32
+    )
+    log.info(
+        "body parts segmenter ready",
+        model=BODY_PARTS_SEGMENTER_MODEL.url,
+        device=str(device),
+    )
+    return segmenter
+
+
+def body_parts_model_input_kernel(
+    ctx: RuntimeContextFullAccess,
+) -> ModelInputTensorKernel:
+    """The kernel that stretches a frame to the segmenter's square input, as MediaPipe's own
+    segmenter does, normalised to -1 to 1."""
+    return ModelInputTensorKernel.compile(
+        ctx.gpu_limited_access,
+        width=BODY_PARTS_MODEL_INPUT_SIDE,
+        height=BODY_PARTS_MODEL_INPUT_SIDE,
+        fit="stretch",
+        channel_order="rgb",
+        layout="nhwc",
+        dtype="float32",
+        scale=1.0 / 255.0,
+        mean=BODY_PARTS_MODEL_PIXEL_MEAN,
+        std=BODY_PARTS_MODEL_PIXEL_STD,
+    )
+
+
+@node.meta(
+    category="AI",
+    description="Find the person in each frame with MediaPipe's multi-class selfie segmenter, "
+    "as a mask each for the person, the hair, the skin and the clothes.",
+)
+@node(execution="reactive")
+def SegmentBodyParts(
+    *,
+    video: InputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(VIDEO_TEXTURE_FORMAT),
+            StreamDelivery("newest"),
+            Description("Frames to find the person in"),
+            Label("Video"),
+        ]
+    ],
+    person: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(MASK_TEXTURE_FORMAT),
+            # A literal, as the catalog reads each description out of the source.
+            Description(
+                "White on the person, hair, clothes and accessories included, and black on the "
+                "background, at the frame's size"
+            ),
+            Label("Person"),
+        ]
+    ],
+    hair: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(MASK_TEXTURE_FORMAT),
+            Description("White on the hair and black elsewhere, at the frame's size"),
+            Label("Hair"),
+        ]
+    ],
+    skin: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(MASK_TEXTURE_FORMAT),
+            Description(
+                "White on the skin of the face and the body and black elsewhere, at the frame's "
+                "size"
+            ),
+            Label("Skin"),
+        ]
+    ],
+    clothes: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(MASK_TEXTURE_FORMAT),
+            Description(
+                "White on the clothes and black elsewhere, at the frame's size"
+            ),
+            Label("Clothes"),
+        ]
+    ],
+    ctx: RuntimeContextFullAccess,
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Hands on the four masks for each frame it reads, each soft at the part's edge."""
+    segmenter = computed(loaded_body_parts_segmenter)
+    model_input_kernel = body_parts_model_input_kernel(ctx)
+    mask_outputs = (person, hair, skin, clothes)
+    mask_texture_rings = [
+        NodeOutputTextureRing(
+            MASK_TEXTURE_FORMAT, ["storage_binding", "texture_binding"]
+        )
+        for _ in mask_outputs
+    ]
+
+    def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
+        frame = video.read()
+        if frame is None:
+            return
+        import torch
+        import torch.nn.functional as functional
+
+        segmenter_now = segmenter.get()
+        gpu = frame_ctx.gpu_limited_access
+        with gpu.resolve_surface(frame.surface_id) as frame_surface:
+            model_input = model_input_kernel.apply_to_surface(gpu, frame_surface)
+        mask_textures: list[tuple[Any, Any]] = []
+        with torch.inference_mode():
+            with model_input.tensor_surface as model_input_surface:
+                pixels = torch.from_dlpack(model_input_surface)
+                # The segmenter answers each class's score, NHWC; a softmax makes them how
+                # likely each pixel is to be each class.
+                likelihoods = torch.softmax(segmenter_now(pixels), dim=-1)
+            likelihoods_at_frame_size = functional.interpolate(
+                likelihoods.permute(0, 3, 1, 2),
+                size=(frame.height, frame.width),
+                mode="bilinear",
+                align_corners=False,
+            )[0]
+            masks = body_part_masks_of(likelihoods_at_frame_size)
+            for mask_output, mask_texture_ring, mask in zip(
+                mask_outputs,
+                mask_texture_rings,
+                (masks.person, masks.hair, masks.skin, masks.clothes),
+                strict=True,
+            ):
+                mask_texture = mask_texture_ring.next_texture_for_this_frame(
+                    gpu, frame.width, frame.height
+                )
+                with mask_texture.as_device_tensor() as mask_pixels:
+                    mask_view = torch.from_dlpack(mask_pixels)
+                    mask_view.copy_(
+                        (mask.clamp(0.0, 1.0) * 255.0)
+                        .round()
+                        .to(torch.uint8)
+                        .reshape(mask_view.shape)
+                    )
+                mask_textures.append((mask_output, mask_texture))
+        for mask_output, mask_texture in mask_textures:
+            mask_output.write(
+                TextureToWrite.of_texture(mask_texture, ColorInfo()),
+                timestamp_ns=frame.timestamp_ns,
+            )
+
+    return each_frame

@@ -23,6 +23,7 @@ dependencies = [
     "tatolab-stream>=0.68.82",  # x-release-version
     "mediapipe>=0.10.14,!=1.0.1",
     "numpy>=2.1",
+    "tflite>=2.18",
     "torch>=2.10",
     "transformers>=4.56",
 ]
@@ -32,6 +33,7 @@ dependencies = [
 [project.entry-points."tatolab.nodes"]
 EstimateDepth = "tatolab.ai.estimate_depth:EstimateDepth"
 FaceLandmarks = "tatolab.ai.face_landmarks:FaceLandmarks"
+SegmentBodyParts = "tatolab.ai.segment_body_parts:SegmentBodyParts"
 
 [tool.tatolab.catalog]
 category = "Effects"
@@ -42,7 +44,7 @@ Install = "https://tatolab.com/docs/install"
 Source = "https://github.com/tatolab/streamlib"
 
 [dependency-groups]
-test = ["pytest>=7.0"]
+test = ["pillow>=10", "pytest>=7.0"]
 
 [tool.hatch.build.targets.wheel]
 # `tatolab` is a PEP 420 namespace shared with `tatolab.stream`, so no distribution ships

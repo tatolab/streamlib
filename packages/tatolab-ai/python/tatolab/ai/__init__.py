@@ -5,5 +5,6 @@
 
 from .estimate_depth import EstimateDepth as EstimateDepth
 from .face_landmarks import FaceLandmarks as FaceLandmarks
+from .segment_body_parts import SegmentBodyParts as SegmentBodyParts
 
-__all__ = ["EstimateDepth", "FaceLandmarks"]
+__all__ = ["EstimateDepth", "FaceLandmarks", "SegmentBodyParts"]
