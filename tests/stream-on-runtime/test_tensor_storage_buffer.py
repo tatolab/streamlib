@@ -249,9 +249,7 @@ def test_a_tensor_input_is_read_with_torch_from_dlpack_in_place(
         assert read["values_equal"], (
             f"frame {read['frame_index']} read back other values than its producer wrote"
         )
-    assert sorted(read["frame_index"] for read in reads) == list(
-        range(POOL_ROTATION_DEPTH)
-    )
+    assert [read["frame_index"] for read in reads] == list(range(POOL_ROTATION_DEPTH))
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="MLX reads kDLMetal on macOS")
