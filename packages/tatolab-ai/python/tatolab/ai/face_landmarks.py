@@ -42,7 +42,6 @@ from .face_landmark_values import (
     face_point_rows_of,
     head_transform_of,
     next_detection_ms,
-    rgb_channels_of_pixels,
 )
 from .mediapipe_model_file import FACE_LANDMARKER_MODEL, mediapipe_model_file
 
@@ -51,8 +50,9 @@ __all__ = ["FaceLandmarks"]
 #: The name the points tensor's one attribute goes by.
 FACE_POINTS_TENSOR_NAME = "points"
 
-#: The frame formats Face Landmarker reads; the engine converts a frame in any other.
-VIDEO_TEXTURE_FORMATS = ("rgba8_unorm", "bgra8_unorm")
+#: The frame format Face Landmarker reads as it is, alpha and all, so no CPU copy reorders its
+#: channels; the engine converts a frame in any other on the GPU.
+VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
 
 _FACE_POINT_VALUE_COUNT = FACE_POINT_COUNT * FACE_POINT_VALUES_PER_POINT
 _POINTS_COPY_WORKGROUP_SIZE = 64
@@ -113,7 +113,7 @@ def FaceLandmarks(
     video: InputPin[
         Annotated[
             Texture,
-            TexturePixelFormats(*VIDEO_TEXTURE_FORMATS),
+            TexturePixelFormats(VIDEO_TEXTURE_FORMAT),
             StreamDelivery("newest"),
             Description("Frames to find a face in"),
             Label("Video"),
@@ -225,11 +225,9 @@ def FaceLandmarks(
 
         detection_ms = next_detection_ms(frame.timestamp_ns, last_detection_ms)
         last_detection_ms = detection_ms
-        frame_rgb = rgb_channels_of_pixels(
-            numpy.from_dlpack(frame, device="cpu"), frame.format
-        )
+        frame_rgba = numpy.ascontiguousarray(numpy.from_dlpack(frame, device="cpu"))
         face_landmarker_result = face_landmarker.get().detect_for_video(
-            mediapipe.Image(image_format=mediapipe.ImageFormat.SRGB, data=frame_rgb),
+            mediapipe.Image(image_format=mediapipe.ImageFormat.SRGBA, data=frame_rgba),
             detection_ms,
         )
         if not face_landmarker_result.face_landmarks:
