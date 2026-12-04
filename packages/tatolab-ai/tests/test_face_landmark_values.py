@@ -17,7 +17,6 @@ from tatolab.ai.face_landmark_values import (
     face_point_rows_of,
     head_transform_of,
     next_detection_ms,
-    rgb_channels_of_pixels,
 )
 
 # Face Landmarker's 52 blendshape category names, in the order it answers them.
@@ -174,21 +173,6 @@ def test_another_count_of_points_or_a_point_without_a_value_is_no_rows() -> None
 
     assert face_point_rows_of(whole[:468]) is None
     assert face_point_rows_of(missing_z) is None
-
-
-def test_a_bgra_frame_hands_on_its_channels_as_red_green_blue() -> None:
-    bgra = numpy.array([[[10, 20, 30, 255], [40, 50, 60, 255]]], dtype=numpy.uint8)
-
-    rgb = rgb_channels_of_pixels(bgra, "bgra8_unorm")
-
-    assert rgb.tolist() == [[[30, 20, 10], [60, 50, 40]]]
-    assert rgb.flags["C_CONTIGUOUS"]
-
-
-def test_an_rgba_frame_hands_on_its_first_three_channels() -> None:
-    rgba = numpy.array([[[10, 20, 30, 255]]], dtype=numpy.uint8)
-
-    assert rgb_channels_of_pixels(rgba, "rgba8_unorm").tolist() == [[[10, 20, 30]]]
 
 
 def test_the_detection_timestamp_is_the_frames_and_always_moves_forward() -> None:

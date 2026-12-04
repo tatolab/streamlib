@@ -25,7 +25,6 @@ __all__ = [
     "face_point_rows_of",
     "head_transform_of",
     "next_detection_ms",
-    "rgb_channels_of_pixels",
 ]
 
 #: The points Face Landmarker places on a face: its 468 mesh points and the 10 iris points.
@@ -168,14 +167,6 @@ def face_point_rows_of(landmarks: Sequence[Landmark]) -> numpy.ndarray | None:
     if not numpy.isfinite(rows).all():
         return None
     return rows
-
-
-def rgb_channels_of_pixels(pixels: numpy.ndarray, texture_format: str) -> numpy.ndarray:
-    """The red, green and blue channels of a `[height, width, 4]` frame in `texture_format`, one
-    of the 8-bit RGBA or BGRA formats, as a contiguous `[height, width, 3]` uint8 array."""
-    if texture_format.startswith("bgra"):
-        return numpy.ascontiguousarray(pixels[:, :, 2::-1])
-    return numpy.ascontiguousarray(pixels[:, :, :3])
 
 
 def next_detection_ms(frame_timestamp_ns: int, last_detection_ms: int | None) -> int:
