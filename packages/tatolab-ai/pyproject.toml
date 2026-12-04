@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tatolab-ai"
+version = "0.68.82"
+description = "Model nodes for Tatolab streams: one node per model, such as Face Landmarks, each loading its own weights."
+requires-python = ">=3.12"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "Tatolab LLC", email = "hello@tatolab.com" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+# A minimum, never an exact pin, as a third party's package depends on it. MediaPipe 1.0.1's
+# macOS arm64 wheel aborts the process when a landmarker graph opens.
+dependencies = [
+    "tatolab-stream>=0.68.82",  # x-release-version
+    "mediapipe>=0.10.14,!=1.0.1",
+    "numpy>=2.1",
+]
+
+# The node catalog lists these in every stream whose environment installs this distribution,
+# before a graph names them.
+[project.entry-points."tatolab.nodes"]
+FaceLandmarks = "tatolab.ai:FaceLandmarks"
+
+[tool.tatolab.catalog]
+category = "Effects"
+
+[project.urls]
+Homepage = "https://tatolab.com"
+Install = "https://tatolab.com/docs/install"
+Source = "https://github.com/tatolab/streamlib"
+
+[dependency-groups]
+test = ["pytest>=7.0"]
+
+[tool.hatch.build.targets.wheel]
+# `tatolab` is a PEP 420 namespace shared with `tatolab.stream`, so no distribution ships
+# `tatolab/__init__.py`.
+packages = ["python/tatolab"]
+exclude = ["**/__pycache__"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["python/tatolab", "tests", "pyproject.toml", "hatch_build.py"]
+exclude = ["**/__pycache__"]
+
+[tool.hatch.build.targets.sdist.hooks.custom]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["python"]
+
+[tool.pyright]
+include = ["python", "tests"]
+extraPaths = ["python"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"

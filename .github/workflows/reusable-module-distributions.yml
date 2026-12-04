@@ -196,6 +196,39 @@ jobs:
       extension_package_directory: packages/tatolab-browser
       extension_distribution_name: tatolab-browser
       ref: ${{ inputs.tag_name }}
+  # A pure-Python module: one `py3-none-any` wheel installs on every machine,
+  # so it needs no manylinux or Apple Silicon build. A wheel only, as for every
+  # module: a module project's archive carries wheels and no sdist.
+  build-tatolab-ai-distribution:
+    name: tatolab-ai wheel
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tatolab/streamlib
+          ref: ${{ inputs.tag_name }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          prune-cache: true
+          version: ${{ env.PINNED_UV_VERSION }}
+
+      - name: Build the tatolab-ai wheel
+        run: uv build --wheel --out-dir packages/tatolab-ai/dist packages/tatolab-ai
+
+      - name: Keep the wheel for the upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: module-distribution-tatolab-ai
+          path: packages/tatolab-ai/dist/*.whl
+          if-no-files-found: error
+
   # Every module's Apple Silicon wheel, one after another on one macos-26
   # runner rather than on a runner per module: the account runs only a few
   # macOS jobs at once, and a release that asked for one per module queued
@@ -316,6 +349,7 @@ jobs:
       - build-tatolab-h265-distribution
       - build-tatolab-camera-distribution
       - build-tatolab-rive-distribution
+      - build-tatolab-ai-distribution
       - build-the-apple-silicon-module-wheels
     concurrency:
       group: get-tatolab-com-package-index
@@ -357,6 +391,7 @@ jobs:
       # so a wheel the other platform built would fail every module's publish.
       # A module whose manylinux job failed has no wheel on that platform, and
       # one the Apple Silicon job could not build has none on that one.
+      # A pure-Python module's one `none-any` wheel installs on every platform.
       - name: Leave out each module that did not build on every platform
         env:
           MODULE_BUILD_RESULTS: ${{ toJSON(needs) }}
@@ -374,6 +409,8 @@ jobs:
           for wheel_path in glob.glob('dist/*.whl'):
               wheels_of[os.path.basename(wheel_path).split('-')[0]].append(wheel_path)
           for module, wheel_paths in sorted(wheels_of.items()):
+              if any(os.path.basename(path).endswith('-none-any.whl') for path in wheel_paths):
+                  continue
               missing = [platform for platform in wheel_platforms if not any(platform in os.path.basename(path) for path in wheel_paths)]
               if missing:
                   print('::warning::' + module + ' has no ' + ' or '.join(missing) + ' wheel; it is left out of this publish')
