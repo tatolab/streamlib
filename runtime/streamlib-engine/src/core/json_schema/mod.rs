@@ -384,6 +384,9 @@ fn ports_rendered_over_their_settled_contracts(
             .iter()
             .map(|port| GraphNodePortOnTheWire {
                 pin_group_slot: pin_group_slot(&port.name),
+                counts_the_pin_group: node
+                    .the_pin_group_counted_by(&port.name)
+                    .map(|group| group.name.clone()),
                 ..input_port_rendered_over_any_settled_contract(node, port, settled)
             })
             .collect(),
@@ -461,6 +464,7 @@ impl From<&crate::core::graph::PortInfo> for GraphNodePortOnTheWire {
             takes_a_wire: None,
             value_read: None,
             pin_group_slot: None,
+            counts_the_pin_group: None,
         }
     }
 }
