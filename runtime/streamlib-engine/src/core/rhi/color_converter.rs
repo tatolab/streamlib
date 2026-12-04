@@ -573,21 +573,14 @@ impl RhiColorConverter {
     /// (host-mode) or the FullAccess `color_converter` slot (cdylib-
     /// mode) at construction and never mutates.
     pub fn src_format(&self) -> PixelFormat {
-        pixel_format_from_raw(self.cached_src_format_raw)
+        PixelFormat::from_repr_value(self.cached_src_format_raw)
     }
 
     /// Destination pixel format this converter produces. Cached POD;
     /// see [`Self::src_format`].
     pub fn dst_format(&self) -> PixelFormat {
-        pixel_format_from_raw(self.cached_dst_format_raw)
+        PixelFormat::from_repr_value(self.cached_dst_format_raw)
     }
-}
-
-/// Decode a `#[repr(u32)]` `PixelFormat` discriminant. Unknown values
-/// map to [`PixelFormat::Unknown`] so a corrupted cached field surfaces
-/// as "unknown format" rather than transmuting into a garbage variant.
-fn pixel_format_from_raw(raw: u32) -> PixelFormat {
-    PixelFormat::from_repr_value(raw)
 }
 
 impl Clone for RhiColorConverter {

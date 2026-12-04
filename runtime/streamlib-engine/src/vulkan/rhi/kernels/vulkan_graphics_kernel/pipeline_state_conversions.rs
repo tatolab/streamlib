@@ -6,7 +6,7 @@ use vulkanalia::vk;
 use crate::core::rhi::{
     BlendFactor, BlendOp, ColorWriteMask, CullMode, DepthCompareOp, DepthFormat, FrontFace,
     GraphicsBindingKind, GraphicsShaderStage, GraphicsShaderStageFlags, IndexType, PolygonMode,
-    PrimitiveTopology, TextureFormat, VertexAttributeFormat, VertexInputRate,
+    PrimitiveTopology, VertexAttributeFormat, VertexInputRate,
 };
 
 pub(super) fn descriptor_kind_to_vk(kind: GraphicsBindingKind) -> vk::DescriptorType {
@@ -157,23 +157,7 @@ pub(super) fn vertex_input_rate_to_vk(r: VertexInputRate) -> vk::VertexInputRate
     }
 }
 
-pub(super) fn texture_format_to_vk(f: TextureFormat) -> vk::Format {
-    match f {
-        TextureFormat::Rgba8Unorm => vk::Format::R8G8B8A8_UNORM,
-        TextureFormat::Rgba8UnormSrgb => vk::Format::R8G8B8A8_SRGB,
-        TextureFormat::Bgra8Unorm => vk::Format::B8G8R8A8_UNORM,
-        TextureFormat::Bgra8UnormSrgb => vk::Format::B8G8R8A8_SRGB,
-        TextureFormat::Rgba16Float => vk::Format::R16G16B16A16_SFLOAT,
-        TextureFormat::Rgba32Float => vk::Format::R32G32B32A32_SFLOAT,
-        TextureFormat::R8Unorm => vk::Format::R8_UNORM,
-        TextureFormat::R16Float => vk::Format::R16_SFLOAT,
-        TextureFormat::R32Float => vk::Format::R32_SFLOAT,
-        TextureFormat::Rg16Float => vk::Format::R16G16_SFLOAT,
-        // NV12 isn't a valid color attachment; we leave the mapping for
-        // sampling consumers and refuse it as an attachment format below.
-        TextureFormat::Nv12 => vk::Format::G8_B8R8_2PLANE_420_UNORM,
-    }
-}
+pub(super) use streamlib_consumer_rhi::texture_format_to_vk;
 
 pub(super) fn depth_format_to_vk(f: DepthFormat) -> vk::Format {
     match f {

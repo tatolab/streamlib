@@ -19,8 +19,9 @@ use vulkanalia::vk;
 use crate::consumer_vulkan_device::refuse_unless_the_imported_resource_can_bind_the_stated_memory_type_index;
 use crate::{ConsumerRhiError, ConsumerVulkanDevice, Result, TextureFormat, VulkanTextureLike};
 
-/// Convert RHI [`TextureFormat`] to the matching `vk::Format`.
-fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
+/// The `vk::Format` a [`TextureFormat`] is allocated, imported and viewed as, host and
+/// consumer alike.
+pub fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
     match format {
         TextureFormat::Rgba8Unorm => vk::Format::R8G8B8A8_UNORM,
         TextureFormat::Rgba8UnormSrgb => vk::Format::R8G8B8A8_SRGB,

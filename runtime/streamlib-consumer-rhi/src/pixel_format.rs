@@ -92,6 +92,33 @@ impl PixelFormat {
         Self::Unknown,
     ];
 
+    /// Names every variant, so a new one stops the build here until it is
+    /// also placed in [`Self::EVERY_FORMAT`]; one left out of that list
+    /// would decode as `Unknown`.
+    const _EVERY_FORMAT_NAMES_EVERY_VARIANT: () = {
+        let mut position = 0;
+        while position < Self::EVERY_FORMAT.len() {
+            match Self::EVERY_FORMAT[position] {
+                Self::Bgra32
+                | Self::Rgba32
+                | Self::Argb32
+                | Self::Rgba64
+                | Self::Rgba16Float
+                | Self::Rgba32Float
+                | Self::Nv12VideoRange
+                | Self::Nv12FullRange
+                | Self::Uyvy422
+                | Self::Yuyv422
+                | Self::Gray8
+                | Self::R16Float
+                | Self::R32Float
+                | Self::Rg16Float
+                | Self::Unknown => {}
+            }
+            position += 1;
+        }
+    };
+
     /// The format whose `repr(u32)` discriminant is `repr_value`;
     /// [`Self::Unknown`] for a value no format has.
     pub fn from_repr_value(repr_value: u32) -> Self {

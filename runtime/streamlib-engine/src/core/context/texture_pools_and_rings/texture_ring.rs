@@ -444,7 +444,7 @@ impl TextureRing {
     /// Format every slot's texture was allocated with. Decoded from the
     /// cached `u32` discriminant.
     pub fn format(&self) -> TextureFormat {
-        TextureFormat::from_repr_value(self.cached_format).unwrap_or(TextureFormat::Rgba8Unorm)
+        TextureFormat::from_cached_repr_value(self.cached_format)
     }
 
     /// Borrow a slot by index — engine-internal / debug only.

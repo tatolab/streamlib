@@ -204,15 +204,24 @@ fn the_texture_of_the_format(format: &str) -> PinType {
 /// The texture format `format` names by its wire name, refused unless one `[h, w, c]` tensor
 /// holds it.
 pub fn image_format_named(format: &str) -> Result<TextureFormat> {
-    TextureFormat::from_wire_name(format)
-        .filter(|format| tensor_element_and_channels_of_one_pixel(*format).is_some())
+    image_formats_one_tensor_holds()
+        .find(|known| known.wire_name() == format)
         .ok_or_else(|| {
             Error::Configuration(format!(
-                "TensorToTexture: `format` is {format:?}; it is one of rgba8_unorm, \
-                 rgba8_unorm_srgb, bgra8_unorm, bgra8_unorm_srgb, rgba16_float, rgba32_float, \
-                 r8_unorm, r16_float, r32_float and rg16_float"
+                "TensorToTexture: `format` is {format:?}; it is one of {}",
+                image_formats_one_tensor_holds()
+                    .map(|format| format.wire_name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ))
         })
+}
+
+/// The texture formats one `[h, w, c]` tensor holds.
+fn image_formats_one_tensor_holds() -> impl Iterator<Item = TextureFormat> {
+    TextureFormat::EVERY_FORMAT
+        .into_iter()
+        .filter(|format| tensor_element_and_channels_of_one_pixel(*format).is_some())
 }
 
 /// The Image frame holding `attribute_name` of the Array frame

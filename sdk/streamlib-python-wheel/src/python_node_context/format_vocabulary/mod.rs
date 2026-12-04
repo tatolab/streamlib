@@ -11,11 +11,12 @@ pub(crate) fn parse_pixel_format_name(name: &str) -> PyResult<PixelFormat> {
     PixelFormat::parse_wire_name(name).map_err(PyValueError::new_err)
 }
 
-/// The single-plane texture formats a texture can be acquired in.
-fn texture_formats_a_texture_is_acquired_in() -> impl Iterator<Item = TextureFormat> {
+/// The wire names of the single-plane texture formats a texture can be acquired in.
+fn texture_formats_a_texture_is_acquired_in() -> impl Iterator<Item = &'static str> {
     TextureFormat::EVERY_FORMAT
         .into_iter()
         .filter(|format| format.plane_count() == 1)
+        .map(|format| format.wire_name())
 }
 
 /// Texture formats travel to the parent as their wire spelling, which the host
@@ -23,14 +24,12 @@ fn texture_formats_a_texture_is_acquired_in() -> impl Iterator<Item = TextureFor
 /// stack rather than arriving as an escalate failure.
 pub(super) fn parse_texture_format_name(name: &str) -> PyResult<&'static str> {
     texture_formats_a_texture_is_acquired_in()
-        .map(|format| format.wire_name())
         .find(|known| *known == name)
         .ok_or_else(|| {
             PyValueError::new_err(format!(
                 "unknown texture format {name:?}; the formats a texture can be acquired in are \
                  {}",
                 texture_formats_a_texture_is_acquired_in()
-                    .map(|format| format.wire_name())
                     .collect::<Vec<_>>()
                     .join(", ")
             ))

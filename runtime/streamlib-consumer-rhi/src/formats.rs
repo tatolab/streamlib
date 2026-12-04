@@ -153,6 +153,13 @@ impl TextureFormat {
             .find(|format| *format as u32 == repr_value)
     }
 
+    /// The format a handle cached as its `repr(u32)` discriminant at construction. Only a
+    /// discriminant this enum wrote is ever cached, so the `Rgba8Unorm` fallback is never
+    /// reached.
+    pub fn from_cached_repr_value(repr_value: u32) -> Self {
+        Self::from_repr_value(repr_value).unwrap_or(Self::Rgba8Unorm)
+    }
+
     /// The lowercase snake-case name the escalate wire and the Python
     /// surface spell this format as.
     pub fn wire_name(&self) -> &'static str {

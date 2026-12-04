@@ -224,10 +224,7 @@ impl Texture {
     /// Texture format. Cached at construction; pure field read with
     /// no plugin ABI dispatch.
     pub fn format(&self) -> TextureFormat {
-        // `format_raw` is the `#[repr(u32)]` discriminant of a
-        // `TextureFormat` captured at construction, so the fallback is
-        // never reached.
-        TextureFormat::from_repr_value(self.format_raw).unwrap_or(TextureFormat::Rgba8Unorm)
+        TextureFormat::from_cached_repr_value(self.format_raw)
     }
 
     /// Whether a recorded copy may read this texture (Vulkan:

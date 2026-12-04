@@ -42,49 +42,14 @@ fn single_plane_shape(format: PixelFormat) -> Option<(u32, DataType, Option<i64>
         ),
         // The float formats a kernel output carries: the element is the
         // channel, so torch sees float16 / float32 directly.
-        PixelFormat::Rgba16Float => (
-            DataType {
-                code: DataTypeCode::Float,
-                bits: 16,
-                lanes: 1,
-            },
-            Some(4),
-        ),
-        PixelFormat::Rgba32Float => (
-            DataType {
-                code: DataTypeCode::Float,
-                bits: 32,
-                lanes: 1,
-            },
-            Some(4),
-        ),
+        PixelFormat::Rgba16Float => (DataType::F16, Some(4)),
+        PixelFormat::Rgba32Float => (DataType::F32, Some(4)),
         PixelFormat::Gray8 => (DataType::U8, None),
         // One- and two-channel floats: a single channel drops the channel
         // axis, as `Gray8` does.
-        PixelFormat::R16Float => (
-            DataType {
-                code: DataTypeCode::Float,
-                bits: 16,
-                lanes: 1,
-            },
-            None,
-        ),
-        PixelFormat::R32Float => (
-            DataType {
-                code: DataTypeCode::Float,
-                bits: 32,
-                lanes: 1,
-            },
-            None,
-        ),
-        PixelFormat::Rg16Float => (
-            DataType {
-                code: DataTypeCode::Float,
-                bits: 16,
-                lanes: 1,
-            },
-            Some(2),
-        ),
+        PixelFormat::R16Float => (DataType::F16, None),
+        PixelFormat::R32Float => (DataType::F32, None),
+        PixelFormat::Rg16Float => (DataType::F16, Some(2)),
         // Packed 4:2:2 — two bytes per pixel, but the byte pair is not a
         // per-pixel channel tuple. Exported as raw bytes with the trailing
         // axis naming the pair; interpreting it as colour is the
