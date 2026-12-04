@@ -223,6 +223,11 @@ impl TextureUsages {
     pub const EVERY_USAGE_A_CUDA_MAPPED_IMAGE_CARRIES: Self = Self(
         Self::COPY_SRC.0 | Self::COPY_DST.0 | Self::TEXTURE_BINDING.0 | Self::STORAGE_BINDING.0,
     );
+    /// Every usage a depth texture may carry: its pass's attachment, a
+    /// sampled read after the pass, and the copies every texture rides.
+    pub const EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY: Self = Self(
+        Self::DEPTH_ATTACHMENT.0 | Self::TEXTURE_BINDING.0 | Self::COPY_SRC.0 | Self::COPY_DST.0,
+    );
 
     pub fn contains(&self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -239,7 +244,12 @@ impl TextureUsages {
     /// constants are silently dropped so unknown future flags don't
     /// trip the receiver.
     pub fn from_bits_truncate(bits: u32) -> Self {
-        const ALL: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5);
+        const ALL: u32 = TextureUsages::COPY_SRC.0
+            | TextureUsages::COPY_DST.0
+            | TextureUsages::TEXTURE_BINDING.0
+            | TextureUsages::STORAGE_BINDING.0
+            | TextureUsages::RENDER_ATTACHMENT.0
+            | TextureUsages::DEPTH_ATTACHMENT.0;
         Self(bits & ALL)
     }
 }

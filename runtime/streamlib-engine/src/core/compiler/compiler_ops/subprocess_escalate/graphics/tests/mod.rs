@@ -224,6 +224,21 @@ fn make_run_req(
     }
 }
 
+/// One `run_graphics_draw` through the op handler, answered.
+fn draw(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    run: EscalateRequestRunGraphicsDraw,
+) -> EscalateResponse {
+    handle_escalate_op(
+        sandbox,
+        registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        EscalateRequest::RunGraphicsDraw(run),
+    )
+    .expect("must produce a response")
+}
+
 fn register_graphics_kernel_or_panic(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,

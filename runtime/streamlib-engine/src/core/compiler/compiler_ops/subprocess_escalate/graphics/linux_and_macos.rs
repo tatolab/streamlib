@@ -646,8 +646,8 @@ macro_rules! blend_op_from_wire {
 /// pipeline is actually built from, so the two shapes meet here.
 ///
 /// Refuses what a draw over this op has no path for — MSAA beyond one sample,
-/// other than exactly one colour attachment, half of a depth attachment, a
-/// depth format that is not a depth format,
+/// other than exactly one colour attachment, half of a depth attachment, an
+/// `attachment_depth_format` naming a colour format,
 /// a vertex input that disagrees with itself, a colour format the texture
 /// vocabulary doesn't name, and a write mask naming a bit no channel owns.
 pub(super) fn graphics_pipeline_state_from_wire(
@@ -655,7 +655,7 @@ pub(super) fn graphics_pipeline_state_from_wire(
 ) -> std::result::Result<crate::core::rhi::GraphicsPipelineState, String> {
     use crate::core::rhi::{
         AttachmentFormats, ColorBlendAttachment, ColorBlendState, ColorWriteMask, CullMode,
-        DepthCompareOp, DepthStencilState, FrontFace, GraphicsDynamicState, GraphicsPipelineState,
+        DepthStencilState, FrontFace, GraphicsDynamicState, GraphicsPipelineState,
         MultisampleState, PolygonMode, PrimitiveTopology, RasterizationState,
     };
 
@@ -683,8 +683,9 @@ pub(super) fn graphics_pipeline_state_from_wire(
             if !format.is_depth() {
                 return Err(format!(
                     "attachment_depth_format is {:?}, a colour format; a depth attachment takes \
-                     a depth format such as depth32_float",
-                    format.wire_name()
+                     a depth format such as {}",
+                    format.wire_name(),
+                    crate::core::rhi::TextureFormat::Depth32Float.wire_name()
                 ));
             }
             Some(format)
@@ -816,18 +817,8 @@ pub(super) fn graphics_pipeline_state_from_wire(
         depth: depth_format,
     };
     let depth_stencil = if depth_format.is_some() {
-        use EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp as W;
         DepthStencilState::Enabled {
-            depth_test: match p.depth_compare_op {
-                W::Never => DepthCompareOp::Never,
-                W::Less => DepthCompareOp::Less,
-                W::Equal => DepthCompareOp::Equal,
-                W::LessOrEqual => DepthCompareOp::LessOrEqual,
-                W::Greater => DepthCompareOp::Greater,
-                W::NotEqual => DepthCompareOp::NotEqual,
-                W::GreaterOrEqual => DepthCompareOp::GreaterOrEqual,
-                W::Always => DepthCompareOp::Always,
-            },
+            depth_test: depth_compare_op_from_wire(p.depth_compare_op),
             depth_write: p.depth_write,
         }
     } else {
@@ -855,6 +846,23 @@ pub(super) fn graphics_pipeline_state_from_wire(
         attachment_formats,
         dynamic_state,
     })
+}
+
+fn depth_compare_op_from_wire(
+    op: EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp,
+) -> crate::core::rhi::DepthCompareOp {
+    use crate::core::rhi::DepthCompareOp;
+    use EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp as W;
+    match op {
+        W::Never => DepthCompareOp::Never,
+        W::Less => DepthCompareOp::Less,
+        W::Equal => DepthCompareOp::Equal,
+        W::LessOrEqual => DepthCompareOp::LessOrEqual,
+        W::Greater => DepthCompareOp::Greater,
+        W::NotEqual => DepthCompareOp::NotEqual,
+        W::GreaterOrEqual => DepthCompareOp::GreaterOrEqual,
+        W::Always => DepthCompareOp::Always,
+    }
 }
 
 /// The RHI vertex input the wire's two flat arrays describe, refusing

@@ -95,60 +95,26 @@ impl VulkanGraphicsKernelInner {
                         self.label
                     ))
                 })?;
-                barriers.push(
-                    vk::ImageMemoryBarrier2::builder()
-                        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-                        .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                        .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                        .old_layout(vk::ImageLayout::UNDEFINED)
-                        .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                        .image(image)
-                        .subresource_range(
-                            vk::ImageSubresourceRange::builder()
-                                .aspect_mask(vk::ImageAspectFlags::COLOR)
-                                .base_mip_level(0)
-                                .level_count(1)
-                                .base_array_layer(0)
-                                .layer_count(1)
-                                .build(),
-                        )
-                        .build(),
-                );
+                barriers.push(attachment_entry_barrier(
+                    image,
+                    vk::ImageAspectFlags::COLOR,
+                    vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                    vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                    vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                ));
             }
             if let Some(depth) = &depth_attachment {
                 // The pass clears the depth on entry, so what it held is
                 // discarded rather than carried into the transition.
-                barriers.push(
-                    vk::ImageMemoryBarrier2::builder()
-                        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-                        .dst_stage_mask(
-                            vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                                | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                        )
-                        .dst_access_mask(
-                            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
-                                | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-                        )
-                        .old_layout(vk::ImageLayout::UNDEFINED)
-                        .new_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
-                        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                        .image(depth.image)
-                        .subresource_range(
-                            vk::ImageSubresourceRange::builder()
-                                .aspect_mask(vk::ImageAspectFlags::DEPTH)
-                                .base_mip_level(0)
-                                .level_count(1)
-                                .base_array_layer(0)
-                                .layer_count(1)
-                                .build(),
-                        )
-                        .build(),
-                );
+                barriers.push(attachment_entry_barrier(
+                    depth.image,
+                    vk::ImageAspectFlags::DEPTH,
+                    vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+                        | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
+                    vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
+                        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+                    vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+                ));
             }
             let dep = vk::DependencyInfo::builder()
                 .image_memory_barriers(&barriers)
@@ -700,6 +666,39 @@ struct OffscreenScaffoldHandles {
 enum DrawKind {
     Draw(DrawCall),
     DrawIndexed(DrawIndexedCall),
+}
+
+/// The barrier that takes an attachment from UNDEFINED into the layout its
+/// pass draws in, waiting on every prior stage and write: the pass discards
+/// what the attachment held, and a pool slot can be handed back while a
+/// reader's submit is still in flight.
+fn attachment_entry_barrier(
+    image: vk::Image,
+    aspect: vk::ImageAspectFlags,
+    dst_stage: vk::PipelineStageFlags2,
+    dst_access: vk::AccessFlags2,
+    new_layout: vk::ImageLayout,
+) -> vk::ImageMemoryBarrier2 {
+    vk::ImageMemoryBarrier2::builder()
+        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
+        .dst_stage_mask(dst_stage)
+        .dst_access_mask(dst_access)
+        .old_layout(vk::ImageLayout::UNDEFINED)
+        .new_layout(new_layout)
+        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .image(image)
+        .subresource_range(
+            vk::ImageSubresourceRange::builder()
+                .aspect_mask(aspect)
+                .base_mip_level(0)
+                .level_count(1)
+                .base_array_layer(0)
+                .layer_count(1)
+                .build(),
+        )
+        .build()
 }
 
 /// A pass's depth attachment, its image and view resolved before recording.

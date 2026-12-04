@@ -103,18 +103,10 @@ fn near_and_far_draw_req(
     run
 }
 
-fn draw(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &EscalateHandleRegistry,
-    run: EscalateRequestRunGraphicsDraw,
-) -> EscalateResponse {
-    handle_escalate_op(
-        sandbox,
-        registry,
-        &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::RunGraphicsDraw(run),
-    )
-    .expect("must produce a response")
+fn assert_every_pixel_is(pixels: &[u8], expected: [u8; 4], context: &str) {
+    for (pixel_index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+        assert_eq!(*pixel, expected, "{context}: pixel {pixel_index}");
+    }
 }
 
 fn every_pixel_of(
@@ -172,17 +164,11 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
             }
             other => panic!("the depth-tested draw (far first: {far_first}) failed: {other:?}"),
         }
-        for (pixel_index, pixel) in every_pixel_of(&sandbox, held.0.texture())
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .enumerate()
-        {
-            assert_eq!(
-                *pixel, NEAR_GREEN_RGBA,
-                "pixel {pixel_index} (far first: {far_first}) must be the near shape"
-            );
-        }
+        assert_every_pixel_is(
+            &every_pixel_of(&sandbox, held.0.texture()),
+            NEAR_GREEN_RGBA,
+            &format!("far first: {far_first}, the near shape must win"),
+        );
     }
 
     let run = near_and_far_draw_req("run-no-depth", &untested, "depth-colour", None, false);
@@ -190,17 +176,11 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
         EscalateResponse::Ok(_) => {}
         other => panic!("the untested draw failed: {other:?}"),
     }
-    for (pixel_index, pixel) in every_pixel_of(&sandbox, held.0.texture())
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-    {
-        assert_eq!(
-            *pixel, FAR_RED_RGBA,
-            "pixel {pixel_index}: with no depth test the far shape, drawn last, must win"
-        );
-    }
+    assert_every_pixel_is(
+        &every_pixel_of(&sandbox, held.0.texture()),
+        FAR_RED_RGBA,
+        "with no depth test the far shape, drawn last, must win",
+    );
     drop(held);
 }
 
@@ -393,13 +373,11 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                     let ticket =
                         readback.submit(colour.texture(), TextureSourceLayout::ColorAttachment)?;
                     let pixels = readback.wait_and_read(ticket, 2_000_000_000)?.to_vec();
-                    for (pixel_index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
-                        assert_eq!(
-                            *pixel, NEAR_GREEN_RGBA,
-                            "{side}x{side}, far first: {far_first}: pixel {pixel_index} must be \
-                             the near shape"
-                        );
-                    }
+                    assert_every_pixel_is(
+                        &pixels,
+                        NEAR_GREEN_RGBA,
+                        &format!("{side}x{side}, far first: {far_first}, the near shape must win"),
+                    );
                 }
             }
             Ok(())

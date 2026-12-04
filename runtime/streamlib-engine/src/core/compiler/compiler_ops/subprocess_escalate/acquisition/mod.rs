@@ -430,17 +430,16 @@ pub(super) fn refuse_a_depth_mismatch(
     usage: TextureUsages,
     from_a_node_output_pool: bool,
 ) -> std::result::Result<(), String> {
-    let usage_names = || texture_usages_to_wire(usage).join(" | ");
     if !format.is_depth() {
-        return if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
-            Err(format!(
-                "a {} texture cannot be a depth attachment; acquire a depth32_float texture \
-                 for the pass's depth",
-                format.wire_name()
-            ))
-        } else {
-            Ok(())
-        };
+        if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
+            return Err(format!(
+                "a {} texture cannot be a depth attachment; acquire a {} texture for the \
+                 pass's depth",
+                format.wire_name(),
+                TextureFormat::Depth32Float.wire_name()
+            ));
+        }
+        return Ok(());
     }
     if from_a_node_output_pool {
         return Err(format!(
@@ -449,16 +448,14 @@ pub(super) fn refuse_a_depth_mismatch(
             format.wire_name()
         ));
     }
-    let depth_texture_usage = TextureUsages::DEPTH_ATTACHMENT
-        | TextureUsages::TEXTURE_BINDING
-        | TextureUsages::COPY_SRC
-        | TextureUsages::COPY_DST;
-    if !usage.contains(TextureUsages::DEPTH_ATTACHMENT) || !depth_texture_usage.contains(usage) {
+    if !usage.contains(TextureUsages::DEPTH_ATTACHMENT)
+        || !TextureUsages::EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY.contains(usage)
+    {
         return Err(format!(
             "a {} texture takes depth_attachment, and texture_binding to sample it; usage {} \
              asks for something a depth texture cannot be",
             format.wire_name(),
-            usage_names()
+            texture_usages_to_wire(usage).join(" | ")
         ));
     }
     Ok(())

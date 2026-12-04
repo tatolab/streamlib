@@ -128,7 +128,9 @@ pub use consumer_vulkan_device_for_external_renderer::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_sync::ConsumerVulkanTimelineSemaphore;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use consumer_vulkan_texture::{ConsumerVulkanTexture, texture_aspect_to_vk, texture_format_to_vk};
+pub use consumer_vulkan_texture::{
+    ConsumerVulkanTexture, texture_aspect_to_vk, texture_format_to_vk,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use device_capability::{
     ConsumerMarker, DevicePrivilege, VulkanRhiBuffer, VulkanRhiDevice, VulkanTextureLike,

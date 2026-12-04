@@ -310,7 +310,7 @@ const DEPTH_COMPARE_OP_WIRE_NAMES: &[&str] = &[
 
 /// The one depth format a depth target is acquired in, and so the one a
 /// depth-tested pipeline declares.
-pub(super) const DEPTH_ATTACHMENT_FORMAT_WIRE_NAME: &str = "depth32_float";
+const DEPTH_ATTACHMENT_FORMAT_WIRE_NAME: &str = "depth32_float";
 
 /// The depth fields of a pipeline's wire document.
 #[derive(Debug, PartialEq, Eq)]
