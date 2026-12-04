@@ -246,3 +246,76 @@ fn rejects_push_constant_size_mismatch() {
         "expected push-constant size error, got: {msg}"
     );
 }
+
+fn blend_kernel_with_one_input(
+    device: &Arc<HostVulkanDevice>,
+    label: &'static str,
+) -> VulkanComputeKernel {
+    let bindings = vec![
+        ComputeBindingSpec::storage_buffer(0),
+        ComputeBindingSpec::storage_buffer(8),
+    ];
+    VulkanComputeKernel::new(
+        device,
+        &ComputeKernelDescriptor {
+            entry_point: "main",
+            label,
+            spv: blend_spv(1),
+            bindings: &bindings,
+            push_constant_size: 4,
+            specialization_constants: &[],
+        },
+    )
+    .expect("the one-input blend kernel builds")
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_buffer_made_without_storage_usage_is_refused_at_a_storage_binding_by_name() {
+    let device = vulkan_device_for_dispatch_tests();
+    let kernel = blend_kernel_with_one_input(&device, "usage-refusal");
+    let uniform_only =
+        crate::core::rhi::Buffer::new_host_visible(&device, 64, BufferUsages::UNIFORM)
+            .expect("a uniform buffer allocates");
+
+    let message = kernel
+        .set_storage_buffer(0, &uniform_only)
+        .expect_err("a uniform-only buffer must not bind as storage")
+        .to_string();
+
+    assert!(
+        message.contains("Compute kernel 'usage-refusal' binding 0")
+            && message.contains("bound as storage")
+            && message.contains("uniform only"),
+        "the refusal names the binding site, the role and the buffer's usages, got: {message}"
+    );
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_buffer_made_for_storage_and_vertex_use_binds_at_a_storage_binding() {
+    // The vertex half of this buffer is bound in the graphics kernel tests.
+    let device = vulkan_device_for_dispatch_tests();
+    let kernel = blend_kernel_with_one_input(&device, "storage-and-vertex");
+    let storage_and_vertex = crate::core::rhi::Buffer::new_host_visible(
+        &device,
+        64,
+        BufferUsages::STORAGE | BufferUsages::VERTEX,
+    )
+    .expect("a storage-and-vertex buffer allocates");
+
+    assert!(
+        storage_and_vertex
+            .usages()
+            .contains(BufferUsages::STORAGE | BufferUsages::VERTEX)
+    );
+    kernel
+        .set_storage_buffer(0, &storage_and_vertex)
+        .expect("a buffer made for storage binds as storage");
+}

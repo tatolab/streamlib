@@ -36,7 +36,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 /// one set to [`TENSOR_UNWRITTEN_SENTINEL`].
 fn sentinel_filled_tensor_storage_buffer(
     full: &crate::core::context::GpuContextFullAccess,
-) -> crate::core::error::Result<crate::core::rhi::StorageBuffer> {
+) -> crate::core::error::Result<crate::core::rhi::Buffer> {
     use crate::core::rhi::{TensorElementType, TensorStorageBufferLayout};
     let layout = TensorStorageBufferLayout::new(
         vec![TENSOR_ELEMENT_COUNT as u64],
@@ -52,7 +52,7 @@ fn sentinel_filled_tensor_storage_buffer(
     clippy::mut_from_ref,
     reason = "the tensor's memory is mapped device memory, not borrowed from the buffer"
 )]
-fn tensor_values_mut(buffer: &crate::core::rhi::StorageBuffer) -> &mut [f32] {
+fn tensor_values_mut(buffer: &crate::core::rhi::Buffer) -> &mut [f32] {
     assert!(
         !buffer.mapped_ptr().is_null(),
         "the test tensor is HOST_VISIBLE"
@@ -178,7 +178,7 @@ fn a_later_pass_in_a_batch_reads_the_tensor_an_earlier_pass_wrote() {
 fn registered_sentinel_filled_tensor(
     sandbox: &GpuContextLimitedAccess,
     surface_id: &str,
-) -> crate::core::rhi::StorageBuffer {
+) -> crate::core::rhi::Buffer {
     sandbox
         .escalate(|full| {
             let tensor = sentinel_filled_tensor_storage_buffer(full)?;

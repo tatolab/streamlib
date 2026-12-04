@@ -21,7 +21,7 @@ use crate::core::context::{
 use crate::core::Error;
 use crate::core::error::WhyTheDeviceRefused;
 use crate::core::media_clock::MediaClock;
-use crate::core::rhi::{PixelBuffer, PublishedPixelBufferFrameId, SourceLayoutInfo, StorageBuffer};
+use crate::core::rhi::{Buffer, PixelBuffer, PublishedPixelBufferFrameId, SourceLayoutInfo};
 
 use super::v4l2_capture_buffer_queue::{
     HeldV4l2Buffer, NextFilledV4l2Buffer, V4l2CaptureBufferQueue, V4l2DeviceCaptureBufferQueue,
@@ -31,14 +31,12 @@ use super::v4l2_driver_buffers_mapped_for_reading::V4l2DriverBuffersMappedForRea
 /// Where each frame's bytes reach the converter from.
 pub(super) enum V4l2CaptureInput<'a> {
     /// The driver's buffers, imported into the GPU and converted in place.
-    DmaBuf {
-        imported_buffers: &'a [StorageBuffer],
-    },
+    DmaBuf { imported_buffers: &'a [Buffer] },
     /// Each frame copied out of the driver's buffer into one of two storage
     /// buffers, in turn.
     Mmap {
         mapped_driver_buffers: &'a V4l2DriverBuffersMappedForReading<'a>,
-        storage_buffers: &'a [OneOffAcquisitionCountedForItsNode<StorageBuffer>],
+        storage_buffers: &'a [OneOffAcquisitionCountedForItsNode<Buffer>],
         storage_buffer_mappings: [*mut u8; 2],
     },
 }

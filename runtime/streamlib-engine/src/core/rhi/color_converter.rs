@@ -283,31 +283,19 @@ pub struct RhiColorConverterInner {
 }
 
 impl RhiColorConverterInner {
-    /// Convert a [`crate::core::rhi::StorageBuffer`]-shape source into
+    /// Convert a buffer source (a [`crate::core::rhi::Buffer`] or a
+    /// [`crate::core::rhi::PixelBuffer`]) into
     /// an RGBA storage image.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn convert_buffer_to_image_storage(
+    pub fn convert_buffer_to_image(
         &self,
-        src: &crate::core::rhi::StorageBuffer,
+        src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
         src_layout: SourceLayoutInfo,
         dst: &Texture,
         info: &ResolvedColorInfo,
     ) -> Result<()> {
         self.inner
-            .convert_buffer_to_image_storage(src, src_layout, dst, info)
-    }
-
-    /// [`crate::core::rhi::PixelBuffer`]-shape source variant.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn convert_buffer_to_image_pixel(
-        &self,
-        src: &crate::core::rhi::PixelBuffer,
-        src_layout: SourceLayoutInfo,
-        dst: &Texture,
-        info: &ResolvedColorInfo,
-    ) -> Result<()> {
-        self.inner
-            .convert_buffer_to_image_pixel(src, src_layout, dst, info)
+            .convert_buffer_to_image(src, src_layout, dst, info)
     }
 
     /// Bind a sampled RGBA or BGRA source and an RGBA storage-image
@@ -332,31 +320,16 @@ impl RhiColorConverterInner {
     /// Bind source / destination / push-constants on the buffer→image
     /// kernel and return it for recorder-driven dispatch.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn prepare_buffer_to_image_storage(
+    pub fn prepare_buffer_to_image(
         &self,
-        src: &crate::core::rhi::StorageBuffer,
+        src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
         src_layout: SourceLayoutInfo,
         dst: &Texture,
         info: &ResolvedColorInfo,
         dst_transfer: TransferId,
     ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
         self.inner
-            .prepare_buffer_to_image_storage(src, src_layout, dst, info, dst_transfer)
-    }
-
-    /// [`crate::core::rhi::PixelBuffer`]-shape source variant of
-    /// [`Self::prepare_buffer_to_image_storage`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn prepare_buffer_to_image_pixel(
-        &self,
-        src: &crate::core::rhi::PixelBuffer,
-        src_layout: SourceLayoutInfo,
-        dst: &Texture,
-        info: &ResolvedColorInfo,
-        dst_transfer: TransferId,
-    ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
-        self.inner
-            .prepare_buffer_to_image_pixel(src, src_layout, dst, info, dst_transfer)
+            .prepare_buffer_to_image(src, src_layout, dst, info, dst_transfer)
     }
 
     /// Bind an RGBA texture source, a YUYV storage-buffer destination and
@@ -366,7 +339,7 @@ impl RhiColorConverterInner {
     pub fn prepare_image_to_yuyv_buffer(
         &self,
         src: &Texture,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         dst_stride_bytes: u32,
         info: &ResolvedColorInfo,
     ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
@@ -395,7 +368,7 @@ impl RhiColorConverterInner {
     pub fn prepare_image_to_nv12_buffer(
         &self,
         src: &Texture,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         dst_layout: SourceLayoutInfo,
         info: &ResolvedColorInfo,
     ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
@@ -481,35 +454,21 @@ impl RhiColorConverter {
         unsafe { &*(self.handle as *const RhiColorConverterInner) }
     }
 
-    /// Convert a [`crate::core::rhi::StorageBuffer`]-shape source into
+    /// Convert a buffer source (a [`crate::core::rhi::Buffer`] or a
+    /// [`crate::core::rhi::PixelBuffer`]) into
     /// an RGBA storage image. Mode-routed: host-mode dispatches through
     /// `host_inner`; cdylib-mode dispatches through the per-type methods
     /// vtable (Phase E sub-lift v2).
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn convert_buffer_to_image_storage(
+    pub fn convert_buffer_to_image(
         &self,
-        src: &crate::core::rhi::StorageBuffer,
+        src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
         src_layout: SourceLayoutInfo,
         dst: &Texture,
         info: &ResolvedColorInfo,
     ) -> Result<()> {
         self.host_inner()
-            .convert_buffer_to_image_storage(src, src_layout, dst, info)
-    }
-
-    /// [`crate::core::rhi::PixelBuffer`]-shape source variant of
-    /// [`Self::convert_buffer_to_image_storage`]. Same mode-routed
-    /// dispatch (Phase E sub-lift v2).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn convert_buffer_to_image_pixel(
-        &self,
-        src: &crate::core::rhi::PixelBuffer,
-        src_layout: SourceLayoutInfo,
-        dst: &Texture,
-        info: &ResolvedColorInfo,
-    ) -> Result<()> {
-        self.host_inner()
-            .convert_buffer_to_image_pixel(src, src_layout, dst, info)
+            .convert_buffer_to_image(src, src_layout, dst, info)
     }
 
     /// Bind a sampled RGBA or BGRA source and an RGBA storage-image
@@ -534,35 +493,19 @@ impl RhiColorConverter {
     /// Bind source / destination / push-constants on the buffer→image
     /// kernel and return it for recorder-driven dispatch.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn prepare_buffer_to_image_storage(
+    pub fn prepare_buffer_to_image(
         &self,
-        src: &crate::core::rhi::StorageBuffer,
+        src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
         src_layout: SourceLayoutInfo,
         dst: &Texture,
         info: &ResolvedColorInfo,
         dst_transfer: TransferId,
     ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
         self.host_inner()
-            .prepare_buffer_to_image_storage(src, src_layout, dst, info, dst_transfer)
+            .prepare_buffer_to_image(src, src_layout, dst, info, dst_transfer)
     }
 
-    /// [`crate::core::rhi::PixelBuffer`]-shape source variant of
-    /// [`Self::prepare_buffer_to_image_storage`]. Same mode-routed
-    /// dispatch (Phase E sub-lift v2).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn prepare_buffer_to_image_pixel(
-        &self,
-        src: &crate::core::rhi::PixelBuffer,
-        src_layout: SourceLayoutInfo,
-        dst: &Texture,
-        info: &ResolvedColorInfo,
-        dst_transfer: TransferId,
-    ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
-        self.host_inner()
-            .prepare_buffer_to_image_pixel(src, src_layout, dst, info, dst_transfer)
-    }
-
-    /// The reverse of [`Self::prepare_buffer_to_image_storage`]: bind an
+    /// The reverse of [`Self::prepare_buffer_to_image`]: bind an
     /// RGBA texture source (`SHADER_READ_ONLY_OPTIMAL` when the dispatch
     /// runs), a YUYV storage-buffer destination of at least
     /// `dst_stride_bytes × height` bytes, and the encoding push-constants,
@@ -573,7 +516,7 @@ impl RhiColorConverter {
     pub fn prepare_image_to_yuyv_buffer(
         &self,
         src: &Texture,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         dst_stride_bytes: u32,
         info: &ResolvedColorInfo,
     ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
@@ -614,7 +557,7 @@ impl RhiColorConverter {
     pub fn prepare_image_to_nv12_buffer(
         &self,
         src: &Texture,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         dst_layout: SourceLayoutInfo,
         info: &ResolvedColorInfo,
     ) -> Result<std::sync::Arc<crate::vulkan::rhi::VulkanComputeKernel>> {

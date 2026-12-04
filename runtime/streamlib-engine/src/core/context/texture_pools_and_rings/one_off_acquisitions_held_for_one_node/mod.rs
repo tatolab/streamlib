@@ -38,7 +38,8 @@ use std::collections::HashMap;
 use crate::core::context::texture_pools_and_rings::node_output_surface_pool::NODE_OUTPUT_SURFACE_POOL_CAPACITY;
 use crate::core::context::texture_pools_and_rings::texture_pool::TexturePoolDescriptor;
 use crate::core::rhi::{
-    PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureUsages, texture_usages_to_wire,
+    BufferUsages, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureUsages,
+    texture_usages_to_wire,
 };
 use crate::core::{Error, Result};
 
@@ -62,6 +63,10 @@ pub(crate) enum OneOffAcquisitionShape {
     },
     StorageBuffer {
         tensor_layout: TensorStorageBufferLayout,
+    },
+    Buffer {
+        byte_size: u64,
+        usages: BufferUsages,
     },
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     RenderTargetImage {
@@ -112,6 +117,9 @@ impl std::fmt::Display for OneOffAcquisitionShape {
                 tensor_layout.shape(),
                 tensor_layout.element_type().wire_name()
             ),
+            Self::Buffer { byte_size, usages } => {
+                write!(formatter, "{byte_size}-byte {usages} buffer")
+            }
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::RenderTargetImage {
                 width,

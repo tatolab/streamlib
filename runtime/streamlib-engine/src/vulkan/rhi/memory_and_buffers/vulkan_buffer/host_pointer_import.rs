@@ -12,7 +12,7 @@ use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
-use super::{HostVulkanBuffer, HostVulkanBufferMemoryOrigin};
+use super::{HostVulkanBuffer, HostVulkanBufferMemoryOrigin, TRANSFER_AND_STORAGE_BUFFER_USAGE};
 
 impl HostVulkanBuffer {
     /// Import a caller-owned host range as a `STORAGE_BUFFER` through
@@ -108,11 +108,7 @@ impl HostVulkanBuffer {
             .build();
         let buffer_info = vk::BufferCreateInfo::builder()
             .size(buffer_byte_len)
-            .usage(
-                vk::BufferUsageFlags::TRANSFER_SRC
-                    | vk::BufferUsageFlags::TRANSFER_DST
-                    | vk::BufferUsageFlags::STORAGE_BUFFER,
-            )
+            .usage(TRANSFER_AND_STORAGE_BUFFER_USAGE)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .push_next(&mut external_buffer_info)
             .build();
@@ -154,6 +150,7 @@ impl HostVulkanBuffer {
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             size: buffer_byte_len,
+            usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
         })
     }
 }

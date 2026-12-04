@@ -119,7 +119,7 @@ fn entries_one_workgroup_writes(
     let written = make_storage_buffer(device, BUFFER_ELEMENT_COUNT);
     write_buffer_u32(&written, &[0; BUFFER_ELEMENT_COUNT as usize]);
     kernel
-        .set_storage_buffer_pixel(0, &written)
+        .set_storage_buffer(0, &written)
         .expect("the buffer binds");
     kernel.dispatch(1, 1, 1).expect("one workgroup dispatches");
     read_buffer_u32(&written, BUFFER_ELEMENT_COUNT as usize)

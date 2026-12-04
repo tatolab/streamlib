@@ -560,7 +560,7 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
     pub(crate) vertex_input_attributes:
         Vec<EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute>,
 
-    /// Must be empty. No escalate op mints a `VertexBuffer` to fill a binding —
+    /// Must be empty. No escalate op mints a vertex buffer to fill a binding —
     /// a helper can acquire a pixel buffer, a texture or an image, and the
     /// vertex-buffer setter takes none of them — so a pipeline pulling from one
     /// would register and then be refused at every draw. Vertices are
@@ -811,9 +811,9 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     pub(crate) request_id: String,
 
     /// Per-draw vertex buffer bindings. Always empty: the host's vertex-buffer
-    /// setter takes a `VertexBuffer`, and no escalate op mints one — a helper
-    /// can acquire a pixel buffer, a texture or an image, none of which that
-    /// setter accepts. A non-empty array is an `err` response; a vertex stage
+    /// setter takes a buffer made with VERTEX usage, and no escalate op mints
+    /// one — a helper can acquire a pixel buffer, a texture or an image, none
+    /// of which that setter accepts. A non-empty array is an `err` response; a vertex stage
     /// fabricates its positions from `gl_VertexIndex` instead.
     pub(crate) vertex_buffers: Vec<EscalateRequestRunGraphicsDrawVertexBuffer>,
 
@@ -824,7 +824,7 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     pub(crate) depth_target_uuid: Option<String>,
 
     /// Always absent, for the same reason `vertex_buffers` is always empty: the
-    /// host's index-buffer setter takes an `IndexBuffer` and no escalate op
+    /// host's index-buffer setter takes a buffer made with INDEX usage and no escalate op
     /// mints one. A present one is an `err` response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) index_buffer: Option<EscalateRequestRunGraphicsDrawIndexBuffer>,

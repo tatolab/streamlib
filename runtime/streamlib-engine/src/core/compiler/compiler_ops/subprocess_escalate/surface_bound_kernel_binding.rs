@@ -9,7 +9,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::surfaces_and_their_stores::texture_layouts_published_to_the_surface_store::publish_the_layouts_these_textures_rest_in;
 use crate::core::context::{SurfaceBoundKernelBindingResource, TextureRegistration};
-use crate::core::rhi::{StorageBuffer, SurfaceBoundKernelBindingKind};
+use crate::core::rhi::{Buffer, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
 
 /// Publish each bound surface's post-dispatch layout to the surface-share
@@ -218,7 +218,7 @@ fn resolve_tensor_storage_buffer(
     host_gpu_context: &crate::core::context::GpuContext,
     binding_name: &str,
     surface_id: &str,
-) -> crate::core::error::Result<crate::core::rhi::StorageBuffer> {
+) -> crate::core::error::Result<crate::core::rhi::Buffer> {
     host_gpu_context
         .resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
         .map_err(|e| {
@@ -345,7 +345,7 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
     bound_inputs: &[ResolvedSurfaceBoundKernelBinding<'_>],
 ) -> crate::core::error::Result<()> {
     let textures_to_barrier = bound_textures_a_run_must_barrier(bound_inputs);
-    let bound_storage_buffers: Vec<&StorageBuffer> = bound_inputs
+    let bound_storage_buffers: Vec<&Buffer> = bound_inputs
         .iter()
         .filter_map(|binding| binding.surface_bound_resource.storage_buffer())
         .collect();
@@ -431,7 +431,7 @@ pub(super) fn bound_textures_a_run_must_barrier<'binding>(
 fn record_bound_input_barriers(
     recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
     textures_to_barrier: &[(&TextureRegistration, crate::core::rhi::VulkanLayout)],
-    bound_storage_buffers: &[&StorageBuffer],
+    bound_storage_buffers: &[&Buffer],
     consuming_stage: crate::vulkan::rhi::VulkanStage,
 ) -> crate::core::error::Result<()> {
     use crate::vulkan::rhi::{VulkanAccess, VulkanStage};

@@ -71,10 +71,10 @@ fn two_threads_dispatching_one_kernel_each_read_their_own_output() {
                     write_buffer_u32(&input, &values);
                     let mut dispatch = kernel.begin_dispatch();
                     dispatch
-                        .set_storage_buffer_pixel(0, &input)
+                        .set_storage_buffer(0, &input)
                         .expect("the input binds");
                     dispatch
-                        .set_storage_buffer_pixel(1, &output)
+                        .set_storage_buffer(1, &output)
                         .expect("the output binds");
                     dispatch
                         .dispatch(ELEMENT_COUNT / 64, 1, 1)
@@ -118,10 +118,10 @@ fn a_dispatch_runs_on_another_slot_while_one_slot_is_held() {
             let buffer = make_storage_buffer(&device, ELEMENT_COUNT);
             let mut dispatch = kernel.begin_dispatch();
             dispatch
-                .set_storage_buffer_pixel(0, &buffer)
+                .set_storage_buffer(0, &buffer)
                 .expect("the input binds");
             dispatch
-                .set_storage_buffer_pixel(1, &buffer)
+                .set_storage_buffer(1, &buffer)
                 .expect("the output binds");
             let outcome = dispatch.dispatch(ELEMENT_COUNT / 64, 1, 1);
             let _ = finished.send(outcome);
@@ -151,10 +151,10 @@ fn a_thousand_dispatches_in_a_row_each_complete() {
         let values = input_of(0, round);
         write_buffer_u32(&input, &values);
         kernel
-            .set_storage_buffer_pixel(0, &input)
+            .set_storage_buffer(0, &input)
             .expect("the input binds");
         kernel
-            .set_storage_buffer_pixel(1, &output)
+            .set_storage_buffer(1, &output)
             .expect("the output binds");
         kernel
             .dispatch(ELEMENT_COUNT / 64, 1, 1)
@@ -179,7 +179,7 @@ fn a_dispatch_with_a_binding_left_unset_is_refused_and_leaves_the_kernel_usable(
     let buffer = make_storage_buffer(&device, ELEMENT_COUNT);
     let mut incomplete = kernel.begin_dispatch();
     incomplete
-        .set_storage_buffer_pixel(0, &buffer)
+        .set_storage_buffer(0, &buffer)
         .expect("the input binds");
     let refusal = incomplete
         .dispatch(ELEMENT_COUNT / 64, 1, 1)
@@ -189,10 +189,10 @@ fn a_dispatch_with_a_binding_left_unset_is_refused_and_leaves_the_kernel_usable(
 
     let mut complete = kernel.begin_dispatch();
     complete
-        .set_storage_buffer_pixel(0, &buffer)
+        .set_storage_buffer(0, &buffer)
         .expect("the input binds");
     complete
-        .set_storage_buffer_pixel(1, &buffer)
+        .set_storage_buffer(1, &buffer)
         .expect("the output binds");
     complete
         .dispatch(ELEMENT_COUNT / 64, 1, 1)

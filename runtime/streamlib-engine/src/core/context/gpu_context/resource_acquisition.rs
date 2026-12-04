@@ -45,7 +45,7 @@ impl GpuContext {
     pub fn acquire_storage_buffer(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
-    ) -> Result<crate::core::rhi::StorageBuffer> {
+    ) -> Result<crate::core::rhi::Buffer> {
         self.acquire_storage_buffer_of_flavour(
             layout,
             StorageBufferAllocationFlavour::CallerHeldHostVisible,
@@ -59,7 +59,7 @@ impl GpuContext {
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
         flavour: StorageBufferAllocationFlavour,
-    ) -> Result<crate::core::rhi::StorageBuffer> {
+    ) -> Result<crate::core::rhi::Buffer> {
         let byte_size = layout.byte_size();
         tracing::debug!(
             rhi_op = "acquire_storage_buffer",
@@ -73,9 +73,9 @@ impl GpuContext {
                     &self.device.inner,
                     byte_size,
                 )?;
-                Ok(crate::core::rhi::StorageBuffer::from_host_vulkan_buffer(
-                    Arc::new(buffer),
-                ))
+                Ok(crate::core::rhi::Buffer::from_host_vulkan_buffer(Arc::new(
+                    buffer,
+                )))
             }
             #[cfg(target_os = "linux")]
             StorageBufferAllocationFlavour::CrossesToAHelperProcess => {
@@ -88,60 +88,29 @@ impl GpuContext {
                         &self.device.inner,
                         byte_size,
                     )?;
-                Ok(crate::core::rhi::StorageBuffer::from_host_vulkan_buffer(
-                    Arc::new(buffer),
-                ))
+                Ok(crate::core::rhi::Buffer::from_host_vulkan_buffer(Arc::new(
+                    buffer,
+                )))
             }
         }
     }
 
-    /// Acquire a HOST_VISIBLE uniform buffer (UBO).
-    ///
-    /// Returns a [`crate::core::rhi::UniformBuffer`] — the type system
-    /// enforces that this buffer can only be bound to a kernel's
-    /// `set_uniform_buffer` slot (not storage / vertex / index).
+    /// Acquire a HOST_VISIBLE buffer of `byte_size` bytes for `usages` —
+    /// uniforms, vertices, indices, storage, or any mix of them. A kernel
+    /// binds it in any role `usages` grant and refuses it in any other.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn acquire_uniform_buffer(
+    pub fn acquire_buffer(
         &self,
         byte_size: u64,
-    ) -> Result<crate::core::rhi::UniformBuffer> {
+        usages: crate::core::rhi::BufferUsages,
+    ) -> Result<crate::core::rhi::Buffer> {
         tracing::debug!(
-            rhi_op = "acquire_uniform_buffer",
+            rhi_op = "acquire_buffer",
             byte_size,
-            "GpuContext::acquire_uniform_buffer"
+            %usages,
+            "GpuContext::acquire_buffer"
         );
-        let vulkan_device = &self.device.inner;
-        crate::core::rhi::UniformBuffer::new_host_visible(vulkan_device, byte_size)
-    }
-
-    /// Acquire a HOST_VISIBLE vertex buffer.
-    ///
-    /// Returns a [`crate::core::rhi::VertexBuffer`] — only bindable to
-    /// `set_vertex_buffer` slots.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn acquire_vertex_buffer(&self, byte_size: u64) -> Result<crate::core::rhi::VertexBuffer> {
-        tracing::debug!(
-            rhi_op = "acquire_vertex_buffer",
-            byte_size,
-            "GpuContext::acquire_vertex_buffer"
-        );
-        let vulkan_device = &self.device.inner;
-        crate::core::rhi::VertexBuffer::new_host_visible(vulkan_device, byte_size)
-    }
-
-    /// Acquire a HOST_VISIBLE index buffer.
-    ///
-    /// Returns a [`crate::core::rhi::IndexBuffer`] — only bindable to
-    /// `set_index_buffer` slots.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn acquire_index_buffer(&self, byte_size: u64) -> Result<crate::core::rhi::IndexBuffer> {
-        tracing::debug!(
-            rhi_op = "acquire_index_buffer",
-            byte_size,
-            "GpuContext::acquire_index_buffer"
-        );
-        let vulkan_device = &self.device.inner;
-        crate::core::rhi::IndexBuffer::new_host_visible(vulkan_device, byte_size)
+        crate::core::rhi::Buffer::new_host_visible(&self.device.inner, byte_size, usages)
     }
 
     /// Pre-allocate a ring of `count` non-exportable DEVICE_LOCAL

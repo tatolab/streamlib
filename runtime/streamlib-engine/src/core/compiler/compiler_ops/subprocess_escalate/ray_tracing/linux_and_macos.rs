@@ -731,7 +731,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
                 kernel.set_storage_image(binding.binding_slot, registration.texture())?
             }
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                kernel.set_storage_buffer_storage(binding.binding_slot, buffer)?
+                kernel.set_storage_buffer(binding.binding_slot, buffer)?
             }
         }
     }

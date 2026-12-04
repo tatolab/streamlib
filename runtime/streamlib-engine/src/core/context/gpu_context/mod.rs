@@ -190,7 +190,7 @@ pub struct GpuContext {
     /// the parent-wide map a dispatch in any helper binds another helper's
     /// tensor surface from.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    storage_buffer_registrations: Arc<Mutex<HashMap<String, crate::core::rhi::StorageBuffer>>>,
+    storage_buffer_registrations: Arc<Mutex<HashMap<String, crate::core::rhi::Buffer>>>,
     /// Engine-wide cache of `(src, dst)`-keyed color converters. Per-frame
     /// `ResolvedColorInfo` lives in push constants, so a single cached
     /// converter handles every variation of source color description.
@@ -621,13 +621,29 @@ fn acquire_storage_buffer_counted_against_the_node(
     gpu: &GpuContext,
     one_offs_of_the_node: Option<&Arc<OneOffAcquisitionsCountedForOneNativeNode>>,
     layout: &crate::core::rhi::TensorStorageBufferLayout,
-) -> Result<OneOffAcquisitionCountedForItsNode<crate::core::rhi::StorageBuffer>> {
+) -> Result<OneOffAcquisitionCountedForItsNode<crate::core::rhi::Buffer>> {
     acquire_a_one_off_counted_against_its_node(
         one_offs_of_the_node,
         OneOffAcquisitionShape::StorageBuffer {
             tensor_layout: layout.clone(),
         },
         || gpu.acquire_storage_buffer(layout),
+    )
+}
+
+/// Acquire a buffer for `usages` from `gpu`, counted against
+/// `one_offs_of_the_node`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn acquire_buffer_counted_against_the_node(
+    gpu: &GpuContext,
+    one_offs_of_the_node: Option<&Arc<OneOffAcquisitionsCountedForOneNativeNode>>,
+    byte_size: u64,
+    usages: crate::core::rhi::BufferUsages,
+) -> Result<OneOffAcquisitionCountedForItsNode<crate::core::rhi::Buffer>> {
+    acquire_a_one_off_counted_against_its_node(
+        one_offs_of_the_node,
+        OneOffAcquisitionShape::Buffer { byte_size, usages },
+        || gpu.acquire_buffer(byte_size, usages),
     )
 }
 

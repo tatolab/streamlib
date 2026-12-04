@@ -34,12 +34,12 @@ fn run_blend_kernel_for(
 
     for (i, buf) in inputs.iter().enumerate() {
         kernel
-            .set_storage_buffer_pixel(i as u32, buf)
-            .expect("set_storage_buffer_pixel for input");
+            .set_storage_buffer(i as u32, buf)
+            .expect("set_storage_buffer for input");
     }
     kernel
-        .set_storage_buffer_pixel(8, &output)
-        .expect("set_storage_buffer_pixel for output");
+        .set_storage_buffer(8, &output)
+        .expect("set_storage_buffer for output");
 
     let push: [u32; 1] = [element_count];
     kernel

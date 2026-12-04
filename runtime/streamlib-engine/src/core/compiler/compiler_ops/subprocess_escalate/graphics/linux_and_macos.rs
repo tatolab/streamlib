@@ -180,7 +180,7 @@ pub(super) fn prepare_graphics_kernel_registration(
 ///    exactly one colour attachment, `depth_stencil_enabled` or an
 ///    `attachment_depth_format` (the offscreen pass a draw runs through
 ///    attaches colour targets only), a `vertex_input_bindings` or
-///    `vertex_input_attributes` entry (no escalate op mints a `VertexBuffer` to
+///    `vertex_input_attributes` entry (no escalate op mints a vertex buffer to
 ///    fill one), an unknown colour format, or a write mask no channel owns.
 /// 4. The blobs' `OpName` decorations were stripped — bindings resolve by name,
 ///    so an unnamed binding cannot be bound at all.
@@ -270,9 +270,9 @@ pub(in super::super) fn handle_register_graphics_kernel(
 /// Three shapes the wire carries have no host path and are refused rather than
 /// silently dropped:
 /// - `vertex_buffers` / `index_buffer` / an indexed draw. The setters take a
-///   [`crate::core::rhi::VertexBuffer`] / [`crate::core::rhi::IndexBuffer`],
-///   and no escalate op mints either — a helper can acquire a pixel buffer, a
-///   texture or an image, none of which those setters accept.
+///   [`crate::core::rhi::Buffer`] made with VERTEX or INDEX usage, and no
+///   escalate op mints one — a helper can acquire a pixel buffer, a texture or
+///   an image, none of which those setters accept.
 /// - `depth_target_uuid`. The offscreen pass attaches colour targets only, so a
 ///   depth attachment would never be tested against.
 ///
@@ -470,7 +470,7 @@ pub(super) fn bind_and_render_graphics_kernel(
                     registration.texture(),
                 )?,
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                kernel.set_storage_buffer_storage(req.frame_index, binding.binding_slot, buffer)?
+                kernel.set_storage_buffer(req.frame_index, binding.binding_slot, buffer)?
             }
         }
     }
@@ -650,7 +650,7 @@ pub(super) fn graphics_pipeline_state_from_wire(
 
     // A pipeline pulling from a vertex binding could register and then never
     // draw: `run_graphics_draw` refuses `vertex_buffers` because no escalate op
-    // mints a `VertexBuffer`, and the kernel refuses a declared binding whose
+    // mints a vertex buffer, and the kernel refuses a declared binding whose
     // buffer was never set at every draw. Refused here, the caller meets the
     // reason where the shape is asked for rather than a submission away from it.
     if !p.vertex_input_bindings.is_empty() {

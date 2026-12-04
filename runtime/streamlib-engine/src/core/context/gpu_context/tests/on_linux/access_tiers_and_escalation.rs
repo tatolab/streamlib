@@ -113,10 +113,10 @@ fn test_kernel_drops_cleanly_after_escalate_end() {
 
 /// `GpuContextLimitedAccess::acquire_storage_buffer` reaches the
 /// shared inner context, allocates a HOST_VISIBLE storage buffer
-/// with the requested byte size, and hands back a `StorageBuffer`
+/// with the requested byte size, and hands back a `Buffer`
 /// with a non-null mapped pointer. This exercises Sandbox-side
 /// reachability — the path subprocess Vulkan code rides after the
-/// camera carve-out (#673) lands. Returning `StorageBuffer` (not
+/// camera carve-out (#673) lands. Returning `Buffer` (not
 /// `PixelBuffer`) means consumers never see synthetic pixel
 /// dimensions on SSBOs.
 #[cfg_attr(
@@ -143,7 +143,7 @@ fn acquire_storage_buffer_via_limited_access() {
         )
         .expect("Sandbox-side acquire_storage_buffer should succeed");
 
-    // Public StorageBuffer surface: byte_size, mapped_ptr only —
+    // Public Buffer surface: byte_size, mapped_ptr only —
     // no width/height/format getters to confuse SSBO consumers.
     assert_eq!(buffer.byte_size(), byte_size);
     assert!(

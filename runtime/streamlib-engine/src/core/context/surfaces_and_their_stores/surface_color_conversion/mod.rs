@@ -219,7 +219,7 @@ impl SurfaceColorConversionSession {
         };
         let kernel = match &source.pixels {
             SurfaceColorConversionSourcePixels::ImportedPixelBuffer(pixel_buffer) => {
-                color_converter.prepare_buffer_to_image_pixel(
+                color_converter.prepare_buffer_to_image(
                     pixel_buffer,
                     source_layout,
                     destination_texture,
@@ -231,7 +231,7 @@ impl SurfaceColorConversionSession {
             SurfaceColorConversionSourcePixels::ForeignDmaBufReadThroughAHostMapping {
                 host_mapping_read_by_gpu,
                 ..
-            } => color_converter.prepare_buffer_to_image_storage(
+            } => color_converter.prepare_buffer_to_image(
                 host_mapping_read_by_gpu.storage_buffer(),
                 source_layout,
                 destination_texture,
@@ -240,7 +240,7 @@ impl SurfaceColorConversionSession {
             )?,
             #[cfg(target_os = "macos")]
             SurfaceColorConversionSourcePixels::ImportedIOSurface(imported_iosurface) => {
-                color_converter.prepare_buffer_to_image_storage(
+                color_converter.prepare_buffer_to_image(
                     imported_iosurface.storage_buffer(),
                     source_layout,
                     destination_texture,

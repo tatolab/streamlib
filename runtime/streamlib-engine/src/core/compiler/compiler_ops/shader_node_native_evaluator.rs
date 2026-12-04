@@ -36,7 +36,7 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::graph::{GraphNode, GraphNodeWithComponents, ShaderNodeFusedGroupOfAnIsland};
 use crate::core::nodes::DynGeneratedNode;
-use crate::core::rhi::{ShaderCompilationTargetStage, StorageBuffer, TextureFormat};
+use crate::core::rhi::{Buffer, ShaderCompilationTargetStage, TextureFormat};
 use crate::iceoryx2::{
     InputMailboxes, InputMailboxesInner, MessageGroupBoundary, OutputWriter, OutputWriterInner,
 };
@@ -419,7 +419,7 @@ impl ShaderNodeNativeEvaluator {
         let mut bindings = vec![BatchedComputeKernelDispatchBinding {
             binding: 0,
             surface_bound_resource: SurfaceBoundKernelBindingResource::StorageBuffer(
-                StorageBuffer::from_host_vulkan_buffer(Arc::clone(
+                Buffer::from_host_vulkan_buffer(Arc::clone(
                     &pixel_buffer_written_for(kernel.output_member())?
                         .pixel_buffer
                         .buffer_ref()
@@ -452,7 +452,7 @@ impl ShaderNodeNativeEvaluator {
                             row_pitch_in_pixels: width,
                         },
                         SurfaceBoundKernelBindingResource::StorageBuffer(
-                            StorageBuffer::from_host_vulkan_buffer(Arc::clone(
+                            Buffer::from_host_vulkan_buffer(Arc::clone(
                                 &pixel_buffer_written_for(*member)?
                                     .pixel_buffer
                                     .buffer_ref()
@@ -630,41 +630,40 @@ fn resolve_one_image_input(
     let format = format.unwrap_or(TextureFormat::Rgba8Unorm);
     let surface_id = gpu.published_frame_id_of_the_gpu_pool_slot_frame(&image.slot)?;
     let claim_against_producer_reuse = gpu.claim_surface_against_producer_reuse(&surface_id)?;
-    let (backing, surface_bound_resource, row_pitch_in_pixels) =
-        match gpu.resolve_device_export_source(&surface_id)? {
-            ResolvedSurfaceBacking::RegisteredTexture(registration) => (
-                ShaderNodeImageInputBacking::SampledTexture,
-                SurfaceBoundKernelBindingResource::SampledTexture(registration),
-                image.width,
-            ),
-            ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {
-                let backing = ShaderNodeImageInputBacking::of_a_pixel_buffer_of(format)
-                    .ok_or_else(|| {
-                        refusal_of_an_image_a_shader_node_does_not_take(
-                            node_name,
-                            port,
-                            Some(format),
-                            image.format,
-                        )
-                    })?;
-                let bytes_per_pixel = u64::from(format.bytes_per_pixel());
-                let row_pitch_in_pixels = u32::try_from(
-                    pixel_buffer.plane_size(0)
-                        / (u64::from(image.height.max(1)) * bytes_per_pixel.max(1)),
-                )
-                .unwrap_or(image.width)
-                .max(image.width);
-                (
-                    backing,
-                    SurfaceBoundKernelBindingResource::StorageBuffer(
-                        StorageBuffer::from_host_vulkan_buffer(Arc::clone(
-                            &pixel_buffer.buffer_ref().inner,
-                        )),
-                    ),
-                    row_pitch_in_pixels,
-                )
-            }
-        };
+    let (backing, surface_bound_resource, row_pitch_in_pixels) = match gpu
+        .resolve_device_export_source(&surface_id)?
+    {
+        ResolvedSurfaceBacking::RegisteredTexture(registration) => (
+            ShaderNodeImageInputBacking::SampledTexture,
+            SurfaceBoundKernelBindingResource::SampledTexture(registration),
+            image.width,
+        ),
+        ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {
+            let backing =
+                ShaderNodeImageInputBacking::of_a_pixel_buffer_of(format).ok_or_else(|| {
+                    refusal_of_an_image_a_shader_node_does_not_take(
+                        node_name,
+                        port,
+                        Some(format),
+                        image.format,
+                    )
+                })?;
+            let bytes_per_pixel = u64::from(format.bytes_per_pixel());
+            let row_pitch_in_pixels = u32::try_from(
+                pixel_buffer.plane_size(0)
+                    / (u64::from(image.height.max(1)) * bytes_per_pixel.max(1)),
+            )
+            .unwrap_or(image.width)
+            .max(image.width);
+            (
+                backing,
+                SurfaceBoundKernelBindingResource::StorageBuffer(Buffer::from_host_vulkan_buffer(
+                    Arc::clone(&pixel_buffer.buffer_ref().inner),
+                )),
+                row_pitch_in_pixels,
+            )
+        }
+    };
     Ok(ImageInputResolvedForOneEvaluation {
         backing,
         extent: ShaderNodeImageInputExtent {

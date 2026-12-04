@@ -8,7 +8,7 @@
 //
 // Single-input + single-output SSBO + a u32 element-count push
 // constant — the smallest shape that exercises the binding methods
-// (`set_storage_buffer_storage` + `set_push_constants` + `dispatch`)
+// (`set_storage_buffer` + `set_push_constants` + `dispatch`)
 // end-to-end.
 
 [[vk::binding(0, 0)]] StructuredBuffer<uint> in_buf;

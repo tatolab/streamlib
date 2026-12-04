@@ -289,7 +289,7 @@ fn run_nv12_to_rgba_pixel_check(
 
     let src_layout = SourceLayoutInfo::nv12_tight(width, height);
     let kernel = converter
-        .prepare_buffer_to_image_pixel(&pixel_buf, src_layout, &output_texture, info, dst_transfer)
+        .prepare_buffer_to_image(&pixel_buf, src_layout, &output_texture, info, dst_transfer)
         .expect("prepare");
     let dispatch_x = width.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE);
     let dispatch_y = height.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE);
@@ -479,7 +479,7 @@ fn host_visible_storage_buffer_holding(
     device: &Arc<HostVulkanDevice>,
     byte_len: usize,
     bytes_at: &[(usize, &[u8])],
-) -> crate::core::rhi::StorageBuffer {
+) -> crate::core::rhi::Buffer {
     let buffer = HostVulkanBuffer::new_storage_buffer_host_visible(
         device,
         byte_len.next_multiple_of(4) as u64,
@@ -495,13 +495,13 @@ fn host_visible_storage_buffer_holding(
             );
         }
     }
-    crate::core::rhi::StorageBuffer::from_host_vulkan_buffer(Arc::new(buffer))
+    crate::core::rhi::Buffer::from_host_vulkan_buffer(Arc::new(buffer))
 }
 
 fn convert_and_read_back(
     device: &Arc<HostVulkanDevice>,
     converter: &VulkanColorConverter,
-    source: &crate::core::rhi::StorageBuffer,
+    source: &crate::core::rhi::Buffer,
     layout: SourceLayoutInfo,
     info: &ResolvedColorInfo,
     width: u32,
@@ -509,7 +509,7 @@ fn convert_and_read_back(
 ) -> Vec<u8> {
     let output_texture = allocate_storage_target_in_general(device, width, height);
     converter
-        .prepare_buffer_to_image_storage(source, layout, &output_texture, info, TransferId::Srgb)
+        .prepare_buffer_to_image(source, layout, &output_texture, info, TransferId::Srgb)
         .expect("prepare")
         .dispatch(
             width.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
@@ -728,7 +728,7 @@ fn a_plane0_offset_off_the_storage_buffer_offset_alignment_is_refused_naming_bot
         VulkanColorConverter::new(&device, PixelFormat::Nv12VideoRange, PixelFormat::Rgba32)
             .expect("converter construction");
     let refusal = converter
-        .prepare_buffer_to_image_storage(
+        .prepare_buffer_to_image(
             &source,
             SourceLayoutInfo::nv12_starting_at(misaligned_offset, 16, 16, 256),
             &output_texture,

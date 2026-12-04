@@ -6,7 +6,7 @@
 
 use crate::core::Result;
 use crate::core::rhi::Texture;
-use crate::vulkan::rhi::SampledImageReadLayout;
+use crate::vulkan::rhi::{SampledImageReadLayout, VulkanBufferLike};
 use vulkanalia::vk;
 
 use super::{PendingState, VulkanComputeKernelInner};
@@ -31,33 +31,23 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         }
     }
 
-    /// Bind a [`crate::core::rhi::PixelBuffer`] as a storage buffer.
-    pub fn set_storage_buffer_pixel(
+    /// Bind a storage buffer: a [`crate::core::rhi::Buffer`] created for
+    /// storage, or a [`crate::core::rhi::PixelBuffer`].
+    pub fn set_storage_buffer(
         &mut self,
         binding: u32,
-        buffer: &crate::core::rhi::PixelBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.kernel
             .stage_storage_buffer_from_byte_offset(&mut self.staged, binding, buffer, 0)
     }
 
-    /// Bind a raw-bytes [`crate::core::rhi::StorageBuffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn set_storage_buffer_storage(
-        &mut self,
-        binding: u32,
-        buffer: &crate::core::rhi::StorageBuffer,
-    ) -> Result<()> {
-        self.kernel
-            .stage_storage_buffer_from_byte_offset(&mut self.staged, binding, buffer, 0)
-    }
-
-    /// Bind a [`crate::core::rhi::UniformBuffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Bind a uniform buffer: a [`crate::core::rhi::Buffer`] created for
+    /// uniforms.
     pub fn set_uniform_buffer(
         &mut self,
         binding: u32,
-        buffer: &crate::core::rhi::UniformBuffer,
+        buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
         self.kernel
             .stage_uniform_buffer(&mut self.staged, binding, buffer)

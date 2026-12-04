@@ -128,34 +128,16 @@ impl VulkanColorConverter {
     /// `Srgb` is the right default for the RGBA8_UNORM displays we
     /// ship today; once display color-space negotiation (#817) lands,
     /// consumers thread the negotiated curve through here.
-    pub(crate) fn prepare_buffer_to_image_storage(
+    pub(crate) fn prepare_buffer_to_image(
         &self,
-        src: &crate::core::rhi::StorageBuffer,
+        src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
         src_layout: SourceLayoutInfo,
         dst: &Texture,
         info: &ResolvedColorInfo,
         dst_transfer: TransferId,
     ) -> Result<Arc<VulkanComputeKernel>> {
         let kernel = self.get_or_build_buffer_to_image_kernel()?;
-        kernel.set_storage_buffer_storage_from_byte_offset(
-            0,
-            src,
-            u64::from(src_layout.plane0_offset_bytes),
-        )?;
-        self.finish_buffer_to_image(&kernel, dst, info, dst_transfer, src_layout)?;
-        Ok(kernel)
-    }
-
-    pub(crate) fn prepare_buffer_to_image_pixel(
-        &self,
-        src: &crate::core::rhi::PixelBuffer,
-        src_layout: SourceLayoutInfo,
-        dst: &Texture,
-        info: &ResolvedColorInfo,
-        dst_transfer: TransferId,
-    ) -> Result<Arc<VulkanComputeKernel>> {
-        let kernel = self.get_or_build_buffer_to_image_kernel()?;
-        kernel.set_storage_buffer_pixel_from_byte_offset(
+        kernel.set_storage_buffer_from_byte_offset(
             0,
             src,
             u64::from(src_layout.plane0_offset_bytes),
@@ -168,30 +150,15 @@ impl VulkanColorConverter {
     /// binds, and dispatches the buffer→image kernel via its own
     /// command buffer + fence + queue submit. Use this when there's
     /// no surrounding [`crate::vulkan::rhi::RhiCommandRecorder`];
-    /// otherwise prefer [`Self::prepare_buffer_to_image_storage`].
-    pub(crate) fn convert_buffer_to_image_storage(
+    /// otherwise prefer [`Self::prepare_buffer_to_image`].
+    pub(crate) fn convert_buffer_to_image(
         &self,
-        src: &crate::core::rhi::StorageBuffer,
+        src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
         src_layout: SourceLayoutInfo,
         dst: &Texture,
         info: &ResolvedColorInfo,
     ) -> Result<()> {
-        let kernel =
-            self.prepare_buffer_to_image_storage(src, src_layout, dst, info, TransferId::Srgb)?;
-        Self::dispatch_buffer_to_image(&kernel, dst)
-    }
-
-    /// [`PixelBuffer`](crate::core::rhi::PixelBuffer) variant of
-    /// [`Self::convert_buffer_to_image_storage`].
-    pub(crate) fn convert_buffer_to_image_pixel(
-        &self,
-        src: &crate::core::rhi::PixelBuffer,
-        src_layout: SourceLayoutInfo,
-        dst: &Texture,
-        info: &ResolvedColorInfo,
-    ) -> Result<()> {
-        let kernel =
-            self.prepare_buffer_to_image_pixel(src, src_layout, dst, info, TransferId::Srgb)?;
+        let kernel = self.prepare_buffer_to_image(src, src_layout, dst, info, TransferId::Srgb)?;
         Self::dispatch_buffer_to_image(&kernel, dst)
     }
 
@@ -202,7 +169,7 @@ impl VulkanColorConverter {
     pub(crate) fn prepare_image_to_yuyv_buffer(
         &self,
         src: &Texture,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         dst_stride_bytes: u32,
         info: &ResolvedColorInfo,
     ) -> Result<Arc<VulkanComputeKernel>> {
@@ -211,7 +178,7 @@ impl VulkanColorConverter {
             dst.byte_size(),
             dst_stride_bytes,
             info,
-            |kernel| kernel.set_storage_buffer_storage(1, dst),
+            |kernel| kernel.set_storage_buffer(1, dst),
         )
     }
 
@@ -230,7 +197,7 @@ impl VulkanColorConverter {
             dst.plane_size(0),
             dst_stride_bytes,
             info,
-            |kernel| kernel.set_storage_buffer_pixel(1, dst),
+            |kernel| kernel.set_storage_buffer(1, dst),
         )
     }
 
@@ -285,7 +252,7 @@ impl VulkanColorConverter {
     pub(crate) fn prepare_image_to_nv12_buffer(
         &self,
         src: &Texture,
-        dst: &crate::core::rhi::StorageBuffer,
+        dst: &crate::core::rhi::Buffer,
         dst_layout: SourceLayoutInfo,
         info: &ResolvedColorInfo,
     ) -> Result<Arc<VulkanComputeKernel>> {
@@ -302,7 +269,7 @@ impl VulkanColorConverter {
             )
         })?;
         kernel.set_sampled_texture(0, src)?;
-        kernel.set_storage_buffer_storage_from_byte_offset(
+        kernel.set_storage_buffer_from_byte_offset(
             1,
             dst,
             u64::from(dst_layout.plane0_offset_bytes),
@@ -505,7 +472,7 @@ impl VulkanColorConverter {
 fn refuse_an_nv12_destination_the_kernel_cannot_write(
     width: u32,
     height: u32,
-    dst: &crate::core::rhi::StorageBuffer,
+    dst: &crate::core::rhi::Buffer,
     dst_layout: SourceLayoutInfo,
 ) -> Result<()> {
     let SourceLayoutInfo {

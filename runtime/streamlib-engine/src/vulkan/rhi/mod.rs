@@ -54,10 +54,6 @@ pub(crate) use frame_conversion::vulkan_tone_mapper::VulkanToneMapper;
 
 pub use memory_and_buffers::vulkan_buffer::HostVulkanBuffer;
 
-pub use memory_and_buffers::vulkan_storage_binding::{
-    VulkanIndexBindable, VulkanStorageBindable, VulkanUniformBindable, VulkanVertexBindable,
-};
-
 pub use memory_and_buffers::vulkan_buffer_binding::VulkanBufferLike;
 
 pub use command_recording_and_sync::vulkan_pipeline_flags::{VulkanAccess, VulkanStage};

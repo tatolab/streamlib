@@ -85,9 +85,7 @@ pub(crate) enum RegisteredHandle {
     /// Tensor storage buffer handed out via `AcquireStorageBuffer`, registered
     /// with surface-share and the parent-wide storage buffer map.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    StorageBuffer {
-        buffer: crate::core::rhi::StorageBuffer,
-    },
+    StorageBuffer { buffer: crate::core::rhi::Buffer },
 }
 
 impl RegisteredHandle {

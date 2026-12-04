@@ -239,6 +239,14 @@ fn constructs_kernel_with_vertex_input_buffers() {
         Some(d) => d,
         None => return,
     };
+    let _ = vertex_input_kernel(&device, "vertex-input");
+}
+
+/// A kernel whose pipeline declares one vertex input buffer at binding 0.
+fn vertex_input_kernel(
+    device: &Arc<HostVulkanDevice>,
+    label: &'static str,
+) -> VulkanGraphicsKernel {
     // A pipeline that *declares* vertex input buffers — the offscreen_blit
     // shader doesn't read them, but Vulkan permits unused vertex input
     // declarations. We're locking the pipeline-creation path here, not
@@ -273,9 +281,63 @@ fn constructs_kernel_with_vertex_input_buffers() {
             },
         ],
     };
-    let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
-    let _ = VulkanGraphicsKernel::new(&device, &descriptor)
-        .expect("vertex-input kernel must construct");
+    let mut descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
+    descriptor.label = label;
+    VulkanGraphicsKernel::new(device, &descriptor).expect("vertex-input kernel must construct")
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_buffer_made_for_storage_and_vertex_use_binds_at_a_vertex_binding() {
+    let device = match try_vulkan_device() {
+        Some(d) => d,
+        None => return,
+    };
+    let kernel = vertex_input_kernel(&device, "storage-and-vertex");
+    let storage_and_vertex = crate::core::rhi::Buffer::new_host_visible(
+        &device,
+        64,
+        crate::core::rhi::BufferUsages::STORAGE | crate::core::rhi::BufferUsages::VERTEX,
+    )
+    .expect("a storage-and-vertex buffer allocates");
+
+    kernel
+        .set_vertex_buffer(0, 0, &storage_and_vertex, 0)
+        .expect("a buffer made for vertices binds as a vertex buffer");
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_buffer_made_without_vertex_usage_is_refused_at_a_vertex_binding_by_name() {
+    let device = match try_vulkan_device() {
+        Some(d) => d,
+        None => return,
+    };
+    let kernel = vertex_input_kernel(&device, "vertex-refusal");
+    let storage_only = crate::core::rhi::Buffer::new_host_visible(
+        &device,
+        64,
+        crate::core::rhi::BufferUsages::STORAGE,
+    )
+    .expect("a storage buffer allocates");
+
+    let message = kernel
+        .set_vertex_buffer(0, 0, &storage_only, 0)
+        .expect_err("a storage-only buffer must not bind as a vertex buffer")
+        .to_string();
+
+    assert!(
+        message.contains("Graphics kernel 'vertex-refusal' binding 0")
+            && message.contains("bound as vertex")
+            && message.contains("storage only"),
+        "the refusal names the binding site, the role and the buffer's usages, got: {message}"
+    );
 }
 
 #[cfg_attr(

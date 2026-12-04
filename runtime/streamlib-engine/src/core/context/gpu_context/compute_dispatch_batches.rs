@@ -61,7 +61,7 @@ impl BatchedComputeKernelDispatchBinding {
                 dispatch.set_sampled_texture(self.binding, registration.texture())
             }
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                dispatch.set_storage_buffer_storage(self.binding, buffer)
+                dispatch.set_storage_buffer(self.binding, buffer)
             }
         }
     }
@@ -77,7 +77,7 @@ pub enum SurfaceBoundKernelBindingResource {
     /// A texture read through a combined sampler, and the layout it is tracked in.
     SampledTexture(TextureRegistration),
     /// A tensor storage buffer, read and written as an SSBO.
-    StorageBuffer(crate::core::rhi::StorageBuffer),
+    StorageBuffer(crate::core::rhi::Buffer),
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -120,7 +120,7 @@ impl SurfaceBoundKernelBindingResource {
     }
 
     /// The bound storage buffer, or `None` for a texture.
-    pub fn storage_buffer(&self) -> Option<&crate::core::rhi::StorageBuffer> {
+    pub fn storage_buffer(&self) -> Option<&crate::core::rhi::Buffer> {
         match self {
             Self::StorageBuffer(buffer) => Some(buffer),
             Self::StorageImage(_) | Self::SampledTexture(_) => None,
