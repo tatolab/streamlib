@@ -13,11 +13,11 @@ tensor the node publishes.
 from __future__ import annotations
 
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Callable
+from typing import Annotated, Any
 
 import numpy
-
 from tatolab.stream import (
     Description,
     InputPin,
@@ -42,9 +42,6 @@ from .face_landmark_values import (
     face_point_rows_of,
     head_transform_of,
 )
-
-if TYPE_CHECKING:
-    from mediapipe.tasks.python.vision import FaceLandmarker
 
 __all__ = ["FaceLandmarks"]
 
@@ -100,7 +97,7 @@ def face_landmarker_model_file() -> Path:
     return cached_model
 
 
-def loaded_face_landmarker() -> FaceLandmarker:
+def loaded_face_landmarker() -> Any:
     """Face Landmarker in video mode, for one face, answering blendshapes and the head's
     transformation matrix beside the points."""
     from mediapipe.tasks.python import vision
@@ -108,7 +105,9 @@ def loaded_face_landmarker() -> FaceLandmarker:
 
     return vision.FaceLandmarker.create_from_options(
         vision.FaceLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(face_landmarker_model_file())),
+            base_options=BaseOptions(
+                model_asset_path=str(face_landmarker_model_file())
+            ),
             running_mode=vision.RunningMode.VIDEO,
             num_faces=1,
             output_face_blendshapes=True,
@@ -178,10 +177,14 @@ def FaceLandmarks(
             "face_points": "storage_buffer",
         },
     )
-    face_point_value_textures = NodeOutputTextureRing("r32_float", ["texture_binding"], depth=1)
+    face_point_value_textures = NodeOutputTextureRing(
+        "r32_float", ["texture_binding"], depth=1
+    )
     last_detection_ms = -1
 
-    def publish_face_points(ctx: RuntimeContextLimitedAccess, rows: numpy.ndarray) -> None:
+    def publish_face_points(
+        ctx: RuntimeContextLimitedAccess, rows: numpy.ndarray
+    ) -> None:
         gpu = ctx.gpu_limited_access
         values = face_point_value_textures.next_texture_for_this_frame(
             gpu, FACE_POINT_VALUES_PER_POINT, FACE_POINT_COUNT
@@ -205,7 +208,9 @@ def FaceLandmarks(
                     1,
                 ),
             )
-        face_points.write({FACE_POINTS_TENSOR_NAME: points})
+        # A Tensor write takes a mapping of name to tensor surface, which the pin's typed
+        # overloads do not state.
+        face_points.write({FACE_POINTS_TENSOR_NAME: points})  # pyright: ignore[reportArgumentType]
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal last_detection_ms
@@ -216,11 +221,14 @@ def FaceLandmarks(
 
         # Video mode tracks the face from frame to frame and refuses a timestamp that does not
         # move forward.
-        detection_ms = max(frame.timestamp_ns // _NANOSECONDS_PER_MILLISECOND, last_detection_ms + 1)
+        detection_ms = max(
+            frame.timestamp_ns // _NANOSECONDS_PER_MILLISECOND, last_detection_ms + 1
+        )
         last_detection_ms = detection_ms
         rgb = numpy.ascontiguousarray(rgb_channels_of(frame))
         result = face_landmarker.get().detect_for_video(
-            mediapipe.Image(image_format=mediapipe.ImageFormat.SRGB, data=rgb), detection_ms
+            mediapipe.Image(image_format=mediapipe.ImageFormat.SRGB, data=rgb),
+            detection_ms,
         )
         if not result.face_landmarks:
             return

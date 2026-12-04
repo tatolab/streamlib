@@ -6,11 +6,9 @@
 from __future__ import annotations
 
 import dataclasses
-from types import SimpleNamespace
 
 import numpy
 import pytest
-
 from tatolab.ai.face_landmark_values import (
     FACE_POINT_COUNT,
     Blendshapes,
@@ -21,25 +19,83 @@ from tatolab.ai.face_landmark_values import (
 )
 
 # Face Landmarker's 52 blendshape category names, in the order it answers them.
-FACE_LANDMARKER_BLENDSHAPE_NAMES = (
-    "_neutral browDownLeft browDownRight browInnerUp browOuterUpLeft browOuterUpRight cheekPuff "
-    "cheekSquintLeft cheekSquintRight eyeBlinkLeft eyeBlinkRight eyeLookDownLeft eyeLookDownRight "
-    "eyeLookInLeft eyeLookInRight eyeLookOutLeft eyeLookOutRight eyeLookUpLeft eyeLookUpRight "
-    "eyeSquintLeft eyeSquintRight eyeWideLeft eyeWideRight jawForward jawLeft jawOpen jawRight "
-    "mouthClose mouthDimpleLeft mouthDimpleRight mouthFrownLeft mouthFrownRight mouthFunnel "
-    "mouthLeft mouthLowerDownLeft mouthLowerDownRight mouthPressLeft mouthPressRight mouthPucker "
-    "mouthRight mouthRollLower mouthRollUpper mouthShrugLower mouthShrugUpper mouthSmileLeft "
-    "mouthSmileRight mouthStretchLeft mouthStretchRight mouthUpperUpLeft mouthUpperUpRight "
-    "noseSneerLeft noseSneerRight"
-).split()
+FACE_LANDMARKER_BLENDSHAPE_NAMES = [
+    "_neutral",
+    "browDownLeft",
+    "browDownRight",
+    "browInnerUp",
+    "browOuterUpLeft",
+    "browOuterUpRight",
+    "cheekPuff",
+    "cheekSquintLeft",
+    "cheekSquintRight",
+    "eyeBlinkLeft",
+    "eyeBlinkRight",
+    "eyeLookDownLeft",
+    "eyeLookDownRight",
+    "eyeLookInLeft",
+    "eyeLookInRight",
+    "eyeLookOutLeft",
+    "eyeLookOutRight",
+    "eyeLookUpLeft",
+    "eyeLookUpRight",
+    "eyeSquintLeft",
+    "eyeSquintRight",
+    "eyeWideLeft",
+    "eyeWideRight",
+    "jawForward",
+    "jawLeft",
+    "jawOpen",
+    "jawRight",
+    "mouthClose",
+    "mouthDimpleLeft",
+    "mouthDimpleRight",
+    "mouthFrownLeft",
+    "mouthFrownRight",
+    "mouthFunnel",
+    "mouthLeft",
+    "mouthLowerDownLeft",
+    "mouthLowerDownRight",
+    "mouthPressLeft",
+    "mouthPressRight",
+    "mouthPucker",
+    "mouthRight",
+    "mouthRollLower",
+    "mouthRollUpper",
+    "mouthShrugLower",
+    "mouthShrugUpper",
+    "mouthSmileLeft",
+    "mouthSmileRight",
+    "mouthStretchLeft",
+    "mouthStretchRight",
+    "mouthUpperUpLeft",
+    "mouthUpperUpRight",
+    "noseSneerLeft",
+    "noseSneerRight",
+]
 
 
-def category(name: str, score: float) -> SimpleNamespace:
-    return SimpleNamespace(category_name=name, score=score)
+@dataclasses.dataclass
+class Category:
+    category_name: str | None
+    score: float
+
+
+@dataclasses.dataclass
+class Landmark:
+    x: float | None
+    y: float | None
+    z: float | None
+
+
+def category(name: str, score: float) -> Category:
+    return Category(category_name=name, score=score)
 
 
 def test_every_face_landmarker_blendshape_fills_its_own_member() -> None:
-    members = [blendshape_member_named(name) for name in FACE_LANDMARKER_BLENDSHAPE_NAMES]
+    members = [
+        blendshape_member_named(name) for name in FACE_LANDMARKER_BLENDSHAPE_NAMES
+    ]
 
     assert members == [field.name for field in dataclasses.fields(Blendshapes)]
 
@@ -51,7 +107,11 @@ def test_a_blendshape_name_it_does_not_know_fills_nothing() -> None:
 
 def test_the_bundle_carries_each_score_by_its_member() -> None:
     bundle = blendshapes_of(
-        [category("mouthSmileLeft", 0.75), category("eyeBlinkRight", 0.25), category("_neutral", 0.1)]
+        [
+            category("mouthSmileLeft", 0.75),
+            category("eyeBlinkRight", 0.25),
+            category("_neutral", 0.1),
+        ]
     )
 
     assert bundle.mouth_smile_left == pytest.approx(0.75)
@@ -94,7 +154,7 @@ def test_a_matrix_of_another_shape_or_not_finite_is_no_transform() -> None:
 
 def test_the_face_points_are_one_row_of_x_y_z_per_point() -> None:
     landmarks = [
-        SimpleNamespace(x=index / 1000, y=1 - index / 1000, z=-index / 10000)
+        Landmark(x=index / 1000, y=1 - index / 1000, z=-index / 10000)
         for index in range(FACE_POINT_COUNT)
     ]
 
@@ -107,8 +167,8 @@ def test_the_face_points_are_one_row_of_x_y_z_per_point() -> None:
 
 
 def test_another_count_of_points_or_a_point_without_a_value_is_no_rows() -> None:
-    whole = [SimpleNamespace(x=0.5, y=0.5, z=0.0) for _ in range(FACE_POINT_COUNT)]
-    missing_z = [*whole[:-1], SimpleNamespace(x=0.5, y=0.5, z=None)]
+    whole = [Landmark(x=0.5, y=0.5, z=0.0) for _ in range(FACE_POINT_COUNT)]
+    missing_z = [*whole[:-1], Landmark(x=0.5, y=0.5, z=None)]
 
     assert face_point_rows_of(whole[:468]) is None
     assert face_point_rows_of(missing_z) is None

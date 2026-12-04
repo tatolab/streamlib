@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import numpy
-
 from tatolab.stream import Transform
 
 __all__ = [
@@ -97,7 +96,9 @@ class Blendshapes:
     nose_sneer_right: float = 0.0
 
 
-_BLENDSHAPE_MEMBER_NAMES = frozenset(field.name for field in dataclasses.fields(Blendshapes))
+_BLENDSHAPE_MEMBER_NAMES = frozenset(
+    field.name for field in dataclasses.fields(Blendshapes)
+)
 
 _A_WORD_STARTING_IN_CAPITALS = re.compile(r"(?<!^)(?=[A-Z])")
 
@@ -120,7 +121,9 @@ class Landmark(Protocol):
 def blendshape_member_named(category_name: str) -> str | None:
     """The `Blendshapes` member Face Landmarker's category `category_name` fills, such as
     `mouth_smile_left` for `mouthSmileLeft`; `None` for a name it does not know."""
-    member_name = _A_WORD_STARTING_IN_CAPITALS.sub("_", category_name.lstrip("_")).lower()
+    member_name = _A_WORD_STARTING_IN_CAPITALS.sub(
+        "_", category_name.lstrip("_")
+    ).lower()
     return member_name if member_name in _BLENDSHAPE_MEMBER_NAMES else None
 
 
