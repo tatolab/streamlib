@@ -28,6 +28,7 @@ from tensor_storage_buffer_probes import (
     PAINT_COLOUR,
     PAINT_COLOUR_BINDING,
     POOL_ROTATION_DEPTH,
+    TENSOR_PIN_SHAPE,
 )
 
 pytestmark = pytest.mark.requires_gpu
@@ -224,6 +225,31 @@ def test_a_kernel_writes_a_tensor_bound_by_surface_id_and_a_draw_reads_one(
     assert observed["distinct_pixels_painted_from_the_control_tensor"] == [
         rgba8(CONTROL_PAINT_COLOUR)
     ]
+
+
+@pytest.mark.rig_only_capability(reason="CUDA")
+def test_a_tensor_input_is_read_with_torch_from_dlpack_in_place(
+    start_tatolabd_running_stream,
+):
+    """`torch.from_dlpack(frame["points"])` off a Tensor input pin, as the
+    `Tensor` docs show: the attribute exports the tensor's own capsule rather
+    than being refused as not-pixels."""
+    reports = run_scenario(
+        start_tatolabd_running_stream,
+        "a_tensor_on_a_typed_pin_is_read_in_place",
+        POOL_ROTATION_DEPTH,
+    )
+    reads = reports.get("TensorPinReadingSink", [])
+    assert reads, "the sink read no Tensor"
+    for read in reads:
+        assert read["tensor_device"].startswith(NATURAL_TORCH_DEVICE_TYPE), read
+        assert read["stated_shape"] == TENSOR_PIN_SHAPE
+        assert read["stated_dtype"] == "float32"
+        assert read["tensor_shape"] == TENSOR_PIN_SHAPE
+        assert read["values_equal"], (
+            f"frame {read['frame_index']} read back other values than its producer wrote"
+        )
+    assert [read["frame_index"] for read in reads] == list(range(POOL_ROTATION_DEPTH))
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="MLX reads kDLMetal on macOS")

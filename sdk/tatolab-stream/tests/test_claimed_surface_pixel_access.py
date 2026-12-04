@@ -154,6 +154,8 @@ class SurfaceHandleStandIn:
     """What `resolve_surface` hands back — the composable only locks it and
     forwards the protocol to it."""
 
+    shape: "list[int] | None" = None
+
     def __init__(self, surface_id: str) -> None:
         self.surface_id = surface_id
         self.locked_read_only: bool | None = None
