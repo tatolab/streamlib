@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 
-from tatolab.stream import ClaimedSurfacePixelAccess, ColorInfo, Texture
+from tatolab.stream import ClaimedSurfacePixelAccess, ColorInfo, Texture, TensorGpuAttribute
 from tatolab.stream import claimed_surface_pixel_access as composable_module
 
 FRAME_BAG = {
@@ -154,6 +154,8 @@ class SurfaceHandleStandIn:
     """What `resolve_surface` hands back — the composable only locks it and
     forwards the protocol to it."""
 
+    shape: "list[int] | None" = None
+
     def __init__(self, surface_id: str) -> None:
         self.surface_id = surface_id
         self.locked_read_only: bool | None = None
@@ -210,6 +212,16 @@ class SurfaceHandleStandIn:
         return f"capsule-over-{self.surface_id}"
 
 
+class TensorSurfaceHandleStandIn(SurfaceHandleStandIn):
+    """A tensor storage buffer's handle: it states a shape, and refuses a
+    pixel lock the way the engine's checked-out surface does."""
+
+    shape = [468, 3]
+
+    def lock(self, read_only: bool = True) -> None:
+        raise RuntimeError("this surface is a tensor storage buffer, not pixels")
+
+
 class GpuLimitedAccessStandIn:
     """The shape a typed read offers, recording what it was asked for."""
 
@@ -233,6 +245,16 @@ class GpuLimitedAccessStandIn:
     def resolve_surface(self, surface_id: str) -> SurfaceHandleStandIn:
         self.resolved_surface_ids.append(surface_id)
         handle = SurfaceHandleStandIn(surface_id)
+        self.handed_out_handles.append(handle)
+        return handle
+
+
+class GpuLimitedAccessOverTensorSurfaces(GpuLimitedAccessStandIn):
+    """A capability whose surfaces are tensor storage buffers."""
+
+    def resolve_surface(self, surface_id: str) -> SurfaceHandleStandIn:
+        self.resolved_surface_ids.append(surface_id)
+        handle = TensorSurfaceHandleStandIn(surface_id)
         self.handed_out_handles.append(handle)
         return handle
 
@@ -512,6 +534,20 @@ def test_the_view_is_taken_under_a_read_only_lock(offered):
     frame.__dlpack__()
 
     assert gpu_limited_access.handed_out_handles[0].locked_read_only is True
+
+
+def test_a_tensor_member_hands_back_its_capsule_with_no_pixel_lock(offered):
+    """`torch.from_dlpack(t["points"])` off a Tensor read: a tensor storage
+    buffer has no pixels to lock, so the bare view goes straight to its
+    capsule rather than being refused as not-pixels."""
+    gpu_limited_access = offered(GpuLimitedAccessOverTensorSurfaces())
+    points = TensorGpuAttribute(surface_id="points-1", dtype="f32", shape=(468, 3))
+
+    capsule = points.__dlpack__()
+
+    assert capsule == "capsule-over-points-1"
+    assert points.__dlpack_device__() == (2, 0)
+    assert gpu_limited_access.resolved_surface_ids == ["points-1"]
 
 
 def test_the_device_the_object_advertises_is_the_surfaces_own(offered):

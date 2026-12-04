@@ -15,6 +15,8 @@ from tensor_storage_buffer_probes import (
     HeldTensorRereadingSink,
     PublishedTensorReadingSink,
     TensorStorageBufferKernelBindingProbe,
+    TensorPinPublishingSource,
+    TensorPinReadingSink,
     TensorStorageBufferPublishingSource,
 )
 
@@ -86,6 +88,13 @@ def a_kernel_binds_a_tensor_by_surface_id(stream_builder: StreamBuilder) -> None
     stream_builder.add(TensorStorageBufferKernelBindingProbe)
 
 
+@graph_generator
+def a_tensor_on_a_typed_pin_is_read_in_place(stream_builder: StreamBuilder) -> None:
+    source = stream_builder.add(TensorPinPublishingSource)
+    sink = stream_builder.add(TensorPinReadingSink)
+    stream_builder.connect(source.output("tensor"), sink.input("tensor"))
+
+
 STREAM_BY_SCENARIO = {
     "a_written_tensor_is_read_by_another_process": (
         a_written_tensor_is_read_by_another_process
@@ -96,5 +105,6 @@ STREAM_BY_SCENARIO = {
     ),
     "a_held_tensor_is_never_rewritten": a_held_tensor_is_never_rewritten,
     "a_kernel_binds_a_tensor_by_surface_id": a_kernel_binds_a_tensor_by_surface_id,
+    "a_tensor_on_a_typed_pin_is_read_in_place": a_tensor_on_a_typed_pin_is_read_in_place,
 }
 

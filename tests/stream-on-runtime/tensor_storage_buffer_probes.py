@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 
-from typing import Callable
+from typing import Annotated, Callable
 import json
 import math
 import os
@@ -11,7 +11,7 @@ import traceback
 import uuid
 
 from json_messages import JsonMessagesInOrder, json_bytes, json_read
-from tatolab.stream import EncodedVideo, Input, InputPin, OutputPin, RuntimeContextFullAccess, RuntimeContextLimitedAccess, clock, log, node
+from tatolab.stream import EncodedVideo, Input, InputPin, OutputPin, RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamDelivery, Tensor, clock, log, node
 
 MODEL_INPUT_TENSOR_SHAPE = [1, 3, 640, 640]
 ODD_TENSOR_SHAPE = [3, 7, 11]
@@ -262,6 +262,94 @@ def PublishedTensorReadingSink(
                 ),
             },
         )
+
+    return each_frame
+
+
+TENSOR_PIN_ATTRIBUTE = "points"
+TENSOR_PIN_SHAPE = [468, 3]
+
+
+def _frame_index_the_values_carry(read) -> int:
+    """The frame `expected_tensor_values` wrote: its first element is the index plus one."""
+    return int(read.reshape(-1)[0].item()) - 1
+
+
+@node(execution="continuous", interval_ms=10)
+def TensorPinPublishingSource(
+    *,
+    tensor: OutputPin[Tensor],
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Writes the pool's depth of tensors through torch, each as the
+    `TENSOR_PIN_ATTRIBUTE` of a Tensor on a typed pin, the way a model node
+    publishes its output."""
+    pool_key = f"tensor-pin-probe-{uuid.uuid4().hex}"
+    frames_published = 0
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        nonlocal frames_published
+        import torch
+
+        if frames_published >= POOL_ROTATION_DEPTH:
+            return
+        unavailable = _torch_device_unavailable_reason()
+        if unavailable is not None:
+            frames_published = POOL_ROTATION_DEPTH
+            _report(
+                "TensorPinPublishingSource",
+                lambda: {"torch_device_unavailable": unavailable},
+            )
+            return
+        with ctx.gpu_limited_access.acquire_storage_buffer_from_node_output_pool(
+            pool_key, POOL_ROTATION_DEPTH, TENSOR_PIN_SHAPE, "float32"
+        ) as tensor_surface:
+            written = torch.from_dlpack(tensor_surface)
+            written.copy_(
+                expected_tensor_values(
+                    torch, TENSOR_PIN_SHAPE, "float32", frames_published
+                ).to(written.device)
+            )
+            _synchronize_the_torch_device(torch)
+            # A Tensor write takes a mapping of name to tensor surface, which the pin's typed
+            # overloads do not state.
+            tensor.write({TENSOR_PIN_ATTRIBUTE: tensor_surface})  # pyright: ignore[reportArgumentType]
+        frames_published += 1
+
+    return each_frame
+
+
+@node(execution="reactive")
+def TensorPinReadingSink(
+    *,
+    tensor: InputPin[Annotated[Tensor, StreamDelivery("ordered")]],
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Reads each Tensor the documented way, `torch.from_dlpack(frame[name])`,
+    and compares its values to the ones its producer wrote."""
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        frame = tensor.read()
+        if frame is None:
+            return
+
+        def read_the_attribute_in_place() -> dict:
+            import torch
+
+            attribute = frame[TENSOR_PIN_ATTRIBUTE]
+            read = torch.from_dlpack(attribute)
+            frame_index = _frame_index_the_values_carry(read)
+            expected = expected_tensor_values(
+                torch, TENSOR_PIN_SHAPE, "float32", frame_index
+            )
+            return {
+                "frame_index": frame_index,
+                "stated_shape": list(attribute.shape),
+                "stated_dtype": attribute.dtype,
+                "tensor_device": str(read.device),
+                "tensor_shape": list(read.shape),
+                "values_equal": bool(torch.equal(read, expected.to(read.device))),
+            }
+
+        _report("TensorPinReadingSink", read_the_attribute_in_place)
 
     return each_frame
 

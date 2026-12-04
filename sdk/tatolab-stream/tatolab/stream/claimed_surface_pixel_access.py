@@ -242,8 +242,14 @@ class PixelAccessToOneClaimedSurface:
         Read intent, declared: it is what keeps the export from arming a
         write-back. A write through the bare view stays out of contract —
         never enforced, and never claimed to be.
+
+        A tensor surface takes no lock: it has no pixels to lock, its capsule
+        arms no write-back, and whether it may be written is the engine's
+        answer on the storage buffer itself.
         """
         handle = self._resolved_surface()
+        if handle.shape is not None:
+            return handle
         if not self._the_read_only_lock_has_been_taken:
             handle.lock(read_only=True)
             self._the_read_only_lock_has_been_taken = True
