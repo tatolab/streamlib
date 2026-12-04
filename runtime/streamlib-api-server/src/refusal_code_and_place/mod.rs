@@ -137,6 +137,7 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::ImportsDeclareOneDistribution { .. }
             | ProjectRepositoryRefusal::ImportRequirementsUnresolvable { .. }
             | ProjectRepositoryRefusal::ImportSourceUnreadable { .. }
+            | ProjectRepositoryRefusal::ModuleArchiveNotFetched { .. }
             | ProjectRepositoryRefusal::NoSuchUpload(_)
             | ProjectRepositoryRefusal::UploadHoldsOtherBytes { .. }
             | ProjectRepositoryRefusal::EmptyTransaction

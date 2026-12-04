@@ -135,6 +135,12 @@ impl TatolabStateDirectory {
         self.path.join("cache").join("pipeline-cache")
     }
 
+    /// `<state>/cache/module-archives`, each module archive an import names by its `https://`
+    /// URL, kept once fetched.
+    pub fn module_archives_cache_directory(&self) -> PathBuf {
+        self.path.join("cache").join("module-archives")
+    }
+
     /// `<state>/services/<service name>`, what a shared native service keeps
     /// across its runs, such as every stream's browser profile.
     pub fn shared_native_service_state_directory(&self, service_name: &str) -> PathBuf {

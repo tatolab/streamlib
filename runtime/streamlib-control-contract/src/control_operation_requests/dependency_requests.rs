@@ -23,7 +23,7 @@ pub const IMPORTING_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION: &str =
     "The project that imports, by absolute path: a folder holding `tatolab-project.json`.";
 
 /// What `import_source` says.
-pub const IMPORT_SOURCE_ARGUMENT_DESCRIPTION: &str = "Where the project is copied from, on this machine, by absolute path: its project folder, or a `.zip` of one, such as a GitHub archive downloaded first. It must hold a `tatolab-project.json` with a project UUID, at its root or in its one top folder.";
+pub const IMPORT_SOURCE_ARGUMENT_DESCRIPTION: &str = "Where the project is copied from: on this machine, by absolute path, its project folder or a `.zip` of one, such as a GitHub archive downloaded first; or a module archive by its `https://` URL, such as `https://get.tatolab.com/modules/tatolab-camera-0.72.13.zip`, which the runtime fetches and keeps, and which is recorded as the import's source so the project names it the same on every machine. It must hold a `tatolab-project.json` with a project UUID, at its root or in its one top folder.";
 
 /// `add_dependency`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -32,7 +32,8 @@ pub struct AddDependencyRequest {
     /// The project that imports, by absolute path.
     #[schemars(description = IMPORTING_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// Where the project is copied from, on this machine, by absolute path.
+    /// Where the project is copied from: a folder or `.zip` on this machine by absolute path, or a
+    /// module archive by its `https://` URL.
     #[schemars(description = IMPORT_SOURCE_ARGUMENT_DESCRIPTION)]
     pub source: String,
     /// The folder under `imports/` its copy takes.

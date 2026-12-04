@@ -127,7 +127,10 @@ impl LocalApiMcpServerHandler {
             }))
             .keeping_the_core_projects_history_in(
                 operations_on_the_loaded_streams.the_core_project_history_directory(),
-            ),
+            )
+            .fetching_module_archives_with(Arc::new(|url: &str| {
+                crate::module_archives_fetched_over_https::the_module_archive_kept_for(url)
+            })),
         );
         operations_on_the_loaded_streams.record_first_party_package_moves_in(Arc::new(
             crate::first_party_package_moves_recorded_in_the_open_projects::FirstPartyPackageMovesRecordedInTheOpenProjects {

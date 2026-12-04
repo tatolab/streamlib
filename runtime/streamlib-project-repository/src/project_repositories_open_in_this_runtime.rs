@@ -15,7 +15,8 @@ use crate::project_files_changed_outside_the_runtime_watch::{
     ProjectFilesChangedOutsideTheRuntimeWatch, ProjectFilesToldChanged,
 };
 use crate::project_repository::{
-    CoreProjectDirectoryTheRuntimeCarries, ProjectPythonRequirementsLock, ProjectRepository,
+    CoreProjectDirectoryTheRuntimeCarries, ModuleArchivesTheRuntimeFetches,
+    ProjectPythonRequirementsLock, ProjectRepository,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 use crate::project_transaction::{AppliedProjectTransaction, ProjectActionApplyOutcome};
@@ -91,6 +92,7 @@ pub struct ProjectRepositoriesOpenInThisRuntime {
     python_requirements_lock: Option<ProjectPythonRequirementsLock>,
     core_project_directory_the_runtime_carries: Option<CoreProjectDirectoryTheRuntimeCarries>,
     core_project_history_directory: Option<PathBuf>,
+    module_archives_the_runtime_fetches: Option<ModuleArchivesTheRuntimeFetches>,
 }
 
 impl Default for ProjectRepositoriesOpenInThisRuntime {
@@ -102,6 +104,7 @@ impl Default for ProjectRepositoriesOpenInThisRuntime {
             python_requirements_lock: None,
             core_project_directory_the_runtime_carries: None,
             core_project_history_directory: None,
+            module_archives_the_runtime_fetches: None,
         }
     }
 }
@@ -139,6 +142,16 @@ impl ProjectRepositoriesOpenInThisRuntime {
         core_project_history_directory: Option<PathBuf>,
     ) -> Self {
         self.core_project_history_directory = core_project_history_directory;
+        self
+    }
+
+    /// These projects, each one opened from now on fetching the module archive an import names
+    /// by its `https://` URL with `module_archives_the_runtime_fetches`.
+    pub fn fetching_module_archives_with(
+        mut self,
+        module_archives_the_runtime_fetches: ModuleArchivesTheRuntimeFetches,
+    ) -> Self {
+        self.module_archives_the_runtime_fetches = Some(module_archives_the_runtime_fetches);
         self
     }
 
@@ -418,6 +431,10 @@ impl ProjectRepositoriesOpenInThisRuntime {
             opened.read_the_core_project_the_runtime_carries_at(Arc::clone(
                 core_project_directory_the_runtime_carries,
             ));
+        }
+        if let Some(module_archives_the_runtime_fetches) = &self.module_archives_the_runtime_fetches
+        {
+            opened.fetch_module_archives_with(Arc::clone(module_archives_the_runtime_fetches));
         }
         let project = opened.project_file().project;
         let opened = Arc::new(Mutex::new(opened));

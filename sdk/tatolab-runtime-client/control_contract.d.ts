@@ -4148,7 +4148,7 @@ export interface AddDependencyRequest {
    */
   project_directory: string;
   /**
-   * Where the project is copied from, on this machine, by absolute path: its project folder, or a `.zip` of one, such as a GitHub archive downloaded first. It must hold a `tatolab-project.json` with a project UUID, at its root or in its one top folder.
+   * Where the project is copied from: on this machine, by absolute path, its project folder or a `.zip` of one, such as a GitHub archive downloaded first; or a module archive by its `https://` URL, such as `https://get.tatolab.com/modules/tatolab-camera-0.72.13.zip`, which the runtime fetches and keeps, and which is recorded as the import's source so the project names it the same on every machine. It must hold a `tatolab-project.json` with a project UUID, at its root or in its one top folder.
    */
   source: string;
   /**
@@ -7436,7 +7436,7 @@ export interface ControlOperations {
   /**
    * Import another project into a project, as one transaction.
    *
-   * Import another project, as one transaction by `author`: the project `source` holds, a folder or a `.zip` of one on this machine, is copied whole into `imports/<folder>/` and recorded in `tatolab-project.json` under `dependencies` with the `version` its copy carries, the SHA-256 over its files. Nothing reaches the network. The copy is this project's own from then on: its assets are referenced as `{"asset": "<uuid>", "from": "<project uuid>"}` and read from its folder, its streams are placed with `use_dependency_stream`, and to edit it, open `imports/<folder>/` as a project of its own. Answers the `dependency`. Once it applies, a project with a `pyproject.toml` has its `.venv` made current on its stream action queue, a `make_venv_current` action that touches no stream, and its change feed carries `venv_made_current` once that is done, so the node types its imports install list. Refused, nothing copied, for a source holding no `tatolab-project.json` or no project UUID in it, naming what is missing, for this project itself, a project already imported, or a folder already held.
+   * Import another project, as one transaction by `author`: the project `source` holds, a folder or a `.zip` of one on this machine, or a module archive by its `https://` URL, which the runtime fetches once and keeps, is copied whole into `imports/<folder>/` and recorded in `tatolab-project.json` under `dependencies` with the `version` its copy carries, the SHA-256 over its files. Only an `https://` source reaches the network. The copy is this project's own from then on: its assets are referenced as `{"asset": "<uuid>", "from": "<project uuid>"}` and read from its folder, its streams are placed with `use_dependency_stream`, and to edit it, open `imports/<folder>/` as a project of its own. Answers the `dependency`. Once it applies, a project with a `pyproject.toml` has its `.venv` made current on its stream action queue, a `make_venv_current` action that touches no stream, and its change feed carries `venv_made_current` once that is done, so the node types its imports install list. Refused, nothing copied, for a module archive that could not be fetched, a source holding no `tatolab-project.json` or no project UUID in it, naming what is missing, for this project itself, a project already imported, or a folder already held.
    *
    * Since contract version 1, stable.
    */
@@ -7787,7 +7787,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 6;
+export declare const CONTROL_CONTRACT_REVISION: 7;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
