@@ -18,7 +18,7 @@ use streamlib_project_repository::{
     AppliedProjectTransaction, ModuleArchiveImport, PYPROJECT_FILE_NAME, ProjectActionApplyOutcome,
     ProjectImport, ProjectImportOperation, ProjectOperation, ProjectRepositoriesOpenInThisRuntime,
     ProjectRepository, ProjectRepositoryOneWriterAtATime, ProjectRepositoryRefusal,
-    ProjectTransactionAuthor, StreamGraphAction, THIS_RUNTIME_VERSION,
+    ProjectTransactionAuthor, StreamGraphAction,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DependencyTransactionToolResult, ListDependenciesToolResult, ListedProjectDependencyOnTheWire,
