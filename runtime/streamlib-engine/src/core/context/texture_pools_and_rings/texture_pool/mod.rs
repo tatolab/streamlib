@@ -181,7 +181,7 @@ impl PoolSlot {
         freeing_bookkeeping: &mut TexturePoolSlotFreeingBookkeeping,
         cross_process_holders: &PoolSlotReuse<'_>,
     ) -> bool {
-        if !self.is_available() || self.texture.strong_count() > 1 {
+        if !self.is_available() || self.is_referenced_beyond_the_pool() {
             return false;
         }
         if self.backing_iosurface_is_in_use() {
@@ -209,6 +209,12 @@ impl PoolSlot {
     #[cfg(not(target_os = "macos"))]
     fn backing_iosurface_is_in_use(&self) -> bool {
         false
+    }
+
+    /// Whether anything beyond the slot itself holds its texture: a handle, a
+    /// texture cache registration, or a reader's share of either.
+    fn is_referenced_beyond_the_pool(&self) -> bool {
+        self.texture.strong_count() > 1
     }
 
     pub(crate) fn try_acquire(&self) -> bool {
@@ -295,13 +301,20 @@ impl TexturePoolInner {
         });
     }
 
+    /// Hand out a slot of `key`'s shape that no handle holds and whose texture
+    /// nothing else references: a reader that resolved the texture just as its
+    /// handle was let go still draws from it, so the slot waits for that reader
+    /// rather than taking another acquire's writes under it.
     pub(crate) fn find_available_slot(
         &self,
         key: &TexturePoolKey,
         acquiring_stream: Option<LoadedStreamTag>,
     ) -> Option<Arc<PoolSlot>> {
         let buckets = self.buckets.lock();
-        let slot = buckets.get(key)?.iter().find(|slot| slot.try_acquire())?;
+        let slot = buckets
+            .get(key)?
+            .iter()
+            .find(|slot| !slot.is_referenced_beyond_the_pool() && slot.try_acquire())?;
         slot.freeing_bookkeeping
             .lock()
             .freeing_record
@@ -835,3 +848,6 @@ mod texture_pool_growth_tests;
 
 #[cfg(test)]
 mod texture_pool_freeing_tests;
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod texture_pool_reuse_tests;
