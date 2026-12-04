@@ -4,7 +4,7 @@
 // The picture wired into `video`, letterboxed on black, or at its own size, with the safe areas over it when asked for,
 // and what the frames say of it: their size, their rate and the timecode of the last one.
 
-import { wordsOfTheMessageRead, type TatoAppViewConnection, type ViewInputEvent } from "@tatolab/tato-app-view-sdk";
+import { drawThePortViewerPixels, wordsOfTheMessageRead, type TatoAppViewConnection } from "@tatolab/tato-app-view-sdk";
 import { createElement, useEffect, useRef, useState } from "react";
 
 /** How the picture sits in the area. */
@@ -34,23 +34,6 @@ export function frameRateAfter(framesPerSecond: number | null, intervalMicroseco
   return framesPerSecond === null ? rateOfThisInterval : framesPerSecond + (rateOfThisInterval - framesPerSecond) * FRAME_RATE_SMOOTHING;
 }
 
-/** `pixels`, rows `bytesPerRow` wide in the runtime's `rgba32` or `bgra32`, as an RGBA image; `null` for another format. */
-function imageOfThePixels(inputEvent: Extract<ViewInputEvent, { kind: "image_pixels" }>): ImageData | null {
-  const { width, height, bytes_per_row: bytesPerRow, pixels, format_wire_name: formatWireName } = inputEvent;
-  const isBgra = formatWireName.startsWith("bgra");
-  if (!isBgra && !formatWireName.startsWith("rgba")) return null;
-  const rgba = new Uint8ClampedArray(width * height * 4);
-  for (let row = 0; row < height; row += 1) rgba.set(pixels.subarray(row * bytesPerRow, row * bytesPerRow + width * 4), row * width * 4);
-  if (isBgra) {
-    for (let offset = 0; offset < rgba.length; offset += 4) {
-      const blue = rgba[offset] ?? 0;
-      rgba[offset] = rgba[offset + 2] ?? 0;
-      rgba[offset + 2] = blue;
-    }
-  }
-  return new ImageData(rgba, width, height);
-}
-
 /** The room the picture keeps clear of the area's edges, in pixels. */
 const PICTURE_MARGIN_PX = 10;
 
@@ -70,6 +53,8 @@ export function PreviewPicture({ connection, fit, showsSafeAreas, onReading }: {
     let framesPerSecond: number | null = null;
     let lastTimestamp: number | null = null;
     let lastReadoutAt = 0;
+    const pictureSized = (width: number, height: number) =>
+      setSize((shown) => (shown !== null && shown.width === width && shown.height === height ? shown : { width, height }));
     const canvasSized = (width: number, height: number): CanvasRenderingContext2D | null => {
       const canvas = canvasRef.current;
       if (canvas === null) return null;
@@ -77,7 +62,7 @@ export function PreviewPicture({ connection, fit, showsSafeAreas, onReading }: {
         canvas.width = width;
         canvas.height = height;
       }
-      setSize((shown) => (shown !== null && shown.width === width && shown.height === height ? shown : { width, height }));
+      pictureSized(width, height);
       return canvas.getContext("2d");
     };
     const tellTheReading = (width: number, height: number, timestamp: number) => {
@@ -107,10 +92,12 @@ export function PreviewPicture({ connection, fit, showsSafeAreas, onReading }: {
             return;
           }
           case "image_pixels": {
-            const image = imageOfThePixels(inputEvent);
-            if (image === null) return notShown(`The preview can't draw ${inputEvent.format_wire_name} pixels.`);
-            canvasSized(image.width, image.height)?.putImageData(image, 0, 0);
-            tellTheReading(image.width, image.height, 0);
+            const canvas = canvasRef.current;
+            if (canvas === null) return;
+            const { width, height, format_wire_name: formatWireName, bytes_per_row: bytesPerRow, pixels } = inputEvent;
+            if (!drawThePortViewerPixels(canvas, width, height, formatWireName, bytesPerRow, pixels)) return notShown(`The preview can't draw ${formatWireName} pixels.`);
+            pictureSized(width, height);
+            tellTheReading(width, height, 0);
             return;
           }
           case "message":
