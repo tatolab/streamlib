@@ -375,6 +375,9 @@ pub(crate) fn texture_usages_to_wire(usage: TextureUsages) -> Vec<String> {
     if usage.contains(TextureUsages::RENDER_ATTACHMENT) {
         out.push("render_attachment".to_string());
     }
+    if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
+        out.push("depth_attachment".to_string());
+    }
     out
 }
 

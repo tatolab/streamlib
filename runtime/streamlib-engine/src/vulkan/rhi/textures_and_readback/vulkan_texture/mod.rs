@@ -22,7 +22,7 @@ use crate::core::rhi::{TextureFormat, TextureUsages};
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
-use streamlib_consumer_rhi::texture_format_to_vk;
+use streamlib_consumer_rhi::{texture_aspect_to_vk, texture_format_to_vk};
 
 /// Convert RHI TextureUsages to Vulkan usage flags.
 fn texture_usages_to_vk(usage: TextureUsages) -> vk::ImageUsageFlags {
@@ -42,6 +42,9 @@ fn texture_usages_to_vk(usage: TextureUsages) -> vk::ImageUsageFlags {
     }
     if usage.contains(TextureUsages::RENDER_ATTACHMENT) {
         flags |= vk::ImageUsageFlags::COLOR_ATTACHMENT;
+    }
+    if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
+        flags |= vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
     }
 
     // Ensure at least some usage is set

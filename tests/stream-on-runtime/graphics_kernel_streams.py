@@ -12,6 +12,7 @@ rendered.
 from tatolab.stream import StreamBuilder, graph_generator
 
 from graphics_kernel_probes import (
+    DepthTestedQuadsFrameProducer,
     FullscreenTriangleDrawProbe,
     GeometryBufferRefusalProbe,
     GraphicsBindingRefusalProbe,
@@ -57,6 +58,15 @@ def geometry_buffer_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
 @graph_generator
 def rendered_texture_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
     producer = stream_builder.add(RenderedTextureFrameProducer)
+    reader = stream_builder.add(RenderedFrameCpuReader)
+    stream_builder.connect(
+        producer.output("video_to_downstream"), reader.input("video_from_upstream")
+    )
+
+
+@graph_generator
+def depth_tested_quads_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
+    producer = stream_builder.add(DepthTestedQuadsFrameProducer)
     reader = stream_builder.add(RenderedFrameCpuReader)
     stream_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")

@@ -73,7 +73,7 @@ fn acquire_texture_through_the_helper_process_exchange(
             node_output_pool,
         )?;
         return Ok(PythonGpuSurfaceHandle::from_helper_checked_out_surface(
-            HelperCheckedOutSurface::Texture(acquired),
+            acquired,
         ));
     }
     let _ = texture_format;

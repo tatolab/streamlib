@@ -90,7 +90,8 @@ pub fn texture_to_tensor(
 }
 
 /// The tensor element type and channel count one pixel of `format` holds, or
-/// `None` for a format of more than one plane.
+/// `None` for a format of more than one plane or a depth format, which never
+/// travels between nodes.
 pub fn tensor_element_and_channels_of_one_pixel(
     format: TextureFormat,
 ) -> Option<(&'static str, u64)> {
@@ -104,7 +105,7 @@ pub fn tensor_element_and_channels_of_one_pixel(
             "float16"
         }
         TextureFormat::Rgba32Float | TextureFormat::R32Float => "float32",
-        TextureFormat::Nv12 => return None,
+        TextureFormat::Nv12 | TextureFormat::Depth32Float => return None,
     };
     Some((element, u64::from(format.channel_count()?)))
 }

@@ -93,13 +93,15 @@ pub(super) fn assign_texture_handle_id(
 
 /// The cross-process importability flavor an `acquire_texture` request can
 /// take on macOS — an image over a private IOSurface, for any single-plane
-/// format, when the device can create one. Everything else keeps the
-/// non-importable allocation, and a helper's later resolve refuses.
+/// format, when the device can create one. A depth texture never crosses, as
+/// only the draw that attaches it reads it, and no IOSurface holds depth.
+/// Everything else keeps the non-importable allocation, and a helper's later
+/// resolve refuses.
 pub(super) fn derive_texture_cross_process_importability(
     format: TextureFormat,
     device_supports_metal_objects_interop: bool,
 ) -> TextureCrossProcessImportability {
-    if device_supports_metal_objects_interop && format.plane_count() == 1 {
+    if device_supports_metal_objects_interop && format.plane_count() == 1 && !format.is_depth() {
         TextureCrossProcessImportability::IOSurface
     } else {
         TextureCrossProcessImportability::NotImportable

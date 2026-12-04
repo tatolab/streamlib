@@ -24,6 +24,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendDstColorFactor,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendSrcAlphaFactor,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendSrcColorFactor,
+    EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp,
     EscalateRequestRegisterGraphicsKernelPipelineStateDynamicState,
     EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode,
     EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationFrontFace,
@@ -277,10 +278,12 @@ pub(in super::super) fn handle_register_graphics_kernel(
 /// checked against the kernel's vertex input before anything binds; see
 /// [`resolve_and_check_the_geometry_of_one_draw`].
 ///
-/// Two shapes the wire carries have no host path and are refused rather than
-/// silently dropped: `depth_target_uuid`, because the offscreen pass attaches
-/// colour targets only so a depth attachment would never be tested against,
-/// and any count of colour targets other than exactly one.
+/// A kernel registered with a depth attachment format draws against
+/// `depth_target_uuid`, which the pass first clears to the depth its compare
+/// op lets every first fragment pass against; whether
+/// the target is present must agree with the kernel, which the host raises
+/// before anything is recorded. Any count of colour targets other than exactly
+/// one has no host path and is refused rather than silently dropped.
 ///
 /// Every binding error raises before anything is submitted, and names the
 /// kernel's own bindings so the caller can see what it should have supplied.
@@ -289,25 +292,14 @@ pub(in super::super) fn handle_run_graphics_draw(
     rid: String,
     req: EscalateRequestRunGraphicsDraw,
 ) -> EscalateResponse {
-    let unsupported = if req.depth_target_uuid.is_some() {
-        Some(
-            "depth_target_uuid is set, and the offscreen pass this op drives attaches colour \
-             targets only — the depth attachment would never be tested against"
-                .to_string(),
-        )
-    } else if req.color_target_uuids.len() != 1 {
-        Some(format!(
-            "color_target_uuids names {} targets; the pipeline is built for exactly one colour \
-             attachment",
-            req.color_target_uuids.len()
-        ))
-    } else {
-        None
-    };
-    if let Some(message) = unsupported {
+    if req.color_target_uuids.len() != 1 {
         return EscalateResponse::Err(EscalateResponseErr {
             request_id: rid,
-            message: format!("run_graphics_draw: {message}"),
+            message: format!(
+                "run_graphics_draw: color_target_uuids names {} targets; the pipeline is built \
+                 for exactly one colour attachment",
+                req.color_target_uuids.len()
+            ),
         });
     }
 
@@ -356,7 +348,7 @@ pub(in super::super) fn handle_run_graphics_draw(
 }
 
 /// Resolve every named binding onto the kernel's slots, render, and publish the
-/// layout each colour target was left in.
+/// layout each colour and depth target was left in.
 ///
 /// The plan is total and every surface is resolved before the first `set_*`
 /// call, so a refused draw never leaves the kernel holding a mix of this draw's
@@ -370,7 +362,9 @@ pub(super) fn bind_and_render_graphics_kernel(
 ) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
     use crate::core::error::Error;
     use crate::core::rhi::{DrawCall, DrawIndexedCall, ScissorRect, Viewport, VulkanLayout};
-    use crate::vulkan::rhi::{OffscreenColorTarget, OffscreenDraw, VulkanStage};
+    use crate::vulkan::rhi::{
+        OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw, VulkanStage,
+    };
 
     let (kernel, input_transition_recorder_slot) =
         held_kernel.kernel_and_input_transition_recorder_slot();
@@ -411,20 +405,19 @@ pub(super) fn bind_and_render_graphics_kernel(
         &bound_inputs,
     )?;
 
-    let mut color_targets = Vec::with_capacity(req.color_target_uuids.len());
-    for surface_id in &req.color_target_uuids {
+    // An attachment enters the pass from UNDEFINED, which discards what it
+    // held — so a binding reading the very image this draw renders into reads
+    // discarded pixels. A target carrying no image is its own error, raised
+    // where the attachment is built.
+    let resolve_attachment_target = |surface_id: &str, role: &str| {
         let registration = host_gpu_context
             .resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)
             .map_err(|e| {
                 Error::GpuError(format!(
-                    "colour target {surface_id:?} is not something this graph can resolve to a \
+                    "{role} target {surface_id:?} is not something this graph can resolve to a \
                      device texture: {e}"
                 ))
             })?;
-        // A colour target enters the pass from UNDEFINED, which discards what
-        // it held — so a binding reading the very image this draw renders into
-        // reads discarded pixels. A target carrying no image is its own error,
-        // raised where the attachment is built.
         let clashing_binding =
             registration
                 .texture()
@@ -437,14 +430,23 @@ pub(super) fn bind_and_render_graphics_kernel(
                 });
         if let Some(clashing) = clashing_binding {
             return Err(Error::GpuError(format!(
-                "binding `{}` (surface {:?}) and colour target {surface_id:?} name one texture; \
-                 the pass discards a colour target's contents on entry, so the binding would \
-                 read pixels this draw has already thrown away",
+                "binding `{}` (surface {:?}) and {role} target {surface_id:?} name one texture; \
+                 the pass discards a {role} target's contents on entry, so the binding would \
+                 read what this draw has already thrown away",
                 clashing.name, clashing.target_id
             )));
         }
-        color_targets.push(registration);
+        Ok(registration)
+    };
+    let mut color_targets = Vec::with_capacity(req.color_target_uuids.len());
+    for surface_id in &req.color_target_uuids {
+        color_targets.push(resolve_attachment_target(surface_id, "colour")?);
     }
+    let depth_target = req
+        .depth_target_uuid
+        .as_deref()
+        .map(|surface_id| resolve_attachment_target(surface_id, "depth"))
+        .transpose()?;
 
     for binding in &bound_inputs {
         match &binding.surface_bound_resource {
@@ -538,22 +540,41 @@ pub(super) fn bind_and_render_graphics_kernel(
             clear_color: Some([0.0, 0.0, 0.0, 0.0]),
         })
         .collect();
+    // Cleared to the depth the kernel's own test lets every first fragment
+    // pass against; a kernel with no test refuses the target in the render.
+    let clear_depth = match kernel.depth_stencil() {
+        crate::core::rhi::DepthStencilState::Enabled { depth_test, .. } => {
+            depth_test.depth_every_first_fragment_passes_against()
+        }
+        crate::core::rhi::DepthStencilState::Disabled => 1.0,
+    };
+    let depth_attachment = depth_target
+        .as_ref()
+        .map(|registration| OffscreenDepthTarget {
+            texture: registration.texture(),
+            clear_depth,
+        });
     let rendered = kernel.offscreen_render(
         req.frame_index,
         &attachments,
+        depth_attachment,
         (req.extent_width, req.extent_height),
         draw,
     );
     drop(attachments);
 
     // `offscreen_render` transitions each colour target into
-    // COLOR_ATTACHMENT_OPTIMAL and never tells its registration, so the record
-    // would otherwise keep claiming the pre-draw layout and the next consumer's
-    // barrier would name the wrong oldLayout. A refused draw transitioned
-    // nothing, so only a rendered one publishes.
+    // COLOR_ATTACHMENT_OPTIMAL, and the depth target into
+    // DEPTH_ATTACHMENT_OPTIMAL, and never tells their registrations, so the
+    // record would otherwise keep claiming the pre-draw layout and the next
+    // consumer's barrier would name the wrong oldLayout. A refused draw
+    // transitioned nothing, so only a rendered one publishes.
     rendered?;
     for registration in &color_targets {
         registration.update_layout(VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
+    }
+    if let Some(registration) = &depth_target {
+        registration.update_layout(VulkanLayout::DEPTH_ATTACHMENT_OPTIMAL);
     }
     let mut bound_surfaces = bound_surface_layout_publish_pairs(&bound_inputs);
     bound_surfaces.extend(
@@ -562,11 +583,18 @@ pub(super) fn bind_and_render_graphics_kernel(
             .cloned()
             .zip(color_targets.iter().cloned()),
     );
+    bound_surfaces.extend(
+        req.depth_target_uuid
+            .iter()
+            .cloned()
+            .zip(depth_target.iter().cloned()),
+    );
     let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         &bound_surfaces,
     );
     drop(color_targets);
+    drop(depth_target);
     drop(bound_inputs);
     Ok(texture_layouts_after_the_run)
 }
@@ -625,7 +653,8 @@ macro_rules! blend_op_from_wire {
 /// pipeline is actually built from, so the two shapes meet here.
 ///
 /// Refuses what a draw over this op has no path for — MSAA beyond one sample,
-/// other than exactly one colour attachment, either half of a depth attachment,
+/// other than exactly one colour attachment, half of a depth attachment, an
+/// `attachment_depth_format` naming a colour format,
 /// a vertex input that disagrees with itself, a colour format the texture
 /// vocabulary doesn't name, and a write mask naming a bit no channel owns.
 pub(super) fn graphics_pipeline_state_from_wire(
@@ -650,26 +679,39 @@ pub(super) fn graphics_pipeline_state_from_wire(
             p.attachment_color_formats.len()
         ));
     }
-    // The offscreen pass a draw runs through attaches colour targets only, so a
-    // pipeline declaring a depth attachment mismatches the rendering info at
-    // every draw. `run_graphics_draw` refuses `depth_target_uuid` for the same
-    // reason; refusing only there would let the mismatch be built at register
-    // time and surface as a driver error a draw away from its cause.
-    if p.depth_stencil_enabled {
-        return Err(
-            "depth_stencil_enabled is set, and the offscreen pass a draw runs through attaches \
-             colour targets only — a depth-testing pipeline has no attachment to test against"
-                .to_string(),
-        );
-    }
-    if p.attachment_depth_format.is_some() {
-        return Err(
-            "attachment_depth_format names a depth attachment, and the offscreen pass a draw runs \
-             through attaches colour targets only — the pipeline's formats would disagree with \
-             the pass at every draw"
-                .to_string(),
-        );
-    }
+    // A depth attachment with no test would be cleared and stored for nothing,
+    // and a test with no attachment has nothing to compare against, so the two
+    // halves arrive together or not at all.
+    let depth_format = match (&p.attachment_depth_format, p.depth_stencil_enabled) {
+        (None, false) => None,
+        (Some(format), true) => {
+            let format = parse_texture_format(format)
+                .map_err(|e| format!("attachment_depth_format: {e}"))?;
+            if !format.is_depth() {
+                return Err(format!(
+                    "attachment_depth_format is {:?}, a colour format; a depth attachment takes \
+                     a depth format such as {}",
+                    format.wire_name(),
+                    crate::core::rhi::TextureFormat::Depth32Float.wire_name()
+                ));
+            }
+            Some(format)
+        }
+        (None, true) => {
+            return Err(
+                "depth_stencil_enabled is set with no attachment_depth_format, so the depth test \
+                 has no attachment to compare against"
+                    .to_string(),
+            );
+        }
+        (Some(_), false) => {
+            return Err(
+                "attachment_depth_format names a depth attachment with depth_stencil_enabled \
+                 false; a depth attachment no test reads would be cleared and stored for nothing"
+                    .to_string(),
+            );
+        }
+    };
 
     let vertex_input =
         vertex_input_state_from_wire(&p.vertex_input_bindings, &p.vertex_input_attributes)?;
@@ -777,7 +819,18 @@ pub(super) fn graphics_pipeline_state_from_wire(
             parse_texture_format(format).map_err(|e| format!("attachment_color_formats: {e}"))?,
         );
     }
-    let attachment_formats = AttachmentFormats { color, depth: None };
+    let attachment_formats = AttachmentFormats {
+        color,
+        depth: depth_format,
+    };
+    let depth_stencil = if depth_format.is_some() {
+        DepthStencilState::Enabled {
+            depth_test: depth_compare_op_from_wire(p.depth_compare_op),
+            depth_write: p.depth_write,
+        }
+    } else {
+        DepthStencilState::Disabled
+    };
 
     let dynamic_state = match p.dynamic_state {
         EscalateRequestRegisterGraphicsKernelPipelineStateDynamicState::None => {
@@ -795,11 +848,28 @@ pub(super) fn graphics_pipeline_state_from_wire(
         multisample: MultisampleState {
             samples: p.multisample_samples,
         },
-        depth_stencil: DepthStencilState::Disabled,
+        depth_stencil,
         color_blend,
         attachment_formats,
         dynamic_state,
     })
+}
+
+fn depth_compare_op_from_wire(
+    op: EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp,
+) -> crate::core::rhi::DepthCompareOp {
+    use crate::core::rhi::DepthCompareOp;
+    use EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp as W;
+    match op {
+        W::Never => DepthCompareOp::Never,
+        W::Less => DepthCompareOp::Less,
+        W::Equal => DepthCompareOp::Equal,
+        W::LessOrEqual => DepthCompareOp::LessOrEqual,
+        W::Greater => DepthCompareOp::Greater,
+        W::NotEqual => DepthCompareOp::NotEqual,
+        W::GreaterOrEqual => DepthCompareOp::GreaterOrEqual,
+        W::Always => DepthCompareOp::Always,
+    }
 }
 
 /// The RHI vertex input the wire's two flat arrays describe, refusing

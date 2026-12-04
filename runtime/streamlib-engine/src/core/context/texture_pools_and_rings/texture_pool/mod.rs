@@ -736,6 +736,11 @@ impl TexturePool {
             TextureDescriptor::new(desc.width, desc.height, desc.format).with_usage(desc.usage);
 
         let texture = match desc.cross_process_importability {
+            // A depth texture is one pass's own attachment and never leaves the
+            // process, so it takes no exportable memory.
+            TextureCrossProcessImportability::NotImportable if desc.format.is_depth() => {
+                self.inner.device.create_texture_local(&texture_desc)?
+            }
             TextureCrossProcessImportability::NotImportable => {
                 self.inner.device.create_texture(&texture_desc)?
             }

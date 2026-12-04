@@ -56,6 +56,7 @@ pub(super) fn allocate_registered_texture_for_helper(
             );
             if importability == TextureCrossProcessImportability::NotImportable
                 && !device_capabilities.exports_dma_buf
+                && !parsed_format.is_depth()
             {
                 return Err(crate::core::error::Error::NotSupported(format!(
                     "acquire_texture: {} exports no DMA-BUF and cannot export a {} texture with \
@@ -189,6 +190,12 @@ pub(super) fn assign_texture_handle_id(
     Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
 )> {
     let handle_id = Uuid::new_v4().to_string();
+    // A depth texture never crosses: only the draw that attaches it reads it,
+    // in this process, so there is no memory to export and nothing for a
+    // helper to check out.
+    if texture.texture().format().is_depth() {
+        return Ok((handle_id, None, None));
+    }
     if let Some(store) = full.surface_store() {
         let host_device = full.host_vulkan_device_arc()?;
         // Single-writer-per-edge timelines. Escalate-IPC consumers
@@ -316,7 +323,8 @@ impl TextureExportCapabilitiesOfTheDevice {
 /// flavor, and OPAQUE_FD is kept to the CUDA-mappable formats within its
 /// fixed usage set. Only single-plane formats cross either way — a
 /// multi-plane registration ships one fd against N plane offsets, which
-/// every consumer import rejects. Everything else keeps the non-importable
+/// every consumer import rejects. A depth texture never crosses: only the
+/// draw that attaches it reads it. Everything else keeps the non-importable
 /// allocation, which the acquisition refuses where DMA-BUF is absent and a
 /// later cross-process import refuses by naming the flavor elsewhere.
 pub(super) fn derive_texture_cross_process_importability(
@@ -324,6 +332,9 @@ pub(super) fn derive_texture_cross_process_importability(
     usage: TextureUsages,
     device: TextureExportCapabilitiesOfTheDevice,
 ) -> TextureCrossProcessImportability {
+    if format.is_depth() {
+        return TextureCrossProcessImportability::NotImportable;
+    }
     let format_is_single_plane = format.plane_count() == 1;
     if !device.exports_dma_buf {
         return if device.allocates_the_request_as_an_opaque_fd_image() && format_is_single_plane {

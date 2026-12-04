@@ -265,6 +265,29 @@ fn import_timeline_edge_for_texture_check_out(
     })
 }
 
+/// A texture the parent allocated that never crosses to this helper: a depth
+/// texture, which only the parent's draw attaches. The helper holds its id
+/// and the release it owes, and has no pixels to read or image to import.
+pub(crate) struct HelperParentOnlyTexture {
+    pub(crate) surface_id: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: TextureFormat,
+    #[expect(
+        dead_code,
+        reason = "the field is the release; its Drop pays the parent"
+    )]
+    pub(crate) release_to_parent: Option<HelperSurfaceReleaseDebt>,
+}
+
+/// The refusal every pixel door gives a texture that never crossed.
+pub(crate) fn a_texture_that_never_crosses_has_no_pixels(surface_id: &str) -> PyErr {
+    PyRuntimeError::new_err(format!(
+        "texture {surface_id:?} is a depth texture, which stays with the draw that attaches it: \
+         a draw names it as its depth_target, and it has no pixels this node can read"
+    ))
+}
+
 impl HelperProcessGpuExchangeClient {
     pub(crate) fn acquire_texture(
         self: &Arc<Self>,
@@ -274,7 +297,7 @@ impl HelperProcessGpuExchangeClient {
         wire_format_name: &str,
         usage: &[String],
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
-    ) -> PyResult<HelperCheckedOutTextureSurface> {
+    ) -> PyResult<HelperCheckedOutSurface> {
         let op = PyDict::new(python);
         op.set_item("op", "acquire_texture")?;
         op.set_item("width", width)?;
@@ -295,6 +318,19 @@ impl HelperProcessGpuExchangeClient {
         self.note_the_pooled_frame_an_acquire_answered(&handle_id, &response)?;
         let release_to_parent =
             self.release_debt_unless_pooled(python, node_output_pool, &handle_id);
+        if let Some(format) =
+            TextureFormat::from_wire_name(wire_format_name).filter(TextureFormat::is_depth)
+        {
+            return Ok(HelperCheckedOutSurface::ParentOnlyTexture(
+                HelperParentOnlyTexture {
+                    surface_id: handle_id,
+                    width,
+                    height,
+                    format,
+                    release_to_parent,
+                },
+            ));
+        }
         let checked_out = python
             .detach(|| self.check_out_and_import(&handle_id))
             .map_err(|check_out_failure| {
@@ -312,7 +348,7 @@ impl HelperProcessGpuExchangeClient {
             )));
         };
         checked_out_texture.release_to_parent = release_to_parent;
-        Ok(checked_out_texture)
+        Ok(HelperCheckedOutSurface::Texture(checked_out_texture))
     }
 
     /// A texture pool slot's import, from the registration a checkout or a

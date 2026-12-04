@@ -13,7 +13,7 @@ use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
-use super::{HostVulkanTexture, texture_format_to_vk};
+use super::{HostVulkanTexture, texture_aspect_to_vk, texture_format_to_vk};
 
 impl HostVulkanTexture {
     /// Get the underlying Vulkan image handle.
@@ -104,7 +104,7 @@ impl HostVulkanTexture {
             .format(vk_format)
             .subresource_range(
                 vk::ImageSubresourceRange::builder()
-                    .aspect_mask(vk::ImageAspectFlags::COLOR)
+                    .aspect_mask(texture_aspect_to_vk(self.format))
                     .base_mip_level(0)
                     .level_count(1)
                     .base_array_layer(0)

@@ -382,3 +382,46 @@ fn geometry_buffer_usage_and_index_types_are_spelled_as_the_wire_spells_them() {
     assert_eq!(index_type_to_wire("uint16").unwrap(), ("uint16", 2));
     assert_eq!(index_type_to_wire("uint32").unwrap(), ("uint32", 4));
 }
+
+#[test]
+fn a_depth_test_carries_its_compare_op_against_a_depth32_float_attachment() {
+    assert_eq!(
+        depth_state_to_wire(None, None).unwrap(),
+        DepthStateOnTheWire {
+            depth_stencil_enabled: false,
+            depth_compare_op: "always",
+            depth_write: false,
+            attachment_depth_format: None,
+        },
+        "no depth_test is a pipeline with no depth attachment"
+    );
+    assert_eq!(
+        depth_state_to_wire(Some("less"), None).unwrap(),
+        DepthStateOnTheWire {
+            depth_stencil_enabled: true,
+            depth_compare_op: "less",
+            depth_write: true,
+            attachment_depth_format: Some("depth32_float"),
+        },
+        "a depth test writes depth unless told not to"
+    );
+    assert!(
+        !depth_state_to_wire(Some("greater_or_equal"), Some(false))
+            .unwrap()
+            .depth_write
+    );
+    Python::initialize();
+    Python::attach(|_| {
+        let refusal = depth_state_to_wire(None, Some(true))
+            .unwrap_err()
+            .to_string();
+        assert!(refusal.contains("no depth_test"), "{refusal}");
+        let refusal = depth_state_to_wire(Some("nearer"), None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("nearer") && refusal.contains("less_or_equal"),
+            "{refusal}"
+        );
+    });
+}

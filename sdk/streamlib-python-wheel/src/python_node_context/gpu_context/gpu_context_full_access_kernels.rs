@@ -45,8 +45,13 @@ impl PythonGpuContextFullAccess {
     /// `vertex_input` names the vertex buffers a draw binds, one mapping per
     /// buffer in binding order — `{"stride": …, "attributes": [{"location": …,
     /// "format": …, "offset": …}], "input_rate": "vertex"}`. Without it a
-    /// vertex stage fabricates its positions from `SV_VulkanVertexID`. The
-    /// pass attaches colour targets only, so there is no depth state.
+    /// vertex stage fabricates its positions from `SV_VulkanVertexID`.
+    ///
+    /// `depth_test` is the compare op a fragment's depth must pass against
+    /// the depth target, such as `"less"`; with it every `draw` names a
+    /// `depth_target` acquired as `depth32_float` with `depth_attachment`
+    /// usage. A fragment that passes writes its depth unless `depth_write` is
+    /// false. Without `depth_test` the kernel draws with no depth target.
     #[pyo3(signature = (
         color_attachment_formats,
         vertex_source = None,
@@ -67,6 +72,8 @@ impl PythonGpuContextFullAccess {
         color_blend = None,
         dynamic_state = "viewport_scissor",
         vertex_input = None,
+        depth_test = None,
+        depth_write = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -94,6 +101,8 @@ impl PythonGpuContextFullAccess {
         color_blend: Option<&Bound<'_, PyDict>>,
         dynamic_state: &str,
         vertex_input: Option<&Bound<'_, PyAny>>,
+        depth_test: Option<&str>,
+        depth_write: Option<bool>,
     ) -> PyResult<PythonGraphicsKernel> {
         raised_while_a_frame_runs(
             CallTooSlowForAFrame::CreatesAKernel,
@@ -122,6 +131,8 @@ impl PythonGpuContextFullAccess {
                     color_blend,
                     dynamic_state,
                     vertex_input,
+                    depth_test,
+                    depth_write,
                 },
             )?;
             // Neither and both are refused engine-side, in the one place the
@@ -172,6 +183,8 @@ impl PythonGpuContextFullAccess {
             color_blend,
             dynamic_state,
             vertex_input,
+            depth_test,
+            depth_write,
         );
         Err(gpu_unreachable_from_a_helper_process_error())
     }

@@ -161,21 +161,10 @@ fn a_sampled_texture_with_an_anisotropic_repeating_sampler_constructs() {
 )]
 #[test]
 fn constructs_kernel_with_depth_stencil_enabled() {
-    // Smoke test: pipeline creation succeeds when both
-    // `depth_stencil = Enabled` and `attachment_formats.depth =
-    // Some(...)` are set. This locks the *creation* path threading
-    // `VkPipelineDepthStencilStateCreateInfo` through to the
-    // pipeline builder — but does NOT lock depth-correctness
-    // rendering, because depth Texture allocation depends on
-    // `streamlib-consumer-rhi::TextureFormat` gaining depth
-    // variants (tracked under the Graphics Kernel Buildout
-    // milestone). A driver bug that silently ignored
-    // `depth_test_enable` while accepting the pipeline create call
-    // would still pass this test; the offscreen depth-ordering
-    // test that would catch it is the deferred follow-up.
-    // Validation layers (`VK_LOADER_LAYERS_ENABLE=*validation*`)
-    // exercise the spec-VUID side of pipeline creation and cover
-    // the "did we forget to plumb depth state" failure mode.
+    // Pipeline creation succeeds when both `depth_stencil = Enabled` and
+    // `attachment_formats.depth = Some(...)` are set. That the depth test
+    // then orders fragments is locked end to end through the escalate draw:
+    // `a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first`.
     let device = match try_vulkan_device() {
         Some(d) => d,
         None => return,
@@ -195,7 +184,7 @@ fn constructs_kernel_with_depth_stencil_enabled() {
     };
     pipeline_state.attachment_formats = AttachmentFormats {
         color: vec![TextureFormat::Bgra8Unorm],
-        depth: Some(crate::core::rhi::DepthFormat::D32Sfloat),
+        depth: Some(TextureFormat::Depth32Float),
     };
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let kernel = VulkanGraphicsKernel::new(&device, &descriptor)
@@ -429,6 +418,7 @@ fn dispatch_without_setting_bindings_fails_loud() {
                 texture: &color_target,
                 clear_color: None,
             }],
+            None,
             (16, 16),
             OffscreenDraw::Draw(draw),
         )

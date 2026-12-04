@@ -496,6 +496,13 @@ impl PythonGraphicsKernel {
     /// reads `index_count` indices of `index_type` from `first_index` — all of
     /// them by default — each offset by `vertex_offset`. Without one it reads
     /// `vertex_count` vertices from `first_vertex`.
+    ///
+    /// A kernel created with a `depth_test` draws against `depth_target`,
+    /// which the pass clears first so every first fragment passes the test:
+    /// to 1.0, or to 0.0 for `greater` and `greater_or_equal`. The fragment
+    /// the test keeps at each pixel wins whatever order the shapes are drawn
+    /// in. A kernel
+    /// created without one takes no `depth_target`.
     #[pyo3(signature = (
         bindings,
         color_targets,
@@ -511,6 +518,7 @@ impl PythonGraphicsKernel {
         index_count = None,
         first_index = 0,
         vertex_offset = 0,
+        depth_target = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -533,6 +541,7 @@ impl PythonGraphicsKernel {
         index_count: Option<u32>,
         first_index: u32,
         vertex_offset: i32,
+        depth_target: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
@@ -597,6 +606,9 @@ impl PythonGraphicsKernel {
                     &target?,
                 )?)?;
             }
+            let depth_target_surface_id = depth_target
+                .map(|target| bound_surface_id("depth target", target))
+                .transpose()?;
             if target_surface_ids.len() != 1 {
                 return Err(PyValueError::new_err(format!(
                     "this draw names {} colour targets; the pipeline is built for exactly one \
@@ -621,6 +633,7 @@ impl PythonGraphicsKernel {
                     kernel_id: &self.kernel_id,
                     bindings: &wire_bindings,
                     color_target_surface_ids: &target_surface_ids,
+                    depth_target_surface_id: depth_target_surface_id.as_deref(),
                     push_constants_hex: &encode_lowercase_hex(push_constants),
                     vertex_count,
                     instance_count,
@@ -651,6 +664,7 @@ impl PythonGraphicsKernel {
                 index_count,
                 first_index,
                 vertex_offset,
+                depth_target,
             );
             Err(gpu_unreachable_from_a_helper_process_error())
         }

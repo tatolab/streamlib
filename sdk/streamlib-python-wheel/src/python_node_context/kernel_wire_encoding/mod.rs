@@ -297,6 +297,68 @@ const GRAPHICS_FRONT_FACE_WIRE_NAMES: &[&str] = &["clockwise", "counter_clockwis
 
 const GRAPHICS_DYNAMIC_STATE_WIRE_NAMES: &[&str] = &["none", "viewport_scissor"];
 
+const DEPTH_COMPARE_OP_WIRE_NAMES: &[&str] = &[
+    "always",
+    "equal",
+    "greater",
+    "greater_or_equal",
+    "less",
+    "less_or_equal",
+    "never",
+    "not_equal",
+];
+
+/// The one depth format a depth target is acquired in, and so the one a
+/// depth-tested pipeline declares.
+const DEPTH_ATTACHMENT_FORMAT_WIRE_NAME: &str = "depth32_float";
+
+/// The depth fields of a pipeline's wire document.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct DepthStateOnTheWire {
+    pub(super) depth_stencil_enabled: bool,
+    pub(super) depth_compare_op: &'static str,
+    pub(super) depth_write: bool,
+    pub(super) attachment_depth_format: Option<&'static str>,
+}
+
+/// The depth fields for `create_graphics_kernel(depth_test=, depth_write=)`.
+///
+/// No `depth_test` is a pipeline with no depth attachment; one is a compare op
+/// against a `depth32_float` attachment every draw then names, writing depth
+/// unless `depth_write` is false. `depth_write` alone describes a test that
+/// is not there, so it is refused rather than ignored.
+pub(super) fn depth_state_to_wire(
+    depth_test: Option<&str>,
+    depth_write: Option<bool>,
+) -> PyResult<DepthStateOnTheWire> {
+    match depth_test {
+        None => {
+            if depth_write.is_some() {
+                return Err(PyValueError::new_err(
+                    "depth_write says whether a depth-tested fragment writes its depth, and this \
+                     kernel has no depth_test; pass depth_test too, such as \"less\"",
+                ));
+            }
+            Ok(DepthStateOnTheWire {
+                depth_stencil_enabled: false,
+                depth_compare_op: "always",
+                depth_write: false,
+                attachment_depth_format: None,
+            })
+        }
+        Some(compare_op) => Ok(DepthStateOnTheWire {
+            depth_stencil_enabled: true,
+            depth_compare_op: parse_wire_vocabulary_word(
+                "depth test",
+                compare_op,
+                DEPTH_COMPARE_OP_WIRE_NAMES,
+            )?,
+            depth_write: depth_write.unwrap_or(true),
+            attachment_depth_format: Some(DEPTH_ATTACHMENT_FORMAT_WIRE_NAME),
+        }),
+    }
+}
+
 const COLOR_BLEND_FACTOR_WIRE_NAMES: &[&str] = &[
     "constant_alpha",
     "constant_color",
@@ -361,17 +423,17 @@ pub(super) struct GraphicsPipelineStateArguments<'a, 'py> {
     pub(super) color_blend: Option<&'a Bound<'py, PyDict>>,
     pub(super) dynamic_state: &'a str,
     pub(super) vertex_input: Option<&'a Bound<'py, PyAny>>,
+    pub(super) depth_test: Option<&'a str>,
+    pub(super) depth_write: Option<bool>,
 }
 
 /// Flatten the pipeline state into the one-level document the wire carries.
 ///
 /// Every field is present because the wire is flat — JSON has no sum types —
-/// and the flags decide which ones mean anything. Two groups are pinned here
-/// rather than offered as arguments, because a caller could only ever set them
-/// to a shape that fails:
-/// - `multisample_samples`, since the host builds single-sampled pipelines only.
-/// - the depth fields, since the offscreen pass a draw runs attaches colour
-///   targets only.
+/// and the flags decide which ones mean anything. `multisample_samples` is
+/// pinned here rather than offered as an argument, because the host builds
+/// single-sampled pipelines only, so a caller could only ever set it to a
+/// shape that fails.
 pub(super) fn graphics_pipeline_state_to_wire<'py>(
     python: Python<'py>,
     state: &GraphicsPipelineStateArguments<'_, '_>,
@@ -429,9 +491,13 @@ pub(super) fn graphics_pipeline_state_to_wire<'py>(
         vertex_input_to_wire(python, state.vertex_input)?;
     wire.set_item("vertex_input_bindings", vertex_input_bindings)?;
     wire.set_item("vertex_input_attributes", vertex_input_attributes)?;
-    wire.set_item("depth_stencil_enabled", false)?;
-    wire.set_item("depth_write", false)?;
-    wire.set_item("depth_compare_op", "always")?;
+    let depth = depth_state_to_wire(state.depth_test, state.depth_write)?;
+    wire.set_item("depth_stencil_enabled", depth.depth_stencil_enabled)?;
+    wire.set_item("depth_write", depth.depth_write)?;
+    wire.set_item("depth_compare_op", depth.depth_compare_op)?;
+    if let Some(format) = depth.attachment_depth_format {
+        wire.set_item("attachment_depth_format", format)?;
+    }
     wire.set_item(
         "color_write_mask",
         color_write_channels_to_wire(state.color_write_channels)?,

@@ -61,7 +61,7 @@ pub use external_handle::{RhiExternalHandle, RhiPixelBufferExport, RhiPixelBuffe
 pub(crate) use graphics_kernel::reconcile_graphics_binding_declarations;
 pub use graphics_kernel::{
     AttachmentFormats, BlendFactor, BlendOp, ColorBlendAttachment, ColorBlendState, ColorWriteMask,
-    CullMode, DepthCompareOp, DepthFormat, DepthStencilState, DrawCall, DrawIndexedCall, FrontFace,
+    CullMode, DepthCompareOp, DepthStencilState, DrawCall, DrawIndexedCall, FrontFace,
     GraphicsBindingDeclaration, GraphicsBindingKind, GraphicsBindingSpec, GraphicsDynamicState,
     GraphicsKernelDescriptor, GraphicsPipelineState, GraphicsPushConstants, GraphicsShaderStage,
     GraphicsShaderStageFlags, GraphicsStage, IndexType, MultisampleState, PolygonMode,

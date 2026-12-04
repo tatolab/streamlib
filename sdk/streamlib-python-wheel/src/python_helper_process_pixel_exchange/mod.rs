@@ -69,8 +69,8 @@ use linux::{
 };
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{
-    HelperCheckedOutStorageBuffer, HelperCheckedOutTextureSurface,
-    IOSurfaceMachPortExportDescription,
+    HelperCheckedOutStorageBuffer, HelperCheckedOutTextureSurface, HelperParentOnlyTexture,
+    IOSurfaceMachPortExportDescription, a_texture_that_never_crosses_has_no_pixels,
 };
 #[cfg(target_os = "macos")]
 use macos::{

@@ -34,11 +34,13 @@ pub enum TextureFormat {
     R32Float = 9,
     /// Two 16-bit float channels.
     Rg16Float = 10,
+    /// One 32-bit float depth value, for a render pass's depth attachment.
+    Depth32Float = 11,
 }
 
 impl TextureFormat {
     /// Every format, in discriminant order.
-    pub const EVERY_FORMAT: [Self; 11] = [
+    pub const EVERY_FORMAT: [Self; 12] = [
         Self::Rgba8Unorm,
         Self::Rgba8UnormSrgb,
         Self::Bgra8Unorm,
@@ -50,6 +52,7 @@ impl TextureFormat {
         Self::R16Float,
         Self::R32Float,
         Self::Rg16Float,
+        Self::Depth32Float,
     ];
 
     /// Bytes per pixel for this format.
@@ -61,11 +64,12 @@ impl TextureFormat {
             Self::Nv12 => 1, // Planar format, varies per plane
             Self::R8Unorm => 1,
             Self::R16Float => 2,
-            Self::R32Float | Self::Rg16Float => 4,
+            Self::R32Float | Self::Rg16Float | Self::Depth32Float => 4,
         }
     }
 
-    /// How many colour channels one pixel holds; `None` for a planar format.
+    /// How many colour channels one pixel holds; `None` for a planar format
+    /// or a depth format, which holds no colour.
     pub fn channel_count(&self) -> Option<u32> {
         match self {
             Self::Rgba8Unorm
@@ -76,8 +80,14 @@ impl TextureFormat {
             | Self::Rgba32Float => Some(4),
             Self::Rg16Float => Some(2),
             Self::R8Unorm | Self::R16Float | Self::R32Float => Some(1),
-            Self::Nv12 => None,
+            Self::Nv12 | Self::Depth32Float => None,
         }
+    }
+
+    /// Whether this format holds depth for a render pass's depth attachment
+    /// rather than colour.
+    pub fn is_depth(&self) -> bool {
+        matches!(self, Self::Depth32Float)
     }
 
     /// Whether this format has an sRGB transfer function.
@@ -99,7 +109,8 @@ impl TextureFormat {
             | Self::R8Unorm
             | Self::R16Float
             | Self::R32Float
-            | Self::Rg16Float => 1,
+            | Self::Rg16Float
+            | Self::Depth32Float => 1,
         }
     }
 
@@ -142,7 +153,7 @@ impl TextureFormat {
             Self::R16Float => Some(crate::PixelFormat::R16Float),
             Self::R32Float => Some(crate::PixelFormat::R32Float),
             Self::Rg16Float => Some(crate::PixelFormat::Rg16Float),
-            Self::Nv12 => None,
+            Self::Nv12 | Self::Depth32Float => None,
         }
     }
 
@@ -175,6 +186,7 @@ impl TextureFormat {
             Self::R16Float => "r16_float",
             Self::R32Float => "r32_float",
             Self::Rg16Float => "rg16_float",
+            Self::Depth32Float => "depth32_float",
         }
     }
 }
@@ -204,11 +216,17 @@ impl TextureUsages {
     pub const STORAGE_BINDING: Self = Self(1 << 3);
     /// Can be used as a render target.
     pub const RENDER_ATTACHMENT: Self = Self(1 << 4);
+    /// Can be used as a render pass's depth attachment.
+    pub const DEPTH_ATTACHMENT: Self = Self(1 << 5);
     /// What an image CUDA maps always carries: the copies that fill and
     /// read it back, and the texture- and surface-object bindings.
     pub const EVERY_USAGE_A_CUDA_MAPPED_IMAGE_CARRIES: Self = Self(
         Self::COPY_SRC.0 | Self::COPY_DST.0 | Self::TEXTURE_BINDING.0 | Self::STORAGE_BINDING.0,
     );
+    /// Every usage a depth texture may carry: its pass's attachment and the
+    /// copies every texture rides.
+    pub const EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY: Self =
+        Self(Self::DEPTH_ATTACHMENT.0 | Self::COPY_SRC.0 | Self::COPY_DST.0);
 
     pub fn contains(&self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -225,7 +243,12 @@ impl TextureUsages {
     /// constants are silently dropped so unknown future flags don't
     /// trip the receiver.
     pub fn from_bits_truncate(bits: u32) -> Self {
-        const ALL: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4);
+        const ALL: u32 = TextureUsages::COPY_SRC.0
+            | TextureUsages::COPY_DST.0
+            | TextureUsages::TEXTURE_BINDING.0
+            | TextureUsages::STORAGE_BINDING.0
+            | TextureUsages::RENDER_ATTACHMENT.0
+            | TextureUsages::DEPTH_ATTACHMENT.0;
         Self(bits & ALL)
     }
 }
@@ -268,6 +291,7 @@ mod cuda_mappable_format_tests {
         assert!(!TextureFormat::Bgra8Unorm.is_cuda_mappable());
         assert!(!TextureFormat::Bgra8UnormSrgb.is_cuda_mappable());
         assert!(!TextureFormat::Nv12.is_cuda_mappable());
+        assert!(!TextureFormat::Depth32Float.is_cuda_mappable());
     }
 }
 
@@ -307,6 +331,7 @@ mod layout_tests {
         assert_eq!(TextureFormat::R16Float as u32, 8);
         assert_eq!(TextureFormat::R32Float as u32, 9);
         assert_eq!(TextureFormat::Rg16Float as u32, 10);
+        assert_eq!(TextureFormat::Depth32Float as u32, 11);
     }
 
     #[test]
@@ -334,6 +359,7 @@ mod layout_tests {
         assert_eq!(TextureUsages::TEXTURE_BINDING.bits(), 1 << 2);
         assert_eq!(TextureUsages::STORAGE_BINDING.bits(), 1 << 3);
         assert_eq!(TextureUsages::RENDER_ATTACHMENT.bits(), 1 << 4);
+        assert_eq!(TextureUsages::DEPTH_ATTACHMENT.bits(), 1 << 5);
     }
 
     #[test]

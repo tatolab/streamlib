@@ -17,7 +17,6 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateGraphicsBindingKind, EscalateRequestRegisterGraphicsKernel,
     EscalateRequestRegisterGraphicsKernelBinding,
     EscalateRequestRegisterGraphicsKernelPipelineState,
-    EscalateRequestRegisterGraphicsKernelPipelineStateAttachmentDepthFormat,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendColorOp,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendDstAlphaFactor,
@@ -50,6 +49,7 @@ use crate::core::rhi::{
 };
 
 mod binding_planner_tests;
+mod depth_tested_draw_tests;
 mod geometry_buffer_draw_tests;
 mod graphics_draw_rendering_and_synchronisation_tests;
 mod graphics_kernel_registration_and_refusal_tests;
@@ -222,6 +222,21 @@ fn make_run_req(
         viewport: None,
         scissor: None,
     }
+}
+
+/// One `run_graphics_draw` through the op handler, answered.
+fn draw(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    run: EscalateRequestRunGraphicsDraw,
+) -> EscalateResponse {
+    handle_escalate_op(
+        sandbox,
+        registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        EscalateRequest::RunGraphicsDraw(run),
+    )
+    .expect("must produce a response")
 }
 
 fn register_graphics_kernel_or_panic(

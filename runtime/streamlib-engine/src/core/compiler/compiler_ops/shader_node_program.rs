@@ -194,7 +194,10 @@ impl ShaderNodeImageInputBacking {
                 Some(Self::SampledOneChannelTexture)
             }
             TextureFormat::Rg16Float => Some(Self::SampledTwoChannelTexture),
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12 => None,
+            TextureFormat::Bgra8Unorm
+            | TextureFormat::Bgra8UnormSrgb
+            | TextureFormat::Nv12
+            | TextureFormat::Depth32Float => None,
         }
     }
 
@@ -211,7 +214,10 @@ impl ShaderNodeImageInputBacking {
             TextureFormat::R16Float => Some(Self::R16FloatPixelBuffer),
             TextureFormat::R32Float => Some(Self::R32FloatPixelBuffer),
             TextureFormat::Rg16Float => Some(Self::Rg16FloatPixelBuffer),
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12 => None,
+            TextureFormat::Bgra8Unorm
+            | TextureFormat::Bgra8UnormSrgb
+            | TextureFormat::Nv12
+            | TextureFormat::Depth32Float => None,
         }
     }
 

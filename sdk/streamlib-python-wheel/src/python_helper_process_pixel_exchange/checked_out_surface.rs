@@ -22,6 +22,7 @@ use super::{
 #[cfg(target_os = "macos")]
 use super::{
     HelperIOSurfaceCpuLock, HelperIOSurfacePixelBufferPoolSlotImport, HelperIOSurfaceUseCountClaim,
+    HelperParentOnlyTexture,
 };
 
 /// The refusal every pixel-shaped door gives a tensor surface.
@@ -105,6 +106,8 @@ pub(crate) enum HelperCheckedOutSurface {
     Texture(HelperCheckedOutTextureSurface),
     #[cfg(target_os = "linux")]
     AcquiredDeviceTexture(HelperAcquiredTexture),
+    #[cfg(target_os = "macos")]
+    ParentOnlyTexture(HelperParentOnlyTexture),
     StorageBuffer(HelperCheckedOutStorageBuffer),
 }
 
@@ -115,6 +118,8 @@ impl HelperCheckedOutSurface {
             Self::Texture(texture_surface) => &texture_surface.surface_id,
             #[cfg(target_os = "linux")]
             Self::AcquiredDeviceTexture(acquired_texture) => &acquired_texture.surface_id,
+            #[cfg(target_os = "macos")]
+            Self::ParentOnlyTexture(parent_only_texture) => &parent_only_texture.surface_id,
             Self::StorageBuffer(storage_buffer) => &storage_buffer.surface_id,
         }
     }
@@ -144,6 +149,12 @@ impl HelperCheckedOutSurface {
                 acquired_texture.width,
                 acquired_texture.height,
                 acquired_texture.format.wire_name(),
+            ),
+            #[cfg(target_os = "macos")]
+            Self::ParentOnlyTexture(parent_only_texture) => pixels(
+                parent_only_texture.width,
+                parent_only_texture.height,
+                parent_only_texture.format.wire_name(),
             ),
             Self::StorageBuffer(storage_buffer) => {
                 GpuSurfaceGeometry::TensorStorageBuffer(storage_buffer.tensor_layout.clone())
