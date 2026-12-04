@@ -29,6 +29,9 @@ dependencies = [
 [project.entry-points."tatolab.nodes"]
 FaceLandmarks = "tatolab.ai:FaceLandmarks"
 
+[tool.tatolab.catalog]
+category = "Effects"
+
 [project.urls]
 Homepage = "https://tatolab.com"
 Install = "https://tatolab.com/docs/install"
@@ -51,6 +54,7 @@ exclude = ["**/__pycache__"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["python"]
 
 [tool.pyright]
 include = ["python", "tests"]

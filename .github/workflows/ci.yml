@@ -673,6 +673,13 @@ jobs:
             (cd "packages/$module" && "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v)
           done
 
+      # The model nodes' reading of a model's answer into what each node hands
+      # on, with no model loaded and no GPU.
+      - name: tatolab-ai suite
+        working-directory: packages/tatolab-ai
+        run: |
+          "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
+
       - name: Driver-search tests against the lend
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream

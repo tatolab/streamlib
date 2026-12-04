@@ -144,10 +144,10 @@ def FaceLandmarks(
     face_points: OutputPin[
         Annotated[
             Tensor,
+            # A literal, as the catalog reads each description out of the source.
             Description(
-                f"The face's {FACE_POINT_COUNT} points as a GPU tensor named "
-                f"`{FACE_POINTS_TENSOR_NAME}`, float32 `[{FACE_POINT_COUNT}, 3]`: x and y as "
-                "fractions of the frame from its top-left corner, and z, depth on the scale of x"
+                "The face's 478 points as a GPU tensor named points, float32 [478, 3]: x and y "
+                "as fractions of the frame from its top-left corner, and z, depth on the scale of x"
             ),
             Label("Face points"),
         ]
