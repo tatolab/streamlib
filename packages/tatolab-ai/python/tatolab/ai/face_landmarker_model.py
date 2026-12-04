@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -16,6 +17,7 @@ __all__ = [
     "FACE_LANDMARKER_MODEL_SHA256",
     "FACE_LANDMARKER_MODEL_URL",
     "MODEL_CACHE_DIRECTORY",
+    "MODEL_FETCH_TIMEOUT_S",
     "ModelFileNotAsPinned",
     "face_landmarker_model_file",
 ]
@@ -28,6 +30,9 @@ FACE_LANDMARKER_MODEL_SHA256 = (
     "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
 )
 MODEL_CACHE_DIRECTORY = Path.home() / ".cache" / "tatolab" / "models"
+
+#: How long the fetch waits for the server to connect or send more bytes before it gives up.
+MODEL_FETCH_TIMEOUT_S = 30.0
 
 
 class ModelFileNotAsPinned(Exception):
@@ -46,11 +51,13 @@ def face_landmarker_model_file(
     cache_directory: Path = MODEL_CACHE_DIRECTORY,
     url: str = FACE_LANDMARKER_MODEL_URL,
     sha256: str = FACE_LANDMARKER_MODEL_SHA256,
+    timeout_s: float = MODEL_FETCH_TIMEOUT_S,
 ) -> Path:
     """The model file in `cache_directory`, fetched from `url` when the cache holds none with
     the bytes `sha256` names. A fetch lands in a file of its own and moves into place only once
     its hash checks, so a download cut short, or two at once, never leaves a model that is not
-    the pinned one. Raises `ModelFileNotAsPinned` when the fetched bytes differ."""
+    the pinned one. Raises `ModelFileNotAsPinned` when the fetched bytes differ, and `OSError`
+    when the server sends nothing for `timeout_s` seconds."""
     cached_model = cache_directory / f"face_landmarker-{sha256[:16]}.task"
     if cached_model.is_file() and sha256_of(cached_model) == sha256:
         return cached_model
@@ -61,7 +68,11 @@ def face_landmarker_model_file(
     os.close(descriptor)
     fetched = Path(fetching)
     try:
-        urllib.request.urlretrieve(url, fetched)
+        with (
+            urllib.request.urlopen(url, timeout=timeout_s) as response,
+            open(fetched, "wb") as landing,
+        ):
+            shutil.copyfileobj(response, landing)
         fetched_sha256 = sha256_of(fetched)
         if fetched_sha256 != sha256:
             raise ModelFileNotAsPinned(

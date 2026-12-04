@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import hashlib
+import socket
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -72,3 +75,37 @@ def test_a_cached_file_of_other_bytes_is_fetched_again(
     model = face_landmarker_model_file(cache, served_model, MODEL_SHA256)
 
     assert model.read_bytes() == MODEL_BYTES
+
+
+@pytest.fixture
+def silent_server() -> Iterator[str]:
+    """A server that takes the connection and never answers."""
+    listening = socket.create_server(("127.0.0.1", 0))
+    accepted: list[socket.socket] = []
+
+    def accept() -> None:
+        try:
+            connection, _ = listening.accept()
+            accepted.append(connection)
+        except OSError:
+            pass
+
+    accepting = threading.Thread(target=accept, daemon=True)
+    accepting.start()
+    try:
+        yield f"http://127.0.0.1:{listening.getsockname()[1]}/face_landmarker.task"
+    finally:
+        listening.close()
+        for connection in accepted:
+            connection.close()
+
+
+def test_a_server_that_sends_nothing_gives_up_and_leaves_nothing(
+    tmp_path: Path, silent_server: str
+) -> None:
+    cache = tmp_path / "cache"
+
+    with pytest.raises(OSError):
+        face_landmarker_model_file(cache, silent_server, MODEL_SHA256, timeout_s=0.2)
+
+    assert list(cache.iterdir()) == []
