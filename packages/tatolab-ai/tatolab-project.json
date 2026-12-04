@@ -1,6 +1,6 @@
 {
   "dependencies": [],
-  "description": "Model nodes, one per model: Face Landmarks finds a face's points, its expressions and where the head is.",
+  "description": "Model nodes, one per model: Estimate depth, Face landmarks, Optical flow and Segment body parts.",
   "name": "AI",
   "project": "34edd174-98b3-43ec-ba43-672a91ff353a"
 }

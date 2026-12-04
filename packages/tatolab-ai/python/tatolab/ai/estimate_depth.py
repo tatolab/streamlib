@@ -110,7 +110,7 @@ def model_input_kernel_of_side(
 
 
 @node.meta(
-    category="AI",
+    category="Effects/AI",
     description="Estimate how near each pixel of each frame is with Depth Anything, as a "
     "one-channel depth texture.",
 )
