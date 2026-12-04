@@ -436,3 +436,28 @@ fn a_vertex_input_past_what_every_device_supports_is_refused_by_name() {
         .expect_err("an attribute starting past byte 2047 must be refused");
     assert!(message.contains("starts at byte 2048"), "{message}");
 }
+
+#[test]
+fn a_vertex_attribute_whose_addresses_would_be_misaligned_is_refused_by_name() {
+    let mut misaligned_offset = baseline_pipeline_state();
+    misaligned_offset.vertex_input_bindings = vec![vertex_binding(0, 12)];
+    misaligned_offset.vertex_input_attributes = vec![vertex_attribute(0, 0, 2)];
+    let message = graphics_pipeline_state_from_wire(misaligned_offset)
+        .expect_err("a float attribute at byte 2 is misaligned");
+    assert!(
+        message.contains("at byte 2") && message.contains("multiples of 4"),
+        "{message}"
+    );
+
+    let mut misaligned_stride = baseline_pipeline_state();
+    misaligned_stride.vertex_input_bindings = vec![vertex_binding(0, 10)];
+    misaligned_stride.vertex_input_attributes = vec![vertex_attribute(0, 0, 0)];
+    let message = graphics_pipeline_state_from_wire(misaligned_stride)
+        .expect_err("a 10-byte stride misaligns every other float vertex");
+    assert!(message.contains("10-byte stride"), "{message}");
+
+    let mut aligned = baseline_pipeline_state();
+    aligned.vertex_input_bindings = vec![vertex_binding(0, 12)];
+    aligned.vertex_input_attributes = vec![vertex_attribute(0, 0, 4)];
+    graphics_pipeline_state_from_wire(aligned).expect("offset 4 of a 12-byte stride is aligned");
+}

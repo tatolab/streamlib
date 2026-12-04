@@ -909,6 +909,15 @@ fn vertex_input_state_from_wire(
             W::Rgba8Snorm => VertexAttributeFormat::Rgba8Snorm,
             W::Rgba8Unorm => VertexAttributeFormat::Rgba8Unorm,
         };
+        let component_size = format.component_byte_size();
+        if wire.offset % component_size != 0 || binding.stride % component_size != 0 {
+            return Err(format!(
+                "vertex input location {} reads its {component_size}-byte components at byte {} \
+                 of a {}-byte stride; both must be multiples of {component_size}, or the \
+                 attribute's addresses are misaligned",
+                wire.location, wire.offset, binding.stride
+            ));
+        }
         let attribute_end = u64::from(wire.offset) + u64::from(format.byte_size());
         if binding.stride != 0 && attribute_end > u64::from(binding.stride) {
             return Err(format!(
