@@ -307,6 +307,12 @@ pub struct GraphNodePortOnTheWire {
     /// group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_group_slot: Option<PinGroupSlotOnTheWire>,
+    /// On the input named after one of the node type's pin groups, the group whose slots it
+    /// counts, as `describe_node_types` lists it; absent on every other port. A node holding no
+    /// slot of the group still marks it, so a reader tells the count apart from a plain integer
+    /// input without describing the node type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts_the_pin_group: Option<String>,
 }
 
 /// An output port's stream facts as `graph` serves them, tagged by the name of the port's pin

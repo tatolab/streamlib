@@ -1025,6 +1025,13 @@ export interface GraphNodePortOnTheWire {
    * group.
    */
   pin_group_slot?: PinGroupSlotOnTheWire | null;
+  /**
+   * On the input named after one of the node type's pin groups, the group whose slots it
+   * counts, as `describe_node_types` lists it; absent on every other port. A node holding no
+   * slot of the group still marks it, so a reader tells the count apart from a plain integer
+   * input without describing the node type.
+   */
+  counts_the_pin_group?: string | null;
 }
 
 /**

@@ -9346,6 +9346,13 @@
               }
             ],
             "description": "The slot of the node type's pin group this port belongs to; absent on a port of no\ngroup."
+          },
+          "counts_the_pin_group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On the input named after one of the node type's pin groups, the group whose slots it\ncounts, as `describe_node_types` lists it; absent on every other port. A node holding no\nslot of the group still marks it, so a reader tells the count apart from a plain integer\ninput without describing the node type."
           }
         },
         "required": [

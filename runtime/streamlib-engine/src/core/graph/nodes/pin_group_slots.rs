@@ -43,6 +43,14 @@ impl GraphNode {
             .map(|group| (group, slot_port))
     }
 
+    /// The pin group whose slots the input `input_name` counts: the group it is named after;
+    /// `None` for an input of no group's name.
+    pub fn the_pin_group_counted_by(&self, input_name: &str) -> Option<&PinGroupDescriptor> {
+        self.pin_groups
+            .iter()
+            .find(|group| group.name == input_name)
+    }
+
     /// How many slots each of its pin groups holds now, in the order they are declared.
     pub(crate) fn slot_counts_held(&self) -> Vec<usize> {
         self.pin_groups
