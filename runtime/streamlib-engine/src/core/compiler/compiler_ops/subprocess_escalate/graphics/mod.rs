@@ -4,6 +4,8 @@
 //! Graphics kernels a helper process registers and draws with.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod geometry_buffers;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_and_macos;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod neither_linux_nor_macos;
@@ -11,8 +13,10 @@ mod neither_linux_nor_macos;
 mod tests;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use geometry_buffers::handle_create_geometry_buffer;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use linux_and_macos::{handle_register_graphics_kernel, handle_run_graphics_draw};
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) use neither_linux_nor_macos::{
-    handle_register_graphics_kernel, handle_run_graphics_draw,
+    handle_create_geometry_buffer, handle_register_graphics_kernel, handle_run_graphics_draw,
 };

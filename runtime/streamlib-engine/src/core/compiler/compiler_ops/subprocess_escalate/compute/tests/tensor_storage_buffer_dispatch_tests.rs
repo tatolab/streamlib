@@ -183,7 +183,7 @@ fn registered_sentinel_filled_tensor(
         .escalate(|full| {
             let tensor = sentinel_filled_tensor_storage_buffer(full)?;
             full.host_inner()
-                .register_storage_buffer_in_the_parent_wide_map(surface_id, tensor.clone());
+                .register_buffer_in_the_parent_wide_map(surface_id, tensor.clone());
             Ok(tensor)
         })
         .expect("a registered tensor")
@@ -242,7 +242,7 @@ fn a_dispatch_writes_the_tensor_storage_buffer_its_surface_id_names() {
     );
     sandbox
         .host_inner()
-        .unregister_storage_buffer_from_the_parent_wide_map(&surface_id);
+        .unregister_buffer_from_the_parent_wide_map(&surface_id);
 }
 
 /// A published tensor id whose slot has been recycled is refused by name, and
@@ -284,7 +284,7 @@ fn a_retired_tensor_frame_id_is_refused_and_writes_nothing() {
     );
     sandbox
         .host_inner()
-        .unregister_storage_buffer_from_the_parent_wide_map(&pool_slot);
+        .unregister_buffer_from_the_parent_wide_map(&pool_slot);
     sandbox
         .host_inner()
         .lease_aware_pool_minted_frame_generations()

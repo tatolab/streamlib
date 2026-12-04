@@ -1,50 +1,44 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""What a graphics kernel cannot be asked for, read off the surface a node is handed.
+"""What a graphics kernel offers and refuses, read off the surface a node is handed.
 
 The runtime's own classes are held to these Protocols member for member, so a
-parameter that reappears on either one fails here or at the conformance gate.
+parameter that appears or vanishes on either one fails here or at the
+conformance gate.
 """
 
 import inspect
 
-from tatolab.stream import GpuContextFullAccess, GraphicsKernel
+from tatolab.stream import GeometryBuffer, GpuContextFullAccess, GraphicsKernel
 
 
-def test_a_draw_takes_no_vertex_buffer_no_index_buffer_and_no_depth_target():
-    """The recon constraints, stated where a caller meets them.
-
-    No escalate op mints a `VertexBuffer` or an `IndexBuffer`, and the
-    offscreen pass a draw runs attaches colour targets only — so the honest
-    surface is one that cannot ask for them at all. Asserted against the
-    signature rather than a refusal message, because a parameter that quietly
-    reappears is exactly what this forbids.
-    """
+def test_a_draw_binds_vertex_and_index_buffers_but_no_depth_target():
+    """Geometry reaches a draw through the buffers `create_geometry_buffer`
+    makes; the offscreen pass attaches colour targets only, so no depth knob."""
     parameters = inspect.signature(GraphicsKernel.draw).parameters
-    unsupported = [
-        name
-        for name in parameters
-        if "vertex_buffer" in name or "index_buffer" in name or "depth" in name
-    ]
-    assert unsupported == [], (
-        f"a draw cannot honour {unsupported}: no escalate op mints a vertex or "
-        "index buffer, and the pass attaches colour targets only"
+    for name in ("vertex_buffers", "index_buffer", "index_type", "index_count",
+                 "first_index", "vertex_offset", "vertex_count"):
+        assert name in parameters, f"a draw takes `{name}`"
+    assert parameters["vertex_count"].default is None, (
+        "an indexed draw counts indices, so vertex_count is optional"
     )
-    assert "vertex_count" in parameters, (
-        "the vertices are the shaders' own — a draw still says how many of them"
-    )
+    depth = [name for name in parameters if "depth" in name]
+    assert depth == [], f"the pass attaches colour targets only: {depth}"
 
 
-def test_a_graphics_kernel_carries_no_depth_or_vertex_input_state():
-    """The pipeline the wire builds has no depth attachment and no vertex
-    input, so neither is a knob `create_graphics_kernel` offers."""
+def test_a_graphics_kernel_declares_vertex_input_but_no_depth_or_multisample_state():
+    """The pipeline the wire builds takes a vertex input, and is single-sampled
+    and colour-only."""
     parameters = inspect.signature(GpuContextFullAccess.create_graphics_kernel).parameters
-    unsupported = [
-        name
-        for name in parameters
-        if "depth" in name or "vertex_input" in name or "multisample" in name
-    ]
+    assert parameters["vertex_input"].default is None
+    unsupported = [name for name in parameters if "depth" in name or "multisample" in name]
     assert unsupported == [], (
         f"the graphics kernel builds single-sampled colour-only pipelines: {unsupported}"
     )
+
+
+def test_a_geometry_buffer_is_made_from_bytes_for_named_roles():
+    parameters = inspect.signature(GpuContextFullAccess.create_geometry_buffer).parameters
+    assert list(parameters) == ["self", "data", "usage"]
+    assert {"byte_size", "usage"} <= set(dir(GeometryBuffer))

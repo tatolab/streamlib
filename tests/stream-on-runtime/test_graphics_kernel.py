@@ -15,7 +15,9 @@ over is that the draw runs, and that every way of getting the bindings wrong is
 refused with a message naming what the shaders actually declare — the stage
 claim before a kernel exists, the rest before any GPU work is submitted.
 
-That a draw asks for no vertex buffer, index buffer or depth target is read
+A node also draws indexed geometry out of vertex and index buffers it made,
+and a draw that would read past either, or bind one in a role it was not made
+for, is refused before submission. That a draw asks for no depth target is read
 off the declared surface in the stream suite.
 
 Every probe runs in its own node interpreter and reports one
@@ -50,6 +52,10 @@ PROBE_STREAMS = {
     "RenderedFrameCpuReader": (
         graphics_kernel_streams.rendered_texture_frame_read_through_cpu_downstream
     ),
+    "IndexedQuadsFrameReader": (
+        graphics_kernel_streams.indexed_quads_frame_read_through_cpu_downstream
+    ),
+    "GeometryBufferRefusalProbe": graphics_kernel_streams.geometry_buffer_refusal_probe_alone,
 }
 
 
@@ -98,8 +104,10 @@ def test_a_rendered_texture_is_read_through_cpu_in_a_downstream_interpreter(
     """A render target a Python node drew into crosses to another node
     interpreter, whose `cpu()` reads exactly the pixels the pass painted — on
     whatever flavour the device carries a render target across with."""
-    observed = run_probe(start_tatolabd_running_stream, "RenderedFrameCpuReader")
+    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "RenderedFrameCpuReader"))
 
+
+def assert_the_two_halves(observed: dict) -> None:
     assert observed["shape"] == [SURFACE_HEIGHT, SURFACE_WIDTH, 4]
     assert observed["every_left_pixel_is_the_left_colour"], (
         f"left half reads {observed['top_left_pixel']} at (0, 0), expected {LEFT_HALF_RGBA}"
@@ -108,6 +116,41 @@ def test_a_rendered_texture_is_read_through_cpu_in_a_downstream_interpreter(
         f"right half reads {observed['bottom_right_pixel']} at the last pixel, "
         f"expected {RIGHT_HALF_RGBA}"
     )
+
+
+@pytest.mark.requires_gpu
+def test_a_python_node_draws_indexed_quads_out_of_its_own_geometry_buffers(
+    start_tatolabd_running_stream,
+):
+    """Two quads, eight vertices of position and colour, twelve 16-bit indices:
+    the halves read back exactly only if the indices, both attributes and the
+    stride all reached the pipeline."""
+    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "IndexedQuadsFrameReader"))
+
+
+@pytest.mark.requires_gpu
+def test_a_draw_reading_past_its_geometry_or_binding_it_in_the_wrong_role_is_refused(
+    start_tatolabd_running_stream,
+):
+    observed = run_probe(start_tatolabd_running_stream, "GeometryBufferRefusalProbe")
+
+    past = observed["index_past_the_vertices"]
+    assert "names vertex 8" in past and "hold 8 vertex" in past, past
+    assert "the index buffer holds 12" in observed["more_indices_than_the_buffer_holds"], (
+        observed["more_indices_than_the_buffer_holds"]
+    )
+    wrong_role = observed["vertex_buffer_bound_as_index"]
+    assert "index" in wrong_role and "vertex only" in wrong_role, wrong_role
+    assert "reads vertices 0..9" in observed["more_vertices_than_the_buffer_holds"], (
+        observed["more_vertices_than_the_buffer_holds"]
+    )
+    assert "stride of 16" in observed["attribute_past_the_stride"], (
+        observed["attribute_past_the_stride"]
+    )
+    assert "usage" in observed["empty_usage"], observed["empty_usage"]
+    assert observed["drew_after_the_refusals"] is True
+    assert observed["vertex_buffer_usage"] == ["vertex"]
+    assert observed["vertex_buffer_byte_size"] == 8 * 24
 
 
 @pytest.mark.requires_gpu
@@ -274,11 +317,10 @@ def test_a_draw_naming_anything_but_one_colour_target_is_refused(
 def test_a_draw_offers_no_argument_for_the_shapes_the_host_cannot_honour(
     start_tatolabd_running_stream,
 ):
-    """The signature test's runtime twin: passing one anyway is a `TypeError`
-    naming the keyword, not a silently dropped argument."""
+    """The signature test's runtime twin: passing a depth target anyway is a
+    `TypeError` naming the keyword, not a silently dropped argument."""
     observed = run_probe(start_tatolabd_running_stream, "GraphicsPassShapeRefusalProbe")
 
-    for keyword in ("vertex_buffers", "index_buffer", "depth_target"):
-        refusal = observed[keyword]
-        assert keyword in refusal, f"must name the keyword it refuses: {refusal}"
-        assert "unexpected keyword argument" in refusal, refusal
+    refusal = observed["depth_target"]
+    assert "depth_target" in refusal, f"must name the keyword it refuses: {refusal}"
+    assert "unexpected keyword argument" in refusal, refusal

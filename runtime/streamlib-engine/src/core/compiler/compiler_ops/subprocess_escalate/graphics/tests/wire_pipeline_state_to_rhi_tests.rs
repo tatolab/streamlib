@@ -310,40 +310,129 @@ fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
     let message = graphics_pipeline_state_from_wire(unowned_write_mask)
         .expect_err("a bit no channel owns must be refused");
     assert!(message.contains("no colour channel owns"), "{message}");
+}
 
-    // The draw op refuses `vertex_buffers` for the same reason. A
-    // pipeline pulling from a vertex binding would otherwise register
-    // and then be refused at every draw, for a buffer no escalate op
-    // can mint to fill it.
+fn vertex_binding(
+    binding: u32,
+    stride: u32,
+) -> EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding {
+    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding {
+        binding,
+        stride,
+        input_rate:
+            EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate::Vertex,
+    }
+}
+
+fn vertex_attribute(
+    location: u32,
+    binding: u32,
+    offset: u32,
+) -> EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute {
+    EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute {
+        location,
+        binding,
+        format:
+            EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat::Rg32Float,
+        offset,
+    }
+}
+
+#[test]
+fn a_vertex_input_reaches_the_rhi_pipeline_state_binding_for_binding() {
     let mut buffer_fed_vertices = baseline_pipeline_state();
-    buffer_fed_vertices.vertex_input_bindings = vec![
-        EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding {
-            binding: 0,
-            stride: 12,
-            input_rate:
-                EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate::Vertex,
-        },
-    ];
-    let message = graphics_pipeline_state_from_wire(buffer_fed_vertices)
-        .expect_err("a vertex binding no buffer can fill must be refused");
+    buffer_fed_vertices.vertex_input_bindings = vec![vertex_binding(0, 16)];
+    buffer_fed_vertices.vertex_input_attributes =
+        vec![vertex_attribute(0, 0, 0), vertex_attribute(1, 0, 8)];
+    let state = graphics_pipeline_state_from_wire(buffer_fed_vertices)
+        .expect("a self-consistent vertex input is accepted");
+    let crate::core::rhi::VertexInputState::Buffers {
+        bindings,
+        attributes,
+    } = state.vertex_input
+    else {
+        panic!("a declared vertex input must reach the RHI as buffers");
+    };
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0].stride, 16);
+    assert_eq!(
+        attributes
+            .iter()
+            .map(|attribute| (attribute.location, attribute.offset))
+            .collect::<Vec<_>>(),
+        vec![(0, 0), (1, 8)]
+    );
+
+    let state = graphics_pipeline_state_from_wire(baseline_pipeline_state())
+        .expect("no vertex input is accepted");
+    assert!(matches!(
+        state.vertex_input,
+        crate::core::rhi::VertexInputState::None
+    ));
+}
+
+#[test]
+fn a_vertex_input_that_disagrees_with_itself_is_refused_by_name() {
+    let mut undeclared_binding = baseline_pipeline_state();
+    undeclared_binding.vertex_input_bindings = vec![vertex_binding(0, 8)];
+    undeclared_binding.vertex_input_attributes = vec![vertex_attribute(0, 1, 0)];
+    let message = graphics_pipeline_state_from_wire(undeclared_binding)
+        .expect_err("an attribute reading an undeclared binding must be refused");
+    assert!(message.contains("location 0 reads binding 1"), "{message}");
+
+    let mut repeated_binding = baseline_pipeline_state();
+    repeated_binding.vertex_input_bindings = vec![vertex_binding(0, 8), vertex_binding(0, 8)];
+    let message = graphics_pipeline_state_from_wire(repeated_binding)
+        .expect_err("a binding declared twice must be refused");
+    assert!(message.contains("binding 0 twice"), "{message}");
+
+    let mut repeated_location = baseline_pipeline_state();
+    repeated_location.vertex_input_bindings = vec![vertex_binding(0, 16)];
+    repeated_location.vertex_input_attributes =
+        vec![vertex_attribute(0, 0, 0), vertex_attribute(0, 0, 8)];
+    let message = graphics_pipeline_state_from_wire(repeated_location)
+        .expect_err("a location declared twice must be refused");
+    assert!(message.contains("location 0 twice"), "{message}");
+
+    let mut past_the_stride = baseline_pipeline_state();
+    past_the_stride.vertex_input_bindings = vec![vertex_binding(0, 12)];
+    past_the_stride.vertex_input_attributes = vec![vertex_attribute(0, 0, 8)];
+    let message = graphics_pipeline_state_from_wire(past_the_stride)
+        .expect_err("an attribute past its binding's stride must be refused");
     assert!(
-        message.contains("no escalate op mints a VertexBuffer"),
+        message.contains("bytes 8..16") && message.contains("stride of 12"),
         "{message}"
     );
-    assert!(message.contains("gl_VertexIndex"), "{message}");
+}
 
-    let mut unfed_attributes = baseline_pipeline_state();
-    unfed_attributes.vertex_input_attributes = vec![
-        EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute {
-            location: 0,
-            binding: 0,
-            format:
-                EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat::Rgb32Float,
-            offset: 0,
-        },
-    ];
-    let message = graphics_pipeline_state_from_wire(unfed_attributes)
-        .expect_err("an attribute with no binding it could be fed from must be refused");
-    assert!(message.contains("pulled from a"), "{message}");
-    assert!(message.contains("gl_VertexIndex"), "{message}");
+#[test]
+fn a_vertex_input_past_what_every_device_supports_is_refused_by_name() {
+    let mut binding_past_the_floor = baseline_pipeline_state();
+    binding_past_the_floor.vertex_input_bindings = vec![vertex_binding(16, 8)];
+    let message = graphics_pipeline_state_from_wire(binding_past_the_floor)
+        .expect_err("binding 16 is past the 16 bindings every device supports");
+    assert!(
+        message.contains("binding 16") && message.contains("0..16"),
+        "{message}"
+    );
+
+    let mut stride_past_the_floor = baseline_pipeline_state();
+    stride_past_the_floor.vertex_input_bindings = vec![vertex_binding(0, 2049)];
+    let message = graphics_pipeline_state_from_wire(stride_past_the_floor)
+        .expect_err("a stride past 2048 bytes must be refused");
+    assert!(message.contains("stride of 2049"), "{message}");
+
+    let mut location_past_the_floor = baseline_pipeline_state();
+    location_past_the_floor.vertex_input_bindings = vec![vertex_binding(0, 8)];
+    location_past_the_floor.vertex_input_attributes = vec![vertex_attribute(16, 0, 0)];
+    let message = graphics_pipeline_state_from_wire(location_past_the_floor)
+        .expect_err("location 16 is past the 16 attributes every device supports");
+    assert!(message.contains("location 16"), "{message}");
+
+    let mut offset_past_the_floor = baseline_pipeline_state();
+    offset_past_the_floor.vertex_input_bindings = vec![vertex_binding(0, 0)];
+    offset_past_the_floor.vertex_input_attributes = vec![vertex_attribute(0, 0, 2048)];
+    let message = graphics_pipeline_state_from_wire(offset_past_the_floor)
+        .expect_err("an attribute starting past byte 2047 must be refused");
+    assert!(message.contains("starts at byte 2048"), "{message}");
 }

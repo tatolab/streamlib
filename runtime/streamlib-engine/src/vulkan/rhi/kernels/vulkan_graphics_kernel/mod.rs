@@ -496,6 +496,12 @@ impl VulkanGraphicsKernel {
         self.cached_descriptor_sets_in_flight
     }
 
+    /// The vertex buffers the pipeline pulls from and the attributes it reads
+    /// out of them, as declared at construction.
+    pub fn vertex_input(&self) -> &crate::core::rhi::VertexInputState {
+        &self.host_inner().pipeline_state.vertex_input
+    }
+
     pub fn set_sampled_texture(
         &self,
         frame_index: u32,

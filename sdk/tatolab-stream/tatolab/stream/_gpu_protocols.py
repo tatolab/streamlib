@@ -272,6 +272,7 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         color_write_channels: str = "rgba",
         color_blend: Mapping[str, str] | None = None,
         dynamic_state: str = "viewport_scissor",
+        vertex_input: Sequence[Mapping[str, Any]] | None = None,
     ) -> GraphicsKernel:
         """Build a graphics kernel from Slang sources, or from pre-compiled SPIR-V.
 
@@ -280,11 +281,17 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         its binding names from them — those names are what `draw` resolves
         against. Re-creating an identical kernel is free of compilation.
 
-        Each stage takes `*_source` or `*_spirv`, never both. The vertices are
-        the shaders' own: no vertex or index buffer is reachable from a Python
-        node, so a vertex stage fabricates its positions from
-        `SV_VulkanVertexID`. The pass attaches colour targets only, so the
-        pipeline carries no depth state.
+        Each stage takes `*_source` or `*_spirv`, never both. The pass attaches
+        colour targets only, so the pipeline carries no depth state.
+
+        `vertex_input` names the vertex buffers every draw binds, one mapping
+        per buffer in binding order: `{"stride": 20, "attributes":
+        [{"location": 0, "format": "rg32_float", "offset": 0}, …],
+        "input_rate": "vertex"}`. `input_rate` is `vertex` (the default) or
+        `instance`; each `format` is one of `r32_float`, `rg32_float`,
+        `rgb32_float`, `rgba32_float`, their `_uint` and `_sint` forms,
+        `rgba8_unorm` or `rgba8_snorm`. Without it the vertex stage fabricates
+        its positions from `SV_VulkanVertexID`.
 
         `bindings` optionally asserts the shape against reflection — `{name:
         kind}`, or `{name: (kind, stages)}` to assert which stages read a
@@ -331,6 +338,18 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         Ray tracing is a tier a device has or lacks. Without it — every macOS
         device, since MoltenVK exposes no `VK_KHR_ray_tracing_pipeline` — this,
         `build_triangles_blas` and `build_tlas` raise naming the absent tier.
+        """
+        ...
+
+    def create_geometry_buffer(
+        self, data: bytes, usage: Sequence[str]
+    ) -> GeometryBuffer:
+        """A buffer a graphics draw pulls vertices or indices from, filled with `data`.
+
+        `usage` is some of `vertex` and `index`: a draw binds the buffer in
+        those roles and is refused in any other. Created in `setup()`, it lives
+        as long as the returned object does; the engine frees it once no draw
+        still reads it.
         """
         ...
 
@@ -560,11 +579,17 @@ class GraphicsKernel(Protocol):
         bindings: dict[str, GpuSurfaceHandle | str],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
-        vertex_count: int,
+        vertex_count: int | None = None,
         instance_count: int = 1,
         first_vertex: int = 0,
         first_instance: int = 0,
         push_constants: bytes | None = None,
+        vertex_buffers: Sequence[GeometryBuffer] = (),
+        index_buffer: GeometryBuffer | None = None,
+        index_type: str = "uint32",
+        index_count: int | None = None,
+        first_index: int = 0,
+        vertex_offset: int = 0,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
@@ -578,8 +603,31 @@ class GraphicsKernel(Protocol):
         shaders' own reflection, never from the caller. A `storage_buffer`
         binding takes a tensor surface, as `ComputeKernel.dispatch` does.
 
+        `vertex_buffers` fills the kernel's `vertex_input`, one geometry buffer
+        per binding in order. With an `index_buffer` the draw is indexed: it
+        reads `index_count` indices of `index_type` (`uint16` or `uint32`) from
+        `first_index`, all of them by default, each offset by `vertex_offset`.
+        Without one it reads `vertex_count` vertices from `first_vertex`. A
+        draw that would read a vertex, an instance or an index past the end of
+        its buffer raises naming it, before anything is submitted.
+
         Returns when the GPU work has retired and the pixels are visible.
         """
+        ...
+
+
+@runtime_backed_protocol
+class GeometryBuffer(Protocol):
+    """A vertex or index buffer the engine holds, filled once from a node's bytes."""
+
+    @property
+    def byte_size(self) -> int:
+        """How many bytes the buffer holds."""
+        ...
+
+    @property
+    def usage(self) -> list[str]:
+        """What a draw may bind the buffer as: some of `vertex` and `index`."""
         ...
 
 

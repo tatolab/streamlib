@@ -15,6 +15,7 @@ use streamlib_scope::CallTooSlowForAFrame;
 use crate::python_helper_process_pixel_exchange::{
     HelperProcessGraphicsKernelRegistration, HelperProcessRayTracingKernelRegistration,
 };
+use crate::python_node_context::PythonGeometryBuffer;
 use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
@@ -22,8 +23,8 @@ use crate::python_node_context::kernel_wire_encoding::{
     GraphicsPipelineStateArguments, RAY_TRACING_BINDING_KIND_WIRE_NAMES,
     RAY_TRACING_SHADER_STAGE_WIRE_BITS, declared_staged_kernel_bindings_to_wire,
     encode_little_endian_f32_hex, encode_little_endian_u32_hex, encode_lowercase_hex,
-    graphics_pipeline_state_to_wire, ray_tracing_shader_groups_to_wire, ray_tracing_stages_to_wire,
-    tlas_instances_to_wire,
+    geometry_buffer_usage_to_wire, graphics_pipeline_state_to_wire,
+    ray_tracing_shader_groups_to_wire, ray_tracing_stages_to_wire, tlas_instances_to_wire,
 };
 use crate::python_node_context::kernels::{
     PythonAccelerationStructureHandle, PythonGraphicsKernel, PythonRayTracingKernel,
@@ -41,10 +42,11 @@ impl PythonGpuContextFullAccess {
     /// its binding names from them — those names are what `draw` resolves
     /// against. Re-creating an identical kernel is free of compilation.
     ///
-    /// The vertices are the shaders' own: no escalate op mints a vertex or
-    /// index buffer, so a vertex stage fabricates its positions from
-    /// `SV_VulkanVertexID`, and the pipeline carries no vertex input state. The
-    /// pass attaches colour targets only, so there is no depth state either.
+    /// `vertex_input` names the vertex buffers a draw binds, one mapping per
+    /// buffer in binding order — `{"stride": …, "attributes": [{"location": …,
+    /// "format": …, "offset": …}], "input_rate": "vertex"}`. Without it a
+    /// vertex stage fabricates its positions from `SV_VulkanVertexID`. The
+    /// pass attaches colour targets only, so there is no depth state.
     #[pyo3(signature = (
         color_attachment_formats,
         vertex_source = None,
@@ -64,6 +66,7 @@ impl PythonGpuContextFullAccess {
         color_write_channels = "rgba",
         color_blend = None,
         dynamic_state = "viewport_scissor",
+        vertex_input = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -90,6 +93,7 @@ impl PythonGpuContextFullAccess {
         color_write_channels: &str,
         color_blend: Option<&Bound<'_, PyDict>>,
         dynamic_state: &str,
+        vertex_input: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PythonGraphicsKernel> {
         raised_while_a_frame_runs(
             CallTooSlowForAFrame::CreatesAKernel,
@@ -117,6 +121,7 @@ impl PythonGpuContextFullAccess {
                     color_write_channels,
                     color_blend,
                     dynamic_state,
+                    vertex_input,
                 },
             )?;
             // Neither and both are refused engine-side, in the one place the
@@ -166,7 +171,40 @@ impl PythonGpuContextFullAccess {
             color_write_channels,
             color_blend,
             dynamic_state,
+            vertex_input,
         );
+        Err(gpu_unreachable_from_a_helper_process_error())
+    }
+
+    /// Create a buffer a graphics draw pulls vertices or indices from, filled
+    /// with `data`.
+    ///
+    /// `usage` is some of `"vertex"` and `"index"`: a draw binds the buffer in
+    /// those roles and is refused in any other. Created once in `setup()`, it
+    /// lives as long as the returned object does.
+    #[pyo3(signature = (data, usage))]
+    fn create_geometry_buffer(
+        &self,
+        python: Python<'_>,
+        data: &[u8],
+        usage: Vec<String>,
+    ) -> PyResult<PythonGeometryBuffer> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(exchange_client) = &self.helper_process_exchange_client {
+            let usage = geometry_buffer_usage_to_wire(&usage)?;
+            let surface_id = exchange_client.create_geometry_buffer(
+                python,
+                &encode_lowercase_hex(data),
+                &usage,
+            )?;
+            return Ok(PythonGeometryBuffer {
+                surface_id,
+                byte_size: data.len() as u64,
+                usage,
+                helper_process_exchange_client: Some(Arc::clone(exchange_client)),
+            });
+        }
+        let _ = (python, data, usage);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 

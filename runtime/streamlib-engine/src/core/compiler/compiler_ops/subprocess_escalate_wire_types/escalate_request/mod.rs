@@ -76,6 +76,9 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "copy_surface_to_surface")]
     CopySurfaceToSurface(EscalateRequestCopySurfaceToSurface),
 
+    #[serde(rename = "create_geometry_buffer")]
+    CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer),
+
     #[serde(rename = "fail_the_node")]
     FailTheNode(EscalateRequestFailTheNode),
 

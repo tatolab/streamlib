@@ -9,10 +9,10 @@ its own and reports one `MARKER:PROBE_RESULT` JSON line.
 
 What is worth breaking a build over is that a Python node can render a
 pass — a fullscreen triangle sampling an acquired texture into an acquired
-colour target, with no application-supplied bridge and no vertex buffer
-anywhere — and that every way of getting the bindings wrong is refused by name:
-the stage ones before a kernel exists, the rest before any GPU work is
-submitted.
+colour target, with no application-supplied bridge, and indexed geometry out of
+vertex and index buffers it made — and that every way of getting the bindings
+or the geometry wrong is refused by name: the stage ones before a kernel
+exists, the rest before any GPU work is submitted.
 """
 
 import json
@@ -64,8 +64,8 @@ RESULT_MARKER = "MARKER:PROBE_RESULT "
 # shader declares it, and a draw resolves against it.
 SOURCE_BINDING = "source_image"
 
-# The vertices are the shaders' own: no escalate op mints a vertex buffer, so
-# the positions come out of the vertex index.
+# The vertices are the shaders' own: the positions come out of the vertex
+# index, so the pass needs no vertex buffer.
 FULL_SCREEN_TRIANGLE_VERTEX_SLANG = """\
 float4 main(uint vertex_index : SV_VulkanVertexID) : SV_Position {
     float2 corner = float2((vertex_index << 1) & 2, vertex_index & 2);
@@ -419,8 +419,6 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
             )
         )
         return {
-            "vertex_buffers": _refusal_of(lambda: draw_with(vertex_buffers=[])),
-            "index_buffer": _refusal_of(lambda: draw_with(index_buffer=None)),
             "depth_target": _refusal_of(lambda: draw_with(depth_target=color_target)),
             "two_color_targets": two_color_targets,
             "no_color_target": no_color_target,
@@ -431,12 +429,12 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
 @node.meta(description="Pass shapes a Python draw cannot ask for")
 @node(execution="manual")
 def GraphicsPassShapeRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
-    """Vertex buffers, an index buffer and a depth target are not arguments.
+    """A depth target is not an argument, and one colour target is the only count.
 
-    No escalate op mints a vertex or an index buffer, and the offscreen pass a
-    draw runs attaches colour targets only — so rather than accepting the
-    argument and dropping it, the surface has no such argument, and the
-    attachment count it does take is checked before anything is submitted.
+    The offscreen pass a draw runs attaches colour targets only — so rather
+    than accepting a depth target and dropping it, the surface has no such
+    argument, and the attachment count it does take is checked before anything
+    is submitted.
     """
     _GraphicsPassShapeRefusalProbe().report_from(ctx)
 
@@ -453,6 +451,23 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {{
         : float4(0.0, 0.0, 1.0, 1.0);
 }}
 """
+
+
+def _send_the_rendered_frame_each_tick(
+    video_to_downstream, color_target
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """What both producers do once they have drawn: resend the one frame, since
+    a bag written before the reader's interpreter subscribed is lost."""
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        if color_target is None:
+            return
+        video_to_downstream.write(
+            TextureToWrite.of_texture(color_target, ColorInfo()),
+            timestamp_ns=ctx.time,
+        )
+
+    return each_frame
 
 
 @node(execution="continuous", interval_ms=10)
@@ -488,15 +503,190 @@ def RenderedTextureFrameProducer(
         _report(lambda: {"failure": "the producer: " + traceback.format_exc()})
         raise
 
-    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        if _color_target is None:
-            return
-        video_to_downstream.write(
-            TextureToWrite.of_texture(_color_target, ColorInfo()),
-            timestamp_ns=ctx.time,
+    return _send_the_rendered_frame_each_tick(video_to_downstream, _color_target)
+
+
+# Two quads, each a flat colour carried per vertex: position (two floats) then
+# colour (four floats), 24 bytes a vertex. The left quad is the left half's
+# colour and the right quad the right half's, so the frame the reader checks
+# is painted only if the indices, both attributes and the stride all landed.
+INDEXED_QUADS_VERTEX_STRIDE = 24
+INDEXED_QUADS_VERTEX_INPUT = [
+    {
+        "stride": INDEXED_QUADS_VERTEX_STRIDE,
+        "attributes": [
+            {"location": 0, "format": "rg32_float", "offset": 0},
+            {"location": 1, "format": "rgba32_float", "offset": 8},
+        ],
+    }
+]
+
+POSITION_AND_COLOR_VERTEX_SLANG = """\
+struct VertexInput {
+    [[vk::location(0)]] float2 position : POSITION;
+    [[vk::location(1)]] float4 color : COLOR;
+};
+struct VertexOutput {
+    float4 position : SV_Position;
+    float4 color : COLOR;
+};
+VertexOutput main(VertexInput input) {
+    VertexOutput output;
+    output.position = float4(input.position, 0.0, 1.0);
+    output.color = input.color;
+    return output;
+}
+"""
+
+VERTEX_COLOR_FRAGMENT_SLANG = """\
+float4 main(float4 fragment_position : SV_Position, float4 color : COLOR) : SV_Target {
+    return color;
+}
+"""
+
+
+def _indexed_quads_vertex_bytes() -> bytes:
+    def quad(left: float, right: float, rgba: list[int]) -> list[list[float]]:
+        color = [channel / 255.0 for channel in rgba]
+        return [
+            [left, -1.0, *color],
+            [right, -1.0, *color],
+            [right, 1.0, *color],
+            [left, 1.0, *color],
+        ]
+
+    vertices = quad(-1.0, 0.0, LEFT_HALF_RGBA) + quad(0.0, 1.0, RIGHT_HALF_RGBA)
+    return numpy.array(vertices, dtype=numpy.float32).tobytes()
+
+
+# Two triangles a quad, the second quad's indices offset past the first's four
+# corners.
+INDEXED_QUADS_INDICES = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+INDEXED_QUADS_VERTEX_COUNT = 8
+
+
+def _indexed_quads_kernel(gpu: GpuContextFullAccess):
+    return gpu.create_graphics_kernel(
+        color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
+        vertex_source=POSITION_AND_COLOR_VERTEX_SLANG,
+        fragment_source=VERTEX_COLOR_FRAGMENT_SLANG,
+        label="python-indexed-quads",
+        vertex_input=INDEXED_QUADS_VERTEX_INPUT,
+    )
+
+
+@node(execution="continuous", interval_ms=10)
+def IndexedQuadsFrameProducer(
+    *,
+    video_to_downstream: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
+    ctx: RuntimeContextFullAccess,
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Draws the two halves as indexed quads out of geometry buffers it made,
+    once, and sends that frame downstream on every tick."""
+
+    _color_target = None
+
+    try:
+        gpu = ctx.gpu_full_access
+        kernel = _indexed_quads_kernel(gpu)
+        vertices = gpu.create_geometry_buffer(_indexed_quads_vertex_bytes(), ["vertex"])
+        indices = gpu.create_geometry_buffer(
+            numpy.array(INDEXED_QUADS_INDICES, dtype=numpy.uint16).tobytes(), ["index"]
+        )
+        _color_target = NodeOutputTextureRing(
+            COLOR_ATTACHMENT_FORMAT, COLOR_TARGET_TEXTURE_USAGE, depth=1
+        ).next_texture_for_this_frame(gpu, SURFACE_WIDTH, SURFACE_HEIGHT)
+        kernel.draw(
+            bindings={},
+            color_targets=[_color_target],
+            extent=(SURFACE_WIDTH, SURFACE_HEIGHT),
+            vertex_buffers=[vertices],
+            index_buffer=indices,
+            index_type="uint16",
+        )
+    except BaseException:
+        _report(lambda: {"failure": "the producer: " + traceback.format_exc()})
+        raise
+
+    return _send_the_rendered_frame_each_tick(video_to_downstream, _color_target)
+
+
+@node.meta(description="Every way of getting a draw's geometry wrong, refused by name")
+@node(execution="manual")
+def GeometryBufferRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
+    """An index past the vertices, more indices than the buffer holds, a buffer
+    bound in a role it was not made for, and a vertex input that disagrees with
+    itself — each raising before anything is submitted."""
+
+    def observe() -> dict:
+        gpu = ctx.gpu_full_access
+        kernel = _indexed_quads_kernel(gpu)
+        vertices = gpu.create_geometry_buffer(_indexed_quads_vertex_bytes(), ["vertex"])
+        past_the_vertices = gpu.create_geometry_buffer(
+            numpy.array([0, 1, INDEXED_QUADS_VERTEX_COUNT], dtype=numpy.uint32).tobytes(),
+            ["index"],
+        )
+        indices = gpu.create_geometry_buffer(
+            numpy.array(INDEXED_QUADS_INDICES, dtype=numpy.uint16).tobytes(), ["index"]
+        )
+        color_target = gpu.acquire_texture(
+            SURFACE_WIDTH, SURFACE_HEIGHT, COLOR_ATTACHMENT_FORMAT, COLOR_TARGET_TEXTURE_USAGE
         )
 
-    return each_frame
+        def draw_with(**geometry) -> None:
+            kernel.draw(
+                bindings={},
+                color_targets=[color_target],
+                extent=(SURFACE_WIDTH, SURFACE_HEIGHT),
+                **geometry,
+            )
+
+        observation = {
+            "index_past_the_vertices": _refusal_of(
+                lambda: draw_with(vertex_buffers=[vertices], index_buffer=past_the_vertices)
+            ),
+            "more_indices_than_the_buffer_holds": _refusal_of(
+                lambda: draw_with(
+                    vertex_buffers=[vertices],
+                    index_buffer=indices,
+                    index_type="uint16",
+                    index_count=len(INDEXED_QUADS_INDICES) + 3,
+                )
+            ),
+            "vertex_buffer_bound_as_index": _refusal_of(
+                lambda: draw_with(vertex_buffers=[vertices], index_buffer=vertices)
+            ),
+            "more_vertices_than_the_buffer_holds": _refusal_of(
+                lambda: draw_with(
+                    vertex_buffers=[vertices], vertex_count=INDEXED_QUADS_VERTEX_COUNT + 1
+                )
+            ),
+            "attribute_past_the_stride": _refusal_of(
+                lambda: gpu.create_graphics_kernel(
+                    color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
+                    vertex_source=POSITION_AND_COLOR_VERTEX_SLANG,
+                    fragment_source=VERTEX_COLOR_FRAGMENT_SLANG,
+                    vertex_input=[
+                        {
+                            "stride": 16,
+                            "attributes": [
+                                {"location": 0, "format": "rg32_float", "offset": 0},
+                                {"location": 1, "format": "rgba32_float", "offset": 8},
+                            ],
+                        }
+                    ],
+                )
+            ),
+            "empty_usage": _refusal_of(lambda: gpu.create_geometry_buffer(b"\0" * 4, [])),
+        }
+        # Still drawable: none of the refusals left the kernel half-bound.
+        draw_with(vertex_buffers=[vertices], index_buffer=indices, index_type="uint16")
+        observation["drew_after_the_refusals"] = True
+        observation["vertex_buffer_usage"] = vertices.usage
+        observation["vertex_buffer_byte_size"] = vertices.byte_size
+        return observation
+
+    _report(observe)
 
 
 @node.meta(description="Reads a rendered frame's pixels through cpu() in its own interpreter")

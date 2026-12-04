@@ -284,3 +284,101 @@ fn a_colour_write_mask_names_its_channels() {
         .expect_err("a colour write mask names only rgba channels");
     assert!(refusal.to_string().contains('x'), "{refusal}");
 }
+
+/// One mapping per vertex buffer becomes a wire binding numbered by position,
+/// and each of its attributes a wire attribute reading that binding.
+#[test]
+fn a_vertex_input_numbers_its_bindings_by_position_and_names_each_attributes_binding() {
+    Python::initialize();
+    Python::attach(|python| {
+        let declared = python
+            .eval(
+                c"[{'stride': 24, 'attributes': [{'location': 0, 'format': 'rg32_float'}, \
+                   {'location': 1, 'format': 'rgba32_float', 'offset': 8}]}, \
+                   {'stride': 4, 'input_rate': 'instance', \
+                   'attributes': [{'location': 2, 'format': 'rgba8_unorm'}]}]",
+                None,
+                None,
+            )
+            .unwrap();
+        let (bindings, attributes) = vertex_input_to_wire(python, Some(&declared)).unwrap();
+
+        let bindings = wire_entries(&bindings);
+        assert_eq!(bindings.len(), 2);
+        assert_eq!(wire_number(&bindings[0], "binding"), 0);
+        assert_eq!(wire_number(&bindings[0], "stride"), 24);
+        assert_eq!(wire_text(&bindings[0], "input_rate"), "vertex");
+        assert_eq!(wire_number(&bindings[1], "binding"), 1);
+        assert_eq!(wire_text(&bindings[1], "input_rate"), "instance");
+
+        let attributes = wire_entries(&attributes);
+        assert_eq!(attributes.len(), 3);
+        assert_eq!(
+            wire_number(&attributes[0], "offset"),
+            0,
+            "offset defaults to 0"
+        );
+        assert_eq!(wire_number(&attributes[1], "offset"), 8);
+        assert_eq!(wire_text(&attributes[1], "format"), "rgba32_float");
+        assert_eq!(wire_number(&attributes[2], "binding"), 1);
+        assert_eq!(wire_number(&attributes[2], "location"), 2);
+    });
+}
+
+#[test]
+fn a_vertex_input_missing_its_stride_or_naming_an_unknown_format_or_key_is_refused() {
+    Python::initialize();
+    Python::attach(|python| {
+        for (spelled, named) in [
+            (c"[{'attributes': []}]", "stride"),
+            (
+                c"[{'stride': 8, 'attributes': [{'location': 0, 'format': 'rg16_float'}]}]",
+                "rg16_float",
+            ),
+            (
+                c"[{'stride': 8, 'attributes': [], 'step': 'vertex'}]",
+                "step",
+            ),
+            (c"[{'stride': 8}]", "attributes"),
+        ] {
+            let declared = python.eval(spelled, None, None).unwrap();
+            let refusal = vertex_input_to_wire(python, Some(&declared))
+                .expect_err("the vertex input is malformed")
+                .to_string();
+            assert!(refusal.contains(named), "{refusal}");
+        }
+    });
+}
+
+#[test]
+fn geometry_buffer_usage_and_index_types_are_spelled_as_the_wire_spells_them() {
+    assert_eq!(
+        geometry_buffer_usage_to_wire(&[
+            "vertex".to_string(),
+            "index".to_string(),
+            "vertex".to_string()
+        ])
+        .unwrap(),
+        vec!["vertex", "index"],
+        "a usage named twice is carried once"
+    );
+    Python::initialize();
+    Python::attach(|_| {
+        let refusal = geometry_buffer_usage_to_wire(&[]).unwrap_err().to_string();
+        assert!(refusal.contains("usage is empty"), "{refusal}");
+        let refusal = geometry_buffer_usage_to_wire(&["uniform".to_string()])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("uniform") && refusal.contains("vertex"),
+            "{refusal}"
+        );
+        let refusal = index_type_to_wire("uint8").unwrap_err().to_string();
+        assert!(
+            refusal.contains("uint8") && refusal.contains("uint16"),
+            "{refusal}"
+        );
+    });
+    assert_eq!(index_type_to_wire("uint16").unwrap(), ("uint16", 2));
+    assert_eq!(index_type_to_wire("uint32").unwrap(), ("uint32", 4));
+}

@@ -251,7 +251,7 @@ pub(super) fn handle_acquire_storage_buffer(
 
 /// Allocate one tensor storage buffer that crosses to a helper and register it
 /// — with the surface-share service as a `storage_buffer` surface and in the
-/// parent-wide storage buffer map — answering the id it is registered under
+/// parent-wide buffer map — answering the id it is registered under
 /// and what holds it alive.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn allocate_registered_storage_buffer_for_helper(
@@ -269,8 +269,8 @@ fn allocate_registered_storage_buffer_for_helper(
     if let Some(store) = full.surface_store() {
         store.register_storage_buffer(&handle_id, &buffer, tensor_layout)?;
     }
-    host.register_storage_buffer_in_the_parent_wide_map(&handle_id, buffer.clone());
-    Ok((handle_id, RegisteredHandle::StorageBuffer { buffer }))
+    host.register_buffer_in_the_parent_wide_map(&handle_id, buffer.clone());
+    Ok((handle_id, RegisteredHandle::Buffer { buffer }))
 }
 
 /// Allocate and register one fresh slot of the kind `descriptor` names.

@@ -554,17 +554,17 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
 
     pub(crate) topology: EscalateRequestRegisterGraphicsKernelPipelineStateTopology,
 
-    /// Must be empty, for the same reason `vertex_input_bindings` must be: an
-    /// attribute is pulled from a binding. A non-empty array is an `err`
-    /// response.
+    /// What the vertex stage reads at each input location: the binding it is
+    /// pulled from, its format and its byte offset within one vertex. Every
+    /// attribute names a binding `vertex_input_bindings` declares. Empty, with
+    /// `vertex_input_bindings`, for a vertex stage that fabricates its
+    /// positions from `gl_VertexIndex`.
     pub(crate) vertex_input_attributes:
         Vec<EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttribute>,
 
-    /// Must be empty. No escalate op mints a vertex buffer to fill a binding —
-    /// a helper can acquire a pixel buffer, a texture or an image, and the
-    /// vertex-buffer setter takes none of them — so a pipeline pulling from one
-    /// would register and then be refused at every draw. Vertices are
-    /// fabricated from `gl_VertexIndex`; a non-empty array is an `err` response.
+    /// The vertex buffers a draw binds, by binding index: each one's stride and
+    /// whether it advances per vertex or per instance. Every draw then supplies
+    /// a geometry buffer for each binding in `vertex_buffers`.
     pub(crate) vertex_input_bindings:
         Vec<EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding>,
 
@@ -703,10 +703,13 @@ pub(crate) struct EscalateRequestRunGraphicsDrawDraw {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRunGraphicsDrawVertexBuffer {
+    /// The kernel's vertex input binding this buffer fills.
     pub(crate) binding: u32,
 
+    /// Byte offset into the buffer where vertex 0 starts, a decimal string.
     pub(crate) offset: String,
 
+    /// Surface id of a geometry buffer created with `vertex` usage.
     pub(crate) surface_uuid: String,
 }
 
@@ -720,8 +723,8 @@ pub(crate) enum EscalateRequestRunGraphicsDrawIndexBufferIndexType {
 }
 
 /// Required when `draw.kind == "draw_indexed"`, must be absent otherwise.
-/// `surface_uuid` resolves to a `PixelBuffer`; `offset` is the byte offset
-/// into it.
+/// `surface_uuid` names a geometry buffer created with `index` usage; `offset`
+/// is the byte offset into it, a decimal string.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRunGraphicsDrawIndexBuffer {
@@ -778,11 +781,11 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// host-side `Texture` registered as a render target.
     pub(crate) color_target_uuids: Vec<String>,
 
-    /// Draw call. `kind = "draw"` is the only kind the host runs: it is
-    /// non-indexed and `vertex_count`-driven. `kind = "draw_indexed"` is
-    /// refused, because it needs an index buffer and no escalate op mints one.
-    /// The indexed fields — `index_count` / `first_index` / `vertex_offset` —
-    /// stay on the wire so its shape is regular; send zeros.
+    /// Draw call. `kind = "draw"` is non-indexed and `vertex_count`-driven;
+    /// `kind = "draw_indexed"` reads `index_count` indices from `index_buffer`
+    /// starting at `first_index`, each offset by `vertex_offset`. Fields the
+    /// selected kind does not use stay on the wire so its shape is regular;
+    /// send zeros.
     pub(crate) draw: EscalateRequestRunGraphicsDrawDraw,
 
     /// Render-area height in pixels.
@@ -810,11 +813,9 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
-    /// Per-draw vertex buffer bindings. Always empty: the host's vertex-buffer
-    /// setter takes a buffer made with VERTEX usage, and no escalate op mints
-    /// one — a helper can acquire a pixel buffer, a texture or an image, none
-    /// of which that setter accepts. A non-empty array is an `err` response; a vertex stage
-    /// fabricates its positions from `gl_VertexIndex` instead.
+    /// The geometry buffer each of the kernel's vertex input bindings pulls
+    /// from this draw — exactly one per binding the kernel declared, each
+    /// created with `vertex` usage. Empty for a kernel that declared none.
     pub(crate) vertex_buffers: Vec<EscalateRequestRunGraphicsDrawVertexBuffer>,
 
     /// UUID of a depth attachment texture. Always absent: the offscreen pass
@@ -823,9 +824,8 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) depth_target_uuid: Option<String>,
 
-    /// Always absent, for the same reason `vertex_buffers` is always empty: the
-    /// host's index-buffer setter takes a buffer made with INDEX usage and no escalate op
-    /// mints one. A present one is an `err` response.
+    /// The geometry buffer an indexed draw reads its indices from, created with
+    /// `index` usage. Present exactly when `draw.kind` is `draw_indexed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) index_buffer: Option<EscalateRequestRunGraphicsDrawIndexBuffer>,
 
@@ -838,4 +838,32 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// state declared `dynamic_state = "viewport_scissor"`; ignored otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) viewport: Option<EscalateRequestRunGraphicsDrawViewport>,
+}
+
+/// What a draw may bind a geometry buffer as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum EscalateGeometryBufferUsage {
+    #[serde(rename = "index")]
+    Index,
+
+    #[serde(rename = "vertex")]
+    Vertex,
+}
+
+/// Create a buffer a draw pulls vertices or indices from, filled with the bytes
+/// the helper sends and named by the surface id the answer carries. The helper
+/// releases it with `release_handle`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestCreateGeometryBuffer {
+    /// The buffer's contents, lowercase hex. Its length is the buffer's size,
+    /// so an empty one is an `err` response.
+    pub(crate) data_hex: String,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+
+    /// What a draw may bind the buffer as: a non-empty array drawn from
+    /// `vertex` and `index`.
+    pub(crate) usage: Vec<EscalateGeometryBufferUsage>,
 }

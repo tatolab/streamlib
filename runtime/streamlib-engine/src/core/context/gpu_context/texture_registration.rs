@@ -55,43 +55,43 @@ impl GpuContext {
         self.evict_surface_export_stagings(id);
     }
 
-    /// Register a tensor storage buffer under `id` in the parent-wide map.
+    /// Register a buffer a helper names by surface id — a tensor storage
+    /// buffer or a geometry buffer — under `id` in the parent-wide map.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn register_storage_buffer_in_the_parent_wide_map(
+    pub(crate) fn register_buffer_in_the_parent_wide_map(
         &self,
         id: &str,
-        tensor_storage_buffer: crate::core::rhi::Buffer,
+        buffer: crate::core::rhi::Buffer,
     ) {
-        self.storage_buffer_registrations.lock().insert(
-            pool_slot_key_of_surface_id(id).to_string(),
-            tensor_storage_buffer,
-        );
+        self.buffer_registrations
+            .lock()
+            .insert(pool_slot_key_of_surface_id(id).to_string(), buffer);
     }
 
-    /// Remove `id` from the parent-wide storage buffer map. Idempotent.
+    /// Remove `id` from the parent-wide buffer map. Idempotent.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn unregister_storage_buffer_from_the_parent_wide_map(&self, id: &str) {
-        self.storage_buffer_registrations
+    pub(crate) fn unregister_buffer_from_the_parent_wide_map(&self, id: &str) {
+        self.buffer_registrations
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
     }
 
-    /// The tensor storage buffer the parent-wide map holds under
+    /// The buffer the parent-wide map holds under
     /// `surface_id`, refusing a published frame id whose slot has been
     /// recycled since.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn resolve_storage_buffer_from_the_parent_wide_map_by_surface_id(
+    pub(crate) fn resolve_buffer_from_the_parent_wide_map_by_surface_id(
         &self,
         surface_id: &str,
     ) -> Result<crate::core::rhi::Buffer> {
         self.refuse_a_retired_frame_id(surface_id)?;
-        self.storage_buffer_registrations
+        self.buffer_registrations
             .lock()
             .get(pool_slot_key_of_surface_id(surface_id))
             .cloned()
             .ok_or_else(|| {
                 Error::NotFound(format!(
-                    "no tensor storage buffer is registered under surface id {surface_id:?}"
+                    "no buffer is registered under surface id {surface_id:?}"
                 ))
             })
     }
