@@ -3,6 +3,7 @@
 
 """Model nodes for Tatolab streams: one node per model, each loading its own weights."""
 
+from .estimate_depth import EstimateDepth as EstimateDepth
 from .face_landmarks import FaceLandmarks as FaceLandmarks
 
-__all__ = ["FaceLandmarks"]
+__all__ = ["EstimateDepth", "FaceLandmarks"]
