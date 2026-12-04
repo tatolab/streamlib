@@ -15,10 +15,10 @@ use streamlib_control_contract::{
     UpdateDependencyRequest, UseDependencyStreamRequest,
 };
 use streamlib_project_repository::{
-    AppliedProjectTransaction, PYPROJECT_FILE_NAME, ProjectActionApplyOutcome, ProjectImport,
-    ProjectImportOperation, ProjectOperation, ProjectRepositoriesOpenInThisRuntime,
+    AppliedProjectTransaction, ModuleArchiveImport, PYPROJECT_FILE_NAME, ProjectActionApplyOutcome,
+    ProjectImport, ProjectImportOperation, ProjectOperation, ProjectRepositoriesOpenInThisRuntime,
     ProjectRepository, ProjectRepositoryOneWriterAtATime, ProjectRepositoryRefusal,
-    ProjectTransactionAuthor, StreamGraphAction,
+    ProjectTransactionAuthor, StreamGraphAction, THIS_RUNTIME_VERSION,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DependencyTransactionToolResult, ListDependenciesToolResult, ListedProjectDependencyOnTheWire,
@@ -31,6 +31,9 @@ use crate::control_operation_dispatcher::{
     the_author_of_a_change,
 };
 use crate::control_operations_on_project_assets::the_idempotency_key_a_caller_sent;
+use crate::module_archive_releases_up_to_this_runtime::{
+    the_module_archives_the_project_takes_at_this_runtime, the_newest_module_archive_up_to,
+};
 use crate::stream_graph_transaction_executor::StreamGraphTransactionExecutor;
 use streamlib_control_contract::GraphEditMode;
 
@@ -180,13 +183,19 @@ impl ControlOperationDispatcher {
         Ok(answered)
     }
 
-    /// Copy each import the project in `project_directory` records again from the source it
-    /// was copied from, each as one transaction by the runtime, as a load from scratch asks
-    /// before it is queued. An import edited since its copy, or one whose source does not
-    /// copy, is left as it is and named in the log, and a directory holding no project is left
-    /// for the load to fail. Nothing is copied unless the project is open as
-    /// `the_load_is_of_an_open_project` says, since the load is then refused: an open of a
-    /// project already open, or a reload of one that is not.
+    /// Bring each import the project in `project_directory` records to this runtime, as a load
+    /// from scratch asks before it is queued. First its modules, as one transaction by the
+    /// runtime: each `tatolab-*` module its `pyproject.toml` requires from an index becomes an
+    /// import of that module's archive, which takes the requirement out, and each import of a
+    /// module archive Tatolab publishes moves to the newest release of its module up to this
+    /// runtime's version; a module with no such archive is left as the project holds it, and a
+    /// refused transaction is named in the log. Then each import that transaction did not just
+    /// copy is copied again from the
+    /// source it was copied from, each as one transaction by the runtime. An import edited
+    /// since its copy, or one whose source does not copy, is left as it is and named in the
+    /// log, and a directory holding no project is left for the load to fail. Nothing is copied
+    /// unless the project is open as `the_load_is_of_an_open_project` says, since the load is
+    /// then refused: an open of a project already open, or a reload of one that is not.
     pub(crate) async fn copy_each_recorded_import_of_the_project_again(
         &self,
         project_directory: PathBuf,
@@ -206,9 +215,57 @@ impl ControlOperationDispatcher {
             else {
                 return;
             };
-            let mut project_repository_held = project_repository.lock();
             let author = ProjectTransactionAuthor::the_runtime();
+            let imports_as_copied: Vec<ProjectImport> = {
+                let project_repository_held = project_repository.lock();
+                project_repository_held
+                    .project_file()
+                    .dependencies
+                    .iter()
+                    .filter(|import| {
+                        project_repository_held
+                            .files_edited_in_the_import(import)
+                            .is_ok_and(|edited_files| edited_files.is_empty())
+                    })
+                    .cloned()
+                    .collect()
+            };
+            let module_archives = the_module_archives_the_project_takes_at_this_runtime(
+                &project_directory,
+                &imports_as_copied,
+                &|distribution| the_newest_module_archive_up_to(distribution, THIS_RUNTIME_VERSION),
+            );
+            let mut project_repository_held = project_repository.lock();
+            let mut sources_imported_now = Vec::new();
+            if !module_archives.is_empty() {
+                match project_repository_held.import_module_archives(
+                    &author,
+                    None,
+                    &module_archives,
+                ) {
+                    Ok(outcome) => {
+                        project_repositories.announce_the_transaction_if_applied_now(
+                            &project_repository_held,
+                            &outcome,
+                        );
+                        sources_imported_now.extend(module_archives.iter().map(|module_archive| {
+                            match module_archive {
+                                ModuleArchiveImport::Added { source }
+                                | ModuleArchiveImport::Moved { source, .. } => source.clone(),
+                            }
+                        }));
+                    }
+                    Err(not_imported) => tracing::warn!(
+                        project_directory = %project_directory.display(),
+                        %not_imported,
+                        "the project's modules were not brought to this runtime as imports"
+                    ),
+                }
+            }
             for import in project_repository_held.project_file().dependencies.clone() {
+                if sources_imported_now.contains(&import.source) {
+                    continue;
+                }
                 match project_repository_held.update_dependency(
                     &author,
                     None,

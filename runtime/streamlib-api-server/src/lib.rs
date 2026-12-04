@@ -35,6 +35,7 @@ mod mcp_project_change_feed;
 mod mcp_resources;
 mod mcp_stdio_upgrade;
 mod mcp_stream_action_resources;
+mod module_archive_releases_up_to_this_runtime;
 mod module_archives_fetched_over_https;
 mod new_node_file_template;
 mod node_type_groups_of_a_project;

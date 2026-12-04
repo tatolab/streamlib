@@ -490,6 +490,58 @@ fn is_a_source_into_the_imports_folder(source: &Item) -> bool {
         .is_some_and(|path| path.starts_with(&format!("{PROJECT_IMPORTS_DIRECTORY}/")))
 }
 
+/// The Tatolab SDK's distribution, which a project requires from an index whatever modules it
+/// imports: it is no module.
+const TATOLAB_SDK_DISTRIBUTION: &str = "tatolab-stream";
+
+/// Each `tatolab-*` module the `pyproject.toml` in `pyproject_text` requires from an index, by
+/// its normalized distribution name, in the order it lists them: a requirement of a project made
+/// before a module import was the one way a project gets a Tatolab module. `tatolab-stream`, the
+/// SDK, is none, nor is a requirement naming its own URL, `tatolab-camera @ https://…`, or one the
+/// manifest gives a uv source of its own, such as a module the runtime carries or one an import
+/// brings. None when the manifest does not parse.
+pub fn module_requirements_an_index_serves(pyproject_text: &str) -> Vec<String> {
+    let Ok(pyproject) = pyproject_text.parse::<DocumentMut>() else {
+        return Vec::new();
+    };
+    let names_given_a_source: Vec<String> = pyproject
+        .get("tool")
+        .and_then(|tool| tool.get("uv"))
+        .and_then(|uv| uv.get("sources"))
+        .and_then(Item::as_table_like)
+        .map(|sources| {
+            sources
+                .iter()
+                .map(|(name, _)| normalized_distribution_name(name))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut module_requirements = Vec::new();
+    for requirement in pyproject
+        .get("project")
+        .and_then(|project| project.get("dependencies"))
+        .and_then(Item::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        let names_its_own_url = requirement
+            .split(';')
+            .next()
+            .is_some_and(|specifier| specifier.contains('@'));
+        let name = normalized_distribution_name(the_name_a_requirement_names(requirement));
+        if !names_its_own_url
+            && name.starts_with("tatolab-")
+            && name != TATOLAB_SDK_DISTRIBUTION
+            && !names_given_a_source.contains(&name)
+            && !module_requirements.contains(&name)
+        {
+            module_requirements.push(name);
+        }
+    }
+    module_requirements
+}
+
 /// The table at `keys`, made where it is missing, each one written as its own `[header]`
 /// section, an inline one included. Refused when a key on the way holds something other than a table.
 fn the_table_at<'document>(
