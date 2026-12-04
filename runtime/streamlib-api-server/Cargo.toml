@@ -57,6 +57,8 @@ tokio = {version = "1.48.0", features = ["full", "rt-multi-thread", "net", "sync
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "system-proxy"] }
 sha2.workspace = true
 tempfile.workspace = true
+# A fetched module archive is kept only once it reads as a `.zip`.
+zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 parking_lot = "0.12"
 
 serde_json = {version = "1.0", features = ["preserve_order"]}
@@ -90,8 +92,6 @@ toml.workspace = true
 # The request-trace level test drives a request under a real `EnvFilter` and
 # captures what reached the subscriber.
 tracing-subscriber.workspace = true
-# The project archive tests zip a project to import it.
-zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # The convert node tests link through the built-in conversions, as a runtime registers them.
 streamlib-media-builtins = { path = "../streamlib-media-builtins" }
 # The media facts tests import a real PNG.
