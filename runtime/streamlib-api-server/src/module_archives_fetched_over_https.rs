@@ -67,12 +67,34 @@ fn the_module_archive_kept_in(
     written
         .seek(SeekFrom::Start(0))
         .map_err(|why| format!("{} could not be read back: {why}", kept_at.display()))?;
-    zip::ZipArchive::new(written)
+    let archive = zip::ZipArchive::new(written)
         .map_err(|why| format!("the server answered something that is no .zip: {why}"))?;
+    if !holds_a_project_file(&archive) {
+        return Err(format!(
+            "the server answered a .zip holding no {PROJECT_FILE_NAME} at its root or in its one \
+             top folder"
+        ));
+    }
     being_written
         .persist(&kept_at)
         .map_err(|why| format!("{} could not be kept: {}", kept_at.display(), why.error))?;
     Ok(kept_at)
+}
+
+/// The project file a module archive holds, at its root or in its one top folder.
+const PROJECT_FILE_NAME: &str = "tatolab-project.json";
+
+/// Whether `archive` holds a project file at its root or one folder down, as an import of it
+/// reads one; an archive holding none is never kept, so a corrected one is fetched next time.
+fn holds_a_project_file<R: std::io::Read + Seek>(archive: &zip::ZipArchive<R>) -> bool {
+    archive.file_names().any(|name| {
+        let mut parts = name.trim_start_matches("./").split('/');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(file), None, None) => file == PROJECT_FILE_NAME,
+            (Some(_), Some(file), None) => file == PROJECT_FILE_NAME,
+            _ => false,
+        }
+    })
 }
 
 /// A file written no further than `bytes_left` more bytes, refusing the write that would pass it.
@@ -208,6 +230,24 @@ mod tests {
         assert!(
             refusal.starts_with("the server answered something that is no .zip"),
             "{refusal}"
+        );
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+
+        let mut no_project = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(&mut no_project);
+        writer
+            .start_file("README.md", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"not a module").unwrap();
+        writer.finish().unwrap();
+        let no_project = no_project.into_inner();
+        let refusal = the_module_archive_kept_in(cache.path(), ARCHIVE_URL, 1 << 20, |_, into| {
+            into.write_all(&no_project).map_err(|why| why.to_string())
+        })
+        .unwrap_err();
+        assert_eq!(
+            refusal,
+            "the server answered a .zip holding no tatolab-project.json at its root or in its one top folder"
         );
         assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
 
