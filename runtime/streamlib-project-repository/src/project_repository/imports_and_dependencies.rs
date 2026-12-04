@@ -6,7 +6,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 
 impl ProjectRepository {
     /// Import the project `source` holds, a project folder or a `.zip` of one on this machine by
-    /// absolute path, as one transaction by `author`: it is copied whole into
+    /// absolute path or a module archive by its `https://` URL, as one transaction by `author`: it is copied whole into
     /// `imports/<folder>/`, `folder` defaulting to its name, and recorded in the project file
     /// with the version the copy carried. Refused, nothing copied, for a source holding no
     /// project, this project itself, a project already imported, or a folder already held.
@@ -25,7 +25,11 @@ impl ProjectRepository {
                 applied_before,
             ));
         }
-        let staged = stage_a_copy_of_the_project_source(&self.project_directory, source)?;
+        let staged = stage_a_copy_of_the_project_source(
+            &self.project_directory,
+            source,
+            self.module_archives_the_runtime_fetches.as_ref(),
+        )?;
         let added = (|| {
             let folder = folder
                 .map(str::to_owned)
@@ -87,7 +91,11 @@ impl ProjectRepository {
             });
         }
         let source = source.unwrap_or(&held.source).to_owned();
-        let staged = stage_a_copy_of_the_project_source(&self.project_directory, &source)?;
+        let staged = stage_a_copy_of_the_project_source(
+            &self.project_directory,
+            &source,
+            self.module_archives_the_runtime_fetches.as_ref(),
+        )?;
         let updated = (|| {
             if staged.project != project {
                 return Err(ProjectRepositoryRefusal::ImportSourceHoldsAnotherProject {
@@ -191,7 +199,11 @@ impl ProjectRepository {
         if source_path.is_absolute() && source_path.is_dir() {
             return version_of_the_copied_files(&sha256_of_each_file_under(source_path)?);
         }
-        let staged = stage_a_copy_of_the_project_source(&self.project_directory, source)?;
+        let staged = stage_a_copy_of_the_project_source(
+            &self.project_directory,
+            source,
+            self.module_archives_the_runtime_fetches.as_ref(),
+        )?;
         let version = staged.version();
         let _ = std::fs::remove_dir_all(self.project_directory.join(&staged.staged_at));
         version

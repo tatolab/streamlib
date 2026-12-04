@@ -51,6 +51,7 @@ impl ProjectRepository {
             assets_by_uuid: BTreeMap::new(),
             python_requirements_lock: None,
             core_project_directory_the_runtime_carries: None,
+            module_archives_the_runtime_fetches: None,
             asset_files_waiting_for_their_import: BTreeMap::new(),
             commit_of_each_idempotency_key: HashMap::new(),
         };
@@ -157,6 +158,7 @@ impl ProjectRepository {
             assets_by_uuid,
             python_requirements_lock: None,
             core_project_directory_the_runtime_carries: None,
+            module_archives_the_runtime_fetches: None,
             asset_files_waiting_for_their_import: BTreeMap::new(),
             commit_of_each_idempotency_key,
         })
@@ -247,6 +249,15 @@ impl ProjectRepository {
     ) {
         self.core_project_directory_the_runtime_carries =
             Some(core_project_directory_the_runtime_carries);
+    }
+
+    /// Fetch each module archive an import names by its `https://` URL with
+    /// `module_archives_the_runtime_fetches`; a project never handed one refuses such a source.
+    pub fn fetch_module_archives_with(
+        &mut self,
+        module_archives_the_runtime_fetches: ModuleArchivesTheRuntimeFetches,
+    ) {
+        self.module_archives_the_runtime_fetches = Some(module_archives_the_runtime_fetches);
     }
 
     /// Lock the project's Python requirements with `python_requirements_lock` each time an

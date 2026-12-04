@@ -13,6 +13,7 @@ use crate::content_sha256::content_sha256_of;
 use crate::core_project_import::is_at_or_inside_a_core_project_import_folder;
 use crate::project_asset::{DIRECTORIES_A_PROJECT_SCAN_SKIPS, PROJECT_IMPORTS_DIRECTORY};
 use crate::project_file::{PROJECT_FILE_NAME, TatolabProjectFile};
+use crate::project_repository::ModuleArchivesTheRuntimeFetches;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
@@ -55,9 +56,13 @@ pub(crate) fn version_of_the_copied_files(
     )?))
 }
 
+/// The scheme of a module archive an import names by its URL.
+const MODULE_ARCHIVE_URL_SCHEME: &str = "https://";
+
 /// Copy the project `source` holds into a fresh staging folder of the project at
 /// `project_directory`: `source` is a project folder or a `.zip` of one, a GitHub archive's
-/// one top folder included, by absolute path. What is copied is every file its history would
+/// one top folder included, by absolute path, or a module archive by its `https://` URL, which
+/// `module_archives` fetches to a `.zip` on this machine and refused when none is given. What is copied is every file its history would
 /// record and every asset file it holds, its own `imports/` included, never a hidden folder such
 /// as its `.tatolab/`, a cache, a Python virtual environment, a symbolic link or anything at
 /// `imports/core-nodes`, which the runtime that opens the copy links itself. Refused, nothing
@@ -65,8 +70,24 @@ pub(crate) fn version_of_the_copied_files(
 pub(crate) fn stage_a_copy_of_the_project_source(
     project_directory: &Path,
     source: &str,
+    module_archives: Option<&ModuleArchivesTheRuntimeFetches>,
 ) -> Result<StagedProjectImportCopy, ProjectRepositoryRefusal> {
-    let source_path = Path::new(source);
+    let fetched_archive;
+    let source_path = if source.starts_with(MODULE_ARCHIVE_URL_SCHEME) {
+        let fetch =
+            module_archives.ok_or_else(|| ProjectRepositoryRefusal::ModuleArchiveNotFetched {
+                import_source: source.to_owned(),
+                why: "this runtime fetches no module archive".to_owned(),
+            })?;
+        fetched_archive =
+            fetch(source).map_err(|why| ProjectRepositoryRefusal::ModuleArchiveNotFetched {
+                import_source: source.to_owned(),
+                why,
+            })?;
+        fetched_archive.as_path()
+    } else {
+        Path::new(source)
+    };
     if !source_path.is_absolute() {
         return Err(ProjectRepositoryRefusal::ImportSourceNotAnAbsolutePath {
             import_source: source.to_owned(),

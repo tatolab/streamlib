@@ -181,6 +181,8 @@ pub enum ProjectRepositoryRefusal {
          is named by its absolute path"
     )]
     ImportSourceNotAnAbsolutePath { import_source: String },
+    #[error("the module archive {import_source} could not be fetched: {why}")]
+    ModuleArchiveNotFetched { import_source: String, why: String },
     #[error("{import_source} holds no project to import: {what_is_missing}")]
     ImportSourceHoldsNoProject {
         import_source: String,

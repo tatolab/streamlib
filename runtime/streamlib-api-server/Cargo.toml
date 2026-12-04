@@ -53,6 +53,10 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 serde = {version = "1.0", features = ["derive"]}
 
 tokio = {version = "1.48.0", features = ["full", "rt-multi-thread", "net", "sync"]}
+# Each module archive an import names by its `https://` URL, fetched once and kept.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "system-proxy"] }
+sha2.workspace = true
+tempfile.workspace = true
 parking_lot = "0.12"
 
 serde_json = {version = "1.0", features = ["preserve_order"]}

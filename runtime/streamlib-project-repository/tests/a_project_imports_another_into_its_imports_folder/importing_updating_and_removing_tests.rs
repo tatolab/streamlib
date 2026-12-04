@@ -80,6 +80,101 @@ fn a_zip_and_a_github_archive_of_a_module_are_imported_like_its_folder() {
 }
 
 #[test]
+fn a_module_archive_named_by_its_url_is_fetched_copied_and_recorded_by_that_url() {
+    const ARCHIVE_URL: &str = "https://get.tatolab.com/modules/robot-arm-1.0.0.zip";
+    let mut imports = CellImportingArm::new();
+    let archive = imports.root.path().join("fetched/robot-arm-1.0.0.zip");
+    create_directory_and_its_missing_parents_at_the_process_umask(archive.parent().unwrap())
+        .unwrap();
+    zip_the_folder(&imports.arm.directory(), &archive, None);
+    let urls_fetched = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let urls_fetched_by_the_runtime = Arc::clone(&urls_fetched);
+    imports
+        .cell
+        .repository
+        .fetch_module_archives_with(Arc::new(move |url: &str| {
+            urls_fetched_by_the_runtime
+                .lock()
+                .unwrap()
+                .push(url.to_owned());
+            Ok(archive.clone())
+        }));
+
+    imports
+        .cell
+        .repository
+        .add_dependency(&a_person(), None, ARCHIVE_URL, None)
+        .unwrap()
+        .into_applied_transaction();
+
+    assert!(
+        imports
+            .cell
+            .directory()
+            .join("imports/robot-arm/streams/main.graph.json")
+            .is_file()
+    );
+    let import = imports
+        .cell
+        .repository
+        .import(imports.arm.project())
+        .unwrap();
+    assert_eq!(import.source, ARCHIVE_URL);
+
+    imports
+        .cell
+        .repository
+        .update_dependency(&a_person(), None, imports.arm.project(), None, false)
+        .unwrap();
+    assert_eq!(
+        *urls_fetched.lock().unwrap(),
+        [ARCHIVE_URL, ARCHIVE_URL],
+        "an update copies the import again from the URL it records"
+    );
+}
+
+#[test]
+fn a_module_archive_url_is_refused_when_it_cannot_be_fetched_or_nothing_fetches_one() {
+    const ARCHIVE_URL: &str = "https://get.tatolab.com/modules/robot-arm-1.0.0.zip";
+    let mut imports = CellImportingArm::new();
+
+    let refusal = imports
+        .cell
+        .repository
+        .add_dependency(&a_person(), None, ARCHIVE_URL, None)
+        .unwrap_err();
+    assert_eq!(
+        refusal.to_string(),
+        format!(
+            "the module archive {ARCHIVE_URL} could not be fetched: this runtime fetches no module archive"
+        )
+    );
+
+    imports
+        .cell
+        .repository
+        .fetch_module_archives_with(Arc::new(|_: &str| Err("HTTP 404 Not Found".to_owned())));
+    let refusal = imports
+        .cell
+        .repository
+        .add_dependency(&a_person(), None, ARCHIVE_URL, None)
+        .unwrap_err();
+    assert_eq!(
+        refusal.to_string(),
+        format!("the module archive {ARCHIVE_URL} could not be fetched: HTTP 404 Not Found")
+    );
+    assert!(
+        imports
+            .cell
+            .repository
+            .project_file()
+            .dependencies
+            .is_empty()
+    );
+    assert!(!imports.cell.directory().join("imports/robot-arm").exists());
+}
+
+#[test]
 fn a_source_holding_no_project_file_or_no_project_uuid_is_refused_by_what_is_missing() {
     let mut imports = CellImportingArm::new();
     let not_a_project = imports.root.path().join("loose-files");

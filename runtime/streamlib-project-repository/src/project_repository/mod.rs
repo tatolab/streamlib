@@ -97,6 +97,12 @@ pub type ProjectPythonRequirementsLock = Arc<dyn Fn(&Path) -> Result<(), String>
 /// it carries one.
 pub type CoreProjectDirectoryTheRuntimeCarries = Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 
+/// What the host hands a project to fetch the module archive an import names by its `https://`
+/// URL, such as `https://get.tatolab.com/modules/tatolab-camera-0.72.13.zip`: the `.zip` on this
+/// machine it is kept at, or why it could not be fetched.
+pub type ModuleArchivesTheRuntimeFetches =
+    Arc<dyn Fn(&str) -> Result<PathBuf, String> + Send + Sync>;
+
 /// A project the runtime opened: the one writer of its files, its imports and its history.
 pub struct ProjectRepository {
     project_directory: PathBuf,
@@ -105,6 +111,7 @@ pub struct ProjectRepository {
     history: ProjectHistoryRepository,
     python_requirements_lock: Option<ProjectPythonRequirementsLock>,
     core_project_directory_the_runtime_carries: Option<CoreProjectDirectoryTheRuntimeCarries>,
+    module_archives_the_runtime_fetches: Option<ModuleArchivesTheRuntimeFetches>,
     asset_files_waiting_for_their_import: BTreeMap<Uuid, AssetFileWaitingForItsImport>,
     commit_of_each_idempotency_key: HashMap<ProjectActionIdempotencyKey, String>,
 }
