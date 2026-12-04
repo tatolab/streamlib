@@ -118,9 +118,9 @@ def OpticalFlow(
             TexturePixelFormats(MOTION_TEXTURE_FORMAT),
             # A literal, as the catalog reads each description out of the source.
             Description(
-                "How far each pixel moved since the frame before, in pixels, at the frame's "
-                "size: red is the distance right and green the distance down, each negative "
-                "the other way"
+                "How far each pixel moved since the frame the node read before, in pixels, at "
+                "the frame's size: red is the distance right and green the distance down, each "
+                "negative the other way"
             ),
             Label("Motion"),
         ]

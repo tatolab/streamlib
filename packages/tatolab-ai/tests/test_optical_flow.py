@@ -12,6 +12,8 @@ from pinned_test_picture import PORTRAIT, fetched_or_skipped, offline_skip
 from tatolab.ai.optical_flow_values import (
     OPTICAL_FLOW_MODEL_INPUT_HEIGHT,
     OPTICAL_FLOW_MODEL_INPUT_WIDTH,
+    OPTICAL_FLOW_MODEL_PIXEL_MEAN,
+    OPTICAL_FLOW_MODEL_PIXEL_STD,
     RAFT_FLOW_UPDATES,
     motion_at_frame_size,
 )
@@ -70,12 +72,16 @@ def test_raft_finds_the_moved_patch_and_no_motion_on_the_still_background() -> N
     import torch
     from torchvision.models.optical_flow import Raft_Small_Weights, raft_small
 
-    first, second = two_pictures_with_a_moved_patch()
     offline_skip("RAFT Small's weights")
     model = raft_small(weights=Raft_Small_Weights.C_T_V2, progress=False).eval()
+    first, second = two_pictures_with_a_moved_patch()
+    mean = torch.tensor(OPTICAL_FLOW_MODEL_PIXEL_MEAN)[:, None, None]
+    std = torch.tensor(OPTICAL_FLOW_MODEL_PIXEL_STD)[:, None, None]
 
     def model_input(picture: numpy.ndarray) -> torch.Tensor:
-        return torch.from_numpy(picture).permute(2, 0, 1)[None].float() / 127.5 - 1.0
+        """`picture` normalised as the node's model input kernel does it."""
+        pixels = torch.from_numpy(picture).permute(2, 0, 1).float() / 255.0
+        return ((pixels - mean) / std)[None]
 
     with torch.inference_mode():
         flow = model(
