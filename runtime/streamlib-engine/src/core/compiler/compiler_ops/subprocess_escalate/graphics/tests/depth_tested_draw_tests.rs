@@ -282,3 +282,127 @@ fn a_depth_target_smaller_than_the_pass_is_refused() {
     );
     drop(held);
 }
+
+/// What a Rust node does with the capability it is handed: compile the two
+/// stages, build a depth-tested kernel, acquire a colour and a depth target,
+/// and render through the host RHI with no escalate op in between. Drawn in
+/// both orders at 64×64, then again at 96×96 against targets acquired at the
+/// new size, which is what a resize is.
+#[test]
+fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize() {
+    use crate::core::rhi::{
+        AttachmentFormats, ColorBlendState, ColorWriteMask, DepthCompareOp, DepthStencilState,
+        DrawCall, GraphicsDynamicState, GraphicsKernelDescriptor, GraphicsPipelineState,
+        GraphicsPushConstants, GraphicsShaderStage, GraphicsStage, MultisampleState,
+        PrimitiveTopology, RasterizationState, TextureSourceLayout, VertexInputState,
+    };
+    use crate::vulkan::rhi::{OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw};
+
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_rust_node_keeps_the_nearer_shape: no GPU — skipping");
+        return;
+    };
+    sandbox
+        .escalate(|full| {
+            let vertex = full.host_inner().compile_slang_shader_source_to_spirv(
+                NEAR_GREEN_FAR_RED_VERTEX_SLANG,
+                ShaderCompilationTargetStage::Vertex,
+                "main",
+                "near-and-far-vertex",
+            )?;
+            let fragment = full.host_inner().compile_slang_shader_source_to_spirv(
+                PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG,
+                ShaderCompilationTargetStage::Fragment,
+                "main",
+                "near-and-far-fragment",
+            )?;
+            let stages = [
+                GraphicsStage {
+                    stage: GraphicsShaderStage::Vertex,
+                    spv: &vertex,
+                    entry_point: "main",
+                },
+                GraphicsStage {
+                    stage: GraphicsShaderStage::Fragment,
+                    spv: &fragment,
+                    entry_point: "main",
+                },
+            ];
+            let kernel = full.create_graphics_kernel(&GraphicsKernelDescriptor {
+                label: "rust-node-depth-tested",
+                stages: &stages,
+                bindings: &[],
+                push_constants: GraphicsPushConstants::NONE,
+                pipeline_state: GraphicsPipelineState {
+                    topology: PrimitiveTopology::TriangleList,
+                    vertex_input: VertexInputState::None,
+                    rasterization: RasterizationState::default(),
+                    multisample: MultisampleState::default(),
+                    depth_stencil: DepthStencilState::Enabled {
+                        depth_test: DepthCompareOp::Less,
+                        depth_write: true,
+                    },
+                    color_blend: ColorBlendState::Disabled {
+                        color_write_mask: ColorWriteMask::RGBA,
+                    },
+                    attachment_formats: AttachmentFormats {
+                        color: vec![TextureFormat::Rgba8Unorm],
+                        depth: Some(TextureFormat::Depth32Float),
+                    },
+                    dynamic_state: GraphicsDynamicState::ViewportScissor,
+                },
+                descriptor_sets_in_flight: 1,
+            })?;
+
+            for side in [64u32, 96] {
+                let colour = full.host_inner().acquire_texture(
+                    &TexturePoolDescriptor::new(side, side, TextureFormat::Rgba8Unorm)
+                        .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
+                )?;
+                let depth = full.host_inner().acquire_texture(
+                    &TexturePoolDescriptor::new(side, side, TextureFormat::Depth32Float)
+                        .with_usage(TextureUsages::DEPTH_ATTACHMENT),
+                )?;
+                let readback = full.create_texture_readback(
+                    "rust-node-depth-readback",
+                    side,
+                    side,
+                    TextureFormat::Rgba8Unorm,
+                )?;
+                for far_first in [false, true] {
+                    kernel.offscreen_render(
+                        0,
+                        &[OffscreenColorTarget {
+                            texture: colour.texture(),
+                            clear_color: Some([0.0, 0.0, 0.0, 0.0]),
+                        }],
+                        Some(OffscreenDepthTarget {
+                            texture: depth.texture(),
+                            clear_depth: 1.0,
+                        }),
+                        (side, side),
+                        OffscreenDraw::Draw(DrawCall {
+                            vertex_count: 3,
+                            instance_count: 2,
+                            first_vertex: 0,
+                            first_instance: u32::from(far_first),
+                            viewport: None,
+                            scissor: None,
+                        }),
+                    )?;
+                    let ticket =
+                        readback.submit(colour.texture(), TextureSourceLayout::ColorAttachment)?;
+                    let pixels = readback.wait_and_read(ticket, 2_000_000_000)?.to_vec();
+                    for (pixel_index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                        assert_eq!(
+                            *pixel, NEAR_GREEN_RGBA,
+                            "{side}x{side}, far first: {far_first}: pixel {pixel_index} must be \
+                             the near shape"
+                        );
+                    }
+                }
+            }
+            Ok(())
+        })
+        .expect("the Rust node's depth-tested draws");
+}
