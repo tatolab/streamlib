@@ -26,9 +26,32 @@ pub enum TextureFormat {
     Rgba32Float = 5,
     /// NV12 YUV (for video decode).
     Nv12 = 6,
+    /// One 8-bit channel, unsigned normalized.
+    R8Unorm = 7,
+    /// One 16-bit float channel.
+    R16Float = 8,
+    /// One 32-bit float channel.
+    R32Float = 9,
+    /// Two 16-bit float channels.
+    Rg16Float = 10,
 }
 
 impl TextureFormat {
+    /// Every format, in discriminant order.
+    pub const EVERY_FORMAT: [Self; 11] = [
+        Self::Rgba8Unorm,
+        Self::Rgba8UnormSrgb,
+        Self::Bgra8Unorm,
+        Self::Bgra8UnormSrgb,
+        Self::Rgba16Float,
+        Self::Rgba32Float,
+        Self::Nv12,
+        Self::R8Unorm,
+        Self::R16Float,
+        Self::R32Float,
+        Self::Rg16Float,
+    ];
+
     /// Bytes per pixel for this format.
     pub fn bytes_per_pixel(&self) -> u32 {
         match self {
@@ -36,6 +59,24 @@ impl TextureFormat {
             Self::Rgba16Float => 8,
             Self::Rgba32Float => 16,
             Self::Nv12 => 1, // Planar format, varies per plane
+            Self::R8Unorm => 1,
+            Self::R16Float => 2,
+            Self::R32Float | Self::Rg16Float => 4,
+        }
+    }
+
+    /// How many colour channels one pixel holds; `None` for a planar format.
+    pub fn channel_count(&self) -> Option<u32> {
+        match self {
+            Self::Rgba8Unorm
+            | Self::Rgba8UnormSrgb
+            | Self::Bgra8Unorm
+            | Self::Bgra8UnormSrgb
+            | Self::Rgba16Float
+            | Self::Rgba32Float => Some(4),
+            Self::Rg16Float => Some(2),
+            Self::R8Unorm | Self::R16Float | Self::R32Float => Some(1),
+            Self::Nv12 => None,
         }
     }
 
@@ -54,17 +95,27 @@ impl TextureFormat {
             | Self::Bgra8Unorm
             | Self::Bgra8UnormSrgb
             | Self::Rgba16Float
-            | Self::Rgba32Float => 1,
+            | Self::Rgba32Float
+            | Self::R8Unorm
+            | Self::R16Float
+            | Self::R32Float
+            | Self::Rg16Float => 1,
         }
     }
 
     /// Whether `cudaExternalMemoryGetMappedMipmappedArray` maps an image of
-    /// this format — four channels of 8-bit unorm or 16/32-bit float, never
-    /// sRGB, BGR channel order or multi-plane.
+    /// this format — one, two or four channels of 8-bit unorm or 16/32-bit
+    /// float, never sRGB, BGR channel order or multi-plane.
     pub fn is_cuda_mappable(&self) -> bool {
         matches!(
             self,
-            Self::Rgba8Unorm | Self::Rgba16Float | Self::Rgba32Float
+            Self::Rgba8Unorm
+                | Self::Rgba16Float
+                | Self::Rgba32Float
+                | Self::R8Unorm
+                | Self::R16Float
+                | Self::R32Float
+                | Self::Rg16Float
         )
     }
 
@@ -72,16 +123,9 @@ impl TextureFormat {
     /// one vocabulary the escalate wire, the surface-share registration and
     /// the Python surface all speak.
     pub fn from_wire_name(name: &str) -> Option<Self> {
-        match name {
-            "rgba8_unorm" => Some(Self::Rgba8Unorm),
-            "rgba8_unorm_srgb" => Some(Self::Rgba8UnormSrgb),
-            "bgra8_unorm" => Some(Self::Bgra8Unorm),
-            "bgra8_unorm_srgb" => Some(Self::Bgra8UnormSrgb),
-            "rgba16_float" => Some(Self::Rgba16Float),
-            "rgba32_float" => Some(Self::Rgba32Float),
-            "nv12" => Some(Self::Nv12),
-            _ => None,
-        }
+        Self::EVERY_FORMAT
+            .into_iter()
+            .find(|format| format.wire_name() == name)
     }
 
     /// The pixel format a host view of this texture's bytes reads them as —
@@ -94,23 +138,26 @@ impl TextureFormat {
             Self::Bgra8Unorm | Self::Bgra8UnormSrgb => Some(crate::PixelFormat::Bgra32),
             Self::Rgba16Float => Some(crate::PixelFormat::Rgba16Float),
             Self::Rgba32Float => Some(crate::PixelFormat::Rgba32Float),
+            Self::R8Unorm => Some(crate::PixelFormat::Gray8),
+            Self::R16Float => Some(crate::PixelFormat::R16Float),
+            Self::R32Float => Some(crate::PixelFormat::R32Float),
+            Self::Rg16Float => Some(crate::PixelFormat::Rg16Float),
             Self::Nv12 => None,
         }
     }
 
     /// The format a `repr(u32)` value names, as a descriptor carries it.
     pub fn from_repr_value(repr_value: u32) -> Option<Self> {
-        [
-            Self::Rgba8Unorm,
-            Self::Rgba8UnormSrgb,
-            Self::Bgra8Unorm,
-            Self::Bgra8UnormSrgb,
-            Self::Rgba16Float,
-            Self::Rgba32Float,
-            Self::Nv12,
-        ]
-        .into_iter()
-        .find(|format| *format as u32 == repr_value)
+        Self::EVERY_FORMAT
+            .into_iter()
+            .find(|format| *format as u32 == repr_value)
+    }
+
+    /// The format a handle cached as its `repr(u32)` discriminant at construction. Only a
+    /// discriminant this enum wrote is ever cached, so the `Rgba8Unorm` fallback is never
+    /// reached.
+    pub fn from_cached_repr_value(repr_value: u32) -> Self {
+        Self::from_repr_value(repr_value).unwrap_or(Self::Rgba8Unorm)
     }
 
     /// The lowercase snake-case name the escalate wire and the Python
@@ -124,6 +171,10 @@ impl TextureFormat {
             Self::Rgba16Float => "rgba16_float",
             Self::Rgba32Float => "rgba32_float",
             Self::Nv12 => "nv12",
+            Self::R8Unorm => "r8_unorm",
+            Self::R16Float => "r16_float",
+            Self::R32Float => "r32_float",
+            Self::Rg16Float => "rg16_float",
         }
     }
 }
@@ -197,10 +248,18 @@ mod cuda_mappable_format_tests {
     use super::TextureFormat;
 
     #[test]
-    fn the_four_channel_unorm_and_float_formats_are_cuda_mappable() {
-        assert!(TextureFormat::Rgba8Unorm.is_cuda_mappable());
-        assert!(TextureFormat::Rgba16Float.is_cuda_mappable());
-        assert!(TextureFormat::Rgba32Float.is_cuda_mappable());
+    fn the_one_two_and_four_channel_unorm_and_float_formats_are_cuda_mappable() {
+        for format in [
+            TextureFormat::Rgba8Unorm,
+            TextureFormat::Rgba16Float,
+            TextureFormat::Rgba32Float,
+            TextureFormat::R8Unorm,
+            TextureFormat::R16Float,
+            TextureFormat::R32Float,
+            TextureFormat::Rg16Float,
+        ] {
+            assert!(format.is_cuda_mappable(), "{format:?}");
+        }
     }
 
     #[test]
@@ -244,6 +303,10 @@ mod layout_tests {
         assert_eq!(TextureFormat::Rgba16Float as u32, 4);
         assert_eq!(TextureFormat::Rgba32Float as u32, 5);
         assert_eq!(TextureFormat::Nv12 as u32, 6);
+        assert_eq!(TextureFormat::R8Unorm as u32, 7);
+        assert_eq!(TextureFormat::R16Float as u32, 8);
+        assert_eq!(TextureFormat::R32Float as u32, 9);
+        assert_eq!(TextureFormat::Rg16Float as u32, 10);
     }
 
     #[test]
@@ -289,20 +352,41 @@ mod texture_format_wire_name_tests {
     /// engine's producer and every consumer parse cannot drift apart.
     #[test]
     fn every_texture_format_round_trips_through_its_wire_name() {
-        for format in [
-            TextureFormat::Rgba8Unorm,
-            TextureFormat::Rgba8UnormSrgb,
-            TextureFormat::Bgra8Unorm,
-            TextureFormat::Bgra8UnormSrgb,
-            TextureFormat::Rgba16Float,
-            TextureFormat::Rgba32Float,
-            TextureFormat::Nv12,
-        ] {
+        for format in TextureFormat::EVERY_FORMAT {
             assert_eq!(
                 TextureFormat::from_wire_name(format.wire_name()),
                 Some(format)
             );
         }
         assert_eq!(TextureFormat::from_wire_name("Rgba8Unorm"), None);
+    }
+
+    /// The list every lookup walks names each format once, at its own
+    /// discriminant, so no format is missing from a lookup.
+    #[test]
+    fn every_format_is_listed_once_at_its_discriminant() {
+        for (index, format) in TextureFormat::EVERY_FORMAT.into_iter().enumerate() {
+            assert_eq!(format as usize, index);
+            assert_eq!(TextureFormat::from_repr_value(format as u32), Some(format));
+        }
+        assert_eq!(
+            TextureFormat::from_repr_value(TextureFormat::EVERY_FORMAT.len() as u32),
+            None
+        );
+    }
+
+    /// Each one- and two-channel format has a host view of its own width,
+    /// so its bytes are read as the channels it holds.
+    #[test]
+    fn the_one_and_two_channel_formats_have_host_views_of_their_width() {
+        for format in [
+            TextureFormat::R8Unorm,
+            TextureFormat::R16Float,
+            TextureFormat::R32Float,
+            TextureFormat::Rg16Float,
+        ] {
+            let host_view = format.host_view_pixel_format().expect("a host view");
+            assert_eq!(host_view.bits_per_pixel(), format.bytes_per_pixel() * 8);
+        }
     }
 }

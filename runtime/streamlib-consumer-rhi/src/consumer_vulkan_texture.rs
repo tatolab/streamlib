@@ -19,8 +19,9 @@ use vulkanalia::vk;
 use crate::consumer_vulkan_device::refuse_unless_the_imported_resource_can_bind_the_stated_memory_type_index;
 use crate::{ConsumerRhiError, ConsumerVulkanDevice, Result, TextureFormat, VulkanTextureLike};
 
-/// Convert RHI [`TextureFormat`] to the matching `vk::Format`.
-fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
+/// The `vk::Format` a [`TextureFormat`] is allocated, imported and viewed as, host and
+/// consumer alike.
+pub fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
     match format {
         TextureFormat::Rgba8Unorm => vk::Format::R8G8B8A8_UNORM,
         TextureFormat::Rgba8UnormSrgb => vk::Format::R8G8B8A8_SRGB,
@@ -28,6 +29,10 @@ fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
         TextureFormat::Bgra8UnormSrgb => vk::Format::B8G8R8A8_SRGB,
         TextureFormat::Rgba16Float => vk::Format::R16G16B16A16_SFLOAT,
         TextureFormat::Rgba32Float => vk::Format::R32G32B32A32_SFLOAT,
+        TextureFormat::R8Unorm => vk::Format::R8_UNORM,
+        TextureFormat::R16Float => vk::Format::R16_SFLOAT,
+        TextureFormat::R32Float => vk::Format::R32_SFLOAT,
+        TextureFormat::Rg16Float => vk::Format::R16G16_SFLOAT,
         TextureFormat::Nv12 => vk::Format::G8_B8R8_2PLANE_420_UNORM,
     }
 }

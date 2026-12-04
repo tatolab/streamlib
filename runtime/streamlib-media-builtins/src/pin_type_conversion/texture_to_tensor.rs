@@ -35,7 +35,11 @@ pub const TEXTURE_TO_TENSOR_IMAGE_ATTRIBUTE_NAME: &str = "image";
             "bgra8_unorm",
             "bgra8_unorm_srgb",
             "rgba16_float",
-            "rgba32_float"
+            "rgba32_float",
+            "r8_unorm",
+            "r16_float",
+            "r32_float",
+            "rg16_float"
         ]
     ),
     output(
@@ -49,10 +53,11 @@ pub const TEXTURE_TO_TENSOR_IMAGE_ATTRIBUTE_NAME: &str = "image";
     conversion = true,
     description = "Converts each Image frame on `image` into one Array frame on `array`, whose \
                    one GPU attribute `image` is the frame's own pool slot borrowed as an `[h, w, \
-                   4]` tensor: `uint8` for an `rgba8` or `bgra8` frame, `float16` for \
-                   `rgba16_float` and `float32` for `rgba32_float`, its channels in the frame's \
-                   own order. This node copies nothing. A reader whose device maps the slot \
-                   linearly reads the tensor in place, at the slot's own address; one that cannot \
+                   c]` tensor of the frame's `c` channels: `uint8` for an `rgba8`, `bgra8` or \
+                   `r8_unorm` frame, `float16` for `rgba16_float`, `r16_float` and \
+                   `rg16_float`, and `float32` for `rgba32_float` and `r32_float`, its channels in \
+                   the frame's own order. This node copies nothing. A reader whose device maps \
+                   the slot linearly reads the tensor in place, at the slot's own address; one that cannot \
                    reads it through one GPU copy into a linear staging buffer, as a read of the \
                    Image frame itself does. The tensor's rows are the slot's rows, so a padded \
                    row pitch is a stride, never a copy. An `nv12` frame has two planes and no \
@@ -89,15 +94,19 @@ pub fn texture_to_tensor(
 pub fn tensor_element_and_channels_of_one_pixel(
     format: TextureFormat,
 ) -> Option<(&'static str, u64)> {
-    match format {
+    let element = match format {
         TextureFormat::Rgba8Unorm
         | TextureFormat::Rgba8UnormSrgb
         | TextureFormat::Bgra8Unorm
-        | TextureFormat::Bgra8UnormSrgb => Some(("uint8", 4)),
-        TextureFormat::Rgba16Float => Some(("float16", 4)),
-        TextureFormat::Rgba32Float => Some(("float32", 4)),
-        TextureFormat::Nv12 => None,
-    }
+        | TextureFormat::Bgra8UnormSrgb
+        | TextureFormat::R8Unorm => "uint8",
+        TextureFormat::Rgba16Float | TextureFormat::R16Float | TextureFormat::Rg16Float => {
+            "float16"
+        }
+        TextureFormat::Rgba32Float | TextureFormat::R32Float => "float32",
+        TextureFormat::Nv12 => return None,
+    };
+    Some((element, u64::from(format.channel_count()?)))
 }
 
 /// The Array frame whose `image` attribute borrows the pool slot of the Image

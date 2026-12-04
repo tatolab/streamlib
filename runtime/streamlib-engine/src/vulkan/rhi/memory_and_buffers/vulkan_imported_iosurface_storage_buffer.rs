@@ -603,7 +603,7 @@ mod tests {
                 )
                 .expect("target → GENERAL");
             let kernel = converter
-                .prepare_buffer_to_image(source, *layout, target, &info, TransferId::Srgb)
+                .prepare_buffer_to_image(*source, *layout, target, &info, TransferId::Srgb)
                 .expect("prepare");
             recorder
                 .record_dispatch(

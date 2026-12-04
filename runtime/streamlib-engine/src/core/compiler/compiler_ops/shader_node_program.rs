@@ -165,7 +165,13 @@ impl ShaderNodeImageInputBacking {
             }
             TextureFormat::Rgba16Float => Some(Self::Rgba16FloatPixelBuffer),
             TextureFormat::Rgba32Float => Some(Self::Rgba32FloatPixelBuffer),
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Nv12 => None,
+            TextureFormat::Bgra8Unorm
+            | TextureFormat::Bgra8UnormSrgb
+            | TextureFormat::Nv12
+            | TextureFormat::R8Unorm
+            | TextureFormat::R16Float
+            | TextureFormat::R32Float
+            | TextureFormat::Rg16Float => None,
         }
     }
 
@@ -388,6 +394,10 @@ mod tests {
             TextureFormat::Bgra8Unorm,
             TextureFormat::Bgra8UnormSrgb,
             TextureFormat::Nv12,
+            TextureFormat::R8Unorm,
+            TextureFormat::R16Float,
+            TextureFormat::R32Float,
+            TextureFormat::Rg16Float,
         ] {
             assert!(!a_shader_node_takes_an_image_of(format), "{format:?}");
         }

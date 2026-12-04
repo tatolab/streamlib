@@ -29,3 +29,20 @@ fn pixel_format_names_round_trip() {
     );
     assert!(parse_pixel_format_name("sepia").is_err());
 }
+
+/// Each single-plane texture format is one a texture can be acquired in, and
+/// a planar or unknown one is refused before it reaches the parent.
+#[test]
+fn the_one_and_two_channel_texture_formats_are_acquired_by_name() {
+    for name in [
+        "r8_unorm",
+        "r16_float",
+        "r32_float",
+        "rg16_float",
+        "rgba8_unorm",
+    ] {
+        assert_eq!(parse_texture_format_name(name).unwrap(), name);
+    }
+    assert!(parse_texture_format_name("nv12").is_err());
+    assert!(parse_texture_format_name("rg8_unorm").is_err());
+}

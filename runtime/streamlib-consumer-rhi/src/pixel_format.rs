@@ -61,12 +61,73 @@ pub enum PixelFormat {
     // ===========================================
     /// 8-bit grayscale. kCVPixelFormatType_OneComponent8 = 'L008'
     Gray8 = 0x4C303038,
+    /// One 16-bit float channel. kCVPixelFormatType_OneComponent16Half = 'L00h'
+    R16Float = 0x4C303068,
+    /// One 32-bit float channel. kCVPixelFormatType_OneComponent32Float = 'L00f'
+    R32Float = 0x4C303066,
+    /// Two 16-bit float channels. kCVPixelFormatType_TwoComponent16Half = '2C0h'
+    Rg16Float = 0x32433068,
 
     /// Unknown or unsupported format.
     Unknown = 0x00000000,
 }
 
 impl PixelFormat {
+    /// Every known format, `Unknown` last.
+    pub const EVERY_FORMAT: [Self; 15] = [
+        Self::Bgra32,
+        Self::Rgba32,
+        Self::Argb32,
+        Self::Rgba64,
+        Self::Rgba16Float,
+        Self::Rgba32Float,
+        Self::Nv12VideoRange,
+        Self::Nv12FullRange,
+        Self::Uyvy422,
+        Self::Yuyv422,
+        Self::Gray8,
+        Self::R16Float,
+        Self::R32Float,
+        Self::Rg16Float,
+        Self::Unknown,
+    ];
+
+    /// Names every variant, so a new one stops the build here until it is
+    /// also placed in [`Self::EVERY_FORMAT`]; one left out of that list
+    /// would decode as `Unknown`.
+    const _EVERY_FORMAT_NAMES_EVERY_VARIANT: () = {
+        let mut position = 0;
+        while position < Self::EVERY_FORMAT.len() {
+            match Self::EVERY_FORMAT[position] {
+                Self::Bgra32
+                | Self::Rgba32
+                | Self::Argb32
+                | Self::Rgba64
+                | Self::Rgba16Float
+                | Self::Rgba32Float
+                | Self::Nv12VideoRange
+                | Self::Nv12FullRange
+                | Self::Uyvy422
+                | Self::Yuyv422
+                | Self::Gray8
+                | Self::R16Float
+                | Self::R32Float
+                | Self::Rg16Float
+                | Self::Unknown => {}
+            }
+            position += 1;
+        }
+    };
+
+    /// The format whose `repr(u32)` discriminant is `repr_value`;
+    /// [`Self::Unknown`] for a value no format has.
+    pub fn from_repr_value(repr_value: u32) -> Self {
+        Self::EVERY_FORMAT
+            .into_iter()
+            .find(|format| *format as u32 == repr_value)
+            .unwrap_or(Self::Unknown)
+    }
+
     /// The CVPixelFormatType value CoreVideo knows this format by.
     ///
     /// Identity for every variant except [`Self::Rgba16Float`], whose
@@ -92,20 +153,7 @@ impl PixelFormat {
     /// CoreVideo carries the `PixelFormat` itself, not the OSType.
     #[cfg(target_os = "macos")]
     pub fn from_cv_pixel_format_type(cv_format: u32) -> Self {
-        match cv_format {
-            0x42475241 => Self::Bgra32,
-            0x52474241 => Self::Rgba32,
-            0x00000020 => Self::Argb32,
-            0x52476841 => Self::Rgba64,
-            0x52476846 => Self::Rgba16Float,
-            0x52476641 => Self::Rgba32Float,
-            0x34323076 => Self::Nv12VideoRange,
-            0x34323066 => Self::Nv12FullRange,
-            0x32767579 => Self::Uyvy422,
-            0x79757673 => Self::Yuyv422,
-            0x4C303038 => Self::Gray8,
-            _ => Self::Unknown,
-        }
+        Self::from_repr_value(cv_format)
     }
 
     /// Whether this is a YUV format.
@@ -138,6 +186,8 @@ impl PixelFormat {
             Self::Nv12VideoRange | Self::Nv12FullRange => 12, // Average for 4:2:0
             Self::Uyvy422 | Self::Yuyv422 => 16,
             Self::Gray8 => 8,
+            Self::R16Float => 16,
+            Self::R32Float | Self::Rg16Float => 32,
             Self::Unknown => 0,
         }
     }
@@ -151,6 +201,8 @@ impl PixelFormat {
             Self::Nv12VideoRange | Self::Nv12FullRange => 8,
             Self::Uyvy422 | Self::Yuyv422 => 8,
             Self::Gray8 => 8,
+            Self::R16Float | Self::Rg16Float => 16,
+            Self::R32Float => 32,
             Self::Unknown => 0,
         }
     }
@@ -162,7 +214,7 @@ impl PixelFormat {
             Self::Rgba16Float | Self::Rgba32Float => 1,
             Self::Uyvy422 | Self::Yuyv422 => 1,
             Self::Nv12VideoRange | Self::Nv12FullRange => 2,
-            Self::Gray8 => 1,
+            Self::Gray8 | Self::R16Float | Self::R32Float | Self::Rg16Float => 1,
             Self::Unknown => 1,
         }
     }
@@ -185,6 +237,9 @@ impl PixelFormat {
             Self::Uyvy422 => "uyvy422",
             Self::Yuyv422 => "yuyv422",
             Self::Gray8 => "gray8",
+            Self::R16Float => "r16_float",
+            Self::R32Float => "r32_float",
+            Self::Rg16Float => "rg16_float",
             Self::Unknown => "unknown",
         }
     }
@@ -205,6 +260,9 @@ impl PixelFormat {
             "uyvy" | "uyvy422" => Ok(Self::Uyvy422),
             "yuyv" | "yuyv422" => Ok(Self::Yuyv422),
             "gray" | "gray8" => Ok(Self::Gray8),
+            "r16_float" => Ok(Self::R16Float),
+            "r32_float" => Ok(Self::R32Float),
+            "rg16_float" => Ok(Self::Rg16Float),
             unknown => Err(format!("unknown pixel format '{unknown}'")),
         }
     }
@@ -261,6 +319,9 @@ mod layout_tests {
         assert_eq!(PixelFormat::Uyvy422 as u32, 0x32767579);
         assert_eq!(PixelFormat::Yuyv422 as u32, 0x79757673);
         assert_eq!(PixelFormat::Gray8 as u32, 0x4C303038);
+        assert_eq!(PixelFormat::R16Float as u32, 0x4C303068);
+        assert_eq!(PixelFormat::R32Float as u32, 0x4C303066);
+        assert_eq!(PixelFormat::Rg16Float as u32, 0x32433068);
         assert_eq!(PixelFormat::Unknown as u32, 0x00000000);
     }
 
@@ -276,19 +337,10 @@ mod layout_tests {
         // The wire vocabulary is one definition used on both sides of the
         // surface-share and escalate protocols; a name that does not round
         // trip would import a checked-out surface under the wrong format.
-        for format in [
-            PixelFormat::Bgra32,
-            PixelFormat::Rgba32,
-            PixelFormat::Argb32,
-            PixelFormat::Rgba64,
-            PixelFormat::Rgba16Float,
-            PixelFormat::Rgba32Float,
-            PixelFormat::Nv12VideoRange,
-            PixelFormat::Nv12FullRange,
-            PixelFormat::Uyvy422,
-            PixelFormat::Yuyv422,
-            PixelFormat::Gray8,
-        ] {
+        for format in PixelFormat::EVERY_FORMAT
+            .into_iter()
+            .filter(|format| *format != PixelFormat::Unknown)
+        {
             assert_eq!(PixelFormat::parse_wire_name(format.wire_name()), Ok(format));
         }
         assert!(PixelFormat::parse_wire_name("unknown").is_err());

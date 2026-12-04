@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use streamlib_adapter_cuda::dlpack::DataType;
+use streamlib_adapter_cuda::dlpack::{DataType, DataTypeCode};
 
 use super::*;
 
@@ -46,6 +46,40 @@ fn gray8_has_no_channel_axis() {
         .expect("gray8 has a single-buffer shape");
     assert_eq!(layout.shape, vec![200, 320]);
     assert_eq!(layout.strides, vec![320, 1]);
+}
+
+fn float_element(bits: u8) -> DataType {
+    DataType {
+        code: DataTypeCode::Float,
+        bits,
+        lanes: 1,
+    }
+}
+
+#[test]
+fn one_channel_floats_have_no_channel_axis_and_count_strides_in_elements() {
+    // 64 pixels of r32_float is 256 bytes; a row pitch of 512 is 128
+    // four-byte elements.
+    let layout = PixelExchangeTensorLayout::for_pixel_format(PixelFormat::R32Float, 64, 8, 512)
+        .expect("r32_float has a single-buffer shape");
+    assert_eq!(layout.shape, vec![8, 64]);
+    assert_eq!(layout.strides, vec![128, 1]);
+    assert_eq!(layout.dtype, float_element(32));
+
+    let layout = PixelExchangeTensorLayout::for_pixel_format(PixelFormat::R16Float, 64, 8, 128)
+        .expect("r16_float has a single-buffer shape");
+    assert_eq!(layout.shape, vec![8, 64]);
+    assert_eq!(layout.strides, vec![64, 1]);
+    assert_eq!(layout.dtype, float_element(16));
+}
+
+#[test]
+fn rg16_float_has_a_channel_axis_of_two() {
+    let layout = PixelExchangeTensorLayout::for_pixel_format(PixelFormat::Rg16Float, 64, 8, 256)
+        .expect("rg16_float has a single-buffer shape");
+    assert_eq!(layout.shape, vec![8, 64, 2]);
+    assert_eq!(layout.strides, vec![128, 2, 1]);
+    assert_eq!(layout.dtype, float_element(16));
 }
 
 /// NV12 is two planes; a one-buffer export would be luma only.

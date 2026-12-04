@@ -138,8 +138,8 @@ impl<'g> CudaTextureView<'g> {
     pub fn height(&self) -> u32 {
         self.height
     }
-    /// Image format — guaranteed to be in the CUDA-mappable subset
-    /// (`Rgba8Unorm` / `Rgba16Float` / `Rgba32Float`) by the adapter's
+    /// Image format — guaranteed to be CUDA-mappable
+    /// ([`TextureFormat::is_cuda_mappable`]) by the adapter's
     /// registration-time check.
     pub fn format(&self) -> TextureFormat {
         self.format

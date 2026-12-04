@@ -268,6 +268,14 @@ texture_pixel_formats![
     Rgba32Float => "rgba32_float",
     /// 8-bit luma, then interleaved half-size chroma.
     Nv12 => "nv12",
+    /// One 8-bit channel, read as 0 to 1.
+    R8Unorm => "r8_unorm",
+    /// One 16-bit float channel.
+    R16Float => "r16_float",
+    /// One 32-bit float channel.
+    R32Float => "r32_float",
+    /// Two 16-bit float channels.
+    Rg16Float => "rg16_float",
 ];
 
 /// What an asset holds, as its media facts or its kind name it.

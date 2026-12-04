@@ -264,6 +264,9 @@ pub fn pixel_format_color_kind(format: PixelFormat) -> ColorSpaceKind {
         | PixelFormat::Rgba16Float
         | PixelFormat::Rgba32Float
         | PixelFormat::Gray8
+        | PixelFormat::R16Float
+        | PixelFormat::R32Float
+        | PixelFormat::Rg16Float
         | PixelFormat::Unknown => ColorSpaceKind::Rgb,
         PixelFormat::Nv12VideoRange
         | PixelFormat::Nv12FullRange
@@ -570,33 +573,13 @@ impl RhiColorConverter {
     /// (host-mode) or the FullAccess `color_converter` slot (cdylib-
     /// mode) at construction and never mutates.
     pub fn src_format(&self) -> PixelFormat {
-        pixel_format_from_raw(self.cached_src_format_raw)
+        PixelFormat::from_repr_value(self.cached_src_format_raw)
     }
 
     /// Destination pixel format this converter produces. Cached POD;
     /// see [`Self::src_format`].
     pub fn dst_format(&self) -> PixelFormat {
-        pixel_format_from_raw(self.cached_dst_format_raw)
-    }
-}
-
-/// Decode a `#[repr(u32)]` `PixelFormat` discriminant. Unknown values
-/// map to [`PixelFormat::Unknown`] so a corrupted cached field surfaces
-/// as "unknown format" rather than transmuting into a garbage variant.
-fn pixel_format_from_raw(raw: u32) -> PixelFormat {
-    match raw {
-        x if x == PixelFormat::Bgra32 as u32 => PixelFormat::Bgra32,
-        x if x == PixelFormat::Rgba32 as u32 => PixelFormat::Rgba32,
-        x if x == PixelFormat::Argb32 as u32 => PixelFormat::Argb32,
-        x if x == PixelFormat::Rgba64 as u32 => PixelFormat::Rgba64,
-        x if x == PixelFormat::Rgba16Float as u32 => PixelFormat::Rgba16Float,
-        x if x == PixelFormat::Rgba32Float as u32 => PixelFormat::Rgba32Float,
-        x if x == PixelFormat::Nv12VideoRange as u32 => PixelFormat::Nv12VideoRange,
-        x if x == PixelFormat::Nv12FullRange as u32 => PixelFormat::Nv12FullRange,
-        x if x == PixelFormat::Uyvy422 as u32 => PixelFormat::Uyvy422,
-        x if x == PixelFormat::Yuyv422 as u32 => PixelFormat::Yuyv422,
-        x if x == PixelFormat::Gray8 as u32 => PixelFormat::Gray8,
-        _ => PixelFormat::Unknown,
+        PixelFormat::from_repr_value(self.cached_dst_format_raw)
     }
 }
 

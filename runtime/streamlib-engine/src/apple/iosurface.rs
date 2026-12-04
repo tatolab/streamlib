@@ -367,6 +367,10 @@ mod tests {
             (TextureFormat::Bgra8Unorm, u32::from_be_bytes(*b"BGRA")),
             (TextureFormat::Rgba16Float, u32::from_be_bytes(*b"RGhA")),
             (TextureFormat::Rgba32Float, u32::from_be_bytes(*b"RGfA")),
+            (TextureFormat::R8Unorm, u32::from_be_bytes(*b"L008")),
+            (TextureFormat::R16Float, u32::from_be_bytes(*b"L00h")),
+            (TextureFormat::R32Float, u32::from_be_bytes(*b"L00f")),
+            (TextureFormat::Rg16Float, u32::from_be_bytes(*b"2C0h")),
         ] {
             let iosurface = create_private_iosurface_for_a_gpu_image(64, 4, format)
                 .expect("a private IOSurface");

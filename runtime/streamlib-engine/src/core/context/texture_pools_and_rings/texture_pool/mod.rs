@@ -552,16 +552,7 @@ impl PooledTextureHandle {
 
     /// Get the texture format.
     pub fn format(&self) -> TextureFormat {
-        match self.format_raw {
-            0 => TextureFormat::Rgba8Unorm,
-            1 => TextureFormat::Rgba8UnormSrgb,
-            2 => TextureFormat::Bgra8Unorm,
-            3 => TextureFormat::Bgra8UnormSrgb,
-            4 => TextureFormat::Rgba16Float,
-            5 => TextureFormat::Rgba32Float,
-            6 => TextureFormat::Nv12,
-            _ => TextureFormat::Rgba8Unorm,
-        }
+        TextureFormat::from_cached_repr_value(self.format_raw)
     }
 
     /// Get the pool slot ID. Engine-internal access; cdylib code

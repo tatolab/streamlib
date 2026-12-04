@@ -71,7 +71,7 @@ pub struct HostSurfaceRegistration<P: DevicePrivilege> {
 /// `texture` is a fresh `Arc<HostVulkanTexture>` allocated via
 /// `HostVulkanTexture::new_opaque_fd_export` — DEVICE_LOCAL,
 /// `VK_IMAGE_TILING_OPTIMAL`, no DRM modifier, format restricted to the
-/// CUDA-mappable subset (`Rgba8Unorm`, `Rgba16Float`, `Rgba32Float`).
+/// CUDA-mappable subset (`TextureFormat::is_cuda_mappable`).
 /// The CUDA cdylib imports this image via `cudaImportExternalMemory`
 /// + `cudaExternalMemoryGetMappedMipmappedArray` and constructs
 ///   `cudaTextureObject_t` / `cudaSurfaceObject_t` handles per acquire.

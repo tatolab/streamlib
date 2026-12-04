@@ -22,18 +22,7 @@ use crate::core::rhi::{TextureFormat, TextureUsages};
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
-/// Convert RHI TextureFormat to Vulkan format.
-fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
-    match format {
-        TextureFormat::Rgba8Unorm => vk::Format::R8G8B8A8_UNORM,
-        TextureFormat::Rgba8UnormSrgb => vk::Format::R8G8B8A8_SRGB,
-        TextureFormat::Bgra8Unorm => vk::Format::B8G8R8A8_UNORM,
-        TextureFormat::Bgra8UnormSrgb => vk::Format::B8G8R8A8_SRGB,
-        TextureFormat::Rgba16Float => vk::Format::R16G16B16A16_SFLOAT,
-        TextureFormat::Rgba32Float => vk::Format::R32G32B32A32_SFLOAT,
-        TextureFormat::Nv12 => vk::Format::G8_B8R8_2PLANE_420_UNORM,
-    }
-}
+use streamlib_consumer_rhi::texture_format_to_vk;
 
 /// Convert RHI TextureUsages to Vulkan usage flags.
 fn texture_usages_to_vk(usage: TextureUsages) -> vk::ImageUsageFlags {

@@ -224,22 +224,7 @@ impl Texture {
     /// Texture format. Cached at construction; pure field read with
     /// no plugin ABI dispatch.
     pub fn format(&self) -> TextureFormat {
-        // SAFETY: `format_raw` is the `#[repr(u32)]` discriminant of a
-        // `TextureFormat` value captured at construction. The mapping
-        // is the identity round-trip the `repr(u32)` enum guarantees.
-        match self.format_raw {
-            0 => TextureFormat::Rgba8Unorm,
-            1 => TextureFormat::Rgba8UnormSrgb,
-            2 => TextureFormat::Bgra8Unorm,
-            3 => TextureFormat::Bgra8UnormSrgb,
-            4 => TextureFormat::Rgba16Float,
-            5 => TextureFormat::Rgba32Float,
-            6 => TextureFormat::Nv12,
-            // Fall back to Rgba8Unorm for unknown discriminants
-            // (preserves type safety; never reached because
-            // `format_raw` is always sourced from a valid value).
-            _ => TextureFormat::Rgba8Unorm,
-        }
+        TextureFormat::from_cached_repr_value(self.format_raw)
     }
 
     /// Whether a recorded copy may read this texture (Vulkan:

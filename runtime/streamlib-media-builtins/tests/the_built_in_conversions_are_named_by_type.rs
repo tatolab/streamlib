@@ -13,14 +13,18 @@ use streamlib::sdk::descriptors::{
 use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib_media_builtins::register_media_builtin_node_types;
 
-/// The formats one `[h, w, 4]` tensor holds a pixel of, which `TextureToTensor` takes.
-const ONE_TENSOR_PIXEL_FORMATS: [TexturePixelFormat; 6] = [
+/// The formats one `[h, w, c]` tensor holds a pixel of, which `TextureToTensor` takes.
+const ONE_TENSOR_PIXEL_FORMATS: [TexturePixelFormat; 10] = [
     TexturePixelFormat::Rgba8Unorm,
     TexturePixelFormat::Rgba8UnormSrgb,
     TexturePixelFormat::Bgra8Unorm,
     TexturePixelFormat::Bgra8UnormSrgb,
     TexturePixelFormat::Rgba16Float,
     TexturePixelFormat::Rgba32Float,
+    TexturePixelFormat::R8Unorm,
+    TexturePixelFormat::R16Float,
+    TexturePixelFormat::R32Float,
+    TexturePixelFormat::Rg16Float,
 ];
 
 fn a_texture_of(pixel_formats: &[TexturePixelFormat]) -> PinType {

@@ -5,7 +5,7 @@
     "version": "6",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 6,
-    "x-contract-revision": 8
+    "x-contract-revision": 9
   },
   "methods": [
     {
@@ -10425,6 +10425,26 @@
             "type": "string",
             "const": "nv12",
             "description": "8-bit luma, then interleaved half-size chroma."
+          },
+          {
+            "type": "string",
+            "const": "r8_unorm",
+            "description": "One 8-bit channel, read as 0 to 1."
+          },
+          {
+            "type": "string",
+            "const": "r16_float",
+            "description": "One 16-bit float channel."
+          },
+          {
+            "type": "string",
+            "const": "r32_float",
+            "description": "One 32-bit float channel."
+          },
+          {
+            "type": "string",
+            "const": "rg16_float",
+            "description": "Two 16-bit float channels."
           }
         ],
         "description": "A texture format, spelled as the escalate wire spells it."

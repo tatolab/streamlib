@@ -442,22 +442,9 @@ impl TextureRing {
     }
 
     /// Format every slot's texture was allocated with. Decoded from the
-    /// cached `u32` discriminant via `match` (matches `TextureFormat`'s
-    /// `#[repr(u32)]` layout).
+    /// cached `u32` discriminant.
     pub fn format(&self) -> TextureFormat {
-        match self.cached_format {
-            0 => TextureFormat::Rgba8Unorm,
-            1 => TextureFormat::Rgba8UnormSrgb,
-            2 => TextureFormat::Bgra8Unorm,
-            3 => TextureFormat::Bgra8UnormSrgb,
-            4 => TextureFormat::Rgba16Float,
-            5 => TextureFormat::Rgba32Float,
-            6 => TextureFormat::Nv12,
-            // Unknown discriminant — should be unreachable because
-            // `from_arc_into_raw` captures from a typed
-            // `TextureFormat`. Default to `Rgba8Unorm` defensively.
-            _ => TextureFormat::Rgba8Unorm,
-        }
+        TextureFormat::from_cached_repr_value(self.cached_format)
     }
 
     /// Borrow a slot by index — engine-internal / debug only.
