@@ -170,21 +170,41 @@ def Scene(
     # Until when the input is given to catch up, from the last edit answered.
     on_their_way_until = 0.0
     editor_named = False
+    # The context of the last look, which an edit finding the stage behind the inputs opens
+    # them through.
+    context_of_the_last_look: "RuntimeContextLimitedAccess | None" = None
+
+    def open_from(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, list[NodeContentsRow], str]":
+        """The stage `wanted` opens to, its prims' rows and the scene file's path; raises
+        `ValueError` or `LookupError` saying why it cannot open."""
+        source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
+        opening = _OpenedScene(source, wanted.overrides)
+        return opening, rows_of_the_prims(opening.stage), source
 
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
-        nonlocal opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
+        nonlocal opened, opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
         path, translate = the_translate_an_edit_moves_a_prim_to(edit)
-        if opened is None or opened_from is None:
+        chosen = scene.get()
+        if chosen is None or context_of_the_last_look is None:
             raise ValueError("Scene has no scene open, so it moves no prim")
-        opened.stage.set_translate(path, translate)
-        overrides_after_the_edit = opened.stage.overrides_usda()
+        # Every value set made before this edit has reached the inputs, so a stage that is not
+        # what they say holds a change it must not keep: an edit whose transaction was refused,
+        # or one whose value set never came, or it misses one made elsewhere. It opens again.
+        wanted = _OpenedFrom(chosen, overrides.get())
+        editing = opened
+        if editing is None or wanted != opened_from:
+            editing, _, _ = open_from(context_of_the_last_look, wanted)
+            opened = editing
+            overrides_on_their_way.clear()
+        editing.stage.set_translate(path, translate)
+        overrides_after_the_edit = editing.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing
         # again, nor does any text the input passes through on its way there.
         if not overrides_on_their_way:
-            overrides_on_their_way.append(opened_from.overrides)
+            overrides_on_their_way.append(wanted.overrides)
         overrides_on_their_way.append(overrides_after_the_edit)
         on_their_way_until = time.monotonic() + SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S
-        opened_from = opened_from._replace(overrides=overrides_after_the_edit)
+        opened_from = wanted._replace(overrides=overrides_after_the_edit)
         edited_since_the_prims_were_handed_on = True
         return {"overrides": overrides_after_the_edit}
 
@@ -210,6 +230,8 @@ def Scene(
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal opened_from, opened, edited_since_the_prims_were_handed_on, editor_named
+        nonlocal context_of_the_last_look
+        context_of_the_last_look = ctx
         if not editor_named:
             ctx.edit_contents_with(edit_the_contents)
             editor_named = True
@@ -225,7 +247,11 @@ def Scene(
             )
             return
         wanted = _OpenedFrom(chosen, overrides.get())
-        if overrides_on_their_way and still_catching_up_with_the_stage(wanted):
+        if (
+            overrides_on_their_way
+            and opened_from is not None
+            and still_catching_up_with_the_stage(wanted)
+        ):
             wanted = opened_from
         if wanted == opened_from:
             if edited_since_the_prims_were_handed_on and opened is not None:
@@ -233,9 +259,7 @@ def Scene(
                 edited_since_the_prims_were_handed_on = False
             return
         try:
-            source = ctx.asset_content_path(chosen.asset, chosen.from_project)
-            opening = _OpenedScene(source, wanted.overrides)
-            rows = rows_of_the_prims(opening.stage)
+            opening, rows, source = open_from(ctx, wanted)
         except (ValueError, LookupError) as failure:
             if opened is not None:
                 ctx.report_contents(None)

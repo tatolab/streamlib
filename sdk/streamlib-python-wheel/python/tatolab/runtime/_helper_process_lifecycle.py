@@ -732,6 +732,7 @@ class HelperProcessLifecycle:
                 self._hosted.full_access_context, True
             )
             self._hosted.call_hook("stop", self._hosted.full_access_context)
+            self._tell_the_parent_what_the_node_holds()
         self._answer_the_parent(command, {"rpc": "stopped"})
 
     def _teardown(self, command: "Optional[dict[str, Any]]") -> None:
@@ -957,7 +958,7 @@ class HelperProcessLifecycle:
             refuse("the node answered the edit with no `{input: value}` dict to keep it in")
             return
         try:
-            json.dumps(input_values)
+            json.dumps(input_values, allow_nan=False)
         except (TypeError, ValueError) as not_json:
             refuse(f"the node answered the edit with values that are not JSON: {not_json}")
             return

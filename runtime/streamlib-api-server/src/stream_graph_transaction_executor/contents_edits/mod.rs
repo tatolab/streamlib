@@ -21,11 +21,32 @@ impl StreamGraphTransactionExecutor<'_> {
         requests: Vec<StreamGraphAction>,
         stream_id_of_each_request: &[String],
     ) -> Result<Vec<StreamGraphAction>, GraphTransactionRefusal> {
+        let mut nodes_named_before: Vec<(&str, String)> = Vec::new();
         requests
             .into_iter()
             .zip(stream_id_of_each_request)
             .enumerate()
             .map(|(request_index, (request, stream_id))| {
+                if let StreamGraphAction::EditNodeContents { node, .. } = &request
+                    && nodes_named_before
+                        .iter()
+                        .any(|(named_on, named)| *named_on == stream_id.as_str() && named == node)
+                {
+                    return Err(GraphTransactionRefusal::of_the_operation(
+                        request_index,
+                        graph_request_refusals::what_a_graph_action_names(&request),
+                        format!(
+                            "an `edit_node_contents` is made by node `{node}` from what it runs \
+                             now, before the transaction applies anything, so it cannot follow \
+                             another operation on that node in the same transaction. To fix: \
+                             send the edit in a transaction of its own"
+                        ),
+                    ));
+                }
+                if let Some(node) = graph_request_refusals::what_a_graph_action_names(&request).node
+                {
+                    nodes_named_before.push((stream_id.as_str(), node));
+                }
                 the_value_set_a_contents_edit_comes_to(request_index, request, |node, edit| {
                     self.operations_on_the_loaded_streams
                         .runtime_operations_of_the_stream_a_call_names(stream_id)?

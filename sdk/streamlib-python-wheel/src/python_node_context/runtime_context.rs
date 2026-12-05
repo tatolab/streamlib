@@ -141,18 +141,21 @@ fn record_a_contents_report(
     let contents_json = match rows {
         None => None,
         Some(rows) => {
+            let not_rows = |refusal: &dyn std::fmt::Display| {
+                pyo3::exceptions::PyValueError::new_err(format!(
+                    "report_contents takes a list of rows, each a dict of `path` and `kind` \
+                     strings and an optional `properties` dict of JSON values: {refusal}"
+                ))
+            };
+            let dumps_keywords = pyo3::types::PyDict::new(python);
+            dumps_keywords.set_item("allow_nan", false)?;
             let rows_json: String = python
                 .import("json")?
-                .call_method1("dumps", (rows,))?
+                .call_method("dumps", (rows,), Some(&dumps_keywords))
+                .map_err(|refusal| not_rows(&refusal))?
                 .extract()?;
-            serde_json::from_str::<Vec<NodeContentsRowOnTheWire>>(&rows_json).map_err(
-                |refusal| {
-                    pyo3::exceptions::PyValueError::new_err(format!(
-                        "report_contents takes a list of rows, each a dict of `path` and `kind` \
-                         strings and an optional `properties` dict: {refusal}"
-                    ))
-                },
-            )?;
+            serde_json::from_str::<Vec<NodeContentsRowOnTheWire>>(&rows_json)
+                .map_err(|refusal| not_rows(&refusal))?;
             Some(rows_json)
         }
     };
@@ -174,7 +177,9 @@ fn record_a_contents_editor(
             "edit_contents_with takes a callable that edits the node's contents, or None",
         ));
     }
-    *contents_editor.lock() = editor.map(Bound::unbind);
+    let replaced = std::mem::replace(&mut *contents_editor.lock(), editor.map(Bound::unbind));
+    // Dropped with the lock released, as the editor it replaces may name another as it goes.
+    drop(replaced);
     Ok(())
 }
 

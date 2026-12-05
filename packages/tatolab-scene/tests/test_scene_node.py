@@ -365,6 +365,37 @@ def test_a_change_of_the_overrides_from_elsewhere_while_an_edit_is_on_its_way_op
     assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"]
 
 
+def test_an_edit_whose_transaction_was_refused_is_left_out_of_the_next_edit(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    ctx.editor(moved_along_x("/World", 9))
+    accepted = ctx.editor(moved_along_x("/World/Chair", 5))
+
+    assert "(5, 0, 0)" in accepted["overrides"], accepted
+    assert "(9, 0, 0)" not in accepted["overrides"], "the refused move of /World is not kept"
+
+
+def test_an_edit_made_before_the_node_looks_builds_on_overrides_set_from_elsewhere(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    overrides.value = CHAIR_MOVED_OVERRIDES
+    answered = ctx.editor(moved_along_x("/World", 9))
+
+    assert "(0, 2.5, -1)" in answered["overrides"] and "(9, 0, 0)" in answered["overrides"], answered
+
+
 @pytest.mark.parametrize(
     ("edit", "reason"),
     [

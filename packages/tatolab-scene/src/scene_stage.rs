@@ -159,10 +159,24 @@ impl SceneStage {
         self.stage
             .set_edit_target(into_the_override_layer)
             .map_err(SceneRefusal::authoring)?;
-        prim.create_attribute(TRANSLATE_OP, "double3")
-            .map_err(SceneRefusal::authoring)?
-            .set(gf::Vec3d::from(translate))
-            .map_err(SceneRefusal::authoring)?;
+        // A translate the scene declares as `float3` keeps its type, which an override of it
+        // must match; any other is written as `double3`.
+        let declared_as_float = matches!(
+            prim.attribute(TRANSLATE_OP).get::<gf::Vec3f>(),
+            Ok(Some(_))
+        );
+        if declared_as_float {
+            let as_float: [f32; 3] = translate.map(|component| component as f32);
+            prim.create_attribute(TRANSLATE_OP, "float3")
+                .map_err(SceneRefusal::authoring)?
+                .set(gf::Vec3f::from(as_float))
+                .map_err(SceneRefusal::authoring)?;
+        } else {
+            prim.create_attribute(TRANSLATE_OP, "double3")
+                .map_err(SceneRefusal::authoring)?
+                .set(gf::Vec3d::from(translate))
+                .map_err(SceneRefusal::authoring)?;
+        }
         let order = prim.attribute(XFORM_OP_ORDER);
         let mut operations: Vec<tf::Token> = order
             .get()
