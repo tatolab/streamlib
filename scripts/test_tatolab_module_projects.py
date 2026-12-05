@@ -482,6 +482,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
         self.assertEqual(
             distribution_names,
             [
+                "tatolab-ai",
                 "tatolab-browser",
                 "tatolab-camera",
                 "tatolab-h264",
