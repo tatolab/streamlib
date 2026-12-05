@@ -89,5 +89,5 @@ pub(crate) fn refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself(
         .iter()
         .find(|setting| setting.name == input_cast)
         .map(PortInfo::from);
-    refuse_a_link_into_a_port_taking_no_wire(setting.as_ref(), node_type, node_name)
+    refuse_a_link_into_a_port_taking_no_wire(setting.as_ref(), node_type, &[], node_name)
 }

@@ -48,7 +48,7 @@ impl GraphNode {
     pub fn the_pin_group_counted_by(&self, input_name: &str) -> Option<&PinGroupDescriptor> {
         self.pin_groups
             .iter()
-            .find(|group| group.name == input_name)
+            .find(|group| group.is_counted_by(input_name))
     }
 
     /// How many slots each of its pin groups holds now, in the order they are declared.

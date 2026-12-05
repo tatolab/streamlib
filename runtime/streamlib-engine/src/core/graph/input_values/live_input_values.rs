@@ -335,7 +335,7 @@ pub(crate) fn the_settings_rendered_reading_the_values_held(
             let mut rendered = GraphNodePortOnTheWire::from(&setting_info);
             rendered.takes_a_wire = match takes_a_wire {
                 TakesAWireRendered::ByTheRuleOnANodeOf(node_type) => {
-                    Some(setting_info.takes_a_wire_on_a_node_of(node_type))
+                    Some(setting_info.takes_a_wire_on_a_node_of(node_type, &[]))
                 }
                 TakesAWireRendered::NoneOfThemTakesOne => Some(false),
                 TakesAWireRendered::LeftOut => None,

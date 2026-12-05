@@ -98,6 +98,12 @@ impl PinGroupDescriptor {
         )
     }
 
+    /// Whether `input_name` names the input counting this group's slots: the input named after
+    /// it.
+    pub fn is_counted_by(&self, input_name: &str) -> bool {
+        self.name == input_name
+    }
+
     /// Whether `port_name` names a pin of a slot of this group, of any index.
     pub fn holds_the_slot_port(&self, port_name: &str) -> bool {
         PinGroupSlotPort::named(port_name).is_some_and(|port| {

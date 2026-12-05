@@ -518,19 +518,10 @@ fn a_link_into_a_groups_count_is_refused_as_taking_no_wire() {
     let [verdict] = verdicts.as_slice() else {
         panic!("one verdict for the one port: {verdicts:?}");
     };
-    assert!(
-        match verdict {
-            Ok(Some(PinLinkVerdict {
-                outcome: PinLinkOutcome::Refused(refusal),
-                ..
-            })) => {
-                takes_no_wire(refusal)
-            }
-            Err(Error::PinLinkRefused(refusal)) => takes_no_wire(refusal),
-            _ => false,
-        },
-        "a check of the link into a node type's count refuses it: {verdict:?}"
-    );
+    match verdict {
+        Err(Error::PinLinkRefused(refusal)) if takes_no_wire(refusal) => {}
+        other => panic!("a check of the link into a node type's count refuses it: {other:?}"),
+    }
 }
 
 /// `graph` and `describe_node_types` both say a group's count takes no wire, and each slot's

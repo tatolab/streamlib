@@ -12,7 +12,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 use crate::core::descriptors::{
-    NodeDescriptor, NodeInputMode, NodeKind, PinDeclaration, PortDescriptor,
+    NodeDescriptor, NodeInputMode, NodeKind, PinDeclaration, PinGroupDescriptor, PortDescriptor,
 };
 use crate::core::graph::PortInfo;
 use crate::core::graph::input_values::the_input_port_takes_a_value;
@@ -35,18 +35,7 @@ impl NodeTypePortsDescribedOnTheWire {
             inputs: descriptor
                 .the_inputs_with_slots(&vec![0; descriptor.pin_groups.len()])
                 .iter()
-                .map(|port| {
-                    let described = an_input_port_described(descriptor, port);
-                    // A pin group's count takes no wire: its slots follow only the value set on it.
-                    let counts_a_pin_group = descriptor
-                        .pin_groups
-                        .iter()
-                        .any(|group| group.name == port.name);
-                    NodeTypeInputDescribed {
-                        takes_a_wire: described.takes_a_wire && !counts_a_pin_group,
-                        ..described
-                    }
-                })
+                .map(|port| an_input_port_described(descriptor, port, &descriptor.pin_groups))
                 .collect(),
             outputs: descriptor.outputs.iter().map(a_port_described).collect(),
             pin_groups: descriptor
@@ -58,7 +47,7 @@ impl NodeTypePortsDescribedOnTheWire {
                     inputs: group
                         .inputs
                         .iter()
-                        .map(|port| an_input_port_described(descriptor, port))
+                        .map(|port| an_input_port_described(descriptor, port, &[]))
                         .collect(),
                     outputs: group.outputs.iter().map(a_port_described).collect(),
                 })
@@ -88,10 +77,12 @@ fn a_port_described(port: &PortDescriptor) -> NodeTypePortDescribed {
 
 /// `port`, an input of a node of the type `descriptor` describes, as an input: its mode, the
 /// one it declares, else the one its pin type and the node's kind give it; whether a link may
-/// end at it; and the JSON Schema of a value it takes, only where it takes one.
+/// end at it, among the inputs counting `pin_groups`; and the JSON Schema of a value it takes,
+/// only where it takes one.
 fn an_input_port_described(
     descriptor: &NodeDescriptor,
     port: &PortDescriptor,
+    pin_groups: &[PinGroupDescriptor],
 ) -> NodeTypeInputDescribed {
     let node_kind = descriptor.node_kind;
     let declared = port.declared_pin();
@@ -106,7 +97,8 @@ fn an_input_port_described(
     NodeTypeInputDescribed {
         port: a_port_described(port),
         mode: Some(NodeTypeInputMode::of(mode)),
-        takes_a_wire: port_info.takes_a_wire_on_a_node_of(&descriptor.node_class_import_path),
+        takes_a_wire: port_info
+            .takes_a_wire_on_a_node_of(&descriptor.node_class_import_path, pin_groups),
         default_value: port.pin_default.clone(),
         lifetime: Some(port.lifetime),
         value_json_schema: declared
