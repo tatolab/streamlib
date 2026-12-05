@@ -1,0 +1,6 @@
+{
+  "dependencies": [],
+  "description": "Your webcam as a glowing 3D cloud of you: Estimate depth and Segment body parts lift the person off the background, Depth to points turns them to the side, and a blur added back gives the points their glow.",
+  "name": "Camera point cloud",
+  "project": "d1a1424a-4d1b-4930-b5c5-1367e7bcf85f"
+}
