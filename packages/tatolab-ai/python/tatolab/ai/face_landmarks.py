@@ -103,7 +103,7 @@ def loaded_face_landmarker() -> Any:
 
 
 @node.meta(
-    category="AI",
+    category="Effects/AI",
     description="Find a face in each frame with MediaPipe Face Landmarker: its points, how far it "
     "makes each of 52 expressions, such as a smile or a blink, and where the head is.",
 )

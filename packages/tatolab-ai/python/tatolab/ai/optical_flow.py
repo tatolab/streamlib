@@ -96,7 +96,7 @@ def flow_model_input_kernel(ctx: RuntimeContextFullAccess) -> ModelInputTensorKe
 
 
 @node.meta(
-    category="AI",
+    category="Effects/AI",
     description="Find how far each pixel moved since the frame before with RAFT, as a "
     "two-channel motion texture.",
 )

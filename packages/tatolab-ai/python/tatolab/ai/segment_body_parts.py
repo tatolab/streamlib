@@ -92,7 +92,7 @@ def body_parts_model_input_kernel(
 
 
 @node.meta(
-    category="AI",
+    category="Effects/AI",
     description="Find the person in each frame with MediaPipe's multi-class selfie segmenter, "
     "as a mask each for the person, the hair, the skin and the clothes.",
 )
