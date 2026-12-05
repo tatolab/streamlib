@@ -1,0 +1,73 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Why a Scene node's stage could not open or take an edit, in words the node fails with.
+
+use std::fmt::Display;
+use std::path::{Path, PathBuf};
+
+/// A scene file the stage could not open, or an edit it could not take.
+#[derive(Debug, thiserror::Error)]
+pub enum SceneRefusal {
+    /// The file's extension names no scene format.
+    #[error(
+        "{} is not a scene file: a Scene node opens .usd, .usda, .usdc, .usdz, .gltf and .glb",
+        path.display()
+    )]
+    NotASceneFile { path: PathBuf },
+    /// No file is at the path.
+    #[error("the scene file {} is missing", path.display())]
+    Missing { path: PathBuf },
+    /// The file is there but is not a scene the parser reads.
+    #[error("the scene file {} could not be read: {reason}", path.display())]
+    Unreadable { path: PathBuf, reason: String },
+    /// The override layer's text is not USDA the parser reads.
+    #[error("the scene's override layer could not be read: {reason}")]
+    OverridesUnreadable { reason: String },
+    /// A path the stage reads from is not UTF-8, which USD's layer paths must be.
+    #[error("the path {} is not UTF-8, which a USD layer path must be", path.display())]
+    PathNotUtf8 { path: PathBuf },
+    /// The stage's scratch folder could not be written.
+    #[error("the scene's scratch folder {} could not be written: {reason}", folder.display())]
+    ScratchFolder { folder: PathBuf, reason: String },
+    /// The stage has no prim at the path an edit names.
+    #[error("the scene has no prim at {path}")]
+    NoSuchPrim { path: String },
+    /// The stage was opened without the override layer every edit goes to.
+    #[error("the scene's stage has no override layer")]
+    NoOverrideLayer,
+    /// The stage refused a query.
+    #[error("the scene's stage refused a query: {reason}")]
+    Stage { reason: String },
+    /// The override layer refused an edit.
+    #[error("the scene's override layer refused an edit: {reason}")]
+    Authoring { reason: String },
+}
+
+impl SceneRefusal {
+    pub(crate) fn unreadable(path: &Path, failure: impl Display) -> Self {
+        Self::Unreadable {
+            path: path.to_path_buf(),
+            reason: failure.to_string(),
+        }
+    }
+
+    pub(crate) fn scratch_folder(folder: &Path, failure: std::io::Error) -> Self {
+        Self::ScratchFolder {
+            folder: folder.to_path_buf(),
+            reason: failure.to_string(),
+        }
+    }
+
+    pub(crate) fn stage(failure: impl Display) -> Self {
+        Self::Stage {
+            reason: failure.to_string(),
+        }
+    }
+
+    pub(crate) fn authoring(failure: impl Display) -> Self {
+        Self::Authoring {
+            reason: failure.to_string(),
+        }
+    }
+}

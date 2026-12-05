@@ -1,0 +1,6 @@
+{
+  "dependencies": [],
+  "description": "Opens USD, USDZ, glTF and GLB scenes as a stage, keeping edits in an override layer.",
+  "name": "Scene",
+  "project": "537bc227-90d3-41a9-8d74-66d0590ad7b1"
+}

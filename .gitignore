@@ -70,6 +70,7 @@ Cargo.lock
 !/packages/tatolab-rive/Cargo.lock
 !/packages/tatolab-virtualcamera/Cargo.lock
 !/packages/tatolab-moq/Cargo.lock
+!/packages/tatolab-scene/Cargo.lock
 
 # Node/Nx
 node_modules/
