@@ -270,6 +270,12 @@ fn a_broken_override_layer_is_refused_as_the_override_layer_and_not_the_file() {
         matches!(refusal, SceneRefusal::OverridesUnreadable { .. }),
         "{refusal}"
     );
+    let reason = refusal.to_string();
+    assert!(
+        !reason.contains("scratch"),
+        "the reason names no scratch folder: {reason}"
+    );
+    assert!(reason.contains("overrides.usda:"), "{reason}");
 }
 
 #[test]

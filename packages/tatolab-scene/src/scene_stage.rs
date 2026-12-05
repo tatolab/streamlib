@@ -103,10 +103,15 @@ impl SceneStage {
             },
         )?;
         // Opened on its own first, so a broken override layer is refused as the override layer
-        // and not blamed on the scene file.
-        usd::Stage::open(layer_path(&override_layer)?).map_err(|failure| {
+        // and not blamed on the scene file. The reason names the layer by its file name: the
+        // scratch folder differs on each opening, and a reason that changed each time would be
+        // reported as new each time.
+        let override_layer_path = layer_path(&override_layer)?;
+        usd::Stage::open(override_layer_path).map_err(|failure| {
             SceneRefusal::OverridesUnreadable {
-                reason: failure.to_string(),
+                reason: failure
+                    .to_string()
+                    .replace(override_layer_path, OVERRIDE_LAYER_FILE_NAME),
             }
         })?;
         let stage = usd::Stage::builder()
