@@ -14,7 +14,7 @@ import pytest
 from tatolab.stream import Asset
 
 import tatolab.scene
-from tatolab.scene import Scene
+from tatolab.scene import PrimInput, Scene
 
 A_ROOM_USDA = """#usda 1.0
 (
@@ -51,6 +51,16 @@ class ValueInput:
 
     def get(self) -> Any:
         return self.value
+
+
+class PrimInputs:
+    """A Scene's `prim_inputs`, its elements as a person or an agent sets and wires them."""
+
+    def __init__(self) -> None:
+        self.elements: "list[PrimInput]" = []
+
+    def get(self) -> "tuple[PrimInput, ...]":
+        return tuple(self.elements)
 
 
 class RecordingOutputPin:
@@ -99,9 +109,16 @@ def logged(monkeypatch: pytest.MonkeyPatch) -> "list[str]":
     return lines
 
 
-def a_scene_node(scene: "Asset | None", overrides: str = "") -> "tuple[Any, ValueInput, ValueInput, RecordingOutputPin]":
+def a_scene_node(
+    scene: "Asset | None", overrides: str = "", prim_inputs: "PrimInputs | None" = None
+) -> "tuple[Any, ValueInput, ValueInput, RecordingOutputPin]":
     scene_input, overrides_input, prims = ValueInput(scene), ValueInput(overrides), RecordingOutputPin()
-    each_frame = Scene.__wrapped__(scene=scene_input, overrides=overrides_input, prims=prims)
+    each_frame = Scene.__wrapped__(
+        scene=scene_input,
+        overrides=overrides_input,
+        prim_inputs=prim_inputs or PrimInputs(),
+        prims=prims,
+    )
     return each_frame, scene_input, overrides_input, prims
 
 
@@ -448,3 +465,129 @@ def test_an_edit_while_no_scene_is_open_is_refused(logged: "list[str]"):
 
     with pytest.raises(ValueError, match="no scene open"):
         ctx.editor(MOVE_THE_CHAIR)
+
+
+A_LENS_USDA = """#usda 1.0
+def Xform "World"
+{
+    def Sphere "Lens"
+    {
+        color3f tint = (1, 0.5, 0.25)
+        string label = "lens"
+    }
+}
+"""
+
+LENS_ASSET = Asset("5d2b7a90-1c4e-4f3a-8b6d-2e9f0a1c3b57")
+
+
+@pytest.fixture
+def warned(monkeypatch: pytest.MonkeyPatch) -> "list[str]":
+    lines: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.log, "warning", lambda message, **attrs: lines.append(message))
+    return lines
+
+
+def a_lens_scene(tmp_path: Path) -> "tuple[Any, ProjectContext, ValueInput, RecordingOutputPin, PrimInputs]":
+    lens = tmp_path / "lens.usda"
+    lens.write_text(A_LENS_USDA)
+    ctx = ProjectContext({LENS_ASSET.asset: lens})
+    wired = PrimInputs()
+    each_frame, _, overrides, prims = a_scene_node(LENS_ASSET, prim_inputs=wired)
+    return each_frame, ctx, overrides, prims, wired
+
+
+def test_the_scene_declares_prim_inputs_whose_elements_name_a_prim_an_attribute_and_a_number():
+    (group,) = Scene.pin_groups
+
+    assert group.name == "prim_inputs"
+    assert [member.port for member in group.members] == ["prim", "attribute", "value"]
+    declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in group.members}
+    assert declared["value"]["pin_type"]["pin_type"] == {"type": "float"}
+
+
+def test_a_wired_number_drives_the_prims_attribute_live_and_saves_nothing(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
+    each_frame(ctx)
+
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+    each_frame(ctx)
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.8)]
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert [write[-1] for write in prims.writes] == [
+        "/World/Lens Sphere",
+        "/World/Lens Sphere tint=(0.5, 0.5, 0.5)",
+        "/World/Lens Sphere tint=(0.8, 0.8, 0.8)",
+    ], "each new number is handed on once"
+    assert ctx.contents_reports[-1][-1]["properties"]["tint"] == pytest.approx([0.8] * 3)
+    assert overrides.value == "", "a wired number is never written into the override layer"
+    assert len(logged) == 1, "a wired number opens no stage again"
+
+
+def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path, logged: "list[str]"):
+    each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+    each_frame(ctx)
+
+    wired.elements = []
+    each_frame(ctx)
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=None)]
+    each_frame(ctx)
+
+    assert [write[-1] for write in prims.writes] == [
+        "/World/Lens Sphere tint=(0.5, 0.5, 0.5)",
+        "/World/Lens Sphere",
+    ], "an element with no number drives nothing"
+    assert "properties" not in ctx.contents_reports[-1][-1]
+
+
+def test_a_wire_survives_the_stage_opening_again_for_a_change_of_its_overrides(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.25)]
+    each_frame(ctx)
+
+    overrides.value = '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        color3f tint = (0, 1, 0)\n    }\n}\n'
+    each_frame(ctx)
+
+    assert len(logged) == 2, "the stage opened again"
+    assert prims.writes[-1][-1] == "/World/Lens Sphere tint=(0.25, 0.25, 0.25)"
+
+
+def test_an_edit_while_a_wire_drives_the_prim_answers_overrides_without_the_wired_number(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.75)]
+    each_frame(ctx)
+
+    answered = ctx.editor({"path": "/World/Lens", "properties": {"translate": [1, 2, 3]}})
+    overrides.value = answered["overrides"]
+    each_frame(ctx)
+
+    assert "(1, 2, 3)" in answered["overrides"] and "0.75" not in answered["overrides"], answered
+    assert prims.writes[-1][-1] == "/World/Lens Sphere translate=(1, 2, 3) tint=(0.75, 0.75, 0.75)"
+
+
+def test_a_wire_into_an_attribute_no_number_drives_warns_once_and_leaves_the_node_ready(
+    tmp_path: Path, logged: "list[str]", warned: "list[str]"
+):
+    each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
+    wired.elements = [
+        PrimInput(prim="/World/Lens", attribute="label", value=1.0),
+        PrimInput(prim="/World/Sofa", attribute="tint", value=1.0),
+    ]
+
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert len(warned) == 2, warned
+    assert "label of /World/Lens" in warned[0] and "is a string" in warned[0], warned
+    assert "no prim at /World/Sofa" in warned[1], warned
+    assert prims.writes == [["/World Xform", "/World/Lens Sphere"]]
+    assert ctx.not_ready == [] and ctx.ready_reports == 1

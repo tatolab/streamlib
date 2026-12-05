@@ -33,6 +33,16 @@ pub enum SceneRefusal {
     /// The stage has no prim at the path an edit names.
     #[error("the scene has no prim at {path}")]
     NoSuchPrim { path: String },
+    /// A wire drives an attribute of a type no number is written into.
+    #[error(
+        "the attribute {attribute} of {path} is a {type_name}, and a wired number drives a float, \
+         double, int, or a three-component attribute such as a color3f"
+    )]
+    NotDrivenByANumber {
+        path: String,
+        attribute: String,
+        type_name: String,
+    },
     /// The stage was opened without the override layer every edit goes to.
     #[error("the scene's stage has no override layer")]
     NoOverrideLayer,

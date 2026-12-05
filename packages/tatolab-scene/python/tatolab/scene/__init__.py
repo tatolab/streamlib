@@ -6,8 +6,10 @@
 A `Scene` opens a .usd, .usda, .usdc or .usdz file from the project's assets as a USD stage, and
 a .gltf or .glb file into the same kind of stage. Every edit lives in the stage's override layer,
 which the node holds as USDA text in its `overrides` input: it is saved with the project and
-changed like any other input, and the scene file itself is never written. The stage is this
-wheel's Rust; what lives here is the port surface and the log lines.
+changed like any other input, and the scene file itself is never written. A wire into an element
+of its `prim_inputs` drives one prim attribute live, in a layer over the override layer that is
+never saved. The stage is this wheel's Rust; what lives here is the port surface and the log
+lines.
 """
 
 from __future__ import annotations
@@ -16,9 +18,10 @@ import shutil
 import tempfile
 import time
 import weakref
+from dataclasses import dataclass
 from pathlib import Path
 from numbers import Real
-from typing import Annotated, Any, Callable, NamedTuple
+from typing import Annotated, Any, Callable, Iterable, NamedTuple
 
 from tatolab.stream import (
     Asset,
@@ -27,6 +30,7 @@ from tatolab.stream import (
     Input,
     NodeContentsRow,
     OutputPin,
+    PinGroup,
     RuntimeContextLimitedAccess,
     log,
     node,
@@ -34,7 +38,7 @@ from tatolab.stream import (
 
 from . import _native
 
-__all__ = ["Scene"]
+__all__ = ["PrimInput", "Scene"]
 
 #: How often a `Scene` looks at its inputs: to open a newly chosen file or override layer, and
 #: to try again a file it could not open. It sends nothing between, as its output keeps its prims.
@@ -46,6 +50,47 @@ SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
 #: for an answer given too late, or an undo of the edit that landed before the node looked: past
 #: it, the stage reopens from the inputs as they are.
 SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S = 2.0
+
+
+@dataclass(frozen=True)
+class PrimInput:
+    """One element of a Scene's `prim_inputs`: a prim attribute its wire drives."""
+
+    prim: Annotated[
+        str, Description("The prim the wire drives, by its path, such as `/World/Lens`.")
+    ] = ""
+    attribute: Annotated[
+        str,
+        Description(
+            "The prim's attribute the wire drives, such as `tint`: a float, double, int or "
+            "three-component one, such as a color3f, which takes the number in each component. "
+            "One the prim lacks is made a double."
+        ),
+    ] = ""
+    value: (
+        Annotated[
+            float,
+            Description(
+                "The number that drives the attribute, live. With none, the prim keeps its own "
+                "value."
+            ),
+        ]
+        | None
+    ) = None
+
+
+#: A prim attribute a wire drives, by the prim's path and the attribute's name.
+_DrivenAttribute = tuple[str, str]
+
+
+def the_attributes_the_wires_drive(elements: "tuple[PrimInput, ...]") -> "dict[_DrivenAttribute, float]":
+    """What each element of `prim_inputs` naming a prim, an attribute and a number drives, a
+    later element winning over an earlier one that drives the same attribute."""
+    return {
+        (element.prim, element.attribute): float(element.value)
+        for element in elements
+        if element.prim and element.attribute and element.value is not None
+    }
 
 
 class _OpenedFrom(NamedTuple):
@@ -69,15 +114,28 @@ class _OpenedScene:
             raise
 
 
-def rows_of_the_prims(stage: _native.SceneStage) -> "list[NodeContentsRow]":
+def rows_of_the_prims(
+    stage: _native.SceneStage, driven: "Iterable[_DrivenAttribute]" = ()
+) -> "list[NodeContentsRow]":
     """Each prim of `stage` as a row of the node's contents, parents before their children,
-    with the translate it composes to when it has one."""
+    with the translate it composes to when it has one and the value of each attribute of it in
+    `driven`."""
+    driven_by_prim: "dict[str, list[str]]" = {}
+    for prim, attribute in driven:
+        driven_by_prim.setdefault(prim, []).append(attribute)
     rows: "list[NodeContentsRow]" = []
     for path, type_name in stage.prims():
         row: NodeContentsRow = {"path": path, "kind": type_name}
+        properties: "dict[str, Any]" = {}
         translate = stage.translate_of(path)
         if translate is not None:
-            row["properties"] = {"translate": list(translate)}
+            properties["translate"] = list(translate)
+        for attribute in driven_by_prim.get(path, ()):
+            value = stage.driven_value_of(path, attribute)
+            if value is not None:
+                properties[attribute] = list(value) if isinstance(value, tuple) else value
+        if properties:
+            row["properties"] = properties
         rows.append(row)
     return rows
 
@@ -106,11 +164,16 @@ def the_translate_an_edit_moves_a_prim_to(edit: "dict[str, Any]") -> "tuple[str,
 
 
 def line_of_the_prim(row: NodeContentsRow) -> str:
-    """A prim's row as `<path> <type>`, with ` translate=(x, y, z)` when it has one."""
+    """A prim's row as `<path> <type>`, with ` <name>=<value>` for each property it shows, such
+    as ` translate=(x, y, z)`."""
     line = f"{row['path']} {row['kind'] or 'typeless'}"
-    translate = row.get("properties", {}).get("translate")
-    if translate is not None:
-        line += " translate=({:g}, {:g}, {:g})".format(*translate)
+    for name, value in row.get("properties", {}).items():
+        shown = (
+            "(" + ", ".join(f"{component:g}" for component in value) + ")"
+            if isinstance(value, list)
+            else f"{value:g}"
+        )
+        line += f" {name}={shown}"
     return line
 
 
@@ -123,7 +186,10 @@ def line_of_the_prim(row: NodeContentsRow) -> str:
         "with the project, so the scene file itself is never rewritten. `prims` hands on each "
         "prim of the composed stage, the node shows them as its contents, and each opening logs "
         "them. Moving a prim through the runtime's `edit_node_contents` writes its translate "
-        "into `overrides`."
+        "into `overrides`.\n\n"
+        "Wire a number into an element of `prim_inputs`, naming a prim and one of its "
+        "attributes, and the number drives that attribute live, without saving it in "
+        "`overrides`. Take the element out and the prim keeps its own value."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_LOOKS_MS)
@@ -139,12 +205,14 @@ def Scene(
             ),
         ]
     ] = Input(""),
+    prim_inputs: PinGroup[PrimInput],
     prims: OutputPin[
         Annotated[
             list[str],
             Description(
                 "Each prim of the stage as its path and type, parents before their children, "
-                "with the translate it composes to when it has one"
+                "with the translate it composes to when it has one and each attribute a wire "
+                "drives"
             ),
         ]
     ],
@@ -154,8 +222,11 @@ def Scene(
 
     Each opening reports the stage's prims as the node's contents, so a client lists them on
     the node, and a client's edit of a prim's translate is made on the open stage and answered
-    as the new `overrides`, which the runtime sets as the client's value set. While no scene is chosen, or the one chosen cannot be opened, the node reports
-    itself not ready, saying why, holds no contents, and tries again at each look until it opens.
+    as the new `overrides`, which the runtime sets as the client's value set. Each look drives
+    the prim attributes `prim_inputs` names with the numbers wired into them, in the stage's
+    wired layer, and lets go of each no element drives any more. While no scene is chosen, or
+    the one chosen cannot be opened, the node reports itself not ready, saying why, holds no
+    contents, and tries again at each look until it opens.
     """
     opened_from: "_OpenedFrom | None" = None
     # The open stage, and its scratch folder until a newer opening replaces it.
@@ -170,16 +241,19 @@ def Scene(
     # Until when the input is given to catch up, from the last edit answered.
     on_their_way_until = 0.0
     editor_named = False
+    # What the open stage's wired layer drives each attribute to.
+    driving: "dict[_DrivenAttribute, float]" = {}
+    # Why each attribute a wire names is not driven, so each reason is logged once.
+    not_driven: "dict[_DrivenAttribute, str]" = {}
     # The context of the last look, which an edit finding the stage behind the inputs opens
     # them through.
     context_of_the_last_look: "RuntimeContextLimitedAccess | None" = None
 
-    def open_from(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, list[NodeContentsRow], str]":
-        """The stage `wanted` opens to, its prims' rows and the scene file's path; raises
-        `ValueError` or `LookupError` saying why it cannot open."""
+    def open_from(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, str]":
+        """The stage `wanted` opens to and the scene file's path; raises `ValueError` or
+        `LookupError` saying why it cannot open."""
         source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
-        opening = _OpenedScene(source, wanted.overrides)
-        return opening, rows_of_the_prims(opening.stage), source
+        return _OpenedScene(source, wanted.overrides), source
 
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
         nonlocal opened, opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
@@ -193,8 +267,9 @@ def Scene(
         wanted = _OpenedFrom(chosen, overrides.get())
         editing = opened
         if editing is None or wanted != opened_from:
-            editing, _, _ = open_from(context_of_the_last_look, wanted)
+            editing, _ = open_from(context_of_the_last_look, wanted)
             opened = editing
+            driving.clear()
             overrides_on_their_way.clear()
         editing.stage.set_translate(path, translate)
         overrides_after_the_edit = editing.stage.overrides_usda()
@@ -222,6 +297,36 @@ def Scene(
         overrides_on_their_way.clear()
         return False
 
+    def drive_the_wired_attributes(stage: _native.SceneStage, wired: "dict[_DrivenAttribute, float]") -> bool:
+        """Drive each attribute in `wired` to its number on `stage`, and let go of each it drove
+        that `wired` leaves out; whether anything it drives changed."""
+        changed = False
+        for attribute in [attribute for attribute in driving if attribute not in wired]:
+            stage.stop_driving(*attribute)
+            del driving[attribute]
+            changed = True
+        for attribute in [attribute for attribute in not_driven if attribute not in wired]:
+            del not_driven[attribute]
+        for attribute, value in wired.items():
+            if driving.get(attribute) == value:
+                continue
+            try:
+                stage.drive(*attribute, value)
+            except ValueError as refusal:
+                if not_driven.get(attribute) != str(refusal):
+                    not_driven[attribute] = str(refusal)
+                    prim, name = attribute
+                    log.warning(f"Scene drives no {name} of {prim}: {refusal}")
+                if attribute in driving:
+                    stage.stop_driving(*attribute)
+                    del driving[attribute]
+                    changed = True
+                continue
+            not_driven.pop(attribute, None)
+            driving[attribute] = value
+            changed = True
+        return changed
+
     def hand_on_the_prims(ctx: RuntimeContextLimitedAccess, rows: "list[NodeContentsRow]") -> "list[str]":
         lines = [line_of_the_prim(row) for row in rows]
         prims.write(lines)
@@ -236,10 +341,12 @@ def Scene(
             ctx.edit_contents_with(edit_the_contents)
             editor_named = True
         chosen = scene.get()
+        wired = the_attributes_the_wires_drive(prim_inputs.get())
         if chosen is None:
             if opened is not None:
                 ctx.report_contents(None)
             opened_from, opened = None, None
+            driving.clear()
             overrides_on_their_way.clear()
             ctx.report_not_ready(
                 "Scene names no scene file. To fix: set its `scene` input to a .usd, .usda, "
@@ -256,17 +363,24 @@ def Scene(
             # once they land, so an edit whose transaction is refused is never shown.
             return
         if wanted == opened_from:
-            if edited_since_the_prims_were_handed_on and opened is not None:
-                hand_on_the_prims(ctx, rows_of_the_prims(opened.stage))
+            if opened is not None and (
+                drive_the_wired_attributes(opened.stage, wired)
+                or edited_since_the_prims_were_handed_on
+            ):
+                hand_on_the_prims(ctx, rows_of_the_prims(opened.stage, driving))
                 edited_since_the_prims_were_handed_on = False
             return
         try:
-            opening, rows, source = open_from(ctx, wanted)
+            opening, source = open_from(ctx, wanted)
+            driving.clear()
+            drive_the_wired_attributes(opening.stage, wired)
+            rows = rows_of_the_prims(opening.stage, driving)
         except (ValueError, LookupError) as failure:
             if opened is not None:
                 ctx.report_contents(None)
             # Forgotten, so going back to the inputs it last opened with opens them again.
             opened_from, opened = None, None
+            driving.clear()
             overrides_on_their_way.clear()
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return

@@ -61,6 +61,37 @@ impl PySceneStage {
         Ok(self.stage.set_translate(prim_path, [x, y, z])?)
     }
 
+    /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
+    /// saved. Raises `ValueError` for a prim the stage does not hold or an attribute of a type
+    /// no number drives.
+    fn drive(&self, prim_path: &str, attribute: &str, value: f64) -> PyResult<()> {
+        Ok(self.stage.drive(prim_path, attribute, value)?)
+    }
+
+    /// Stop driving the prim at `prim_path`'s `attribute`, so it takes its own value again.
+    fn stop_driving(&self, prim_path: &str, attribute: &str) -> PyResult<()> {
+        Ok(self.stage.stop_driving(prim_path, attribute)?)
+    }
+
+    /// The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
+    /// number, `(r, g, b)`-like for a three-component attribute, or `None`.
+    fn driven_value_of<'py>(
+        &self,
+        python: Python<'py>,
+        prim_path: &str,
+        attribute: &str,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        Ok(match self.stage.driven_value_of(prim_path, attribute)? {
+            None => None,
+            Some(scene_stage::DrivenValue::Number(number)) => {
+                Some(number.into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
+                Some((x, y, z).into_pyobject(python)?.into_any())
+            }
+        })
+    }
+
     /// The override layer, every edit made to the stage, as USDA text.
     fn overrides_usda(&self) -> PyResult<String> {
         Ok(self.stage.overrides_usda()?)
