@@ -74,7 +74,7 @@
     {
       "source": {
         "node": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
-        "port": "image"
+        "port": "result"
       },
       "target": {
         "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
@@ -108,6 +108,16 @@
       },
       "target": {
         "node": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
+        "port": "image"
+      }
+    },
+    {
+      "source": {
+        "node": "c37bfee9-0859-47f6-add8-23bc41d9f012",
+        "port": "video"
+      },
+      "target": {
+        "node": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
         "port": "image"
       }
     }
@@ -209,7 +219,11 @@
     },
     {
       "id": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
-      "name": "black_canvas",
+      "input_values": {
+        "brightness": -0.5,
+        "contrast": 0.0
+      },
+      "name": "black_backdrop",
       "studio": {
         "contract": 1,
         "position": [
@@ -217,7 +231,7 @@
           560
         ]
       },
-      "type": "imports/core-nodes/core_nodes.solid_color:SolidColor"
+      "type": "imports/core-nodes/core_nodes.color:Level"
     },
     {
       "id": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
