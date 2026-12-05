@@ -30,6 +30,7 @@ A_CAMERA = PointsCamera(
     orbit_degrees=-31.0,
     tilt_degrees=8.0,
     point_size=4.2,
+    edge_cut=0.05,
 )
 
 
@@ -56,13 +57,14 @@ def test_the_draw_parameters_carry_each_input_in_the_shaders_order():
         points_extent=(1920, 1080),
     )
 
-    assert len(packed) == 72
-    values = struct.unpack("<6f10I2f", packed)
+    assert len(packed) == 76
+    values = struct.unpack("<6f10I3f", packed)
     assert values[:6] == pytest.approx(
         (0.5, 3.0, math.tan(math.radians(30.0)), math.radians(-31.0), math.radians(8.0), 4.2)
     )
     assert values[6:16] == (640, 360, 3, 1920, 1080, 1280, 720, 960, 540, 1)
-    assert values[16:] == (1920.0, 1080.0)
+    assert values[16:18] == (1920.0, 1080.0)
+    assert values[18] == pytest.approx(0.05)
 
 
 def test_without_a_mask_the_draw_is_told_none_is_bound():
@@ -70,7 +72,7 @@ def test_without_a_mask_the_draw_is_told_none_is_bound():
         A_CAMERA, PointGrid(1, 1, 1), (4, 4), (4, 4), mask_extent=None, points_extent=(4, 4)
     )
 
-    assert struct.unpack("<6f10I2f", packed)[13:16] == (1, 1, 0)
+    assert struct.unpack("<6f10I3f", packed)[13:16] == (1, 1, 0)
 
 
 def test_near_is_kept_short_of_far():
@@ -83,7 +85,7 @@ def test_near_is_kept_short_of_far():
         point_size=1.0,
     )
     near, far = struct.unpack(
-        "<6f10I2f", draw_parameters_of(crossed, PointGrid(1, 1, 1), (1, 1), (1, 1), None, (1, 1))
+        "<6f10I3f", draw_parameters_of(crossed, PointGrid(1, 1, 1), (1, 1), (1, 1), None, (1, 1))
     )[:2]
 
     assert far > near == pytest.approx(2.0)
@@ -185,6 +187,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         orbit=ValueInput(A_CAMERA.orbit_degrees),
         tilt=ValueInput(A_CAMERA.tilt_degrees),
         point_size=ValueInput(A_CAMERA.point_size),
+        edge_cut=ValueInput(A_CAMERA.edge_cut),
         points=points,
         ctx=SimpleNamespace(gpu_full_access=gpu),
     )
@@ -201,7 +204,7 @@ def test_the_kernel_tests_depth_so_near_points_hide_far_ones(running_node):
 
     assert arguments["depth_test"] == "less"
     assert arguments["depth_write"] is True
-    assert arguments["push_constant_size"] == 72
+    assert arguments["push_constant_size"] == 76
 
 
 def test_no_picture_is_drawn_before_a_colour_frame_arrives(running_node):
@@ -230,7 +233,7 @@ def test_a_depth_frame_draws_from_the_newest_colour_and_mask(running_node):
     assert draw["vertex_count"] == 6
     assert draw["instance_count"] == point_grid_of(1920, 1080).point_count
     assert draw["depth_target"] == "depth-target-1"
-    assert struct.unpack("<6f10I2f", draw["push_constants"])[11:16] == (1280, 720, 960, 540, 1)
+    assert struct.unpack("<6f10I3f", draw["push_constants"])[11:16] == (1280, 720, 960, 540, 1)
     assert running_node.gpu.copies == [
         ("colour-1", "rgba8_unorm-1280x720"),
         ("mask-1", "r8_unorm-960x540"),
@@ -245,7 +248,7 @@ def test_without_a_mask_every_point_is_drawn(running_node):
 
     [draw] = running_node.gpu.kernel.draws
     assert draw["bindings"]["mask"] == draw["bindings"]["colour"]
-    assert struct.unpack("<6f10I2f", draw["push_constants"])[15] == 0
+    assert struct.unpack("<6f10I3f", draw["push_constants"])[15] == 0
 
 
 def test_the_depth_target_is_acquired_again_only_when_the_picture_outgrows_it(running_node):

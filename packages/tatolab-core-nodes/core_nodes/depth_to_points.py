@@ -56,8 +56,9 @@ _DEPTH_TARGET_USAGE = ["depth_attachment"]
 _VERTICES_PER_POINT = 6
 
 # near, far, tan(fov / 2), orbit, tilt, point size; the grid's columns, rows and step; the depth,
-# colour and mask pictures' extents; whether a mask is bound; the points picture's extent.
-_DRAW_PARAMETERS = struct.Struct("<6f10I2f")
+# colour and mask pictures' extents; whether a mask is bound; the points picture's extent; the
+# edge cut.
+_DRAW_PARAMETERS = struct.Struct("<6f10I3f")
 
 _POINTS_VERTEX_SLANG = """
 struct DrawParameters {
@@ -79,6 +80,7 @@ struct DrawParameters {
     uint has_mask;
     float points_width;
     float points_height;
+    float edge_cut;
 };
 [[vk::push_constant]] ConstantBuffer<DrawParameters> parameters;
 
@@ -94,6 +96,7 @@ static const float2 DOT_CORNERS[6] = {
 // take: a point nearer than 1 mm or farther than 100 km once turned is left out.
 static const float CAMERA_NEAR = 0.001;
 static const float CAMERA_FAR = 100000.0;
+static const int2 NEIGHBOURS[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
 // Outside every clip plane, so the dot is never drawn.
 static const float4 NOWHERE = float4(2.0, 2.0, 2.0, 1.0);
 
@@ -127,6 +130,19 @@ Dot main(uint vertex_index : SV_VulkanVertexID, uint point_index : SV_VulkanInst
     // Depth is nearness, 1 at Near and 0 at Far, linear in inverse distance as a model's
     // relative inverse depth is.
     float nearness = saturate(depth.Load(int3(depth_texel, 0)).r);
+
+    // Where depth jumps to a neighbouring point, the pixel sits on an edge whose depth is a
+    // blend of the near and the far side: drawn, it trails off into the space between them.
+    int2 last_texel = int2(int(parameters.depth_width) - 1, int(parameters.depth_height) - 1);
+    int neighbour_step = int(parameters.grid_step);
+    float steepest = 0.0;
+    for (int neighbour = 0; neighbour < 4; neighbour++) {
+        int2 beside = clamp(depth_texel + NEIGHBOURS[neighbour] * neighbour_step, int2(0), last_texel);
+        steepest = max(steepest, abs(saturate(depth.Load(int3(beside, 0)).r) - nearness));
+    }
+    if (steepest > parameters.edge_cut) {
+        return drawn;
+    }
     float metres = 1.0 / lerp(1.0 / parameters.far, 1.0 / parameters.near, nearness);
 
     // The pixel's ray from the camera that took the picture, at that distance.
@@ -216,6 +232,7 @@ class PointsCamera:
     orbit_degrees: float
     tilt_degrees: float
     point_size: float
+    edge_cut: float = 1.0
 
 
 def draw_parameters_of(
@@ -248,6 +265,7 @@ def draw_parameters_of(
         int(mask_extent is not None),
         float(points_extent[0]),
         float(points_extent[1]),
+        camera.edge_cut,
     )
 
 
@@ -382,6 +400,17 @@ def DepthToPoints(
             Label("Point size"),
         ]
     ] = Input(4.2),
+    edge_cut: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0, maximum=1.0),
+            Description(
+                "Leave out a point whose depth differs from a neighbouring point's by more than "
+                "this, so a person's outline does not trail off behind them; 1 draws every point"
+            ),
+            Label("Edge cut"),
+        ]
+    ] = Input(0.05),
     points: OutputPin[
         Annotated[
             Texture,
@@ -435,6 +464,7 @@ def DepthToPoints(
             orbit_degrees=orbit.get(),
             tilt_degrees=tilt.get(),
             point_size=point_size.get(),
+            edge_cut=edge_cut.get(),
         )
         points_texture = points_textures.next_texture_for_this_frame(gpu, *extent)
         points_kernel.draw(

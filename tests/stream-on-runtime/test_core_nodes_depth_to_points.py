@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Core Nodes' `DepthToPoints` on `tatolabd`: a colour picture, its depth and a mask drawn as a
-cloud of points, once seen straight on, where every point lands back on its own pixel, and once
-turned by Orbit and Tilt.
+cloud of points, seen straight on, where every point lands back on its own pixel; turned by
+Orbit and Tilt; and straight on with its depth edges cut.
 
 The scene is a near red square in the upper right of a far blue background, with the mask's left
 strip black. Straight on, the points are drawn large, so each dot spills onto its neighbours:
 past the square's lower and right edges a far blue dot is drawn after the near red one that
 spills there, and only the depth test keeps the red. Turned, only the square is drawn, and it
-lands where the same lift, turn and projection, worked here, put it. The project places `DepthToPoints` from the copy of Core Nodes the runtime unit
-carries, beside nodes of its own that write the three pictures and read the points back.
+lands where the same lift, turn and projection, worked here, put it. With the edges cut, the
+points either side of a depth jump are left out.
+
+The project places `DepthToPoints` from the copy of Core Nodes the runtime unit carries, beside
+nodes of its own that write the three pictures and read the points back.
 """
 
 import json
@@ -106,6 +109,22 @@ def turned_probes() -> "dict[str, tuple[tuple[int, int], str]]":
 
 TURNED_PROBES = turned_probes()
 
+#: In the picture whose edges are cut, seen straight on with one-pixel points: the square's
+#: inside and the far background stay, and the points either side of its lower edge, where depth
+#: jumps from near to far, are left out.
+EDGES_CUT_PROBES = {
+    "inside_the_square": ((20, 44), "red"),
+    "the_squares_lower_edge": ((SQUARE_ROWS[1], 44), "transparent"),
+    "just_below_the_square": ((SQUARE_ROWS[1] + 1, 44), "transparent"),
+    "far_background": ((50, 20), "blue"),
+}
+
+PROBES_OF_EACH_PICTURE = {
+    "straight_on": PROBES,
+    "turned": TURNED_PROBES,
+    "edges_cut": EDGES_CUT_PROBES,
+}
+
 PYPROJECT = """\
 [project]
 name = "a-point-cloud"
@@ -136,8 +155,10 @@ from tatolab.stream import (
 
 SIDE = {SIDE}
 SQUARE = (slice({SQUARE_ROWS[0]}, {SQUARE_ROWS[1] + 1}), slice({SQUARE_COLUMNS[0]}, {SQUARE_COLUMNS[1] + 1}))
-PROBES = {json.dumps({name: list(spot) for name, (spot, _) in PROBES.items()})}
-TURNED_PROBES = {json.dumps({name: list(spot) for name, (spot, _) in TURNED_PROBES.items()})}
+PROBES_OF_EACH_PICTURE = {json.dumps({
+    picture: {name: list(spot) for name, (spot, _) in probes.items()}
+    for picture, probes in PROBES_OF_EACH_PICTURE.items()
+})}
 FRAMES_BEFORE_REPORTING = 5
 
 
@@ -209,8 +230,12 @@ def ReportsThePointsItReads(
     turned: InputPin[
         Annotated[Texture, TexturePixelFormats("rgba8_unorm"), StreamDelivery("newest")]
     ],
+    edges_cut: InputPin[
+        Annotated[Texture, TexturePixelFormats("rgba8_unorm"), StreamDelivery("newest")]
+    ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    frames_read = {{"straight_on": 0, "turned": 0}}
+    pins = {{"straight_on": straight_on, "turned": turned, "edges_cut": edges_cut}}
+    frames_read = {{name: 0 for name in pins}}
     report = {{}}
     reported = False
 
@@ -225,10 +250,8 @@ def ReportsThePointsItReads(
         nonlocal reported
         if reported:
             return
-        for name, pin, probes in (
-            ("straight_on", straight_on, PROBES),
-            ("turned", turned, TURNED_PROBES),
-        ):
+        for name, pin in pins.items():
+            probes = PROBES_OF_EACH_PICTURE[name]
             picture = pin.read()
             if picture is None or name in report:
                 continue
@@ -243,7 +266,7 @@ def ReportsThePointsItReads(
                 }},
                 "drawn_in_the_mask_strip": int((pixels[:, :3, 3] > 0).sum()),
             }}
-        if len(report) == 2:
+        if len(report) == len(pins):
             reported = True
             log.info("MARKER:{POINTS_READ_MARKER} " + json.dumps(report))
 
@@ -275,13 +298,17 @@ def a_depth_to_points(name: str, **input_values: float) -> "dict[str, Any]":
 def a_stream_of_a_scene_drawn_as_points() -> "dict[str, Any]":
     nodes = [
         a_node("scene", "nodes.scene:WritesASceneWithItsDepthAndMask"),
-        a_depth_to_points("straight_on", orbit=0.0, tilt=0.0, point_size=POINT_SIZE),
+        a_depth_to_points(
+            "straight_on", orbit=0.0, tilt=0.0, point_size=POINT_SIZE, edge_cut=1.0
+        ),
         a_depth_to_points(
             "turned",
             orbit=TURNED_ORBIT_DEGREES,
             tilt=TURNED_TILT_DEGREES,
             point_size=TURNED_POINT_SIZE,
+            edge_cut=1.0,
         ),
+        a_depth_to_points("edges_cut", orbit=0.0, tilt=0.0, point_size=1.0),
         a_node("report", "nodes.scene:ReportsThePointsItReads"),
     ]
     id_of = {placed["name"]: placed["id"] for placed in nodes}
@@ -303,20 +330,25 @@ def a_stream_of_a_scene_drawn_as_points() -> "dict[str, Any]":
             link("scene", "colour", "turned", "colour"),
             link("scene", "depth", "turned", "depth"),
             link("scene", "square_mask", "turned", "mask"),
+            link("scene", "colour", "edges_cut", "colour"),
+            link("scene", "depth", "edges_cut", "depth"),
+            link("scene", "mask", "edges_cut", "mask"),
             link("straight_on", "points", "report", "straight_on"),
+            link("edges_cut", "points", "report", "edges_cut"),
             link("turned", "points", "report", "turned"),
         ],
     }
 
 
-def test_near_points_hide_far_ones_a_black_mask_draws_none_and_orbit_turns_the_cloud(
+def test_near_points_hide_far_ones_a_black_mask_draws_none_orbit_turns_the_cloud_and_edges_cut(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     """Fail-without-fix: with no depth test the far blue dots drawn after the near red ones
     cover the square's lower and right edges; with no mask the strip is drawn blue; a picture
     flipped either way puts the square where the background should be; a turn about any other
-    point or by other signs lands the square away from where the probe reads it."""
+    point or by other signs lands the square away from where the probe reads it; with no edge
+    cut the points either side of the square's lower edge are drawn."""
     project_directory = tmp_path / "a-point-cloud"
     (project_directory / "streams").mkdir(parents=True)
     (project_directory / "nodes").mkdir()
@@ -340,7 +372,7 @@ def test_near_points_hide_far_ones_a_black_mask_draws_none_and_orbit_turns_the_c
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    for name, probes in (("straight_on", PROBES), ("turned", TURNED_PROBES)):
+    for name, probes in PROBES_OF_EACH_PICTURE.items():
         picture = read[name]
         assert picture["extent"] == [SIDE, SIDE], read
         assert picture["probes"] == {
