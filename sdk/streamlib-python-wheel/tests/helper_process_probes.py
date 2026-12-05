@@ -4,6 +4,7 @@
 
 import json
 import time
+import weakref
 from typing import Annotated, Any, Callable, TypedDict
 
 from tatolab.stream import (
@@ -224,6 +225,30 @@ def RaisesUntilToldNotToProbe(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         if RAISES_UNTIL_TOLD_NOT_TO_PROBE_RAISES[0]:
             raise RuntimeError("broke on purpose")
+
+    return each_frame
+
+
+class FrameReadByARaisingProbe:
+    """Stands in for a frame a node read, which stays claimed while anything holds it."""
+
+
+# A weak reference to each frame `RaisesHoldingAFrameItReadProbe.process()` read.
+FRAMES_THE_RAISING_PROBE_READ: "list[weakref.ref[FrameReadByARaisingProbe]]" = []
+
+
+@node(execution="continuous", interval_ms=5)
+def RaisesHoldingAFrameItReadProbe(
+    *,
+    frames_to_downstream: OutputPin[EncodedVideo],
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Reads a frame, then raises before it is done with it, on every frame: a node whose output
+    pool is full raises this way after reading its inputs."""
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        frame_read = FrameReadByARaisingProbe()
+        FRAMES_THE_RAISING_PROBE_READ.append(weakref.ref(frame_read))
+        raise RuntimeError("every slot of this node's output pool is held")
 
     return each_frame
 
