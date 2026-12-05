@@ -31,6 +31,7 @@ tatolab dev
 | Animation | `animation.py` | Lfo, Timer, Lag, Ramp, Pulse, Speed, Envelope |
 | Logic | `logic.py` | Compare, Switch, Select, Gate, Trigger, Counter, Sample And Hold, Hold Frame |
 | Audio | `oscillator.py` | Oscillator |
+| 3D | `depth_to_points.py` | Depth To Points |
 
 Every Color, Filters, Transform and Composite node, and every generator but Solid Color, is a
 `@node.shader`: Slang the runtime compiles and runs on the GPU, each setting a number input a

@@ -23,7 +23,7 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
     fn resolve_source(gpu: &GpuContext, surface_id: &'a str) -> Result<Self> {
         let source = Self::resolve(gpu, surface_id)?;
         if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &source.backing {
-            if registration.current_layout() == VulkanLayout::UNDEFINED {
+            if registration.layout_a_reader_barriers_from() == VulkanLayout::UNDEFINED {
                 return Err(Error::GpuError(format!(
                     "surface {surface_id} has never been written, so it holds no pixels to copy"
                 )));
@@ -226,7 +226,7 @@ fn record_surface_to_surface_copy(
             let source_texture = source_registration.texture();
             recorder.record_image_read_as_transfer_source(
                 source_texture,
-                source_registration.current_layout(),
+                source_registration.layout_a_reader_barriers_from(),
                 |recorder| {
                     recorder.record_copy_image_to_buffer(
                         source_texture,
@@ -245,7 +245,7 @@ fn record_surface_to_surface_copy(
         ) => {
             let settled_layout = recorder.record_copy_image_to_image(
                 source_registration.texture(),
-                source_registration.current_layout(),
+                source_registration.layout_a_reader_barriers_from(),
                 destination_registration.texture(),
                 destination_registration.current_layout(),
             )?;
