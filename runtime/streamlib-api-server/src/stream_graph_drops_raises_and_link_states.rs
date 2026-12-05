@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The parts of a stream's live graph that change without a graph event — each node's drop and
-//! refusal counts, the raise its `process()` keeps and why it is not ready, and each link's
-//! state — sampled per followed stream so a control connection is sent
+//! refusal counts, the raise its `process()` keeps, why it is not ready and what it holds, and
+//! each link's state — sampled per followed stream so a control connection is sent
 //! `drops_raises_or_link_states_changed`.
 
 use std::collections::BTreeMap;
@@ -16,7 +16,8 @@ use serde_json::{Map, Value};
 pub(crate) const STREAM_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY: Duration =
     Duration::from_millis(500);
 
-/// The drops, raises and link states `graph` renders for one stream, keyed by node and link id.
+/// The drops, raises, contents and link states `graph` renders for one stream, keyed by node and
+/// link id.
 pub(crate) fn the_drops_raises_and_link_states_of_a_stream_graph(stream_graph: &Value) -> Value {
     let mut nodes = Map::new();
     for node in stream_graph["nodes"].as_array().into_iter().flatten() {
@@ -31,6 +32,7 @@ pub(crate) fn the_drops_raises_and_link_states_of_a_stream_graph(stream_graph: &
                 components["metrics"]["refused_bags_by_output_port"],
                 components["process_raising_because"],
                 components["not_ready_because"],
+                components["contents"],
             ]),
         );
     }
@@ -127,13 +129,14 @@ mod tests {
         BTreeMap::from([("s-main-1".to_owned(), None)])
     }
 
-    /// A new drop count, a new raise, a node reporting itself not ready and a new link state each
-    /// change the sample; a written count, which grows with every bag, does not.
+    /// A new drop count, a new raise, a node reporting itself not ready, a node reporting other
+    /// contents and a new link state each change the sample; a written count, which grows with
+    /// every bag, does not.
     ///
     /// Mental-revert: sampling `written_bags_by_output_port` sends a change on every sample of a
-    /// running stream; leaving out any of the three leaves that value stale on a pushed client.
+    /// running stream; leaving out any of the others leaves that value stale on a pushed client.
     #[test]
-    fn a_drop_a_raise_or_a_link_state_changes_the_sample_and_a_written_count_does_not() {
+    fn a_drop_a_raise_contents_or_a_link_state_changes_the_sample_and_a_written_count_does_not() {
         let running = stream_graph(0, Value::Null, "wired");
         let mut written_more = running.clone();
         written_more["nodes"][0]["components"]["metrics"]["written_bags_by_output_port"]["video"] =
@@ -146,8 +149,20 @@ mod tests {
         );
         let mut not_ready = running.clone();
         not_ready["nodes"][0]["components"]["not_ready_because"] = json!("`riv_path` is not set");
+        let mut holding_a_chair = running.clone();
+        holding_a_chair["nodes"][0]["components"]["contents"] =
+            json!([{ "path": "/World/Chair", "kind": "Mesh" }]);
+        let mut holding_an_armchair = running.clone();
+        holding_an_armchair["nodes"][0]["components"]["contents"] =
+            json!([{ "path": "/World/Armchair", "kind": "Mesh" }]);
+        assert_ne!(
+            the_drops_raises_and_link_states_of_a_stream_graph(&holding_a_chair),
+            the_drops_raises_and_link_states_of_a_stream_graph(&holding_an_armchair),
+            "a renamed prim changes the sample"
+        );
         for changed in [
             not_ready,
+            holding_a_chair,
             stream_graph(4, Value::Null, "wired"),
             stream_graph(0, json!("ValueError: every must be odd"), "wired"),
             stream_graph(0, Value::Null, "error"),
