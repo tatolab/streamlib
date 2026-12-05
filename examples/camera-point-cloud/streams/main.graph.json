@@ -1,0 +1,249 @@
+{
+  "asset": "232b9b48-2824-4b4b-9720-e1dacc793c1a",
+  "links": [
+    {
+      "source": {
+        "node": "c37bfee9-0859-47f6-add8-23bc41d9f012",
+        "port": "video"
+      },
+      "target": {
+        "node": "bca18fe9-231d-4bbd-a346-d8e324417ba5",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "c37bfee9-0859-47f6-add8-23bc41d9f012",
+        "port": "video"
+      },
+      "target": {
+        "node": "8552f29a-f01d-413e-b6ff-586b9571c6aa",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "c37bfee9-0859-47f6-add8-23bc41d9f012",
+        "port": "video"
+      },
+      "target": {
+        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
+        "port": "colour"
+      }
+    },
+    {
+      "source": {
+        "node": "bca18fe9-231d-4bbd-a346-d8e324417ba5",
+        "port": "depth"
+      },
+      "target": {
+        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
+        "port": "depth"
+      }
+    },
+    {
+      "source": {
+        "node": "8552f29a-f01d-413e-b6ff-586b9571c6aa",
+        "port": "person"
+      },
+      "target": {
+        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
+        "port": "mask"
+      }
+    },
+    {
+      "source": {
+        "node": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
+        "port": "result"
+      },
+      "target": {
+        "node": "050f9461-617f-45a8-a25e-2587441445fe",
+        "port": "b"
+      }
+    },
+    {
+      "source": {
+        "node": "050f9461-617f-45a8-a25e-2587441445fe",
+        "port": "result"
+      },
+      "target": {
+        "node": "de68e5c2-7e45-44cc-8aac-2bbb0d421aab",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
+        "port": "result"
+      },
+      "target": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "background"
+      }
+    },
+    {
+      "source": {
+        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
+        "port": "points"
+      },
+      "target": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "foreground"
+      }
+    },
+    {
+      "source": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "result"
+      },
+      "target": {
+        "node": "050f9461-617f-45a8-a25e-2587441445fe",
+        "port": "a"
+      }
+    },
+    {
+      "source": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "result"
+      },
+      "target": {
+        "node": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
+        "port": "image"
+      }
+    },
+    {
+      "source": {
+        "node": "c37bfee9-0859-47f6-add8-23bc41d9f012",
+        "port": "video"
+      },
+      "target": {
+        "node": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
+        "port": "image"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "c37bfee9-0859-47f6-add8-23bc41d9f012",
+      "name": "camera",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          150
+        ]
+      },
+      "type": "tatolab.camera.camera_source:CameraSource"
+    },
+    {
+      "id": "bca18fe9-231d-4bbd-a346-d8e324417ba5",
+      "input_values": {
+        "model_input_size": 518,
+        "size": "small"
+      },
+      "name": "estimate_depth",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          0
+        ]
+      },
+      "type": "tatolab.ai.estimate_depth:EstimateDepth"
+    },
+    {
+      "id": "8552f29a-f01d-413e-b6ff-586b9571c6aa",
+      "name": "segment_body_parts",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          300
+        ]
+      },
+      "type": "tatolab.ai.segment_body_parts:SegmentBodyParts"
+    },
+    {
+      "id": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
+      "name": "depth_to_points",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          150
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.depth_to_points:DepthToPoints"
+    },
+    {
+      "id": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
+      "input_values": {
+        "radius": 0.03
+      },
+      "name": "blur",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1000,
+          300
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.filters:Blur"
+    },
+    {
+      "id": "050f9461-617f-45a8-a25e-2587441445fe",
+      "input_values": {
+        "amount": 1.0
+      },
+      "name": "glow",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1250,
+          150
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.composite:BlendAdd"
+    },
+    {
+      "id": "de68e5c2-7e45-44cc-8aac-2bbb0d421aab",
+      "name": "preview",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1500,
+          150
+        ]
+      },
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
+    },
+    {
+      "id": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
+      "input_values": {
+        "brightness": -0.5,
+        "contrast": 0.0
+      },
+      "name": "black_backdrop",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          560
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.color:Level"
+    },
+    {
+      "id": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+      "name": "points_on_black",
+      "studio": {
+        "contract": 1,
+        "position": [
+          750,
+          150
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.composite:Over"
+    }
+  ]
+}
