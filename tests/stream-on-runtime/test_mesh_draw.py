@@ -41,9 +41,9 @@ def run_probe(
 def test_a_python_node_draws_a_culled_depth_tested_cube_with_its_back_faces_hidden(
     start_tatolabd_running_stream,
 ):
-    """The near faces and the cleared background, nothing else; with neither
-    culling nor a depth test a back face drawn later shows, so the result
-    discriminates."""
+    """The near faces and the cleared background, nothing else. Culling alone
+    and the depth test alone each hide the back faces, and with neither a back
+    face drawn later shows, so the result discriminates."""
     observed = run_probe(
         start_tatolabd_running_stream, mesh_draw_streams.depth_tested_cube_draw_probe_alone
     )
@@ -52,6 +52,11 @@ def test_a_python_node_draws_a_culled_depth_tested_cube_with_its_back_faces_hidd
     assert observed["culled_and_depth_tested"] == sorted(
         [*observed["near_faces"], TRANSPARENT_BLACK_RGBA]
     ), observed
+    for alone in ("culled", "depth_tested"):
+        assert not any(colour in observed[alone] for colour in observed["back_faces"]), (
+            alone,
+            observed,
+        )
     assert any(colour in observed["neither"] for colour in observed["back_faces"]), observed
 
 

@@ -270,6 +270,8 @@ def DepthTestedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
             "near_faces": colours_of_the_faces(True),
             "back_faces": colours_of_the_faces(False),
             "culled_and_depth_tested": colours_drawn("back", "less"),
+            "culled": colours_drawn("back", None),
+            "depth_tested": colours_drawn("none", "less"),
             "neither": colours_drawn("none", None),
         }
 
