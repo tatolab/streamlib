@@ -53,6 +53,7 @@ __all__ = [
     "limited_access_view_of_runtime_context_for_helper_process",
     "not_ready_report_on_runtime_context",
     "contents_report_on_runtime_context",
+    "contents_editor_on_runtime_context",
     "note_execution_mode_from_parent_on_runtime_context",
     "note_stop_request_from_parent_on_runtime_context",
     "open_node_link_data_access_for_helper_process",
@@ -419,6 +420,12 @@ def note_execution_mode_from_parent_on_runtime_context(
 ) -> None:
     """Record on a helper's context the execution mode its parent runs the node
     in, refusing one that drives `process()` from inputs lent to native code."""
+
+def contents_editor_on_runtime_context(
+    full_access_context: _stream_protocols.RuntimeContextFullAccess,
+) -> Callable[[dict[str, Any]], dict[str, Any]] | None:
+    """The callable the node edits what it holds inside it with, as it last named one with
+    `edit_contents_with`; `None` for a node that edits no contents."""
 
 def contents_report_on_runtime_context(
     full_access_context: _stream_protocols.RuntimeContextFullAccess,

@@ -22,6 +22,7 @@ from tatolab.stream._node_declaration import (
 
 from tatolab.runtime._engine import (
     BuildsOfANodeScopeComputedValue,
+    contents_editor_on_runtime_context,
     contents_report_on_runtime_context,
     not_ready_report_on_runtime_context,
     note_execution_mode_from_parent_on_runtime_context,
@@ -349,6 +350,10 @@ class HelperProcessLifecycle:
         elif verb == "unfeed_island":
             # Unanswered, like `unwire_link`.
             self._unfeed_island(command)
+        elif verb == "edit_contents":
+            # Answered on its own rpc tag, like `wire_link`: the parent waits on the node's new
+            # input values to set them as a client's edit.
+            self._edit_contents(command)
         elif verb == "set_input_values":
             # Unanswered, like `unwire_link`. Taken here on the main thread,
             # between two `process` calls or at a manual node's steady tick.
@@ -924,6 +929,39 @@ class HelperProcessLifecycle:
             )
             return str(slots_refused)
         return None
+
+    def _edit_contents(self, command: "dict[str, Any]") -> None:
+        """Have the node edit what it holds inside it as the parent's `edit` says, and answer
+        the new value of the input it keeps the edit in, or why it refused."""
+
+        def refuse(reason: str) -> None:
+            self._answer_the_parent(command, {"rpc": "contents_edit_refused", "reason": reason})
+
+        if self._hosted is None or not self._set_up_succeeded:
+            refuse("the node is not set up, so it edits nothing it holds")
+            return
+        editor = contents_editor_on_runtime_context(self._hosted.full_access_context)
+        if editor is None:
+            refuse("the node edits nothing it holds inside it")
+            return
+        edit = command.get("edit")
+        if not isinstance(edit, dict):
+            refuse("the edit is not an object")
+            return
+        try:
+            input_values = editor(edit)
+        except Exception as refusal:
+            refuse(str(refusal) or type(refusal).__name__)
+            return
+        if not isinstance(input_values, dict) or not all(isinstance(name, str) for name in input_values):
+            refuse("the node answered the edit with no `{input: value}` dict to keep it in")
+            return
+        try:
+            json.dumps(input_values)
+        except (TypeError, ValueError) as not_json:
+            refuse(f"the node answered the edit with values that are not JSON: {not_json}")
+            return
+        self._answer_the_parent(command, {"rpc": "contents_edited", "input_values": input_values})
 
     def _answer_the_parents_wire_link(
         self, command: "dict[str, Any]", link_id: "Optional[str]", refusal: "Optional[str]"

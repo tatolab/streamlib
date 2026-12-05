@@ -67,11 +67,23 @@ pub trait OutOfProcessFarSideLinkDelivery: Send {
     /// Refuse every link the far side still owes an answer for with `reason`,
     /// because its host gave up on it.
     fn refuse_every_link_still_awaiting_the_far_sides_answer(&self, reason: &str);
+
+    /// Ask the far side's node to edit what it holds inside it as `edit` says; the node's
+    /// answer lands on `answer`, and a far side given up on answers with why.
+    fn ask_the_far_sides_node_to_edit_its_contents(
+        &self,
+        edit: &serde_json::Map<String, JsonValue>,
+        answer: std::sync::mpsc::SyncSender<ContentsEditAnswer>,
+    ) -> Result<()>;
 }
 
-/// Why fires were not handed to a far side.
+/// What a node answers an edit of what it holds inside it with: the new value of each of its
+/// inputs the edit is kept in, by input, or why it refused the edit.
+pub type ContentsEditAnswer = std::result::Result<serde_json::Map<String, JsonValue>, String>;
+
+/// Why fires, or a contents edit, were not handed to a far side.
 #[derive(Debug)]
-pub(crate) enum FiresNotHandedToTheFarSide {
+pub(crate) enum NotHandedToTheFarSide {
     /// The far side has not been sent its setup command, so its node does not run yet.
     NotSetUpYet,
     /// The far side, or the way to it, refused them.
@@ -659,22 +671,53 @@ impl OutOfProcessLinkWiringEnvelope {
     pub(crate) fn hand_a_far_side_past_its_setup_command_the_fires_of(
         &self,
         fired: &[String],
-    ) -> std::result::Result<(), FiresNotHandedToTheFarSide> {
+    ) -> std::result::Result<(), NotHandedToTheFarSide> {
         let recorded = self
             .recorded_links_and_how_the_next_reaches_the_far_side
             .lock();
         match &recorded.how_a_link_reaches_the_far_side {
             HowALinkReachesTheFarSide::HandedOverTo(delivery) => delivery
                 .hand_over_the_unlinked_input_values(&recorded.unlinked_input_values, fired)
-                .map_err(FiresNotHandedToTheFarSide::Refused),
+                .map_err(NotHandedToTheFarSide::Refused),
             HowALinkReachesTheFarSide::RidesTheSetupCommand
             | HowALinkReachesTheFarSide::WaitsForTheSetupCommandToGoOut(_) => {
-                Err(FiresNotHandedToTheFarSide::NotSetUpYet)
+                Err(NotHandedToTheFarSide::NotSetUpYet)
             }
             HowALinkReachesTheFarSide::RefusedBecauseTheFarSideIsGone(reason) => {
-                Err(FiresNotHandedToTheFarSide::Refused(
-                    crate::core::Error::Runtime(format!("its helper is gone: {reason}")),
-                ))
+                Err(NotHandedToTheFarSide::Refused(crate::core::Error::Runtime(
+                    format!("its helper is gone: {reason}"),
+                )))
+            }
+        }
+    }
+
+    /// Ask the node of a far side past its setup command to edit what it holds inside it as
+    /// `edit` says, answering where its answer lands. Refused, as its node not running yet,
+    /// while the far side has not been sent its setup command.
+    pub(crate) fn ask_the_node_of_a_far_side_past_its_setup_command_to_edit_its_contents(
+        &self,
+        edit: &serde_json::Map<String, JsonValue>,
+    ) -> std::result::Result<std::sync::mpsc::Receiver<ContentsEditAnswer>, NotHandedToTheFarSide>
+    {
+        let recorded = self
+            .recorded_links_and_how_the_next_reaches_the_far_side
+            .lock();
+        match &recorded.how_a_link_reaches_the_far_side {
+            HowALinkReachesTheFarSide::HandedOverTo(delivery) => {
+                let (answer, answered) = std::sync::mpsc::sync_channel(1);
+                delivery
+                    .ask_the_far_sides_node_to_edit_its_contents(edit, answer)
+                    .map_err(NotHandedToTheFarSide::Refused)?;
+                Ok(answered)
+            }
+            HowALinkReachesTheFarSide::RidesTheSetupCommand
+            | HowALinkReachesTheFarSide::WaitsForTheSetupCommandToGoOut(_) => {
+                Err(NotHandedToTheFarSide::NotSetUpYet)
+            }
+            HowALinkReachesTheFarSide::RefusedBecauseTheFarSideIsGone(reason) => {
+                Err(NotHandedToTheFarSide::Refused(crate::core::Error::Runtime(
+                    format!("its helper is gone: {reason}"),
+                )))
             }
         }
     }

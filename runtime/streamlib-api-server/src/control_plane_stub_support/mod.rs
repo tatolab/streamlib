@@ -202,6 +202,15 @@ macro_rules! graph_mutation_ops_are_unreachable {
         > {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
+        fn edit_the_contents_of_a_running_node(
+            &self,
+            _node: ::uuid::Uuid,
+            _edit: &::serde_json::Map<::std::string::String, ::serde_json::Value>,
+        ) -> ::streamlib::sdk::error::Result<
+            ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+        > {
+            unreachable!(concat!("the control plane serves no graph edit ", $surface))
+        }
         fn apply_a_stream_graph_operation_live(
             &self,
             _graph_operation: ::streamlib_project_repository::StreamGraphOperation,

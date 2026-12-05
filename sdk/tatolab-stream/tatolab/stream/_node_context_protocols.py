@@ -9,7 +9,7 @@ implementation, held to it member for member by the wheel's conformance gate.
 
 from __future__ import annotations
 
-from collections.abc import Buffer, Sequence
+from collections.abc import Buffer, Callable, Sequence
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict
 
@@ -563,6 +563,18 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         what a client shows and edits, by name, as JSON values. The graph shows the rows on the
         node until the next report, and `None` takes them away. Raises `ValueError` for a row
         of any other shape.
+        """
+        ...
+
+    def edit_contents_with(self, editor: Callable[[dict[str, Any]], dict[str, Any]] | None) -> None:
+        """Name `editor` as what edits the node's contents when a client asks, such as moving a
+        prim of a scene through `transact`'s `edit_node_contents`.
+
+        `editor` is called with the edit, a dict in the terms the node reports its contents in,
+        between two runs of the node, and answers the new value of the one input it keeps the
+        edit in, as `{input: value}`; the runtime sets that value as a client's value set, so the
+        edit is undone and saved as one. Raising refuses the edit, in the exception's words.
+        `None` edits none. Raises `TypeError` for anything else that is not callable.
         """
         ...
 

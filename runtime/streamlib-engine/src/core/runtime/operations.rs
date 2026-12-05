@@ -315,6 +315,17 @@ pub trait RuntimeOperations: Send + Sync {
         sets: &[InputValueToSetLive],
     ) -> std::result::Result<InputValuesSetLive, LiveInputValueSetRefusal>;
 
+    /// Ask `node` of this stream, running, to edit what it holds inside it as `edit` says, such
+    /// as moving a prim of a scene, answering the new value of each of its inputs it keeps the
+    /// edit in, by input; the caller sets those as any input value is set, so the edit is kept,
+    /// undone and saved as one. Blocks until the node answers or a few seconds pass. Refused for
+    /// a node that does not run, edits no contents, or refuses the edit, in its own words.
+    fn edit_the_contents_of_a_running_node(
+        &self,
+        node: uuid::Uuid,
+        edit: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Map<String, serde_json::Value>>;
+
     /// Bring each stream fragment of this stream's live graph to the stream it references, as
     /// that stream's graph document, or its import's, is on disk now.
     fn reconcile_each_stream_fragment_to_the_stream_it_references_live(

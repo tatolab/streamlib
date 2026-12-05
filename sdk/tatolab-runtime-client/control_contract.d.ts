@@ -1169,6 +1169,11 @@ export interface GraphNodeComponentsOnTheWire {
    * On a graph variable's node, the variable.
    */
   graph_variable?: GraphVariableOnTheWire | null;
+  /**
+   * What the node holds inside it, as it last reported: a scene's prims, say, one row each,
+   * parents before their children; absent on a node that reports none.
+   */
+  contents?: Array<NodeContentsRowOnTheWire> | null;
 }
 
 /**
@@ -1376,6 +1381,27 @@ export interface GraphVariableOnTheWire {
    * The variable's name; null on a node no setter or getter names one for.
    */
   variable?: string | null;
+}
+
+/**
+ * One thing a node holds inside it, such as a prim of a scene.
+ */
+export interface NodeContentsRowOnTheWire {
+  /**
+   * Where it sits among the node's contents, `/`-separated from the top, such as
+   * `/World/Chair`; a row's parent is the row whose path is its own less the last part.
+   */
+  path: string;
+  /**
+   * What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty
+   * where the node names none.
+   */
+  kind: string;
+  /**
+   * Its properties a client shows and edits, by name, such as `translate`; empty where it
+   * has none.
+   */
+  properties?: { [key: string]: unknown };
 }
 
 /**
@@ -1997,6 +2023,24 @@ export type StreamGraphAction = ({
   value?: unknown;
   operation: "set_node_input_value";
 }) | {
+  /**
+   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   */
+  stream: string;
+  /**
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   */
+  level?: Array<string>;
+  /**
+   * The running node, by the UUID `graph` lists as its `id`; a node of the stream's own level.
+   */
+  node: string;
+  /**
+   * What to change, in the terms the node lists its contents in under `graph`'s `components.contents`: for a Scene node, `{"path": "/World/Chair", "properties": {"translate": [x, y, z]}}` moves that prim.
+   */
+  edit: { [key: string]: unknown };
+  operation: "edit_node_contents";
+} | {
   /**
    * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
    */
@@ -6617,6 +6661,7 @@ export interface ControlContractComponents {
   GraphInterfacePortOnTheWire: GraphInterfacePortOnTheWire;
   GraphInterfacePortDirectionOnTheWire: GraphInterfacePortDirectionOnTheWire;
   GraphVariableOnTheWire: GraphVariableOnTheWire;
+  NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
   GraphFragmentOnTheWire: GraphFragmentOnTheWire;
   GraphLinkOnTheWire: GraphLinkOnTheWire;
   GraphLinkPortRefOnTheWire: GraphLinkPortRefOnTheWire;
@@ -7794,7 +7839,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 11;
+export declare const CONTROL_CONTRACT_REVISION: 12;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

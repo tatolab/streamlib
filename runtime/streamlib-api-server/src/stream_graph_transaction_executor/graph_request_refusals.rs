@@ -146,6 +146,7 @@ pub(super) fn what_a_graph_action_names<Stream>(
     };
     match action {
         StreamGraphAction::RemoveNode { node, .. }
+        | StreamGraphAction::EditNodeContents { node, .. }
         | StreamGraphAction::RenameNode { node, .. }
         | StreamGraphAction::SetStudioFields { node, .. } => names_a_node(node),
         StreamGraphAction::EditPinGroup { node, group, .. } => WhatAGraphOperationNames {

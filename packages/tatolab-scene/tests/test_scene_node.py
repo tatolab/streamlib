@@ -70,6 +70,7 @@ class ProjectContext:
         self.not_ready: "list[str]" = []
         self.ready_reports = 0
         self.contents_reports: "list[Any]" = []
+        self.editor: Any = None
 
     def asset_content_path(self, asset: str, from_project: "str | None" = None) -> str:
         del from_project
@@ -86,6 +87,9 @@ class ProjectContext:
 
     def report_contents(self, rows: Any) -> None:
         self.contents_reports.append(rows)
+
+    def edit_contents_with(self, editor: Any) -> None:
+        self.editor = editor
 
 
 @pytest.fixture
@@ -265,8 +269,83 @@ def test_each_opening_removes_the_scratch_folder_of_the_one_it_replaces(
     overrides.value = CHAIR_MOVED_OVERRIDES
     each_frame(ctx)
     held = list(scratch_root.iterdir())
-    del each_frame
+    # The context holds the node's editor, which reaches the stage as each frame does.
+    del each_frame, ctx
     gc.collect()
 
     assert len(held) == 1, held
     assert list(scratch_root.iterdir()) == []
+
+
+MOVE_THE_CHAIR = {"path": "/World/Chair", "properties": {"translate": [4, 5, 6]}}
+
+
+def test_an_edit_moves_the_prim_on_the_open_stage_and_answers_the_override_layer_holding_it(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    answered = ctx.editor(MOVE_THE_CHAIR)
+    each_frame(ctx)
+    overrides.value = answered["overrides"]
+    each_frame(ctx)
+
+    assert set(answered) == {"overrides"}
+    assert 'over "Chair"' in answered["overrides"] and "(4, 5, 6)" in answered["overrides"]
+    assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(4, 5, 6)"]
+    assert len(prims.writes) == 2, "the edit hands the prims on once, and its value set opens nothing"
+    assert ctx.contents_reports[-1][1]["properties"] == {"translate": [4.0, 5.0, 6.0]}
+    assert len(logged) == 1, "an edit opens no stage again"
+    assert room.read_text() == A_ROOM_USDA
+
+
+def test_an_edit_whose_value_set_never_comes_leaves_the_stage_as_the_inputs_are(
+    tmp_path: Path, logged: "list[str]", monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(tatolab.scene, "SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S", 0.0)
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, _, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    ctx.editor(MOVE_THE_CHAIR)
+    each_frame(ctx)
+
+    assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(1, 0, 0)"]
+    assert len(logged) == 2, "the stage reopens from the inputs as they are"
+
+
+@pytest.mark.parametrize(
+    ("edit", "reason"),
+    [
+        ({"path": "/World/Sofa", "properties": {"translate": [0, 0, 0]}}, "no prim at /World/Sofa"),
+        ({"path": "/World/Chair", "properties": {"rotate": [0, 0, 0]}}, "edits the translate of one prim"),
+        ({"path": "/World/Chair", "properties": {"translate": [0, True, 0]}}, "edits the translate of one prim"),
+        ({"properties": {"translate": [0, 0, 0]}}, "edits the translate of one prim"),
+    ],
+)
+def test_an_edit_the_scene_cannot_make_is_refused_saying_why(
+    tmp_path: Path, logged: "list[str]", edit: "dict[str, Any]", reason: str
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, _, _ = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    with pytest.raises(ValueError, match=reason):
+        ctx.editor(edit)
+
+
+def test_an_edit_while_no_scene_is_open_is_refused(logged: "list[str]"):
+    ctx = ProjectContext({})
+    each_frame, _, _, _ = a_scene_node(None)
+    each_frame(ctx)
+
+    with pytest.raises(ValueError, match="no scene open"):
+        ctx.editor(MOVE_THE_CHAIR)

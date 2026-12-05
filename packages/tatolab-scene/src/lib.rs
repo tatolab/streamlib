@@ -53,6 +53,18 @@ impl PySceneStage {
             .translate_of(prim_path)?
             .map(|[x, y, z]| (x, y, z)))
     }
+
+    /// Author `translate` as the prim at `prim_path`'s `xformOp:translate` in the override
+    /// layer. Raises `ValueError` for a prim the stage does not hold.
+    fn set_translate(&self, prim_path: &str, translate: (f64, f64, f64)) -> PyResult<()> {
+        let (x, y, z) = translate;
+        Ok(self.stage.set_translate(prim_path, [x, y, z])?)
+    }
+
+    /// The override layer, every edit made to the stage, as USDA text.
+    fn overrides_usda(&self) -> PyResult<String> {
+        Ok(self.stage.overrides_usda()?)
+    }
 }
 
 #[pymodule]

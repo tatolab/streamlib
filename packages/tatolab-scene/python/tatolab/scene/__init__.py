@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import time
 import weakref
 from pathlib import Path
-from typing import Annotated, Callable, NamedTuple
+from numbers import Real
+from typing import Annotated, Any, Callable, NamedTuple
 
 from tatolab.stream import (
     Asset,
@@ -37,6 +39,12 @@ __all__ = ["Scene"]
 #: How often a `Scene` looks at its inputs: to open a newly chosen file or override layer, and
 #: to try again a file it could not open. It sends nothing between, as its output keeps its prims.
 SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
+
+#: How long a `Scene` keeps a stage an edit changed while its `overrides` input still holds the
+#: text from before the edit, waiting for the runtime to set the text the edit answered. Longer
+#: than the runtime waits on the edit's answer, so a set still on its way is never raced; a set
+#: that never comes reopens the stage from the inputs as they are.
+SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S = 10.0
 
 
 class _OpenedFrom(NamedTuple):
@@ -73,6 +81,29 @@ def rows_of_the_prims(stage: _native.SceneStage) -> "list[NodeContentsRow]":
     return rows
 
 
+def the_translate_an_edit_moves_a_prim_to(edit: "dict[str, Any]") -> "tuple[str, tuple[float, float, float]]":
+    """The prim an edit of a Scene's contents moves and where to, from
+    `{"path": "/World/Chair", "properties": {"translate": [x, y, z]}}`; raises `ValueError` for
+    an edit of any other shape."""
+    path = edit.get("path")
+    properties = edit.get("properties")
+    translate = properties.get("translate") if isinstance(properties, dict) else None
+    if (
+        not isinstance(path, str)
+        or not isinstance(properties, dict)
+        or set(properties) != {"translate"}
+        or not isinstance(translate, list)
+        or len(translate) != 3
+        or not all(isinstance(axis, Real) and not isinstance(axis, bool) for axis in translate)
+    ):
+        raise ValueError(
+            "Scene edits the translate of one prim. To fix: send "
+            '{"path": "/World/Chair", "properties": {"translate": [x, y, z]}}'
+        )
+    x, y, z = (float(axis) for axis in translate)
+    return path, (x, y, z)
+
+
 def line_of_the_prim(row: NodeContentsRow) -> str:
     """A prim's row as `<path> <type>`, with ` translate=(x, y, z)` when it has one."""
     line = f"{row['path']} {row['kind'] or 'typeless'}"
@@ -90,7 +121,8 @@ def line_of_the_prim(row: NodeContentsRow) -> str:
         "Edits live in the stage's override layer, held as USDA text in `overrides` and saved "
         "with the project, so the scene file itself is never rewritten. `prims` hands on each "
         "prim of the composed stage, the node shows them as its contents, and each opening logs "
-        "them."
+        "them. Moving a prim through the runtime's `edit_node_contents` writes its translate "
+        "into `overrides`."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_LOOKS_MS)
@@ -120,27 +152,73 @@ def Scene(
     whenever either changes, and hands on the stage's prims.
 
     Each opening reports the stage's prims as the node's contents, so a client lists them on
-    the node. While no scene is chosen, or the one chosen cannot be opened, the node reports
+    the node, and a client's edit of a prim's translate is made on the open stage and answered
+    as the new `overrides`, which the runtime sets as the client's value set. While no scene is chosen, or the one chosen cannot be opened, the node reports
     itself not ready, saying why, holds no contents, and tries again at each look until it opens.
     """
     opened_from: "_OpenedFrom | None" = None
-    # Held only so its scratch folder lasts until a newer opening replaces it.
+    # The open stage, and its scratch folder until a newer opening replaces it.
     opened: "_OpenedScene | None" = None
+    # Whether an edit changed the open stage since its prims were last handed on.
+    edited_since_the_prims_were_handed_on = False
+    # The inputs the open stage was opened or last edited from, and until when they stand for
+    # the stage while the value set of its last edit is on its way.
+    standing_in_until_the_edit_arrives: "tuple[_OpenedFrom, float] | None" = None
+    editor_named = False
+
+    def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
+        nonlocal opened_from, edited_since_the_prims_were_handed_on
+        nonlocal standing_in_until_the_edit_arrives
+        path, translate = the_translate_an_edit_moves_a_prim_to(edit)
+        if opened is None or opened_from is None:
+            raise ValueError("Scene has no scene open, so it moves no prim")
+        opened.stage.set_translate(path, translate)
+        overrides_after_the_edit = opened.stage.overrides_usda()
+        # The stage already holds the edit, so the value set it comes back as opens nothing
+        # again; until it arrives, the inputs from before the edit stand for the stage.
+        if standing_in_until_the_edit_arrives is None:
+            standing_in_until_the_edit_arrives = (opened_from, 0.0)
+        standing_in_until_the_edit_arrives = (
+            standing_in_until_the_edit_arrives[0],
+            time.monotonic() + SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S,
+        )
+        opened_from = opened_from._replace(overrides=overrides_after_the_edit)
+        edited_since_the_prims_were_handed_on = True
+        return {"overrides": overrides_after_the_edit}
+
+    def hand_on_the_prims(ctx: RuntimeContextLimitedAccess, rows: "list[NodeContentsRow]") -> "list[str]":
+        lines = [line_of_the_prim(row) for row in rows]
+        prims.write(lines)
+        ctx.report_contents(rows)
+        return lines
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal opened_from, opened
+        nonlocal opened_from, opened, edited_since_the_prims_were_handed_on, editor_named
+        nonlocal standing_in_until_the_edit_arrives
+        if not editor_named:
+            ctx.edit_contents_with(edit_the_contents)
+            editor_named = True
         chosen = scene.get()
         if chosen is None:
             if opened is not None:
                 ctx.report_contents(None)
-            opened_from, opened = None, None
+            opened_from, opened, standing_in_until_the_edit_arrives = None, None, None
             ctx.report_not_ready(
                 "Scene names no scene file. To fix: set its `scene` input to a .usd, .usda, "
                 ".usdc, .usdz, .gltf or .glb file imported into the project"
             )
             return
         wanted = _OpenedFrom(chosen, overrides.get())
+        if standing_in_until_the_edit_arrives is not None:
+            stands_in, until = standing_in_until_the_edit_arrives
+            if wanted == opened_from or time.monotonic() >= until:
+                standing_in_until_the_edit_arrives = None
+            elif wanted == stands_in:
+                wanted = opened_from
         if wanted == opened_from:
+            if edited_since_the_prims_were_handed_on and opened is not None:
+                hand_on_the_prims(ctx, rows_of_the_prims(opened.stage))
+                edited_since_the_prims_were_handed_on = False
             return
         try:
             source = ctx.asset_content_path(chosen.asset, chosen.from_project)
@@ -150,14 +228,14 @@ def Scene(
             if opened is not None:
                 ctx.report_contents(None)
             # Forgotten, so going back to the inputs it last opened with opens them again.
-            opened_from, opened = None, None
+            opened_from, opened, standing_in_until_the_edit_arrives = None, None, None
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return
         opened, opened_from = opening, wanted
-        lines = [line_of_the_prim(row) for row in rows]
+        edited_since_the_prims_were_handed_on = False
+        standing_in_until_the_edit_arrives = None
+        lines = hand_on_the_prims(ctx, rows)
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
-        prims.write(lines)
-        ctx.report_contents(rows)
         ctx.report_ready()
 
     return each_frame

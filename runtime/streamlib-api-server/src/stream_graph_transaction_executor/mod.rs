@@ -55,6 +55,7 @@ use crate::mcp_project_change_feed::project_transaction_on_the_wire;
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
 
 mod connect_asked_at_a_level;
+mod contents_edits;
 mod former_port_names;
 mod graph_request_refusals;
 use graph_request_refusals::what_a_graph_action_names;
@@ -490,6 +491,8 @@ impl StreamGraphTransactionExecutor<'_> {
             the_stream_each_operation_names(requests, &listings)?
                 .into_iter()
                 .unzip();
+        let requests =
+            self.with_each_contents_edit_made_by_its_node(requests, &stream_id_of_each_request)?;
         let stream_locations = the_location_of_each_listed_stream(listings);
         self.apply_to_the_streams_each_names(
             requests,

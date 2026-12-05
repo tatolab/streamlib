@@ -144,6 +144,15 @@ macro_rules! graph_mutation_ops_record_the_call {
         > {
             Ok(::streamlib::sdk::graph::input_values::InputValuesSetLive::OnTheGraph)
         }
+        fn edit_the_contents_of_a_running_node(
+            &self,
+            _node: ::uuid::Uuid,
+            _edit: &::serde_json::Map<::std::string::String, ::serde_json::Value>,
+        ) -> ::streamlib::sdk::error::Result<
+            ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+        > {
+            unreachable!("the MCP front end's tests run no node that edits its contents")
+        }
         fn open_a_graph_edit_batch(
             self: ::std::sync::Arc<Self>,
         ) -> ::streamlib::sdk::error::Result<

@@ -20,9 +20,7 @@ use crate::core::graph::{
     Graph, GraphNode, GraphNodeWithComponents, NodeInstanceComponent,
     OutOfProcessLinkWiringComponent, PortInfo, cast_exposed_name_to_url_safe,
 };
-use crate::core::nodes::{
-    FiresNotHandedToTheFarSide, NodeInstance, OutOfProcessLinkWiringEnvelope,
-};
+use crate::core::nodes::{NodeInstance, NotHandedToTheFarSide, OutOfProcessLinkWiringEnvelope};
 use crate::core::runtime::streams_loaded_in_this_runtime::node_of_a_stream_not_running::the_refusal_of_a_reach_for_a_node_not_running;
 
 /// Whether `set` fires a Trigger input of its node in `graph`.
@@ -177,7 +175,7 @@ impl TriggerFiresDelivery {
             TheNodeAFireReaches::ItsHelper(link_wiring) => link_wiring
                 .hand_a_far_side_past_its_setup_command_the_fires_of(&self.fired)
                 .map_err(|not_handed| match not_handed {
-                    FiresNotHandedToTheFarSide::NotSetUpYet => {
+                    NotHandedToTheFarSide::NotSetUpYet => {
                         LiveInputValueSetRefusal::TheNodeDoesNotRun {
                             set_index: self.first_set_index,
                             refusal: Error::NodeOfAStreamIsNotRunning {
@@ -190,7 +188,7 @@ impl TriggerFiresDelivery {
                             },
                         }
                     }
-                    FiresNotHandedToTheFarSide::Refused(refusal) => {
+                    NotHandedToTheFarSide::Refused(refusal) => {
                         LiveInputValueSetRefusal::NotHandedOver(refusal)
                     }
                 }),

@@ -133,6 +133,28 @@ mod incoming_frame_routing {
     }
 
     #[test]
+    fn a_contents_edit_answer_is_routed_to_its_caller_and_never_read_as_a_lifecycle_reply() {
+        assert_eq!(
+            classify_an_incoming_subprocess_frame(&serde_json::json!({
+                "rpc": "contents_edit_refused",
+                "command_id": 9,
+                "reason": "no prim /World/Sofa",
+            })),
+            IncomingSubprocessFrame::ContentsEditAnswer {
+                command_id: OutOfProcessCommandId::from_the_wire(9),
+                answer: Err("no prim /World/Sofa".to_owned()),
+            }
+        );
+        assert_eq!(
+            classify_an_incoming_subprocess_frame(&serde_json::json!({
+                "rpc": "contents_edited",
+                "input_values": { "overrides": "" },
+            })),
+            IncomingSubprocessFrame::ContentsEditAnswerNamingNoCommand
+        );
+    }
+
+    #[test]
     fn a_wire_answer_naming_no_command_is_never_read_as_a_lifecycle_reply() {
         assert_eq!(
             classify_an_incoming_subprocess_frame(&serde_json::json!({

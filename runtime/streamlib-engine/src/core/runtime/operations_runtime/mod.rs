@@ -668,6 +668,14 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         LoadedStreamInThisRuntime::set_input_values_live(self, sets)
     }
 
+    fn edit_the_contents_of_a_running_node(
+        &self,
+        node: uuid::Uuid,
+        edit: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Map<String, serde_json::Value>> {
+        LoadedStreamInThisRuntime::edit_the_contents_of_a_running_node(self, node, edit)
+    }
+
     fn refuse_a_node_a_live_add_would_refuse(
         &self,
         node_type: &str,
