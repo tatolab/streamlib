@@ -252,7 +252,9 @@ def Scene(
             and opened_from is not None
             and still_catching_up_with_the_stage(wanted)
         ):
-            wanted = opened_from
+            # The stage holds edits whose value sets are on their way; its prims are handed on
+            # once they land, so an edit whose transaction is refused is never shown.
+            return
         if wanted == opened_from:
             if edited_since_the_prims_were_handed_on and opened is not None:
                 hand_on_the_prims(ctx, rows_of_the_prims(opened.stage))

@@ -145,3 +145,61 @@ fn an_answer_naming_other_than_one_input_is_refused() {
         refusal.refusal.runtime_words()
     );
 }
+
+fn setting_the_overrides_of(node: String) -> StreamGraphAction {
+    StreamGraphAction::SetNodeInputValue {
+        stream: Uuid::from_u128(0x57),
+        level: Vec::new(),
+        node,
+        input: "overrides".into(),
+        member: None,
+        value: Some(json!("")),
+    }
+}
+
+#[test]
+fn a_contents_edit_after_another_operation_on_its_node_is_refused_in_any_spelling_of_its_uuid() {
+    let streams = vec!["main".to_owned(), "main".to_owned()];
+    let spelled_upper = the_scene().to_string().to_uppercase();
+
+    let refusal = refuse_a_contents_edit_following_another_operation_on_its_node(
+        &[
+            setting_the_overrides_of(spelled_upper),
+            moving_the_chair(Vec::new(), the_scene().to_string()),
+        ],
+        &streams,
+    )
+    .err()
+    .expect("the edit is refused");
+
+    assert_eq!(refusal.refused_operation_index, Some(1));
+    assert!(
+        refusal
+            .refusal
+            .runtime_words()
+            .contains("cannot follow another operation on that node"),
+        "{}",
+        refusal.refusal.runtime_words()
+    );
+}
+
+#[test]
+fn a_contents_edit_before_another_operation_or_on_another_stream_is_left_alone() {
+    let first_the_edit = refuse_a_contents_edit_following_another_operation_on_its_node(
+        &[
+            moving_the_chair(Vec::new(), the_scene().to_string()),
+            setting_the_overrides_of(the_scene().to_string()),
+        ],
+        &["main".to_owned(), "main".to_owned()],
+    );
+    let on_another_stream = refuse_a_contents_edit_following_another_operation_on_its_node(
+        &[
+            setting_the_overrides_of(the_scene().to_string()),
+            moving_the_chair(Vec::new(), the_scene().to_string()),
+        ],
+        &["main".to_owned(), "other".to_owned()],
+    );
+
+    assert!(first_the_edit.is_ok());
+    assert!(on_another_stream.is_ok());
+}

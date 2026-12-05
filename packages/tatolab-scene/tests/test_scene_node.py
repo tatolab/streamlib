@@ -381,6 +381,29 @@ def test_an_edit_whose_transaction_was_refused_is_left_out_of_the_next_edit(
     assert "(9, 0, 0)" not in accepted["overrides"], "the refused move of /World is not kept"
 
 
+def test_an_edit_whose_value_set_never_comes_is_never_shown(
+    tmp_path: Path, logged: "list[str]", monkeypatch: pytest.MonkeyPatch
+):
+    now = [1000.0]
+    monkeypatch.setattr(tatolab.scene.time, "monotonic", lambda: now[0])
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, _, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+    shown_before = (list(prims.writes), list(ctx.contents_reports))
+
+    ctx.editor(moved_along_x("/World/Chair", 7))
+    each_frame(ctx)
+    shown_while_on_its_way = (list(prims.writes), list(ctx.contents_reports))
+    now[0] += tatolab.scene.SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S
+    each_frame(ctx)
+
+    assert shown_while_on_its_way == shown_before, "an edit is shown only once its value set lands"
+    assert all("(7, 0, 0)" not in line for write in prims.writes for line in write), prims.writes
+    assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(1, 0, 0)"]
+
+
 def test_an_edit_made_before_the_node_looks_builds_on_overrides_set_from_elsewhere(
     tmp_path: Path, logged: "list[str]"
 ):

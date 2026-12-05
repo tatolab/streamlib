@@ -21,32 +21,15 @@ impl StreamGraphTransactionExecutor<'_> {
         requests: Vec<StreamGraphAction>,
         stream_id_of_each_request: &[String],
     ) -> Result<Vec<StreamGraphAction>, GraphTransactionRefusal> {
-        let mut nodes_named_before: Vec<(&str, String)> = Vec::new();
+        refuse_a_contents_edit_following_another_operation_on_its_node(
+            &requests,
+            stream_id_of_each_request,
+        )?;
         requests
             .into_iter()
             .zip(stream_id_of_each_request)
             .enumerate()
             .map(|(request_index, (request, stream_id))| {
-                if let StreamGraphAction::EditNodeContents { node, .. } = &request
-                    && nodes_named_before
-                        .iter()
-                        .any(|(named_on, named)| *named_on == stream_id.as_str() && named == node)
-                {
-                    return Err(GraphTransactionRefusal::of_the_operation(
-                        request_index,
-                        graph_request_refusals::what_a_graph_action_names(&request),
-                        format!(
-                            "an `edit_node_contents` is made by node `{node}` from what it runs \
-                             now, before the transaction applies anything, so it cannot follow \
-                             another operation on that node in the same transaction. To fix: \
-                             send the edit in a transaction of its own"
-                        ),
-                    ));
-                }
-                if let Some(node) = graph_request_refusals::what_a_graph_action_names(&request).node
-                {
-                    nodes_named_before.push((stream_id.as_str(), node));
-                }
                 the_value_set_a_contents_edit_comes_to(request_index, request, |node, edit| {
                     self.operations_on_the_loaded_streams
                         .runtime_operations_of_the_stream_a_call_names(stream_id)?
@@ -55,6 +38,44 @@ impl StreamGraphTransactionExecutor<'_> {
             })
             .collect()
     }
+}
+
+/// Refuse an `edit_node_contents` that follows another operation on its node, on the stream of
+/// the same place in `stream_id_of_each_request`: its node makes it from what it runs now,
+/// before the transaction applies anything, so the edit's answer would undo that operation. A
+/// node named by a UUID is the same node in any spelling of it.
+pub(super) fn refuse_a_contents_edit_following_another_operation_on_its_node(
+    requests: &[StreamGraphAction],
+    stream_id_of_each_request: &[String],
+) -> Result<(), GraphTransactionRefusal> {
+    let the_node_named_by = |node: &str| {
+        Uuid::parse_str(node).map_or_else(|_| node.to_owned(), |uuid| uuid.to_string())
+    };
+    let mut nodes_named_before: Vec<(&str, String)> = Vec::new();
+    for (request_index, (request, stream_id)) in
+        requests.iter().zip(stream_id_of_each_request).enumerate()
+    {
+        let names = graph_request_refusals::what_a_graph_action_names(request);
+        let Some(node) = names.node.as_deref().map(the_node_named_by) else {
+            continue;
+        };
+        if matches!(request, StreamGraphAction::EditNodeContents { .. })
+            && nodes_named_before.contains(&(stream_id.as_str(), node.clone()))
+        {
+            return Err(GraphTransactionRefusal::of_the_operation(
+                request_index,
+                names,
+                format!(
+                    "an `edit_node_contents` is made by node `{node}` from what it runs now, \
+                     before the transaction applies anything, so it cannot follow another \
+                     operation on that node in the same transaction. To fix: send the edit in a \
+                     transaction of its own"
+                ),
+            ));
+        }
+        nodes_named_before.push((stream_id.as_str(), node));
+    }
+    Ok(())
 }
 
 /// `request`, the `request_index`th of its transaction, as the value set the node it names
