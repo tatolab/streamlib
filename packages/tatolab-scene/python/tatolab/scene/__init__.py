@@ -68,16 +68,12 @@ class PrimInput:
             "One the prim lacks is made a double."
         ),
     ] = ""
-    value: (
-        Annotated[
-            float,
-            Description(
-                "The number that drives the attribute, live. With none, the prim keeps its own "
-                "value."
-            ),
-        ]
-        | None
-    ) = None
+    value: Annotated[
+        float | None,
+        Description(
+            "The number that drives the attribute, live. With none, the prim keeps its own value."
+        ),
+    ] = None
 
 
 #: A prim attribute a wire drives, by the prim's path and the attribute's name.

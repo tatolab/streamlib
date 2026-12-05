@@ -504,6 +504,7 @@ def test_the_scene_declares_prim_inputs_whose_elements_name_a_prim_an_attribute_
     assert [member.port for member in group.members] == ["prim", "attribute", "value"]
     declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in group.members}
     assert declared["value"]["pin_type"]["pin_type"] == {"type": "float"}
+    assert all(slot_input["description"] for slot_input in group.declared["inputs"]), group.declared
 
 
 def test_a_wired_number_drives_the_prims_attribute_live_and_saves_nothing(
