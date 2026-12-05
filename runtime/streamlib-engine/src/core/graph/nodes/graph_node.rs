@@ -244,13 +244,21 @@ impl GraphNode {
     }
 
     /// Refuse a link into input `input` when it is a setting that takes no wire: one of a type
-    /// no message carries, and every setting of a node type of the graph itself, which names a port of its stream or a variable rather than running on a value.
+    /// no message carries, every setting of a node type of the graph itself, which names a port of its stream or a variable rather than running on a value, and a pin group's count.
     pub(crate) fn refuse_a_link_into_a_setting(&self, input: &str) -> crate::core::Result<()> {
-        refuse_a_link_into_a_port_taking_no_wire(
-            self.input_port(input),
-            &self.node_type,
-            &self.display_name,
-        )
+        match self.input_port(input) {
+            Some(port) if !self.the_input_takes_a_wire(port) => Err(
+                the_refusal_of_a_link_into_a_setting(&port.name, &self.display_name),
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether a link may end at `port`, an input of this node: as the one rule answers, save a
+    /// pin group's count, whose slots follow only the value set on it, never a wire.
+    pub(crate) fn the_input_takes_a_wire(&self, port: &PortInfo) -> bool {
+        port.takes_a_wire_on_a_node_of(&self.node_type)
+            && self.the_pin_group_counted_by(&port.name).is_none()
     }
 
     /// Whether this node is a `GraphInput`; one in a graph that runs is at its stream's top

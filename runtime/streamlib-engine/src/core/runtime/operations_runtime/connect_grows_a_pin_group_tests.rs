@@ -17,7 +17,7 @@ use super::connect_on_a_test_thread::{
 use crate::core::compiler::Compiler;
 use crate::core::descriptors::{
     DeclaredPinType, NodeClassImportPath, NodeClassShortName, NodeDescriptor, PinDeclaration,
-    PinGroupDescriptor, PinLinkOutcome, PinLinkVerdict, PinType, PortDescriptor,
+    PinGroupDescriptor, PinLinkOutcome, PinLinkRefusal, PinLinkVerdict, PinType, PortDescriptor,
 };
 use crate::core::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
@@ -453,6 +453,128 @@ fn graph_marks_the_count_input_of_each_group_even_while_it_holds_no_slot() {
             .all(|port| port.counts_the_pin_group.is_none()),
         "no output counts a group"
     );
+}
+
+/// A group's count is set as a value alone: the number of slots never follows a wire, so a link
+/// into the count is refused as taking no wire, by `connect` and by a check of the link alike,
+/// and leaves the node as it was.
+///
+/// Mental-revert: judging the count by the one rule alone takes the link, which connects and
+/// changes no slot.
+#[test]
+fn a_link_into_a_groups_count_is_refused_as_taking_no_wire() {
+    register_the_pin_group_fixture_node_types();
+    let compiler = Arc::new(Compiler::new());
+    let mixer = a_node_of(&compiler, LAYER_MIXER);
+    let source = a_node_of(&compiler, FLOAT_SOURCE);
+    let into_the_count = || {
+        (
+            OutputLinkPortRef::new(source.clone(), "value"),
+            InputLinkPortRef::new(mixer.clone(), "layers"),
+        )
+    };
+    let takes_no_wire = |refusal: &PinLinkRefusal| {
+        matches!(
+            refusal,
+            PinLinkRefusal::InputTakesNoWire { input_name, .. } if input_name == "layers"
+        )
+    };
+
+    let (from, to) = into_the_count();
+    match super::the_verdict_connect_takes_on_a_link(&compiler, from, to) {
+        Err(Error::PinLinkRefused(refusal)) if takes_no_wire(&refusal) => {}
+        other => panic!("a check of the link refuses it as taking no wire: {other:?}"),
+    }
+
+    let (from, to) = into_the_count();
+    match connect_on_this_thread(&compiler, from, to) {
+        Err(Error::PinLinkRefused(refusal)) if takes_no_wire(&refusal) => {}
+        other => panic!("connect refuses the link as taking no wire: {other:?}"),
+    }
+    assert_eq!(
+        the_ports_of(&compiler, &mixer, PortDirection::Input),
+        ["layers"],
+        "the node holds no slot"
+    );
+
+    let to_judge = compiler.scope(|graph, _tx| {
+        let descriptor = graph
+            .node_types_this_stream_resolves()
+            .descriptor(&class_path(LAYER_MIXER))
+            .expect("the fixture's node type is registered");
+        super::ANodeTypesPortToJudge::of(
+            descriptor.node_class_import_path,
+            descriptor.inputs.into(),
+            "layers",
+            None,
+        )
+    });
+    let verdicts = super::the_verdicts_connect_takes_on_links_with_node_types_ports(
+        &compiler,
+        super::ALinkEndTheGraphHolds::Output(OutputLinkPortRef::new(source.clone(), "value")),
+        vec![to_judge],
+    )
+    .expect("the held end's port name casts");
+    let [verdict] = verdicts.as_slice() else {
+        panic!("one verdict for the one port: {verdicts:?}");
+    };
+    assert!(
+        match verdict {
+            Ok(Some(PinLinkVerdict {
+                outcome: PinLinkOutcome::Refused(refusal),
+                ..
+            })) => {
+                takes_no_wire(refusal)
+            }
+            Err(Error::PinLinkRefused(refusal)) => takes_no_wire(refusal),
+            _ => false,
+        },
+        "a check of the link into a node type's count refuses it: {verdict:?}"
+    );
+}
+
+/// `graph` and `describe_node_types` both say a group's count takes no wire, and each slot's
+/// input still does.
+///
+/// Mental-revert: rendering the count by the one rule alone says it takes one.
+#[test]
+fn graph_and_describe_say_a_groups_count_takes_no_wire() {
+    register_the_pin_group_fixture_node_types();
+    let compiler = Arc::new(Compiler::new());
+    let mixer = a_node_with_values(&compiler, LAYER_MIXER, holding_the_count(1));
+
+    let rendered = compiler.scope(|graph, _tx| {
+        crate::core::json_schema::GraphNodeOutput::from(
+            graph
+                .traversal()
+                .v(&mixer)
+                .first()
+                .expect("the node is held"),
+        )
+    });
+    let takes_a_wire: Vec<(&str, Option<bool>)> = rendered
+        .ports
+        .inputs
+        .iter()
+        .map(|port| (port.name.as_str(), port.takes_a_wire))
+        .collect();
+    assert_eq!(
+        takes_a_wire,
+        [("layers", Some(false)), ("layers.0.layer", Some(true))]
+    );
+
+    let described = crate::core::nodes::NodeTypePortsDescribedOnTheWire::of(
+        &NODE_REGISTRY
+            .descriptor(&class_path(LAYER_MIXER))
+            .expect("the fixture is registered"),
+    );
+    let takes_a_wire: Vec<(&str, bool)> = described
+        .inputs
+        .iter()
+        .chain(described.pin_groups.iter().flat_map(|group| &group.inputs))
+        .map(|input| (input.port.name.as_str(), input.takes_a_wire))
+        .collect();
+    assert_eq!(takes_a_wire, [("layers", false), ("layer", true)]);
 }
 
 #[test]

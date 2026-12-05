@@ -419,7 +419,7 @@ fn input_port_rendered_over_any_settled_contract(
     settled: Option<&crate::iceoryx2::DeviceMatchedAudioWindowContractsByInputPort>,
 ) -> GraphNodePortOnTheWire {
     let mut rendered = GraphNodePortOnTheWire {
-        takes_a_wire: Some(port.takes_a_wire_on_a_node_of(node.node_type())),
+        takes_a_wire: Some(node.the_input_takes_a_wire(port)),
         ..GraphNodePortOnTheWire::from(port)
     };
     if !matches!(

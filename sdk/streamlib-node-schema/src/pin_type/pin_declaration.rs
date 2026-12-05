@@ -207,7 +207,9 @@ pub enum NodeInputMode {
 /// the graph itself — `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable` — which names a
 /// port of its stream or a variable, so fixes types across the graph before any link is judged,
 /// rather than running on a value. The engine reads a wire into a setting and hands its node
-/// each value it carries. An input of no `mode` is a port that takes a wire, typed or not.
+/// each value it carries. An input of no `mode` is a port that takes a wire, typed or not. A
+/// node's pin group count, the input named after the group, takes no wire either, whatever this
+/// answers: the node holding the group knows it, and says so.
 pub fn an_input_takes_a_wire(
     node_type: &crate::NodeClassImportPath,
     mode: Option<NodeInputMode>,

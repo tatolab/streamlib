@@ -35,7 +35,18 @@ impl NodeTypePortsDescribedOnTheWire {
             inputs: descriptor
                 .the_inputs_with_slots(&vec![0; descriptor.pin_groups.len()])
                 .iter()
-                .map(|port| an_input_port_described(descriptor, port))
+                .map(|port| {
+                    let described = an_input_port_described(descriptor, port);
+                    // A pin group's count takes no wire: its slots follow only the value set on it.
+                    let counts_a_pin_group = descriptor
+                        .pin_groups
+                        .iter()
+                        .any(|group| group.name == port.name);
+                    NodeTypeInputDescribed {
+                        takes_a_wire: described.takes_a_wire && !counts_a_pin_group,
+                        ..described
+                    }
+                })
                 .collect(),
             outputs: descriptor.outputs.iter().map(a_port_described).collect(),
             pin_groups: descriptor
