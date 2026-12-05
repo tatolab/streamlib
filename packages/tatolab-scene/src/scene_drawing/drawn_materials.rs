@@ -9,7 +9,10 @@ use std::collections::HashMap;
 
 use openusd::{gf, sdf, tf, usd};
 
-use super::{DrawnMaterial, DrawnTexture, MaterialInput, TextureChannel, TextureRead};
+use super::{
+    DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DrawnMaterial, DrawnTexture, MaterialInput,
+    TextureChannel, TextureRead, ancestors_and_self, number_of,
+};
 use crate::scene_refusal::SceneRefusal;
 
 /// The relationship that binds a prim, and every prim under it, to a material.
@@ -18,11 +21,11 @@ const MATERIAL_BINDING: &str = "material:binding";
 /// The shader id of a Preview Surface.
 const PREVIEW_SURFACE_ID: &str = "UsdPreviewSurface";
 
-/// The primvar a texture read takes its coordinates from when it names none.
-const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
-
 /// The shader id of a texture read.
 const UV_TEXTURE_ID: &str = "UsdUVTexture";
+
+/// How many interface inputs a primvar reader's name is followed through, to stop at a loop.
+const VARNAME_CONNECTION_HOPS: usize = 8;
 
 /// The path of the material the prim at `path` is bound to, its own binding or its nearest
 /// ancestor's.
@@ -30,18 +33,13 @@ pub fn bound_material_path(
     stage: &usd::Stage,
     path: &sdf::Path,
 ) -> Result<Option<String>, SceneRefusal> {
-    let mut current = Some(path.clone());
-    while let Some(at) = current {
-        if at.is_abs_root() {
-            break;
-        }
-        let prim = stage.prim(at.clone()).map_err(SceneRefusal::stage)?;
+    for at in ancestors_and_self(path) {
+        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
         if let Ok(targets) = prim.relationship(MATERIAL_BINDING).targets()
             && let Some(target) = targets.first()
         {
             return Ok(Some(target.to_string()));
         }
-        current = at.parent();
     }
     Ok(None)
 }
@@ -72,6 +70,7 @@ pub fn drawn_material(
     material_path: &str,
     textures: &mut Vec<DrawnTexture>,
     textures_by_path: &mut HashMap<String, usize>,
+    unreadable_textures: &mut Vec<String>,
 ) -> Result<Option<DrawnMaterial>, SceneRefusal> {
     let Ok(path) = sdf::Path::new(material_path) else {
         return Ok(None);
@@ -89,9 +88,10 @@ pub fn drawn_material(
         shader: &shader,
         textures,
         textures_by_path,
+        unreadable_textures,
         texture_coordinates_primvar: None,
     };
-    let base_color = reader.color("inputs:diffuseColor", [0.18; 3], true)?;
+    let base_color = reader.color("inputs:diffuseColor", [0.18; 3])?;
     Ok(Some(DrawnMaterial {
         path: material_path.to_owned(),
         base_color,
@@ -101,9 +101,9 @@ pub fn drawn_material(
             .unwrap_or(0.0),
         metallic: reader.number("inputs:metallic", 0.0)?,
         roughness: reader.number("inputs:roughness", 0.5)?,
-        emissive: reader.color("inputs:emissiveColor", [0.0; 3], true)?,
-        normal: reader.texture_only("inputs:normal")?,
-        occlusion: reader.texture_only("inputs:occlusion")?,
+        emissive: reader.color("inputs:emissiveColor", [0.0; 3])?,
+        normal: reader.texture_read("inputs:normal", false)?,
+        occlusion: reader.texture_read("inputs:occlusion", false)?,
         texture_coordinates_primvar: reader
             .texture_coordinates_primvar
             .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
@@ -116,29 +116,23 @@ struct InputReader<'reading> {
     shader: &'reading usd::Prim,
     textures: &'reading mut Vec<DrawnTexture>,
     textures_by_path: &'reading mut HashMap<String, usize>,
+    unreadable_textures: &'reading mut Vec<String>,
     /// The primvar the first texture read takes its coordinates from.
     texture_coordinates_primvar: Option<String>,
 }
 
 impl InputReader<'_> {
     fn value_number(&self, input: &str) -> Option<f32> {
-        let attribute = self.shader.attribute(input);
-        attribute.get::<f32>().ok().flatten().or_else(|| {
-            attribute
-                .get::<f64>()
-                .ok()
-                .flatten()
-                .map(|value| value as f32)
-        })
+        number_of(&self.shader.attribute(input)).map(|value| value as f32)
     }
 
+    /// A colour input, whose texture is read as sRGB unless it says its colours are raw.
     fn color(
         &mut self,
         input: &str,
         default: [f32; 3],
-        srgb_by_default: bool,
     ) -> Result<MaterialInput<[f32; 3]>, SceneRefusal> {
-        if let Some(read) = self.texture_read(input, srgb_by_default)? {
+        if let Some(read) = self.texture_read(input, true)? {
             return Ok(MaterialInput::Texture(read));
         }
         let attribute = self.shader.attribute(input);
@@ -159,13 +153,9 @@ impl InputReader<'_> {
         ))
     }
 
-    fn texture_only(&mut self, input: &str) -> Result<Option<TextureRead>, SceneRefusal> {
-        self.texture_read(input, false)
-    }
-
     /// The texture read `input` is connected to, or `None` for an input with a value or a
-    /// texture that cannot be read. A colour input reads its texture as sRGB unless the texture
-    /// says its colours are raw.
+    /// texture that cannot be read. The texture is read as sRGB where `srgb_by_default` holds,
+    /// unless it names its colour space.
     fn texture_read(
         &mut self,
         input: &str,
@@ -237,10 +227,12 @@ impl InputReader<'_> {
         if let Some(&index) = self.textures_by_path.get(resolved) {
             return Ok(Some(index));
         }
-        let Some(bytes) = texture_bytes(resolved) else {
-            return Ok(None);
-        };
-        let Ok(image) = image::load_from_memory(&bytes) else {
+        let Some(image) =
+            texture_bytes(resolved).and_then(|bytes| image::load_from_memory(&bytes).ok())
+        else {
+            if !self.unreadable_textures.iter().any(|path| path == resolved) {
+                self.unreadable_textures.push(resolved.to_owned());
+            }
             return Ok(None);
         };
         let rgba = image.to_rgba8();
@@ -263,7 +255,7 @@ fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> 
     let (reader, _) = connection_source(&texture_prim.attribute("inputs:st"))?;
     let mut varname = stage.prim(reader).ok()?.attribute("inputs:varname");
     // An interface input a reader's name is connected to holds the name.
-    for _ in 0..8 {
+    for _ in 0..VARNAME_CONNECTION_HOPS {
         if let Some((source, property)) = connection_source(&varname) {
             varname = stage.prim(source).ok()?.attribute(property.as_str());
             continue;

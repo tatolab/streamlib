@@ -6,8 +6,7 @@
 
 use openusd::{gf, sdf, tf, usd};
 
-use super::DrawnMesh;
-use super::prim_transform::world_transform;
+use super::{DrawnMesh, ancestors_and_self, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// How a primvar's values are spread over a mesh: one for the whole mesh, one per face, one per
@@ -93,12 +92,8 @@ where
 
 /// Whether the prim at `path`, or any of its ancestors, is made invisible.
 pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneRefusal> {
-    let mut current = Some(path.clone());
-    while let Some(at) = current {
-        if at.is_abs_root() {
-            break;
-        }
-        let prim = stage.prim(at.clone()).map_err(SceneRefusal::stage)?;
+    for at in ancestors_and_self(path) {
+        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
         let visibility: Option<tf::Token> = prim.attribute("visibility").get().ok().flatten();
         if visibility.as_ref().map(tf::Token::as_str) == Some("invisible") {
             return Ok(true);
@@ -110,7 +105,6 @@ pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneR
         ) {
             return Ok(true);
         }
-        current = at.parent();
     }
     Ok(false)
 }
@@ -194,14 +188,12 @@ pub fn drawn_mesh(
             if left_handed {
                 corners.swap(1, 2);
             }
-            let Some(triangle) = corners
-                .iter()
-                .map(|&within| point_at(face_indices[within]))
-                .collect::<Option<Vec<_>>>()
+            let [Some(a), Some(b), Some(c)] = corners.map(|within| point_at(face_indices[within]))
             else {
                 continue;
             };
-            let face_normal = triangle_normal(&triangle);
+            let triangle = [a, b, c];
+            let face_normal = triangle_normal(triangle);
             for (&within, position) in corners.iter().zip(&triangle) {
                 let point = usize::try_from(face_indices[within]).unwrap_or_default();
                 let corner = first_corner + within;
@@ -227,8 +219,7 @@ pub fn drawn_mesh(
 }
 
 /// The unit normal of a counter-clockwise triangle, or +Z for one with no area.
-fn triangle_normal(triangle: &[[f32; 3]]) -> [f32; 3] {
-    let [a, b, c] = [triangle[0], triangle[1], triangle[2]];
+fn triangle_normal([a, b, c]: [[f32; 3]; 3]) -> [f32; 3] {
     let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let cross = [

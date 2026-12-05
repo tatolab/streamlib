@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use openusd::{gf, sdf, tf, usd};
 
 use crate::gltf_scene_layer::usda_of_the_gltf_scene;
-use crate::scene_drawing::{RowMatrix, SceneDrawing, drawing_of_the_stage, prim_transform};
+use crate::scene_drawing::{SceneDrawing, drawing_of_the_stage, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// The override layer's file in the stage's scratch folder, written from the
@@ -190,9 +190,9 @@ impl SceneStage {
     }
 
     /// The transform the prim at `prim_path` composes to through its parents.
-    pub fn world_transform_of(&self, prim_path: &str) -> Result<RowMatrix, SceneRefusal> {
+    pub fn world_transform_of(&self, prim_path: &str) -> Result<gf::Mat4d, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        prim_transform::world_transform(&self.stage, prim.path())
+        world_transform(&self.stage, prim.path())
     }
 
     /// Every prim of the stage, parents before their children.

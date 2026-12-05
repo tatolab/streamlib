@@ -46,9 +46,10 @@ fn the_stage() -> (tempfile::TempDir, usd::Stage) {
     (folder, stage)
 }
 
-fn where_lands(stage: &usd::Stage, prim: &str, point: [f64; 3]) -> [f64; 3] {
+fn where_lands(stage: &usd::Stage, prim: &str, [x, y, z]: [f64; 3]) -> [f64; 3] {
     let world = world_transform(stage, &sdf::Path::new(prim).unwrap()).unwrap();
-    transformed_point(&world, point).map(|component| (component * 1e5).round() / 1e5)
+    let landed = world.transform(gf::Vec3d { x, y, z });
+    [landed.x, landed.y, landed.z].map(|component| (component * 1e5).round() / 1e5)
 }
 
 #[test]
@@ -99,15 +100,4 @@ fn a_reset_transform_stack_drops_the_parents_transform() {
         where_lands(&stage, "/Parent/Detached", [0.0; 3]),
         [0.0, 0.0, 5.0]
     );
-}
-
-#[test]
-fn a_matrix_times_its_inverse_is_the_identity_and_a_flat_one_has_none() {
-    let turned_and_moved = multiplied(&rotation_about(1, 30.0), &translation([1.0, 2.0, 3.0]));
-    let inverse = inverted(&turned_and_moved).unwrap();
-    let product = multiplied(&turned_and_moved, &inverse);
-    for (got, want) in product.iter().zip(IDENTITY) {
-        assert!((got - want).abs() < 1e-12, "{product:?}");
-    }
-    assert_eq!(inverted(&scaling([1.0, 0.0, 1.0])), None);
 }

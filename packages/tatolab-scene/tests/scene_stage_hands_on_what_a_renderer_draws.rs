@@ -8,12 +8,17 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use _native::scene_drawing::{
-    DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, prim_transform,
-};
+use _native::scene_drawing::{DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel};
 use _native::scene_refusal::SceneRefusal;
 use _native::scene_stage::SceneStage;
 use base64::Engine as _;
+use openusd::gf;
+
+/// Where the origin of a prim's space lands under `world`.
+fn origin_under(world: gf::Mat4d) -> [f64; 3] {
+    let origin = world.transform(gf::Vec3d::from([0.0; 3]));
+    [origin.x, origin.y, origin.z]
+}
 
 /// A 2×1 image: a red pixel then a blue one, both opaque.
 fn a_red_and_blue_png() -> Vec<u8> {
@@ -189,10 +194,7 @@ fn a_gltf_hands_on_its_triangle_its_textured_material_its_light_and_its_camera()
         mesh.texture_coordinates,
         vec![[0.0, 1.0], [1.0, 1.0], [0.0, 0.0]]
     );
-    assert_eq!(
-        prim_transform::transformed_point(&mesh.world, [0.0, 0.0, 0.0]),
-        [2.0, 0.0, 0.0]
-    );
+    assert_eq!(origin_under(mesh.world), [2.0, 0.0, 0.0]);
 
     let material = &drawing.materials[mesh.material.unwrap()];
     let MaterialInput::Texture(base_color) = &material.base_color else {
@@ -317,12 +319,8 @@ fn a_replaced_override_layer_moves_a_prim_without_reading_the_scene_again() {
     let source = folder.path().join("room.usda");
     std::fs::write(&source, A_CHAIR_USDA).unwrap();
     let stage = opened(&source, folder.path());
-    let origin_of_the_chair = |stage: &SceneStage| {
-        prim_transform::transformed_point(
-            &stage.world_transform_of("/World/Chair").unwrap(),
-            [0.0; 3],
-        )
-    };
+    let origin_of_the_chair =
+        |stage: &SceneStage| origin_under(stage.world_transform_of("/World/Chair").unwrap());
     assert_eq!(origin_of_the_chair(&stage), [0.0, 1.0, 0.0]);
 
     stage.replace_overrides(THE_CHAIR_MOVED).unwrap();

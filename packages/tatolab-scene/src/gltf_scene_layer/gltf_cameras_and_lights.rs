@@ -26,9 +26,9 @@ impl UsdaLayer {
         camera: &gltf::Camera,
         depth: usize,
         sibling_names: &mut HashSet<String>,
-    ) {
+    ) -> Result<(), String> {
         let name = unique_prim_name(camera.name(), "Camera", camera.index(), sibling_names);
-        let _ = self.prim("Camera", &name, depth, |layer| {
+        self.prim("Camera", &name, depth, |layer| {
             let inner = depth + 1;
             match camera.projection() {
                 gltf::camera::Projection::Perspective(perspective) => {
@@ -76,7 +76,7 @@ impl UsdaLayer {
                 }
             }
             Ok(())
-        });
+        })
     }
 
     /// `light` as a `DistantLight`, or a `SphereLight` treated as a point for a point or spot
@@ -87,13 +87,16 @@ impl UsdaLayer {
         light: &gltf::khr_lights_punctual::Light,
         depth: usize,
         sibling_names: &mut HashSet<String>,
-    ) {
+    ) -> Result<(), String> {
         use gltf::khr_lights_punctual::Kind;
         let name = unique_prim_name(light.name(), "Light", light.index(), sibling_names);
-        let (type_name, api_schemas) = match light.kind() {
-            Kind::Directional => ("DistantLight", None),
-            Kind::Point => ("SphereLight", None),
-            Kind::Spot { .. } => ("SphereLight", Some("ShapingAPI")),
+        // A spot light's cone is its outer cone; its softer inner edge is not kept.
+        let (type_name, api_schemas, cone_angle) = match light.kind() {
+            Kind::Directional => ("DistantLight", None, None),
+            Kind::Point => ("SphereLight", None, None),
+            Kind::Spot {
+                outer_cone_angle, ..
+            } => ("SphereLight", Some("ShapingAPI"), Some(outer_cone_angle)),
         };
         let [red, green, blue] = light.color();
         let body = |layer: &mut UsdaLayer| {
@@ -110,25 +113,22 @@ impl UsdaLayer {
                 layer.line(inner, "float inputs:radius = 0");
                 layer.line(inner, "bool treatAsPoint = 1");
             }
-            if let Kind::Spot {
-                outer_cone_angle, ..
-            } = light.kind()
-            {
+            if let Some(cone_angle) = cone_angle {
                 layer.line(
                     inner,
                     format_args!(
                         "float inputs:shaping:cone:angle = {}",
-                        outer_cone_angle.to_degrees()
+                        cone_angle.to_degrees()
                     ),
                 );
             }
             Ok(())
         };
-        let _ = match api_schemas {
+        match api_schemas {
             Some(api_schemas) => {
                 self.prim_with_api_schemas(type_name, &name, api_schemas, depth, body)
             }
             None => self.prim(type_name, &name, depth, body),
-        };
+        }
     }
 }

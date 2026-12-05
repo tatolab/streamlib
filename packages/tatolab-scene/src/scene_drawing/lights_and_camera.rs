@@ -5,8 +5,7 @@
 
 use openusd::{gf, usd};
 
-use super::prim_transform::world_transform;
-use super::{DrawnCamera, DrawnLight, DrawnLightKind};
+use super::{DrawnCamera, DrawnLight, DrawnLightKind, number_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// A camera's focal length where it has none authored, as USD's schema defaults it.
@@ -22,14 +21,7 @@ const CAMERA_VERTICAL_APERTURE_DEFAULT: f32 = 15.2908;
 const CAMERA_CLIPPING_RANGE_DEFAULT: [f32; 2] = [1.0, 1_000_000.0];
 
 fn number(prim: &usd::Prim, name: &str) -> Option<f32> {
-    let attribute = prim.attribute(name);
-    attribute.get::<f32>().ok().flatten().or_else(|| {
-        attribute
-            .get::<f64>()
-            .ok()
-            .flatten()
-            .map(|value| value as f32)
-    })
+    number_of(&prim.attribute(name)).map(|value| value as f32)
 }
 
 /// `prim` as a light, or `None` for a prim of `type_name` that is not one of UsdLux's lights.

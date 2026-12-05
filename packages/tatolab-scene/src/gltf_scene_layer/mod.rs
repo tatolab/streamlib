@@ -251,10 +251,10 @@ impl UsdaLayer {
             );
             let mut child_names = HashSet::new();
             if let Some(camera) = node.camera() {
-                layer.write_camera(&camera, inner, &mut child_names);
+                layer.write_camera(&camera, inner, &mut child_names)?;
             }
             if let Some(light) = node.light() {
-                layer.write_light(&light, inner, &mut child_names);
+                layer.write_light(&light, inner, &mut child_names)?;
             }
             if let Some(mesh) = node.mesh() {
                 for primitive in mesh.primitives() {

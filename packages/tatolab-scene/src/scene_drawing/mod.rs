@@ -9,15 +9,32 @@
 mod drawn_materials;
 mod drawn_meshes;
 mod lights_and_camera;
-pub mod prim_transform;
+mod prim_transform;
 
 use std::collections::HashMap;
 
-use openusd::usd;
+use openusd::gf::Mat4d;
+use openusd::{sdf, usd};
 
-pub use prim_transform::RowMatrix;
+pub(crate) use prim_transform::world_transform;
 
 use crate::scene_refusal::SceneRefusal;
+
+/// The primvar a texture read takes its coordinates from when it names none.
+const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
+
+/// `path` and each of its ancestors, nearest first, short of the absolute root.
+fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
+    std::iter::successors(Some(path.clone()), sdf::Path::parent).take_while(|at| !at.is_abs_root())
+}
+
+/// The composed value of `attribute` as one number, authored as a double or a float.
+fn number_of(attribute: &usd::Attribute) -> Option<f64> {
+    match attribute.get::<f64>() {
+        Ok(Some(double)) => Some(double),
+        _ => attribute.get::<f32>().ok().flatten().map(f64::from),
+    }
+}
 
 /// Everything a renderer draws of a stage.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +49,9 @@ pub struct SceneDrawing {
     pub lights: Vec<DrawnLight>,
     /// The first camera of the stage, in prim order, if it has one.
     pub camera: Option<DrawnCamera>,
+    /// Every texture a material reads that could not be read or decoded, such as a missing
+    /// file or a format other than PNG and JPEG; the inputs it feeds take their own values.
+    pub unreadable_textures: Vec<String>,
 }
 
 /// One mesh, as triangles: three corners each, every corner with its own position, normal and
@@ -42,7 +62,7 @@ pub struct DrawnMesh {
     pub path: String,
     /// The transform the mesh composes to through its parents, which takes its corners into
     /// the stage's space.
-    pub world: RowMatrix,
+    pub world: Mat4d,
     /// Each corner's position, three to a triangle, counter-clockwise seen from its front.
     pub positions: Vec<[f32; 3]>,
     /// Each corner's normal: the mesh's own, or its triangle's where it has none.
@@ -149,7 +169,7 @@ pub struct DrawnLight {
     pub path: String,
     pub kind: DrawnLightKind,
     /// The transform the light composes to; it faces its -Z.
-    pub world: RowMatrix,
+    pub world: Mat4d,
     pub color: [f32; 3],
     /// Its intensity scaled by two to the power of its exposure.
     pub intensity: f32,
@@ -162,7 +182,7 @@ pub struct DrawnLight {
 pub struct DrawnCamera {
     /// The camera prim's path.
     pub path: String,
-    pub world: RowMatrix,
+    pub world: Mat4d,
     pub orthographic: bool,
     /// The lens's focal length, in tenths of a scene unit, as its apertures.
     pub focal_length: f32,
@@ -203,6 +223,7 @@ pub(crate) fn drawing_of_the_stage(stage: &usd::Stage) -> Result<SceneDrawing, S
                                 &material_path,
                                 &mut drawing.textures,
                                 &mut textures_by_path,
+                                &mut drawing.unreadable_textures,
                             )?
                             .map(|material| {
                                 drawing.materials.push(material);
@@ -216,7 +237,7 @@ pub(crate) fn drawing_of_the_stage(stage: &usd::Stage) -> Result<SceneDrawing, S
                 };
                 let texture_coordinates_primvar = material
                     .and_then(|index| drawing.materials.get(index))
-                    .map_or("st", |material| {
+                    .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, |material| {
                         material.texture_coordinates_primvar.as_str()
                     });
                 let Some(mut mesh) =
