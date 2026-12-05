@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! One Scene node's USD stage: the scene file as the root layer, under an override layer that
-//! holds every edit, so the file itself is never written. The override layer is the stage's
-//! session layer, the strongest layer a stage has, which USD keeps apart from the root layer
-//! so that edits never reach the file a stage was opened from.
+//! holds every edit, so the file itself is never written, under the wired layer, which holds the
+//! values the node's wires drive its prims' attributes with and is never saved. Both live in the
+//! stage's session layer stack, the strongest layers a stage has, which USD keeps apart from the
+//! root layer so that edits never reach the file a stage was opened from: the wired layer is the
+//! session layer and the override layer its one sublayer.
 
 use std::path::{Path, PathBuf};
 
@@ -16,6 +18,15 @@ use crate::scene_refusal::SceneRefusal;
 /// The override layer's file in the stage's scratch folder, written from the
 /// text the node holds before the stage opens it.
 const OVERRIDE_LAYER_FILE_NAME: &str = "overrides.usda";
+
+/// The wired layer's file in the stage's scratch folder: the session layer, over the override
+/// layer.
+const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
+
+/// What the wired layer holds as it opens: the override layer beneath it, and no opinions.
+fn a_wired_layer_over_the_override_layer() -> String {
+    format!("#usda 1.0\n(\n    subLayers = [\n        @./{OVERRIDE_LAYER_FILE_NAME}@\n    ]\n)\n")
+}
 
 /// A glTF or GLB file, read into this USD layer in the scratch folder.
 const GLTF_SCENE_LAYER_FILE_NAME: &str = "gltf-scene.usda";
@@ -68,6 +79,18 @@ pub struct ScenePrim {
 /// A composed USD stage over one scene file, editable through its override layer.
 pub struct SceneStage {
     stage: usd::Stage,
+    /// The override layer's identifier in the stage's layer stack.
+    override_layer: String,
+}
+
+/// A value a wire drives a prim's attribute to, as the attribute composes it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DrivenValue {
+    /// A scalar attribute: `float`, `double` or `int`.
+    Number(f64),
+    /// A three-component attribute, such as a `color3f`, or the first element of an array of
+    /// them, such as `primvars:displayColor`.
+    Triple([f64; 3]),
 }
 
 impl SceneStage {
@@ -114,11 +137,25 @@ impl SceneStage {
                     .replace(override_layer_path, OVERRIDE_LAYER_FILE_NAME),
             }
         })?;
+        let wired_layer = written_into(
+            scratch_folder,
+            WIRED_LAYER_FILE_NAME,
+            &a_wired_layer_over_the_override_layer(),
+        )?;
         let stage = usd::Stage::builder()
-            .session_layer(layer_path(&override_layer)?)
+            .session_layer(layer_path(&wired_layer)?)
             .open(layer_path(&root_layer)?)
             .map_err(|failure| SceneRefusal::unreadable(source, failure))?;
-        Ok(Self { stage })
+        let override_layer = stage
+            .layer(override_layer_path)
+            .map_err(SceneRefusal::stage)?
+            .ok_or(SceneRefusal::NoOverrideLayer)?
+            .identifier()
+            .to_string();
+        Ok(Self {
+            stage,
+            override_layer,
+        })
     }
 
     /// Every prim of the stage, parents before their children.
@@ -152,19 +189,14 @@ impl SceneStage {
     /// prim with other transform operations, the translate applies after them.
     pub fn set_translate(&self, prim_path: &str, translate: [f64; 3]) -> Result<(), SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        let into_the_override_layer = self
-            .stage
-            .edit_target_session()
-            .ok_or(SceneRefusal::NoOverrideLayer)?;
-        self.stage
-            .set_edit_target(into_the_override_layer)
-            .map_err(SceneRefusal::authoring)?;
+        self.edit_into(
+            self.stage.edit_target_for_local_layer(&self.override_layer),
+            SceneRefusal::NoOverrideLayer,
+        )?;
         // A translate the scene declares as `float3` keeps its type, which an override of it
         // must match; any other is written as `double3`.
-        let declared_as_float = matches!(
-            prim.attribute(TRANSLATE_OP).get::<gf::Vec3f>(),
-            Ok(Some(_))
-        );
+        let declared_as_float =
+            matches!(prim.attribute(TRANSLATE_OP).get::<gf::Vec3f>(), Ok(Some(_)));
         if declared_as_float {
             let as_float: [f32; 3] = translate.map(|component| component as f32);
             prim.create_attribute(TRANSLATE_OP, "float3")
@@ -211,10 +243,126 @@ impl SceneStage {
     /// The override layer as USDA text: every edit made to the stage, and nothing of the file.
     pub fn overrides_usda(&self) -> Result<String, SceneRefusal> {
         self.stage
-            .session_layer()
+            .layer(&self.override_layer)
+            .map_err(SceneRefusal::stage)?
             .ok_or(SceneRefusal::NoOverrideLayer)?
             .export_to_string()
             .map_err(SceneRefusal::stage)
+    }
+
+    /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, stronger than
+    /// the override layer and never saved in it: a scalar attribute takes the value, a
+    /// three-component one or an array of them takes it in each component, and an attribute
+    /// the prim lacks is made a `double`. Refuses an attribute of any other type.
+    pub fn drive(&self, prim_path: &str, attribute: &str, value: f64) -> Result<(), SceneRefusal> {
+        let prim = self.defined_prim(prim_path)?;
+        let declared = prim
+            .attribute(attribute)
+            .type_name()
+            .map_err(SceneRefusal::stage)?
+            .map(|type_name| type_name.as_str().to_owned());
+        let (wired_type, type_name) = match declared.as_deref() {
+            None => (WiredType::Double, "double"),
+            Some(type_name) => (
+                WiredType::of(type_name).ok_or_else(|| SceneRefusal::NotDrivenByANumber {
+                    path: prim_path.to_owned(),
+                    attribute: attribute.to_owned(),
+                    type_name: type_name.to_owned(),
+                })?,
+                type_name,
+            ),
+        };
+        // An array keeps its length, each element taking the number, as a per-vertex primvar
+        // must; an empty or unauthored one takes one element.
+        let array_length = match wired_type {
+            WiredType::Float3Array => value_of::<Vec<gf::Vec3f>>(&prim.attribute(attribute))?
+                .map_or(1, |elements| elements.len().max(1)),
+            WiredType::Double3Array => value_of::<Vec<gf::Vec3d>>(&prim.attribute(attribute))?
+                .map_or(1, |elements| elements.len().max(1)),
+            _ => 0,
+        };
+        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+        let attribute = prim
+            .create_attribute(attribute, type_name)
+            .map_err(SceneRefusal::authoring)?;
+        let as_float = value as f32;
+        match wired_type {
+            WiredType::Float => attribute.set(as_float),
+            WiredType::Double => attribute.set(value),
+            WiredType::Int => attribute.set(value.round() as i32),
+            WiredType::Float3 => attribute.set(gf::Vec3f::from([as_float; 3])),
+            WiredType::Double3 => attribute.set(gf::Vec3d::from([value; 3])),
+            WiredType::Float3Array => {
+                attribute.set(vec![gf::Vec3f::from([as_float; 3]); array_length])
+            }
+            WiredType::Double3Array => {
+                attribute.set(vec![gf::Vec3d::from([value; 3]); array_length])
+            }
+        }
+        .map_err(SceneRefusal::authoring)?;
+        Ok(())
+    }
+
+    /// Stop driving the prim at `prim_path`'s `attribute`, so it composes from the override
+    /// layer and the file again. A prim the stage no longer holds, or a path no prim could have,
+    /// was never driven, so letting it go does nothing.
+    pub fn stop_driving(&self, prim_path: &str, attribute: &str) -> Result<(), SceneRefusal> {
+        let Ok(path) = sdf::Path::new(prim_path).and_then(|prim| prim.append_property(attribute))
+        else {
+            return Ok(());
+        };
+        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+        self.stage
+            .remove_property(path)
+            .map_err(SceneRefusal::authoring)?;
+        Ok(())
+    }
+
+    /// The composed value of the prim at `prim_path`'s `attribute`, as a wire drives it, if it
+    /// has one of a type a wire drives.
+    pub fn driven_value_of(
+        &self,
+        prim_path: &str,
+        attribute: &str,
+    ) -> Result<Option<DrivenValue>, SceneRefusal> {
+        let attribute = self.defined_prim(prim_path)?.attribute(attribute);
+        let Some(type_name) = attribute.type_name().map_err(SceneRefusal::stage)? else {
+            return Ok(None);
+        };
+        let Some(wired_type) = WiredType::of(type_name.as_str()) else {
+            return Ok(None);
+        };
+        let triple =
+            |vector: gf::Vec3f| DrivenValue::Triple([vector.x, vector.y, vector.z].map(f64::from));
+        Ok(match wired_type {
+            WiredType::Float => {
+                value_of::<f32>(&attribute)?.map(|value| DrivenValue::Number(value.into()))
+            }
+            WiredType::Double => value_of::<f64>(&attribute)?.map(DrivenValue::Number),
+            WiredType::Int => {
+                value_of::<i32>(&attribute)?.map(|value| DrivenValue::Number(value.into()))
+            }
+            WiredType::Float3 => value_of::<gf::Vec3f>(&attribute)?.map(triple),
+            WiredType::Double3 => value_of::<gf::Vec3d>(&attribute)?
+                .map(|vector| DrivenValue::Triple([vector.x, vector.y, vector.z])),
+            WiredType::Float3Array => value_of::<Vec<gf::Vec3f>>(&attribute)?
+                .and_then(|vectors| vectors.first().copied())
+                .map(triple),
+            WiredType::Double3Array => value_of::<Vec<gf::Vec3d>>(&attribute)?
+                .and_then(|vectors| vectors.first().copied())
+                .map(|vector| DrivenValue::Triple([vector.x, vector.y, vector.z])),
+        })
+    }
+
+    /// Point the stage's edits at `target`, refusing with `missing` when the stage lacks it.
+    fn edit_into(
+        &self,
+        target: Option<usd::EditTarget>,
+        missing: SceneRefusal,
+    ) -> Result<(), SceneRefusal> {
+        self.stage
+            .set_edit_target(target.ok_or(missing)?)
+            .map_err(SceneRefusal::authoring)
     }
 
     fn defined_prim(&self, prim_path: &str) -> Result<usd::Prim, SceneRefusal> {
@@ -228,6 +376,46 @@ impl SceneStage {
             .then_some(prim)
             .ok_or_else(no_such_prim)
     }
+}
+
+/// The attribute types a wired number drives, by how the number is written into each.
+#[derive(Debug, Clone, Copy)]
+enum WiredType {
+    Float,
+    Double,
+    Int,
+    Float3,
+    Double3,
+    Float3Array,
+    Double3Array,
+}
+
+impl WiredType {
+    fn of(type_name: &str) -> Option<Self> {
+        Some(match type_name {
+            "float" => Self::Float,
+            "double" => Self::Double,
+            "int" => Self::Int,
+            "float3" | "color3f" | "vector3f" | "point3f" | "normal3f" => Self::Float3,
+            "double3" | "color3d" | "vector3d" | "point3d" | "normal3d" => Self::Double3,
+            "float3[]" | "color3f[]" | "vector3f[]" | "point3f[]" | "normal3f[]" => {
+                Self::Float3Array
+            }
+            "double3[]" | "color3d[]" | "vector3d[]" | "point3d[]" | "normal3d[]" => {
+                Self::Double3Array
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The composed value of `attribute` as a `T`, if it has one.
+fn value_of<T>(attribute: &usd::Attribute) -> Result<Option<T>, SceneRefusal>
+where
+    T: openusd::vt::FromValue,
+    T::Error: Into<openusd::Error>,
+{
+    attribute.get::<T>().map_err(SceneRefusal::stage)
 }
 
 fn written_into(folder: &Path, file_name: &str, text: &str) -> Result<PathBuf, SceneRefusal> {

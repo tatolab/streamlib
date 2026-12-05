@@ -36,5 +36,19 @@ class SceneStage:
         """Author `translate` as the prim at `prim_path`'s `xformOp:translate` in the override
         layer. Raises `ValueError` for a prim the stage does not hold."""
 
+    def drive(self, prim_path: str, attribute: str, value: float) -> None:
+        """Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
+        saved. Raises `ValueError` for a prim the stage does not hold or an attribute of a type
+        no number drives."""
+
+    def stop_driving(self, prim_path: str, attribute: str) -> None:
+        """Stop driving the prim at `prim_path`'s `attribute`, so it takes its own value again."""
+
+    def driven_value_of(
+        self, prim_path: str, attribute: str
+    ) -> float | tuple[float, float, float] | None:
+        """The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
+        number, `(r, g, b)`-like for a three-component attribute, or `None`."""
+
     def overrides_usda(self) -> str:
         """The override layer, every edit made to the stage, as USDA text."""
