@@ -416,19 +416,17 @@ pub(super) fn stream_tools_test_source_whose_process_raises()
 /// What [`StreamToolsTestSourceWhoseProcessRaises`] raises.
 const WHAT_THE_RAISING_SOURCE_RAISES: &str = "the test source raises on every process";
 
-/// A native source that reports holding a chair, then, once it has run
-/// [`PROCESS_CALLS_BEFORE_THE_RENAME`] times, an armchair in its place, as a Scene node reports
-/// a prim renamed through the runtime.
+/// A native source that reports holding a chair, then, once the test has read a graph holding
+/// it ([`THE_TEST_READ_THE_CHAIR`]), an armchair in its place, as a Scene node reports a prim
+/// renamed through the runtime.
 #[streamlib::sdk::node(execution = continuous(interval_ms = 5), output("video", pin_type = Texture, formats = ["rgba8_unorm"]))]
 pub(super) fn stream_tools_test_source_whose_contents_change()
 -> impl FnMut(&streamlib::sdk::context::RuntimeContextLimitedAccess<'_>) -> Result<()> {
-    let mut processed = 0u32;
     move |ctx| {
-        processed += 1;
-        let path = if processed < PROCESS_CALLS_BEFORE_THE_RENAME {
-            WHAT_THE_SOURCE_HOLDS_FIRST
-        } else {
+        let path = if THE_TEST_READ_THE_CHAIR.load(std::sync::atomic::Ordering::Acquire) {
             WHAT_THE_SOURCE_COMES_TO_HOLD
+        } else {
+            WHAT_THE_SOURCE_HOLDS_FIRST
         };
         ctx.report_contents(Some(vec![NodeContentsRowOnTheWire {
             path: path.to_owned(),
@@ -439,9 +437,11 @@ pub(super) fn stream_tools_test_source_whose_contents_change()
     }
 }
 
-/// How many `process()` calls [`StreamToolsTestSourceWhoseContentsChange`] holds the chair for:
-/// some three seconds at its 5 ms interval, well after a subscriber's first sample.
-const PROCESS_CALLS_BEFORE_THE_RENAME: u32 = 600;
+/// Whether the test has read a graph in which [`StreamToolsTestSourceWhoseContentsChange`]
+/// holds the chair, which is when the source renames it, so the rename always comes after a
+/// sample of the chair however slowly the stream starts.
+static THE_TEST_READ_THE_CHAIR: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// The path [`StreamToolsTestSourceWhoseContentsChange`] holds first.
 const WHAT_THE_SOURCE_HOLDS_FIRST: &str = "/World/Chair";
@@ -570,9 +570,8 @@ async fn a_stream_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED
         .call_once(|| NODE_REGISTRY.register::<StreamToolsTestSourceWhoseContentsChange::Node>());
-    // A first sample taken after the rename would pass without the fix, so the armchair counts
-    // only once a graph read after an earlier change held the chair.
-    let a_graph_held_the_chair = std::cell::Cell::new(false);
+    // A first sample taken after the rename would pass without the fix, so the source renames
+    // the chair only once a graph read after an earlier change held it.
     let a_graph_held_the_armchair = a_graph_read_after_a_sampled_change_carries(
         json!([{
             "id": SOURCE_NODE_UUID,
@@ -583,9 +582,9 @@ async fn a_stream_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
         |graph| {
             let held = &graph["result"]["nodes"][0]["components"]["contents"][0]["path"];
             if held == WHAT_THE_SOURCE_HOLDS_FIRST {
-                a_graph_held_the_chair.set(true);
+                THE_TEST_READ_THE_CHAIR.store(true, std::sync::atomic::Ordering::Release);
             }
-            a_graph_held_the_chair.get() && held == WHAT_THE_SOURCE_COMES_TO_HOLD
+            held == WHAT_THE_SOURCE_COMES_TO_HOLD
         },
     )
     .await;
