@@ -29,11 +29,5 @@ class SceneStage:
     def prims(self) -> list[tuple[str, str]]:
         """Every prim as `(path, type_name)`, parents before their children."""
 
-    def set_translate(self, prim_path: str, translate: tuple[float, float, float]) -> None:
-        """Move the prim at `prim_path` to `(x, y, z)`, authored in the override layer."""
-
     def translate_of(self, prim_path: str) -> tuple[float, float, float] | None:
-        """The translate the prim at `prim_path` composes to, or `None`."""
-
-    def overrides_usda(self) -> str:
-        """The override layer as USDA text: every edit, and nothing of the scene file."""
+        """The composed value of the prim at `prim_path`'s `xformOp:translate`, or `None`."""

@@ -172,7 +172,7 @@ fn an_edit_survives_a_reopen_from_the_override_layer_and_leaves_the_file_as_it_w
 }
 
 #[test]
-fn an_edit_of_a_glb_prim_survives_a_reopen() {
+fn a_translate_authored_on_a_glb_prim_survives_a_reopen() {
     let folder = tempfile::tempdir().unwrap();
     let glb = written(folder.path(), "box.glb", &a_one_triangle_glb());
     let stage = SceneStage::open(&glb, "", &folder.path().join("scratch")).unwrap();
@@ -249,6 +249,58 @@ fn an_edit_of_a_prim_the_scene_lacks_is_refused() {
 
     assert!(
         matches!(refusal, SceneRefusal::NoSuchPrim { .. }),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_broken_override_layer_is_refused_as_the_override_layer_and_not_the_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let room = written(folder.path(), "room.usda", A_ROOM_USDA.as_bytes());
+
+    let refusal = SceneStage::open(
+        &room,
+        "#usda 1.0\nover \"World\" {",
+        &folder.path().join("scratch"),
+    )
+    .err()
+    .unwrap();
+
+    assert!(
+        matches!(refusal, SceneRefusal::OverridesUnreadable { .. }),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_float_translate_is_read_as_well_as_a_double_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let lamp = written(
+        folder.path(),
+        "lamp.usda",
+        b"#usda 1.0\ndef Xform \"Lamp\"\n{\n    float3 xformOp:translate = (0.5, 2, -1)\n    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n}\n",
+    );
+
+    let stage = SceneStage::open(&lamp, "", &folder.path().join("scratch")).unwrap();
+
+    assert_eq!(stage.translate_of("/Lamp").unwrap(), Some([0.5, 2.0, -1.0]));
+}
+
+#[test]
+fn a_gltf_whose_node_hierarchy_loops_is_refused_rather_than_recursing_forever() {
+    let folder = tempfile::tempdir().unwrap();
+    let looping = written(
+        folder.path(),
+        "loop.gltf",
+        br#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"A","children":[1]},{"name":"B","children":[0]}]}"#,
+    );
+
+    let refusal = SceneStage::open(&looping, "", &folder.path().join("scratch"))
+        .err()
+        .unwrap();
+
+    assert!(
+        matches!(refusal, SceneRefusal::Unreadable { .. }),
         "{refusal}"
     );
 }

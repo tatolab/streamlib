@@ -6,6 +6,7 @@ opens again when either input changes, and is not ready, saying why, while it ca
 
 from __future__ import annotations
 
+import gc
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ import pytest
 from tatolab.stream import Asset
 
 import tatolab.scene
-from tatolab.scene import Scene, _native
+from tatolab.scene import Scene
 
 A_ROOM_USDA = """#usda 1.0
 (
@@ -26,6 +27,17 @@ def Xform "World"
     {
         double3 xformOp:translate = (1, 0, 0)
         uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+"""
+
+CHAIR_MOVED_OVERRIDES = """#usda 1.0
+
+over "World"
+{
+    over "Chair"
+    {
+        double3 xformOp:translate = (0, 2.5, -1)
     }
 }
 """
@@ -86,7 +98,7 @@ def a_scene_node(scene: "Asset | None", overrides: str = "") -> "tuple[Any, Valu
 
 
 def test_the_scene_declares_a_scene_asset_its_override_layer_and_its_prims():
-    declared = {member.port: member.pin_declaration for member in Scene.members}
+    declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in Scene.members}
 
     assert declared["scene"]["pin_type"]["pin_type"] == {"type": "asset", "media": ["scene"]}
     assert declared["overrides"]["pin_type"]["pin_type"] == {"type": "string"}
@@ -112,13 +124,11 @@ def test_an_edit_in_the_override_layer_opens_the_stage_again_and_leaves_the_file
 ):
     room = tmp_path / "room.usda"
     room.write_text(A_ROOM_USDA)
-    edited = _native.SceneStage(room, "", tmp_path / "editing")
-    edited.set_translate("/World/Chair", (0.0, 2.5, -1.0))
     ctx = ProjectContext({ROOM_ASSET.asset: room})
     each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
 
     each_frame(ctx)
-    overrides.value = edited.overrides_usda()
+    overrides.value = CHAIR_MOVED_OVERRIDES
     each_frame(ctx)
 
     assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"]
@@ -171,5 +181,46 @@ def test_a_scene_whose_asset_is_gone_is_not_ready_and_opens_once_it_is_back(
     ctx.files[ROOM_ASSET.asset] = room
     each_frame(ctx)
 
-    assert "Scene cannot open its scene file" in ctx.not_ready[0]
+    assert "Scene cannot open" in ctx.not_ready[0]
     assert len(prims.writes) == 1 and ctx.ready_reports == 1
+
+
+def test_a_broken_override_layer_says_so_and_undoing_it_opens_the_stage_again(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET, CHAIR_MOVED_OVERRIDES)
+
+    each_frame(ctx)
+    overrides.value = '#usda 1.0\nover "World" {'
+    each_frame(ctx)
+    overrides.value = CHAIR_MOVED_OVERRIDES
+    each_frame(ctx)
+
+    assert len(ctx.not_ready) == 1 and "override layer could not be read" in ctx.not_ready[0]
+    assert ctx.ready_reports == 2
+    assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"]
+
+
+def test_each_opening_removes_the_scratch_folder_of_the_one_it_replaces(
+    tmp_path: Path, logged: "list[str]", monkeypatch: pytest.MonkeyPatch
+):
+    scratch_root = tmp_path / "scratch"
+    scratch_root.mkdir()
+    monkeypatch.setattr(tatolab.scene.tempfile, "tempdir", str(scratch_root))
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET)
+
+    each_frame(ctx)
+    overrides.value = CHAIR_MOVED_OVERRIDES
+    each_frame(ctx)
+    held = list(scratch_root.iterdir())
+    del each_frame
+    gc.collect()
+
+    assert len(held) == 1, held
+    assert list(scratch_root.iterdir()) == []

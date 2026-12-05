@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import weakref
 from pathlib import Path
 from typing import Annotated, Callable, NamedTuple
 
@@ -42,6 +43,20 @@ class _OpenedFrom(NamedTuple):
 
     scene: Asset
     overrides: str
+
+
+class _OpenedScene:
+    """A stage and the scratch folder it reads its layers from, removed once the stage is
+    dropped: when a newer opening replaces it, or when the node stops and lets go of it."""
+
+    def __init__(self, source: str, overrides: str) -> None:
+        folder = tempfile.mkdtemp(prefix="tatolab-scene-")
+        self._remove_the_folder = weakref.finalize(self, shutil.rmtree, folder, True)
+        try:
+            self.stage = _native.SceneStage(source, overrides, folder)
+        except BaseException:
+            self._remove_the_folder()
+            raise
 
 
 def lines_of_the_prims(stage: _native.SceneStage) -> "list[str]":
@@ -97,10 +112,11 @@ def Scene(
     ready, saying why, and tries again at each look until it opens.
     """
     opened_from: "_OpenedFrom | None" = None
-    scratch_folder: "Path | None" = None
+    # Held only so its scratch folder lasts until a newer opening replaces it.
+    opened: "_OpenedScene | None" = None
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal opened_from, scratch_folder
+        nonlocal opened_from, opened
         chosen = scene.get()
         if chosen is None:
             opened_from = None
@@ -112,23 +128,18 @@ def Scene(
         wanted = _OpenedFrom(chosen, overrides.get())
         if wanted == opened_from:
             return
-        # A stage reads its layers from files, so each opening gets a folder of its own and
-        # the one before it goes once the new stage holds what it read.
-        next_scratch_folder = Path(tempfile.mkdtemp(prefix="tatolab-scene-"))
         try:
             source = ctx.asset_content_path(chosen.asset, chosen.from_project)
-            stage = _native.SceneStage(source, wanted.overrides, next_scratch_folder)
-            lines = lines_of_the_prims(stage)
+            opening = _OpenedScene(source, wanted.overrides)
+            lines = lines_of_the_prims(opening.stage)
         except (ValueError, LookupError) as failure:
-            shutil.rmtree(next_scratch_folder, ignore_errors=True)
-            ctx.report_not_ready(f"Scene cannot open its scene file: {failure}")
+            # Forgotten, so going back to the inputs it last opened with opens them again.
+            opened_from = None
+            ctx.report_not_ready(f"Scene cannot open: {failure}")
             return
-        if scratch_folder is not None:
-            shutil.rmtree(scratch_folder, ignore_errors=True)
-        scratch_folder = next_scratch_folder
+        opened, opened_from = opening, wanted
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
         prims.write(lines)
         ctx.report_ready()
-        opened_from = wanted
 
     return each_frame

@@ -14,8 +14,10 @@ use pyo3::prelude::*;
 
 use crate::scene_refusal::SceneRefusal;
 
-fn raised(refusal: SceneRefusal) -> PyErr {
-    PyValueError::new_err(refusal.to_string())
+impl From<SceneRefusal> for PyErr {
+    fn from(refusal: SceneRefusal) -> Self {
+        PyValueError::new_err(refusal.to_string())
+    }
 }
 
 /// One Scene node's stage, opened from a scene file under its override layer.
@@ -30,8 +32,7 @@ impl PySceneStage {
     /// stage reads from into `scratch_folder`. Raises `ValueError` saying why a file cannot open.
     #[new]
     fn open(source: PathBuf, overrides_usda: &str, scratch_folder: PathBuf) -> PyResult<Self> {
-        let stage = scene_stage::SceneStage::open(&source, overrides_usda, &scratch_folder)
-            .map_err(raised)?;
+        let stage = scene_stage::SceneStage::open(&source, overrides_usda, &scratch_folder)?;
         Ok(Self { stage })
     }
 
@@ -39,32 +40,18 @@ impl PySceneStage {
     fn prims(&self) -> PyResult<Vec<(String, String)>> {
         Ok(self
             .stage
-            .prims()
-            .map_err(raised)?
+            .prims()?
             .into_iter()
             .map(|prim| (prim.path, prim.type_name))
             .collect())
     }
 
-    /// Move the prim at `prim_path` to `(x, y, z)`, authored in the override layer.
-    fn set_translate(&self, prim_path: &str, translate: (f64, f64, f64)) -> PyResult<()> {
-        self.stage
-            .set_translate(prim_path, [translate.0, translate.1, translate.2])
-            .map_err(raised)
-    }
-
-    /// The translate the prim at `prim_path` composes to, or `None`.
+    /// The composed value of the prim at `prim_path`'s `xformOp:translate`, or `None`.
     fn translate_of(&self, prim_path: &str) -> PyResult<Option<(f64, f64, f64)>> {
         Ok(self
             .stage
-            .translate_of(prim_path)
-            .map_err(raised)?
+            .translate_of(prim_path)?
             .map(|[x, y, z]| (x, y, z)))
-    }
-
-    /// The override layer as USDA text: every edit, and nothing of the scene file.
-    fn overrides_usda(&self) -> PyResult<String> {
-        self.stage.overrides_usda().map_err(raised)
     }
 }
 

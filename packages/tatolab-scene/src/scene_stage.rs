@@ -1,8 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One Scene node's USD stage: the scene file as the root layer, under an
-//! override layer that holds every edit, so the file itself is never written.
+//! One Scene node's USD stage: the scene file as the root layer, under an override layer that
+//! holds every edit, so the file itself is never written. The override layer is the stage's
+//! session layer, the strongest layer a stage has, which USD keeps apart from the root layer
+//! so that edits never reach the file a stage was opened from.
 
 use std::path::{Path, PathBuf};
 
@@ -48,7 +50,7 @@ impl SceneFileKind {
             "usd" | "usda" | "usdc" | "usdz" => Ok(Self::Usd),
             "gltf" | "glb" => Ok(Self::Gltf),
             _ => Err(SceneRefusal::NotASceneFile {
-                path: path.display().to_string(),
+                path: path.to_path_buf(),
             }),
         }
     }
@@ -79,7 +81,7 @@ impl SceneStage {
         let kind = SceneFileKind::of_the_file(source)?;
         if !source.is_file() {
             return Err(SceneRefusal::Missing {
-                path: source.display().to_string(),
+                path: source.to_path_buf(),
             });
         }
         std::fs::create_dir_all(scratch_folder)
@@ -100,13 +102,17 @@ impl SceneStage {
                 overrides_usda
             },
         )?;
-        let stage = usd::Stage::builder()
-            .session_layer(path_text(&override_layer))
-            .open(&path_text(&root_layer))
-            .map_err(|failure| SceneRefusal::Unreadable {
-                path: source.display().to_string(),
+        // Opened on its own first, so a broken override layer is refused as the override layer
+        // and not blamed on the scene file.
+        usd::Stage::open(layer_path(&override_layer)?).map_err(|failure| {
+            SceneRefusal::OverridesUnreadable {
                 reason: failure.to_string(),
-            })?;
+            }
+        })?;
+        let stage = usd::Stage::builder()
+            .session_layer(layer_path(&override_layer)?)
+            .open(layer_path(&root_layer)?)
+            .map_err(|failure| SceneRefusal::unreadable(source, failure))?;
         Ok(Self { stage })
     }
 
@@ -119,29 +125,32 @@ impl SceneStage {
         paths
             .into_iter()
             .map(|path| {
+                let path_text = path.to_string();
                 let type_name = self
                     .stage
-                    .prim(path.clone())
+                    .prim(path)
                     .map_err(SceneRefusal::stage)?
                     .type_name()
                     .map_err(SceneRefusal::stage)?
                     .map(|token| token.as_str().to_owned())
                     .unwrap_or_default();
                 Ok(ScenePrim {
-                    path: path.to_string(),
+                    path: path_text,
                     type_name,
                 })
             })
             .collect()
     }
 
-    /// Move the prim at `prim_path` to `translate`, authored in the override layer.
+    /// Author the prim at `prim_path`'s `xformOp:translate` as `translate` in the override
+    /// layer, putting the operation first in its `xformOpOrder` when the order lacks it. On a
+    /// prim with other transform operations, the translate applies after them.
     pub fn set_translate(&self, prim_path: &str, translate: [f64; 3]) -> Result<(), SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
         let into_the_override_layer = self
             .stage
             .edit_target_session()
-            .ok_or_else(|| SceneRefusal::authoring("the stage has no override layer"))?;
+            .ok_or(SceneRefusal::NoOverrideLayer)?;
         self.stage
             .set_edit_target(into_the_override_layer)
             .map_err(SceneRefusal::authoring)?;
@@ -169,37 +178,36 @@ impl SceneStage {
         Ok(())
     }
 
-    /// The translate the prim at `prim_path` composes to, if it has one.
+    /// The composed value of the prim at `prim_path`'s `xformOp:translate`, double or float,
+    /// if it has one.
     pub fn translate_of(&self, prim_path: &str) -> Result<Option<[f64; 3]>, SceneRefusal> {
-        let prim = self.defined_prim(prim_path)?;
-        let translate: Option<gf::Vec3d> = prim
-            .attribute(TRANSLATE_OP)
-            .get()
-            .map_err(SceneRefusal::stage)?;
-        Ok(translate.map(|translate| [translate.x, translate.y, translate.z]))
+        let translate = self.defined_prim(prim_path)?.attribute(TRANSLATE_OP);
+        if let Ok(Some(double)) = translate.get::<gf::Vec3d>() {
+            return Ok(Some([double.x, double.y, double.z]));
+        }
+        let float: Option<gf::Vec3f> = translate.get().map_err(SceneRefusal::stage)?;
+        Ok(float.map(|float| [float.x.into(), float.y.into(), float.z.into()]))
     }
 
     /// The override layer as USDA text: every edit made to the stage, and nothing of the file.
     pub fn overrides_usda(&self) -> Result<String, SceneRefusal> {
         self.stage
             .session_layer()
-            .ok_or_else(|| SceneRefusal::authoring("the stage has no override layer"))?
+            .ok_or(SceneRefusal::NoOverrideLayer)?
             .export_to_string()
             .map_err(SceneRefusal::stage)
     }
 
     fn defined_prim(&self, prim_path: &str) -> Result<usd::Prim, SceneRefusal> {
-        let path = sdf::Path::new(prim_path).map_err(|_| SceneRefusal::NoSuchPrim {
+        let no_such_prim = || SceneRefusal::NoSuchPrim {
             path: prim_path.to_owned(),
-        })?;
+        };
+        let path = sdf::Path::new(prim_path).map_err(|_| no_such_prim())?;
         let prim = self.stage.prim(path).map_err(SceneRefusal::stage)?;
-        if prim.is_defined().map_err(SceneRefusal::stage)? {
-            Ok(prim)
-        } else {
-            Err(SceneRefusal::NoSuchPrim {
-                path: prim_path.to_owned(),
-            })
-        }
+        prim.is_defined()
+            .map_err(SceneRefusal::stage)?
+            .then_some(prim)
+            .ok_or_else(no_such_prim)
     }
 }
 
@@ -209,6 +217,8 @@ fn written_into(folder: &Path, file_name: &str, text: &str) -> Result<PathBuf, S
     Ok(path)
 }
 
-fn path_text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+fn layer_path(path: &Path) -> Result<&str, SceneRefusal> {
+    path.to_str().ok_or_else(|| SceneRefusal::PathNotUtf8 {
+        path: path.to_path_buf(),
+    })
 }
