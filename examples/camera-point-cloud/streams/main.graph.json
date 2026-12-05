@@ -53,26 +53,6 @@
     },
     {
       "source": {
-        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
-        "port": "points"
-      },
-      "target": {
-        "node": "050f9461-617f-45a8-a25e-2587441445fe",
-        "port": "a"
-      }
-    },
-    {
-      "source": {
-        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
-        "port": "points"
-      },
-      "target": {
-        "node": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
-        "port": "image"
-      }
-    },
-    {
-      "source": {
         "node": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
         "port": "result"
       },
@@ -89,6 +69,46 @@
       "target": {
         "node": "de68e5c2-7e45-44cc-8aac-2bbb0d421aab",
         "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
+        "port": "image"
+      },
+      "target": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "background"
+      }
+    },
+    {
+      "source": {
+        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
+        "port": "points"
+      },
+      "target": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "foreground"
+      }
+    },
+    {
+      "source": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "result"
+      },
+      "target": {
+        "node": "050f9461-617f-45a8-a25e-2587441445fe",
+        "port": "a"
+      }
+    },
+    {
+      "source": {
+        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+        "port": "result"
+      },
+      "target": {
+        "node": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
+        "port": "image"
       }
     }
   ],
@@ -107,6 +127,10 @@
     },
     {
       "id": "bca18fe9-231d-4bbd-a346-d8e324417ba5",
+      "input_values": {
+        "model_input_size": 518,
+        "size": "small"
+      },
       "name": "estimate_depth",
       "studio": {
         "contract": 1,
@@ -115,11 +139,7 @@
           0
         ]
       },
-      "type": "tatolab.ai.estimate_depth:EstimateDepth",
-      "input_values": {
-        "model_input_size": 518,
-        "size": "small"
-      }
+      "type": "tatolab.ai.estimate_depth:EstimateDepth"
     },
     {
       "id": "8552f29a-f01d-413e-b6ff-586b9571c6aa",
@@ -147,33 +167,33 @@
     },
     {
       "id": "9a755a2f-bef4-4dd4-a758-bd65a5f6445f",
+      "input_values": {
+        "radius": 0.03
+      },
       "name": "blur",
       "studio": {
         "contract": 1,
         "position": [
-          750,
+          900,
           300
         ]
       },
-      "type": "imports/core-nodes/core_nodes.filters:Blur",
-      "input_values": {
-        "radius": 0.03
-      }
+      "type": "imports/core-nodes/core_nodes.filters:Blur"
     },
     {
       "id": "050f9461-617f-45a8-a25e-2587441445fe",
+      "input_values": {
+        "amount": 1.0
+      },
       "name": "glow",
       "studio": {
         "contract": 1,
         "position": [
-          1000,
+          1150,
           150
         ]
       },
-      "type": "imports/core-nodes/core_nodes.composite:BlendAdd",
-      "input_values": {
-        "amount": 1.0
-      }
+      "type": "imports/core-nodes/core_nodes.composite:BlendAdd"
     },
     {
       "id": "de68e5c2-7e45-44cc-8aac-2bbb0d421aab",
@@ -181,11 +201,35 @@
       "studio": {
         "contract": 1,
         "position": [
-          1250,
+          1400,
           150
         ]
       },
       "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
+    },
+    {
+      "id": "08df7faf-6ed4-4eb5-96e7-5270e1a9bf75",
+      "name": "black_canvas",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          400
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.solid_color:SolidColor"
+    },
+    {
+      "id": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
+      "name": "points_on_black",
+      "studio": {
+        "contract": 1,
+        "position": [
+          650,
+          150
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.composite:Over"
     }
   ]
 }
