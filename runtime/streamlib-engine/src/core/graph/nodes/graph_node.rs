@@ -244,11 +244,22 @@ impl GraphNode {
     }
 
     /// Refuse a link into input `input` when it is a setting that takes no wire: one of a type
-    /// no message carries, and every setting of a node type of the graph itself, which names a port of its stream or a variable rather than running on a value.
-    pub(crate) fn refuse_a_link_into_a_setting(&self, input: &str) -> crate::core::Result<()> {
+    /// no message carries, every setting of a node type of the graph itself, which names a port of its stream or a variable rather than running on a value, and a pin group's count.
+    /// A link a saved graph holds into a pin group's count is kept, so a graph saved while a count
+    /// took a wire still opens; the link changes no slot.
+    pub(crate) fn refuse_a_link_into_a_setting(
+        &self,
+        input: &str,
+        a_link_connected: crate::core::graph::ALinkConnected,
+    ) -> crate::core::Result<()> {
+        let pin_groups: &[crate::core::descriptors::PinGroupDescriptor] = match a_link_connected {
+            crate::core::graph::ALinkConnected::MadeNow => &self.pin_groups,
+            crate::core::graph::ALinkConnected::OfASavedGraph => &[],
+        };
         refuse_a_link_into_a_port_taking_no_wire(
             self.input_port(input),
             &self.node_type,
+            pin_groups,
             &self.display_name,
         )
     }
@@ -361,16 +372,17 @@ impl GraphNodeWithComponents for GraphNode {
     }
 }
 
-/// Refuse a link into `port`, an input of the node `node_name` of `node_type`, when it takes no
-/// wire by the one rule, naming the port by its own name; no port, or one that takes a wire,
-/// passes.
+/// Refuse a link into `port`, an input of the node `node_name` of `node_type` declaring
+/// `pin_groups`, when it takes no wire, naming the port by its own name; no port, or one that
+/// takes a wire, passes.
 pub(crate) fn refuse_a_link_into_a_port_taking_no_wire(
     port: Option<&PortInfo>,
     node_type: &NodeClassImportPath,
+    pin_groups: &[crate::core::descriptors::PinGroupDescriptor],
     node_name: &str,
 ) -> crate::core::Result<()> {
     match port {
-        Some(port) if !port.takes_a_wire_on_a_node_of(node_type) => {
+        Some(port) if !port.takes_a_wire_on_a_node_of(node_type, pin_groups) => {
             Err(the_refusal_of_a_link_into_a_setting(&port.name, node_name))
         }
         _ => Ok(()),

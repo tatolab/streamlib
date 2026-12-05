@@ -226,17 +226,21 @@ impl PortInfo {
         self.annotations.0.frame_rate.as_ref()
     }
 
-    /// Whether a link may end at this input of a node of `node_type`, by the one rule
-    /// [`crate::core::descriptors::an_input_takes_a_wire`].
+    /// Whether a link may end at this input of a node of `node_type` declaring `pin_groups`: as
+    /// the one rule [`crate::core::descriptors::an_input_takes_a_wire`] answers, save the count
+    /// of one of `pin_groups`, whose slots follow only the value set on it, never a wire.
     pub(crate) fn takes_a_wire_on_a_node_of(
         &self,
         node_type: &crate::core::NodeClassImportPath,
+        pin_groups: &[crate::core::descriptors::PinGroupDescriptor],
     ) -> bool {
         crate::core::descriptors::an_input_takes_a_wire(
             node_type,
             self.input_mode,
             self.pin.as_ref().map(|pin| &pin.pin_type),
-        )
+        ) && !pin_groups
+            .iter()
+            .any(|group| group.is_counted_by(&self.name))
     }
 
     /// Whether the engine hands this input's value to its node, rather than delivering it.

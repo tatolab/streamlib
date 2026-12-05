@@ -334,7 +334,14 @@ pub(crate) fn refuse_a_port_the_node_does_not_have(
         .unwrap_or_default();
     match GraphNodePorts::the_port_of_a_type_a_name_finds(&ports, &port_cast) {
         Some(declared) if direction == PortDirection::Input => {
-            refuse_a_link_into_a_port_taking_no_wire(Some(declared), &node.node_type, node_name)
+            // A link a saved graph document holds into a pin group's count is judged without
+            // the node's groups, so a document saved while a count took a wire still loads.
+            refuse_a_link_into_a_port_taking_no_wire(
+                Some(declared),
+                &node.node_type,
+                &[],
+                node_name,
+            )
         }
         Some(_) => Ok(()),
         None => Err(Error::GraphError(format!(

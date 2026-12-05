@@ -138,5 +138,6 @@ fn every_setting_of_a_node_type_of_the_graph_itself_is_described_as_taking_no_wi
 fn takes_a_wire(node_type: &str, input: &PortDescriptor) -> bool {
     PortInfo::from(input).takes_a_wire_on_a_node_of(
         &NodeClassImportPath::new(node_type).expect("a legal import path"),
+        &[],
     )
 }

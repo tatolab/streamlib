@@ -218,7 +218,10 @@ fn verdict_between(
             );
         }
         return PinLinkVerdict {
-            outcome: if input.port.takes_a_wire_on_a_node_of(&input.node.node_type) {
+            outcome: if input
+                .port
+                .takes_a_wire_on_a_node_of(&input.node.node_type, input.node.pin_groups())
+            {
                 PinLinkOutcome::Connects
             } else {
                 PinLinkOutcome::Refused(Box::new(PinLinkRefusal::input_takes_no_wire(
