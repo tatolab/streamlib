@@ -20,6 +20,7 @@ NODE_MODULES = (
     "color",
     "combine_and_separate",
     "composite",
+    "depth_to_points",
     "filters",
     "generators",
     "image_file",
@@ -42,6 +43,7 @@ GROUPS_THE_ADD_NODE_SEARCH_LISTS = {
     "Animation",
     "Logic",
     "Audio",
+    "3D",
 }
 
 AUDIO_VIDEO_PREVIEW_VIEW_TYPE = "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
@@ -64,7 +66,7 @@ DECLARED_NODES = every_declared_node()
 
 
 def test_the_project_declares_every_node_it_is_meant_to():
-    assert len(DECLARED_NODES) == 78
+    assert len(DECLARED_NODES) == 79
 
 
 def test_no_constant_is_declared_beside_the_runtimes_own():
