@@ -125,7 +125,7 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
                 refuse_a_texture_the_kernel_cannot_sample_as_the_frame(
                     &source_surface_id,
                     registration.texture(),
-                    registration.current_layout(),
+                    registration.layout_a_reader_barriers_from(),
                     source_format,
                     (width, height),
                 )?
@@ -152,7 +152,7 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
             ResolvedSurfaceBacking::RegisteredTexture(registration) => {
                 PixelsTheKernelSamples::FramesOwnTexture {
                     texture: registration.texture(),
-                    known_layout: registration.current_layout(),
+                    known_layout: registration.layout_a_reader_barriers_from(),
                 }
             }
             ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {

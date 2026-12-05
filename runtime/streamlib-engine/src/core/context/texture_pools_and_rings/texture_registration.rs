@@ -109,6 +109,25 @@ impl TextureRegistration {
         VulkanLayout(self.host_inner().current_layout.load(Ordering::Acquire))
     }
 
+    /// The layout a reader barriers the texture from: the last-known one,
+    /// except on macOS while that is still UNDEFINED.
+    ///
+    /// A macOS texture is an IOSurface that a node's CPU lock or a Metal write
+    /// through DLPack fills without Vulkan, so its last-known layout can still
+    /// be UNDEFINED while it holds pixels. There it is read from GENERAL: the
+    /// IOSurface's memory has no layout of its own, and MoltenVK keeps what it
+    /// holds across the barrier. On Linux every write goes through Vulkan, so
+    /// UNDEFINED still means the texture was never written.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn layout_a_reader_barriers_from(&self) -> VulkanLayout {
+        let last_known_layout = self.current_layout();
+        if cfg!(target_os = "macos") && last_known_layout == VulkanLayout::UNDEFINED {
+            VulkanLayout::GENERAL
+        } else {
+            last_known_layout
+        }
+    }
+
     /// Record a new last-known layout.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn update_layout(&self, new_layout: VulkanLayout) {
@@ -199,6 +218,30 @@ mod tests {
         assert_eq!(reg.current_layout(), VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
         reg.update_layout(VulkanLayout::GENERAL);
         assert_eq!(reg.current_layout(), VulkanLayout::GENERAL);
+    }
+
+    #[test]
+    fn a_reader_barriers_from_the_last_known_layout_and_on_macos_reads_an_untracked_one_as_general()
+    {
+        let Some(texture) = fresh_texture() else {
+            println!("Skipping - no GPU device available");
+            return;
+        };
+        let reg = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+        let expected_for_an_untracked_texture = if cfg!(target_os = "macos") {
+            VulkanLayout::GENERAL
+        } else {
+            VulkanLayout::UNDEFINED
+        };
+        assert_eq!(
+            reg.layout_a_reader_barriers_from(),
+            expected_for_an_untracked_texture
+        );
+        reg.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+        assert_eq!(
+            reg.layout_a_reader_barriers_from(),
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL
+        );
     }
 
     #[test]

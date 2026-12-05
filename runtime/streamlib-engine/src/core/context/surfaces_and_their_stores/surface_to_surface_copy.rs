@@ -23,7 +23,7 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
     fn resolve_source(gpu: &GpuContext, surface_id: &'a str) -> Result<Self> {
         let source = Self::resolve(gpu, surface_id)?;
         if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &source.backing {
-            if source_texture_known_layout(registration) == VulkanLayout::UNDEFINED {
+            if registration.layout_a_reader_barriers_from() == VulkanLayout::UNDEFINED {
                 return Err(Error::GpuError(format!(
                     "surface {surface_id} has never been written, so it holds no pixels to copy"
                 )));
@@ -172,20 +172,6 @@ fn refuse_a_pair_whose_pixels_differ(
     Ok(())
 }
 
-/// The layout a copy barriers a source texture from: the one its registration
-/// tracks. On macOS every texture is an IOSurface that a node's CPU lock or a
-/// Metal write through DLPack fills without Vulkan, so its registration can
-/// still say UNDEFINED while it holds pixels; there it is read from GENERAL,
-/// which keeps them, since an IOSurface's memory has no layout of its own.
-fn source_texture_known_layout(registration: &TextureRegistration) -> VulkanLayout {
-    let tracked_layout = registration.current_layout();
-    if cfg!(target_os = "macos") && tracked_layout == VulkanLayout::UNDEFINED {
-        VulkanLayout::GENERAL
-    } else {
-        tracked_layout
-    }
-}
-
 /// Record the copy the two backings need, answering the destination
 /// texture's settled layout when there is one — a source always comes back
 /// to the layout it was in.
@@ -240,7 +226,7 @@ fn record_surface_to_surface_copy(
             let source_texture = source_registration.texture();
             recorder.record_image_read_as_transfer_source(
                 source_texture,
-                source_texture_known_layout(source_registration),
+                source_registration.layout_a_reader_barriers_from(),
                 |recorder| {
                     recorder.record_copy_image_to_buffer(
                         source_texture,
@@ -259,7 +245,7 @@ fn record_surface_to_surface_copy(
         ) => {
             let settled_layout = recorder.record_copy_image_to_image(
                 source_registration.texture(),
-                source_texture_known_layout(source_registration),
+                source_registration.layout_a_reader_barriers_from(),
                 destination_registration.texture(),
                 destination_registration.current_layout(),
             )?;
