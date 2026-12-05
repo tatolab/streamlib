@@ -1,0 +1,244 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A `Mesh` prim as triangles: each polygon fanned from its first corner, every corner given its
+//! position, its normal and its texture coordinates, however the mesh interpolates them.
+
+use openusd::{gf, sdf, tf, usd};
+
+use super::DrawnMesh;
+use super::prim_transform::world_transform;
+use crate::scene_refusal::SceneRefusal;
+
+/// How a primvar's values are spread over a mesh: one for the whole mesh, one per face, one per
+/// point, or one per corner of each face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Interpolation {
+    Constant,
+    Uniform,
+    Vertex,
+    FaceVarying,
+}
+
+impl Interpolation {
+    fn of(attribute: &usd::Attribute, default: Self) -> Result<Self, SceneRefusal> {
+        let token: Option<tf::Token> = attribute
+            .metadata("interpolation")
+            .map_err(SceneRefusal::stage)?;
+        Ok(match token.as_ref().map(tf::Token::as_str) {
+            Some("constant") => Self::Constant,
+            Some("uniform") => Self::Uniform,
+            Some("vertex") | Some("varying") => Self::Vertex,
+            Some("faceVarying") => Self::FaceVarying,
+            _ => default,
+        })
+    }
+
+    /// Which of `values` the corner `corner` of face `face`, at point `point`, takes.
+    fn index(self, face: usize, point: usize, corner: usize) -> usize {
+        match self {
+            Self::Constant => 0,
+            Self::Uniform => face,
+            Self::Vertex => point,
+            Self::FaceVarying => corner,
+        }
+    }
+}
+
+/// A primvar's values, its interpolation and the indices that pick among them, if it has any.
+struct Primvar<T> {
+    values: Vec<T>,
+    indices: Option<Vec<i32>>,
+    interpolation: Interpolation,
+}
+
+impl<T: Copy> Primvar<T> {
+    fn at(&self, face: usize, point: usize, corner: usize) -> Option<T> {
+        let mut index = self.interpolation.index(face, point, corner);
+        if let Some(indices) = &self.indices {
+            index = usize::try_from(*indices.get(index)?).ok()?;
+        }
+        self.values.get(index).copied()
+    }
+}
+
+fn primvar<T>(
+    prim: &usd::Prim,
+    name: &str,
+    default: Interpolation,
+) -> Result<Option<Primvar<T>>, SceneRefusal>
+where
+    Vec<T>: openusd::vt::FromValue,
+    <Vec<T> as TryFrom<openusd::vt::Value>>::Error: Into<openusd::Error>,
+{
+    let attribute = prim.attribute(name);
+    let Some(values) = attribute.get::<Vec<T>>().ok().flatten() else {
+        return Ok(None);
+    };
+    if values.is_empty() {
+        return Ok(None);
+    }
+    let indices: Option<Vec<i32>> = prim
+        .attribute(format!("{name}:indices").as_str())
+        .get()
+        .ok()
+        .flatten()
+        .filter(|indices: &Vec<i32>| !indices.is_empty());
+    Ok(Some(Primvar {
+        values,
+        indices,
+        interpolation: Interpolation::of(&attribute, default)?,
+    }))
+}
+
+/// Whether the prim at `path`, or any of its ancestors, is made invisible.
+pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneRefusal> {
+    let mut current = Some(path.clone());
+    while let Some(at) = current {
+        if at.is_abs_root() {
+            break;
+        }
+        let prim = stage.prim(at.clone()).map_err(SceneRefusal::stage)?;
+        let visibility: Option<tf::Token> = prim.attribute("visibility").get().ok().flatten();
+        if visibility.as_ref().map(tf::Token::as_str) == Some("invisible") {
+            return Ok(true);
+        }
+        let purpose: Option<tf::Token> = prim.attribute("purpose").get().ok().flatten();
+        if matches!(
+            purpose.as_ref().map(tf::Token::as_str),
+            Some("guide") | Some("proxy")
+        ) {
+            return Ok(true);
+        }
+        current = at.parent();
+    }
+    Ok(false)
+}
+
+/// The triangles of the mesh `prim`, with its texture coordinates from the primvar
+/// `texture_coordinates_primvar` names, or `None` for a mesh with no faces.
+pub fn drawn_mesh(
+    stage: &usd::Stage,
+    prim: &usd::Prim,
+    texture_coordinates_primvar: &str,
+) -> Result<Option<DrawnMesh>, SceneRefusal> {
+    let points: Vec<gf::Vec3f> = prim
+        .attribute("points")
+        .get()
+        .map_err(SceneRefusal::stage)?
+        .unwrap_or_default();
+    let counts: Vec<i32> = prim
+        .attribute("faceVertexCounts")
+        .get()
+        .map_err(SceneRefusal::stage)?
+        .unwrap_or_default();
+    let indices: Vec<i32> = prim
+        .attribute("faceVertexIndices")
+        .get()
+        .map_err(SceneRefusal::stage)?
+        .unwrap_or_default();
+    if points.is_empty() || counts.is_empty() {
+        return Ok(None);
+    }
+    // `primvars:normals` wins over `normals` where both are authored, as in USD.
+    let normals = match primvar::<gf::Vec3f>(prim, "primvars:normals", Interpolation::Vertex)? {
+        Some(normals) => Some(normals),
+        None => primvar::<gf::Vec3f>(prim, "normals", Interpolation::Vertex)?,
+    };
+    let texture_coordinates = primvar::<gf::Vec2f>(
+        prim,
+        &format!("primvars:{texture_coordinates_primvar}"),
+        Interpolation::FaceVarying,
+    )?;
+    let display_color =
+        primvar::<gf::Vec3f>(prim, "primvars:displayColor", Interpolation::Constant)?
+            .and_then(|colors| colors.values.first().copied())
+            .map_or([1.0; 3], |color| [color.x, color.y, color.z]);
+    let left_handed = prim
+        .attribute("orientation")
+        .get::<tf::Token>()
+        .ok()
+        .flatten()
+        .is_some_and(|orientation| orientation.as_str() == "leftHanded");
+    let double_sided = prim
+        .attribute("doubleSided")
+        .get::<bool>()
+        .ok()
+        .flatten()
+        .unwrap_or(false);
+
+    let mut mesh = DrawnMesh {
+        path: prim.path().to_string(),
+        world: world_transform(stage, prim.path())?,
+        positions: Vec::new(),
+        normals: Vec::new(),
+        texture_coordinates: Vec::new(),
+        material: None,
+        display_color,
+        double_sided,
+    };
+    let point_at = |index: i32| -> Option<[f32; 3]> {
+        let point = points.get(usize::try_from(index).ok()?)?;
+        Some([point.x, point.y, point.z])
+    };
+    let mut first_corner = 0usize;
+    for (face, &count) in counts.iter().enumerate() {
+        let Ok(count) = usize::try_from(count) else {
+            break;
+        };
+        let Some(face_indices) = indices.get(first_corner..first_corner + count) else {
+            break;
+        };
+        for fan in 1..count.saturating_sub(1) {
+            let mut corners = [0, fan, fan + 1];
+            if left_handed {
+                corners.swap(1, 2);
+            }
+            let Some(triangle) = corners
+                .iter()
+                .map(|&within| point_at(face_indices[within]))
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let face_normal = triangle_normal(&triangle);
+            for (&within, position) in corners.iter().zip(&triangle) {
+                let point = usize::try_from(face_indices[within]).unwrap_or_default();
+                let corner = first_corner + within;
+                let normal = normals
+                    .as_ref()
+                    .and_then(|normals| normals.at(face, point, corner))
+                    .map_or(face_normal, |normal| [normal.x, normal.y, normal.z]);
+                let coordinates = texture_coordinates
+                    .as_ref()
+                    .and_then(|coordinates| coordinates.at(face, point, corner))
+                    .map_or([0.0; 2], |coordinates| [coordinates.x, coordinates.y]);
+                mesh.positions.push(*position);
+                mesh.normals.push(normal);
+                mesh.texture_coordinates.push(coordinates);
+            }
+        }
+        first_corner += count;
+    }
+    if mesh.positions.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(mesh))
+}
+
+/// The unit normal of a counter-clockwise triangle, or +Z for one with no area.
+fn triangle_normal(triangle: &[[f32; 3]]) -> [f32; 3] {
+    let [a, b, c] = [triangle[0], triangle[1], triangle[2]];
+    let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let cross = [
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    if length < f32::EPSILON {
+        return [0.0, 0.0, 1.0];
+    }
+    cross.map(|component| component / length)
+}

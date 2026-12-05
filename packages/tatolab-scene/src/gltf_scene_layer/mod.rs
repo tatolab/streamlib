@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A glTF or GLB scene read into one USD layer, as USDA text: its node hierarchy as `Xform`
-//! prims with their transforms, each triangle primitive as a `Mesh` with its points, faces and
-//! its material's base colour.
+//! prims with their transforms, each triangle primitive as a `Mesh` with its points, faces,
+//! normals and texture coordinates bound to its material, its metallic-roughness materials as
+//! Preview Surface materials reading its images, and its cameras and punctual lights.
+
+mod gltf_cameras_and_lights;
+mod gltf_materials;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -24,8 +28,11 @@ const GLTF_DEEPEST_NODE_NESTING: usize = 256;
 /// How much of a data URI a refusal quotes.
 const DATA_URI_CHARACTERS_QUOTED: usize = 48;
 
-/// The glTF or GLB file at `path`, as a USDA layer.
-pub fn usda_of_the_gltf_scene(path: &Path) -> Result<String, SceneRefusal> {
+pub use gltf_materials::{GLTF_MATERIALS_SCOPE, material_prim_path};
+
+/// The glTF or GLB file at `path`, as a USDA layer, writing the images it embeds into
+/// `scratch_folder` for its textures to read.
+pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<String, SceneRefusal> {
     let unreadable = |reason: String| SceneRefusal::unreadable(path, reason);
     let bytes = std::fs::read(path).map_err(|failure| unreadable(failure.to_string()))?;
     let gltf::Gltf { document, blob } =
@@ -34,6 +41,8 @@ pub fn usda_of_the_gltf_scene(path: &Path) -> Result<String, SceneRefusal> {
         .buffers()
         .map(|buffer| buffer_bytes(&buffer, blob.as_deref(), path))
         .collect::<Result<Vec<_>, String>>()
+        .map_err(unreadable)?;
+    let images = gltf_materials::image_files(&document, &buffers, path, scratch_folder)
         .map_err(unreadable)?;
     let mut layer = UsdaLayer::default();
     layer.write_header();
@@ -45,10 +54,11 @@ pub fn usda_of_the_gltf_scene(path: &Path) -> Result<String, SceneRefusal> {
             else {
                 return Ok(());
             };
-            let mut names = HashSet::new();
+            let mut names = HashSet::from([GLTF_MATERIALS_SCOPE.to_owned()]);
             scene
                 .nodes()
-                .try_for_each(|node| layer.write_node(&node, &buffers, 1, &mut names))
+                .try_for_each(|node| layer.write_node(&node, &buffers, 1, &mut names))?;
+            layer.write_materials(&document, &images, 1)
         })
         .map_err(unreadable)?;
     Ok(layer.text)
@@ -108,6 +118,8 @@ impl Display for Indent {
 #[derive(Default)]
 struct UsdaLayer {
     text: String,
+    /// Whether a primitive without a material was written, so the default one is bound.
+    binds_the_default_material: bool,
 }
 
 impl UsdaLayer {
@@ -135,6 +147,50 @@ impl UsdaLayer {
         body(self)?;
         let _ = writeln!(self.text, "{}}}", Indent(depth));
         Ok(())
+    }
+
+    /// One `def <type_name> "<name>"` prim at `depth` applying `api_schemas`, its body written by
+    /// `body`.
+    fn prim_with_api_schemas(
+        &mut self,
+        type_name: &str,
+        name: &str,
+        api_schemas: &str,
+        depth: usize,
+        body: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let _ = writeln!(
+            self.text,
+            "{}def {type_name} \"{name}\" (\n{}prepend apiSchemas = [\"{api_schemas}\"]\n{})\n{}{{",
+            Indent(depth),
+            Indent(depth + 1),
+            Indent(depth),
+            Indent(depth)
+        );
+        body(self)?;
+        let _ = writeln!(self.text, "{}}}", Indent(depth));
+        Ok(())
+    }
+
+    /// A primvar-like array at `depth`, as `list` writes it between brackets, then its
+    /// `interpolation`.
+    fn list_with_interpolation<T>(
+        &mut self,
+        depth: usize,
+        declaration: &str,
+        interpolation: &str,
+        items: impl IntoIterator<Item = T>,
+        item: impl FnMut(&mut String, T),
+    ) {
+        self.list(depth, declaration, ['[', ']'], items, item);
+        // `list` ends its line; the metadata goes in parentheses after the value.
+        self.text.pop();
+        let _ = writeln!(
+            self.text,
+            " (\n{}interpolation = \"{interpolation}\"\n{})",
+            Indent(depth + 1),
+            Indent(depth)
+        );
     }
 
     /// One property at `depth`: `declaration = ` then `items` between `open` and `close`,
@@ -194,6 +250,12 @@ impl UsdaLayer {
                 "uniform token[] xformOpOrder = [\"xformOp:transform\"]",
             );
             let mut child_names = HashSet::new();
+            if let Some(camera) = node.camera() {
+                layer.write_camera(&camera, inner, &mut child_names);
+            }
+            if let Some(light) = node.light() {
+                layer.write_light(&light, inner, &mut child_names);
+            }
             if let Some(mesh) = node.mesh() {
                 for primitive in mesh.primitives() {
                     layer.write_primitive(&primitive, buffers, inner, &mut child_names)?;
@@ -240,15 +302,28 @@ impl UsdaLayer {
                 "a primitive's index {out_of_range} is past its {point_count} points"
             ));
         }
+        let normals: Option<Vec<[f32; 3]>> = reader
+            .read_normals()
+            .map(Iterator::collect)
+            .filter(|normals: &Vec<[f32; 3]>| normals.len() == points.len());
+        // glTF's texture coordinates start at an image's top left, and USD's at its bottom left.
+        let texture_coordinates: Option<Vec<[f32; 2]>> = reader
+            .read_tex_coords(0)
+            .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
+            .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
+        let material = primitive.material();
         // A primitive with no material has glTF's default one, whose base colour is white.
-        let [red, green, blue, _] = primitive
-            .material()
-            .pbr_metallic_roughness()
-            .base_color_factor();
-        self.prim("Mesh", &name, depth, |layer| {
+        let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
+        let material_path = material_prim_path(material.index());
+        self.binds_the_default_material |= material.index().is_none();
+        self.prim_with_api_schemas("Mesh", &name, "MaterialBindingAPI", depth, |layer| {
             let inner = depth + 1;
             layer.line(inner, "uniform token subdivisionScheme = \"none\"");
+            if material.double_sided() {
+                layer.line(inner, "uniform bool doubleSided = 1");
+            }
+            layer.line(inner, format_args!("rel material:binding = <{material_path}>"));
             layer.list(inner, "point3f[] points", ['[', ']'], &points, |text, [x, y, z]| {
                 let _ = write!(text, "({x}, {y}, {z})");
             });
@@ -258,6 +333,16 @@ impl UsdaLayer {
             layer.list(inner, "int[] faceVertexIndices", ['[', ']'], &indices, |text, index| {
                 let _ = write!(text, "{index}");
             });
+            if let Some(normals) = &normals {
+                layer.list_with_interpolation(inner, "normal3f[] normals", "vertex", normals, |text, [x, y, z]| {
+                    let _ = write!(text, "({x}, {y}, {z})");
+                });
+            }
+            if let Some(coordinates) = &texture_coordinates {
+                layer.list_with_interpolation(inner, "texCoord2f[] primvars:st", "vertex", coordinates, |text, [s, t]| {
+                    let _ = write!(text, "({s}, {t})");
+                });
+            }
             layer.line(
                 inner,
                 format_args!(

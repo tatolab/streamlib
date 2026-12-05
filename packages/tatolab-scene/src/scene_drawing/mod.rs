@@ -1,0 +1,241 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a renderer draws of a Scene node's stage, read from the composed stage: each mesh
+//! triangulated with its normals, texture coordinates and the transform it composes to, the
+//! Preview Surface material each is bound to with its textures decoded to RGBA pixels, the
+//! lights and the first camera.
+
+mod drawn_materials;
+mod drawn_meshes;
+mod lights_and_camera;
+pub mod prim_transform;
+
+use std::collections::HashMap;
+
+use openusd::usd;
+
+pub use prim_transform::RowMatrix;
+
+use crate::scene_refusal::SceneRefusal;
+
+/// Everything a renderer draws of a stage.
+#[derive(Debug, Clone, Default)]
+pub struct SceneDrawing {
+    /// Every mesh the stage shows, in the stage's prim order.
+    pub meshes: Vec<DrawnMesh>,
+    /// Every material a mesh is bound to; a mesh names one by its index here.
+    pub materials: Vec<DrawnMaterial>,
+    /// Every texture a material reads; a material names one by its index here.
+    pub textures: Vec<DrawnTexture>,
+    /// Every light the stage shows.
+    pub lights: Vec<DrawnLight>,
+    /// The first camera of the stage, in prim order, if it has one.
+    pub camera: Option<DrawnCamera>,
+}
+
+/// One mesh, as triangles: three corners each, every corner with its own position, normal and
+/// texture coordinates in the mesh's own space.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnMesh {
+    /// The mesh prim's path.
+    pub path: String,
+    /// The transform the mesh composes to through its parents, which takes its corners into
+    /// the stage's space.
+    pub world: RowMatrix,
+    /// Each corner's position, three to a triangle, counter-clockwise seen from its front.
+    pub positions: Vec<[f32; 3]>,
+    /// Each corner's normal: the mesh's own, or its triangle's where it has none.
+    pub normals: Vec<[f32; 3]>,
+    /// Each corner's texture coordinates, `(0, 0)` at an image's bottom left; all zero where
+    /// the mesh has none.
+    pub texture_coordinates: Vec<[f32; 2]>,
+    /// The index in `SceneDrawing::materials` of the material the mesh is bound to, or `None`
+    /// for one drawn in its display colour.
+    pub material: Option<usize>,
+    /// The mesh's display colour, white where it has none.
+    pub display_color: [f32; 3],
+    /// Whether both faces of each triangle are drawn.
+    pub double_sided: bool,
+}
+
+/// A Preview Surface material: each input as a value or a texture read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnMaterial {
+    /// The material prim's path.
+    pub path: String,
+    /// The surface's base colour.
+    pub base_color: MaterialInput<[f32; 3]>,
+    /// How opaque the surface is, 1 for fully.
+    pub opacity: MaterialInput<f32>,
+    /// The opacity below which a fragment is cut away, or 0 to blend instead.
+    pub opacity_threshold: f32,
+    /// How metallic the surface is, 0 to 1.
+    pub metallic: MaterialInput<f32>,
+    /// How rough the surface is, 0 to 1.
+    pub roughness: MaterialInput<f32>,
+    /// The light the surface gives off.
+    pub emissive: MaterialInput<[f32; 3]>,
+    /// The tangent-space normal map, read in -1..1 after its scale and bias, if it has one.
+    pub normal: Option<TextureRead>,
+    /// The ambient occlusion map, if it has one.
+    pub occlusion: Option<TextureRead>,
+    /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
+    /// another.
+    pub texture_coordinates_primvar: String,
+}
+
+/// A material input: a value, or a texture read through its scale and bias.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MaterialInput<T> {
+    Value(T),
+    Texture(TextureRead),
+}
+
+/// One read of a texture: which texture, which of its channels the input takes, and the scale
+/// and bias each RGBA channel goes through, `value * scale + bias`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextureRead {
+    /// The index of the texture in `SceneDrawing::textures`.
+    pub texture: usize,
+    /// The channel, or channels, the input takes.
+    pub channel: TextureChannel,
+    pub scale: [f32; 4],
+    pub bias: [f32; 4],
+    /// Whether the texture's colours are sRGB, to be made linear before the scale and bias.
+    pub srgb: bool,
+}
+
+/// The channels of a texture an input takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureChannel {
+    Rgb,
+    R,
+    G,
+    B,
+    A,
+}
+
+/// One texture's pixels: RGBA, eight bits each, row by row from the image's top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnTexture {
+    /// Where the texture was read from.
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// A light, by its schema.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DrawnLightKind {
+    /// Light from far away along the light's -Z, as the sun's.
+    Distant,
+    /// Light from a point, or a sphere of `radius`, at the light's origin.
+    Sphere { radius: f32 },
+    /// Light from a rectangle facing the light's -Z.
+    Rect { width: f32, height: f32 },
+    /// Light from a disk facing the light's -Z.
+    Disk { radius: f32 },
+    /// Light from every direction, as a sky's.
+    Dome,
+}
+
+/// One light: its kind, where it is and which way it faces, and how bright and what colour it
+/// is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnLight {
+    /// The light prim's path.
+    pub path: String,
+    pub kind: DrawnLightKind,
+    /// The transform the light composes to; it faces its -Z.
+    pub world: RowMatrix,
+    pub color: [f32; 3],
+    /// Its intensity scaled by two to the power of its exposure.
+    pub intensity: f32,
+    /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
+    pub cone_angle_degrees: Option<f32>,
+}
+
+/// The camera a renderer looks through: where it is, which way it looks (its -Z) and its lens.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnCamera {
+    /// The camera prim's path.
+    pub path: String,
+    pub world: RowMatrix,
+    pub orthographic: bool,
+    /// The lens's focal length, in tenths of a scene unit, as its apertures.
+    pub focal_length: f32,
+    pub horizontal_aperture: f32,
+    pub vertical_aperture: f32,
+    /// The nearest and farthest distances it draws.
+    pub clipping_range: [f32; 2],
+}
+
+/// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
+/// materials and textures they read, the lights and the first camera.
+pub(crate) fn drawing_of_the_stage(stage: &usd::Stage) -> Result<SceneDrawing, SceneRefusal> {
+    let mut paths = Vec::new();
+    stage
+        .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
+        .map_err(SceneRefusal::stage)?;
+    let mut drawing = SceneDrawing::default();
+    let mut materials_by_path: HashMap<String, Option<usize>> = HashMap::new();
+    let mut textures_by_path: HashMap<String, usize> = HashMap::new();
+    for path in paths {
+        let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
+        if drawn_meshes::is_invisible(stage, &path)? {
+            continue;
+        }
+        let type_name = prim
+            .type_name()
+            .map_err(SceneRefusal::stage)?
+            .map(|token| token.as_str().to_owned())
+            .unwrap_or_default();
+        match type_name.as_str() {
+            "Mesh" => {
+                let material = match drawn_materials::bound_material_path(stage, &path)? {
+                    Some(material_path) => match materials_by_path.get(&material_path) {
+                        Some(index) => *index,
+                        None => {
+                            let index = drawn_materials::drawn_material(
+                                stage,
+                                &material_path,
+                                &mut drawing.textures,
+                                &mut textures_by_path,
+                            )?
+                            .map(|material| {
+                                drawing.materials.push(material);
+                                drawing.materials.len() - 1
+                            });
+                            materials_by_path.insert(material_path, index);
+                            index
+                        }
+                    },
+                    None => None,
+                };
+                let texture_coordinates_primvar = material
+                    .and_then(|index| drawing.materials.get(index))
+                    .map_or("st", |material| {
+                        material.texture_coordinates_primvar.as_str()
+                    });
+                let Some(mut mesh) =
+                    drawn_meshes::drawn_mesh(stage, &prim, texture_coordinates_primvar)?
+                else {
+                    continue;
+                };
+                mesh.material = material;
+                drawing.meshes.push(mesh);
+            }
+            "Camera" if drawing.camera.is_none() => {
+                drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
+            }
+            light_type => {
+                if let Some(light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
+                    drawing.lights.push(light);
+                }
+            }
+        }
+    }
+    Ok(drawing)
+}

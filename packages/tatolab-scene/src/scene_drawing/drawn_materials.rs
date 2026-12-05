@@ -1,0 +1,293 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The material a mesh is bound to, read as a Preview Surface: each input a value or a texture
+//! the input is connected to, and each texture decoded to RGBA pixels, from a file or from
+//! inside a `.usdz`.
+
+use std::collections::HashMap;
+
+use openusd::{gf, sdf, tf, usd};
+
+use super::{DrawnMaterial, DrawnTexture, MaterialInput, TextureChannel, TextureRead};
+use crate::scene_refusal::SceneRefusal;
+
+/// The relationship that binds a prim, and every prim under it, to a material.
+const MATERIAL_BINDING: &str = "material:binding";
+
+/// The shader id of a Preview Surface.
+const PREVIEW_SURFACE_ID: &str = "UsdPreviewSurface";
+
+/// The primvar a texture read takes its coordinates from when it names none.
+const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
+
+/// The shader id of a texture read.
+const UV_TEXTURE_ID: &str = "UsdUVTexture";
+
+/// The path of the material the prim at `path` is bound to, its own binding or its nearest
+/// ancestor's.
+pub fn bound_material_path(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+) -> Result<Option<String>, SceneRefusal> {
+    let mut current = Some(path.clone());
+    while let Some(at) = current {
+        if at.is_abs_root() {
+            break;
+        }
+        let prim = stage.prim(at.clone()).map_err(SceneRefusal::stage)?;
+        if let Ok(targets) = prim.relationship(MATERIAL_BINDING).targets()
+            && let Some(target) = targets.first()
+        {
+            return Ok(Some(target.to_string()));
+        }
+        current = at.parent();
+    }
+    Ok(None)
+}
+
+/// The prim the first connection of `attribute` comes from, and the output it names.
+fn connection_source(attribute: &usd::Attribute) -> Option<(sdf::Path, String)> {
+    let source = attribute.connections().ok()?.into_iter().next()?;
+    // A property path ends `.<property>`, such as `.outputs:rgb`.
+    let output = source
+        .as_str()
+        .rsplit_once('.')
+        .map_or("", |(_, property)| property)
+        .to_owned();
+    Some((source.prim_path(), output))
+}
+
+/// The shader id of the shader prim at `path`.
+fn shader_id(stage: &usd::Stage, path: &sdf::Path) -> Option<String> {
+    let prim = stage.prim(path.clone()).ok()?;
+    let id: tf::Token = prim.attribute("info:id").get().ok().flatten()?;
+    Some(id.as_str().to_owned())
+}
+
+/// The Preview Surface the material at `material_path` draws with, or `None` for a material
+/// without one, which a mesh is drawn in its display colour for.
+pub fn drawn_material(
+    stage: &usd::Stage,
+    material_path: &str,
+    textures: &mut Vec<DrawnTexture>,
+    textures_by_path: &mut HashMap<String, usize>,
+) -> Result<Option<DrawnMaterial>, SceneRefusal> {
+    let Ok(path) = sdf::Path::new(material_path) else {
+        return Ok(None);
+    };
+    let material = stage.prim(path).map_err(SceneRefusal::stage)?;
+    let Some((surface, _)) = connection_source(&material.attribute("outputs:surface")) else {
+        return Ok(None);
+    };
+    if shader_id(stage, &surface).as_deref() != Some(PREVIEW_SURFACE_ID) {
+        return Ok(None);
+    }
+    let shader = stage.prim(surface).map_err(SceneRefusal::stage)?;
+    let mut reader = InputReader {
+        stage,
+        shader: &shader,
+        textures,
+        textures_by_path,
+        texture_coordinates_primvar: None,
+    };
+    let base_color = reader.color("inputs:diffuseColor", [0.18; 3], true)?;
+    Ok(Some(DrawnMaterial {
+        path: material_path.to_owned(),
+        base_color,
+        opacity: reader.number("inputs:opacity", 1.0)?,
+        opacity_threshold: reader
+            .value_number("inputs:opacityThreshold")
+            .unwrap_or(0.0),
+        metallic: reader.number("inputs:metallic", 0.0)?,
+        roughness: reader.number("inputs:roughness", 0.5)?,
+        emissive: reader.color("inputs:emissiveColor", [0.0; 3], true)?,
+        normal: reader.texture_only("inputs:normal")?,
+        occlusion: reader.texture_only("inputs:occlusion")?,
+        texture_coordinates_primvar: reader
+            .texture_coordinates_primvar
+            .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
+    }))
+}
+
+/// Reads one Preview Surface's inputs, decoding each texture once across the stage.
+struct InputReader<'reading> {
+    stage: &'reading usd::Stage,
+    shader: &'reading usd::Prim,
+    textures: &'reading mut Vec<DrawnTexture>,
+    textures_by_path: &'reading mut HashMap<String, usize>,
+    /// The primvar the first texture read takes its coordinates from.
+    texture_coordinates_primvar: Option<String>,
+}
+
+impl InputReader<'_> {
+    fn value_number(&self, input: &str) -> Option<f32> {
+        let attribute = self.shader.attribute(input);
+        attribute.get::<f32>().ok().flatten().or_else(|| {
+            attribute
+                .get::<f64>()
+                .ok()
+                .flatten()
+                .map(|value| value as f32)
+        })
+    }
+
+    fn color(
+        &mut self,
+        input: &str,
+        default: [f32; 3],
+        srgb_by_default: bool,
+    ) -> Result<MaterialInput<[f32; 3]>, SceneRefusal> {
+        if let Some(read) = self.texture_read(input, srgb_by_default)? {
+            return Ok(MaterialInput::Texture(read));
+        }
+        let attribute = self.shader.attribute(input);
+        let value = attribute
+            .get::<gf::Vec3f>()
+            .ok()
+            .flatten()
+            .map(|color| [color.x, color.y, color.z]);
+        Ok(MaterialInput::Value(value.unwrap_or(default)))
+    }
+
+    fn number(&mut self, input: &str, default: f32) -> Result<MaterialInput<f32>, SceneRefusal> {
+        if let Some(read) = self.texture_read(input, false)? {
+            return Ok(MaterialInput::Texture(read));
+        }
+        Ok(MaterialInput::Value(
+            self.value_number(input).unwrap_or(default),
+        ))
+    }
+
+    fn texture_only(&mut self, input: &str) -> Result<Option<TextureRead>, SceneRefusal> {
+        self.texture_read(input, false)
+    }
+
+    /// The texture read `input` is connected to, or `None` for an input with a value or a
+    /// texture that cannot be read. A colour input reads its texture as sRGB unless the texture
+    /// says its colours are raw.
+    fn texture_read(
+        &mut self,
+        input: &str,
+        srgb_by_default: bool,
+    ) -> Result<Option<TextureRead>, SceneRefusal> {
+        let Some((source, output)) = connection_source(&self.shader.attribute(input)) else {
+            return Ok(None);
+        };
+        if shader_id(self.stage, &source).as_deref() != Some(UV_TEXTURE_ID) {
+            return Ok(None);
+        }
+        let texture_prim = self.stage.prim(source).map_err(SceneRefusal::stage)?;
+        let file: Option<sdf::AssetPath> = texture_prim
+            .attribute("inputs:file")
+            .get()
+            .map_err(SceneRefusal::stage)?;
+        let Some(file) = file else {
+            return Ok(None);
+        };
+        let resolved = file
+            .resolved_path()
+            .filter(|resolved| !resolved.is_empty())
+            .unwrap_or_else(|| file.asset_path())
+            .to_owned();
+        let Some(texture) = self.texture_index(&resolved)? else {
+            return Ok(None);
+        };
+        if self.texture_coordinates_primvar.is_none() {
+            self.texture_coordinates_primvar =
+                texture_coordinates_primvar(self.stage, &texture_prim);
+        }
+        let float4 = |name: &str, default: [f32; 4]| {
+            texture_prim
+                .attribute(name)
+                .get::<gf::Vec4f>()
+                .ok()
+                .flatten()
+                .map_or(default, |value| [value.x, value.y, value.z, value.w])
+        };
+        let color_space: Option<tf::Token> = texture_prim
+            .attribute("inputs:sourceColorSpace")
+            .get()
+            .ok()
+            .flatten();
+        let srgb = match color_space.as_ref().map(tf::Token::as_str) {
+            Some("sRGB") => true,
+            Some("raw") => false,
+            _ => srgb_by_default,
+        };
+        let channel = match output.trim_start_matches("outputs:") {
+            "r" => TextureChannel::R,
+            "g" => TextureChannel::G,
+            "b" => TextureChannel::B,
+            "a" => TextureChannel::A,
+            _ => TextureChannel::Rgb,
+        };
+        Ok(Some(TextureRead {
+            texture,
+            channel,
+            scale: float4("inputs:scale", [1.0; 4]),
+            bias: float4("inputs:bias", [0.0; 4]),
+            srgb,
+        }))
+    }
+
+    /// The index of the texture at `resolved`, decoding it the first time it is read, or `None`
+    /// for one that cannot be read or decoded.
+    fn texture_index(&mut self, resolved: &str) -> Result<Option<usize>, SceneRefusal> {
+        if let Some(&index) = self.textures_by_path.get(resolved) {
+            return Ok(Some(index));
+        }
+        let Some(bytes) = texture_bytes(resolved) else {
+            return Ok(None);
+        };
+        let Ok(image) = image::load_from_memory(&bytes) else {
+            return Ok(None);
+        };
+        let rgba = image.to_rgba8();
+        self.textures.push(DrawnTexture {
+            path: resolved.to_owned(),
+            width: rgba.width(),
+            height: rgba.height(),
+            rgba: rgba.into_raw(),
+        });
+        let index = self.textures.len() - 1;
+        self.textures_by_path.insert(resolved.to_owned(), index);
+        Ok(Some(index))
+    }
+}
+
+/// The name of the primvar the texture read `texture_prim` takes its coordinates from, through
+/// the primvar reader its `inputs:st` is connected to, whose `inputs:varname` may itself be
+/// connected to an input of its material, such as `inputs:frame:stPrimvarName`.
+fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> Option<String> {
+    let (reader, _) = connection_source(&texture_prim.attribute("inputs:st"))?;
+    let mut varname = stage.prim(reader).ok()?.attribute("inputs:varname");
+    // An interface input a reader's name is connected to holds the name.
+    for _ in 0..8 {
+        if let Some((source, property)) = connection_source(&varname) {
+            varname = stage.prim(source).ok()?.attribute(property.as_str());
+            continue;
+        }
+        break;
+    }
+    let name = varname.get::<String>().ok().flatten().or_else(|| {
+        varname
+            .get::<tf::Token>()
+            .ok()
+            .flatten()
+            .map(|token| token.as_str().to_owned())
+    })?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// The bytes of the texture at `resolved`: a file, or `package.usdz[inner/path.png]` for one
+/// inside a package.
+fn texture_bytes(resolved: &str) -> Option<Vec<u8>> {
+    if let Some(inside) = resolved.strip_suffix(']')
+        && let Some((package, inner)) = inside.split_once('[')
+    {
+        let mut archive = openusd::usdz::Archive::open(package).ok()?;
+        return archive.entry(inner).ok().map(|buffer| buffer.to_vec());
+    }
+    std::fs::read(resolved).ok()
+}
