@@ -17,7 +17,7 @@ def Xform "World"
         color3f tint = (1, 0.5, 0.25)
         float opacity = 1
         int sides = 6
-        color3f[] primvars:displayColor = [(0.2, 0.2, 0.2)]
+        color3f[] primvars:displayColor = [(0.2, 0.2, 0.2), (0.4, 0.4, 0.4), (0.6, 0.6, 0.6)]
         string label = "lens"
     }
 }

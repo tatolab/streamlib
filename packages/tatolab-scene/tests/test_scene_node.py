@@ -591,3 +591,34 @@ def test_a_wire_into_an_attribute_no_number_drives_warns_once_and_leaves_the_nod
     assert "no prim at /World/Sofa" in warned[1], warned
     assert prims.writes == [["/World Xform", "/World/Lens Sphere"]]
     assert ctx.not_ready == [] and ctx.ready_reports == 1
+
+
+def test_an_edit_that_opens_the_stage_again_keeps_the_wired_number_driving_it(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+    each_frame(ctx)
+
+    overrides.value = '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        color3f tint = (0, 1, 0)\n    }\n}\n'
+    answered = ctx.editor({"path": "/World/Lens", "properties": {"translate": [1, 2, 3]}})
+    overrides.value = answered["overrides"]
+    each_frame(ctx)
+
+    assert prims.writes[-1][-1] == "/World/Lens Sphere translate=(1, 2, 3) tint=(0.5, 0.5, 0.5)"
+
+
+
+def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_is(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    wired = PrimInputs()
+    each_frame, _, _, _ = a_scene_node(ROOM_ASSET, prim_inputs=wired)
+    wired.elements = [PrimInput(prim="/World/Chair", attribute="translate", value=9.0)]
+
+    each_frame(ctx)
+
+    assert ctx.contents_reports[-1][-1]["properties"] == {"translate": [1.0, 0.0, 0.0]}

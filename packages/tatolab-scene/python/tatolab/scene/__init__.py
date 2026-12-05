@@ -40,8 +40,9 @@ from . import _native
 
 __all__ = ["PrimInput", "Scene"]
 
-#: How often a `Scene` looks at its inputs: to open a newly chosen file or override layer, and
-#: to try again a file it could not open. It sends nothing between, as its output keeps its prims.
+#: How often a `Scene` looks at its inputs: to open a newly chosen file or override layer, to
+#: drive its prims with the numbers wired into `prim_inputs`, and to try again a file it could
+#: not open. It sends nothing between, as its output keeps its prims.
 SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
 
 #: How long after answering its last edit a `Scene` keeps the stage that edit changed while its
@@ -132,7 +133,9 @@ def rows_of_the_prims(
             properties["translate"] = list(translate)
         for attribute in driven_by_prim.get(path, ()):
             value = stage.driven_value_of(path, attribute)
-            if value is not None:
+            # `translate` is the prim's place, which an attribute a wire drives by that name
+            # does not take over.
+            if value is not None and attribute not in properties:
                 properties[attribute] = list(value) if isinstance(value, tuple) else value
         if properties:
             row["properties"] = properties
@@ -346,7 +349,6 @@ def Scene(
             if opened is not None:
                 ctx.report_contents(None)
             opened_from, opened = None, None
-            driving.clear()
             overrides_on_their_way.clear()
             ctx.report_not_ready(
                 "Scene names no scene file. To fix: set its `scene` input to a .usd, .usda, "
@@ -360,7 +362,10 @@ def Scene(
             and still_catching_up_with_the_stage(wanted)
         ):
             # The stage holds edits whose value sets are on their way; its prims are handed on
-            # once they land, so an edit whose transaction is refused is never shown.
+            # once they land, so an edit whose transaction is refused is never shown. The wired
+            # numbers drive it meanwhile, as they never reach the override layer.
+            if opened is not None and drive_the_wired_attributes(opened.stage, wired):
+                edited_since_the_prims_were_handed_on = True
             return
         if wanted == opened_from:
             if opened is not None and (
@@ -380,7 +385,6 @@ def Scene(
                 ctx.report_contents(None)
             # Forgotten, so going back to the inputs it last opened with opens them again.
             opened_from, opened = None, None
-            driving.clear()
             overrides_on_their_way.clear()
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return

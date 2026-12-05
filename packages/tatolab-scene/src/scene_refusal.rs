@@ -46,11 +46,14 @@ pub enum SceneRefusal {
     /// The stage was opened without the override layer every edit goes to.
     #[error("the scene's stage has no override layer")]
     NoOverrideLayer,
+    /// The stage was opened without the wired layer a wire drives a prim in.
+    #[error("the scene's stage has no wired layer")]
+    NoWiredLayer,
     /// The stage refused a query.
     #[error("the scene's stage refused a query: {reason}")]
     Stage { reason: String },
-    /// The override layer refused an edit.
-    #[error("the scene's override layer refused an edit: {reason}")]
+    /// The stage refused an edit, of the override layer or the wired layer.
+    #[error("the scene's stage refused an edit: {reason}")]
     Authoring { reason: String },
 }
 
