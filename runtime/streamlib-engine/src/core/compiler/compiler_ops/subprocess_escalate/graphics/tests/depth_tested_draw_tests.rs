@@ -26,15 +26,6 @@ Shaded main(uint vertex_index : SV_VulkanVertexID, uint instance_index : SV_Vulk
 }
 ";
 
-const PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG: &str = "\
-float4 main(float4 position : SV_Position, float4 colour : COLOR0) : SV_Target {
-    return colour;
-}
-";
-
-const LESS: Option<EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp> =
-    Some(EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp::Less);
-
 const NEAR_GREEN_RGBA: [u8; 4] = [0, 255, 0, 255];
 const FAR_RED_RGBA: [u8; 4] = [255, 0, 0, 255];
 
@@ -50,41 +41,9 @@ fn register_near_and_far_kernel(
     req.vertex_source = NEAR_GREEN_FAR_RED_VERTEX_SLANG.to_string();
     req.fragment_source = PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG.to_string();
     if let Some(depth_test) = depth_test {
-        req.pipeline_state.depth_stencil_enabled = true;
-        req.pipeline_state.attachment_depth_format = Some("depth32_float".to_string());
-        req.pipeline_state.depth_compare_op = depth_test;
-        req.pipeline_state.depth_write = true;
+        depth_tested_with(&mut req.pipeline_state, depth_test);
     }
     register_graphics_kernel_or_panic(sandbox, registry, req).handle_id
-}
-
-/// A 64×64 colour target and a `depth_side`² depth target registered under
-/// the given ids, returned held so neither slot is recycled under its
-/// registration.
-fn registered_colour_and_depth_targets(
-    sandbox: &GpuContextLimitedAccess,
-    colour_surface_id: &str,
-    depth_surface_id: &str,
-    depth_side: u32,
-) -> (
-    crate::core::context::PooledTextureHandle,
-    crate::core::context::PooledTextureHandle,
-) {
-    sandbox
-        .escalate(|full| {
-            let colour = full.host_inner().acquire_texture(
-                &TexturePoolDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
-                    .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
-            )?;
-            let depth = full.host_inner().acquire_texture(
-                &TexturePoolDescriptor::new(depth_side, depth_side, TextureFormat::Depth32Float)
-                    .with_usage(TextureUsages::DEPTH_ATTACHMENT),
-            )?;
-            full.register_texture(colour_surface_id, colour.texture().clone());
-            full.register_texture(depth_surface_id, depth.texture().clone());
-            Ok((colour, depth))
-        })
-        .expect("a colour target and a depth target")
 }
 
 /// Both shapes in one 64×64 draw into `colour_surface_id`, the far one
@@ -111,23 +70,6 @@ fn assert_every_pixel_is(pixels: &[u8], expected: [u8; 4], context: &str) {
     }
 }
 
-fn every_pixel_of(
-    sandbox: &GpuContextLimitedAccess,
-    colour: &crate::core::rhi::Texture,
-) -> Vec<u8> {
-    sandbox
-        .escalate(|full| {
-            let readback =
-                full.create_texture_readback("depth-readback", 64, 64, TextureFormat::Rgba8Unorm)?;
-            let ticket = readback.submit(
-                colour,
-                crate::core::rhi::TextureSourceLayout::ColorAttachment,
-            )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
-        })
-        .expect("the colour target reads back")
-}
-
 /// The depth test orders the two shapes by depth rather than by draw order,
 /// and the draw publishes the layout it left the depth target in. The same
 /// draw without a depth attachment leaves the shape drawn last, which is
@@ -145,7 +87,7 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
     let registry = EscalateHandleRegistry::new();
     let depth_tested = register_near_and_far_kernel(&sandbox, &registry, "reg-depth", LESS);
     let untested = register_near_and_far_kernel(&sandbox, &registry, "reg-no-depth", None);
-    let held = registered_colour_and_depth_targets(&sandbox, "depth-colour", "depth-depth", 64);
+    let held = registered_colour_and_depth_targets(&sandbox, "depth-colour", "depth-depth", 64, 64);
 
     for far_first in [false, true] {
         let run = near_and_far_draw_req(
@@ -171,7 +113,7 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
             other => panic!("the depth-tested draw (far first: {far_first}) failed: {other:?}"),
         }
         assert_every_pixel_is(
-            &every_pixel_of(&sandbox, held.0.texture()),
+            &every_pixel_of(&sandbox, held.0.texture(), 64),
             NEAR_GREEN_RGBA,
             &format!("far first: {far_first}, the near shape must win"),
         );
@@ -183,7 +125,7 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
         other => panic!("the untested draw failed: {other:?}"),
     }
     assert_every_pixel_is(
-        &every_pixel_of(&sandbox, held.0.texture()),
+        &every_pixel_of(&sandbox, held.0.texture(), 64),
         FAR_RED_RGBA,
         "with no depth test the far shape, drawn last, must win",
     );
@@ -202,7 +144,8 @@ fn a_draw_without_the_depth_target_its_kernel_declares_is_refused() {
     };
     let registry = EscalateHandleRegistry::new();
     let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-missing", LESS);
-    let held = registered_colour_and_depth_targets(&sandbox, "missing-colour", "missing-depth", 64);
+    let held =
+        registered_colour_and_depth_targets(&sandbox, "missing-colour", "missing-depth", 64, 64);
     let message = refusal_message(draw(
         &sandbox,
         &registry,
@@ -229,7 +172,7 @@ fn a_draw_naming_a_depth_target_its_kernel_has_no_attachment_for_is_refused() {
     };
     let registry = EscalateHandleRegistry::new();
     let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-extra", None);
-    let held = registered_colour_and_depth_targets(&sandbox, "extra-colour", "extra-depth", 64);
+    let held = registered_colour_and_depth_targets(&sandbox, "extra-colour", "extra-depth", 64, 64);
     let message = refusal_message(draw(
         &sandbox,
         &registry,
@@ -262,7 +205,7 @@ fn a_depth_target_smaller_than_the_pass_is_refused() {
     };
     let registry = EscalateHandleRegistry::new();
     let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-small", LESS);
-    let held = registered_colour_and_depth_targets(&sandbox, "small-colour", "small-depth", 32);
+    let held = registered_colour_and_depth_targets(&sandbox, "small-colour", "small-depth", 64, 32);
     let message = refusal_message(draw(
         &sandbox,
         &registry,
@@ -480,7 +423,7 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
             other => panic!("the draw against the op's depth target failed: {other:?}"),
         }
         assert_every_pixel_is(
-            &every_pixel_of(&sandbox, colour.texture()),
+            &every_pixel_of(&sandbox, colour.texture(), 64),
             NEAR_GREEN_RGBA,
             &format!("far first: {far_first}, the near shape must win"),
         );
@@ -529,7 +472,8 @@ fn a_greater_depth_test_keeps_the_greater_depth_whichever_is_drawn_first() {
         "reg-greater",
         Some(EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp::Greater),
     );
-    let held = registered_colour_and_depth_targets(&sandbox, "greater-colour", "greater-depth", 64);
+    let held =
+        registered_colour_and_depth_targets(&sandbox, "greater-colour", "greater-depth", 64, 64);
     for far_first in [false, true] {
         let run = near_and_far_draw_req(
             "run-greater",
@@ -543,7 +487,7 @@ fn a_greater_depth_test_keeps_the_greater_depth_whichever_is_drawn_first() {
             other => panic!("the greater-tested draw failed: {other:?}"),
         }
         assert_every_pixel_is(
-            &every_pixel_of(&sandbox, held.0.texture()),
+            &every_pixel_of(&sandbox, held.0.texture(), 64),
             FAR_RED_RGBA,
             &format!("far first: {far_first}, the greater depth must win"),
         );

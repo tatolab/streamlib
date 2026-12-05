@@ -253,7 +253,8 @@ impl SceneStage {
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, stronger than
     /// the override layer and never saved in it: a scalar attribute takes the value, a
     /// three-component one or an array of them takes it in each component, and an attribute
-    /// the prim lacks is made a `double`. Refuses an attribute of any other type.
+    /// the prim lacks is made a `double`, or a `double3` for its translate so a later move
+    /// still composes. Refuses an attribute of any other type.
     pub fn drive(&self, prim_path: &str, attribute: &str, value: f64) -> Result<(), SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
         let declared = prim
@@ -262,6 +263,7 @@ impl SceneStage {
             .map_err(SceneRefusal::stage)?
             .map(|type_name| type_name.as_str().to_owned());
         let (wired_type, type_name) = match declared.as_deref() {
+            None if attribute == TRANSLATE_OP => (WiredType::Double3, "double3"),
             None => (WiredType::Double, "double"),
             Some(type_name) => (
                 WiredType::of(type_name).ok_or_else(|| SceneRefusal::NotDrivenByANumber {

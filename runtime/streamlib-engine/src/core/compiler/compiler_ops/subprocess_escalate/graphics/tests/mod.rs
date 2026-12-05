@@ -12,8 +12,8 @@ use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphi
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGraphicsBindingKind, EscalateRequestRegisterGraphicsKernel,
-    EscalateRequestRegisterGraphicsKernelBinding,
+    EscalateGeometryBufferUsage, EscalateGraphicsBindingKind, EscalateRequestCreateGeometryBuffer,
+    EscalateRequestRegisterGraphicsKernel, EscalateRequestRegisterGraphicsKernelBinding,
     EscalateRequestRegisterGraphicsKernelPipelineState,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendColorOp,
@@ -48,6 +48,7 @@ use crate::core::rhi::{
 
 mod binding_planner_tests;
 mod depth_tested_draw_tests;
+mod depth_tested_mesh_draw_tests;
 mod geometry_buffer_draw_tests;
 mod graphics_draw_rendering_and_synchronisation_tests;
 mod graphics_kernel_registration_and_refusal_tests;
@@ -253,4 +254,137 @@ fn register_graphics_kernel_or_panic(
         EscalateResponse::Ok(ok) => ok,
         other => panic!("registering the graphics kernel failed: {other:?}"),
     }
+}
+
+/// Hands each fragment the colour its vertex stage passed on.
+const PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG: &str = "\
+float4 main(float4 position : SV_Position, float4 colour : COLOR0) : SV_Target {
+    return colour;
+}
+";
+
+const LESS: Option<EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp> =
+    Some(EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp::Less);
+
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Depth tests with `depth_test` and writes depth into a `depth32_float`
+/// attachment.
+fn depth_tested_with(
+    pipeline_state: &mut EscalateRequestRegisterGraphicsKernelPipelineState,
+    depth_test: EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp,
+) {
+    pipeline_state.depth_stencil_enabled = true;
+    pipeline_state.attachment_depth_format = Some("depth32_float".to_string());
+    pipeline_state.depth_compare_op = depth_test;
+    pipeline_state.depth_write = true;
+}
+
+fn create_geometry_buffer(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    contents: &[u8],
+    usage: Vec<EscalateGeometryBufferUsage>,
+) -> EscalateResponse {
+    handle_escalate_op(
+        sandbox,
+        registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        EscalateRequest::CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer {
+            request_id: "create-geometry".to_string(),
+            data_hex: hex_of(contents),
+            usage,
+        }),
+    )
+    .expect("must produce a response")
+}
+
+fn create_geometry_buffer_or_panic(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    contents: &[u8],
+    usage: Vec<EscalateGeometryBufferUsage>,
+) -> String {
+    match create_geometry_buffer(sandbox, registry, contents, usage) {
+        EscalateResponse::Ok(ok) => ok.handle_id,
+        other => panic!("creating the geometry buffer failed: {other:?}"),
+    }
+}
+
+/// A `colour_side`² colour target and a `depth_side`² depth target
+/// registered under the given ids, returned held so neither slot is recycled
+/// under its registration.
+fn registered_colour_and_depth_targets(
+    sandbox: &GpuContextLimitedAccess,
+    colour_surface_id: &str,
+    depth_surface_id: &str,
+    colour_side: u32,
+    depth_side: u32,
+) -> (
+    crate::core::context::PooledTextureHandle,
+    crate::core::context::PooledTextureHandle,
+) {
+    sandbox
+        .escalate(|full| {
+            let colour = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(colour_side, colour_side, TextureFormat::Rgba8Unorm)
+                    .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
+            )?;
+            let depth = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(depth_side, depth_side, TextureFormat::Depth32Float)
+                    .with_usage(TextureUsages::DEPTH_ATTACHMENT),
+            )?;
+            full.register_texture(colour_surface_id, colour.texture().clone());
+            full.register_texture(depth_surface_id, depth.texture().clone());
+            Ok((colour, depth))
+        })
+        .expect("a colour target and a depth target")
+}
+
+/// Every RGBA8 pixel of the `side`² colour target `colour`, read back.
+fn every_pixel_of(
+    sandbox: &GpuContextLimitedAccess,
+    colour: &crate::core::rhi::Texture,
+    side: u32,
+) -> Vec<u8> {
+    sandbox
+        .escalate(|full| {
+            let readback = full.create_texture_readback(
+                "colour-readback",
+                side,
+                side,
+                TextureFormat::Rgba8Unorm,
+            )?;
+            let ticket = readback.submit(
+                colour,
+                crate::core::rhi::TextureSourceLayout::ColorAttachment,
+            )?;
+            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+        })
+        .expect("the colour target reads back")
+}
+
+/// Makes `run` an indexed draw of `index_count` `u16` indices from
+/// `index_buffer` over the vertices `vertex_buffer` holds at binding 0.
+fn with_indexed_geometry(
+    run: &mut EscalateRequestRunGraphicsDraw,
+    vertex_buffer: &str,
+    index_buffer: &str,
+    index_count: u32,
+) {
+    run.vertex_buffers = vec![EscalateRequestRunGraphicsDrawVertexBuffer {
+        binding: 0,
+        offset: "0".to_string(),
+        surface_uuid: vertex_buffer.to_string(),
+    }];
+    run.index_buffer = Some(EscalateRequestRunGraphicsDrawIndexBuffer {
+        index_type: EscalateRequestRunGraphicsDrawIndexBufferIndexType::Uint16,
+        offset: "0".to_string(),
+        surface_uuid: index_buffer.to_string(),
+    });
+    run.draw.kind = EscalateRequestRunGraphicsDrawDrawKind::DrawIndexed;
+    run.draw.vertex_count = 0;
+    run.draw.index_count = index_count;
 }

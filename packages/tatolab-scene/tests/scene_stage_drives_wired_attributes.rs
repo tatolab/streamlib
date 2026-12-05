@@ -110,6 +110,32 @@ fn an_attribute_the_prim_lacks_is_driven_as_a_double_and_gone_once_let_go() {
 }
 
 #[test]
+fn a_translate_the_prim_lacks_is_driven_as_a_triple_and_a_move_still_composes_under_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let lens = a_lens(folder.path());
+    let stage = SceneStage::open(&lens, "", &folder.path().join("scratch")).unwrap();
+
+    stage
+        .drive("/World/Lens", "xformOp:translate", 2.0)
+        .unwrap();
+    stage.set_translate("/World/Lens", [1.0, 2.0, 3.0]).unwrap();
+    let while_driven = stage.translate_of("/World/Lens").unwrap();
+    stage
+        .stop_driving("/World/Lens", "xformOp:translate")
+        .unwrap();
+
+    assert_eq!(
+        while_driven,
+        Some([2.0; 3]),
+        "the wired value is the stronger opinion"
+    );
+    assert_eq!(
+        stage.translate_of("/World/Lens").unwrap(),
+        Some([1.0, 2.0, 3.0])
+    );
+}
+
+#[test]
 fn an_edit_made_while_a_wire_drives_the_prim_saves_the_edit_and_not_the_wired_value() {
     let folder = tempfile::tempdir().unwrap();
     let lens = a_lens(folder.path());
