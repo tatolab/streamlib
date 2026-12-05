@@ -473,6 +473,36 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<Value>,
     },
+    /// Edit what a running node holds inside it, such as moving a prim of a Scene node: the node
+    /// makes the edit and answers the new value of the input it keeps it in, which is set as a
+    /// `set_node_input_value` is, and kept, undone and saved as one. Refused while the node does
+    /// not run, and with the node's own words for an edit it refuses.
+    EditNodeContents {
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        stream: Stream,
+        #[cfg_attr(
+            feature = "mcp-tool-json-schema",
+            schemars(
+                description = "Leave out, or `[]`: only a node of the stream's own level runs, so only it edits its contents."
+            )
+        )]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        level: Vec<Uuid>,
+        #[cfg_attr(
+            feature = "mcp-tool-json-schema",
+            schemars(
+                description = "The running node, by the UUID `graph` lists as its `id`; a node of the stream's own level."
+            )
+        )]
+        node: String,
+        #[cfg_attr(
+            feature = "mcp-tool-json-schema",
+            schemars(
+                description = "What to change, in the terms the node lists its contents in under `graph`'s `components.contents`: for a Scene node, `{\"path\": \"/World/Chair\", \"properties\": {\"translate\": [x, y, z]}}` moves that prim."
+            )
+        )]
+        edit: Map<String, Value>,
+    },
     /// Add, take out, duplicate or move one element of a node's pin group, each link and value
     /// of the elements it shifts moving with them, as one step of history.
     EditPinGroup {
@@ -527,6 +557,7 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::Connect { level, .. }
             | Self::Disconnect { level, .. }
             | Self::SetNodeInputValue { level, .. }
+            | Self::EditNodeContents { level, .. }
             | Self::EditPinGroup { level, .. }
             | Self::RenameNode { level, .. }
             | Self::SetStudioFields { level, .. }
@@ -551,6 +582,7 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::Connect { stream, .. }
             | Self::Disconnect { stream, .. }
             | Self::SetNodeInputValue { stream, .. }
+            | Self::EditNodeContents { stream, .. }
             | Self::EditPinGroup { stream, .. }
             | Self::RenameNode { stream, .. }
             | Self::SetStudioFields { stream, .. }
@@ -768,6 +800,17 @@ impl<Stream> StreamGraphAction<Stream> {
                 input,
                 member,
                 value,
+            },
+            Self::EditNodeContents {
+                stream,
+                level,
+                node,
+                edit,
+            } => StreamGraphAction::EditNodeContents {
+                stream: name_the_stream(stream),
+                level,
+                node,
+                edit,
             },
             Self::EditPinGroup {
                 stream,

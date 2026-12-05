@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
 use super::{
@@ -374,6 +375,15 @@ impl RuntimeContext {
         }
     }
 
+    pub(crate) fn report_the_contents_of_the_node(
+        &self,
+        contents: Option<crate::core::graph::NodeContents>,
+    ) {
+        if let Some(node_state) = &self.node_state {
+            node_state.note_the_contents_of_the_node(contents);
+        }
+    }
+
     /// Show how the builds of the computed values of the node's body stand in its health, read
     /// from `builds` whenever its health is.
     pub(crate) fn report_the_builds_of_the_computed_values_from(
@@ -529,6 +539,14 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().report_why_the_node_is_not_ready(None);
     }
 
+    /// Report what the node holds inside it, such as a scene's prims, one row each with
+    /// parents before their children: the graph shows them on the node until the next report,
+    /// and `None` takes them away.
+    pub fn report_contents(&self, contents: Option<Vec<NodeContentsRowOnTheWire>>) {
+        self.host_base()
+            .report_the_contents_of_the_node(contents.map(Into::into));
+    }
+
     /// Host-owned audio clock. Borrow-scoped to the ctx; cannot outlive
     /// the lifecycle call.
     pub fn audio_clock(&self) -> &SharedAudioClock {
@@ -639,6 +657,12 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     /// See [`RuntimeContextFullAccess::report_ready`].
     pub fn report_ready(&self) {
         self.host_base().report_why_the_node_is_not_ready(None);
+    }
+
+    /// See [`RuntimeContextFullAccess::report_contents`].
+    pub fn report_contents(&self, contents: Option<Vec<NodeContentsRowOnTheWire>>) {
+        self.host_base()
+            .report_the_contents_of_the_node(contents.map(Into::into));
     }
 
     /// Host-owned audio clock. See

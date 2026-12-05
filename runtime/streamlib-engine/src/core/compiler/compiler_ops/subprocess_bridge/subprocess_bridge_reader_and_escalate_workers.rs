@@ -21,6 +21,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::{
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestReleaseHandle;
 
+use super::contents_edits_awaiting_their_answer::ContentsEditAnswerNoted;
 use super::{
     ESCALATE_REQUESTS_QUEUED_PER_HELPER, EscalateRequestDispatch, IncomingSubprocessFrame,
     ParentSideOfOneSubprocessBridgeSharedByItsThreads, classify_an_incoming_subprocess_frame,
@@ -177,6 +178,26 @@ fn reader_loop(
                 tracing::warn!(
                     "[{node_run_id}] its helper process answered a wire naming no link, so it \
                      settles no link"
+                );
+                continue;
+            }
+            IncomingSubprocessFrame::ContentsEditAnswer { command_id, answer } => {
+                if parent_side
+                    .contents_edits_awaiting_their_answer
+                    .note_the_answer_to(command_id, answer)
+                    == ContentsEditAnswerNoted::DroppedAsTheAnswerToNoEditAwaited
+                {
+                    tracing::debug!(
+                        "[{node_run_id}] its helper process answered contents edit {command_id}, \
+                         which no caller waits on any more"
+                    );
+                }
+                continue;
+            }
+            IncomingSubprocessFrame::ContentsEditAnswerNamingNoCommand => {
+                tracing::warn!(
+                    "[{node_run_id}] its helper process answered a contents edit naming no \
+                     command, so it answers no caller"
                 );
                 continue;
             }

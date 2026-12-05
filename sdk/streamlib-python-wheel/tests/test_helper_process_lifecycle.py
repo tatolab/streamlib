@@ -932,3 +932,4 @@ def test_a_command_with_no_id_is_logged_and_left_unanswered(stand_in_parent):
     assert stand_in_parent.receive_answering_each_escalate()["rpc"] == "done"
     lifecycle_thread.join(timeout=5.0)
     assert not lifecycle_thread.is_alive()
+

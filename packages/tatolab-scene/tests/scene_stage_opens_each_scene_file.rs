@@ -310,3 +310,25 @@ fn a_gltf_whose_node_hierarchy_loops_is_refused_rather_than_recursing_forever() 
         "{refusal}"
     );
 }
+
+#[test]
+fn a_prim_whose_translate_is_a_float_one_is_moved_and_survives_a_reopen() {
+    let folder = tempfile::tempdir().unwrap();
+    let lamp = written(
+        folder.path(),
+        "lamp.usda",
+        b"#usda 1.0\ndef Xform \"Lamp\"\n{\n    float3 xformOp:translate = (0.5, 2, -1)\n    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n}\n",
+    );
+    let stage = SceneStage::open(&lamp, "", &folder.path().join("scratch")).unwrap();
+
+    stage.set_translate("/Lamp", [4.0, 5.0, 6.0]).unwrap();
+    let overrides = stage.overrides_usda().unwrap();
+    let reopened =
+        SceneStage::open(&lamp, &overrides, &folder.path().join("scratch again")).unwrap();
+
+    assert_eq!(stage.translate_of("/Lamp").unwrap(), Some([4.0, 5.0, 6.0]));
+    assert_eq!(
+        reopened.translate_of("/Lamp").unwrap(),
+        Some([4.0, 5.0, 6.0])
+    );
+}

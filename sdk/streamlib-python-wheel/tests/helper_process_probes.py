@@ -388,6 +388,27 @@ def NotReadyUntilToldOtherwiseProbe(
     return each_frame
 
 
+@node(execution="continuous", interval_ms=20)
+def ContentsProbe(
+    *,
+    layout: Input[str] = Input(""),
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Reports one row, `/Box`, holding the `x` its `layout` names, and edits it: an edit
+    moving `/Box` answers the new `layout`, and one naming any other path is refused."""
+
+    def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
+        if edit.get("path") != "/Box":
+            raise ValueError(f"the probe holds no {edit.get('path')}")
+        return {"layout": f"x={edit['properties']['x']}"}
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        ctx.edit_contents_with(edit_the_contents)
+        x = float(layout.get().removeprefix("x=") or 0)
+        ctx.report_contents([{"path": "/Box", "kind": "Cube", "properties": {"x": x}}])
+
+    return each_frame
+
+
 WHAT_THE_FIELDS_PROBE_SAW: "list[tuple[str, float, Any, int]]" = []
 
 

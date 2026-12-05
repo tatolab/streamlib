@@ -33,14 +33,13 @@ pub use traits::{Config, ConfigValidationError};
 // Re-export internal traits (doc-hidden but needed by macro and runtime)
 #[doc(hidden)]
 pub use __generated_private::{
-    DynGeneratedNode, GeneratedNode, OutOfProcessFarSideLinkDelivery,
+    ContentsEditAnswer, DynGeneratedNode, GeneratedNode, OutOfProcessFarSideLinkDelivery,
     OutOfProcessLinkWiringEnvelope,
 };
 
 pub(crate) use __generated_private::{
-    FiresNotHandedToTheFarSide, FunctionNodeCallUnderWayInTheFarSide,
-    FunctionNodePromotionAwaitedBeforeTheReaderRestarts,
-    FunctionNodeThatOverranItsFarSidesFrameInterval,
+    FunctionNodeCallUnderWayInTheFarSide, FunctionNodePromotionAwaitedBeforeTheReaderRestarts,
+    FunctionNodeThatOverranItsFarSidesFrameInterval, NotHandedToTheFarSide,
 };
 pub(crate) use constant_node_type::THE_DESCRIPTOR_OF_A_CONSTANT;
 pub use constant_node_type::{

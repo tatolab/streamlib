@@ -55,6 +55,12 @@ pub(crate) struct RecordingOutOfProcessFarSideLinkDelivery {
     /// Whether the handover of a link to the far side fails, as one to a helper whose pipe
     /// broke does.
     pub(crate) refuses_links: Arc<std::sync::atomic::AtomicBool>,
+    /// Every contents edit the far side's node was asked for, in order.
+    pub(crate) contents_edits_asked:
+        Arc<parking_lot::Mutex<Vec<serde_json::Map<String, serde_json::Value>>>>,
+    /// What the far side's node answers each contents edit with; it answers none while unset.
+    pub(crate) answers_contents_edits_with:
+        Arc<parking_lot::Mutex<Option<crate::core::nodes::ContentsEditAnswer>>>,
 }
 
 impl crate::core::nodes::OutOfProcessFarSideLinkDelivery
@@ -149,6 +155,18 @@ impl crate::core::nodes::OutOfProcessFarSideLinkDelivery
         let while_handed_over = self.while_input_values_are_handed_over.lock().take();
         if let Some(while_handed_over) = while_handed_over {
             while_handed_over();
+        }
+        Ok(())
+    }
+
+    fn ask_the_far_sides_node_to_edit_its_contents(
+        &self,
+        edit: &serde_json::Map<String, serde_json::Value>,
+        answer: std::sync::mpsc::SyncSender<crate::core::nodes::ContentsEditAnswer>,
+    ) -> crate::core::Result<()> {
+        self.contents_edits_asked.lock().push(edit.clone());
+        if let Some(answered_with) = self.answers_contents_edits_with.lock().clone() {
+            let _ = answer.send(answered_with);
         }
         Ok(())
     }

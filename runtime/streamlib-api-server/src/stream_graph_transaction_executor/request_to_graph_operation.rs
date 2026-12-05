@@ -477,6 +477,11 @@ pub(super) fn graph_operation_for_the_request(
                 to,
             })
         }
+        StreamGraphAction::EditNodeContents { .. } => Err(
+            "an `edit_node_contents` is applied as the value set its node answers, made before \
+             the transaction applies, never as one operation"
+                .into(),
+        ),
         StreamGraphAction::EditPinGroup { .. } => Err(
             "an `edit_pin_group` is applied as the disconnects, connects and value sets it is made \
              of, never as one operation"

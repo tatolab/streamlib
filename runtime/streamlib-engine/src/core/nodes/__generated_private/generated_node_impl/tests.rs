@@ -744,3 +744,62 @@ fn each_function_node_rides_the_setup_command_with_one_breadcrumb_number() {
         ]
     );
 }
+
+fn moving_the_chair() -> serde_json::Map<String, JsonValue> {
+    serde_json::json!({ "path": "/World/Chair", "properties": { "translate": [4, 5, 6] } })
+        .as_object()
+        .unwrap()
+        .clone()
+}
+
+/// A contents edit reaches a far side once its setup command is out, and its node's answer
+/// comes back to the caller.
+#[test]
+fn a_contents_edit_reaches_a_far_side_past_its_setup_command_and_brings_back_its_answer() {
+    let envelope =
+        OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(ProcessExecution::Reactive);
+    let far_side = RecordingOutOfProcessFarSideLinkDelivery::default();
+    let the_new_overrides = serde_json::json!({ "overrides": "#usda 1.0\nover \"World\" {}\n" })
+        .as_object()
+        .unwrap()
+        .clone();
+    *far_side.answers_contents_edits_with.lock() = Some(Ok(the_new_overrides.clone()));
+
+    assert!(matches!(
+        envelope.ask_the_node_of_a_far_side_past_its_setup_command_to_edit_its_contents(
+            &moving_the_chair()
+        ),
+        Err(NotHandedToTheFarSide::NotSetUpYet)
+    ));
+    envelope
+        .send_the_setup_command_then_hand_every_later_link_over(|_| Ok(()), far_side.clone())
+        .expect("the setup command goes out");
+    let answered = envelope
+        .ask_the_node_of_a_far_side_past_its_setup_command_to_edit_its_contents(&moving_the_chair())
+        .expect("a far side past its setup command is asked");
+
+    assert_eq!(
+        *far_side.contents_edits_asked.lock(),
+        vec![moving_the_chair()]
+    );
+    assert_eq!(answered.recv().unwrap(), Ok(the_new_overrides));
+}
+
+/// A far side that is gone is asked no contents edit, and says why.
+#[test]
+fn a_contents_edit_is_refused_by_a_far_side_that_is_gone() {
+    let envelope =
+        OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(ProcessExecution::Reactive);
+    envelope.refuse_every_later_link_because_the_far_side_is_gone("it exited".to_string());
+
+    let refused =
+        envelope.ask_the_node_of_a_far_side_past_its_setup_command_to_edit_its_contents(
+            &moving_the_chair(),
+        );
+
+    assert!(
+        matches!(&refused, Err(NotHandedToTheFarSide::Refused(why)) if why.to_string().contains("it exited")),
+        "{:?}",
+        refused.err()
+    );
+}

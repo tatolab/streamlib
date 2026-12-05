@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
-    HelperProcessRestartsOnTheWire, NodeHealthOnTheWire,
+    HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeHealthOnTheWire,
 };
 
 use super::GraphRenders;
@@ -24,6 +24,10 @@ use crate::core::graph::NodeRunId;
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
 use crate::core::nodes::NodeState;
 use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
+
+/// What a node holds inside it, one row each, cloned cheaply each time the node's lifecycle
+/// loop takes its helper's report.
+pub type NodeContents = Arc<[NodeContentsRowOnTheWire]>;
 
 pub struct ObservableNodeState {
     current: Mutex<NodeState>,
@@ -42,6 +46,9 @@ pub struct ObservableNodeState {
     /// Why the node, running, is not ready, in its own words, while it says
     /// so; the runtime keeps its outputs flowing meanwhile.
     not_ready_because: Mutex<Option<String>>,
+    /// What the node holds inside it, as it last reported, such as a scene's prims; kept
+    /// while the node lives, so a client reads it while the node is not ready too.
+    contents: Mutex<Option<NodeContents>>,
     /// How the builds of the computed values of the node's body stand, for a node written as one
     /// function whose body ran, here or in its helper; read whenever its health is, so it shows
     /// with no frame run.
@@ -84,6 +91,7 @@ impl ObservableNodeState {
             helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
             process_raising_because: Mutex::new(None),
             not_ready_because: Mutex::new(None),
+            contents: Mutex::new(None),
             builds_of_its_computed_values: Mutex::new(None),
             state_changes_published_as: Mutex::new(None),
         }
@@ -398,6 +406,16 @@ impl ObservableNodeState {
         self.not_ready_because.lock().clone()
     }
 
+    /// Keep what the node holds inside it as it reports it, or forget it for `None`.
+    pub fn note_the_contents_of_the_node(&self, contents: Option<NodeContents>) {
+        *self.contents.lock() = contents;
+    }
+
+    /// What the node holds inside it, as it last reported.
+    pub fn contents_of_the_node(&self) -> Option<NodeContents> {
+        self.contents.lock().clone()
+    }
+
     pub fn transition_to_unless_already_failed(&self, state: NodeState) {
         if refuse_a_failure_without_its_cause(state) {
             return;
@@ -536,6 +554,18 @@ pub struct NodeNotReadyBecauseComponent(pub Arc<ObservableNodeState>);
 impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeNotReadyBecauseComponent {
     fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
         components.not_ready_because = self.0.why_the_node_is_not_ready();
+    }
+}
+
+/// What a node holds inside it, rendered as `contents`: its rows as it last reported them.
+pub struct NodeContentsComponent(pub Arc<ObservableNodeState>);
+
+impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeContentsComponent {
+    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
+        components.contents = self
+            .0
+            .contents_of_the_node()
+            .map(|contents| contents.to_vec());
     }
 }
 

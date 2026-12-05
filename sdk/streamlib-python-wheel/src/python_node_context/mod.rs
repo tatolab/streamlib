@@ -46,6 +46,7 @@ pub(crate) use link_data_access::{
 };
 pub(crate) use runtime_context::{
     PythonRuntimeContextFullAccess, PythonRuntimeContextLimitedAccess,
+    contents_editor_on_runtime_context, contents_report_on_runtime_context,
     limited_access_view_of_runtime_context_for_helper_process, not_ready_report_on_runtime_context,
     note_execution_mode_from_parent_on_runtime_context,
     note_stop_request_from_parent_on_runtime_context,

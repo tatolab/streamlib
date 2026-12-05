@@ -84,6 +84,10 @@ impl NodeInstance {
         self.0.why_the_node_is_not_ready_as_its_helper_reports()
     }
 
+    pub fn node_contents_as_its_helper_reports(&self) -> Option<crate::core::graph::NodeContents> {
+        self.0.node_contents_as_its_helper_reports()
+    }
+
     pub fn why_the_out_of_process_helper_died_on_its_own(&self) -> Option<String> {
         self.0.why_the_out_of_process_helper_died_on_its_own()
     }

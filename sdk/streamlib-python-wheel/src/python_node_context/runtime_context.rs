@@ -21,6 +21,7 @@ use streamlib::sdk::node_interpreter::{
     NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
     SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE,
 };
+use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
 /// The stream and node a helper's node is, as its parent named them at spawn;
 /// each is empty in a process no parent spawned.
@@ -115,6 +116,73 @@ fn record_a_not_ready_report(
     Ok(())
 }
 
+/// What a node last reported holding inside it, as the JSON rows the parent takes, and how many
+/// reports it has made, so its helper sends each new report to the parent once.
+#[derive(Debug, Default)]
+struct NodeContentsReport {
+    reports_made: u64,
+    contents_json: Option<String>,
+}
+
+/// What the node holds inside it, as it last reported on either view of its context.
+type NodeContentsReportShared = Arc<parking_lot::Mutex<NodeContentsReport>>;
+
+/// The callable the node edits what it holds inside it with, as it last named one on either
+/// view of its context; `None` for a node that edits no contents.
+type NodeContentsEditorShared = Arc<parking_lot::Mutex<Option<Py<PyAny>>>>;
+
+/// Keep the node's report of what it holds inside it, refusing rows of any other shape than
+/// `{"path": str, "kind": str, "properties": dict}`.
+fn record_a_contents_report(
+    python: Python<'_>,
+    contents_report: &NodeContentsReportShared,
+    rows: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let contents_json = match rows {
+        None => None,
+        Some(rows) => {
+            let not_rows = |refusal: &dyn std::fmt::Display| {
+                pyo3::exceptions::PyValueError::new_err(format!(
+                    "report_contents takes a list of rows, each a dict of `path` and `kind` \
+                     strings and an optional `properties` dict of JSON values: {refusal}"
+                ))
+            };
+            let dumps_keywords = pyo3::types::PyDict::new(python);
+            dumps_keywords.set_item("allow_nan", false)?;
+            let rows_json: String = python
+                .import("json")?
+                .call_method("dumps", (rows,), Some(&dumps_keywords))
+                .map_err(|refusal| not_rows(&refusal))?
+                .extract()?;
+            serde_json::from_str::<Vec<NodeContentsRowOnTheWire>>(&rows_json)
+                .map_err(|refusal| not_rows(&refusal))?;
+            Some(rows_json)
+        }
+    };
+    let mut report = contents_report.lock();
+    report.reports_made += 1;
+    report.contents_json = contents_json;
+    Ok(())
+}
+
+/// Keep `editor` as what edits the node's contents, refusing anything but a callable or `None`.
+fn record_a_contents_editor(
+    contents_editor: &NodeContentsEditorShared,
+    editor: Option<Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    if let Some(editor) = &editor
+        && !editor.is_callable()
+    {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "edit_contents_with takes a callable that edits the node's contents, or None",
+        ));
+    }
+    let replaced = std::mem::replace(&mut *contents_editor.lock(), editor.map(Bound::unbind));
+    // Dropped with the lock released, as the editor it replaces may name another as it goes.
+    drop(replaced);
+    Ok(())
+}
+
 #[pyclass(name = "RuntimeContextFullAccess", module = "tatolab.stream", frozen)]
 pub(crate) struct PythonRuntimeContextFullAccess {
     runtime_id: String,
@@ -132,6 +200,10 @@ pub(crate) struct PythonRuntimeContextFullAccess {
     stop_requested_by_parent: Arc<AtomicBool>,
     /// Shared with the limited-access view derived from this one.
     not_ready_report: NodeNotReadyReportShared,
+    /// Shared with the limited-access view derived from this one.
+    contents_report: NodeContentsReportShared,
+    /// Shared with the limited-access view derived from this one.
+    contents_editor: NodeContentsEditorShared,
 }
 
 /// The context a helper process hands its own node's privileged hooks.
@@ -225,6 +297,8 @@ pub(crate) fn open_runtime_context_full_access_for_helper_process(
             .map(|requester| requester.clone().unbind()),
         stop_requested_by_parent: Arc::new(AtomicBool::new(false)),
         not_ready_report: NodeNotReadyReportShared::default(),
+        contents_report: NodeContentsReportShared::default(),
+        contents_editor: NodeContentsEditorShared::default(),
     })
 }
 
@@ -253,7 +327,34 @@ pub(crate) fn limited_access_view_of_runtime_context_for_helper_process(
             .store_scoped_to_this_node
             .clone_ref(python),
         not_ready_report: Arc::clone(&full_access_context.not_ready_report),
+        contents_report: Arc::clone(&full_access_context.contents_report),
+        contents_editor: Arc::clone(&full_access_context.contents_editor),
     }
+}
+
+/// The callable the node edits what it holds inside it with, as it last named one with
+/// `edit_contents_with`; `None` for a node that edits no contents.
+#[pyfunction]
+pub(crate) fn contents_editor_on_runtime_context(
+    python: Python<'_>,
+    full_access_context: &Bound<'_, PythonRuntimeContextFullAccess>,
+) -> Option<Py<PyAny>> {
+    full_access_context
+        .get()
+        .contents_editor
+        .lock()
+        .as_ref()
+        .map(|editor| editor.clone_ref(python))
+}
+
+/// What the node last reported holding inside it: `(reports made, the rows as JSON)`, the rows
+/// `None` before its first report and after one that took them away.
+#[pyfunction]
+pub(crate) fn contents_report_on_runtime_context(
+    full_access_context: &Bound<'_, PythonRuntimeContextFullAccess>,
+) -> (u64, Option<String>) {
+    let report = full_access_context.get().contents_report.lock();
+    (report.reports_made, report.contents_json.clone())
 }
 
 /// What the node last reported on its context: `(reason, placeholder image
@@ -398,6 +499,23 @@ impl PythonRuntimeContextFullAccess {
         *self.not_ready_report.lock() = None;
     }
 
+    /// Report what the node holds inside it, such as a scene's prims: a list of rows, each
+    /// `{"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [1, 0, 0]}}`,
+    /// parents before their children. The graph shows them on the node until the next report;
+    /// `None` takes them away.
+    #[pyo3(signature = (rows))]
+    fn report_contents(&self, python: Python<'_>, rows: Option<Bound<'_, PyAny>>) -> PyResult<()> {
+        record_a_contents_report(python, &self.contents_report, rows.as_ref())
+    }
+
+    /// Name `editor` as what edits the node's contents when a client asks: called with the
+    /// edit, a dict, between two runs of the node, it answers the new value of the one input it
+    /// keeps the edit in, as `{input: value}`, or raises to refuse it. `None` edits none.
+    #[pyo3(signature = (editor))]
+    fn edit_contents_with(&self, editor: Option<Bound<'_, PyAny>>) -> PyResult<()> {
+        record_a_contents_editor(&self.contents_editor, editor)
+    }
+
     /// Lend `output_ports` and `input_ports` to the node's native code, and
     /// hand back the module host table it reaches them through, as a capsule
     /// `tatolab-module-sdk` reads.
@@ -451,6 +569,10 @@ pub(crate) struct PythonRuntimeContextLimitedAccess {
     store_scoped_to_this_node: Py<PythonStoreScopedToThisNode>,
     /// Shared with the full-access view this one was derived from.
     not_ready_report: NodeNotReadyReportShared,
+    /// Shared with the full-access view this one was derived from.
+    contents_report: NodeContentsReportShared,
+    /// Shared with the full-access view this one was derived from.
+    contents_editor: NodeContentsEditorShared,
 }
 
 #[pymethods]
@@ -539,5 +661,22 @@ impl PythonRuntimeContextLimitedAccess {
     /// Report the node ready again after `report_not_ready`.
     fn report_ready(&self) {
         *self.not_ready_report.lock() = None;
+    }
+
+    /// Report what the node holds inside it, such as a scene's prims: a list of rows, each
+    /// `{"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [1, 0, 0]}}`,
+    /// parents before their children. The graph shows them on the node until the next report;
+    /// `None` takes them away.
+    #[pyo3(signature = (rows))]
+    fn report_contents(&self, python: Python<'_>, rows: Option<Bound<'_, PyAny>>) -> PyResult<()> {
+        record_a_contents_report(python, &self.contents_report, rows.as_ref())
+    }
+
+    /// Name `editor` as what edits the node's contents when a client asks: called with the
+    /// edit, a dict, between two runs of the node, it answers the new value of the one input it
+    /// keeps the edit in, as `{input: value}`, or raises to refuse it. `None` edits none.
+    #[pyo3(signature = (editor))]
+    fn edit_contents_with(&self, editor: Option<Bound<'_, PyAny>>) -> PyResult<()> {
+        record_a_contents_editor(&self.contents_editor, editor)
     }
 }

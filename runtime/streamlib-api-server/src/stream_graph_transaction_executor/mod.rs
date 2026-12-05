@@ -55,6 +55,7 @@ use crate::mcp_project_change_feed::project_transaction_on_the_wire;
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
 
 mod connect_asked_at_a_level;
+mod contents_edits;
 mod former_port_names;
 mod graph_request_refusals;
 use graph_request_refusals::what_a_graph_action_names;
@@ -470,6 +471,11 @@ pub(crate) struct StreamGraphTransactionExecutor<'transaction> {
     pub(crate) async_runtime: &'transaction tokio::runtime::Handle,
 }
 
+/// Held by a transaction making a contents edit, from asking its first node to applying its
+/// last value set: a node answers each edit with the whole of the input it keeps it in, so two
+/// such transactions committed out of order would lose the earlier's edit.
+static CONTENTS_EDITS_IN_ORDER: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 impl StreamGraphTransactionExecutor<'_> {
     /// Apply `requests` as one transaction by `author`; committed under an `idempotency_key`
     /// the project's history already holds, it applies nothing and answers that transaction.
@@ -491,6 +497,25 @@ impl StreamGraphTransactionExecutor<'_> {
                 .into_iter()
                 .unzip();
         let stream_locations = the_location_of_each_listed_stream(listings);
+        let makes_a_contents_edit = requests
+            .iter()
+            .any(|request| matches!(request, StreamGraphAction::EditNodeContents { .. }));
+        // Held from the first node asked to the last value set applied, so contents edits are
+        // committed in the order their nodes made them.
+        let _contents_edits_in_order =
+            makes_a_contents_edit.then(|| CONTENTS_EDITS_IN_ORDER.lock());
+        if makes_a_contents_edit
+            && mode == GraphEditMode::Commit
+            && let Some(applied_before) = self.the_transaction_applied_before_under(
+                idempotency_key,
+                &stream_id_of_each_request,
+                &stream_locations,
+            )?
+        {
+            return Ok(applied_before);
+        }
+        let requests =
+            self.with_each_contents_edit_made_by_its_node(requests, &stream_id_of_each_request)?;
         self.apply_to_the_streams_each_names(
             requests,
             &stream_id_of_each_request,
@@ -506,6 +531,34 @@ impl StreamGraphTransactionExecutor<'_> {
                 &stream_locations,
             )
         })
+    }
+
+    /// The answer of the transaction the streams' project committed under `idempotency_key`,
+    /// looked up before any node is asked to make a contents edit, so a replay asks none;
+    /// `None` without a key or while the project holds none under it.
+    fn the_transaction_applied_before_under(
+        &self,
+        idempotency_key: Option<&ProjectActionIdempotencyKey>,
+        stream_id_of_each_request: &[String],
+        stream_locations: &HashMap<String, StreamLocation>,
+    ) -> Result<Option<GraphTransactionToolResult>, GraphTransactionRefusal> {
+        if idempotency_key.is_none() {
+            return Ok(None);
+        }
+        let mut stream_ids: Vec<String> = stream_id_of_each_request.to_vec();
+        stream_ids.dedup();
+        let project_repository = self
+            .the_one_project_the_streams_belong_to(&stream_ids, stream_locations)
+            .map_err(GraphTransactionRefusal::of_the_whole_transaction)?;
+        let project_repository_held = project_repository.lock();
+        Ok(project_repository_held
+            .the_transaction_applied_under_a_key_the_caller_sent(idempotency_key)?
+            .map(|applied_before| {
+                self.the_answer_of_a_graph_transaction_applied_before(
+                    project_repository_held.project_file().project,
+                    applied_before,
+                )
+            }))
     }
 
     /// Apply `requests`, each on the stream of the same place in `stream_id_of_each_request`,

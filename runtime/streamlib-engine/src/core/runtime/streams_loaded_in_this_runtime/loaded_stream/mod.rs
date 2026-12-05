@@ -38,6 +38,7 @@ use crate::core::runtime::{
 };
 use crate::core::{Error, Result};
 
+mod contents_edit_of_a_running_node;
 mod input_values_set_live;
 mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;

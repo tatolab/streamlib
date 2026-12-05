@@ -6,7 +6,9 @@
 use std::sync::Arc;
 
 use crate::core::error::{Error, PortDirection, Result};
-use crate::core::nodes::{OutOfProcessFarSideLinkDelivery, OutOfProcessLinkWireReply};
+use crate::core::nodes::{
+    ContentsEditAnswer, OutOfProcessFarSideLinkDelivery, OutOfProcessLinkWireReply,
+};
 
 use super::{
     OUT_OF_PROCESS_COMMAND_ID_FIELD, ParentSideOfOneSubprocessBridgeSharedByItsThreads,
@@ -172,6 +174,39 @@ impl OutOfProcessFarSideLinkDelivery for SubprocessBridgeLinkDelivery {
         }
         self.parent_side
             .write_frame_or_give_up_on_the_subprocess(&command)
+    }
+
+    /// Answered on its own rpc tag, like `wire_link`, and taken by the helper on its main
+    /// thread between two runs of its node, so the edit never races one.
+    fn ask_the_far_sides_node_to_edit_its_contents(
+        &self,
+        edit: &serde_json::Map<String, serde_json::Value>,
+        answer: std::sync::mpsc::SyncSender<ContentsEditAnswer>,
+    ) -> Result<()> {
+        if self.parent_side.the_subprocess_was_given_up_on() {
+            return Err(Error::Runtime(format!(
+                "node '{}' ({}) has failed, so it edits no contents",
+                self.node_display_name, self.parent_side.node_run_id
+            )));
+        }
+        let command_id = self.parent_side.mint_an_out_of_process_command_id();
+        // Registered before the send: the subprocess can answer the moment the frame lands.
+        self.parent_side
+            .contents_edits_awaiting_their_answer
+            .await_the_answer_to(command_id, answer);
+        let sent = self
+            .parent_side
+            .write_frame_or_give_up_on_the_subprocess(&serde_json::json!({
+                "cmd": "edit_contents",
+                OUT_OF_PROCESS_COMMAND_ID_FIELD: command_id,
+                "edit": edit,
+            }));
+        if sent.is_err() {
+            self.parent_side
+                .contents_edits_awaiting_their_answer
+                .forget(command_id);
+        }
+        sent
     }
 
     fn refuse_every_link_still_awaiting_the_far_sides_answer(&self, reason: &str) {

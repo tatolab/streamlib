@@ -36,9 +36,9 @@ pub use graph_answer_link_wire_types::{
 };
 pub use graph_answer_node_component_wire_types::{
     FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire, GraphNodeComponentsOnTheWire,
-    HelperProcessRestartsOnTheWire, NodeInstanceOnTheWire, NodeMetricsOnTheWire,
-    NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire, NodeStateOnTheWire,
-    NodeThreadHandleOnTheWire, ShaderNodeFusedGroupOnTheWire,
+    HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
+    NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
+    NodeStateOnTheWire, NodeThreadHandleOnTheWire, ShaderNodeFusedGroupOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, ConfigNodeReferenceEdgeOnTheWire,

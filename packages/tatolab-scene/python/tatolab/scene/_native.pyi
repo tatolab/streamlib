@@ -31,3 +31,10 @@ class SceneStage:
 
     def translate_of(self, prim_path: str) -> tuple[float, float, float] | None:
         """The composed value of the prim at `prim_path`'s `xformOp:translate`, or `None`."""
+
+    def set_translate(self, prim_path: str, translate: tuple[float, float, float]) -> None:
+        """Author `translate` as the prim at `prim_path`'s `xformOp:translate` in the override
+        layer. Raises `ValueError` for a prim the stage does not hold."""
+
+    def overrides_usda(self) -> str:
+        """The override layer, every edit made to the stage, as USDA text."""

@@ -1,10 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod contents_edits_awaiting_their_answer;
 mod lifecycle_commands_to_one_subprocess;
 mod subprocess_bridge_link_delivery;
 mod subprocess_bridge_reader_and_escalate_workers;
 
+use contents_edits_awaiting_their_answer::{
+    ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
+};
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
 pub(crate) use lifecycle_commands_to_one_subprocess::{
     LifecycleCommandAnsweredByAReply, LifecycleCommandFields, LifecycleCommandSent,
@@ -240,6 +244,14 @@ enum IncomingSubprocessFrame {
     LinkWireAnswerNamingNoCommand,
     /// A link's answer that names no link, so it answers no attempt.
     LinkWireAnswerNamingNoLink,
+    /// The answer to one `edit_contents` the host sent: the node's new input values, or why it
+    /// refused.
+    ContentsEditAnswer {
+        command_id: OutOfProcessCommandId,
+        answer: crate::core::nodes::ContentsEditAnswer,
+    },
+    /// A contents edit's answer that names no command, so it answers no caller.
+    ContentsEditAnswerNamingNoCommand,
     /// The answer to a lifecycle command, forwarded to the main thread.
     LifecycleReply,
 }
@@ -255,6 +267,12 @@ fn classify_an_incoming_subprocess_frame(msg: &serde_json::Value) -> IncomingSub
                 IncomingSubprocessFrame::EscalateRequestBuildingAKernel
             }
             _ => IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer,
+        };
+    }
+    if let Some(answer) = the_contents_edit_answer_a_frame_carries(msg) {
+        return match out_of_process_command_id_of(msg) {
+            Some(command_id) => IncomingSubprocessFrame::ContentsEditAnswer { command_id, answer },
+            None => IncomingSubprocessFrame::ContentsEditAnswerNamingNoCommand,
         };
     }
     let outcome = match rpc {
@@ -310,6 +328,8 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     socket_for_shutting_down: UnixStream,
     the_subprocess_was_given_up_on: AtomicBool,
     links_awaiting_their_wire_reply: LinksAwaitingTheirOutOfProcessWireReply,
+    /// The contents edits the subprocess's node still owes an answer for.
+    contents_edits_awaiting_their_answer: ContentsEditsAwaitingTheirAnswer,
     /// The id the next command expecting an answer goes out with, shared by
     /// lifecycle commands and link wiring so one id never names two commands.
     next_out_of_process_command_id: AtomicU64,
@@ -328,6 +348,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             socket_for_shutting_down,
             the_subprocess_was_given_up_on: AtomicBool::new(false),
             links_awaiting_their_wire_reply: LinksAwaitingTheirOutOfProcessWireReply::default(),
+            contents_edits_awaiting_their_answer: ContentsEditsAwaitingTheirAnswer::default(),
             next_out_of_process_command_id: AtomicU64::new(1),
         })
     }
@@ -354,6 +375,12 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             &self.node_run_id,
             how_the_subprocess_was_noticed_gone,
         );
+        self.contents_edits_awaiting_their_answer
+            .refuse_every_edit_still_awaiting_an_answer(&format!(
+                "the helper process hosting '{}' {how_the_subprocess_was_noticed_gone} before its \
+                 node answered the edit",
+                self.node_run_id
+            ));
     }
 
     /// Write one frame whole, giving the subprocess up when it cannot be
