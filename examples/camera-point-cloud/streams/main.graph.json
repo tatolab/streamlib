@@ -157,7 +157,7 @@
       },
       "type": "imports/core-nodes/core_nodes.filters:Blur",
       "input_values": {
-        "radius": 0.01
+        "radius": 0.03
       }
     },
     {
@@ -172,7 +172,7 @@
       },
       "type": "imports/core-nodes/core_nodes.composite:BlendAdd",
       "input_values": {
-        "amount": 0.8
+        "amount": 1.0
       }
     },
     {
