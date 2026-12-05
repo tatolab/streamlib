@@ -153,8 +153,8 @@ pub enum StreamGraphChangeKindOnTheWire {
     /// The stream started, its start was refused, or it ended.
     StartedOrEnded,
     /// A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not
-    /// ready, or a link's state changed; sent at most once every 500 ms per stream, and the
-    /// client reads the graph again.
+    /// ready, what it holds, or a link's state changed; sent at most once every 500 ms per
+    /// stream, and the client reads the graph again.
     DropsRaisesOrLinkStatesChanged,
     /// The connection missed changes, or the stream was loaded again or unloaded, and the client
     /// reads the graph again.
