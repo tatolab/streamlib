@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import traceback
 from collections.abc import Collection
@@ -235,6 +236,11 @@ class HostedNode:
         `KeyboardInterrupt` the parent's shutdown ladder delivers to a callback
         that outran its budget: the bag in flight is lost and the rungs behind
         it still run.
+
+        The answered exception keeps where it was raised but none of the
+        hook's local variables: a frame it read stays claimed while anything
+        holds them, and the caller's own frame closes a reference cycle through
+        the traceback that only an old-generation collection would free.
         """
         if hook_name not in self._declared_hooks:
             return None
@@ -251,6 +257,7 @@ class HostedNode:
                 error=str(hook_failure),
                 traceback=traceback.format_exc(),
             )
+            _let_go_of_the_locals_each_frame_of_a_raise_held(hook_failure)
             return hook_failure
         return None
 
@@ -376,6 +383,35 @@ def _host_a_node_function(
     return HostedNode(
         running, full_access_context, limited_access_context, fields, a_node_function=True
     )
+
+
+_GENERATOR_LIKE_CODE_FLAGS = (
+    inspect.CO_GENERATOR | inspect.CO_COROUTINE | inspect.CO_ASYNC_GENERATOR
+)
+
+
+def _let_go_of_the_locals_each_frame_of_a_raise_held(raised: BaseException) -> None:
+    """Clear the local variables of every finished frame in `raised`'s traceback and in those
+    of the exceptions it was raised from or while handling, keeping each file and line.
+
+    A generator's or coroutine's frame is left alone: clearing it closes one the node may still
+    be running, and one the raise left already let go of its locals."""
+    seen: "set[int]" = set()
+    pending: "list[Optional[BaseException]]" = [raised]
+    while pending:
+        exception = pending.pop()
+        if exception is None or id(exception) in seen:
+            continue
+        seen.add(id(exception))
+        held = exception.__traceback__
+        while held is not None:
+            if not held.tb_frame.f_code.co_flags & _GENERATOR_LIKE_CODE_FLAGS:
+                try:
+                    held.tb_frame.clear()
+                except RuntimeError:
+                    pass  # A frame still running, such as the hook caller's own, keeps its locals.
+            held = held.tb_next
+        pending.extend((exception.__cause__, exception.__context__))
 
 
 def the_words_a_process_raise_is_shown_in(raised: BaseException) -> str:
