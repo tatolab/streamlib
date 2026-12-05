@@ -524,6 +524,32 @@ fn a_link_into_a_groups_count_is_refused_as_taking_no_wire() {
     }
 }
 
+/// A link a saved graph holds into a group's count is kept, so the graph opens, and changes no
+/// slot.
+///
+/// Mental-revert: judging a saved graph's link into the count as one made now refuses it, and
+/// the whole graph fails to open.
+#[test]
+fn a_saved_graphs_link_into_a_groups_count_is_kept_and_changes_no_slot() {
+    register_the_pin_group_fixture_node_types();
+    let compiler = Arc::new(Compiler::new());
+    let mixer = a_node_with_values(&compiler, LAYER_MIXER, holding_the_count(1));
+    let source = a_node_of(&compiler, FLOAT_SOURCE);
+
+    connect_a_link_of_a_saved_graph_on_this_thread(
+        &compiler,
+        OutputLinkPortRef::new(source, "value"),
+        InputLinkPortRef::new(mixer.clone(), "layers"),
+    )
+    .and_then(super::ALinkConnectedOrSetAside::connected)
+    .expect("a saved graph's link into the count is kept");
+
+    assert_eq!(
+        the_ports_of(&compiler, &mixer, PortDirection::Input),
+        ["layers", "layers.0.layer"]
+    );
+}
+
 /// `graph` and `describe_node_types` both say a group's count takes no wire, and each slot's
 /// input still does.
 ///

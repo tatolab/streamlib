@@ -245,11 +245,21 @@ impl GraphNode {
 
     /// Refuse a link into input `input` when it is a setting that takes no wire: one of a type
     /// no message carries, every setting of a node type of the graph itself, which names a port of its stream or a variable rather than running on a value, and a pin group's count.
-    pub(crate) fn refuse_a_link_into_a_setting(&self, input: &str) -> crate::core::Result<()> {
+    /// A link a saved graph holds into a pin group's count is kept, so a graph saved while a count
+    /// took a wire still opens; the link changes no slot.
+    pub(crate) fn refuse_a_link_into_a_setting(
+        &self,
+        input: &str,
+        a_link_connected: crate::core::graph::ALinkConnected,
+    ) -> crate::core::Result<()> {
+        let pin_groups: &[crate::core::descriptors::PinGroupDescriptor] = match a_link_connected {
+            crate::core::graph::ALinkConnected::MadeNow => &self.pin_groups,
+            crate::core::graph::ALinkConnected::OfASavedGraph => &[],
+        };
         refuse_a_link_into_a_port_taking_no_wire(
             self.input_port(input),
             &self.node_type,
-            &self.pin_groups,
+            pin_groups,
             &self.display_name,
         )
     }

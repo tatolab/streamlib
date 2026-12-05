@@ -26,10 +26,12 @@ pub(super) fn refuse_a_source_this_graph_cannot_take(
 }
 
 /// Refuse `to` when the graph holds no node of its id, or none with an input of its name, or
-/// the input is a setting that takes no wire.
+/// the input is a setting that takes no wire, as a link connected as `a_link_connected` is
+/// judged.
 pub(super) fn refuse_a_destination_this_graph_cannot_take(
     graph: &crate::core::graph::Graph,
     to: &InputLinkPortRef,
+    a_link_connected: crate::core::graph::ALinkConnected,
 ) -> Result<()> {
     let to_node = graph
         .traversal()
@@ -43,5 +45,5 @@ pub(super) fn refuse_a_destination_this_graph_cannot_take(
             direction: PortDirection::Input,
         });
     }
-    to_node.refuse_a_link_into_a_setting(to.port_name())
+    to_node.refuse_a_link_into_a_setting(to.port_name(), a_link_connected)
 }
