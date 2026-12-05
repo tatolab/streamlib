@@ -174,7 +174,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          900,
+          1000,
           300
         ]
       },
@@ -189,7 +189,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          1150,
+          1250,
           150
         ]
       },
@@ -201,7 +201,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          1400,
+          1500,
           150
         ]
       },
@@ -214,7 +214,7 @@
         "contract": 1,
         "position": [
           500,
-          400
+          560
         ]
       },
       "type": "imports/core-nodes/core_nodes.solid_color:SolidColor"
@@ -225,7 +225,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          650,
+          750,
           150
         ]
       },
