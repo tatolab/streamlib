@@ -433,6 +433,32 @@ fn the_failure_reason_renders_only_once_the_node_has_failed() {
 }
 
 #[test]
+fn the_contents_render_as_the_node_last_reported_them_and_go_once_it_takes_them_away() {
+    let state = Arc::new(ObservableNodeState::new(NodeState::Running));
+    let rendered = NodeContentsComponent(Arc::clone(&state));
+    assert_eq!(the_rendering_of(&rendered), JsonValue::Null);
+
+    let chair = NodeContentsRowOnTheWire {
+        path: "/World/Chair".into(),
+        kind: "Xform".into(),
+        properties: serde_json::json!({ "translate": [1.0, 0.0, 0.0] })
+            .as_object()
+            .cloned()
+            .unwrap(),
+    };
+    state.note_the_contents_of_the_node(Some(vec![chair].into()));
+    assert_eq!(
+        the_rendering_of(&rendered),
+        serde_json::json!([
+            { "path": "/World/Chair", "kind": "Xform", "properties": { "translate": [1.0, 0.0, 0.0] } }
+        ])
+    );
+
+    state.note_the_contents_of_the_node(None);
+    assert_eq!(the_rendering_of(&rendered), JsonValue::Null);
+}
+
+#[test]
 fn a_raise_renders_beside_a_running_state_until_process_runs_cleanly() {
     let state = Arc::new(ObservableNodeState::new(NodeState::Running));
     let rendered = ProcessRaisingBecauseComponent(Arc::clone(&state));

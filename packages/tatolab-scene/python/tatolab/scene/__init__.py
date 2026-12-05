@@ -40,11 +40,12 @@ __all__ = ["Scene"]
 #: to try again a file it could not open. It sends nothing between, as its output keeps its prims.
 SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
 
-#: How long a `Scene` keeps a stage an edit changed while its `overrides` input still holds the
-#: text from before the edit, waiting for the runtime to set the text the edit answered. Longer
-#: than the runtime waits on the edit's answer, so a set still on its way is never raced; a set
-#: that never comes reopens the stage from the inputs as they are.
-SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S = 10.0
+#: How long after answering its last edit a `Scene` keeps the stage that edit changed while its
+#: `overrides` input has not yet caught up, waiting for the runtime to set what it answered. The
+#: runtime sets an answer as soon as it lands, so this only bounds a set that never comes, as
+#: for an answer given too late, or an undo of the edit that landed before the node looked: past
+#: it, the stage reopens from the inputs as they are.
+SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S = 2.0
 
 
 class _OpenedFrom(NamedTuple):
@@ -161,30 +162,45 @@ def Scene(
     opened: "_OpenedScene | None" = None
     # Whether an edit changed the open stage since its prims were last handed on.
     edited_since_the_prims_were_handed_on = False
-    # The inputs the open stage was opened or last edited from, and until when they stand for
-    # the stage while the value set of its last edit is on its way.
-    standing_in_until_the_edit_arrives: "tuple[_OpenedFrom, float] | None" = None
+    # While the value sets of edits made on the open stage are on their way, the `overrides`
+    # texts the input passes through to catch up with the stage, oldest first: the text from
+    # before the first edit, then each answered. The input showing any of them at or after the
+    # last it showed is still catching up; any other text is a change from elsewhere.
+    overrides_on_their_way: "list[str]" = []
+    # Until when the input is given to catch up, from the last edit answered.
+    on_their_way_until = 0.0
     editor_named = False
 
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
-        nonlocal opened_from, edited_since_the_prims_were_handed_on
-        nonlocal standing_in_until_the_edit_arrives
+        nonlocal opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
         path, translate = the_translate_an_edit_moves_a_prim_to(edit)
         if opened is None or opened_from is None:
             raise ValueError("Scene has no scene open, so it moves no prim")
         opened.stage.set_translate(path, translate)
         overrides_after_the_edit = opened.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing
-        # again; until it arrives, the inputs from before the edit stand for the stage.
-        if standing_in_until_the_edit_arrives is None:
-            standing_in_until_the_edit_arrives = (opened_from, 0.0)
-        standing_in_until_the_edit_arrives = (
-            standing_in_until_the_edit_arrives[0],
-            time.monotonic() + SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S,
-        )
+        # again, nor does any text the input passes through on its way there.
+        if not overrides_on_their_way:
+            overrides_on_their_way.append(opened_from.overrides)
+        overrides_on_their_way.append(overrides_after_the_edit)
+        on_their_way_until = time.monotonic() + SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S
         opened_from = opened_from._replace(overrides=overrides_after_the_edit)
         edited_since_the_prims_were_handed_on = True
         return {"overrides": overrides_after_the_edit}
+
+    def still_catching_up_with_the_stage(wanted: _OpenedFrom) -> bool:
+        """Whether `wanted` is the inputs on their way to the open stage's edits, dropping
+        the texts it has passed; once caught up, given up on, or changed from elsewhere, none
+        is on its way any more."""
+        if opened_from is None or wanted.scene != opened_from.scene:
+            overrides_on_their_way.clear()
+            return False
+        if wanted.overrides in overrides_on_their_way and time.monotonic() < on_their_way_until:
+            del overrides_on_their_way[: overrides_on_their_way.index(wanted.overrides)]
+            if len(overrides_on_their_way) > 1:
+                return True
+        overrides_on_their_way.clear()
+        return False
 
     def hand_on_the_prims(ctx: RuntimeContextLimitedAccess, rows: "list[NodeContentsRow]") -> "list[str]":
         lines = [line_of_the_prim(row) for row in rows]
@@ -194,7 +210,6 @@ def Scene(
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal opened_from, opened, edited_since_the_prims_were_handed_on, editor_named
-        nonlocal standing_in_until_the_edit_arrives
         if not editor_named:
             ctx.edit_contents_with(edit_the_contents)
             editor_named = True
@@ -202,19 +217,16 @@ def Scene(
         if chosen is None:
             if opened is not None:
                 ctx.report_contents(None)
-            opened_from, opened, standing_in_until_the_edit_arrives = None, None, None
+            opened_from, opened = None, None
+            overrides_on_their_way.clear()
             ctx.report_not_ready(
                 "Scene names no scene file. To fix: set its `scene` input to a .usd, .usda, "
                 ".usdc, .usdz, .gltf or .glb file imported into the project"
             )
             return
         wanted = _OpenedFrom(chosen, overrides.get())
-        if standing_in_until_the_edit_arrives is not None:
-            stands_in, until = standing_in_until_the_edit_arrives
-            if wanted == opened_from or time.monotonic() >= until:
-                standing_in_until_the_edit_arrives = None
-            elif wanted == stands_in:
-                wanted = opened_from
+        if overrides_on_their_way and still_catching_up_with_the_stage(wanted):
+            wanted = opened_from
         if wanted == opened_from:
             if edited_since_the_prims_were_handed_on and opened is not None:
                 hand_on_the_prims(ctx, rows_of_the_prims(opened.stage))
@@ -228,12 +240,13 @@ def Scene(
             if opened is not None:
                 ctx.report_contents(None)
             # Forgotten, so going back to the inputs it last opened with opens them again.
-            opened_from, opened, standing_in_until_the_edit_arrives = None, None, None
+            opened_from, opened = None, None
+            overrides_on_their_way.clear()
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return
         opened, opened_from = opening, wanted
         edited_since_the_prims_were_handed_on = False
-        standing_in_until_the_edit_arrives = None
+        overrides_on_their_way.clear()
         lines = hand_on_the_prims(ctx, rows)
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
         ctx.report_ready()

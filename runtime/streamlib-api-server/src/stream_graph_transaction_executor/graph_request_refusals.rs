@@ -28,7 +28,7 @@ use crate::refusal_code_and_place::RefusalCodeAndPlace;
 /// It also names the stream and the level the operation edits, by the stream id and the path of
 /// placed streams, when its caller knows them, and whether that level holds, by UUID, the node
 /// at each end of the link it names, so a refusal can suggest a call into them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct WhatAGraphOperationNames {
     pub(super) node: Option<String>,
     node_unless_the_refusal_names_one: Option<String>,

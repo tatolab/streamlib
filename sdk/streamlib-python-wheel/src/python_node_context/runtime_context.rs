@@ -138,29 +138,43 @@ fn record_a_contents_report(
     contents_report: &NodeContentsReportShared,
     rows: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
-    let contents_json =
-        match rows {
-            None => None,
-            Some(rows) => {
-                let rows_json: String = python
-                    .import("json")?
-                    .call_method1("dumps", (rows,))?
-                    .extract()?;
-                let rows: Vec<NodeContentsRowOnTheWire> =
-                serde_json::from_str(&rows_json).map_err(|refusal| {
+    let contents_json = match rows {
+        None => None,
+        Some(rows) => {
+            let rows_json: String = python
+                .import("json")?
+                .call_method1("dumps", (rows,))?
+                .extract()?;
+            serde_json::from_str::<Vec<NodeContentsRowOnTheWire>>(&rows_json).map_err(
+                |refusal| {
                     pyo3::exceptions::PyValueError::new_err(format!(
                         "report_contents takes a list of rows, each a dict of `path` and `kind` \
                          strings and an optional `properties` dict: {refusal}"
                     ))
-                })?;
-                Some(serde_json::to_string(&rows).map_err(|refusal| {
-                    pyo3::exceptions::PyValueError::new_err(refusal.to_string())
-                })?)
-            }
-        };
+                },
+            )?;
+            Some(rows_json)
+        }
+    };
     let mut report = contents_report.lock();
     report.reports_made += 1;
     report.contents_json = contents_json;
+    Ok(())
+}
+
+/// Keep `editor` as what edits the node's contents, refusing anything but a callable or `None`.
+fn record_a_contents_editor(
+    contents_editor: &NodeContentsEditorShared,
+    editor: Option<Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    if let Some(editor) = &editor
+        && !editor.is_callable()
+    {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "edit_contents_with takes a callable that edits the node's contents, or None",
+        ));
+    }
+    *contents_editor.lock() = editor.map(Bound::unbind);
     Ok(())
 }
 
@@ -494,15 +508,7 @@ impl PythonRuntimeContextFullAccess {
     /// keeps the edit in, as `{input: value}`, or raises to refuse it. `None` edits none.
     #[pyo3(signature = (editor))]
     fn edit_contents_with(&self, editor: Option<Bound<'_, PyAny>>) -> PyResult<()> {
-        if let Some(editor) = &editor
-            && !editor.is_callable()
-        {
-            return Err(pyo3::exceptions::PyTypeError::new_err(
-                "edit_contents_with takes a callable that edits the node's contents, or None",
-            ));
-        }
-        *self.contents_editor.lock() = editor.map(Bound::unbind);
-        Ok(())
+        record_a_contents_editor(&self.contents_editor, editor)
     }
 
     /// Lend `output_ports` and `input_ports` to the node's native code, and
@@ -666,14 +672,6 @@ impl PythonRuntimeContextLimitedAccess {
     /// keeps the edit in, as `{input: value}`, or raises to refuse it. `None` edits none.
     #[pyo3(signature = (editor))]
     fn edit_contents_with(&self, editor: Option<Bound<'_, PyAny>>) -> PyResult<()> {
-        if let Some(editor) = &editor
-            && !editor.is_callable()
-        {
-            return Err(pyo3::exceptions::PyTypeError::new_err(
-                "edit_contents_with takes a callable that edits the node's contents, or None",
-            ));
-        }
-        *self.contents_editor.lock() = editor.map(Bound::unbind);
-        Ok(())
+        record_a_contents_editor(&self.contents_editor, editor)
     }
 }

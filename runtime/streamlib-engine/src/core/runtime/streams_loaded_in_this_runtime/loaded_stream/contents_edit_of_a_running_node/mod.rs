@@ -5,6 +5,8 @@
 //! makes the edit and answers the new value of each input it keeps the edit in, which its
 //! caller then sets as any other input value is set.
 
+use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -43,7 +45,7 @@ impl LoadedStreamInThisRuntime {
             };
             let node_name = edited.display_name.clone();
             match edited.get::<OutOfProcessLinkWiringComponent>() {
-                Some(link_wiring) => (node_name, std::sync::Arc::clone(&link_wiring.0)),
+                Some(link_wiring) => (node_name, Arc::clone(&link_wiring.0)),
                 None if edited.get::<NodeInstanceComponent>().is_some() => {
                     return Err(Error::NotSupported(format!(
                         "`{node_name}` runs in the runtime's own process, and only a node in a \
@@ -76,9 +78,14 @@ impl LoadedStreamInThisRuntime {
             Ok(Err(why_the_node_refused)) => Err(Error::Runtime(format!(
                 "`{node_name}` refused the edit: {why_the_node_refused}"
             ))),
-            Err(_) => Err(Error::Runtime(format!(
+            // The answer still owed is dropped when it lands or the helper is given up on; a
+            // node that made the edit late keeps it only until it sees no value set follow.
+            Err(RecvTimeoutError::Timeout) => Err(Error::Runtime(format!(
                 "`{node_name}` did not answer the edit within {} s",
                 A_NODE_ANSWERS_A_CONTENTS_EDIT_WITHIN.as_secs()
+            ))),
+            Err(RecvTimeoutError::Disconnected) => Err(Error::Runtime(format!(
+                "`{node_name}` gave no answer to the edit: its helper was given up on"
             ))),
         }
     }

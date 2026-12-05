@@ -25,8 +25,8 @@ use crate::core::json_schema::GraphNodeComponentsOnTheWire;
 use crate::core::nodes::NodeState;
 use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
 
-/// What a node holds inside it, one row each, shared without a copy between the node's report
-/// and each answer that renders it.
+/// What a node holds inside it, one row each, cloned cheaply each time the node's lifecycle
+/// loop takes its helper's report.
 pub type NodeContents = Arc<[NodeContentsRowOnTheWire]>;
 
 pub struct ObservableNodeState {

@@ -320,6 +320,51 @@ def test_an_edit_whose_value_set_never_comes_leaves_the_stage_as_the_inputs_are(
     assert len(logged) == 2, "the stage reopens from the inputs as they are"
 
 
+def moved_along_x(path: str, x: float) -> "dict[str, Any]":
+    return {"path": path, "properties": {"translate": [x, 0, 0]}}
+
+
+def test_edits_faster_than_a_frame_build_on_each_other_and_open_no_stage_again(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    first = ctx.editor(moved_along_x("/World/Chair", 2))
+    overrides.value = first["overrides"]
+    second = ctx.editor(moved_along_x("/World", 9))
+    each_frame(ctx)
+    overrides.value = second["overrides"]
+    third = ctx.editor(moved_along_x("/World/Chair", 5))
+    each_frame(ctx)
+    overrides.value = third["overrides"]
+    each_frame(ctx)
+
+    assert "(9, 0, 0)" in third["overrides"] and "(5, 0, 0)" in third["overrides"], third
+    assert prims.writes[-1] == ["/World Xform translate=(9, 0, 0)", "/World/Chair Xform translate=(5, 0, 0)"]
+    assert len(logged) == 1, "no edit's value set opens the stage again"
+
+
+def test_a_change_of_the_overrides_from_elsewhere_while_an_edit_is_on_its_way_opens_it(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    ctx.editor(moved_along_x("/World/Chair", 2))
+    overrides.value = CHAIR_MOVED_OVERRIDES
+    each_frame(ctx)
+
+    assert len(logged) == 2, "text the node never answered opens the stage from it"
+    assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"]
+
+
 @pytest.mark.parametrize(
     ("edit", "reason"),
     [

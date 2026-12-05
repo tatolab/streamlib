@@ -480,7 +480,12 @@ pub enum StreamGraphAction<Stream = Uuid> {
     EditNodeContents {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(
+            feature = "mcp-tool-json-schema",
+            schemars(
+                description = "Leave out, or `[]`: only a node of the stream's own level runs, so only it edits its contents."
+            )
+        )]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
         #[cfg_attr(

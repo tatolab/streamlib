@@ -143,6 +143,26 @@ struct AnswerOwedForOneLinkEnd {
 }
 
 impl RecordedLinksAndHowTheNextReachesTheFarSide {
+    /// The delivery a far side past its setup command takes a command through; refused, as its
+    /// node not running yet, before the setup command has gone out, and with the reason once
+    /// the far side is gone.
+    fn delivery_past_its_setup_command(
+        &self,
+    ) -> std::result::Result<&dyn OutOfProcessFarSideLinkDelivery, NotHandedToTheFarSide> {
+        match &self.how_a_link_reaches_the_far_side {
+            HowALinkReachesTheFarSide::HandedOverTo(delivery) => Ok(delivery.as_ref()),
+            HowALinkReachesTheFarSide::RidesTheSetupCommand
+            | HowALinkReachesTheFarSide::WaitsForTheSetupCommandToGoOut(_) => {
+                Err(NotHandedToTheFarSide::NotSetUpYet)
+            }
+            HowALinkReachesTheFarSide::RefusedBecauseTheFarSideIsGone(reason) => {
+                Err(NotHandedToTheFarSide::Refused(crate::core::Error::Runtime(
+                    format!("its helper is gone: {reason}"),
+                )))
+            }
+        }
+    }
+
     fn links_facing(&mut self, port_direction: crate::core::PortDirection) -> &mut Vec<JsonValue> {
         match port_direction {
             crate::core::PortDirection::Input => &mut self.input_links,
@@ -675,20 +695,10 @@ impl OutOfProcessLinkWiringEnvelope {
         let recorded = self
             .recorded_links_and_how_the_next_reaches_the_far_side
             .lock();
-        match &recorded.how_a_link_reaches_the_far_side {
-            HowALinkReachesTheFarSide::HandedOverTo(delivery) => delivery
-                .hand_over_the_unlinked_input_values(&recorded.unlinked_input_values, fired)
-                .map_err(NotHandedToTheFarSide::Refused),
-            HowALinkReachesTheFarSide::RidesTheSetupCommand
-            | HowALinkReachesTheFarSide::WaitsForTheSetupCommandToGoOut(_) => {
-                Err(NotHandedToTheFarSide::NotSetUpYet)
-            }
-            HowALinkReachesTheFarSide::RefusedBecauseTheFarSideIsGone(reason) => {
-                Err(NotHandedToTheFarSide::Refused(crate::core::Error::Runtime(
-                    format!("its helper is gone: {reason}"),
-                )))
-            }
-        }
+        recorded
+            .delivery_past_its_setup_command()?
+            .hand_over_the_unlinked_input_values(&recorded.unlinked_input_values, fired)
+            .map_err(NotHandedToTheFarSide::Refused)
     }
 
     /// Ask the node of a far side past its setup command to edit what it holds inside it as
@@ -702,24 +712,12 @@ impl OutOfProcessLinkWiringEnvelope {
         let recorded = self
             .recorded_links_and_how_the_next_reaches_the_far_side
             .lock();
-        match &recorded.how_a_link_reaches_the_far_side {
-            HowALinkReachesTheFarSide::HandedOverTo(delivery) => {
-                let (answer, answered) = std::sync::mpsc::sync_channel(1);
-                delivery
-                    .ask_the_far_sides_node_to_edit_its_contents(edit, answer)
-                    .map_err(NotHandedToTheFarSide::Refused)?;
-                Ok(answered)
-            }
-            HowALinkReachesTheFarSide::RidesTheSetupCommand
-            | HowALinkReachesTheFarSide::WaitsForTheSetupCommandToGoOut(_) => {
-                Err(NotHandedToTheFarSide::NotSetUpYet)
-            }
-            HowALinkReachesTheFarSide::RefusedBecauseTheFarSideIsGone(reason) => {
-                Err(NotHandedToTheFarSide::Refused(crate::core::Error::Runtime(
-                    format!("its helper is gone: {reason}"),
-                )))
-            }
-        }
+        let delivery = recorded.delivery_past_its_setup_command()?;
+        let (answer, answered) = std::sync::mpsc::sync_channel(1);
+        delivery
+            .ask_the_far_sides_node_to_edit_its_contents(edit, answer)
+            .map_err(NotHandedToTheFarSide::Refused)?;
+        Ok(answered)
     }
 
     /// The function node island recorded under `link_id`, as it was recorded

@@ -48,6 +48,15 @@ pub(super) fn the_value_set_a_contents_edit_comes_to(
         &Map<String, Value>,
     ) -> streamlib::sdk::error::Result<Map<String, Value>>,
 ) -> Result<StreamGraphAction, GraphTransactionRefusal> {
+    let names = match &request {
+        StreamGraphAction::EditNodeContents { .. } => {
+            graph_request_refusals::what_a_graph_action_names(&request)
+        }
+        _ => return Ok(request),
+    };
+    let refused = |refusal: GraphRequestRefusal| {
+        GraphTransactionRefusal::of_the_operation(request_index, names.clone(), refusal)
+    };
     let StreamGraphAction::EditNodeContents {
         stream,
         level,
@@ -56,20 +65,6 @@ pub(super) fn the_value_set_a_contents_edit_comes_to(
     } = request
     else {
         return Ok(request);
-    };
-    let refused = |refusal: GraphRequestRefusal| {
-        GraphTransactionRefusal::of_the_operation(
-            request_index,
-            graph_request_refusals::what_a_graph_action_names(
-                &StreamGraphAction::<Uuid>::EditNodeContents {
-                    stream,
-                    level: level.clone(),
-                    node: node.clone(),
-                    edit: Map::new(),
-                },
-            ),
-            refusal,
-        )
     };
     if !level.is_empty() {
         return Err(refused(
@@ -91,7 +86,8 @@ pub(super) fn the_value_set_a_contents_edit_comes_to(
     let input_values =
         edit_by_the_node(node_uuid, &edit).map_err(|refusal| refused(refusal.into()))?;
     let inputs_answered = input_values.len();
-    let (Some((input, value)), 1) = (input_values.into_iter().next(), inputs_answered) else {
+    let mut answered = input_values.into_iter();
+    let (Some((input, value)), None) = (answered.next(), answered.next()) else {
         return Err(refused(
             format!(
                 "node `{node}` answered the edit with the values of {inputs_answered} inputs, and \

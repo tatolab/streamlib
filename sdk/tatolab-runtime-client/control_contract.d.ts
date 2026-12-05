@@ -2028,7 +2028,7 @@ export type StreamGraphAction = ({
    */
   stream: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * Leave out, or `[]`: only a node of the stream's own level runs, so only it edits its contents.
    */
   level?: Array<string>;
   /**
