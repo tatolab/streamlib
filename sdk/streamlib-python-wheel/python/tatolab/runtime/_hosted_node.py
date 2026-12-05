@@ -235,6 +235,11 @@ class HostedNode:
         `KeyboardInterrupt` the parent's shutdown ladder delivers to a callback
         that outran its budget: the bag in flight is lost and the rungs behind
         it still run.
+
+        The answered exception keeps where it was raised but none of the
+        hook's local variables: a frame it read stays claimed while anything
+        holds them, and the caller's own frame closes a reference cycle through
+        the traceback that only an old-generation collection would free.
         """
         if hook_name not in self._declared_hooks:
             return None
@@ -251,6 +256,7 @@ class HostedNode:
                 error=str(hook_failure),
                 traceback=traceback.format_exc(),
             )
+            _let_go_of_the_locals_each_frame_of_a_raise_held(hook_failure)
             return hook_failure
         return None
 
@@ -376,6 +382,20 @@ def _host_a_node_function(
     return HostedNode(
         running, full_access_context, limited_access_context, fields, a_node_function=True
     )
+
+
+def _let_go_of_the_locals_each_frame_of_a_raise_held(raised: BaseException) -> None:
+    """Clear the local variables of every finished frame in `raised`'s traceback and in those
+    of the exceptions it was raised from or while handling, keeping each file and line."""
+    seen: "set[int]" = set()
+    pending: "list[Optional[BaseException]]" = [raised]
+    while pending:
+        exception = pending.pop()
+        if exception is None or id(exception) in seen:
+            continue
+        seen.add(id(exception))
+        traceback.clear_frames(exception.__traceback__)
+        pending.extend((exception.__cause__, exception.__context__))
 
 
 def the_words_a_process_raise_is_shown_in(raised: BaseException) -> str:

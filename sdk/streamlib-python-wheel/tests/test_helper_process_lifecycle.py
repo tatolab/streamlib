@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 
+import gc
 import json
 import os
 import resource
@@ -380,6 +381,66 @@ def test_a_process_that_keeps_raising_is_reported_once_and_cleared_once_it_runs_
     assert answers == ["stopped", "done"]
     lifecycle_thread.join(timeout=5.0)
     assert not lifecycle_thread.is_alive()
+
+
+def test_a_process_that_raises_lets_go_of_each_frame_it_read(stand_in_parent):
+    """A frame a raising `process()` read is let go as the call ends, not held until Python
+    next collects its oldest objects: a held frame keeps its pool slot, and once the producer's
+    whole pool is held it stops, so nothing allocates enough to ever start that collection.
+
+    Fail-without-fix: the raise's traceback keeps the call's frames, the frame of the loop that
+    called `process()` holds the raise, and that cycle keeps every frame read.
+    """
+    from helper_process_probes import FRAMES_THE_RAISING_PROBE_READ
+
+    FRAMES_THE_RAISING_PROBE_READ.clear()
+    collecting_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        bridge = ParentProcessBridge(stand_in_parent.child_end)
+        bridge.start_reading()
+        lifecycle_thread = drive_lifecycle_on_a_thread(
+            bridge, load_node_class(f"{PROBE_MODULE}:RaisesHoldingAFrameItReadProbe")
+        )
+        stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})
+        assert stand_in_parent.receive() == {"rpc": "ready"}
+        stand_in_parent.send({"cmd": "run", "execution": "continuous", "interval_ms": 5})
+
+        while True:
+            frame = stand_in_parent.receive()
+            assert frame is not None, "the helper sent the parent nothing"
+            if frame.get("op") == "set_process_raising_because":
+                stand_in_parent.send(
+                    {"rpc": "escalate_response", "request_id": frame["request_id"], "result": "ok"}
+                )
+                break
+
+        deadline = time.monotonic() + 5.0
+        while len(FRAMES_THE_RAISING_PROBE_READ) < 6:
+            assert time.monotonic() < deadline, "process() stopped being called"
+            time.sleep(0.01)
+
+        stand_in_parent.send({"cmd": "stop", "capability": "full"})
+        stand_in_parent.send({"cmd": "teardown", "capability": "full"})
+        answers = []
+        while len(answers) < 2:
+            frame = stand_in_parent.receive()
+            assert frame is not None, "the helper sent the parent nothing"
+            if frame.get("op") != "log":
+                answers.append(frame["rpc"])
+        assert answers == ["stopped", "done"]
+        lifecycle_thread.join(timeout=5.0)
+        assert not lifecycle_thread.is_alive()
+
+        frames_still_held = [read for read in FRAMES_THE_RAISING_PROBE_READ if read() is not None]
+        assert frames_still_held == [], (
+            f"{len(frames_still_held)} of the {len(FRAMES_THE_RAISING_PROBE_READ)} frames the "
+            f"raising process() read are still held"
+        )
+    finally:
+        if collecting_was_enabled:
+            gc.enable()
+        FRAMES_THE_RAISING_PROBE_READ.clear()
 
 
 def test_a_function_node_raising_in_the_read_of_a_node_is_reported_on_the_function_node(
