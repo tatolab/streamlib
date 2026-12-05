@@ -9,6 +9,7 @@ import resource
 import statistics
 import sys
 import time
+from collections.abc import Iterator
 
 import pytest
 
@@ -441,6 +442,34 @@ def test_a_process_that_raises_lets_go_of_each_frame_it_read(stand_in_parent):
         if collecting_was_enabled:
             gc.enable()
         FRAMES_THE_RAISING_PROBE_READ.clear()
+
+
+def test_letting_go_of_a_raise_leaves_a_generator_the_node_still_runs():
+    """A raise chained to one a node's generator caught keeps that generator running: clearing
+    a suspended generator's frame would close it under the node."""
+    from tatolab.runtime._hosted_node import HostedNode
+
+    def caught_and_kept() -> Iterator[BaseException]:
+        try:
+            raise ValueError("caught inside the generator")
+        except ValueError as caught:
+            while True:
+                yield caught
+
+    class RaisesFromWhatItsGeneratorCaught:
+        def __init__(self) -> None:
+            self.kept = caught_and_kept()
+
+        def process(self, ctx: object) -> None:
+            raise RuntimeError("raised from what the generator caught") from next(self.kept)
+
+    node_instance = RaisesFromWhatItsGeneratorCaught()
+    hosted = HostedNode(node_instance, None, None)  # type: ignore[arg-type]
+
+    raised = hosted.call_hook("process", None)
+
+    assert isinstance(raised, RuntimeError)
+    assert isinstance(next(node_instance.kept), ValueError)
 
 
 def test_a_function_node_raising_in_the_read_of_a_node_is_reported_on_the_function_node(
