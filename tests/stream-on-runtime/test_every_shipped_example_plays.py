@@ -52,6 +52,7 @@ RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, pytest.MarkDecorator | None] = {
     "camera-compute-kernel": NEEDS_A_CAMERA,
     "camera-display": NEEDS_A_CAMERA,
     "camera-halftone": NEEDS_A_CAMERA,
+    "camera-point-cloud": NEEDS_A_CAMERA,
     "camera-python-effects": NEEDS_A_CAMERA,
     "camera-virtual-camera": NEEDS_A_CAMERA,
     "camera-webrtc-publish": NEEDS_A_CAMERA,
