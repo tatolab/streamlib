@@ -169,8 +169,7 @@ fn a_contents_edit_after_another_operation_on_its_node_is_refused_in_any_spellin
         ],
         &streams,
     )
-    .err()
-    .expect("the edit is refused");
+    .expect_err("the edit is refused");
 
     assert_eq!(refusal.refused_operation_index, Some(1));
     assert!(
