@@ -940,7 +940,12 @@ class HelperProcessLifecycle:
         if self._hosted is None or not self._set_up_succeeded:
             answer = a_contents_edit_refused("the node is not set up, so it edits nothing it holds")
         else:
-            answer = the_answer_to_a_contents_edit(self._hosted.full_access_context, command.get("edit"))
+            hosted = self._hosted
+            answer = the_answer_to_a_contents_edit(
+                hosted.full_access_context,
+                command.get("edit"),
+                hosted.instance.call_as_a_frame if hosted.a_node_function else lambda call: call(),
+            )
         self._answer_the_parent(command, answer)
 
     def _answer_the_parents_wire_link(

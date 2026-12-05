@@ -22,7 +22,7 @@ import copy
 import threading
 import time
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional, TypeVar
 
 from tatolab.stream._class_node_construction import build_pin_group_slot
 from tatolab.stream._class_node_pin_group import PIN_GROUP_SLOT_PORT_NAME_SEPARATOR
@@ -82,6 +82,14 @@ class NodeFunctionValueInputHasNoValue(ValueError):
 
 class NodeFunctionPinGroupNotDeclared(ValueError):
     """Slots were given, by a group's name, for a pin group the node function does not take."""
+
+
+class NodeFunctionNotRunningAFrame(RuntimeError):
+    """A call was asked to read a node function's values as a frame does before the node runs
+    any frame."""
+
+
+T = TypeVar("T")
 
 
 class NodeFunctionRunning:
@@ -208,6 +216,21 @@ class NodeFunctionRunning:
             return
         if not running.run_frame(lambda: per_frame(ctx)):
             time.sleep(UNBUILT_FRAME_BACKOFF_SECONDS)
+
+    def call_as_a_frame(self, call: "Callable[[], T]") -> "T":
+        """Call `call` between two frames with `.get()` reading the node's values as a frame
+        does, every value written before it taken: how a call the parent asks of the node, such
+        as an edit of its contents, reads its inputs. Raises `NodeFunctionNotRunningAFrame`
+        while the node runs no frame, before its scope starts or its computed values first
+        build."""
+        running = self._running
+        answered: "list[T]" = []
+        if running is None or not running.run_frame(lambda: answered.append(call())):
+            raise NodeFunctionNotRunningAFrame(
+                f"`{self._node_function.__qualname__}` runs no frame yet: its inputs are read "
+                f"once its computed values have first built"
+            )
+        return answered[0]
 
     def stop(self, ctx: Any) -> None:
         """Close the node's scope: its worker stops once a build in flight returns, and every
