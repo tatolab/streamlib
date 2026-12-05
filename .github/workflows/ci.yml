@@ -547,6 +547,7 @@ jobs:
           workspaces: |
             . -> target
             packages/streamlib-h264 -> target
+            packages/tatolab-scene -> target
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
@@ -679,6 +680,19 @@ jobs:
         working-directory: packages/tatolab-ai
         run: |
           "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
+
+      # The Scene node's USD stage in Rust, opening each scene format from fixtures
+      # the tests write, and its node on the stream package with stand-in pins.
+      - name: tatolab-scene crate tests, stubs and suite
+        working-directory: packages/tatolab-scene
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-stream
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+          .venv/bin/python -m mypy.stubtest tatolab.scene._native
+          .venv/bin/python -m pytest tests -v
 
       - name: Driver-search tests against the lend
         run: |
@@ -830,6 +844,7 @@ jobs:
             packages/tatolab-moq -> target
             packages/tatolab-opus -> target
             packages/tatolab-rive -> target
+            packages/tatolab-scene -> target
             packages/tatolab-speaker -> target
             packages/tatolab-virtualcamera -> target
 

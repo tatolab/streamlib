@@ -491,6 +491,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "tatolab-moq",
                 "tatolab-opus",
                 "tatolab-rive",
+                "tatolab-scene",
                 "tatolab-speaker",
                 "tatolab-virtualcamera",
                 "tatolab-webrtc",
