@@ -6,6 +6,7 @@
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
 /// The graph actions a `transact` is sent, and the one action a single-operation tool is sent,
 /// are what their commits record, field for field, once the mode, the author and the key that
@@ -415,41 +416,47 @@ pub(super) fn stream_tools_test_source_whose_process_raises()
 /// What [`StreamToolsTestSourceWhoseProcessRaises`] raises.
 const WHAT_THE_RAISING_SOURCE_RAISES: &str = "the test source raises on every process";
 
-/// A native source that reports holding a chair, then, from its six-hundredth `process()` on,
-/// some three seconds after it starts, an armchair in its place, as a Scene node reports a prim
-/// renamed through the runtime.
+/// A native source that reports holding a chair, then, once it has run
+/// [`PROCESS_CALLS_BEFORE_THE_RENAME`] times, an armchair in its place, as a Scene node reports
+/// a prim renamed through the runtime.
 #[streamlib::sdk::node(execution = continuous(interval_ms = 5), output("video", pin_type = Texture, formats = ["rgba8_unorm"]))]
 pub(super) fn stream_tools_test_source_whose_contents_change()
 -> impl FnMut(&streamlib::sdk::context::RuntimeContextLimitedAccess<'_>) -> Result<()> {
     let mut processed = 0u32;
     move |ctx| {
         processed += 1;
-        let path = if processed < 600 {
-            "/World/Chair"
+        let path = if processed < PROCESS_CALLS_BEFORE_THE_RENAME {
+            WHAT_THE_SOURCE_HOLDS_FIRST
         } else {
             WHAT_THE_SOURCE_COMES_TO_HOLD
         };
-        ctx.report_contents(Some(vec![
-            streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire {
-                path: path.to_owned(),
-                kind: "Mesh".to_owned(),
-                properties: serde_json::Map::new(),
-            },
-        ]));
+        ctx.report_contents(Some(vec![NodeContentsRowOnTheWire {
+            path: path.to_owned(),
+            kind: "Mesh".to_owned(),
+            properties: serde_json::Map::new(),
+        }]));
         Ok(())
     }
 }
 
+/// How many `process()` calls [`StreamToolsTestSourceWhoseContentsChange`] holds the chair for:
+/// some three seconds at its 5 ms interval, well after a subscriber's first sample.
+const PROCESS_CALLS_BEFORE_THE_RENAME: u32 = 600;
+
+/// The path [`StreamToolsTestSourceWhoseContentsChange`] holds first.
+const WHAT_THE_SOURCE_HOLDS_FIRST: &str = "/World/Chair";
+
 /// The path [`StreamToolsTestSourceWhoseContentsChange`] comes to hold.
 const WHAT_THE_SOURCE_COMES_TO_HOLD: &str = "/World/Armchair";
 
-/// The graph a subscriber reads after a `drops_raises_or_link_states_changed` for `stream_id`
-/// once it `carries` what the test waits for, or `None` when none comes within ten seconds.
-async fn the_graph_read_after_a_sampled_change_that_carries(
+/// Whether a subscriber to the running stream `stream_name` of `nodes` reads a graph that
+/// `carries` what the test waits for after a `drops_raises_or_link_states_changed`, within ten
+/// seconds.
+async fn a_graph_read_after_a_sampled_change_carries(
     nodes: Value,
     stream_name: &str,
     carries: impl Fn(&Value) -> bool,
-) -> Option<Value> {
+) -> bool {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(
         json!({ "stream": stream_name, "nodes": nodes, "links": [] }),
@@ -471,14 +478,27 @@ async fn the_graph_read_after_a_sampled_change_that_carries(
                       "params": { "streams": [stream_id] } }),
         )
         .await;
-    assert_eq!(
-        the_next_answer_but_its_notifications(&mut subscriber).await["result"]["streams"],
-        json!([stream_id])
-    );
+    // The stream's first sample can be sent before the subscription's answer, so a notification
+    // that comes first is kept for the wait below rather than passed over.
+    let mut sent_before_the_answer = std::collections::VecDeque::new();
+    let answer = loop {
+        let message = subscriber.next_message().await;
+        if message["id"] == 1 {
+            break message;
+        }
+        sent_before_the_answer.push_back(message);
+    };
+    assert_eq!(answer["result"]["streams"], json!([stream_id]), "{answer}");
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let stream_graph_change =
-                the_next_notification_under(&mut subscriber, "stream_graph_changed").await;
+            let message = match sent_before_the_answer.pop_front() {
+                Some(message) => message,
+                None => subscriber.next_message().await,
+            };
+            if message["method"] != "stream_graph_changed" {
+                continue;
+            }
+            let stream_graph_change = &message["params"];
             if stream_graph_change["change"] != "drops_raises_or_link_states_changed" {
                 continue;
             }
@@ -490,12 +510,12 @@ async fn the_graph_read_after_a_sampled_change_that_carries(
                 .control_call("graph", json!({ "stream": stream_id }))
                 .await;
             if carries(&graph) {
-                return graph;
+                return;
             }
         }
     })
     .await
-    .ok()
+    .is_ok()
 }
 
 /// A subscriber to a running stream's graph is sent `drops_raises_or_link_states_changed` once a
@@ -513,7 +533,7 @@ async fn a_stream_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED
         .call_once(|| NODE_REGISTRY.register::<StreamToolsTestSourceWhoseProcessRaises::Node>());
-    let graph_carrying_the_raise = the_graph_read_after_a_sampled_change_that_carries(
+    let a_graph_carried_the_raise = a_graph_read_after_a_sampled_change_carries(
         json!([{
             "id": SOURCE_NODE_UUID,
             "name": "source",
@@ -529,7 +549,7 @@ async fn a_stream_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     )
     .await;
     assert!(
-        graph_carrying_the_raise.is_some(),
+        a_graph_carried_the_raise,
         "no drops_raises_or_link_states_changed was followed by a graph carrying the raise"
     );
 }
@@ -550,7 +570,10 @@ async fn a_stream_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED
         .call_once(|| NODE_REGISTRY.register::<StreamToolsTestSourceWhoseContentsChange::Node>());
-    let graph_holding_the_armchair = the_graph_read_after_a_sampled_change_that_carries(
+    // A first sample taken after the rename would pass without the fix, so the armchair counts
+    // only once a graph read after an earlier change held the chair.
+    let a_graph_held_the_chair = std::cell::Cell::new(false);
+    let a_graph_held_the_armchair = a_graph_read_after_a_sampled_change_carries(
         json!([{
             "id": SOURCE_NODE_UUID,
             "name": "room",
@@ -558,14 +581,17 @@ async fn a_stream_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
         }]),
         "room",
         |graph| {
-            graph["result"]["nodes"][0]["components"]["contents"][0]["path"]
-                == WHAT_THE_SOURCE_COMES_TO_HOLD
+            let held = &graph["result"]["nodes"][0]["components"]["contents"][0]["path"];
+            if held == WHAT_THE_SOURCE_HOLDS_FIRST {
+                a_graph_held_the_chair.set(true);
+            }
+            a_graph_held_the_chair.get() && held == WHAT_THE_SOURCE_COMES_TO_HOLD
         },
     )
     .await;
     assert!(
-        graph_holding_the_armchair.is_some(),
-        "no drops_raises_or_link_states_changed was followed by a graph holding the armchair"
+        a_graph_held_the_armchair,
+        "no drops_raises_or_link_states_changed was followed by a graph holding the armchair after one holding the chair"
     );
 }
 
