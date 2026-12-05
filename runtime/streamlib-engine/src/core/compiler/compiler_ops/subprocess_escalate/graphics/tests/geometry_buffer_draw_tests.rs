@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer, EscalateRequestReleaseHandle,
+    EscalateGeometryBufferUsage, EscalateRequestReleaseHandle,
 };
 
 /// Reads one `float2` position per vertex out of vertex binding 0.
@@ -33,10 +33,6 @@ const LEFT_HALF_QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 const TARGET_SIDE: u32 = 64;
 
-fn hex_of(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn corner_bytes() -> Vec<u8> {
     LEFT_HALF_QUAD_CORNERS
         .iter()
@@ -50,37 +46,6 @@ fn index_bytes(indices: &[u16]) -> Vec<u8> {
         .iter()
         .flat_map(|index| index.to_le_bytes())
         .collect()
-}
-
-fn create_geometry_buffer(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &EscalateHandleRegistry,
-    contents: &[u8],
-    usage: Vec<EscalateGeometryBufferUsage>,
-) -> EscalateResponse {
-    handle_escalate_op(
-        sandbox,
-        registry,
-        &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer {
-            request_id: "create-geometry".to_string(),
-            data_hex: hex_of(contents),
-            usage,
-        }),
-    )
-    .expect("must produce a response")
-}
-
-fn create_geometry_buffer_or_panic(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &EscalateHandleRegistry,
-    contents: &[u8],
-    usage: Vec<EscalateGeometryBufferUsage>,
-) -> String {
-    match create_geometry_buffer(sandbox, registry, contents, usage) {
-        EscalateResponse::Ok(ok) => ok.handle_id,
-        other => panic!("creating the geometry buffer failed: {other:?}"),
-    }
 }
 
 /// A kernel whose vertex stage reads `float2` positions from binding 0.
@@ -137,19 +102,7 @@ fn indexed_quad_draw_req(
     let mut run = make_run_req("run-geometry", kernel_id, target_surface_id);
     run.extent_width = TARGET_SIDE;
     run.extent_height = TARGET_SIDE;
-    run.vertex_buffers = vec![EscalateRequestRunGraphicsDrawVertexBuffer {
-        binding: 0,
-        offset: "0".to_string(),
-        surface_uuid: vertex_buffer.to_string(),
-    }];
-    run.index_buffer = Some(EscalateRequestRunGraphicsDrawIndexBuffer {
-        index_type: EscalateRequestRunGraphicsDrawIndexBufferIndexType::Uint16,
-        offset: "0".to_string(),
-        surface_uuid: index_buffer.to_string(),
-    });
-    run.draw.kind = EscalateRequestRunGraphicsDrawDrawKind::DrawIndexed;
-    run.draw.vertex_count = 0;
-    run.draw.index_count = index_count;
+    with_indexed_geometry(&mut run, vertex_buffer, index_buffer, index_count);
     run
 }
 
@@ -190,21 +143,7 @@ fn an_indexed_draw_paints_the_triangles_its_geometry_buffers_describe() {
         other => panic!("the indexed draw failed: {other:?}"),
     }
 
-    let rendered = sandbox
-        .escalate(|full| {
-            let readback = full.create_texture_readback(
-                "geometry-readback",
-                TARGET_SIDE,
-                TARGET_SIDE,
-                TextureFormat::Rgba8Unorm,
-            )?;
-            let ticket = readback.submit(
-                target.texture(),
-                crate::core::rhi::TextureSourceLayout::ColorAttachment,
-            )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
-        })
-        .expect("the colour target reads back");
+    let rendered = every_pixel_of(&sandbox, target.texture(), TARGET_SIDE);
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
         let expected = if pixel_index % (TARGET_SIDE as usize) < (TARGET_SIDE / 2) as usize {
             OPAQUE_RED_RGBA
