@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import traceback
 from typing import Any, Optional
@@ -21,6 +22,7 @@ from tatolab.stream._node_declaration import (
 
 from tatolab.runtime._engine import (
     BuildsOfANodeScopeComputedValue,
+    contents_report_on_runtime_context,
     not_ready_report_on_runtime_context,
     note_execution_mode_from_parent_on_runtime_context,
     note_stop_request_from_parent_on_runtime_context,
@@ -144,6 +146,7 @@ class HelperProcessLifecycle:
         self._raises_the_parent_holds_by_function_node: "dict[str, str]" = {}
         self._not_ready_reason_the_parent_last_took: "Optional[str]" = None
         self._the_parent_holds_the_last_not_ready_report = True
+        self._contents_reports_the_parent_has_taken = 0
         self._transparent_frames_while_not_ready: "Optional[TransparentFramesOnTheImageOutputsOfANodeNotReady]" = None
         self._not_ready_warnings_already_logged: "set[str]" = set()
         self._computed_value_builds_the_parent_last_took: "Optional[list[dict[str, Any]]]" = []
@@ -211,6 +214,7 @@ class HelperProcessLifecycle:
         if self._hosted is None:
             return
         self._tell_the_parent_how_the_computed_value_builds_stand()
+        self._tell_the_parent_what_the_node_holds()
         not_ready_report = not_ready_report_on_runtime_context(self._hosted.full_access_context)
         not_ready_because = None if not_ready_report is None else not_ready_report[0]
         if (
@@ -234,6 +238,25 @@ class HelperProcessLifecycle:
             log.warn("this node is not ready", reason=not_ready_because)
         self._not_ready_reason_the_parent_last_took = not_ready_because
         self._the_parent_holds_the_last_not_ready_report = True
+
+    def _tell_the_parent_what_the_node_holds(self) -> None:
+        """Send the parent what the node holds inside it each time the node reports it anew,
+        so the graph shows the rows on the node. A report the parent refused or did not answer
+        is sent again at the next call."""
+        assert self._hosted is not None
+        reports_made, contents_json = contents_report_on_runtime_context(self._hosted.full_access_context)
+        if reports_made == self._contents_reports_the_parent_has_taken:
+            return
+        contents = None if contents_json is None else json.loads(contents_json)
+        try:
+            self._bridge.request_from_parent({"op": "set_node_contents", "contents": contents})
+        except EscalateRequestError as refusal:
+            log.error(
+                "the parent did not take what this node holds; the next hook tells it again",
+                error=str(refusal),
+            )
+            return
+        self._contents_reports_the_parent_has_taken = reports_made
 
     def _tell_the_parent_how_the_computed_value_builds_stand(self) -> None:
         """Send the parent how the builds of each computed value of a node

@@ -23,6 +23,7 @@ from tatolab.stream import (
     AssetMedia,
     Description,
     Input,
+    NodeContentsRow,
     OutputPin,
     RuntimeContextLimitedAccess,
     log,
@@ -59,17 +60,26 @@ class _OpenedScene:
             raise
 
 
-def lines_of_the_prims(stage: _native.SceneStage) -> "list[str]":
-    """Each prim of `stage` as `<path> <type>`, parents before their children, with the
-    translate it composes to when it has one."""
-    lines = []
+def rows_of_the_prims(stage: _native.SceneStage) -> "list[NodeContentsRow]":
+    """Each prim of `stage` as a row of the node's contents, parents before their children,
+    with the translate it composes to when it has one."""
+    rows: "list[NodeContentsRow]" = []
     for path, type_name in stage.prims():
-        line = f"{path} {type_name or 'typeless'}"
+        row: NodeContentsRow = {"path": path, "kind": type_name}
         translate = stage.translate_of(path)
         if translate is not None:
-            line += " translate=({:g}, {:g}, {:g})".format(*translate)
-        lines.append(line)
-    return lines
+            row["properties"] = {"translate": list(translate)}
+        rows.append(row)
+    return rows
+
+
+def line_of_the_prim(row: NodeContentsRow) -> str:
+    """A prim's row as `<path> <type>`, with ` translate=(x, y, z)` when it has one."""
+    line = f"{row['path']} {row['kind'] or 'typeless'}"
+    translate = row.get("properties", {}).get("translate")
+    if translate is not None:
+        line += " translate=({:g}, {:g}, {:g})".format(*translate)
+    return line
 
 
 @node.meta(
@@ -79,7 +89,8 @@ def lines_of_the_prims(stage: _native.SceneStage) -> "list[str]":
         ".usdz, .gltf or .glb file you imported in its `scene` input.\n\n"
         "Edits live in the stage's override layer, held as USDA text in `overrides` and saved "
         "with the project, so the scene file itself is never rewritten. `prims` hands on each "
-        "prim of the composed stage, and each opening logs them."
+        "prim of the composed stage, the node shows them as its contents, and each opening logs "
+        "them."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_LOOKS_MS)
@@ -108,8 +119,9 @@ def Scene(
     """Opens the scene its `scene` names under the override layer its `overrides` holds, again
     whenever either changes, and hands on the stage's prims.
 
-    While no scene is chosen, or the one chosen cannot be opened, the node reports itself not
-    ready, saying why, and tries again at each look until it opens.
+    Each opening reports the stage's prims as the node's contents, so a client lists them on
+    the node. While no scene is chosen, or the one chosen cannot be opened, the node reports
+    itself not ready, saying why, holds no contents, and tries again at each look until it opens.
     """
     opened_from: "_OpenedFrom | None" = None
     # Held only so its scratch folder lasts until a newer opening replaces it.
@@ -119,7 +131,9 @@ def Scene(
         nonlocal opened_from, opened
         chosen = scene.get()
         if chosen is None:
-            opened_from = None
+            if opened is not None:
+                ctx.report_contents(None)
+            opened_from, opened = None, None
             ctx.report_not_ready(
                 "Scene names no scene file. To fix: set its `scene` input to a .usd, .usda, "
                 ".usdc, .usdz, .gltf or .glb file imported into the project"
@@ -131,15 +145,19 @@ def Scene(
         try:
             source = ctx.asset_content_path(chosen.asset, chosen.from_project)
             opening = _OpenedScene(source, wanted.overrides)
-            lines = lines_of_the_prims(opening.stage)
+            rows = rows_of_the_prims(opening.stage)
         except (ValueError, LookupError) as failure:
+            if opened is not None:
+                ctx.report_contents(None)
             # Forgotten, so going back to the inputs it last opened with opens them again.
-            opened_from = None
+            opened_from, opened = None, None
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return
         opened, opened_from = opening, wanted
+        lines = [line_of_the_prim(row) for row in rows]
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
         prims.write(lines)
+        ctx.report_contents(rows)
         ctx.report_ready()
 
     return each_frame

@@ -15,6 +15,7 @@ mod helper_log_record;
 mod hex_encoded_wire_bytes;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_shader_stage_source;
+pub(crate) mod node_contents_reports;
 pub(crate) mod node_not_ready_reports;
 mod node_store;
 mod port_stream_facts;
@@ -95,6 +96,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::SetFunctionNodeRaisingBecause(p) => Some(&p.request_id),
         EscalateRequest::SetProcessRaisingBecause(p) => Some(&p.request_id),
         EscalateRequest::SetNotReadyBecause(p) => Some(&p.request_id),
+        EscalateRequest::SetNodeContents(p) => Some(&p.request_id),
         EscalateRequest::SetComputedValueBuilds(p) => Some(&p.request_id),
         EscalateRequest::Log(_) => None,
     }
@@ -195,6 +197,9 @@ pub(crate) fn handle_escalate_op(
         ),
         EscalateRequest::SetNotReadyBecause(req) => Some(
             node_not_ready_reports::handle_set_not_ready_because(what_the_node_reaches, rid, req),
+        ),
+        EscalateRequest::SetNodeContents(req) => Some(
+            node_contents_reports::handle_set_node_contents(what_the_node_reaches, rid, req),
         ),
         EscalateRequest::SetComputedValueBuilds(req) => Some(
             computed_value_builds_reports::handle_set_computed_value_builds(

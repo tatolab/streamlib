@@ -90,6 +90,26 @@ pub struct GraphNodeComponentsOnTheWire {
     /// On a graph variable's node, the variable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_variable: Option<GraphVariableOnTheWire>,
+    /// What the node holds inside it, as it last reported: a scene's prims, say, one row each,
+    /// parents before their children; absent on a node that reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contents: Option<Vec<NodeContentsRowOnTheWire>>,
+}
+
+/// One thing a node holds inside it, such as a prim of a scene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodeContentsRowOnTheWire {
+    /// Where it sits among the node's contents, `/`-separated from the top, such as
+    /// `/World/Chair`; a row's parent is the row whose path is its own less the last part.
+    pub path: String,
+    /// What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty
+    /// where the node names none.
+    pub kind: String,
+    /// Its properties a client shows and edits, by name, such as `translate`; empty where it
+    /// has none.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub properties: Map<String, Value>,
 }
 
 /// The schema of a string that is always present and may be null.

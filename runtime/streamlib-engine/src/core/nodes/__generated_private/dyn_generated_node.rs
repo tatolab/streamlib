@@ -70,6 +70,12 @@ pub trait DynGeneratedNode: Send + 'static {
         None
     }
 
+    /// What the node holds inside it, as its helper process last reported; `None` for a node
+    /// in the runtime's own process, which reports through its context.
+    fn node_contents_as_its_helper_reports(&self) -> Option<crate::core::graph::NodeContents> {
+        None
+    }
+
     fn why_the_out_of_process_helper_died_on_its_own(&self) -> Option<String> {
         None
     }

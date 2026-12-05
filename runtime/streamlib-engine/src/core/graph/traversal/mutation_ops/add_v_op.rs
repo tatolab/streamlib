@@ -9,8 +9,8 @@ use crate::core::descriptors::NodeClassImportPath;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{
     EXPOSED_NAME_MAXIMUM_LENGTH, GraphNode, GraphNodePorts, GraphNodeWithComponents, Link,
-    NodeFailureReasonComponent, NodeNotReadyBecauseComponent, NodeRunId, NodeTraversalMut,
-    ProcessRaisingBecauseComponent, StateComponent, TraversalSourceMut,
+    NodeContentsComponent, NodeFailureReasonComponent, NodeNotReadyBecauseComponent, NodeRunId,
+    NodeTraversalMut, ProcessRaisingBecauseComponent, StateComponent, TraversalSourceMut,
     cast_exposed_name_to_url_safe, config_keys_of_a_node_type_holding_a_node_reference,
     config_node_reference_edges_of_one_node,
 };
@@ -118,6 +118,7 @@ impl<'a> TraversalSourceMut<'a> {
             node_mut.insert(NodeFailureReasonComponent(state.clone_inner()));
             node_mut.insert(ProcessRaisingBecauseComponent(state.clone_inner()));
             node_mut.insert(NodeNotReadyBecauseComponent(state.clone_inner()));
+            node_mut.insert(NodeContentsComponent(state.clone_inner()));
             node_mut.insert(state);
         }
 

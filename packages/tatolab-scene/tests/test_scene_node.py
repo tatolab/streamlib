@@ -69,6 +69,7 @@ class ProjectContext:
         self.files = files
         self.not_ready: "list[str]" = []
         self.ready_reports = 0
+        self.contents_reports: "list[Any]" = []
 
     def asset_content_path(self, asset: str, from_project: "str | None" = None) -> str:
         del from_project
@@ -82,6 +83,9 @@ class ProjectContext:
 
     def report_ready(self) -> None:
         self.ready_reports += 1
+
+    def report_contents(self, rows: Any) -> None:
+        self.contents_reports.append(rows)
 
 
 @pytest.fixture
@@ -136,6 +140,47 @@ def test_an_edit_in_the_override_layer_opens_the_stage_again_and_leaves_the_file
     assert room.read_text() == A_ROOM_USDA
 
 
+def test_each_opening_reports_the_prims_as_the_nodes_contents_with_their_translate(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET)
+
+    each_frame(ctx)
+    each_frame(ctx)
+    overrides.value = CHAIR_MOVED_OVERRIDES
+    each_frame(ctx)
+
+    assert ctx.contents_reports == [
+        [
+            {"path": "/World", "kind": "Xform"},
+            {"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [1.0, 0.0, 0.0]}},
+        ],
+        [
+            {"path": "/World", "kind": "Xform"},
+            {"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [0.0, 2.5, -1.0]}},
+        ],
+    ]
+
+
+def test_a_scene_that_stops_opening_takes_its_contents_away_once(tmp_path: Path, logged: "list[str]"):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, scene, overrides, _ = a_scene_node(ROOM_ASSET)
+
+    each_frame(ctx)
+    overrides.value = '#usda 1.0\nover "World" {'
+    each_frame(ctx)
+    each_frame(ctx)
+    scene.value = None
+    each_frame(ctx)
+
+    assert len(ctx.contents_reports) == 2 and ctx.contents_reports[1] is None, ctx.contents_reports
+
+
 def test_a_scene_with_no_file_chosen_is_not_ready_saying_so(logged: "list[str]"):
     ctx = ProjectContext({})
     each_frame, _, _, prims = a_scene_node(None)
@@ -165,6 +210,7 @@ def test_a_scene_file_that_does_not_open_leaves_the_node_not_ready_with_the_reas
     each_frame(ctx)
 
     assert prims.writes == [] and logged == [] and ctx.ready_reports == 0
+    assert ctx.contents_reports == []
     assert len(ctx.not_ready) == 1 and reason in ctx.not_ready[0], ctx.not_ready
     assert file_name in ctx.not_ready[0]
 

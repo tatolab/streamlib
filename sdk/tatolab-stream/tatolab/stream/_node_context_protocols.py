@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Buffer, Sequence
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict
 
 from ._runtime_lend import runtime_backed_function, runtime_backed_protocol
 
@@ -462,6 +462,18 @@ class StoreScopedToThisNode(Protocol):
         ...
 
 
+class NodeContentsRow(TypedDict):
+    """One thing a node holds inside it, such as a prim of a scene, as `report_contents` takes
+    it and the graph shows it on the node."""
+
+    #: Where it sits among the node's contents, `/`-separated from the top, such as `/World/Chair`.
+    path: str
+    #: What kind of thing it is, in the node's own words, such as `Xform`; empty where it names none.
+    kind: str
+    #: What a client shows and edits on it, by name, as JSON values, such as `{"translate": [1, 0, 0]}`.
+    properties: NotRequired["dict[str, Any]"]
+
+
 class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
     """The runtime-context members the limited and the full context both carry."""
 
@@ -540,6 +552,18 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
 
     def report_ready(self) -> None:
         """Report the node ready again after `report_not_ready`."""
+        ...
+
+    def report_contents(self, rows: list[NodeContentsRow] | None) -> None:
+        """Report what the node holds inside it, such as a scene's prims, one row each, parents
+        before their children.
+
+        Each row is `{"path": "/World/Chair", "kind": "Xform", "properties": {...}}`: `path`
+        `/`-separated from the top, `kind` in the node's own words, and `properties` (optional)
+        what a client shows and edits, by name, as JSON values. The graph shows the rows on the
+        node until the next report, and `None` takes them away. Raises `ValueError` for a row
+        of any other shape.
+        """
         ...
 
 

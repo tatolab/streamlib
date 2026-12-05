@@ -72,9 +72,9 @@ pub(crate) use source_side_held_open_for_a_reader_outside_its_stream::{
     SourceSideHeldOpenForAReaderOutsideItsStream, SourceSideOfALinkWiredOn,
 };
 pub use state_component::{
-    HelperProcessRestartRecord, HelperProcessRestartsComponent, NodeFailureReasonComponent,
-    NodeNotReadyBecauseComponent, ObservableNodeState, ProcessRaisingBecauseComponent,
-    StateComponent,
+    HelperProcessRestartRecord, HelperProcessRestartsComponent, NodeContents,
+    NodeContentsComponent, NodeFailureReasonComponent, NodeNotReadyBecauseComponent,
+    ObservableNodeState, ProcessRaisingBecauseComponent, StateComponent,
 };
 pub use step_progress_of_one_node_component::{
     StepProgressCallbackInFlight, StepProgressOfOneNode, StepProgressOfOneNodeComponent,

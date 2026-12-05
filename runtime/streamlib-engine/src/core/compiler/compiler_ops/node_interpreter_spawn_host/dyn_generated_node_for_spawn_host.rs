@@ -10,7 +10,7 @@ use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess
 use crate::core::descriptors::NodeDescriptor;
 use crate::core::error::{Error, Result};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
-use crate::core::graph::BuildsOfItsComputedValues;
+use crate::core::graph::{BuildsOfItsComputedValues, NodeContents};
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::{
     DynGeneratedNode, FunctionNodeCallUnderWayInTheFarSide,
@@ -282,6 +282,9 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
             .node_not_ready_reports
             .record(None);
         self.what_the_node_reaches
+            .node_contents_reports
+            .record(None);
+        self.what_the_node_reaches
             .computed_value_builds_its_helper_reports
             .record(Vec::new());
         self.child_is_gone = false;
@@ -331,6 +334,10 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
         self.what_the_node_reaches
             .node_not_ready_reports
             .not_ready_because()
+    }
+
+    fn node_contents_as_its_helper_reports(&self) -> Option<NodeContents> {
+        self.what_the_node_reaches.node_contents_reports.contents()
     }
 
     fn has_failed_unrecoverably(&self) -> bool {

@@ -79,6 +79,10 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_node_context::not_ready_report_on_runtime_context,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_node_context::contents_report_on_runtime_context,
+        module
+    )?)?;
     module.add_class::<python_node_context::PythonRuntimeContextLimitedAccess>()?;
     module.add_class::<python_node_context::PythonGpuContextFullAccess>()?;
     module.add_class::<python_node_context::PythonGpuContextLimitedAccess>()?;
