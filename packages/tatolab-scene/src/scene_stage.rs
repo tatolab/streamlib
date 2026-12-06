@@ -18,7 +18,7 @@ use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
     DecodedTextures, EDITABLE_INPUTS, EditableInput, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing,
     XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage,
-    texture_feeding, world_transform,
+    joint_poses_of, texture_feeding, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -466,6 +466,20 @@ impl SceneStage {
         prim_path: &str,
     ) -> Result<Vec<(String, f64)>, SceneRefusal> {
         blend_shape_weights_of(&self.defined_prim(prim_path)?)
+    }
+
+    /// The transform each joint of the skeleton at `prim_path` is posed by relative to its
+    /// parent, by the `joint:` attribute a wire poses it through, as that wire's transform
+    /// drives it: 16 numbers row by row, multiplying a column. None for a prim that is no
+    /// skeleton.
+    pub fn joint_poses_of(
+        &self,
+        prim_path: &str,
+    ) -> Result<Vec<(String, [f64; 16])>, SceneRefusal> {
+        Ok(joint_poses_of(&self.defined_prim(prim_path)?)?
+            .into_iter()
+            .map(|(attribute, pose)| (attribute, transposed(pose.0)))
+            .collect())
     }
 
     /// The path of the Preview Surface shader the prim at `prim_path` is bound to, whose

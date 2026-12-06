@@ -9,9 +9,10 @@
 mod gltf_cameras_and_lights;
 mod gltf_materials;
 mod gltf_morph_targets;
+mod gltf_skins;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Display, Write as _};
 use std::path::Path;
 
@@ -57,10 +58,12 @@ pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<Stri
                 return Ok(());
             };
             let mut names = HashSet::from([GLTF_MATERIALS_SCOPE.to_owned()]);
+            layer.skins = gltf_skins::Skins::of(&document, &scene, &mut names);
             let root = format!("/{GLTF_SCENE_ROOT_PRIM}");
             scene
                 .nodes()
                 .try_for_each(|node| layer.write_node(&node, &buffers, &root, 1, &mut names))?;
+            layer.write_skeletons(&document, &buffers, 1)?;
             layer.write_materials(&document, &images, 1)
         })
         .map_err(unreadable)?;
@@ -123,6 +126,10 @@ struct UsdaLayer {
     text: String,
     /// Whether a primitive without a material was written, so the default one is bound.
     binds_the_default_material: bool,
+    /// The file's skins, and where their skeletons are written.
+    skins: gltf_skins::Skins,
+    /// The path each node was written at, by its index, which names a skin's joints.
+    node_paths: HashMap<usize, String>,
 }
 
 impl UsdaLayer {
@@ -236,6 +243,7 @@ impl UsdaLayer {
         }
         let name = unique_prim_name(node.name(), "Node", node.index(), sibling_names);
         let path = format!("{parent_path}/{name}");
+        self.node_paths.insert(node.index(), path.clone());
         self.prim("Xform", &name, depth, |layer| {
             let inner = depth + 1;
             // glTF's matrix is column-major, and USD writes a `matrix4d` row by row with the
@@ -269,7 +277,7 @@ impl UsdaLayer {
                         &primitive,
                         buffers,
                         &target_names,
-                        &path,
+                        node,
                         inner,
                         &mut child_names,
                     )?;
@@ -281,14 +289,14 @@ impl UsdaLayer {
         })
     }
 
-    /// One triangle primitive as a `Mesh` under the node at `node_path`, with the morph targets
-    /// its mesh names `target_names`.
+    /// One triangle primitive of `node`'s mesh as a `Mesh` under it, with the morph targets its
+    /// mesh names `target_names`, bound to the skeleton of the node's skin when it has one.
     fn write_primitive(
         &mut self,
         primitive: &gltf::Primitive,
         buffers: &[Cow<'_, [u8]>],
         target_names: &[String],
-        node_path: &str,
+        node: &gltf::Node,
         depth: usize,
         sibling_names: &mut HashSet<String>,
     ) -> Result<(), String> {
@@ -331,7 +339,17 @@ impl UsdaLayer {
             .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
             .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
+        let node_path = self
+            .node_paths
+            .get(&node.index())
+            .cloned()
+            .unwrap_or_default();
         let mesh_path = format!("{node_path}/{name}");
+        // A skinned mesh is placed by its skin's joints, not by the node that holds it.
+        let skeleton_path = node
+            .skin()
+            .and_then(|skin| self.skins.skeleton_path(&skin))
+            .map(str::to_owned);
         let material = primitive.material();
         // A primitive with no material has glTF's default one, whose base colour is white.
         let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
@@ -371,6 +389,9 @@ impl UsdaLayer {
                     Indent(inner)
                 ),
             );
+            if let Some(skeleton_path) = &skeleton_path {
+                layer.write_skin_binding(&reader, skeleton_path, points.len(), inner)?;
+            }
             layer.write_blend_shapes(&reader, target_names, &mesh_path, points.len(), inner)
         })
     }

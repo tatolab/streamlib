@@ -9,10 +9,11 @@
 //!   the index of the mesh's point it is at;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index,
 //!   camera card or background number, display colour and kind and where its blend shapes
-//!   are, then each material's inputs, then each light, then each mesh's blend shape weights,
-//!   four to a texel;
+//!   and joints are, then each material's inputs, then each light, then each mesh's blend
+//!   shape weights, four to a texel, then each skinned mesh's joint transforms;
 //! - the deformations texture, each blend shape's offset of each point of its mesh and of
-//!   that point's normal, two texels a point, which changes only when the meshes do;
+//!   that point's normal, two texels a point, then each skinned mesh's joints and weights of
+//!   each point, two texels a point, which changes only when the meshes do;
 //! - the atlas, every texture a material reads packed side by side into one RGBA image, each
 //!   read naming the rectangle its texture fills.
 //!
@@ -48,14 +49,24 @@ pub const FLOATS_PER_CORNER: usize = 13;
 pub const MOST_TRIANGLES: usize = 2_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
-/// the transform its normals take, its material, its display colour, and its blend shapes:
-/// their first texel in the deformations texture, the mesh's point count, how many it has and
-/// the first texel of their weights in the records texture.
-pub const TEXELS_PER_MESH: usize = 10;
+/// the transform its normals take, its material, its display colour, its blend shapes: their
+/// first texel in the deformations texture, the mesh's point count, how many it has and the
+/// first texel of their weights in the records texture; and its skin: the first texel of its
+/// points' joints in the deformations texture, how many joints it has and the first texel of
+/// their transforms in the records texture.
+pub const TEXELS_PER_MESH: usize = 11;
 
 /// How many texels one point of one blend shape takes in the deformations texture: its offset,
 /// then its normal's.
 pub const TEXELS_PER_BLEND_SHAPE_POINT: usize = 2;
+
+/// How many texels one point of a skinned mesh takes in the deformations texture: the indices
+/// of the joints that move it, then how much each does.
+pub const TEXELS_PER_SKINNED_POINT: usize = 2;
+
+/// How many texels one joint of a skinned mesh takes in the records texture: the first three
+/// columns of its transform, which multiplies a row.
+pub const TEXELS_PER_JOINT: usize = 3;
 
 /// The most texels the deformations texture holds: every one of them is named by a 32-bit
 /// float, which counts whole numbers exactly up to here.
@@ -131,23 +142,37 @@ impl Deformations {
     }
 }
 
-/// How many texels `drawing`'s meshes' blend shapes take in the deformations texture.
+/// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
+/// texture.
 fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .filter_map(|mesh| mesh.blend_shapes.as_ref())
-        .map(|shapes| shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT)
+        .map(|mesh| {
+            mesh.blend_shapes.as_ref().map_or(0, |shapes| {
+                shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT
+            }) + mesh.skin.as_ref().map_or(0, |skin| {
+                skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT
+            })
+        })
         .sum()
 }
 
-/// How many texels `drawing`'s meshes' blend shape weights take in the records texture.
-fn weight_texel_count(drawing: &SceneDrawing) -> usize {
+/// How many texels `drawing`'s meshes' blend shape weights and joint transforms take in the
+/// records texture.
+fn weight_and_joint_texel_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .filter_map(|mesh| mesh.blend_shapes.as_ref())
-        .map(|shapes| shapes.weights.len().div_ceil(4))
+        .map(|mesh| {
+            mesh.blend_shapes
+                .as_ref()
+                .map_or(0, |shapes| shapes.weights.len().div_ceil(4))
+                + mesh
+                    .skin
+                    .as_ref()
+                    .map_or(0, |skin| skin.joint_transforms.len() * TEXELS_PER_JOINT)
+        })
         .sum()
 }
 
@@ -333,6 +358,7 @@ fn background_quad(background: &DrawnBackground) -> DrawnMesh {
         double_sided: true,
         corner_points: Vec::new(),
         blend_shapes: None,
+        skin: None,
     }
 }
 
@@ -453,6 +479,7 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         double_sided: true,
         corner_points: Vec::new(),
         blend_shapes: None,
+        skin: None,
     }
 }
 
@@ -475,7 +502,7 @@ impl DrawingTextures {
         let record_texels = mesh_record_count(drawing) * TEXELS_PER_MESH
             + drawing.materials.len() * TEXELS_PER_MATERIAL
             + drawing.lights.len() * TEXELS_PER_LIGHT
-            + weight_texel_count(drawing);
+            + weight_and_joint_texel_count(drawing);
         if record_texels.div_ceil(DATA_TEXTURE_WIDTH) > longest {
             return Err(SceneRefusal::TooManyRecordsToDraw {
                 texels: record_texels,
@@ -486,7 +513,7 @@ impl DrawingTextures {
             MOST_DEFORMATION_TEXELS.min(longest.saturating_mul(DATA_TEXTURE_WIDTH));
         let deformation_texels = deformation_texel_count(drawing);
         if deformation_texels > most_deformation_texels {
-            return Err(SceneRefusal::TooManyBlendShapesToDraw {
+            return Err(SceneRefusal::TooManyDeformationsToDraw {
                 texels: deformation_texels,
                 most: most_deformation_texels,
             });
@@ -504,9 +531,10 @@ impl DrawingTextures {
     ) -> Self {
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
         let mut deformations: Vec<Texel> = Vec::with_capacity(deformation_texel_count(drawing));
-        // Each mesh's blend shape weights, and the record texel that names where they land
-        // once the lights are laid out.
+        // Each mesh's blend shape weights and joint transforms, and the record texel that names
+        // where they land once the lights are laid out.
         let mut weights_of_each_mesh: Vec<(usize, &[f32])> = Vec::new();
+        let mut joints_of_each_mesh: Vec<(usize, &[Mat4d])> = Vec::new();
 
         let mut vertices = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut records: Vec<Texel> = Vec::new();
@@ -615,6 +643,22 @@ impl DrawingTextures {
                 }
                 None => records.push([0.0; 4]),
             }
+            match &mesh.skin {
+                Some(skin) => {
+                    joints_of_each_mesh.push((records.len(), &skin.joint_transforms));
+                    records.push([
+                        deformations.len() as f32,
+                        skin.joint_transforms.len() as f32,
+                        0.0,
+                        0.0,
+                    ]);
+                    for (joints, weights) in skin.joint_indices.iter().zip(&skin.joint_weights) {
+                        deformations.push(joints.map(|joint| joint as f32));
+                        deformations.push(*weights);
+                    }
+                }
+                None => records.push([0.0; 4]),
+            }
             mesh_paths.push(mesh.path.clone());
         }
 
@@ -672,6 +716,14 @@ impl DrawingTextures {
                 records.push(texel);
             }
         }
+        for (skin_texel, joints) in joints_of_each_mesh {
+            records[skin_texel][2] = records.len() as f32;
+            for joint in joints {
+                for column in 0..TEXELS_PER_JOINT {
+                    records.push(std::array::from_fn(|row| joint[(row, column)] as f32));
+                }
+            }
+        }
 
         Self {
             corner_count: vertices.len() / FLOATS_PER_CORNER,
@@ -701,5 +753,7 @@ impl DrawingTextures {
     }
 }
 
+#[cfg(test)]
+mod skinning_tests;
 #[cfg(test)]
 mod tests;

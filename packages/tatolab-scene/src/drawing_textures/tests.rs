@@ -8,7 +8,7 @@ use crate::scene_drawing::{
 };
 use openusd::gf::Vec3d;
 
-fn texel(texture: &FloatTexture, index: usize) -> [f32; 4] {
+pub(super) fn texel(texture: &FloatTexture, index: usize) -> [f32; 4] {
     std::array::from_fn(|component| texture.texels[index * 4 + component])
 }
 
@@ -38,6 +38,7 @@ fn a_drawing() -> SceneDrawing {
             double_sided: true,
             corner_points: Vec::new(),
             blend_shapes: None,
+            skin: None,
         }],
         materials: vec![DrawnMaterial {
             path: "/World/Looks/Shard".to_owned(),
@@ -702,7 +703,7 @@ fn the_check_counts_each_background_and_occluder() {
 
 /// `a_drawing` with its triangle given two blend shapes over its three points, weighed at a
 /// quarter and a half, and five more shapes at nothing, so its weights fill two texels.
-fn a_drawing_with_blend_shapes() -> SceneDrawing {
+pub(super) fn a_drawing_with_blend_shapes() -> SceneDrawing {
     let mut drawing = a_drawing();
     let mesh = &mut drawing.meshes[0];
     mesh.corner_points = vec![2, 0, 1];
@@ -786,7 +787,7 @@ fn the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds
     assert!(
         matches!(
             refusal,
-            SceneRefusal::TooManyBlendShapesToDraw {
+            SceneRefusal::TooManyDeformationsToDraw {
                 texels: 4200,
                 most: 4096
             }

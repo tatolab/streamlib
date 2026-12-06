@@ -4,6 +4,8 @@
 """A cartoon face as a .glb whose one mesh has a morph target for each of the blendshapes Face
 Landmarker reports, named as it names them, such as `jawOpen` and `eyeBlinkLeft`: a head with
 eyes, eyelids, brows and a mouth that open, blink, rise and smile as those targets are weighed.
+The head sits on a neck, skinned to a skeleton of two joints, `Neck` and its child `Head`, so
+posing `Head` turns the whole head on the neck.
 
 Run as a script to write it: `python a_face_with_arkit_blend_shapes.py face.glb`.
 """
@@ -32,6 +34,10 @@ ARKIT_BLEND_SHAPES = (
     "mouthStretchLeft", "mouthStretchRight", "mouthUpperUpLeft", "mouthUpperUpRight",
     "noseSneerLeft", "noseSneerRight",
 )
+
+#: Where each joint stands: the neck's base, and the head's pivot above it.
+NECK_BASE = -1.6
+HEAD_PIVOT = -0.9
 
 SKIN, WHITE, BLACK, BROW, LIPS = range(5)
 COLOURS = {
@@ -106,6 +112,8 @@ class Part:
         self.colour = colour
         self.lift = lift
         self.targets = {name: numpy.zeros_like(self.points) for name in ARKIT_BLEND_SHAPES}
+        #: How much the `Head` joint moves each point, the `Neck` joint moving the rest.
+        self.head_weights = numpy.ones(len(self.points), dtype=numpy.float32)
 
     def move(self, name: str, where, by: "tuple[float, float]") -> None:
         """Make target `name` move the points `where` selects by `by` across and up: a feature
@@ -120,11 +128,31 @@ class Part:
             self.targets[name][index] += numpy.array(moved, dtype=numpy.float32) - self.points[index]
 
 
+def a_neck(rings: int = 6, segments: int = 24):
+    """A tube from the neck's base up into the head."""
+    points = []
+    for ring in range(rings + 1):
+        y = NECK_BASE + (HEAD_PIVOT - NECK_BASE + 0.4) * ring / rings
+        for segment in range(segments + 1):
+            azimuth = 2 * math.pi * segment / segments
+            points.append((0.35 * math.sin(azimuth), y, 0.35 * math.cos(azimuth)))
+    triangles = []
+    for ring in range(rings):
+        for segment in range(segments):
+            a = ring * (segments + 1) + segment
+            b = a + segments + 1
+            triangles += [(a, a + 1, b), (a + 1, b + 1, b)]
+    return points, triangles
+
+
 def the_parts() -> "list[Part]":
+    neck = Part(*a_neck(), SKIN)
+    # The neck bends from its base to the head's pivot.
+    neck.head_weights = numpy.clip((neck.points[:, 1] - NECK_BASE) / (HEAD_PIVOT - NECK_BASE), 0.0, 1.0)
     head = Part(*a_head(), SKIN)
     chin = (head.points[:, 1] < -0.45) & (head.points[:, 2] > 0.2)
     head.move("jawOpen", chin, (0.0, -0.25))
-    parts = [head]
+    parts = [neck, head]
     for side, x in EYES.items():
         white = Part(*a_disc(x, EYE_HEIGHT, 0.17, 0.13, 0.01), WHITE, 0.01)
         pupil = Part(*a_disc(x, EYE_HEIGHT, 0.065, 0.065, 0.02), BLACK, 0.02)
@@ -173,6 +201,10 @@ def face_glb() -> bytes:
     for part in the_parts():
         positions = accessor(part.points, "VEC3", 5126, 34962)
         indices = accessor(part.triangles.reshape(-1), "SCALAR", 5125, 34963)
+        joints = numpy.tile(numpy.array([1, 0, 0, 0], dtype=numpy.uint8), (len(part.points), 1))
+        weights = numpy.zeros((len(part.points), 4), dtype=numpy.float32)
+        weights[:, 0] = part.head_weights
+        weights[:, 1] = 1.0 - part.head_weights
         unmoved = None
         targets = []
         for name in ARKIT_BLEND_SHAPES:
@@ -184,13 +216,34 @@ def face_glb() -> bytes:
             else:
                 targets.append({"POSITION": accessor(offsets, "VEC3", 5126, None)})
         primitives.append(
-            {"attributes": {"POSITION": positions}, "indices": indices, "material": part.colour, "targets": targets}
+            {
+                "attributes": {
+                    "POSITION": positions,
+                    "JOINTS_0": accessor(joints, "VEC4", 5121, 34962),
+                    "WEIGHTS_0": accessor(weights, "VEC4", 5126, 34962),
+                },
+                "indices": indices,
+                "material": part.colour,
+                "targets": targets,
+            }
         )
+    # Each joint's inverse bind matrix, column by column: the move back from where it stands.
+    inverse_binds = numpy.array(
+        [numpy.eye(4, dtype=numpy.float32) for _ in range(2)], dtype=numpy.float32
+    )
+    inverse_binds[0][3][1] = -NECK_BASE
+    inverse_binds[1][3][1] = -HEAD_PIVOT
+    inverse_bind_accessor = accessor(inverse_binds.reshape(2, 16), "MAT4", 5126, None)
     document = {
         "asset": {"version": "2.0", "generator": "a_face_with_arkit_blend_shapes.py"},
         "scene": 0,
-        "scenes": [{"nodes": [0]}],
-        "nodes": [{"name": "Face", "mesh": 0}],
+        "scenes": [{"nodes": [0, 1]}],
+        "nodes": [
+            {"name": "Face", "mesh": 0, "skin": 0},
+            {"name": "Neck", "translation": [0.0, NECK_BASE, 0.0], "children": [2]},
+            {"name": "Head", "translation": [0.0, HEAD_PIVOT - NECK_BASE, 0.0]},
+        ],
+        "skins": [{"name": "Skeleton", "joints": [1, 2], "inverseBindMatrices": inverse_bind_accessor}],
         "meshes": [{"name": "Face", "primitives": primitives, "extras": {"targetNames": list(ARKIT_BLEND_SHAPES)}}],
         "materials": [
             {"pbrMetallicRoughness": {"baseColorFactor": [*COLOURS[colour], 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.6}}

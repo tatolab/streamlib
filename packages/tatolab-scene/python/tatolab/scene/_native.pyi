@@ -17,6 +17,7 @@ __all__ = ["DrawingTextures", "SceneStage", "editable_material_inputs"]
 #: The namespace of the attribute a blend shape's weight is read from and a wire drives:
 #: `blendShape:jawOpen`.
 BLEND_SHAPE_WEIGHT_NAMESPACE: str
+JOINT_POSE_NAMESPACE: str
 
 def editable_material_inputs() -> list[tuple[str, int]]:
     """Each Preview Surface input a Scene reports and edits on a prim bound to the material, as
@@ -55,6 +56,11 @@ class SceneStage:
     def blend_shape_weights_of(self, prim_path: str) -> list[tuple[str, float]]:
         """The blend shape weights the prim at `prim_path` holds, as `(name, weight)`: a glTF
         node's targets', an animation's, or one a wire drives on it."""
+
+    def joint_poses_of(self, prim_path: str) -> list[tuple[str, tuple[float, ...]]]:
+        """The transform each joint of the skeleton at `prim_path` is posed by relative to its
+        parent, as `(attribute, numbers)`: the `joint:` attribute a wire poses it through, and
+        the 16 numbers of its transform row by row, multiplying a column."""
 
     def bound_surface_of(self, prim_path: str) -> str | None:
         """The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
@@ -151,6 +157,9 @@ class DrawingTextures:
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]
+    TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]
+    TEXELS_PER_SKINNED_POINT: ClassVar[int]
+    TEXELS_PER_JOINT: ClassVar[int]
 
     @property
     def vertices(self) -> bytes:

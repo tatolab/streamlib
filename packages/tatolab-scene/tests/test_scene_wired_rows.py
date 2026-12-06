@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from a_face_with_arkit_blend_shapes import ARKIT_BLEND_SHAPES, face_glb
 from tatolab.scene import PrimInput
-from tatolab.stream import Asset
+from tatolab.stream import Asset, Transform
 from test_scene_node import (
     A_PAINTED_ROOM_USDA,
     A_ROOM_USDA,
@@ -226,3 +226,38 @@ def test_a_gltf_faces_row_shows_a_weight_for_each_arkit_blend_shape_and_marks_th
     assert weights["blendShape:jawOpen"] == pytest.approx(0.6)
     assert weights["blendShape:eyeBlinkLeft"] == 0.0
     assert face_row["wired"] == {"blendShape:jawOpen": {"input": "prim_inputs", "element": 0}}
+
+
+A_LEG_USDA = """#usda 1.0
+def SkelRoot "Character"
+{
+    def Skeleton "Skeleton"
+    {
+        uniform token[] joints = ["Hip", "Hip/Knee"]
+        uniform matrix4d[] bindTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, -1, 0, 1) )]
+        uniform matrix4d[] restTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, -1, 0, 1) )]
+    }
+}
+"""
+LEG_ASSET = Asset("1e7b3c95-4d2a-4c8f-b6e1-8f3a2d9c5b07")
+
+#: A quarter turn about Z, then a move one down, row by row multiplying a column.
+A_BENT_KNEE = (0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+
+
+def test_a_skeletons_row_shows_each_joints_pose_and_marks_the_one_a_transform_poses(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_LEG_USDA, LEG_ASSET)
+    wired.elements = [
+        PrimInput(prim="/Character/Skeleton", attribute="joint:Hip:Knee", transform=Transform(A_BENT_KNEE))
+    ]
+
+    each_frame(ctx)
+
+    skeleton = next(row for row in ctx.contents_reports[-1] if row["path"] == "/Character/Skeleton")
+    assert skeleton["properties"]["joint:Hip"] == pytest.approx(
+        [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    )
+    assert skeleton["properties"]["joint:Hip:Knee"] == pytest.approx(list(A_BENT_KNEE))
+    assert skeleton["wired"] == {"joint:Hip:Knee": {"input": "prim_inputs", "element": 0}}

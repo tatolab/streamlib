@@ -91,6 +91,13 @@ impl PySceneStage {
         Ok(self.stage.blend_shape_weights_of(prim_path)?)
     }
 
+    /// The transform each joint of the skeleton at `prim_path` is posed by relative to its
+    /// parent, as `(attribute, numbers)`: the `joint:` attribute a wire poses it through, and
+    /// the 16 numbers of its transform row by row, multiplying a column.
+    fn joint_poses_of(&self, prim_path: &str) -> PyResult<Vec<(String, [f64; 16])>> {
+        Ok(self.stage.joint_poses_of(prim_path)?)
+    }
+
     /// The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
     /// `inputs:` attributes its material inputs are, or `None` for a prim bound to none.
     fn bound_surface_of(&self, prim_path: &str) -> PyResult<Option<String>> {
@@ -311,6 +318,10 @@ impl PyDrawingTextures {
     const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
     #[classattr]
     const TEXELS_PER_BLEND_SHAPE_POINT: usize = drawing_textures::TEXELS_PER_BLEND_SHAPE_POINT;
+    #[classattr]
+    const TEXELS_PER_SKINNED_POINT: usize = drawing_textures::TEXELS_PER_SKINNED_POINT;
+    #[classattr]
+    const TEXELS_PER_JOINT: usize = drawing_textures::TEXELS_PER_JOINT;
 
     /// Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
     /// vertex buffer holds them.
@@ -552,6 +563,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "BLEND_SHAPE_WEIGHT_NAMESPACE",
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,
     )?;
+    module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;
     Ok(())

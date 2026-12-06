@@ -13,6 +13,7 @@ mod drawn_meshes;
 mod face_filter;
 mod lights_and_camera;
 mod prim_transform;
+mod skinning;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,6 +29,8 @@ pub(crate) use drawn_materials::{
 pub use face_filter::{DrawnBackground, HEAD_TRANSFORM};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, world_transform};
+pub(crate) use skinning::joint_poses_of;
+pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
 
 use crate::scene_refusal::SceneRefusal;
 
@@ -114,6 +117,9 @@ pub struct DrawnMesh {
     pub corner_points: Vec<u32>,
     /// The blend shapes the mesh binds, if it binds any.
     pub blend_shapes: Option<DrawnBlendShapes>,
+    /// The skeleton's joints that move the mesh's points, if it is bound to one; its `world`
+    /// is then the skeleton's.
+    pub skin: Option<DrawnSkin>,
 }
 
 /// A camera card: a live video standing in the scene, which Scene Render is wired with.

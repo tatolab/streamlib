@@ -86,6 +86,8 @@ _LAYOUT_SLANG = "\n".join(
         "TEXELS_PER_MATERIAL",
         "TEXELS_PER_LIGHT",
         "TEXELS_PER_BLEND_SHAPE_POINT",
+        "TEXELS_PER_SKINNED_POINT",
+        "TEXELS_PER_JOINT",
         "GRID_KIND_BACKGROUND",
         "GRID_KIND_OCCLUDER",
     )
@@ -334,6 +336,36 @@ void apply_the_blend_shapes(uint record, uint point, inout float3 position, inou
     }
 }
 
+// Move `position` and turn `normal` by the joints of the skinned mesh whose record is at
+// `record` that move its point `point`, each by its share: into its skeleton's space.
+void apply_the_skin(uint record, uint point, inout float3 position, inout float3 normal) {
+    float4 skin = texel_of(records, record + 10);
+    uint joint_count = uint(skin.y + 0.5);
+    if (joint_count == 0u) return;
+    uint at = uint(skin.x + 0.5) + point * TEXELS_PER_SKINNED_POINT;
+    float4 joints = texel_of(deformations, at);
+    float4 weights = texel_of(deformations, at + 1u);
+    uint first_joint = uint(skin.z + 0.5);
+    float3 skinned_position = float3(0.0, 0.0, 0.0);
+    float3 skinned_normal = float3(0.0, 0.0, 0.0);
+    for (uint influence = 0u; influence < 4u; influence++) {
+        float weight = weights[influence];
+        if (weight == 0.0) continue;
+        uint joint = min(uint(joints[influence] + 0.5), joint_count - 1u);
+        uint column = first_joint + joint * TEXELS_PER_JOINT;
+        // Each texel is a column of the joint's transform, which multiplies a row.
+        float4 x = texel_of(records, column);
+        float4 y = texel_of(records, column + 1u);
+        float4 z = texel_of(records, column + 2u);
+        float4 point_row = float4(position, 1.0);
+        float4 normal_row = float4(normal, 0.0);
+        skinned_position += weight * float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
+        skinned_normal += weight * float3(dot(normal_row, x), dot(normal_row, y), dot(normal_row, z));
+    }
+    position = skinned_position;
+    normal = skinned_normal;
+}
+
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     VertexToFragment output;
     output.world_position = float3(0.0, 0.0, 0.0);
@@ -355,7 +387,9 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     float3 position = corner.position_and_mesh.xyz;
     float3 normal = corner.normal;
     uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
-    apply_the_blend_shapes(record, uint(corner.point + 0.5), position, normal);
+    uint point = uint(corner.point + 0.5);
+    apply_the_blend_shapes(record, point, position, normal);
+    apply_the_skin(record, point, position, normal);
     float4 drawn_as = texel_of(records, record + 7);
     output.kind = uint(texel_of(records, record + 8).w + 0.5);
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);

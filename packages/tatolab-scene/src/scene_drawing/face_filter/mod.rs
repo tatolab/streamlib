@@ -237,6 +237,7 @@ pub fn drawn_head_occluder(
         double_sided: true,
         corner_points: Vec::new(),
         blend_shapes: None,
+        skin: None,
     })
 }
 
