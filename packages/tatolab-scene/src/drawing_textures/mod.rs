@@ -17,12 +17,13 @@
 mod atlas;
 mod drawing_view;
 
-use openusd::gf::Mat4d;
+use openusd::gf::{Mat4d, Range3d};
 
 pub use drawing_view::{DrawingView, drawing_view};
 
 use crate::scene_drawing::{
-    DrawnCamera, MaterialInput, SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
+    DrawnCamera, DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, TextureRead,
+    TextureWrap, UpAxis,
 };
 
 /// How many texels wide each float texture is.
@@ -75,42 +76,6 @@ impl FloatTexture {
     }
 }
 
-/// The box a scene's meshes fill, in the stage's space.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bounds {
-    pub lowest: [f64; 3],
-    pub highest: [f64; 3],
-}
-
-impl Bounds {
-    /// Its centre.
-    pub fn centre(&self) -> [f64; 3] {
-        [0, 1, 2].map(|axis| (self.lowest[axis] + self.highest[axis]) / 2.0)
-    }
-
-    /// Half the length of its diagonal: the radius of a sphere around it.
-    pub fn radius(&self) -> f64 {
-        let squared: f64 = (0..3)
-            .map(|axis| (self.highest[axis] - self.lowest[axis]) / 2.0)
-            .map(|half| half * half)
-            .sum();
-        squared.sqrt()
-    }
-
-    /// Its eight corners.
-    pub fn corners(&self) -> [[f64; 3]; 8] {
-        std::array::from_fn(|index| {
-            [0, 1, 2].map(|axis| {
-                if index & (1 << axis) == 0 {
-                    self.lowest[axis]
-                } else {
-                    self.highest[axis]
-                }
-            })
-        })
-    }
-}
-
 /// A stage's drawing as the textures the Scene Render node's shaders read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingTextures {
@@ -129,17 +94,16 @@ pub struct DrawingTextures {
     pub atlas: Vec<u8>,
     pub atlas_width: u32,
     pub atlas_height: u32,
-    /// The box the meshes fill, or `None` for a stage with no meshes.
-    pub bounds: Option<Bounds>,
+    /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
+    pub bounds: Option<Range3d>,
     /// The camera the stage holds, which the view looks through, if it holds one.
     pub camera: Option<DrawnCamera>,
     pub up_axis: UpAxis,
 }
 
-/// The row-vector point `point` under `matrix`.
-fn transformed(matrix: &Mat4d, point: [f64; 3]) -> [f64; 3] {
-    let landed = matrix.transform(point.into());
-    [landed.x, landed.y, landed.z]
+/// A shader flag: 1 when `on`, 0 when not.
+fn flag(on: bool) -> f32 {
+    f32::from(u8::from(on))
 }
 
 /// The transform a mesh's normals take under `world`: the inverse transpose of its rotation
@@ -150,15 +114,29 @@ fn normal_transform(world: &Mat4d) -> [[f64; 3]; 3] {
     std::array::from_fn(|row| std::array::from_fn(|column| inverse[(column, row)]))
 }
 
-/// The value texel of a material input, its fourth float saying whether a texture feeds it.
-fn value_texel<T: Copy>(input: &MaterialInput<T>, as_rgb: impl Fn(T) -> [f32; 3]) -> Texel {
+/// A material input's value texel, its fourth float saying whether a texture feeds it, and
+/// the texture read that feeds it, if one does.
+fn input_texel<T: Copy>(
+    input: &MaterialInput<T>,
+    as_rgb: impl Fn(T) -> [f32; 3],
+) -> (Texel, Option<&TextureRead>) {
     match input {
         MaterialInput::Value(value) => {
             let [r, g, b] = as_rgb(*value);
-            [r, g, b, 0.0]
+            ([r, g, b, 0.0], None)
         }
-        MaterialInput::Texture(_) => [0.0, 0.0, 0.0, 1.0],
+        MaterialInput::Texture(read) => ([0.0, 0.0, 0.0, 1.0], Some(read)),
     }
+}
+
+/// The value texel of an input only a texture can feed, `default` when none does, and that
+/// texture's read.
+fn optional_texture_texel(
+    default: [f32; 3],
+    read: Option<&TextureRead>,
+) -> (Texel, Option<&TextureRead>) {
+    let [r, g, b] = default;
+    ([r, g, b, flag(read.is_some())], read)
 }
 
 fn channel_number(channel: TextureChannel) -> f32 {
@@ -193,23 +171,15 @@ fn texture_read_texels(read: Option<&TextureRead>, rectangles: &[[f32; 4]]) -> [
         read.bias,
         [
             channel_number(read.channel),
-            if read.srgb { 1.0 } else { 0.0 },
+            flag(read.srgb),
             wrap_number(read.wrap[0]),
             wrap_number(read.wrap[1]),
         ],
     ]
 }
 
-fn texture_of<T>(input: &MaterialInput<T>) -> Option<&TextureRead> {
-    match input {
-        MaterialInput::Value(_) => None,
-        MaterialInput::Texture(read) => Some(read),
-    }
-}
-
-/// The kind number a light record starts with.
-fn light_kind_number(kind: crate::scene_drawing::DrawnLightKind) -> (f32, f32) {
-    use crate::scene_drawing::DrawnLightKind;
+/// The kind number a light record starts with, and the size it holds beside it.
+fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
     match kind {
         DrawnLightKind::Distant => (0.0, 0.0),
         DrawnLightKind::Sphere { radius } => (1.0, radius),
@@ -226,7 +196,7 @@ impl DrawingTextures {
 
         let mut corners: Vec<Texel> = Vec::new();
         let mut records: Vec<Texel> = Vec::new();
-        let mut bounds: Option<Bounds> = None;
+        let mut bounds = Range3d::EMPTY;
         for (mesh_index, mesh) in drawing.meshes.iter().enumerate() {
             for ((position, normal), coordinates) in mesh
                 .positions
@@ -240,15 +210,7 @@ impl DrawingTextures {
                 corners.push([nx, ny, nz, 0.0]);
                 let [u, v] = *coordinates;
                 corners.push([u, v, 0.0, 0.0]);
-                let landed = transformed(&mesh.world, position.map(f64::from));
-                let grown = bounds.get_or_insert(Bounds {
-                    lowest: landed,
-                    highest: landed,
-                });
-                for (axis, at) in landed.into_iter().enumerate() {
-                    grown.lowest[axis] = grown.lowest[axis].min(at);
-                    grown.highest[axis] = grown.highest[axis].max(at);
-                }
+                bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
             }
             for row in 0..4 {
                 records.push(std::array::from_fn(|column| {
@@ -260,17 +222,8 @@ impl DrawingTextures {
                 records.push([a, b, c, 0.0]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
-            let mirrored = if mesh.world.determinant3() < 0.0 {
-                1.0
-            } else {
-                0.0
-            };
-            records.push([
-                material,
-                if mesh.double_sided { 1.0 } else { 0.0 },
-                mirrored,
-                0.0,
-            ]);
+            let mirrored = flag(mesh.world.determinant3() < 0.0);
+            records.push([material, flag(mesh.double_sided), mirrored, 0.0]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, 0.0]);
         }
@@ -282,48 +235,13 @@ impl DrawingTextures {
             let rgb = |value: [f32; 3]| value;
             let number = |value: f32| [value, value, value];
             let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [
-                (
-                    value_texel(&material.base_color, rgb),
-                    texture_of(&material.base_color),
-                ),
-                (
-                    value_texel(&material.opacity, number),
-                    texture_of(&material.opacity),
-                ),
-                (
-                    value_texel(&material.metallic, number),
-                    texture_of(&material.metallic),
-                ),
-                (
-                    value_texel(&material.roughness, number),
-                    texture_of(&material.roughness),
-                ),
-                (
-                    value_texel(&material.emissive, rgb),
-                    texture_of(&material.emissive),
-                ),
-                (
-                    [
-                        0.0,
-                        0.0,
-                        1.0,
-                        if material.normal.is_some() { 1.0 } else { 0.0 },
-                    ],
-                    material.normal.as_ref(),
-                ),
-                (
-                    [
-                        1.0,
-                        1.0,
-                        1.0,
-                        if material.occlusion.is_some() {
-                            1.0
-                        } else {
-                            0.0
-                        },
-                    ],
-                    material.occlusion.as_ref(),
-                ),
+                input_texel(&material.base_color, rgb),
+                input_texel(&material.opacity, number),
+                input_texel(&material.metallic, number),
+                input_texel(&material.roughness, number),
+                input_texel(&material.emissive, rgb),
+                optional_texture_texel([0.0, 0.0, 1.0], material.normal.as_ref()),
+                optional_texture_texel([1.0, 1.0, 1.0], material.occlusion.as_ref()),
             ];
             for (value, read) in inputs {
                 records.push(value);
@@ -333,26 +251,21 @@ impl DrawingTextures {
 
         let first_light_texel = records.len();
         for light in &drawing.lights {
-            let (kind, size) = light_kind_number(light.kind);
+            let (kind, size) = light_kind_and_size(light.kind);
             let cone = light
                 .cone_angle_degrees
                 .map_or(-2.0, |degrees| degrees.to_radians().cos());
             records.push([kind, light.intensity, cone, size]);
             let [r, g, b] = light.color;
             records.push([r, g, b, 0.0]);
-            let [x, y, z] = transformed(&light.world, [0.0; 3]).map(|value| value as f32);
-            records.push([x, y, z, 0.0]);
+            let at = light.world.transform([0.0; 3].into());
+            records.push([at.x as f32, at.y as f32, at.z as f32, 0.0]);
             // A light faces its -Z.
-            let facing = light.world.transform_dir([0.0, 0.0, -1.0].into());
-            let length = (facing.x * facing.x + facing.y * facing.y + facing.z * facing.z)
-                .sqrt()
-                .max(f64::EPSILON);
-            records.push([
-                (facing.x / length) as f32,
-                (facing.y / length) as f32,
-                (facing.z / length) as f32,
-                0.0,
-            ]);
+            let facing = light
+                .world
+                .transform_dir([0.0, 0.0, -1.0].into())
+                .normalize();
+            records.push([facing.x as f32, facing.y as f32, facing.z as f32, 0.0]);
         }
 
         Self {
@@ -365,7 +278,7 @@ impl DrawingTextures {
             atlas: packed_atlas.rgba,
             atlas_width: packed_atlas.width,
             atlas_height: packed_atlas.height,
-            bounds,
+            bounds: (!bounds.is_empty()).then_some(bounds),
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
         }

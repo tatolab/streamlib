@@ -106,30 +106,38 @@ pub fn packed(textures: &[DrawnTexture]) -> PackedAtlas {
     };
     let mut rgba = vec![0u8; layout.width as usize * layout.height as usize * 4];
     let mut rectangles = Vec::with_capacity(textures.len());
+    let (atlas_width, atlas_height) = (layout.width as f32, layout.height as f32);
     for ((texture, &(width, height)), &(x, y, _, _)) in
         textures.iter().zip(&sizes).zip(&layout.places)
     {
-        let source =
-            image::RgbaImage::from_raw(texture.width, texture.height, texture.rgba.clone())
-                .filter(|_| texture.width > 0 && texture.height > 0)
-                .unwrap_or_else(|| image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])));
-        let placed = if (source.width(), source.height()) == (width, height) {
-            source
+        // The texture's own pixels, borrowed, or one white texel when they do not make its size.
+        let white = [255u8; 4];
+        let source = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(
+            texture.width,
+            texture.height,
+            texture.rgba.as_slice(),
+        )
+        .filter(|_| texture.width > 0 && texture.height > 0)
+        .unwrap_or_else(|| {
+            image::ImageBuffer::from_raw(1, 1, white.as_slice()).expect("one RGBA texel")
+        });
+        let resized;
+        let placed: &[u8] = if source.dimensions() == (width, height) {
+            source.as_raw()
         } else {
-            image::imageops::resize(
+            resized = image::imageops::resize(
                 &source,
                 width,
                 height,
                 image::imageops::FilterType::Triangle,
-            )
+            );
+            resized.as_raw()
         };
-        for row in 0..height {
-            let from = row as usize * width as usize * 4;
-            let to = ((y + row) as usize * layout.width as usize + x as usize) * 4;
-            rgba[to..to + width as usize * 4]
-                .copy_from_slice(&placed.as_raw()[from..from + width as usize * 4]);
+        let row_bytes = width as usize * 4;
+        for (row, pixels) in placed.chunks_exact(row_bytes).enumerate() {
+            let to = ((y as usize + row) * layout.width as usize + x as usize) * 4;
+            rgba[to..to + row_bytes].copy_from_slice(pixels);
         }
-        let (atlas_width, atlas_height) = (layout.width as f32, layout.height as f32);
         rectangles.push([
             (x as f32 + 0.5) / atlas_width,
             (y as f32 + 0.5) / atlas_height,

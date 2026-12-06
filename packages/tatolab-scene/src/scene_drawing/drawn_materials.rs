@@ -195,24 +195,21 @@ impl InputReader<'_> {
                 .flatten()
                 .map_or(default, |value| [value.x, value.y, value.z, value.w])
         };
-        let color_space: Option<tf::Token> = texture_prim
-            .attribute("inputs:sourceColorSpace")
-            .get()
-            .ok()
-            .flatten();
-        let srgb = match color_space.as_ref().map(tf::Token::as_str) {
+        let token =
+            |name: &str| -> Option<tf::Token> { texture_prim.attribute(name).get().ok().flatten() };
+        let srgb = match token("inputs:sourceColorSpace")
+            .as_ref()
+            .map(tf::Token::as_str)
+        {
             Some("sRGB") => true,
             Some("raw") => false,
             _ => srgb_by_default,
         };
-        let wrap = |name: &str| {
-            let mode: Option<tf::Token> = texture_prim.attribute(name).get().ok().flatten();
-            match mode.as_ref().map(tf::Token::as_str) {
-                Some("clamp") => TextureWrap::Clamp,
-                Some("mirror") => TextureWrap::Mirror,
-                Some("black") => TextureWrap::Black,
-                _ => TextureWrap::Repeat,
-            }
+        let wrap = |name: &str| match token(name).as_ref().map(tf::Token::as_str) {
+            Some("clamp") => TextureWrap::Clamp,
+            Some("mirror") => TextureWrap::Mirror,
+            Some("black") => TextureWrap::Black,
+            _ => TextureWrap::Repeat,
         };
         let channel = match output.trim_start_matches("outputs:") {
             "r" => TextureChannel::R,

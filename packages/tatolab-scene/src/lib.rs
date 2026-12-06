@@ -11,6 +11,7 @@ pub mod scene_stage;
 
 use std::path::PathBuf;
 
+use openusd::gf;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -111,10 +112,11 @@ impl PySceneStage {
     /// What a renderer draws of the stage, laid out as the textures the Scene Render node's
     /// shaders read.
     fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
-        let drawing = self.stage.drawing()?;
+        let mut drawing = self.stage.drawing()?;
+        let textures = DrawingTextures::of(&drawing);
         Ok(PyDrawingTextures {
-            unreadable_textures: drawing.unreadable_textures.clone(),
-            textures: DrawingTextures::of(&drawing),
+            textures,
+            unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
         })
     }
 }
@@ -218,7 +220,7 @@ impl PyDrawingTextures {
     fn bounds(&self) -> Option<PyBounds> {
         self.textures
             .bounds
-            .map(|bounds| (bounds.lowest.into(), bounds.highest.into()))
+            .map(|bounds| (tuple_of(bounds.min()), tuple_of(bounds.max())))
     }
 
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
@@ -228,9 +230,11 @@ impl PyDrawingTextures {
     /// `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
     #[pyo3(signature = (width, height, framed=None))]
     fn view(&self, width: u32, height: u32, framed: Option<PyBounds>) -> PyDrawingView {
-        let framed = framed.map(|(lowest, highest)| drawing_textures::Bounds {
-            lowest: lowest.into(),
-            highest: highest.into(),
+        let framed = framed.map(|(lowest, highest)| {
+            gf::Range3d::new(
+                <[f64; 3]>::from(lowest).into(),
+                <[f64; 3]>::from(highest).into(),
+            )
         });
         let view = drawing_textures::drawing_view(&self.textures, width, height, framed);
         (
@@ -247,6 +251,11 @@ impl PyDrawingTextures {
 /// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and
 /// highest corners.
 type PyBounds = ((f64, f64, f64), (f64, f64, f64));
+
+/// `point` as the tuple Python takes.
+fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
+    (point.x, point.y, point.z)
+}
 
 /// What `DrawingTextures.view` hands back.
 type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);

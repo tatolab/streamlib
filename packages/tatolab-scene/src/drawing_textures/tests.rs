@@ -5,6 +5,7 @@ use super::*;
 use crate::scene_drawing::{
     DrawnCamera, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh, DrawnTexture,
 };
+use openusd::gf::Vec3d;
 
 fn texel(texture: &FloatTexture, index: usize) -> [f32; 4] {
     std::array::from_fn(|component| texture.texels[index * 4 + component])
@@ -83,8 +84,8 @@ fn each_corner_takes_three_texels_and_names_its_mesh() {
     assert_eq!(texel(&textures.corners, 4), [0.0, 0.0, 1.0, 0.0]);
     assert_eq!(texel(&textures.corners, 8), [0.0, 1.0, 0.0, 0.0]);
     let bounds = textures.bounds.unwrap();
-    assert_eq!(bounds.lowest, [2.0, 0.0, 0.0]);
-    assert_eq!(bounds.highest, [3.0, 1.0, 0.0]);
+    assert_eq!(bounds.min(), [2.0, 0.0, 0.0].into());
+    assert_eq!(bounds.max(), [3.0, 1.0, 0.0].into());
 }
 
 #[test]
@@ -208,7 +209,7 @@ fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
         "the camera stands in front, along +Z: {view:?}"
     );
     for corner in textures.bounds.unwrap().corners() {
-        let landed = device_coordinates(&view, corner.map(|value| value as f32));
+        let landed = device_coordinates(&view, [corner.x as f32, corner.y as f32, corner.z as f32]);
         assert!(landed[0].abs() < 1.0 && landed[1].abs() < 1.0, "{landed:?}");
         assert!((0.0..=1.0).contains(&landed[2]), "{landed:?}");
     }
@@ -218,10 +219,8 @@ fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
 fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
     let textures = DrawingTextures::of(&a_drawing());
     let first = textures.bounds.unwrap();
-    let moved = Bounds {
-        lowest: first.lowest.map(|value| value + 1.0),
-        highest: first.highest.map(|value| value + 1.0),
-    };
+    let one = Vec3d::from([1.0; 3]);
+    let moved = Range3d::new(first.min() + one, first.max() + one);
     let kept = drawing_view(&textures, 1280, 720, Some(first));
     let reframed = drawing_view(&textures, 1280, 720, Some(moved));
     assert_eq!(kept, drawing_view(&textures, 1280, 720, None));
