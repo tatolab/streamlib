@@ -769,3 +769,19 @@ def test_a_pick_reads_the_mesh_drawn_at_its_pixel_and_draws_once_for_each_new_pi
     assert len(pick_kernel.draws) == 1, "a pick already taken is not drawn again"
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked["path"] == "/World/Floor" and picked["request"] == 3.0
+
+
+def test_letting_go_of_the_view_camera_takes_the_report_away_on_a_frame_that_cannot_draw(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    width = ValueInput(64)
+    each_frame, ctx, states, _, _ = a_scene_render(width=width, editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    editor.camera.value = None
+    width.value = 65
+    ctx.gpu_limited_access.refusing = "depth32_float"
+    each_frame(ctx)
+
+    assert ctx.not_ready, "the frame could not draw"
+    assert ctx.contents_reports[-1] is None

@@ -546,6 +546,11 @@ def SceneRender(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
         nonlocal depth_targets_refused, pick_taken, picked
+        camera = view_camera.get()
+        if camera is None:
+            # Let go of the editor view first, whatever keeps this frame from drawing.
+            pick_taken, picked = None, None
+            report(ctx, None)
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
@@ -617,10 +622,7 @@ def SceneRender(
         gpu.copy_surface_to_surface(drawn_depth.surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
-        camera = view_camera.get()
         if camera is None:
-            pick_taken, picked = None, None
-            report(ctx, None)
             return
         contents = draw_the_editor_view(ctx, camera, vertex_count)
         if contents is not None:

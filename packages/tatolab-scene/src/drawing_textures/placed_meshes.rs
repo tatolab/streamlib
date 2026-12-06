@@ -15,7 +15,8 @@ pub struct PlacedMesh {
 }
 
 /// Where a mesh's own origin lies in the stage's space, and the directions its own X, Y and Z
-/// point along there, each unit length.
+/// point along there, each unit length. An axis its transform scales to nothing points along
+/// the stage's own axis of the same name.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PivotAndAxes {
     pub pivot: Vec3d,
@@ -24,7 +25,14 @@ pub struct PivotAndAxes {
 
 impl PlacedMesh {
     pub fn pivot_and_axes(&self) -> PivotAndAxes {
-        let axis = |direction: [f64; 3]| self.world.transform_dir(direction.into()).normalize();
+        let axis = |direction: [f64; 3]| {
+            let along = self.world.transform_dir(direction.into());
+            if along.length() > f64::EPSILON {
+                along.normalize()
+            } else {
+                direction.into()
+            }
+        };
         PivotAndAxes {
             pivot: self.world.transform([0.0; 3].into()),
             axes: [
