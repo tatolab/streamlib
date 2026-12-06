@@ -288,7 +288,6 @@ impl SceneStage {
         let written: Vec<&str> = match &ops.common {
             Some(_) => COMMON_OPS.into_iter().filter(|op| named(op)).collect(),
             None => {
-                self.refuse_a_wired_operation(&prim, &ops)?;
                 let mut now = prim_pose::pose_of(&prim, &ops)?;
                 for operation in COMMON_OPS.into_iter().filter(|op| !named(op)) {
                     if let (Some(part), Some(composed)) =
@@ -300,23 +299,39 @@ impl SceneStage {
                 COMMON_OPS.to_vec()
             }
         };
+        let already_listed = |operation: &str| {
+            ops.common
+                .as_ref()
+                .is_some_and(|listed| listed.contains(&operation))
+        };
+        let listed: Vec<&str> = COMMON_OPS
+            .into_iter()
+            .filter(|operation| written.contains(operation) || already_listed(operation))
+            .collect();
+        let rewrites_the_order = ops.common.as_ref() != Some(&listed);
+        // A wire must drive none of what the order stops listing, nor the order, nor what it
+        // starts listing unless that holds a triple, which then composes under the wire.
+        let unlisted = ops
+            .common
+            .is_none()
+            .then(|| ops.operations())
+            .into_iter()
+            .flatten();
+        let mut newly_listed = Vec::new();
+        for &operation in listed.iter().filter(|op| !already_listed(op)) {
+            if !holds_a_triple(&prim, operation)? {
+                newly_listed.push(operation);
+            }
+        }
+        let reordered = rewrites_the_order.then_some(XFORM_OP_ORDER);
+        self.refuse_a_wired_operation(&prim, unlisted.chain(newly_listed).chain(reordered))?;
         self.edit_overrides()?;
         for operation in &written {
             if let Some(value) = edited.part_mut(operation) {
                 author_triple(&prim, operation, *value)?;
             }
         }
-        let listed: Vec<&str> = COMMON_OPS
-            .into_iter()
-            .filter(|operation| {
-                written.contains(operation)
-                    || ops
-                        .common
-                        .as_ref()
-                        .is_some_and(|listed| listed.contains(operation))
-            })
-            .collect();
-        if ops.common.as_ref() != Some(&listed) {
+        if rewrites_the_order {
             let operations: Vec<tf::Token> = ops
                 .resets
                 .then_some(RESET_XFORM_STACK)
@@ -535,13 +550,14 @@ impl SceneStage {
         })
     }
 
-    /// Refuse to rewrite the operations `ops` of `prim` where the wired layer
-    /// drives one of them or its `xformOpOrder`: the rewritten order would no longer list it, and
-    /// the value it drives would be saved in the override layer.
-    fn refuse_a_wired_operation(
+    /// Refuse an edit of `prim` that would stop or start listing one of `attributes` among its
+    /// operations, or rewrite its `xformOpOrder` named among them, where the wired layer drives
+    /// it: a wire into an operation no longer listed stops moving the prim, one into an
+    /// operation newly listed takes it over, and its value would be saved in the override layer.
+    fn refuse_a_wired_operation<'a>(
         &self,
         prim: &usd::Prim,
-        ops: &OpOrder,
+        attributes: impl Iterator<Item = &'a str>,
     ) -> Result<(), SceneRefusal> {
         let wired_layer = self
             .stage
@@ -549,7 +565,7 @@ impl SceneStage {
             .ok_or(SceneRefusal::NoWiredLayer)?
             .try_borrow()
             .map_err(SceneRefusal::stage)?;
-        for attribute in ops.operations().chain([XFORM_OP_ORDER]) {
+        for attribute in attributes {
             let driven = prim
                 .path()
                 .append_property(attribute)
@@ -596,6 +612,15 @@ impl SceneStage {
             .then_some(prim)
             .ok_or_else(no_such_prim)
     }
+}
+
+/// Whether `prim`'s `operation` is unauthored or of a type a triple is authored as.
+fn holds_a_triple(prim: &usd::Prim, operation: &str) -> Result<bool, SceneRefusal> {
+    Ok(prim
+        .attribute(operation)
+        .type_name()
+        .map_err(SceneRefusal::stage)?
+        .is_none_or(|type_name| matches!(type_name.as_str(), "float3" | "double3")))
 }
 
 /// Author the transform operation `operation` of `prim` as `value` where the stage's edits go:

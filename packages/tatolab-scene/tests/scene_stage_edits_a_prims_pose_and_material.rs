@@ -670,3 +670,66 @@ def Xform "Spun"
     let pose = stage.pose_of("/Spun").unwrap().unwrap();
     assert_close(pose.translate, [1.0, 2.0, 3.0], "translate");
 }
+
+#[test]
+fn an_edit_that_would_start_using_an_operation_a_wire_drives_is_refused_and_writes_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = written(
+        folder.path(),
+        "spun.usda",
+        r#"#usda 1.0
+def Xform "Spun"
+{
+    double3 xformOp:translate = (1, 2, 3)
+    float xformOp:rotateZ = 30
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+}
+
+def Xform "Common"
+{
+    double3 xformOp:translate = (1, 2, 3)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+
+def Xform "Bare"
+{
+}
+"#,
+    );
+    let stage = SceneStage::open(&source, "", &folder.path().join("scratch")).unwrap();
+    stage.drive("/Spun", "xformOp:rotateXYZ", 45.0).unwrap();
+    stage.drive("/Common", "xformOp:rotateXYZ", 45.0).unwrap();
+    stage.drive("/Common", "xformOp:translate", 5.0).unwrap();
+    stage.drive("/Bare", "xformOpOrder", 1.0).unwrap();
+    let before = stage.overrides_usda().unwrap();
+    let moved = PoseEdit {
+        translate: Some([7.0, 8.0, 9.0]),
+        ..PoseEdit::default()
+    };
+    let turned = PoseEdit {
+        rotate: Some([0.0, 0.0, 90.0]),
+        ..PoseEdit::default()
+    };
+
+    let refused = [
+        ("/Spun", moved, "xformOp:rotateXYZ"),
+        ("/Common", turned, "xformOp:rotateXYZ"),
+        ("/Bare", moved, "xformOpOrder"),
+    ];
+    for (path, edit, wired) in refused {
+        let refusal = stage.set_pose(path, edit).unwrap_err();
+        assert!(
+            matches!(&refusal, SceneRefusal::PoseDrivenByAWire { attribute, .. } if attribute == wired),
+            "{path}: {refusal}"
+        );
+    }
+
+    assert_eq!(
+        stage.overrides_usda().unwrap(),
+        before,
+        "nothing refused is written"
+    );
+    stage
+        .set_pose("/Common", moved)
+        .expect("an operation it already uses keeps taking edits while a wire drives it");
+}
