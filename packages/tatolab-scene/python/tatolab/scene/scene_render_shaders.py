@@ -1,0 +1,319 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The Slang a Scene Render node draws with, and the push-constant block both its passes share.
+
+One draw draws the whole scene. The vertex stage fabricates each corner from its index: it reads
+the corner from the corners texture, its mesh's transforms from the records texture, and takes
+it into clip space. The colour pass shades each fragment with its material's Preview Surface
+inputs, read from the records texture and the atlas, lit by the scene's lights; the depth pass
+writes how near each fragment is. The textures' layout is `drawing_textures` in the wheel's
+Rust.
+"""
+
+from __future__ import annotations
+
+import struct
+
+#: `float4 clip_column_0..3; float3 eye; uint light_count; float3 forward; uint
+#: first_material_texel; uint first_light_texel; float near; float far; uint flags; float
+#: exposure; uint corner_count; uint pad0; uint pad1;`, little-endian.
+SCENE_RENDER_PUSH_CONSTANT_FORMAT = "<16f3fI3fIIffIfIII"
+SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FORMAT)
+
+#: `flags`: the camera is orthographic.
+FLAG_ORTHOGRAPHIC = 1
+#: `flags`: the stage's up axis is Z.
+FLAG_Z_UP = 2
+
+# Declared identically in every stage: reflection unions them.
+_SHARED_SLANG = """
+struct SceneRenderPushConstants {
+    float4 clip_column_0;
+    float4 clip_column_1;
+    float4 clip_column_2;
+    float4 clip_column_3;
+    float3 eye;
+    uint light_count;
+    float3 forward;
+    uint first_material_texel;
+    uint first_light_texel;
+    float near;
+    float far;
+    uint flags;
+    float exposure;
+    uint corner_count;
+    uint pad0;
+    uint pad1;
+};
+[[vk::push_constant]] ConstantBuffer<SceneRenderPushConstants> view;
+
+[[vk::binding(0, 0)]] Sampler2D corners;
+[[vk::binding(1, 0)]] Sampler2D records;
+[[vk::binding(2, 0)]] Sampler2D atlas;
+
+static const uint DATA_TEXTURE_WIDTH = 4096;
+static const uint TEXELS_PER_CORNER = 3;
+static const uint TEXELS_PER_MESH = 9;
+static const uint TEXELS_PER_MATERIAL_INPUT = 5;
+static const uint TEXELS_PER_MATERIAL = 36;
+static const uint TEXELS_PER_LIGHT = 4;
+static const uint FLAG_ORTHOGRAPHIC = 1u;
+static const uint FLAG_Z_UP = 2u;
+static const float PI = 3.14159265358979;
+
+float4 texel_of(Sampler2D data, uint index) {
+    return data.Load(int3(int(index % DATA_TEXTURE_WIDTH), int(index / DATA_TEXTURE_WIDTH), 0));
+}
+
+struct VertexToFragment {
+    float4 clip_position : SV_Position;
+    float3 world_position : WORLD_POSITION;
+    float3 world_normal : WORLD_NORMAL;
+    float2 texture_coordinates : TEXTURE_COORDINATES;
+    nointerpolation int material : MATERIAL;
+    nointerpolation float3 display_color : DISPLAY_COLOR;
+};
+
+float srgb_to_linear(float c) {
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+float linear_to_srgb(float c) {
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+// A texture coordinate past an edge, read as `wrap` says: 0 repeat, 1 clamp, 2 mirror, 3 black.
+float wrapped(float t, float wrap) {
+    if (wrap < 0.5) return frac(t);
+    if (wrap < 2.5 && wrap > 1.5) {
+        float twice = frac(t * 0.5) * 2.0;
+        return twice > 1.0 ? 2.0 - twice : twice;
+    }
+    return saturate(t);
+}
+
+// One material input at the record texel `at`: its value, or its texture read through the
+// atlas at `st`, made linear where it is sRGB, then scaled and biased, the channel it takes
+// spread over three components. The fourth component is the texel's alpha.
+float4 material_input(uint at, float2 st) {
+    float4 value = texel_of(records, at);
+    if (value.w < 0.5) {
+        return float4(value.xyz, 1.0);
+    }
+    float4 rectangle = texel_of(records, at + 1);
+    float4 scale = texel_of(records, at + 2);
+    float4 bias = texel_of(records, at + 3);
+    float4 how = texel_of(records, at + 4);
+    bool outside = st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0;
+    float4 texel = float4(0.0, 0.0, 0.0, 0.0);
+    if (!(outside && (how.z > 2.5 || how.w > 2.5))) {
+        // USD's coordinates start at an image's bottom, the atlas's rows at its top.
+        float2 within = float2(wrapped(st.x, how.z), 1.0 - wrapped(st.y, how.w));
+        texel = atlas.SampleLevel(rectangle.xy + within * rectangle.zw, 0.0);
+    }
+    if (how.y > 0.5) {
+        texel.rgb = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));
+    }
+    texel = texel * scale + bias;
+    float channel = how.x;
+    if (channel < 0.5) return texel;
+    float one = channel < 1.5 ? texel.r : channel < 2.5 ? texel.g : channel < 3.5 ? texel.b : texel.a;
+    return float4(one, one, one, texel.a);
+}
+
+uint material_record(int material) {
+    return view.first_material_texel + uint(material) * TEXELS_PER_MATERIAL;
+}
+
+uint input_texel(uint record, uint input) {
+    return record + 1 + input * TEXELS_PER_MATERIAL_INPUT;
+}
+
+static const float BAYER[16] = { 0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0,
+                                 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0 };
+
+// A 4x4 ordered-dither threshold for the pixel, which a partly opaque fragment is kept above.
+float dither_threshold(float4 clip_position) {
+    uint2 at = uint2(clip_position.xy) % 4u;
+    return (BAYER[at.y * 4u + at.x] + 0.5) / 16.0;
+}
+
+// Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
+// material, as often as it is transparent.
+void discard_what_the_material_cuts(VertexToFragment fragment) {
+    if (fragment.material < 0) return;
+    uint record = material_record(fragment.material);
+    float threshold = texel_of(records, record).x;
+    float opacity = material_input(input_texel(record, 1), fragment.texture_coordinates).x;
+    if (threshold > 0.0) {
+        if (opacity < threshold) discard;
+    } else if (opacity < dither_threshold(fragment.clip_position)) {
+        discard;
+    }
+}
+"""
+
+SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
+VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
+    VertexToFragment output;
+    output.world_position = float3(0.0, 0.0, 0.0);
+    output.world_normal = float3(0.0, 0.0, 1.0);
+    output.texture_coordinates = float2(0.0, 0.0);
+    output.material = -1;
+    output.display_color = float3(1.0, 1.0, 1.0);
+    if (vertex_index >= view.corner_count) {
+        // Behind the near plane: an empty scene's draw draws nothing.
+        output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
+        return output;
+    }
+    uint corner = vertex_index * TEXELS_PER_CORNER;
+    float4 position = texel_of(corners, corner);
+    float3 normal = texel_of(corners, corner + 1).xyz;
+    uint record = uint(position.w + 0.5) * TEXELS_PER_MESH;
+    // Row vectors, as USD: a point lands at `p * M`.
+    float3 world = position.x * texel_of(records, record).xyz
+                 + position.y * texel_of(records, record + 1).xyz
+                 + position.z * texel_of(records, record + 2).xyz
+                 + texel_of(records, record + 3).xyz;
+    output.world_position = world;
+    output.world_normal = normal.x * texel_of(records, record + 4).xyz
+                        + normal.y * texel_of(records, record + 5).xyz
+                        + normal.z * texel_of(records, record + 6).xyz;
+    output.texture_coordinates = texel_of(corners, corner + 2).xy;
+    output.material = int(texel_of(records, record + 7).x);
+    output.display_color = texel_of(records, record + 8).xyz;
+    float4 at = float4(world, 1.0);
+    output.clip_position = float4(dot(at, view.clip_column_0), dot(at, view.clip_column_1),
+                                  dot(at, view.clip_column_2), dot(at, view.clip_column_3));
+    return output;
+}
+"""
+
+SCENE_RENDER_COLOUR_FRAGMENT_SLANG = _SHARED_SLANG + """
+float distribution_ggx(float n_dot_h, float alpha) {
+    float alpha_squared = alpha * alpha;
+    float d = n_dot_h * n_dot_h * (alpha_squared - 1.0) + 1.0;
+    return alpha_squared / (PI * d * d);
+}
+
+float visibility_smith(float n_dot_v, float n_dot_l, float alpha) {
+    float k = alpha * 0.5;
+    float g_v = n_dot_v / (n_dot_v * (1.0 - k) + k);
+    float g_l = n_dot_l / (n_dot_l * (1.0 - k) + k);
+    return g_v * g_l / max(4.0 * n_dot_v * n_dot_l, 1e-4);
+}
+
+float3 fresnel_schlick(float cosine, float3 f0) {
+    return f0 + (1.0 - f0) * pow(1.0 - saturate(cosine), 5.0);
+}
+
+// The light reflected towards the eye from one light arriving along `l` with `radiance`.
+float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, float3 f0, float alpha) {
+    float n_dot_l = dot(n, l);
+    if (n_dot_l <= 0.0) return float3(0.0, 0.0, 0.0);
+    float3 h = normalize(l + v);
+    float n_dot_v = max(dot(n, v), 1e-4);
+    float3 fresnel = fresnel_schlick(dot(h, v), f0);
+    float3 specular = fresnel * distribution_ggx(max(dot(n, h), 0.0), alpha)
+                    * visibility_smith(n_dot_v, n_dot_l, alpha);
+    return ((1.0 - fresnel) * diffuse / PI + specular) * radiance * n_dot_l;
+}
+
+float4 main(VertexToFragment fragment) : SV_Target0 {
+    discard_what_the_material_cuts(fragment);
+    float2 st = fragment.texture_coordinates;
+    float3 base = fragment.display_color;
+    float metallic = 0.0;
+    float roughness = 0.5;
+    float3 emissive = float3(0.0, 0.0, 0.0);
+    float occlusion = 1.0;
+    float3 n = normalize(fragment.world_normal);
+    float3 v = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
+             ? -view.forward
+             : normalize(view.eye - fragment.world_position);
+    // Facing away, as the inside of a double-sided surface or a mesh wound the other way: the
+    // side the eye sees is lit.
+    if (dot(n, v) < 0.0) n = -n;
+    if (fragment.material >= 0) {
+        uint record = material_record(fragment.material);
+        base = material_input(input_texel(record, 0), st).rgb;
+        metallic = saturate(material_input(input_texel(record, 2), st).x);
+        roughness = saturate(material_input(input_texel(record, 3), st).x);
+        emissive = material_input(input_texel(record, 4), st).rgb;
+        occlusion = saturate(material_input(input_texel(record, 6), st).x);
+        uint normal_at = input_texel(record, 5);
+        if (texel_of(records, normal_at).w > 0.5) {
+            // The tangent frame from the screen derivatives of position and coordinates.
+            float3 tangent_space = material_input(normal_at, st).xyz;
+            float3 dp1 = ddx(fragment.world_position);
+            float3 dp2 = ddy(fragment.world_position);
+            float2 duv1 = ddx(st);
+            float2 duv2 = ddy(st);
+            float3 dp2_perpendicular = cross(dp2, n);
+            float3 dp1_perpendicular = cross(n, dp1);
+            float3 t = dp2_perpendicular * duv1.x + dp1_perpendicular * duv2.x;
+            float3 b = dp2_perpendicular * duv1.y + dp1_perpendicular * duv2.y;
+            float longest = max(dot(t, t), dot(b, b));
+            if (longest > 1e-20) {
+                float scale = rsqrt(longest);
+                n = normalize(t * scale * tangent_space.x + b * scale * tangent_space.y
+                              + n * tangent_space.z);
+            }
+        }
+    }
+    float alpha = max(roughness * roughness, 0.002);
+    float3 f0 = lerp(float3(0.04, 0.04, 0.04), base, metallic);
+    float3 diffuse = base * (1.0 - metallic);
+    float3 ambient = float3(0.0, 0.0, 0.0);
+    float3 colour = float3(0.0, 0.0, 0.0);
+    if (view.light_count == 0u) {
+        // A scene without lights is lit as a viewer opens a model: a soft light all around and
+        // a key light from above the camera.
+        float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+        ambient = float3(0.6, 0.6, 0.6);
+        colour += reflected(n, v, normalize(-view.forward + up * 0.6), float3(2.4, 2.4, 2.4),
+                            diffuse, f0, alpha);
+    }
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float4 kind = texel_of(records, at);
+        float3 radiance = texel_of(records, at + 1).rgb * kind.y;
+        float3 position = texel_of(records, at + 2).xyz;
+        float3 facing = texel_of(records, at + 3).xyz;
+        if (kind.x > 3.5) {
+            ambient += radiance;
+            continue;
+        }
+        float3 l = -facing;
+        if (kind.x > 0.5) {
+            float3 to_light = position - fragment.world_position;
+            float distance_squared = max(dot(to_light, to_light), 1e-6);
+            l = to_light * rsqrt(distance_squared);
+            radiance /= distance_squared;
+            if (kind.z > -1.5) {
+                float spread = 1.0 - kind.z;
+                radiance *= smoothstep(kind.z, kind.z + spread * 0.1, dot(-l, facing));
+            }
+        }
+        colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
+    }
+    float3 ambient_specular = fresnel_schlick(max(dot(n, v), 0.0), f0) * (1.0 - roughness * 0.7);
+    colour += ambient * (diffuse + ambient_specular * 0.5) * occlusion;
+    colour = colour * view.exposure + emissive;
+    colour = saturate(colour);
+    return float4(linear_to_srgb(colour.r), linear_to_srgb(colour.g), linear_to_srgb(colour.b), 1.0);
+}
+"""
+
+SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
+float main(VertexToFragment fragment) : SV_Target0 {
+    discard_what_the_material_cuts(fragment);
+    float ahead = max(dot(fragment.world_position - view.eye, view.forward), 1e-6);
+    if ((view.flags & FLAG_ORTHOGRAPHIC) != 0u) {
+        return saturate((view.far - ahead) / (view.far - view.near));
+    }
+    // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's.
+    return saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
+}
+"""

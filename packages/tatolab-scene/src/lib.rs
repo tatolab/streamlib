@@ -3,6 +3,7 @@
 
 //! `tatolab.scene._native`: the Scene node's USD stage, in Rust, for its Python node.
 
+pub mod drawing_textures;
 pub mod gltf_scene_layer;
 pub mod scene_drawing;
 pub mod scene_refusal;
@@ -12,6 +13,9 @@ use std::path::PathBuf;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+
+use crate::drawing_textures::{DATA_TEXTURE_WIDTH, DrawingTextures};
 
 use crate::scene_refusal::SceneRefusal;
 
@@ -97,10 +101,137 @@ impl PySceneStage {
     fn overrides_usda(&self) -> PyResult<String> {
         Ok(self.stage.overrides_usda()?)
     }
+
+    /// Replace the override layer with `overrides_usda` without reading the scene file again.
+    /// Raises `ValueError` for a broken layer, and the stage keeps the one it had.
+    fn replace_overrides(&self, overrides_usda: &str) -> PyResult<()> {
+        Ok(self.stage.replace_overrides(overrides_usda)?)
+    }
+
+    /// What a renderer draws of the stage, laid out as the textures the Scene Render node's
+    /// shaders read.
+    fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
+        let drawing = self.stage.drawing()?;
+        Ok(PyDrawingTextures {
+            unreadable_textures: drawing.unreadable_textures.clone(),
+            textures: DrawingTextures::of(&drawing),
+        })
+    }
 }
+
+/// Little-endian bytes of `floats`, as a float texture's texels are uploaded.
+fn float_bytes(floats: &[f32]) -> Vec<u8> {
+    floats.iter().flat_map(|value| value.to_le_bytes()).collect()
+}
+
+/// A stage's drawing as the textures the Scene Render node's shaders read: the corners, the
+/// records and the atlas.
+#[pyclass(name = "DrawingTextures", module = "tatolab.scene._native", frozen)]
+struct PyDrawingTextures {
+    textures: DrawingTextures,
+    unreadable_textures: Vec<String>,
+}
+
+#[pymethods]
+impl PyDrawingTextures {
+    /// How many texels wide the corners and records textures are.
+    #[classattr]
+    const DATA_TEXTURE_WIDTH: usize = DATA_TEXTURE_WIDTH;
+
+    /// The corners texture's texels, four little-endian floats each, row by row.
+    #[getter]
+    fn corners<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(python, &float_bytes(&self.textures.corners.texels))
+    }
+
+    #[getter]
+    fn corner_rows(&self) -> usize {
+        self.textures.corners.rows
+    }
+
+    /// How many corners there are to draw, three to a triangle.
+    #[getter]
+    fn corner_count(&self) -> usize {
+        self.textures.corner_count
+    }
+
+    /// The records texture's texels, four little-endian floats each, row by row.
+    #[getter]
+    fn records<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(python, &float_bytes(&self.textures.records.texels))
+    }
+
+    #[getter]
+    fn record_rows(&self) -> usize {
+        self.textures.records.rows
+    }
+
+    #[getter]
+    fn first_material_texel(&self) -> usize {
+        self.textures.first_material_texel
+    }
+
+    #[getter]
+    fn first_light_texel(&self) -> usize {
+        self.textures.first_light_texel
+    }
+
+    #[getter]
+    fn light_count(&self) -> usize {
+        self.textures.light_count
+    }
+
+    /// The atlas's RGBA pixels, eight bits a channel, row by row from the top.
+    #[getter]
+    fn atlas<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(python, &self.textures.atlas)
+    }
+
+    #[getter]
+    fn atlas_width(&self) -> u32 {
+        self.textures.atlas_width
+    }
+
+    #[getter]
+    fn atlas_height(&self) -> u32 {
+        self.textures.atlas_height
+    }
+
+    /// Whether the stage's up axis is Z rather than Y.
+    #[getter]
+    fn z_up(&self) -> bool {
+        self.textures.up_axis == scene_drawing::UpAxis::Z
+    }
+
+    /// Every texture a material reads that could not be read or decoded.
+    #[getter]
+    fn unreadable_textures(&self) -> Vec<String> {
+        self.unreadable_textures.clone()
+    }
+
+    /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
+    /// forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
+    /// point to Vulkan's clip space, where the camera is, which way it looks, the depths it
+    /// draws between and whether it is orthographic.
+    fn view(&self, width: u32, height: u32) -> PyDrawingView {
+        let view = drawing_textures::drawing_view(&self.textures, width, height);
+        (
+            view.clip_columns.concat(),
+            view.eye.into(),
+            view.forward.into(),
+            view.near,
+            view.far,
+            view.orthographic,
+        )
+    }
+}
+
+/// What `DrawingTextures.view` hands back.
+type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySceneStage>()?;
+    module.add_class::<PyDrawingTextures>()?;
     Ok(())
 }

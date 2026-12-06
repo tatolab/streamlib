@@ -1,0 +1,232 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+use crate::scene_drawing::{
+    DrawnCamera, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh, DrawnTexture,
+};
+
+fn texel(texture: &FloatTexture, index: usize) -> [f32; 4] {
+    std::array::from_fn(|component| texture.texels[index * 4 + component])
+}
+
+fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead {
+    TextureRead {
+        texture,
+        channel,
+        scale: [1.0, 0.5, 0.25, 1.0],
+        bias: [0.0, 0.0, -1.0, 0.0],
+        srgb: true,
+        wrap: [TextureWrap::Clamp, TextureWrap::Mirror],
+    }
+}
+
+/// One triangle moved 2 along X, its base colour read from the second of two textures, under a
+/// distant light turned to face down.
+fn a_drawing() -> SceneDrawing {
+    SceneDrawing {
+        meshes: vec![DrawnMesh {
+            path: "/World/Shard".to_owned(),
+            world: Mat4d::translation([2.0, 0.0, 0.0]),
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            material: Some(0),
+            display_color: [0.5, 0.5, 0.5],
+            double_sided: true,
+        }],
+        materials: vec![DrawnMaterial {
+            path: "/World/Looks/Shard".to_owned(),
+            base_color: MaterialInput::Texture(a_read_of(1, TextureChannel::Rgb)),
+            opacity: MaterialInput::Value(1.0),
+            opacity_threshold: 0.5,
+            metallic: MaterialInput::Value(0.25),
+            roughness: MaterialInput::Value(0.75),
+            emissive: MaterialInput::Value([0.0, 0.1, 0.0]),
+            normal: None,
+            occlusion: Some(a_read_of(0, TextureChannel::R)),
+            texture_coordinates_primvar: "st".to_owned(),
+        }],
+        textures: vec![
+            DrawnTexture {
+                path: "a.png".to_owned(),
+                width: 4,
+                height: 2,
+                rgba: vec![10; 4 * 2 * 4],
+            },
+            DrawnTexture {
+                path: "b.png".to_owned(),
+                width: 2,
+                height: 4,
+                rgba: vec![200; 2 * 4 * 4],
+            },
+        ],
+        lights: vec![DrawnLight {
+            path: "/World/Sun".to_owned(),
+            kind: DrawnLightKind::Distant,
+            world: Mat4d::rotation_x(-std::f64::consts::FRAC_PI_2),
+            color: [1.0, 0.5, 0.25],
+            intensity: 3.0,
+            cone_angle_degrees: None,
+        }],
+        ..SceneDrawing::default()
+    }
+}
+
+#[test]
+fn each_corner_takes_three_texels_and_names_its_mesh() {
+    let textures = DrawingTextures::of(&a_drawing());
+    assert_eq!(textures.corner_count, 3);
+    assert_eq!(textures.corners.rows, 1);
+    assert_eq!(textures.corners.texels.len(), DATA_TEXTURE_WIDTH * 4);
+    assert_eq!(texel(&textures.corners, 3), [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(texel(&textures.corners, 4), [0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(texel(&textures.corners, 8), [0.0, 1.0, 0.0, 0.0]);
+    let bounds = textures.bounds.unwrap();
+    assert_eq!(bounds.lowest, [2.0, 0.0, 0.0]);
+    assert_eq!(bounds.highest, [3.0, 1.0, 0.0]);
+}
+
+#[test]
+fn a_mesh_record_holds_its_transforms_its_material_and_its_colour() {
+    let textures = DrawingTextures::of(&a_drawing());
+    assert_eq!(texel(&textures.records, 3), [2.0, 0.0, 0.0, 1.0]);
+    assert_eq!(texel(&textures.records, 4), [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(texel(&textures.records, 7), [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(texel(&textures.records, 8), [0.5, 0.5, 0.5, 0.0]);
+    assert_eq!(textures.first_material_texel, TEXELS_PER_MESH);
+}
+
+#[test]
+fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
+    let textures = DrawingTextures::of(&a_drawing());
+    let first = textures.first_material_texel;
+    let input = |index: usize, offset: usize| {
+        texel(
+            &textures.records,
+            first + 1 + index * TEXELS_PER_MATERIAL_INPUT + offset,
+        )
+    };
+    assert_eq!(texel(&textures.records, first), [0.5, 0.0, 0.0, 0.0]);
+    // The base colour is read from the second texture, sRGB, clamped across and mirrored down.
+    assert_eq!(input(0, 0)[3], 1.0);
+    let rectangle = input(0, 1);
+    assert!(rectangle[2] > 0.0 && rectangle[3] > 0.0, "{rectangle:?}");
+    assert_eq!(input(0, 2), [1.0, 0.5, 0.25, 1.0]);
+    assert_eq!(input(0, 3), [0.0, 0.0, -1.0, 0.0]);
+    assert_eq!(input(0, 4), [0.0, 1.0, 1.0, 2.0]);
+    assert_eq!(input(2, 0), [0.25, 0.25, 0.25, 0.0]);
+    assert_eq!(input(3, 0), [0.75, 0.75, 0.75, 0.0]);
+    assert_eq!(input(4, 0), [0.0, 0.1, 0.0, 0.0]);
+    // No normal map: a flat normal; the occlusion map reads the red channel of the first.
+    assert_eq!(input(5, 0), [0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(input(6, 0)[3], 1.0);
+    assert_eq!(input(6, 4)[0], 1.0);
+    assert_eq!(
+        textures.first_light_texel,
+        first + TEXELS_PER_MATERIAL,
+        "the lights follow the one material"
+    );
+}
+
+#[test]
+fn a_light_record_says_where_the_light_faces() {
+    let textures = DrawingTextures::of(&a_drawing());
+    let first = textures.first_light_texel;
+    assert_eq!(textures.light_count, 1);
+    assert_eq!(texel(&textures.records, first), [0.0, 3.0, -2.0, 0.0]);
+    assert_eq!(texel(&textures.records, first + 1), [1.0, 0.5, 0.25, 0.0]);
+    let facing = texel(&textures.records, first + 3);
+    // Turned a quarter about X, its -Z faces down.
+    assert!((facing[1] + 1.0).abs() < 1e-6, "{facing:?}");
+}
+
+#[test]
+fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
+    let textures = DrawingTextures::of(&a_drawing());
+    let (width, height) = (textures.atlas_width, textures.atlas_height);
+    assert_eq!(textures.atlas.len(), (width * height * 4) as usize);
+    let rectangles = atlas::packed(&a_drawing().textures).rectangles;
+    let pixel_box = |[left, top, wide, tall]: [f32; 4]| {
+        let x = (left * width as f32 - 0.5).round() as u32;
+        let y = (top * height as f32 - 0.5).round() as u32;
+        let w = (wide * width as f32 + 1.0).round() as u32;
+        let h = (tall * height as f32 + 1.0).round() as u32;
+        (x, y, w, h)
+    };
+    let (_, _, w, h) = pixel_box(rectangles[0]);
+    assert_eq!((w, h), (4, 2));
+    let (x, y, w, h) = pixel_box(rectangles[1]);
+    assert_eq!((w, h), (2, 4));
+    for row in y..y + h {
+        for column in x..x + w {
+            let at = ((row * width + column) * 4) as usize;
+            assert_eq!(textures.atlas[at], 200, "({column}, {row})");
+        }
+    }
+    let (x, y, w, h) = pixel_box(rectangles[0]);
+    for row in y..y + h {
+        for column in x..x + w {
+            assert_eq!(textures.atlas[((row * width + column) * 4) as usize], 10);
+        }
+    }
+}
+
+#[test]
+fn a_texture_too_large_for_the_atlas_is_shrunk() {
+    let large = DrawnTexture {
+        path: "large.png".to_owned(),
+        width: 4096,
+        height: 16,
+        rgba: vec![7; 4096 * 16 * 4],
+    };
+    let packed = atlas::packed(std::slice::from_ref(&large));
+    assert_eq!((packed.width, packed.height), (2048, 8));
+}
+
+/// Where `point` lands in normalized device coordinates under `view`.
+fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
+    let [x, y, z] = point;
+    let clip: [f32; 4] = std::array::from_fn(|column| {
+        let [a, b, c, d] = view.clip_columns[column];
+        x * a + y * b + z * c + d
+    });
+    [clip[0] / clip[3], clip[1] / clip[3], clip[2] / clip[3]]
+}
+
+#[test]
+fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
+    let textures = DrawingTextures::of(&a_drawing());
+    let view = drawing_view(&textures, 1280, 720);
+    let centre = device_coordinates(&view, [2.5, 0.5, 0.0]);
+    assert!(centre[0].abs() < 1e-4 && centre[1].abs() < 1e-4, "{centre:?}");
+    assert!(view.eye[2] > 0.0, "the camera stands in front, along +Z: {view:?}");
+    for corner in textures.bounds.unwrap().corners() {
+        let landed = device_coordinates(&view, corner.map(|value| value as f32));
+        assert!(landed[0].abs() < 1.0 && landed[1].abs() < 1.0, "{landed:?}");
+        assert!((0.0..=1.0).contains(&landed[2]), "{landed:?}");
+    }
+}
+
+#[test]
+fn a_stage_camera_is_looked_through_with_up_on_top() {
+    let mut drawing = a_drawing();
+    drawing.camera = Some(DrawnCamera {
+        path: "/World/Camera".to_owned(),
+        world: Mat4d::translation([2.5, 0.5, 10.0]),
+        orthographic: false,
+        focal_length: 50.0,
+        horizontal_aperture: 36.0,
+        vertical_aperture: 24.0,
+        clipping_range: [0.1, 1000.0],
+    });
+    let textures = DrawingTextures::of(&drawing);
+    let view = drawing_view(&textures, 600, 400);
+    assert_eq!(view.forward, [0.0, 0.0, -1.0]);
+    let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);
+    assert!(ahead[0].abs() < 1e-5 && ahead[1].abs() < 1e-5, "{ahead:?}");
+    // Vulkan's y points down, so a point above the centre lands at a negative y.
+    assert!(device_coordinates(&view, [2.5, 1.0, 0.0])[1] < 0.0);
+    // The depths drawn hug the scene: its one depth sits well inside them.
+    assert!(view.near > 9.0 && view.far < 11.0, "{view:?}");
+}

@@ -11,7 +11,7 @@ use openusd::{gf, sdf, tf, usd};
 
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DrawnMaterial, DrawnTexture, MaterialInput,
-    TextureChannel, TextureRead, ancestors_and_self, number_of,
+    TextureChannel, TextureRead, TextureWrap, ancestors_and_self, number_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -205,6 +205,15 @@ impl InputReader<'_> {
             Some("raw") => false,
             _ => srgb_by_default,
         };
+        let wrap = |name: &str| {
+            let mode: Option<tf::Token> = texture_prim.attribute(name).get().ok().flatten();
+            match mode.as_ref().map(tf::Token::as_str) {
+                Some("clamp") => TextureWrap::Clamp,
+                Some("mirror") => TextureWrap::Mirror,
+                Some("black") => TextureWrap::Black,
+                _ => TextureWrap::Repeat,
+            }
+        };
         let channel = match output.trim_start_matches("outputs:") {
             "r" => TextureChannel::R,
             "g" => TextureChannel::G,
@@ -218,6 +227,7 @@ impl InputReader<'_> {
             scale: float4("inputs:scale", [1.0; 4]),
             bias: float4("inputs:bias", [0.0; 4]),
             srgb,
+            wrap: [wrap("inputs:wrapS"), wrap("inputs:wrapT")],
         }))
     }
 

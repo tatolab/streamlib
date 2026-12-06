@@ -8,10 +8,10 @@ never calls anything here.
 """
 
 from os import PathLike
-from typing import final
+from typing import ClassVar, final
 
 # pyo3 builds this from what the module registers, so the stub carries it too.
-__all__ = ["SceneStage"]
+__all__ = ["DrawingTextures", "SceneStage"]
 
 @final
 class SceneStage:
@@ -52,3 +52,61 @@ class SceneStage:
 
     def overrides_usda(self) -> str:
         """The override layer, every edit made to the stage, as USDA text."""
+
+    def replace_overrides(self, overrides_usda: str) -> None:
+        """Replace the override layer with `overrides_usda` without reading the scene file again.
+        Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
+
+    def drawing_textures(self) -> DrawingTextures:
+        """What a renderer draws of the stage, laid out as the textures the Scene Render node's
+        shaders read."""
+
+@final
+class DrawingTextures:
+    """A stage's drawing as the textures the Scene Render node's shaders read: the corners, the
+    records and the atlas."""
+
+    DATA_TEXTURE_WIDTH: ClassVar[int]
+    """How many texels wide the corners and records textures are."""
+
+    @property
+    def corners(self) -> bytes:
+        """The corners texture's texels, four little-endian floats each, row by row."""
+    @property
+    def corner_rows(self) -> int: ...
+    @property
+    def corner_count(self) -> int:
+        """How many corners there are to draw, three to a triangle."""
+    @property
+    def records(self) -> bytes:
+        """The records texture's texels, four little-endian floats each, row by row."""
+    @property
+    def record_rows(self) -> int: ...
+    @property
+    def first_material_texel(self) -> int: ...
+    @property
+    def first_light_texel(self) -> int: ...
+    @property
+    def light_count(self) -> int: ...
+    @property
+    def atlas(self) -> bytes:
+        """The atlas's RGBA pixels, eight bits a channel, row by row from the top."""
+    @property
+    def atlas_width(self) -> int: ...
+    @property
+    def atlas_height(self) -> int: ...
+    @property
+    def z_up(self) -> bool:
+        """Whether the stage's up axis is Z rather than Y."""
+    @property
+    def unreadable_textures(self) -> list[str]:
+        """Every texture a material reads that could not be read or decoded."""
+    def view(
+        self, width: int, height: int
+    ) -> tuple[
+        list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
+    ]:
+        """What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
+        forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
+        point to Vulkan's clip space, where the camera is, which way it looks, the depths it
+        draws between and whether it is orthographic."""

@@ -37,8 +37,10 @@ from tatolab.stream import (
 )
 
 from . import _native
+from .scene_render import SceneRender
+from .scene_state import SceneState
 
-__all__ = ["PrimInput", "Scene"]
+__all__ = ["PrimInput", "Scene", "SceneRender", "SceneState"]
 
 #: How often a `Scene` looks at its inputs: to open a newly chosen file or override layer, to
 #: drive its prims with the numbers wired into `prim_inputs`, and to try again a file it could
@@ -104,6 +106,7 @@ class _OpenedScene:
     def __init__(self, source: str, overrides: str) -> None:
         folder = tempfile.mkdtemp(prefix="tatolab-scene-")
         self._remove_the_folder = weakref.finalize(self, shutil.rmtree, folder, True)
+        self.source = source
         try:
             self.stage = _native.SceneStage(source, overrides, folder)
         except BaseException:
@@ -188,7 +191,8 @@ def line_of_the_prim(row: NodeContentsRow) -> str:
         "into `overrides`.\n\n"
         "Wire a number into an element of `prim_inputs`, naming a prim and one of its "
         "attributes, and the number drives that attribute live, without saving it in "
-        "`overrides`. Take the element out and the prim keeps its own value."
+        "`overrides`. Take the element out and the prim keeps its own value.\n\n"
+        "Link `stage` to a Scene Render node to draw the scene."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_LOOKS_MS)
@@ -215,9 +219,19 @@ def Scene(
             ),
         ]
     ],
+    stage: OutputPin[
+        Annotated[
+            SceneState,
+            Description(
+                "The stage as it stands, its edits and wired numbers with it, for a Scene "
+                "Render node to draw"
+            ),
+        ]
+    ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Opens the scene its `scene` names under the override layer its `overrides` holds, again
-    whenever either changes, and hands on the stage's prims.
+    whenever either changes, and hands on the stage's prims, and at every look the stage itself
+    as `stage`, for a Scene Render node to draw.
 
     Each opening reports the stage's prims as the node's contents, so a client lists them on
     the node, and a client's edit of a prim's translate is made on the open stage and answered
@@ -333,6 +347,18 @@ def Scene(
         return lines
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        look(ctx)
+        # Sent at every look, so a node linked after the stage opened draws it at once.
+        if opened is not None and opened_from is not None:
+            stage.write(
+                SceneState(
+                    opened.source,
+                    opened_from.overrides,
+                    tuple((prim, name, value) for (prim, name), value in driving.items()),
+                )
+            )
+
+    def look(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal opened_from, opened, edited_since_the_prims_were_handed_on, editor_named
         nonlocal context_of_the_last_look
         context_of_the_last_look = ctx
