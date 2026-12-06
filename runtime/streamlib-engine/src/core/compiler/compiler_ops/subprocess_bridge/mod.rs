@@ -208,6 +208,10 @@ pub(crate) const OUT_OF_PROCESS_LINK_WIRE_FAILED_RPC: &str = "link_wire_failed";
 /// requests without waiting from growing the app process's memory.
 const ESCALATE_REQUESTS_QUEUED_PER_HELPER: usize = 256;
 
+/// How long a write to a helper may go without the helper taking a byte before the helper is
+/// given up on as one that stopped reading its socket.
+const HOW_LONG_A_WRITE_WAITS_ON_A_HELPER_THAT_STOPPED_READING: Duration = Duration::from_secs(10);
+
 /// What handles an escalate request's frame and returns the frame to answer it
 /// with, or `None` for an op answered by nothing.
 ///
@@ -337,6 +341,27 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
 
 impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     fn over(parent_end: UnixStream, node_run_id: String) -> Result<Self> {
+        Self::over_giving_up_on_a_write_stalled_for(
+            parent_end,
+            node_run_id,
+            HOW_LONG_A_WRITE_WAITS_ON_A_HELPER_THAT_STOPPED_READING,
+        )
+    }
+
+    /// The parent's side over `parent_end`, whose writes give the helper up once the helper
+    /// has taken no byte for `stalled_for`.
+    fn over_giving_up_on_a_write_stalled_for(
+        parent_end: UnixStream,
+        node_run_id: String,
+        stalled_for: Duration,
+    ) -> Result<Self> {
+        parent_end
+            .set_write_timeout(Some(stalled_for))
+            .map_err(|e| {
+                Error::Runtime(format!(
+                    "failed to bound how long a write to the escalate socketpair waits: {e}"
+                ))
+            })?;
         let socket_for_shutting_down = parent_end.try_clone().map_err(|e| {
             Error::Runtime(format!(
                 "failed to clone escalate socketpair for shutdown: {e}"
@@ -384,13 +409,31 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     }
 
     /// Write one frame whole, giving the subprocess up when it cannot be
-    /// written.
+    /// written: when it is gone, or has stopped reading its socket for longer
+    /// than a write waits. A frame cut short is never followed by another, as
+    /// the socket is shut down with it and the subprocess's node fails.
     fn write_frame_or_give_up_on_the_subprocess(&self, frame: &serde_json::Value) -> Result<()> {
-        let written = write_frame(&mut *self.framed_socket_writer.lock(), frame);
-        if written.is_err() {
-            self.give_up_on_the_subprocess("is gone");
-        }
-        written
+        let bytes = serialized_frame(frame)?;
+        let mut writer = self.framed_socket_writer.lock();
+        let Err(failure) = write_serialized_frame(&mut *writer, &bytes) else {
+            return Ok(());
+        };
+        // Shut down before the lock is let go, so a writer waiting on it never puts a frame
+        // after the one cut short.
+        self.shut_the_socket_down();
+        drop(writer);
+        let how_the_subprocess_was_noticed_gone = match failure.kind() {
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                "stopped reading its socket"
+            }
+            _ => "is gone",
+        };
+        self.give_up_on_the_subprocess(how_the_subprocess_was_noticed_gone);
+        Err(Error::Runtime(format!(
+            "failed to write bridge frame: the helper process hosting '{}' \
+             {how_the_subprocess_was_noticed_gone}: {failure}",
+            self.node_run_id
+        )))
     }
 
     fn shut_the_socket_down(&self) {
@@ -719,19 +762,29 @@ fn emit_intercepted_line(
 }
 
 fn write_frame<W: Write>(writer: &mut W, msg: &serde_json::Value) -> Result<()> {
-    let bytes = serde_json::to_vec(msg)
-        .map_err(|e| Error::Runtime(format!("failed to serialize bridge message: {e}")))?;
-    let len = bytes.len() as u32;
-    writer
-        .write_all(&len.to_be_bytes())
-        .map_err(|e| Error::Runtime(format!("failed to write bridge frame: {e}")))?;
-    writer
-        .write_all(&bytes)
-        .map_err(|e| Error::Runtime(format!("failed to write bridge frame: {e}")))?;
-    writer
-        .flush()
-        .map_err(|e| Error::Runtime(format!("failed to flush bridge frame: {e}")))?;
-    Ok(())
+    write_serialized_frame(writer, &serialized_frame(msg)?)
+        .map_err(|e| Error::Runtime(format!("failed to write bridge frame: {e}")))
+}
+
+fn serialized_frame(msg: &serde_json::Value) -> Result<Vec<u8>> {
+    serde_json::to_vec(msg)
+        .map_err(|e| Error::Runtime(format!("failed to serialize bridge message: {e}")))
+}
+
+/// Write `bytes` as one length-prefixed frame and flush it.
+fn write_serialized_frame<W: Write>(writer: &mut W, bytes: &[u8]) -> std::io::Result<()> {
+    let len = u32::try_from(bytes.len()).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "a bridge frame of {} bytes is longer than its length prefix holds",
+                bytes.len()
+            ),
+        )
+    })?;
+    writer.write_all(&len.to_be_bytes())?;
+    writer.write_all(bytes)?;
+    writer.flush()
 }
 
 fn read_frame<R: Read>(reader: &mut R) -> Result<serde_json::Value> {

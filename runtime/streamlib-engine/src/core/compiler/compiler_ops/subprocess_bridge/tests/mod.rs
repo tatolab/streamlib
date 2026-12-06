@@ -166,6 +166,7 @@ mod incoming_frame_routing {
     }
 }
 
+mod a_helper_that_stopped_reading_its_socket;
 mod lifecycle_commands_to_one_subprocess;
 mod reader_and_escalate_workers;
 
