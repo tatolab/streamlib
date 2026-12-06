@@ -395,15 +395,6 @@ fn a_view_camera_at(eye: [f64; 3], target: [f64; 3]) -> ViewCamera {
     }
 }
 
-/// The pixel of a picture `width` by `height` that `point` is drawn at under `view`.
-fn pixel_of(view: &DrawingView, point: [f32; 3], width: u32, height: u32) -> [f64; 2] {
-    let [x, y, _] = device_coordinates(view, point);
-    [
-        (f64::from(x) + 1.0) / 2.0 * f64::from(width),
-        (f64::from(y) + 1.0) / 2.0 * f64::from(height),
-    ]
-}
-
 #[test]
 fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_it_was() {
     let mut drawing = a_drawing();
@@ -450,45 +441,13 @@ fn the_view_and_projection_multiply_to_the_matrix_the_shader_reads() {
 }
 
 #[test]
-fn a_point_on_a_mesh_picks_its_prim_and_empty_space_picks_none() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
-    let camera = a_view_camera_at([2.3, 0.3, 5.0], [2.3, 0.3, 0.0]);
-    let view = editor_drawing_view(&textures, 400, 300, &camera);
-    let on_the_shard = pixel_of(&view, [2.25, 0.25, 0.0], 400, 300);
-    let beside_it = pixel_of(&view, [3.5, 0.9, 0.0], 400, 300);
-
-    let picked = mesh_drawn_at(&textures.pickable, &view, on_the_shard, 400, 300);
-    assert_eq!(picked.map(|mesh| mesh.path.as_str()), Some("/World/Shard"));
-    assert_eq!(
-        mesh_drawn_at(&textures.pickable, &view, beside_it, 400, 300),
-        None
-    );
-}
-
-#[test]
-fn of_two_meshes_under_a_point_the_nearer_is_picked() {
-    let mut drawing = a_drawing();
-    let mut nearer = drawing.meshes[0].clone();
-    nearer.path = "/World/Nearer".to_owned();
-    nearer.world = Mat4d::translation([2.0, 0.0, 1.0]);
-    drawing.meshes.push(nearer);
-    let textures = DrawingTextures::of(&drawing, None);
-    for (eye_z, expected) in [(5.0, "/World/Nearer"), (-5.0, "/World/Shard")] {
-        let camera = a_view_camera_at([2.3, 0.3, eye_z], [2.3, 0.3, 0.5]);
-        let view = editor_drawing_view(&textures, 400, 300, &camera);
-        let picked = mesh_drawn_at(&textures.pickable, &view, [200.0, 150.0], 400, 300);
-        assert_eq!(picked.map(|mesh| mesh.path.as_str()), Some(expected));
-    }
-}
-
-#[test]
 fn a_meshs_pivot_and_axes_are_its_own_origin_and_axes_in_the_stage() {
     let mut drawing = a_drawing();
     drawing.meshes[0].world = Mat4d::scale([2.0, 2.0, 2.0])
         * Mat4d::rotation_z(std::f64::consts::FRAC_PI_2)
         * Mat4d::translation([2.0, 1.0, 0.0]);
     let textures = DrawingTextures::of(&drawing, None);
-    let PivotAndAxes { pivot, axes } = textures.pickable[0].pivot_and_axes();
+    let PivotAndAxes { pivot, axes } = textures.meshes[0].pivot_and_axes();
     let close = |got: Vec3d, want: [f64; 3]| (got - Vec3d::from(want)).length() < 1e-9;
     assert!(close(pivot, [2.0, 1.0, 0.0]), "{pivot:?}");
     assert!(close(axes[0], [0.0, 1.0, 0.0]), "{axes:?}");

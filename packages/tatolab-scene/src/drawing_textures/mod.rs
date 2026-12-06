@@ -16,7 +16,7 @@
 
 mod atlas;
 mod drawing_view;
-mod picking;
+mod placed_meshes;
 
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ use openusd::gf::{Mat4d, Range3d};
 
 pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
-pub use picking::{PickableMesh, PivotAndAxes, mesh_drawn_at};
+pub use placed_meshes::{PivotAndAxes, PlacedMesh};
 
 use crate::scene_drawing::{
     DrawnCamera, DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, TextureRead,
@@ -107,8 +107,8 @@ pub struct DrawingTextures {
     /// The camera the stage holds, which the view looks through, if it holds one.
     pub camera: Option<DrawnCamera>,
     pub up_axis: UpAxis,
-    /// Every mesh, as an editor picks one at a point of its view.
-    pub pickable: Vec<PickableMesh>,
+    /// Every mesh by the index its corners name, as an editor names the one a pick pass drew.
+    pub meshes: Vec<PlacedMesh>,
 }
 
 /// A shader flag: 1 when `on`, 0 when not.
@@ -308,13 +308,12 @@ impl DrawingTextures {
             bounds: (!bounds.is_empty()).then_some(bounds),
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
-            pickable: drawing
+            meshes: drawing
                 .meshes
                 .iter()
-                .map(|mesh| PickableMesh {
+                .map(|mesh| PlacedMesh {
                     path: mesh.path.clone(),
                     world: mesh.world,
-                    positions: mesh.positions.clone(),
                 })
                 .collect(),
         }

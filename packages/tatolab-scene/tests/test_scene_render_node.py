@@ -90,20 +90,21 @@ class TextureStandIn:
         channels = 1 if texture_format == "r32_float" else 4
         self.pixels = numpy.zeros((height, width, channels), self.DTYPES.get(texture_format, numpy.float32))
         self.locked_for_writing = False
+        self.locked = False
         self.writes = 0
         self.closed = False
         self.surface_id = f"{texture_format}-{width}x{height}"
 
     def lock(self, read_only: bool = True) -> None:
-        self.locked_for_writing = not read_only
+        self.locked, self.locked_for_writing = True, not read_only
         self.writes += 0 if read_only else 1
 
     def as_numpy(self) -> Any:
-        assert self.locked_for_writing
+        assert self.locked
         return self.pixels
 
     def unlock(self) -> None:
-        self.locked_for_writing = False
+        self.locked = self.locked_for_writing = False
 
     def close(self) -> None:
         self.closed = True
@@ -135,12 +136,19 @@ class GpuStandIn:
 
 
 class RecordingKernel:
+    """A kernel that records each draw, and paints its colour target with `painting` when one
+    is given, as the GPU draws the pass."""
+
     def __init__(self, arguments: "dict[str, Any]") -> None:
         self.arguments = arguments
         self.draws: "list[dict[str, Any]]" = []
+        self.painting: "float | None" = None
 
     def draw(self, **arguments: Any) -> None:
         self.draws.append(arguments)
+        if self.painting is not None:
+            (target,) = arguments["color_targets"]
+            target.pixels[:] = self.painting
 
 
 class FullGpuStandIn:
@@ -244,7 +252,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_with_its_corners_uploaded(tmp_pa
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
     assert colour_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float"]
     for kernel in (colour_kernel, depth_kernel):
@@ -267,7 +275,7 @@ def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_stora
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    _, depth_kernel = ctx.gpu_full_access.kernels
+    _, depth_kernel, _ = ctx.gpu_full_access.kernels
     (draw,) = depth_kernel.draws
     (drawn,) = draw["color_targets"]
     assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
@@ -310,7 +318,7 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
     assert len(opened) == 1, "the override layer is replaced on the open stage"
     assert len(render.writes) == 2
-    colour_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels
     eyes = [
         struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[16:19]
         for draw in colour_kernel.draws
@@ -390,7 +398,7 @@ def test_a_new_scene_that_cannot_be_drawn_leaves_the_last_one_drawn_whole(
     each_frame(ctx)
 
     assert ctx.not_ready and "the drawing is refused" in ctx.not_ready[-1]
-    colour_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels
     _, raised_draw, refused_draw = colour_kernel.draws
     assert refused_draw["bindings"] == raised_draw["bindings"]
     assert refused_draw["push_constants"] == raised_draw["push_constants"], (
@@ -602,7 +610,7 @@ def test_without_a_view_camera_no_editor_view_is_drawn_or_reported(tmp_path: Pat
     each_frame(ctx)
     each_frame(ctx)
 
-    colour_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels
     assert len(colour_kernel.draws) == 2 and len(render.writes) == 2
     assert editor.editor_view.writes == []
     assert ctx.contents_reports == [], "nothing was reported, so there is nothing to take away"
@@ -616,7 +624,7 @@ def test_a_view_camera_draws_the_editor_view_from_it_and_leaves_render_as_it_was
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
     without, with_render, with_editor = colour_kernel.draws
     assert with_render["push_constants"] == without["push_constants"], "render keeps the stage's view"
     assert with_render["extent"] == (64, 32) and with_editor["extent"] == (48, 36)
@@ -637,7 +645,7 @@ def test_the_reported_matrices_put_a_point_at_the_pixel_the_shader_draws_it_at(t
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels
     unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, colour_kernel.draws[-1]["push_constants"])
     columns = numpy.array(unpacked[:16]).reshape(4, 4)
     ((row,),) = ctx.contents_reports
@@ -657,8 +665,18 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
     pivot_pixel = pixel_through(row, (0.0, 0.0, 0.0))
     assert numpy.allclose(pivot_pixel, (24.0, 18.0), atol=1e-6), "the camera looks at the floor's pivot"
 
+    *_, pick_kernel = ctx.gpu_full_access.kernels
+    assert pick_kernel.arguments["color_attachment_formats"] == ["r32_float"]
+    assert "discard_what_is_not_drawn(fragment)" in pick_kernel.arguments["fragment_source"], (
+        "the pick pass drops what the colour pass drops"
+    )
+    pick_kernel.painting = 1.0  # the floor, mesh 0, drawn over the whole view
     editor.pick_at.value = Vector3(*pivot_pixel, 1)
     each_frame(ctx)
+    (draw,) = pick_kernel.draws
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    assert draw["push_constants"] == colour_kernel.draws[-1]["push_constants"], "drawn as the editor view is"
+    assert draw["extent"] == (48, 36)
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked == {
         "request": 1.0,
@@ -667,6 +685,7 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
         "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     }
 
+    pick_kernel.painting = 0.0  # nothing drawn there
     editor.pick_at.value = Vector3(1.0, 1.0, 2)
     each_frame(ctx)
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
@@ -678,6 +697,7 @@ def test_a_picked_prim_moved_by_its_scene_reports_its_new_pivot(tmp_path: Path):
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     editor.pick_at.value = Vector3(24.0, 18.0, 7)
     each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    ctx.gpu_full_access.kernels[2].painting = 1.0
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
@@ -724,3 +744,27 @@ def test_an_editor_view_depth_target_the_gpu_refuses_skips_that_view_alone(
     assert warned == ["Scene Render cannot draw its editor view at 50x36: the GPU refused a depth32_float texture"]
     each_frame(ctx)
     assert len(editor.editor_view.writes) == 2, "the next frame tries again"
+
+
+def test_a_pick_reads_the_mesh_drawn_at_its_pixel_and_draws_once_for_each_new_pick(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    editor.pick_at.value = Vector3(40.9, 30.2, 3)
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    *_, pick_kernel = ctx.gpu_full_access.kernels
+    original_draw = pick_kernel.draw
+
+    def drawing_the_floor_at_one_pixel(**arguments: Any) -> None:
+        original_draw(**arguments)
+        (target,) = arguments["color_targets"]
+        target.pixels[:] = 0.0
+        target.pixels[30, 40] = 1.0
+
+    pick_kernel.draw = drawing_the_floor_at_one_pixel
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert len(pick_kernel.draws) == 1, "a pick already taken is not drawn again"
+    picked = ctx.contents_reports[-1][0]["properties"]["picked"]
+    assert picked["path"] == "/World/Floor" and picked["request"] == 3.0

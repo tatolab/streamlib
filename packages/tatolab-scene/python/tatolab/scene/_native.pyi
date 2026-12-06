@@ -7,6 +7,7 @@ Hand-written and gated against the compiled module by stubtest. The engine
 never calls anything here.
 """
 
+from collections.abc import Sequence
 from os import PathLike
 from typing import ClassVar, final
 
@@ -167,3 +168,33 @@ class DrawingTextures:
         point to Vulkan's clip space, where the camera is, which way it looks, the depths it
         draws between and whether it is orthographic. A stage without a camera is framed around
         `framed`, a `bounds` of an earlier drawing, or around its own bounds without one."""
+    def editor_view(
+        self, width: int, height: int, camera: Sequence[float], field_of_view: float
+    ) -> tuple[
+        tuple[
+            list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
+        ],
+        list[float],
+        list[float],
+    ]:
+        """What an editor view `width` by `height` pixels looks through: the view camera whose
+        world transform is `camera`, a Transform's sixteen numbers row by row, and whose vertical
+        field of view is `field_of_view` degrees. Handed back as `(view, view_matrix,
+        projection_matrix)`: `view` as `view` hands it back, and the two matrices as sixteen
+        numbers row by row, each multiplying a column, that take a point from the stage's space
+        to the camera's and from there to Vulkan's clip space."""
+    def path_of_mesh(self, index: int) -> str | None:
+        """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
+        `None` for an index no mesh has."""
+    def pivot_and_axes_of(
+        self, path: str
+    ) -> (
+        tuple[
+            tuple[float, float, float],
+            tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]],
+        ]
+        | None
+    ):
+        """Where the mesh at `path` has its own origin in the stage's space, and the unit
+        directions its own X, Y and Z point along there, as `(pivot, (x, y, z))`; `None` when no
+        mesh of the drawing is at `path`."""

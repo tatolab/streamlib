@@ -49,6 +49,7 @@ from .scene_render_shaders import (
     FLAG_Z_UP,
     SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
+    SCENE_RENDER_PICK_FRAGMENT_SLANG,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
     SCENE_RENDER_VERTEX_SLANG,
@@ -71,6 +72,9 @@ DEPTH_DRAWN_USAGE = ["render_attachment", "texture_binding"]
 DEPTH_HANDED_ON_USAGE = ["storage_binding", "texture_binding"]
 SAMPLED_USAGE = ["texture_binding"]
 DEPTH_ATTACHMENT_FORMAT = "depth32_float"
+#: The pick pass draws each pixel's mesh, its index plus one, into a target of this format,
+#: whose one pixel under the pick is read back.
+PICK_TEXTURE_FORMAT = "r32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 
 #: The colour picture: the shader writes sRGB-encoded values into a unorm texture.
@@ -334,7 +338,9 @@ def SceneRender(
     draws on the last stage it could follow, if it had one.
 
     While `view_camera` is set it also draws `editor_view` and reports the `EditorView` row; a
-    GPU that refuses the editor view's depth target skips that view alone, warning once.
+    GPU that refuses the editor view's depth target skips that view alone, warning once. A new
+    `pick_at` draws the pick pass, which drops what the colour pass drops, and reads back the
+    mesh drawn at its pixel.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -354,10 +360,17 @@ def SceneRender(
         label="scene-render-depth",
         **kernel_arguments,
     )
+    pick_kernel = ctx.gpu_full_access.create_graphics_kernel(
+        color_attachment_formats=[PICK_TEXTURE_FORMAT],
+        fragment_source=SCENE_RENDER_PICK_FRAGMENT_SLANG,
+        label="scene-render-pick",
+        **kernel_arguments,
+    )
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     editor_depth_attachment: Any = None
+    pick_target: Any = None
     # The editor view's size the GPU last refused a depth target at, which the node warned about.
     editor_size_refused: "tuple[int, int] | None" = None
     # The last `pick_at` taken, and what it picked: its request number and the path drawn there.
@@ -425,6 +438,36 @@ def SceneRender(
             attachment.close()
             raise
 
+    def mesh_drawn_at(
+        gpu: Any, view_size: "tuple[int, int]", constants: bytes, vertex_count: int, pick: Vector3
+    ) -> "str | None":
+        """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, as the
+        colour pass draws it there; `None` where none is. Raises `RuntimeError` when the GPU
+        refuses the pick target."""
+        nonlocal pick_target
+        if pick_target is None or (pick_target.width, pick_target.height) != view_size:
+            target = gpu.acquire_texture(*view_size, PICK_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE)
+            if pick_target is not None:
+                pick_target.close()
+            pick_target = target
+        pick_kernel.draw(
+            bindings=bindings,
+            color_targets=[pick_target],
+            extent=view_size,
+            vertex_count=vertex_count,
+            push_constants=constants,
+            depth_target=editor_depth_attachment,
+        )
+        column = min(max(int(pick.x), 0), view_size[0] - 1)
+        row = min(max(int(pick.y), 0), view_size[1] - 1)
+        pick_target.lock(read_only=True)
+        try:
+            drawn = float(pick_target.as_numpy()[row, column, 0])
+        finally:
+            pick_target.unlock()
+        index = round(drawn) - 1
+        return drawing_textures.path_of_mesh(index) if index >= 0 else None
+
     def draw_the_editor_view(
         ctx: RuntimeContextLimitedAccess, camera: Transform, vertex_count: int
     ) -> "list[dict[str, Any]] | None":
@@ -456,23 +499,26 @@ def SceneRender(
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
             *view_size, camera_numbers, field_of_view
         )
+        constants = push_constants(drawing_textures, view, exposure.get())
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         colour_kernel.draw(
             bindings=bindings,
             color_targets=[target],
             extent=view_size,
             vertex_count=vertex_count,
-            push_constants=push_constants(drawing_textures, view, exposure.get()),
+            push_constants=constants,
             depth_target=editor_depth_attachment,
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
-            pick_taken = pick
-            path = drawing_textures.mesh_drawn_at(
-                *view_size, camera_numbers, field_of_view, (pick.x, pick.y)
-            )
-            picked = (pick.z, path)
+            try:
+                path = mesh_drawn_at(gpu, view_size, constants, vertex_count, pick)
+            except RuntimeError as refusal:
+                # Not taken, so the next frame picks again.
+                log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
+            else:
+                pick_taken, picked = pick, (pick.z, path)
         properties: "dict[str, Any]" = {
             "view": view_matrix,
             "projection": projection_matrix,

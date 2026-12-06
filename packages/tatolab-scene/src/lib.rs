@@ -373,37 +373,20 @@ impl PyDrawingTextures {
         )
     }
 
-    /// The path of the mesh drawn nearest at `point` of the editor view `editor_view` takes the
-    /// same `width`, `height`, `camera` and `field_of_view` for, `point` in pixels from its top
-    /// left, the top-left pixel's centre at `(0.5, 0.5)`; `None` where no mesh is drawn there.
-    fn mesh_drawn_at(
-        &self,
-        width: u32,
-        height: u32,
-        camera: [f64; 16],
-        field_of_view: f64,
-        point: (f64, f64),
-    ) -> Option<String> {
-        let view = self.editor_drawing_view(width, height, camera, field_of_view);
-        drawing_textures::mesh_drawn_at(
-            &self.textures.pickable,
-            &view,
-            [point.0, point.1],
-            width,
-            height,
-        )
-        .map(|mesh| mesh.path.clone())
+    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
+    /// `None` for an index no mesh has.
+    fn path_of_mesh(&self, index: usize) -> Option<String> {
+        self.textures
+            .meshes
+            .get(index)
+            .map(|mesh| mesh.path.clone())
     }
 
     /// Where the mesh at `path` has its own origin in the stage's space, and the unit
     /// directions its own X, Y and Z point along there, as `(pivot, (x, y, z))`; `None` when no
     /// mesh of the drawing is at `path`.
     fn pivot_and_axes_of(&self, path: &str) -> Option<(PyTriple, (PyTriple, PyTriple, PyTriple))> {
-        let mesh = self
-            .textures
-            .pickable
-            .iter()
-            .find(|mesh| mesh.path == path)?;
+        let mesh = self.textures.meshes.iter().find(|mesh| mesh.path == path)?;
         let placed = mesh.pivot_and_axes();
         let [x, y, z] = placed.axes.map(tuple_of);
         Some((tuple_of(placed.pivot), (x, y, z)))

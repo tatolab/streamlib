@@ -90,6 +90,8 @@ struct VertexToFragment {
     // How far ahead of the camera the corner is, along its view axis, in the units its clip
     // range is in.
     float camera_depth : CAMERA_DEPTH;
+    // The index of the corner's mesh in the drawing plus one; 0 for a corner of no mesh.
+    nointerpolation float mesh : MESH;
 };
 
 float srgb_to_linear(float c) {
@@ -211,6 +213,7 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
     output.double_sided = 1.0;
     output.face_normal = float3(0.0, 0.0, 1.0);
     output.camera_depth = 0.0;
+    output.mesh = 0.0;
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -238,6 +241,7 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;
     output.display_color = texel_of(records, record + 8).xyz;
+    output.mesh = texel_of(corners, corner).w + 1.0;
     float4 at = float4(world, 1.0);
     output.clip_position = float4(dot(at, view.clip_column_0), dot(at, view.clip_column_1),
                                   dot(at, view.clip_column_2), dot(at, view.clip_column_3));
@@ -371,5 +375,14 @@ float main(VertexToFragment fragment) : SV_Target0 {
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
     // either projection.
     return saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
+}
+"""
+
+SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
+// Which mesh is drawn at each pixel, as the colour pass draws it: its index in the drawing plus
+// one, and 0 where none is.
+float main(VertexToFragment fragment) : SV_Target0 {
+    discard_what_is_not_drawn(fragment);
+    return fragment.mesh;
 }
 """
