@@ -191,8 +191,33 @@ def rows_of_the_prims(
     driven_by_prim: "dict[str, list[tuple[str, int]]]" = {}
     for (prim, attribute), element in driven.items():
         driven_by_prim.setdefault(prim, []).append((attribute, element))
+    prims = stage.prims()
+    material_inputs_of = {path: stage.material_inputs_of(path) for path, _ in prims}
+    surface_of = {
+        path: stage.bound_surface_of(path)
+        for path, material_inputs in material_inputs_of.items()
+        if material_inputs is not None
+    }
+    texture_feeding: "dict[_DrivenAttribute, str]" = {
+        (surface, f"inputs:{name}"): texture
+        for path, surface in surface_of.items()
+        if surface is not None
+        for name, _, texture in material_inputs_of[path] or ()
+        if texture is not None
+    }
+
+    def unshown_as_a_texture_feeds_it(prim: str, attribute: str, element: int) -> None:
+        name = attribute.removeprefix("inputs:")
+        texture = texture_feeding[(prim, attribute)]
+        unshown(
+            prim,
+            attribute,
+            element,
+            f"A texture feeds it, so the number changes nothing. To fix: take {texture} off its {name}",
+        )
+
     rows: "list[NodeContentsRow]" = []
-    for path, type_name in stage.prims():
+    for path, type_name in prims:
         row: NodeContentsRow = {"path": path, "kind": type_name}
         properties: "dict[str, Any]" = {}
         wired: "dict[str, WiredProperty]" = {}
@@ -200,28 +225,25 @@ def rows_of_the_prims(
         if pose is not None:
             for name, part in zip(POSE_PROPERTIES, pose):
                 properties[name] = list(part)
-        material_inputs = stage.material_inputs_of(path)
+        material_inputs = material_inputs_of[path]
         for name, value, texture in material_inputs or ():
             if texture is not None:
                 properties[name] = {"texture": texture}
             else:
                 properties[name] = list(value) if isinstance(value, tuple) else value
-        surface = stage.bound_surface_of(path) if material_inputs is not None else None
+        surface = surface_of.get(path)
         for name, _, texture in material_inputs or ():
             element = driven.get((surface or "", f"inputs:{name}"))
             if element is None:
                 continue
             if texture is not None:
-                unshown(
-                    surface or "",
-                    f"inputs:{name}",
-                    element,
-                    f"A texture feeds it, so the number changes nothing. To fix: take {texture} "
-                    f"off its {name}",
-                )
+                unshown_as_a_texture_feeds_it(surface or "", f"inputs:{name}", element)
                 continue
             wired[name] = {"input": "prim_inputs", "element": element}
         for attribute, element in driven_by_prim.get(path, ()):
+            if (path, attribute) in texture_feeding:
+                unshown_as_a_texture_feeds_it(path, attribute, element)
+                continue
             pose_part = stage.pose_part_set_by(path, attribute)
             if pose_part is not None:
                 wired[pose_part] = {"input": "prim_inputs", "element": element}
