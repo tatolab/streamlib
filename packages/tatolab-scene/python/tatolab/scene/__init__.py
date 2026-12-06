@@ -510,6 +510,13 @@ def Scene(
         overrides_on_their_way.clear()
         lines = hand_on_the_prims(ctx, opening.stage, rows)
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
+        lacked = opening.stage.edits_of_prims_it_lacks()
+        if lacked:
+            log.warning(
+                f"Scene keeps its edits of {', '.join(lacked)}, which {Path(source).name} lacks: they "
+                "stay in its overrides and apply again to a scene that has those prims. Clear "
+                "overrides to drop them."
+            )
         ctx.report_ready()
 
     return each_frame

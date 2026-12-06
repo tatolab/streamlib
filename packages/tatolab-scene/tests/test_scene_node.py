@@ -283,6 +283,42 @@ def test_a_broken_override_layer_says_so_and_undoing_it_opens_the_stage_again(
     assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"]
 
 
+A_GARDEN_USDA = """#usda 1.0
+
+def Xform "Garden"
+{
+}
+"""
+
+GARDEN_ASSET = Asset("7a1c3e5b-2d4f-4a6b-8c0e-1f3a5b7d9e20")
+
+
+def test_a_new_asset_opens_with_edits_of_prims_it_lacks_and_warns_naming_them(
+    tmp_path: Path, logged: "list[str]", warned: "list[str]"
+):
+    room, garden = tmp_path / "room.usda", tmp_path / "garden.usda"
+    room.write_text(A_ROOM_USDA)
+    garden.write_text(A_GARDEN_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room, GARDEN_ASSET.asset: garden})
+    each_frame, scene, overrides, prims = a_scene_node(ROOM_ASSET, CHAIR_MOVED_OVERRIDES)
+    each_frame(ctx)
+
+    scene.value = GARDEN_ASSET
+    each_frame(ctx)
+    each_frame(ctx)
+    scene.value = ROOM_ASSET
+    each_frame(ctx)
+
+    assert ctx.not_ready == [], "the new asset opens"
+    assert prims.writes[1] == ["/Garden Xform"]
+    assert warned == [
+        "Scene keeps its edits of /World, which garden.usda lacks: they stay in its overrides and "
+        "apply again to a scene that has those prims. Clear overrides to drop them."
+    ], "warned once, for the opening that lacks them"
+    assert overrides.value == CHAIR_MOVED_OVERRIDES, "the edits are kept"
+    assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"], "and apply again"
+
+
 def test_each_opening_removes_the_scratch_folder_of_the_one_it_replaces(
     tmp_path: Path, logged: "list[str]", monkeypatch: pytest.MonkeyPatch
 ):

@@ -223,29 +223,68 @@ impl SceneStage {
         world_transform(&self.stage, prim.path())
     }
 
-    /// Every prim of the stage, parents before their children.
+    /// Every prim the stage defines, parents before their children; a prim only an override
+    /// names, such as an edit of a prim of another scene, is none.
     pub fn prims(&self) -> Result<Vec<ScenePrim>, SceneRefusal> {
+        self.composed_prims()?
+            .into_iter()
+            .filter_map(|prim| match prim.is_defined() {
+                Ok(true) => Some(prim.type_name().map(|type_name| {
+                    ScenePrim {
+                        path: prim.path().to_string(),
+                        type_name: type_name
+                            .map(|token| token.as_str().to_owned())
+                            .unwrap_or_default(),
+                    }
+                })),
+                Ok(false) => None,
+                Err(failure) => Some(Err(failure)),
+            })
+            .collect::<Result<_, _>>()
+            .map_err(SceneRefusal::stage)
+    }
+
+    /// The prims the override layer edits that the scene does not define, each named once by
+    /// the topmost of them: edits of another scene's prims, as when a Scene node's asset
+    /// changes, kept in the layer, where they apply again to a scene that has those prims.
+    pub fn edits_of_prims_it_lacks(&self) -> Result<Vec<String>, SceneRefusal> {
+        let override_layer = self
+            .stage
+            .layer(&self.override_layer)
+            .map_err(SceneRefusal::stage)?
+            .ok_or(SceneRefusal::NoOverrideLayer)?
+            .try_borrow()
+            .map_err(SceneRefusal::stage)?;
+        let mut lacked = Vec::new();
+        for prim in self.composed_prims()? {
+            let defined = |prim: &usd::Prim| prim.is_defined().map_err(SceneRefusal::stage);
+            let under_a_defined_prim = match prim.parent() {
+                Some(parent) if parent.path().is_abs_root() => true,
+                Some(parent) => defined(&parent)?,
+                None => true,
+            };
+            let edited = override_layer
+                .prim(prim.path().clone())
+                .ok()
+                .flatten()
+                .is_some();
+            if !defined(&prim)? && under_a_defined_prim && edited {
+                lacked.push(prim.path().to_string());
+            }
+        }
+        Ok(lacked)
+    }
+
+    /// Every prim the stage composes, defined or only overridden, parents before their
+    /// children.
+    fn composed_prims(&self) -> Result<Vec<usd::Prim>, SceneRefusal> {
         let mut paths = Vec::new();
         self.stage
             .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
             .map_err(SceneRefusal::stage)?;
         paths
             .into_iter()
-            .map(|path| {
-                let path_text = path.to_string();
-                let type_name = self
-                    .stage
-                    .prim(path)
-                    .map_err(SceneRefusal::stage)?
-                    .type_name()
-                    .map_err(SceneRefusal::stage)?
-                    .map(|token| token.as_str().to_owned())
-                    .unwrap_or_default();
-                Ok(ScenePrim {
-                    path: path_text,
-                    type_name,
-                })
-            })
+            .map(|path| self.stage.prim(path).map_err(SceneRefusal::stage))
             .collect()
     }
 

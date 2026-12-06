@@ -31,7 +31,13 @@ class SceneStage:
         stage reads from into `scratch_folder`. Raises `ValueError` saying why a file cannot open."""
 
     def prims(self) -> list[tuple[str, str]]:
-        """Every prim as `(path, type_name)`, parents before their children."""
+        """Every prim the stage defines as `(path, type_name)`, parents before their children; a
+        prim only an override names is none."""
+
+    def edits_of_prims_it_lacks(self) -> list[str]:
+        """The prims the override layer edits that the scene does not define, each named once by
+        the topmost of them, in the stage's order: edits of another scene's prims, kept in the
+        layer, where they apply again to a scene that has those prims."""
 
     def pose_of(
         self, prim_path: str

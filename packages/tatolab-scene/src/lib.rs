@@ -51,7 +51,7 @@ impl PySceneStage {
         })
     }
 
-    /// Every prim as `(path, type_name)`, parents before their children.
+    /// Every prim the stage defines as `(path, type_name)`, parents before their children.
     fn prims(&self) -> PyResult<Vec<(String, String)>> {
         Ok(self
             .stage
@@ -59,6 +59,13 @@ impl PySceneStage {
             .into_iter()
             .map(|prim| (prim.path, prim.type_name))
             .collect())
+    }
+
+    /// The prims the override layer edits that the scene does not define, each named once by
+    /// the topmost of them, in the stage's order: edits of another scene's prims, kept in the
+    /// layer, where they apply again to a scene that has those prims.
+    fn edits_of_prims_it_lacks(&self) -> PyResult<Vec<String>> {
+        Ok(self.stage.edits_of_prims_it_lacks()?)
     }
 
     /// The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
