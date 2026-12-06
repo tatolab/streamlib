@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """`SceneRender`: a Scene node's stage drawn from its camera, with its lights and materials, into
-a colour picture and a depth picture.
+a colour picture and a depth picture, and into an editor view from a view camera an editor
+steers, with the prim drawn at a point of that view picked.
 
 The node opens the same stage the Scene node linked to it holds, from the `SceneState` it sends,
 in its own process: a change of the override layer is made on the open stage without reading the
@@ -36,6 +37,8 @@ from tatolab.stream import (
     Texture,
     TexturePixelFormats,
     TextureToWrite,
+    Transform,
+    Vector3,
     log,
     node,
 )
@@ -46,6 +49,7 @@ from .scene_render_shaders import (
     FLAG_Z_UP,
     SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
+    SCENE_RENDER_PICK_FRAGMENT_SLANG,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
     SCENE_RENDER_VERTEX_SLANG,
@@ -68,6 +72,9 @@ DEPTH_DRAWN_USAGE = ["render_attachment", "texture_binding"]
 DEPTH_HANDED_ON_USAGE = ["storage_binding", "texture_binding"]
 SAMPLED_USAGE = ["texture_binding"]
 DEPTH_ATTACHMENT_FORMAT = "depth32_float"
+#: The pick pass draws each pixel's mesh, its index plus one, into a target of this format,
+#: whose one pixel under the pick is read back.
+PICK_TEXTURE_FORMAT = "r32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 
 #: The colour picture: the shader writes sRGB-encoded values into a unorm texture.
@@ -78,6 +85,11 @@ FLOAT32_LARGEST = float(numpy.finfo(numpy.float32).max)
 
 #: How often a Scene Render draws a frame.
 SCENE_RENDER_INTERVAL_MS = 16
+
+#: The row a Scene Render reports while it draws an editor view, holding what an editor draws a
+#: gizmo over that view with.
+EDITOR_VIEW_ROW_PATH = "/EditorView"
+EDITOR_VIEW_ROW_KIND = "EditorView"
 
 
 class _OpenedStage:
@@ -127,12 +139,10 @@ class _OpenedStage:
         self.state = SceneState(state.source, state.overrides, tuple(driven))
 
 
-def push_constants(
-    textures: Any, width: int, height: int, exposure: float, framed: Any = None
-) -> bytes:
-    """The block both passes read for a picture `width` by `height` of `textures`, a stage
-    without a camera framed around `framed` when it is given."""
-    clip_columns, eye, forward, near, far, orthographic = textures.view(width, height, framed)
+def push_constants(textures: Any, view: Any, exposure: float) -> bytes:
+    """The block both passes read for a picture of `textures` drawn through `view`, as
+    `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands it back."""
+    clip_columns, eye, forward, near, far, orthographic = view
     # A 32-bit float holds the exposure the shaders scale by; a larger one is as bright as any.
     exposure = min(max(exposure, 0.0), FLOAT32_LARGEST)
     flags = (FLAG_ORTHOGRAPHIC if orthographic else 0) | (FLAG_Z_UP if textures.z_up else 0)
@@ -226,7 +236,12 @@ class _UploadedTextures:
         "first opened, so moving a prim of the Scene node shows it moved in the next frame.\n\n"
         "`depth` is how near each pixel is, 1 at the near side of the box around the scene "
         "and 0 at its far side, linear in inverse distance as Estimate depth writes it; the "
-        "background is 0."
+        "background is 0.\n\n"
+        "While `view_camera` holds a camera, as Studio sets it while a Scene view is open, "
+        "`editor_view` draws the stage from that camera too, and `render` and `depth` stay as "
+        "they are. The node then reports an `EditorView` row in its contents: the editor view's "
+        "`view` and `projection` matrices, and the prim `pick_at` last picked, with its pivot "
+        "and axes."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
@@ -252,6 +267,41 @@ def SceneRender(
             Description("How much the light reaching the camera is scaled by; 1 leaves it."),
         ]
     ] = Input(1.0),
+    view_camera: Input[
+        Annotated[
+            Transform,
+            Description(
+                "The world transform of a camera an editor steers, facing its -Z with its +Y up, "
+                "as a USD camera does; while it is set, `editor_view` draws the stage from it."
+            ),
+            Label("View camera"),
+        ]
+        | None
+    ] = Input(None),
+    view_field_of_view: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=1.0, maximum=179.0),
+            Description("The view camera's vertical field of view, in degrees."),
+        ]
+    ] = Input(45.0),
+    view_width: Input[
+        Annotated[int, NumberRange(minimum=1), Description("The editor view's width in pixels.")]
+    ] = Input(1280),
+    view_height: Input[
+        Annotated[int, NumberRange(minimum=1), Description("The editor view's height in pixels.")]
+    ] = Input(720),
+    pick_at: Input[
+        Annotated[
+            Vector3,
+            Description(
+                "A point of the editor view to pick the prim drawn at: `x` and `y` in pixels "
+                "from its top left, and `z` a number changed with each pick, which the report "
+                "of the prim picked repeats."
+            ),
+        ]
+        | None
+    ] = Input(None),
     render: OutputPin[
         Annotated[
             Texture,
@@ -270,6 +320,14 @@ def SceneRender(
             Label("Depth"),
         ]
     ],
+    editor_view: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(RENDER_TEXTURE_FORMAT),
+            Description("The scene drawn from the view camera, while one is set"),
+            Label("Editor view"),
+        ]
+    ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Opens the stage each `SceneState` names, follows each change of its override layer and
@@ -278,6 +336,11 @@ def SceneRender(
     Until a state arrives the node reports itself not ready and draws nothing. While the one
     that arrived cannot be opened or followed, it reports itself not ready, saying why, and
     draws on the last stage it could follow, if it had one.
+
+    While `view_camera` is set it also draws `editor_view` and reports the `EditorView` row; a
+    GPU that refuses the editor view's depth target skips that view alone, warning once. A new
+    `pick_at` draws the pick pass, which drops what the colour pass drops, and reads back the
+    mesh drawn at its pixel.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -297,8 +360,24 @@ def SceneRender(
         label="scene-render-depth",
         **kernel_arguments,
     )
+    pick_kernel = ctx.gpu_full_access.create_graphics_kernel(
+        color_attachment_formats=[PICK_TEXTURE_FORMAT],
+        fragment_source=SCENE_RENDER_PICK_FRAGMENT_SLANG,
+        label="scene-render-pick",
+        **kernel_arguments,
+    )
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
+    editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
+    editor_depth_attachment: Any = None
+    pick_target: Any = None
+    # The editor view's size the GPU last refused a depth target at, which the node warned about.
+    editor_size_refused: "tuple[int, int] | None" = None
+    # The last `pick_at` taken, and what it picked: its request number and the path drawn there.
+    pick_taken: "Vector3 | None" = None
+    picked: "tuple[float, str | None] | None" = None
+    # The contents last reported: the `EditorView` row, or `None` for none.
+    reported: "list[dict[str, Any]] | None" = None
     uploaded = _UploadedTextures()
     opened: "_OpenedStage | None" = None
     drawing_textures: Any = None
@@ -359,9 +438,119 @@ def SceneRender(
             attachment.close()
             raise
 
+    def mesh_drawn_at(
+        gpu: Any, view_size: "tuple[int, int]", constants: bytes, vertex_count: int, pick: Vector3
+    ) -> "str | None":
+        """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, as the
+        colour pass draws it there; `None` where none is. Raises `RuntimeError` when the GPU
+        refuses the pick target."""
+        nonlocal pick_target
+        if pick_target is None or (pick_target.width, pick_target.height) != view_size:
+            target = gpu.acquire_texture(*view_size, PICK_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE)
+            if pick_target is not None:
+                pick_target.close()
+            pick_target = target
+        pick_kernel.draw(
+            bindings=bindings,
+            color_targets=[pick_target],
+            extent=view_size,
+            vertex_count=vertex_count,
+            push_constants=constants,
+            depth_target=editor_depth_attachment,
+        )
+        column = min(max(int(pick.x), 0), view_size[0] - 1)
+        row = min(max(int(pick.y), 0), view_size[1] - 1)
+        pick_target.lock(read_only=True)
+        try:
+            # A one-channel texture reads as rows of single numbers.
+            drawn = float(pick_target.as_numpy()[row, column])
+        finally:
+            pick_target.unlock()
+        index = round(drawn) - 1
+        return drawing_textures.path_of_mesh(index) if index >= 0 else None
+
+    def draw_the_editor_view(
+        ctx: RuntimeContextLimitedAccess, camera: Transform, vertex_count: int
+    ) -> "list[dict[str, Any]] | None":
+        """Draw `editor_view` from `camera` and take up a new `pick_at`, handing back the
+        contents to report; `None` where the GPU refuses the view's depth target."""
+        nonlocal editor_depth_attachment, editor_size_refused, pick_taken, picked
+        gpu = ctx.gpu_limited_access
+        view_size = (view_width.get(), view_height.get())
+        if editor_depth_attachment is None or (
+            editor_depth_attachment.width,
+            editor_depth_attachment.height,
+        ) != view_size:
+            try:
+                attachment = gpu.acquire_texture(
+                    *view_size, DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE
+                )
+            except RuntimeError as refusal:
+                if editor_size_refused != view_size:
+                    editor_size_refused = view_size
+                    log.warning(
+                        f"Scene Render cannot draw its editor view at {view_size[0]}x{view_size[1]}: {refusal}"
+                    )
+                return None
+            if editor_depth_attachment is not None:
+                editor_depth_attachment.close()
+            editor_depth_attachment, editor_size_refused = attachment, None
+        camera_numbers = list(camera.numbers)
+        field_of_view = view_field_of_view.get()
+        view, view_matrix, projection_matrix = drawing_textures.editor_view(
+            *view_size, camera_numbers, field_of_view
+        )
+        constants = push_constants(drawing_textures, view, exposure.get())
+        target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
+        colour_kernel.draw(
+            bindings=bindings,
+            color_targets=[target],
+            extent=view_size,
+            vertex_count=vertex_count,
+            push_constants=constants,
+            depth_target=editor_depth_attachment,
+        )
+        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
+        pick = pick_at.get()
+        if pick is not None and pick != pick_taken:
+            try:
+                path = mesh_drawn_at(gpu, view_size, constants, vertex_count, pick)
+            except RuntimeError as refusal:
+                # Not taken, so the next frame picks again.
+                log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
+            else:
+                pick_taken, picked = pick, (pick.z, path)
+        properties: "dict[str, Any]" = {
+            "view": view_matrix,
+            "projection": projection_matrix,
+            "width": view_size[0],
+            "height": view_size[1],
+        }
+        if picked is not None:
+            request, path = picked
+            placed = drawing_textures.pivot_and_axes_of(path) if path is not None else None
+            properties["picked"] = {
+                "request": request,
+                "path": path,
+                "pivot": list(placed[0]) if placed is not None else None,
+                "axes": [list(axis) for axis in placed[1]] if placed is not None else None,
+            }
+        return [{"path": EDITOR_VIEW_ROW_PATH, "kind": EDITOR_VIEW_ROW_KIND, "properties": properties}]
+
+    def report(ctx: RuntimeContextLimitedAccess, contents: "list[dict[str, Any]] | None") -> None:
+        nonlocal reported
+        if contents != reported:
+            ctx.report_contents(contents)  # pyright: ignore[reportArgumentType]
+            reported = contents
+
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
-        nonlocal depth_targets_refused
+        nonlocal depth_targets_refused, pick_taken, picked
+        camera = view_camera.get()
+        if camera is None:
+            # Let go of the editor view first, whatever keeps this frame from drawing.
+            pick_taken, picked = None, None
+            report(ctx, None)
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
@@ -412,7 +601,9 @@ def SceneRender(
                     replaced.close()
             depth_attachment, drawn_depth = new_attachment, new_drawn_depth
         constants = push_constants(
-            drawing_textures, frame_width, frame_height, exposure.get(), opened.framed
+            drawing_textures,
+            drawing_textures.view(frame_width, frame_height, opened.framed),
+            exposure.get(),
         )
         # A draw of no corners would read none, so an empty scene draws one triangle the vertex
         # stage puts behind the camera.
@@ -431,5 +622,10 @@ def SceneRender(
         gpu.copy_surface_to_surface(drawn_depth.surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
+        if camera is None:
+            return
+        contents = draw_the_editor_view(ctx, camera, vertex_count)
+        if contents is not None:
+            report(ctx, contents)
 
     return each_frame

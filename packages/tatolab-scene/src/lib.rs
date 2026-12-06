@@ -18,7 +18,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use crate::drawing_textures::{DATA_TEXTURE_WIDTH, DrawingTextures, PackedAtlas};
+use crate::drawing_textures::{
+    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, PackedAtlas, ViewCamera,
+};
 
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::{MaterialInputValue, MaterialValue};
@@ -342,16 +344,87 @@ impl PyDrawingTextures {
                 <[f64; 3]>::from(highest).into(),
             )
         });
-        let view = drawing_textures::drawing_view(&self.textures, width, height, framed);
+        py_drawing_view(&drawing_textures::drawing_view(
+            &self.textures,
+            width,
+            height,
+            framed,
+        ))
+    }
+
+    /// What an editor view `width` by `height` pixels looks through: the view camera whose world
+    /// transform is `camera`, a Transform's sixteen numbers row by row, and whose vertical field
+    /// of view is `field_of_view` degrees. Handed back as `(view, view_matrix,
+    /// projection_matrix)`: `view` as `view` hands it back, and the two matrices as sixteen
+    /// numbers row by row, each multiplying a column, that take a point from the stage's space
+    /// to the camera's and from there to Vulkan's clip space.
+    fn editor_view(
+        &self,
+        width: u32,
+        height: u32,
+        camera: [f64; 16],
+        field_of_view: f64,
+    ) -> (PyDrawingView, Vec<f64>, Vec<f64>) {
+        let view = self.editor_drawing_view(width, height, camera, field_of_view);
         (
-            view.clip_columns.concat(),
-            view.eye.into(),
-            view.forward.into(),
-            view.near,
-            view.far,
-            view.orthographic,
+            py_drawing_view(&view),
+            view.view.transpose().0.to_vec(),
+            view.projection.transpose().0.to_vec(),
         )
     }
+
+    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
+    /// `None` for an index no mesh has.
+    fn path_of_mesh(&self, index: usize) -> Option<String> {
+        self.textures
+            .meshes
+            .get(index)
+            .map(|mesh| mesh.path.clone())
+    }
+
+    /// Where the mesh at `path` has its own origin in the stage's space, and the unit
+    /// directions its own X, Y and Z point along there, as `(pivot, (x, y, z))`; `None` when no
+    /// mesh of the drawing is at `path`.
+    fn pivot_and_axes_of(&self, path: &str) -> Option<(PyTriple, (PyTriple, PyTriple, PyTriple))> {
+        let mesh = self.textures.meshes.iter().find(|mesh| mesh.path == path)?;
+        let placed = mesh.pivot_and_axes();
+        let [x, y, z] = placed.axes.map(tuple_of);
+        Some((tuple_of(placed.pivot), (x, y, z)))
+    }
+}
+
+impl PyDrawingTextures {
+    fn editor_drawing_view(
+        &self,
+        width: u32,
+        height: u32,
+        camera: [f64; 16],
+        field_of_view: f64,
+    ) -> DrawingView {
+        // A Transform multiplies a column; a `Mat4d` takes a row vector on its left.
+        let world = gf::Mat4d(camera).transpose();
+        drawing_textures::editor_drawing_view(
+            &self.textures,
+            width,
+            height,
+            &ViewCamera {
+                world,
+                vertical_field_of_view_degrees: field_of_view,
+            },
+        )
+    }
+}
+
+/// `view` as `DrawingTextures.view` hands it back.
+fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
+    (
+        view.clip_columns.concat(),
+        view.eye.into(),
+        view.forward.into(),
+        view.near,
+        view.far,
+        view.orthographic,
+    )
 }
 
 /// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and

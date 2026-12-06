@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Where a Scene Render node looks at a stage from: the stage's camera, or one that frames the
-//! whole scene when it has none, as the matrix the vertex shader takes a corner to clip space
-//! with, and the depths it draws between.
+//! whole scene when it has none, or a view camera an editor steers, as the matrix the vertex
+//! shader takes a corner to clip space with, and the depths it draws between.
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
@@ -36,6 +36,15 @@ const SMALLEST_RADIUS: f64 = 1e-6;
 /// USD camera apertures are in tenths of a scene unit.
 const APERTURE_UNITS_PER_SCENE_UNIT: f64 = 10.0;
 
+/// A camera an editor steers, which an editor view of a stage is drawn through in place of the
+/// stage's own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewCamera {
+    /// Its world transform, which faces its -Z with its +Y up, as a USD camera does.
+    pub world: Mat4d,
+    pub vertical_field_of_view_degrees: f64,
+}
+
 /// What the shaders look through.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawingView {
@@ -50,6 +59,11 @@ pub struct DrawingView {
     pub near: f32,
     pub far: f32,
     pub orthographic: bool,
+    /// The matrix from the stage's space to the camera's, and the one from the camera's space
+    /// to Vulkan's clip space, both taking a row vector on their left: `clip_columns` holds
+    /// their product.
+    pub view: Mat4d,
+    pub projection: Mat4d,
 }
 
 /// The radius of the sphere around `bounds`: half its diagonal.
@@ -60,7 +74,7 @@ fn radius_of(bounds: &Range3d) -> f64 {
 /// The world transform of a camera at `eye` looking at `target`, its +Y as near `up` as it can
 /// be, facing its -Z as a USD camera does.
 #[rustfmt::skip]
-fn looking_at(eye: Vec3d, target: Vec3d, up: Vec3d) -> Mat4d {
+pub(super) fn looking_at(eye: Vec3d, target: Vec3d, up: Vec3d) -> Mat4d {
     let back = (eye - target).normalize();
     let mut right = up.cross(back);
     if right.length() < 1e-9 {
@@ -85,18 +99,60 @@ pub fn drawing_view(
     height: u32,
     framed: Option<Range3d>,
 ) -> DrawingView {
+    looked_through(textures, width, height, LookingThrough::Stage { framed })
+}
+
+/// The view of `textures` an editor steers through `camera`, into a picture `width` by `height`
+/// pixels, its vertical field of view `camera`'s whatever the picture's shape.
+pub fn editor_drawing_view(
+    textures: &DrawingTextures,
+    width: u32,
+    height: u32,
+    camera: &ViewCamera,
+) -> DrawingView {
+    looked_through(textures, width, height, LookingThrough::Editor(camera))
+}
+
+/// Which camera a view looks through.
+enum LookingThrough<'a> {
+    /// The stage's camera, or the one framing `framed` where the stage has none.
+    Stage { framed: Option<Range3d> },
+    /// A view camera an editor steers.
+    Editor(&'a ViewCamera),
+}
+
+/// The tangent of half a field of view of `degrees`.
+fn tan_half_angle(degrees: f64) -> f64 {
+    (degrees / 2.0).to_radians().tan()
+}
+
+fn looked_through(
+    textures: &DrawingTextures,
+    width: u32,
+    height: u32,
+    looking: LookingThrough<'_>,
+) -> DrawingView {
     let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
     let bounds = textures
         .bounds
         .unwrap_or(Range3d::new([-1.0; 3].into(), [1.0; 3].into()));
     let radius = radius_of(&bounds);
-    let framed = framed.unwrap_or(bounds);
-    let framed_radius = radius_of(&framed);
     // The camera's world transform, the tangents of half its horizontal and vertical fields of
     // view (or half its width and height, for an orthographic one) and the depths it may draw
     // between.
-    let (world, half_width, half_height, orthographic, clipping) = match &textures.camera {
-        Some(camera) => {
+    let (world, half_width, half_height, orthographic, clipping) = match (looking, &textures.camera)
+    {
+        (LookingThrough::Editor(camera), _) => {
+            let tan_half_angle = tan_half_angle(camera.vertical_field_of_view_degrees);
+            (
+                camera.world,
+                tan_half_angle * aspect,
+                tan_half_angle,
+                false,
+                (0.0, f64::INFINITY),
+            )
+        }
+        (LookingThrough::Stage { .. }, Some(camera)) => {
             let orthographic = camera.orthographic;
             let half = |aperture: f32| {
                 if orthographic {
@@ -114,14 +170,14 @@ pub fn drawing_view(
                 (near, far),
             )
         }
-        None => {
+        (LookingThrough::Stage { framed }, None) => {
+            let framed = framed.unwrap_or(bounds);
+            let framed_radius = radius_of(&framed);
             let (direction, up) = match textures.up_axis {
                 UpAxis::Y => (FRAMING_CAMERA_DIRECTION_Y_UP, [0.0, 1.0, 0.0]),
                 UpAxis::Z => (FRAMING_CAMERA_DIRECTION_Z_UP, [0.0, 0.0, 1.0]),
             };
-            let tan_half_angle = (FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES / 2.0)
-                .to_radians()
-                .tan();
+            let tan_half_angle = tan_half_angle(FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES);
             // Far enough that the sphere about the scene fits the narrower of the two fields.
             let narrower = tan_half_angle.min(tan_half_angle * aspect).atan();
             let distance = FRAMING_MARGIN * framed_radius / narrower.sin();
@@ -231,5 +287,7 @@ pub fn drawing_view(
         near: near as f32,
         far: far as f32,
         orthographic,
+        view,
+        projection,
     }
 }
