@@ -8,9 +8,11 @@
 
 mod gltf_cameras_and_lights;
 mod gltf_materials;
+mod gltf_morph_targets;
+mod gltf_skins;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Display, Write as _};
 use std::path::Path;
 
@@ -29,6 +31,7 @@ const GLTF_DEEPEST_NODE_NESTING: usize = 256;
 const DATA_URI_CHARACTERS_QUOTED: usize = 48;
 
 pub use gltf_materials::{GLTF_MATERIALS_SCOPE, material_prim_path};
+pub use gltf_morph_targets::BLEND_SHAPE_WEIGHT_NAMESPACE;
 
 /// The glTF or GLB file at `path`, as a USDA layer, writing the images it embeds into
 /// `scratch_folder` for its textures to read.
@@ -55,9 +58,12 @@ pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<Stri
                 return Ok(());
             };
             let mut names = HashSet::from([GLTF_MATERIALS_SCOPE.to_owned()]);
+            layer.skins = gltf_skins::Skins::of(&document, &scene, &mut names);
+            let root = format!("/{GLTF_SCENE_ROOT_PRIM}");
             scene
                 .nodes()
-                .try_for_each(|node| layer.write_node(&node, &buffers, 1, &mut names))?;
+                .try_for_each(|node| layer.write_node(&node, &buffers, &root, 1, &mut names))?;
+            layer.write_skeletons(&document, &buffers, 1)?;
             layer.write_materials(&document, &images, 1)
         })
         .map_err(unreadable)?;
@@ -113,6 +119,14 @@ impl Display for Indent {
     }
 }
 
+/// The node whose mesh's primitives are being written: its path, the name of each of its
+/// mesh's morph targets, and the path of its skin's skeleton, if it is skinned.
+struct MeshHolder<'node> {
+    node_path: &'node str,
+    target_names: &'node [String],
+    skeleton_path: Option<&'node str>,
+}
+
 /// USDA text being written. Writing to a `String` cannot fail, so the writers below drop
 /// `write!`'s result.
 #[derive(Default)]
@@ -120,6 +134,10 @@ struct UsdaLayer {
     text: String,
     /// Whether a primitive without a material was written, so the default one is bound.
     binds_the_default_material: bool,
+    /// The file's skins, and where their skeletons are written.
+    skins: gltf_skins::Skins,
+    /// The path each node was written at, by its index, which names a skin's joints.
+    node_paths: HashMap<usize, String>,
 }
 
 impl UsdaLayer {
@@ -173,11 +191,13 @@ impl UsdaLayer {
     }
 
     /// A primvar-like array at `depth`, as `list` writes it between brackets, then its
+    /// `elementSize`, how many values each element takes, where it is given, and its
     /// `interpolation`.
     fn list_with_interpolation<T>(
         &mut self,
         depth: usize,
         declaration: &str,
+        element_size: Option<usize>,
         interpolation: &str,
         items: impl IntoIterator<Item = T>,
         item: impl FnMut(&mut String, T),
@@ -185,9 +205,13 @@ impl UsdaLayer {
         self.list(depth, declaration, ['[', ']'], items, item);
         // `list` ends its line; the metadata goes in parentheses after the value.
         self.text.pop();
+        self.text.push_str(" (\n");
+        if let Some(size) = element_size {
+            let _ = writeln!(self.text, "{}elementSize = {size}", Indent(depth + 1));
+        }
         let _ = writeln!(
             self.text,
-            " (\n{}interpolation = \"{interpolation}\"\n{})",
+            "{}interpolation = \"{interpolation}\"\n{})",
             Indent(depth + 1),
             Indent(depth)
         );
@@ -222,6 +246,7 @@ impl UsdaLayer {
         &mut self,
         node: &gltf::Node,
         buffers: &[Cow<'_, [u8]>],
+        parent_path: &str,
         depth: usize,
         sibling_names: &mut HashSet<String>,
     ) -> Result<(), String> {
@@ -231,6 +256,8 @@ impl UsdaLayer {
             ));
         }
         let name = unique_prim_name(node.name(), "Node", node.index(), sibling_names);
+        let path = format!("{parent_path}/{name}");
+        self.node_paths.insert(node.index(), path.clone());
         self.prim("Xform", &name, depth, |layer| {
             let inner = depth + 1;
             // glTF's matrix is column-major, and USD writes a `matrix4d` row by row with the
@@ -257,19 +284,33 @@ impl UsdaLayer {
                 layer.write_light(&light, inner, &mut child_names)?;
             }
             if let Some(mesh) = node.mesh() {
+                let target_names = gltf_morph_targets::target_names(&mesh);
+                layer.write_blend_shape_weights(node, &mesh, &target_names, inner);
+                // A skinned mesh is placed by its skin's joints, not by the node that holds it.
+                let skeleton_path = node
+                    .skin()
+                    .and_then(|skin| layer.skins.skeleton_path(&skin));
+                let holder = MeshHolder {
+                    node_path: &path,
+                    target_names: &target_names,
+                    skeleton_path: skeleton_path.as_deref(),
+                };
                 for primitive in mesh.primitives() {
-                    layer.write_primitive(&primitive, buffers, inner, &mut child_names)?;
+                    layer.write_primitive(&primitive, buffers, &holder, inner, &mut child_names)?;
                 }
             }
-            node.children()
-                .try_for_each(|child| layer.write_node(&child, buffers, inner, &mut child_names))
+            node.children().try_for_each(|child| {
+                layer.write_node(&child, buffers, &path, inner, &mut child_names)
+            })
         })
     }
 
+    /// One triangle primitive as a `Mesh` under the node `holder` describes.
     fn write_primitive(
         &mut self,
         primitive: &gltf::Primitive,
         buffers: &[Cow<'_, [u8]>],
+        holder: &MeshHolder<'_>,
         depth: usize,
         sibling_names: &mut HashSet<String>,
     ) -> Result<(), String> {
@@ -312,6 +353,7 @@ impl UsdaLayer {
             .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
             .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
+        let mesh_path = format!("{}/{name}", holder.node_path);
         let material = primitive.material();
         // A primitive with no material has glTF's default one, whose base colour is white.
         let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
@@ -334,12 +376,12 @@ impl UsdaLayer {
                 let _ = write!(text, "{index}");
             });
             if let Some(normals) = &normals {
-                layer.list_with_interpolation(inner, "normal3f[] normals", "vertex", normals, |text, [x, y, z]| {
+                layer.list_with_interpolation(inner, "normal3f[] normals", None, "vertex", normals, |text, [x, y, z]| {
                     let _ = write!(text, "({x}, {y}, {z})");
                 });
             }
             if let Some(coordinates) = &texture_coordinates {
-                layer.list_with_interpolation(inner, "texCoord2f[] primvars:st", "vertex", coordinates, |text, [s, t]| {
+                layer.list_with_interpolation(inner, "texCoord2f[] primvars:st", None, "vertex", coordinates, |text, [s, t]| {
                     let _ = write!(text, "({s}, {t})");
                 });
             }
@@ -351,7 +393,10 @@ impl UsdaLayer {
                     Indent(inner)
                 ),
             );
-            Ok(())
+            if let Some(skeleton_path) = holder.skeleton_path {
+                layer.write_skin_binding(&reader, skeleton_path, points.len(), inner)?;
+            }
+            layer.write_blend_shapes(&reader, holder.target_names, &mesh_path, points.len(), inner)
         })
     }
 }

@@ -49,6 +49,9 @@ def pack_card_slots(slot_of_card: "dict[int, int]") -> "tuple[int, int]":
     return packed & 0xFFFFFFFF, packed >> 32
 
 
+#: The binding of the deformations texture: after the records, the atlas and every image slot's.
+DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
+
 _CARD_BINDINGS_SLANG = "\n".join(
     f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
     for slot in range(CARD_IMAGE_SLOTS)
@@ -82,6 +85,9 @@ _LAYOUT_SLANG = "\n".join(
         "TEXELS_PER_MATERIAL_INPUT",
         "TEXELS_PER_MATERIAL",
         "TEXELS_PER_LIGHT",
+        "TEXELS_PER_BLEND_SHAPE_POINT",
+        "TEXELS_PER_SKINNED_POINT",
+        "TEXELS_PER_JOINT",
         "GRID_KIND_BACKGROUND",
         "GRID_KIND_OCCLUDER",
     )
@@ -112,6 +118,7 @@ struct SceneRenderPushConstants {
 [[vk::binding(0, 0)]] Sampler2D records;
 [[vk::binding(1, 0)]] Sampler2D atlas;
 THE_CARD_BINDINGS
+[[vk::binding(THE_DEFORMATIONS_BINDING, 0)]] Sampler2D deformations;
 
 THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
@@ -266,7 +273,9 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
 }
 """.replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG).replace(
     "THE_CARD_BINDINGS", _CARD_BINDINGS_SLANG
-).replace("THE_CARD_READS", _CARD_READS_SLANG)
+).replace("THE_CARD_READS", _CARD_READS_SLANG).replace(
+    "THE_DEFORMATIONS_BINDING", str(DEFORMATIONS_BINDING)
+)
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
 // The depth a camera background is drawn at: behind everything the far plane keeps.
@@ -306,7 +315,62 @@ struct Corner {
     // The normal of its triangle's front, the side its corners wind counter-clockwise around,
     // in its mesh's space.
     [[vk::location(3)]] float3 front : FRONT;
+    // The index of its mesh's point it is at, which the mesh's blend shapes move.
+    [[vk::location(4)]] float point : POINT;
 };
+
+// Move `position` and turn `normal` by each blend shape of the mesh whose record is at
+// `record`, at the weight it is drawn at.
+void apply_the_blend_shapes(uint record, uint point, inout float3 position, inout float3 normal) {
+    float4 blend_shapes = texel_of(records, record + 9);
+    uint shape_count = uint(blend_shapes.z + 0.5);
+    uint first = uint(blend_shapes.x + 0.5);
+    uint point_count = uint(blend_shapes.y + 0.5);
+    uint first_weight = uint(blend_shapes.w + 0.5);
+    for (uint shape = 0u; shape < shape_count; shape++) {
+        float weight = texel_of(records, first_weight + shape / 4u)[shape % 4u];
+        if (weight == 0.0) continue;
+        uint at = first + (shape * point_count + point) * TEXELS_PER_BLEND_SHAPE_POINT;
+        position += weight * texel_of(deformations, at).xyz;
+        normal += weight * texel_of(deformations, at + 1u).xyz;
+    }
+}
+
+// Move `position` and turn `normal` and `front`, its triangle's front, by the joints of the
+// skinned mesh whose record is at `record` that move its point `point`, each by its share: into
+// its skeleton's space.
+void apply_the_skin(uint record, uint point, inout float3 position, inout float3 normal,
+                    inout float3 front) {
+    float4 skin = texel_of(records, record + 10);
+    uint joint_count = uint(skin.y + 0.5);
+    if (joint_count == 0u) return;
+    uint at = uint(skin.x + 0.5) + point * TEXELS_PER_SKINNED_POINT;
+    float4 joints = texel_of(deformations, at);
+    float4 weights = texel_of(deformations, at + 1u);
+    uint first_joint = uint(skin.z + 0.5);
+    float3 skinned_position = float3(0.0, 0.0, 0.0);
+    float3 skinned_normal = float3(0.0, 0.0, 0.0);
+    float3 skinned_front = float3(0.0, 0.0, 0.0);
+    for (uint influence = 0u; influence < 4u; influence++) {
+        float weight = weights[influence];
+        if (weight == 0.0) continue;
+        uint joint = min(uint(joints[influence] + 0.5), joint_count - 1u);
+        uint column = first_joint + joint * TEXELS_PER_JOINT;
+        // Each texel is a column of the joint's transform, which multiplies a row.
+        float4 x = texel_of(records, column);
+        float4 y = texel_of(records, column + 1u);
+        float4 z = texel_of(records, column + 2u);
+        float4 point_row = float4(position, 1.0);
+        float4 normal_row = float4(normal, 0.0);
+        float4 front_row = float4(front, 0.0);
+        skinned_position += weight * float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
+        skinned_normal += weight * float3(dot(normal_row, x), dot(normal_row, y), dot(normal_row, z));
+        skinned_front += weight * float3(dot(front_row, x), dot(front_row, y), dot(front_row, z));
+    }
+    position = skinned_position;
+    normal = skinned_normal;
+    front = skinned_front;
+}
 
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     VertexToFragment output;
@@ -327,7 +391,14 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         return output;
     }
     float3 position = corner.position_and_mesh.xyz;
+    float3 normal = corner.normal;
     uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
+    uint point = uint(corner.point + 0.5);
+    apply_the_blend_shapes(record, point, position, normal);
+    // The front a single-sided triangle is culled by turns with its corners: the provoking
+    // corner's, which the fragment reads.
+    float3 front = corner.front;
+    apply_the_skin(record, point, position, normal, front);
     float4 drawn_as = texel_of(records, record + 7);
     output.kind = uint(texel_of(records, record + 8).w + 0.5);
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
@@ -367,7 +438,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         uint video_width = 1u, video_height = 1u;
         card_video_size(slot, video_width, video_height);
         position.x *= float(video_width) / float(max(video_height, 1u));
-        position += corner.normal * (drawn_as.w * saturate(card_depth(slot, st)));
+        position += normal * (drawn_as.w * saturate(card_depth(slot, st)));
         output.card = drawn_as.z > 0.0 ? int(slot) : -int(slot);
     }
     // Row vectors, as USD: a point lands at `p * M`.
@@ -393,13 +464,13 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         world += up * CARD_SHADOW_LIFT * length(view.eye - world);
     }
     output.world_position = world;
-    output.world_normal = corner.normal.x * normal_row_0 + corner.normal.y * normal_row_1
-                        + corner.normal.z * normal_row_2;
+    output.world_normal = normal.x * normal_row_0 + normal.y * normal_row_1
+                        + normal.z * normal_row_2;
     // The triangle's front, so a face is culled whole or not at all, whatever way its corners'
     // normals lean at a silhouette or a crease. Taken as a normal is, it stays on the side its
     // corners wind counter-clockwise around, a transform that mirrors or not.
-    output.face_normal = corner.front.x * normal_row_0 + corner.front.y * normal_row_1
-                       + corner.front.z * normal_row_2;
+    output.face_normal = front.x * normal_row_0 + front.y * normal_row_1
+                       + front.z * normal_row_2;
     output.texture_coordinates = corner.texture_coordinates;
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;

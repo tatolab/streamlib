@@ -19,7 +19,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::drawing_textures::{
-    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, PackedAtlas, ViewCamera,
+    DATA_TEXTURE_WIDTH, Deformations, DrawingTextures, DrawingView, PackedAtlas, ViewCamera,
 };
 
 use crate::scene_refusal::SceneRefusal;
@@ -38,6 +38,9 @@ struct PySceneStage {
     /// The atlas of the last drawing handed over, kept for the next while it reads the same
     /// textures.
     last_atlas: RefCell<Option<Arc<PackedAtlas>>>,
+    /// The deformations of the last drawing handed over, kept for the next while it holds the
+    /// same blend shapes and skins.
+    last_deformations: RefCell<Option<Arc<Deformations>>>,
 }
 
 #[pymethods]
@@ -50,6 +53,7 @@ impl PySceneStage {
         Ok(Self {
             stage,
             last_atlas: RefCell::default(),
+            last_deformations: RefCell::default(),
         })
     }
 
@@ -79,6 +83,19 @@ impl PySceneStage {
                 triple(pose.scale),
             )
         }))
+    }
+
+    /// The blend shape weights the prim at `prim_path` holds, as `(name, weight)`: a glTF
+    /// node's targets', an animation's, or one a wire drives on it.
+    fn blend_shape_weights_of(&self, prim_path: &str) -> PyResult<Vec<(String, f64)>> {
+        Ok(self.stage.blend_shape_weights_of(prim_path)?)
+    }
+
+    /// The transform each joint of the skeleton at `prim_path` is posed by relative to its
+    /// parent, as `(attribute, numbers)`: the `joint:` attribute a wire poses it through, and
+    /// the 16 numbers of its transform row by row, multiplying a column.
+    fn joint_poses_of(&self, prim_path: &str) -> PyResult<Vec<(String, [f64; 16])>> {
+        Ok(self.stage.joint_poses_of(prim_path)?)
     }
 
     /// The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
@@ -246,8 +263,10 @@ impl PySceneStage {
             drawing_textures::LONGEST_DATA_TEXTURE,
         )?;
         let earlier_atlas = self.last_atlas.borrow_mut().take();
-        let textures = DrawingTextures::of(&drawing, earlier_atlas);
+        let earlier_deformations = self.last_deformations.borrow_mut().take();
+        let textures = DrawingTextures::of(&drawing, earlier_atlas, earlier_deformations);
         *self.last_atlas.borrow_mut() = Some(Arc::clone(&textures.atlas));
+        *self.last_deformations.borrow_mut() = Some(Arc::clone(&textures.deformations));
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
@@ -297,6 +316,12 @@ impl PyDrawingTextures {
     const TEXELS_PER_MATERIAL: usize = drawing_textures::TEXELS_PER_MATERIAL;
     #[classattr]
     const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
+    #[classattr]
+    const TEXELS_PER_BLEND_SHAPE_POINT: usize = drawing_textures::TEXELS_PER_BLEND_SHAPE_POINT;
+    #[classattr]
+    const TEXELS_PER_SKINNED_POINT: usize = drawing_textures::TEXELS_PER_SKINNED_POINT;
+    #[classattr]
+    const TEXELS_PER_JOINT: usize = drawing_textures::TEXELS_PER_JOINT;
 
     /// Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
     /// vertex buffer holds them.
@@ -326,6 +351,30 @@ impl PyDrawingTextures {
     #[getter]
     fn record_rows(&self) -> usize {
         self.textures.records.rows
+    }
+
+    /// The deformations texture's texels, four little-endian floats each, row by row: every
+    /// blend shape's offset of each point and of its normal, then every skinned point's joints and
+    /// their weights.
+    #[getter]
+    fn deformations<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(
+            python,
+            &float_bytes(&self.textures.deformations.texture.texels),
+        )
+    }
+
+    #[getter]
+    fn deformation_rows(&self) -> usize {
+        self.textures.deformations.texture.rows
+    }
+
+    /// A number no other deformations texture has, the same as the drawing before's when this
+    /// drawing kept its blend shapes and skins, so a reader that uploaded that one need not upload it
+    /// again.
+    #[getter]
+    fn deformations_generation(&self) -> u64 {
+        self.textures.deformations.generation
     }
 
     #[getter]
@@ -511,6 +560,11 @@ fn editable_material_inputs() -> Vec<(&'static str, usize)> {
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(editable_material_inputs, module)?)?;
+    module.add(
+        "BLEND_SHAPE_WEIGHT_NAMESPACE",
+        gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,
+    )?;
+    module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;
     Ok(())

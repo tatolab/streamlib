@@ -69,7 +69,8 @@ DEPTH_TEXTURE_FORMAT = "r32_float"
 #: The records texture: four floats a texel.
 DATA_TEXTURE_FORMAT = "rgba32_float"
 #: One corner in the vertex buffer, as `DrawingTextures.vertices` lays it out: its position and
-#: its mesh's index, its normal, its texture coordinates, and its triangle's front.
+#: its mesh's index, its normal, its texture coordinates, its triangle's front, and the index of
+#: its mesh's point it is at.
 VERTEX_INPUT = [
     {
         "stride": 4 * _native.DrawingTextures.FLOATS_PER_CORNER,
@@ -78,6 +79,7 @@ VERTEX_INPUT = [
             {"location": 1, "format": "rgb32_float", "offset": 16},
             {"location": 2, "format": "rg32_float", "offset": 28},
             {"location": 3, "format": "rgb32_float", "offset": 36},
+            {"location": 4, "format": "r32_float", "offset": 48},
         ],
         "input_rate": "vertex",
     }
@@ -269,6 +271,18 @@ class _UploadedDrawing:
             self._written[name] = texels
         return held
 
+    def _deformations(self, gpu: Any, textures: Any) -> Any:
+        """The deformations texture, written only when the drawing's blend shapes or skins
+        changed: its texels are read from the drawing only then, as they can run to many
+        megabytes."""
+        width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
+        rows = textures.deformation_rows
+        held = self._texture(gpu, "deformations", width, rows, DATA_TEXTURE_FORMAT)
+        if self._written.get("deformations") != textures.deformations_generation:
+            write_texels_into(held, textures.deformations, width, rows, numpy.float32)
+            self._written["deformations"] = textures.deformations_generation
+        return held
+
     def upload(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """`textures` uploaded, as the arguments every draw of it takes."""
         # An empty scene draws three corners the vertex stage puts behind the camera, since a
@@ -286,7 +300,11 @@ class _UploadedDrawing:
             write_texels_into(atlas, textures.atlas, width, height, numpy.uint8)
             self._written["atlas"] = textures.atlas_generation
         return {
-            "bindings": {"records": records, "atlas": atlas},
+            "bindings": {
+                "records": records,
+                "atlas": atlas,
+                "deformations": self._deformations(gpu, textures),
+            },
             "vertex_buffers": [vertex_buffer],
             "index_buffer": index_buffer,
             "index_type": "uint32",

@@ -5,10 +5,15 @@
 //! so a whole scene draws in one draw call whatever it holds:
 //!
 //! - the vertices, `FLOATS_PER_CORNER` floats a corner: its position and the index of its mesh,
-//!   its normal, its texture coordinates, and the normal of its triangle in its mesh's space;
+//!   its normal, its texture coordinates, the normal of its triangle in its mesh's space, and
+//!   the index of the mesh's point it is at;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index,
-//!   camera card or background number, display colour and kind, then each material's inputs,
-//!   then each light;
+//!   camera card or background number, display colour and kind and where its blend shapes
+//!   and joints are, then each material's inputs, then each light, then each mesh's blend
+//!   shape weights, four to a texel, then each skinned mesh's joint transforms;
+//! - the deformations texture, each blend shape's offset of each point of its mesh and of
+//!   that point's normal, two texels a point, then each skinned mesh's joints and weights of
+//!   each point, two texels a point, which changes only when the meshes do;
 //! - the atlas, every texture a material reads packed side by side into one RGBA image, each
 //!   read naming the rectangle its texture fills.
 //!
@@ -19,6 +24,7 @@ mod atlas;
 mod drawing_view;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
@@ -35,15 +41,39 @@ use crate::scene_refusal::SceneRefusal;
 pub const DATA_TEXTURE_WIDTH: usize = 4096;
 
 /// How many floats a corner takes in the vertices: its position and its mesh's index, its
-/// normal, its texture coordinates, and its triangle's normal.
-pub const FLOATS_PER_CORNER: usize = 12;
+/// normal, its texture coordinates, its triangle's normal, and the index of its mesh's point
+/// it is at.
+pub const FLOATS_PER_CORNER: usize = 13;
 
 /// The most triangles a Scene Render draws, so its vertices stay under 300 MB.
 pub const MOST_TRIANGLES: usize = 2_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
-/// the transform its normals take, its material and its display colour.
-pub const TEXELS_PER_MESH: usize = 9;
+/// the transform its normals take, its material, its display colour, its blend shapes: their
+/// first texel in the deformations texture, the mesh's point count, how many it has and the
+/// first texel of their weights in the records texture; and its skin: the first texel of its
+/// points' joints in the deformations texture, how many joints it has and the first texel of
+/// their transforms in the records texture.
+pub const TEXELS_PER_MESH: usize = 11;
+
+/// How many texels one point of one blend shape takes in the deformations texture: its offset,
+/// then its normal's.
+pub const TEXELS_PER_BLEND_SHAPE_POINT: usize = 2;
+
+/// How many blend shape weights one texel of the records texture holds.
+pub const WEIGHTS_PER_TEXEL: usize = 4;
+
+/// How many texels one point of a skinned mesh takes in the deformations texture: the indices
+/// of the joints that move it, then how much each does.
+pub const TEXELS_PER_SKINNED_POINT: usize = 2;
+
+/// How many texels one joint of a skinned mesh takes in the records texture: the first three
+/// columns of its transform, which multiplies a row.
+pub const TEXELS_PER_JOINT: usize = 3;
+
+/// The most texels the deformations texture holds: every one of them is named by a 32-bit
+/// float, which counts whole numbers exactly up to here.
+pub const MOST_DEFORMATION_TEXELS: usize = 1 << 24;
 
 /// How many texels one material input takes: its value, then the rectangle its texture fills
 /// in the atlas, the texture's scale, its bias, and how it is read.
@@ -89,6 +119,75 @@ impl FloatTexture {
     }
 }
 
+/// The deformations texture: every blend shape's offsets and every skinned point's joints and
+/// weights, with a number no other one has, the same as the drawing before's when it holds the
+/// same, so a reader that uploaded that one need not upload it again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Deformations {
+    pub texture: FloatTexture,
+    pub generation: u64,
+    /// The geometry generation of the stage it was laid out from, which a drawing of the same
+    /// generation keeps it for without laying it out again.
+    geometry_generation: Option<u64>,
+}
+
+/// How many deformations textures have been laid out, which numbers the next.
+static DEFORMATIONS_LAID_OUT: AtomicU64 = AtomicU64::new(0);
+
+impl Deformations {
+    /// `texels`, laid out from a stage's geometry at `geometry_generation`, as a deformations
+    /// texture: `earlier` when it holds them.
+    fn of_or_kept(
+        texels: &[Texel],
+        geometry_generation: Option<u64>,
+        earlier: Option<Arc<Self>>,
+    ) -> Arc<Self> {
+        let texture = FloatTexture::of(texels);
+        match earlier {
+            Some(earlier) if earlier.texture == texture => earlier,
+            _ => Arc::new(Self {
+                texture,
+                generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
+                geometry_generation,
+            }),
+        }
+    }
+}
+
+/// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
+/// texture.
+fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
+    drawing
+        .meshes
+        .iter()
+        .map(|mesh| {
+            mesh.blend_shapes.as_ref().map_or(0, |shapes| {
+                shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT
+            }) + mesh.skin.as_ref().map_or(0, |skin| {
+                skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT
+            })
+        })
+        .sum()
+}
+
+/// How many texels `drawing`'s meshes' blend shape weights and joint transforms take in the
+/// records texture.
+fn weight_and_joint_texel_count(drawing: &SceneDrawing) -> usize {
+    drawing
+        .meshes
+        .iter()
+        .map(|mesh| {
+            mesh.blend_shapes
+                .as_ref()
+                .map_or(0, |shapes| shapes.weights.len().div_ceil(WEIGHTS_PER_TEXEL))
+                + mesh
+                    .skin
+                    .as_ref()
+                    .map_or(0, |skin| skin.joint_transforms.len() * TEXELS_PER_JOINT)
+        })
+        .sum()
+}
+
 /// A stage's drawing as the vertices and textures the Scene Render node's shaders read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingTextures {
@@ -97,6 +196,9 @@ pub struct DrawingTextures {
     /// How many corners the vertices hold.
     pub corner_count: usize,
     pub records: FloatTexture,
+    /// Every blend shape's offsets and every skinned point's joints and weights, shared with the
+    /// drawing before it when that held the same.
+    pub deformations: Arc<Deformations>,
     /// The index of the first material's first texel in the records texture.
     pub first_material_texel: usize,
     /// The index of the first light's first texel in the records texture.
@@ -267,6 +369,9 @@ fn background_quad(background: &DrawnBackground) -> DrawnMesh {
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
+        corner_points: Vec::new(),
+        blend_shapes: None,
+        skin: None,
     }
 }
 
@@ -385,6 +490,9 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
+        corner_points: Vec::new(),
+        blend_shapes: None,
+        skin: None,
     }
 }
 
@@ -406,20 +514,51 @@ impl DrawingTextures {
         }
         let record_texels = mesh_record_count(drawing) * TEXELS_PER_MESH
             + drawing.materials.len() * TEXELS_PER_MATERIAL
-            + drawing.lights.len() * TEXELS_PER_LIGHT;
+            + drawing.lights.len() * TEXELS_PER_LIGHT
+            + weight_and_joint_texel_count(drawing);
         if record_texels.div_ceil(DATA_TEXTURE_WIDTH) > longest {
             return Err(SceneRefusal::TooManyRecordsToDraw {
                 texels: record_texels,
                 most: longest * DATA_TEXTURE_WIDTH,
             });
         }
+        let most_deformation_texels =
+            MOST_DEFORMATION_TEXELS.min(longest.saturating_mul(DATA_TEXTURE_WIDTH));
+        let deformation_texels = deformation_texel_count(drawing);
+        if deformation_texels > most_deformation_texels {
+            return Err(SceneRefusal::TooManyDeformationsToDraw {
+                texels: deformation_texels,
+                most: most_deformation_texels,
+            });
+        }
         Ok(())
     }
 
     /// `drawing` laid out as the textures the shaders read, keeping `earlier_atlas` when it
-    /// holds the textures `drawing` reads.
-    pub fn of(drawing: &SceneDrawing, earlier_atlas: Option<Arc<PackedAtlas>>) -> Self {
+    /// holds the textures `drawing` reads, and `earlier_deformations` when it holds its blend
+    /// shapes' offsets and skins' joints: without laying them out again when it was laid out
+    /// from the same geometry generation.
+    pub fn of(
+        drawing: &SceneDrawing,
+        earlier_atlas: Option<Arc<PackedAtlas>>,
+        earlier_deformations: Option<Arc<Deformations>>,
+    ) -> Self {
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
+        let kept_deformations = earlier_deformations.clone().filter(|earlier| {
+            drawing.geometry_generation.is_some()
+                && earlier.geometry_generation == drawing.geometry_generation
+        });
+        // The deformations' texels, laid out only where the earlier ones are not kept, and how
+        // many there are.
+        let mut deformations: Vec<Texel> = match kept_deformations {
+            Some(_) => Vec::new(),
+            None => Vec::with_capacity(deformation_texel_count(drawing)),
+        };
+        let mut deformation_texels = 0;
+        // Each mesh's blend shape weights and joint transforms, and the record texel that names
+        // where they land once the lights are laid out.
+        let mut weights_of_each_mesh: Vec<(usize, &[f32])> = Vec::new();
+        let mut joints_of_each_mesh: Vec<(usize, &[Mat4d])> = Vec::new();
 
         let mut vertices = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut records: Vec<Texel> = Vec::new();
@@ -468,6 +607,7 @@ impl DrawingTextures {
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         for (mesh_index, (mesh, grid_kind)) in drawn.enumerate() {
             let framed = grid_kind.is_framed();
+            let mut corner_points = mesh.corner_points.iter();
             // Each triangle's corners wind counter-clockwise around its front in the mesh's
             // own space, so the normal of that front is the same for all three.
             for ((triangle, normals), coordinates) in mesh
@@ -488,6 +628,7 @@ impl DrawingTextures {
                     vertices.extend(normal);
                     vertices.extend(coordinates);
                     vertices.extend(front);
+                    vertices.push(corner_points.next().copied().unwrap_or_default() as f32);
                     if framed {
                         bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
                     }
@@ -507,6 +648,50 @@ impl DrawingTextures {
             records.push([material, flag(mesh.double_sided), card, relief]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, grid_kind.grid_kind_number()]);
+            match &mesh.blend_shapes {
+                Some(shapes) => {
+                    weights_of_each_mesh.push((records.len(), &shapes.weights));
+                    records.push([
+                        deformation_texels as f32,
+                        shapes.point_count as f32,
+                        shapes.weights.len() as f32,
+                        0.0,
+                    ]);
+                    deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;
+                    if kept_deformations.is_none() {
+                        for (offset, normal_offset) in
+                            shapes.offsets.iter().zip(shapes.normal_offsets.iter())
+                        {
+                            let [x, y, z] = *offset;
+                            deformations.push([x, y, z, 0.0]);
+                            let [x, y, z] = *normal_offset;
+                            deformations.push([x, y, z, 0.0]);
+                        }
+                    }
+                }
+                None => records.push([0.0; 4]),
+            }
+            match &mesh.skin {
+                Some(skin) => {
+                    joints_of_each_mesh.push((records.len(), &skin.joint_transforms));
+                    records.push([
+                        deformation_texels as f32,
+                        skin.joint_transforms.len() as f32,
+                        0.0,
+                        0.0,
+                    ]);
+                    deformation_texels += skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT;
+                    if kept_deformations.is_none() {
+                        for (joints, weights) in
+                            skin.joint_indices.iter().zip(skin.joint_weights.iter())
+                        {
+                            deformations.push(joints.map(|joint| joint as f32));
+                            deformations.push(*weights);
+                        }
+                    }
+                }
+                None => records.push([0.0; 4]),
+            }
             mesh_paths.push(mesh.path.clone());
         }
 
@@ -556,10 +741,34 @@ impl DrawingTextures {
             records.push([facing.x as f32, facing.y as f32, facing.z as f32, 0.0]);
         }
 
+        for (blend_shape_texel, weights) in weights_of_each_mesh {
+            records[blend_shape_texel][3] = records.len() as f32;
+            for some in weights.chunks(WEIGHTS_PER_TEXEL) {
+                let mut texel = [0.0; 4];
+                texel[..some.len()].copy_from_slice(some);
+                records.push(texel);
+            }
+        }
+        for (skin_texel, joints) in joints_of_each_mesh {
+            records[skin_texel][2] = records.len() as f32;
+            for joint in joints {
+                for column in 0..TEXELS_PER_JOINT {
+                    records.push(std::array::from_fn(|row| joint[(row, column)] as f32));
+                }
+            }
+        }
+
         Self {
             corner_count: vertices.len() / FLOATS_PER_CORNER,
             vertices,
             records: FloatTexture::of(&records),
+            deformations: kept_deformations.unwrap_or_else(|| {
+                Deformations::of_or_kept(
+                    &deformations,
+                    drawing.geometry_generation,
+                    earlier_deformations,
+                )
+            }),
             first_material_texel,
             first_light_texel,
             light_count: drawing.lights.len(),
@@ -583,5 +792,7 @@ impl DrawingTextures {
     }
 }
 
+#[cfg(test)]
+mod skinning_tests;
 #[cfg(test)]
 mod tests;

@@ -6,12 +6,14 @@
 //! Preview Surface material each is bound to with its textures decoded to RGBA pixels, the
 //! lights and the first camera.
 
+mod blend_shapes;
 mod camera_cards;
 mod drawn_materials;
 mod drawn_meshes;
 mod face_filter;
 mod lights_and_camera;
 mod prim_transform;
+mod skinning;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,12 +21,16 @@ use std::sync::Arc;
 use openusd::gf::Mat4d;
 use openusd::{gf, sdf, usd};
 
+pub use blend_shapes::DrawnBlendShapes;
+pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
 pub use face_filter::{DrawnBackground, HEAD_TRANSFORM};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, world_transform};
+pub(crate) use skinning::joint_poses_of;
+pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
 
 use crate::scene_refusal::SceneRefusal;
 
@@ -34,6 +40,34 @@ const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
 /// `path` and each of its ancestors, nearest first, short of the absolute root.
 fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
     std::iter::successors(Some(path.clone()), sdf::Path::parent).take_while(|at| !at.is_abs_root())
+}
+
+/// The composed value of `prim`'s attribute `name` as a `T`, or `None` where it has none or
+/// one of another type.
+fn value_of<T>(prim: &usd::Prim, name: &str) -> Option<T>
+where
+    T: openusd::vt::FromValue,
+    <T as TryFrom<openusd::vt::Value>>::Error: Into<openusd::Error>,
+{
+    prim.attribute(name).get().ok().flatten()
+}
+
+/// The composed value of `prim`'s array attribute `name`, empty where it has none or one of
+/// another type.
+fn array_of<T>(prim: &usd::Prim, name: &str) -> Vec<T>
+where
+    Vec<T>: openusd::vt::FromValue,
+    <Vec<T> as TryFrom<openusd::vt::Value>>::Error: Into<openusd::Error>,
+{
+    value_of(prim, name).unwrap_or_default()
+}
+
+/// The first target of `prim`'s relationship `name`, if it has one.
+fn first_target(prim: &usd::Prim, name: &str) -> Option<sdf::Path> {
+    prim.relationship(name)
+        .targets()
+        .ok()
+        .and_then(|targets| targets.into_iter().next())
 }
 
 /// The composed value of `attribute` as one number, authored as a double or a float.
@@ -79,6 +113,10 @@ pub struct SceneDrawing {
     pub camera: Option<DrawnCamera>,
     /// Which axis of the stage points up.
     pub up_axis: UpAxis,
+    /// A number no other stage's geometry has, the same for each drawing of a stage while its
+    /// meshes' points, blend shapes and skins stay the same, or `None` for a drawing made by
+    /// hand.
+    pub geometry_generation: Option<u64>,
     /// Every texture a material reads that could not be read or decoded, such as a missing
     /// file or a format other than PNG and JPEG; the inputs it feeds take their own values.
     pub unreadable_textures: Vec<String>,
@@ -107,6 +145,13 @@ pub struct DrawnMesh {
     pub display_color: [f32; 3],
     /// Whether both faces of each triangle are drawn.
     pub double_sided: bool,
+    /// The index of the mesh's point each corner is at, which its blend shapes move.
+    pub corner_points: Vec<u32>,
+    /// The blend shapes the mesh binds, if it binds any.
+    pub blend_shapes: Option<DrawnBlendShapes>,
+    /// The skeleton's joints that move the mesh's points, if it is bound to one; its `world`
+    /// is then the skeleton's.
+    pub skin: Option<DrawnSkin>,
 }
 
 /// A camera card: a live video standing in the scene, which Scene Render is wired with.
@@ -285,19 +330,52 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
     }
 }
 
+/// The prim types a drawing holds something of.
+const DRAWN_TYPES: &[&str] = &[
+    "Mesh",
+    "CameraCard",
+    "CameraBackground",
+    "HeadOccluder",
+    "Camera",
+    "DistantLight",
+    "SphereLight",
+    "RectLight",
+    "DiskLight",
+    "DomeLight",
+];
+
+/// The geometry of each mesh's blend shapes and skin, by the mesh's path, read once while the
+/// stage's geometry stays the same: a drawing then only weighs and poses them.
+#[derive(Debug, Default)]
+pub struct BoundDeformations {
+    /// The stage's geometry generation the meshes' were read at.
+    generation: u64,
+    meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
+}
+
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
 /// materials and textures they read, the lights, the camera cards, camera backgrounds and head
-/// occluders, and the camera Scene Render looks through. Each texture is decoded once into `decoded` and taken from it after.
+/// occluders, and the camera Scene Render looks through. Each texture is decoded once into
+/// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
+/// `bound` while the stage's geometry stays at `geometry_generation`, a number no other stage's
+/// geometry has.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
     decoded: &mut DecodedTextures,
+    bound: &mut BoundDeformations,
+    geometry_generation: u64,
 ) -> Result<SceneDrawing, SceneRefusal> {
+    if bound.generation != geometry_generation {
+        bound.generation = geometry_generation;
+        bound.meshes.clear();
+    }
     let mut paths = Vec::new();
     stage
         .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
         .map_err(SceneRefusal::stage)?;
     let mut drawing = SceneDrawing {
         up_axis: up_axis_of(stage),
+        geometry_generation: Some(geometry_generation),
         ..SceneDrawing::default()
     };
     let looked_through = face_filter::first_camera_path(stage)?;
@@ -305,14 +383,16 @@ pub(crate) fn drawing_of_the_stage(
     let mut textures_by_path: HashMap<String, usize> = HashMap::new();
     for path in paths {
         let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
-        if drawn_meshes::is_invisible(stage, &path)? {
-            continue;
-        }
         let type_name = prim
             .type_name()
             .map_err(SceneRefusal::stage)?
             .map(|token| token.as_str().to_owned())
             .unwrap_or_default();
+        // A prim of a type nothing draws, such as a character's many blend shapes, is passed
+        // over before its visibility is looked up through every prim above it.
+        if !DRAWN_TYPES.contains(&type_name.as_str()) || drawn_meshes::is_invisible(stage, &path)? {
+            continue;
+        }
         match type_name.as_str() {
             "Mesh" => {
                 let material = match drawn_materials::bound_material_path(stage, &path)? {
@@ -343,7 +423,7 @@ pub(crate) fn drawing_of_the_stage(
                         material.texture_coordinates_primvar.as_str()
                     });
                 let Some(mut mesh) =
-                    drawn_meshes::drawn_mesh(stage, &prim, texture_coordinates_primvar)?
+                    drawn_meshes::drawn_mesh(stage, &prim, texture_coordinates_primvar, bound)?
                 else {
                     continue;
                 };

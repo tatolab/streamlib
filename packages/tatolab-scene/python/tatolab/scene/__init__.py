@@ -152,6 +152,15 @@ _POSE_OPERATIONS = {"translate": "xformOp:translate", "rotate": "xformOp:rotateX
 #: how many numbers its value is, as the stage lists them.
 MATERIAL_PROPERTIES = dict(_native.editable_material_inputs())
 
+#: The namespace of the attribute each blend shape's weight is read from, and a wire drives, on
+#: the mesh or a prim above it, or on its skeleton's animation: `blendShape:jawOpen`.
+BLEND_SHAPE_WEIGHT_NAMESPACE = _native.BLEND_SHAPE_WEIGHT_NAMESPACE
+
+#: The namespace of the attribute of a skeleton a transform wired onto it poses one of its
+#: joints relative to its parent through, the joint's path with `:` for `/`:
+#: `joint:Armature:Hips`.
+JOINT_POSE_NAMESPACE = _native.JOINT_POSE_NAMESPACE
+
 #: What a pose part is where it does nothing, which a prim's line leaves out.
 _POSE_IDENTITY = {"translate": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
 
@@ -178,8 +187,10 @@ def rows_of_the_prims(
     """Each prim of `stage` as a row of the node's contents, parents before their children,
     with its translate, rotate and scale when it has a transform of its own, the inputs of the
     Preview Surface it is bound to (each a value, or `{"texture": <file>}` where a texture feeds
-    it), and the value of each attribute of it in `driven`, each driven by the element of
-    `prim_inputs` it maps to.
+    it), the weight of each blend shape it holds as `blendShape:<name>`, the transform each
+    joint of a skeleton is posed by as `joint:<path>`, 16 numbers row by row multiplying a
+    column, and the value of each
+    attribute of it in `driven`, each driven by the element of `prim_inputs` it maps to.
 
     A row marks each of its properties a wire drives under `wired`, with that element: a
     material input when a wire drives its Preview Surface's `inputs:` attribute. An
@@ -225,6 +236,10 @@ def rows_of_the_prims(
         if pose is not None:
             for name, part in zip(POSE_PROPERTIES, pose):
                 properties[name] = list(part)
+        for name, weight in stage.blend_shape_weights_of(path):
+            properties[f"{BLEND_SHAPE_WEIGHT_NAMESPACE}:{name}"] = weight
+        for attribute, numbers in stage.joint_poses_of(path):
+            properties[attribute] = list(numbers)
         material_inputs = material_inputs_of[path]
         for name, value, texture in material_inputs or ():
             if texture is not None:
@@ -250,6 +265,11 @@ def rows_of_the_prims(
                 continue
             value = stage.driven_value_of(path, attribute)
             if value is None:
+                continue
+            if attribute.startswith((f"{BLEND_SHAPE_WEIGHT_NAMESPACE}:", f"{JOINT_POSE_NAMESPACE}:")) and attribute in properties:
+                # A blend shape's weight or a joint's pose, shown under its own name with the
+                # value driven.
+                wired[attribute] = {"input": "prim_inputs", "element": element}
                 continue
             if attribute in properties:
                 instead = (
@@ -370,6 +390,13 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "Transform into an element's `transform` instead, such as Face landmarks' "
         "`head_transform`, and it drives a `matrix4d`, such as a FaceAnchor's "
         "`headTransform`, over the element's number.\n\n"
+        "A character's blend shapes are weighed by numbers wired into the "
+        "`blendShape:<name>` attribute of its mesh, or of the node above it, such as "
+        "`blendShape:jawOpen`, and its skeleton's joints are posed by Transforms wired into "
+        "the skeleton's `joint:<path>` attributes, such as `joint:Armature:Hips`, each relative "
+        "to the joint above it. A file's own animation is not played: a SkelAnimation gives "
+        "only the blend shape weights it holds, and the skeleton rests in its rest pose until "
+        "a wire poses it.\n\n"
         "Link `stage` to a Scene Render node to draw the scene."
     ),
 )
