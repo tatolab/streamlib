@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Core Nodes' blends on `tatolabd`, with a see-through a: a white dot on transparent black, and
-a b that is a grey halo around it on transparent black, as a blurred copy of the dot is.
+a b that is a grey halo around it on transparent black, as a blurred copy of the dot is;
+and a patch where both are half see-through and coloured.
 
 Blend Add, Screen and Difference lay the halo's light where a is see-through, turning those
 pixels as opaque as the light laid there, so the halo shows around the dot over black; Multiply
@@ -37,9 +38,19 @@ SIDE = 32
 DOT = (12, 20)
 HALO = (8, 24)
 HALO_GREY = 100
+#: A patch away from the halo where both pictures are half see-through and coloured, so a blend
+#: that reads a's colour without its alpha lands on another pixel.
+HALF_SEEN = (26, 30)
+HALF_SEEN_A = (128, 64, 0, 128)
+HALF_SEEN_B = (64, 128, 192, 128)
 
 #: Where the reader looks, as (row, column).
-PROBES = {"on_the_dot": (16, 16), "in_the_halo": (10, 10), "far_from_both": (2, 2)}
+PROBES = {
+    "on_the_dot": (16, 16),
+    "in_the_halo": (10, 10),
+    "far_from_both": (2, 2),
+    "half_seen": (28, 28),
+}
 
 #: An 8-bit store rounds once; a reference worked in floats can sit one step away.
 CHANNEL_TOLERANCE = 1
@@ -55,21 +66,25 @@ EXPECTED = {
         "on_the_dot": WHITE,
         "in_the_halo": HALO_LAID_ON_NOTHING,
         "far_from_both": TRANSPARENT,
+        "half_seen": [140, 140, 140, 176],
     },
     "BlendScreen": {
         "on_the_dot": WHITE,
         "in_the_halo": HALO_LAID_ON_NOTHING,
         "far_from_both": TRANSPARENT,
+        "half_seen": [128, 128, 140, 176],
     },
     "BlendDifference": {
         "on_the_dot": [255 - HALO_GREY] * 3 + [255],
         "in_the_halo": HALO_LAID_ON_NOTHING,
         "far_from_both": TRANSPARENT,
+        "half_seen": [47, 93, 140, 176],
     },
     "BlendMultiply": {
         "on_the_dot": [HALO_GREY] * 3 + [255],
         "in_the_halo": TRANSPARENT,
         "far_from_both": TRANSPARENT,
+        "half_seen": [80, 48, 0, 128],
     },
 }
 
@@ -112,6 +127,7 @@ from tatolab.stream import (
 SIDE = {SIDE}
 DOT = slice({DOT[0]}, {DOT[1]})
 HALO = slice({HALO[0]}, {HALO[1]})
+HALF_SEEN = slice({HALF_SEEN[0]}, {HALF_SEEN[1]})
 PROBES = {json.dumps({name: list(spot) for name, spot in PROBES.items()})}
 BLENDS = {json.dumps(list(EXPECTED))}
 FRAMES_BEFORE_REPORTING = 5
@@ -140,6 +156,8 @@ def WritesADotAndItsHalo(
     dot_pixels[DOT, DOT] = (255, 255, 255, 255)
     halo_pixels = numpy.zeros((SIDE, SIDE, 4), dtype=numpy.uint8)
     halo_pixels[HALO, HALO] = ({HALO_GREY}, {HALO_GREY}, {HALO_GREY}, 255)
+    dot_pixels[HALF_SEEN, HALF_SEEN] = {HALF_SEEN_A}
+    halo_pixels[HALF_SEEN, HALF_SEEN] = {HALF_SEEN_B}
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         written(ctx, dot_ring, dot, dot_pixels)
