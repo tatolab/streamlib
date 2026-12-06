@@ -112,11 +112,16 @@ class GpuStandIn:
     def __init__(self) -> None:
         self.acquired: "list[TextureStandIn]" = []
         self.copies: "list[tuple[str, TextureStandIn]]" = []
+        # A texture format the GPU refuses to allocate once, as when memory runs short.
+        self.refusing: "str | None" = None
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
         self.copies.append((source_surface_id, destination))
 
     def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
+        if texture_format == self.refusing:
+            self.refusing = None
+            raise RuntimeError(f"the GPU refused a {texture_format} texture")
         texture = TextureStandIn(width, height, texture_format, usage)
         self.acquired.append(texture)
         return texture
@@ -163,13 +168,16 @@ class ContextStandIn:
         self.ready_reports += 1
 
 
-def a_scene_render() -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
+def a_scene_render(
+    exposure: float = 1.0,
+    width: "ValueInput | None" = None,
+) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     each_frame = SceneRender.__wrapped__(
         scene=states,
-        width=ValueInput(64),
+        width=width or ValueInput(64),
         height=ValueInput(32),
-        exposure=ValueInput(1.0),
+        exposure=ValueInput(exposure),
         render=render,
         depth=depth,
         ctx=ctx,
@@ -391,3 +399,140 @@ def test_the_shaders_read_the_layout_the_wheel_writes():
     ):
         value = getattr(_native.DrawingTextures, name)
         assert f"static const uint {name} = {value};" in SCENE_RENDER_VERTEX_SLANG
+
+
+def refusing_to_draw_second_usda(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = tatolab.scene.scene_render._OpenedStage.__init__
+
+    def refusing_the_second_room(self: Any, state: SceneState) -> None:
+        original(self, state)
+        if state.source.endswith("second.usda"):
+            self.stage = DrawingRefused(self.stage)
+
+    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", refusing_the_second_room)
+
+
+def test_coming_back_to_the_scene_drawn_last_is_ready_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    refusing_to_draw_second_usda(monkeypatch)
+    each_frame, ctx, states, _, _ = a_scene_render()
+    first = SceneState(str(the_room(tmp_path)))
+    second = tmp_path / "second.usda"
+    second.write_text(A_ROOM_WITH_A_FLOOR_USDA)
+    states.waiting.extend([first, SceneState(str(second)), first])
+    for _ in range(3):
+        each_frame(ctx)
+
+    assert len(ctx.not_ready) == 1
+    assert ctx.ready_reports == 2, "ready at first, and again once the first scene is back"
+
+
+def a_crowd_of_triangles(count: int) -> str:
+    """An override layer adding a mesh of `count` separate triangles to the room, enough to
+    take the corners texture past one row."""
+    points = ", ".join(f"({index}, 0, 0), ({index}, 1, 0), ({index + 1}, 0, 0)" for index in range(count))
+    return f"""#usda 1.0
+
+over "World"
+{{
+    def Mesh "Crowd"
+    {{
+        point3f[] points = [{points}]
+        int[] faceVertexCounts = [{", ".join(["3"] * count)}]
+        int[] faceVertexIndices = [{", ".join(str(index) for index in range(3 * count))}]
+    }}
+}}
+"""
+
+
+def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_it_holds(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    (held_corners,) = uploaded(ctx, "rgba32_float", 4096)[:1]
+    ctx.gpu_limited_access.refusing = "rgba32_float"
+    # Taller corners than the textures held: the first texture replaced is refused.
+    states.waiting.append(SceneState(room, a_crowd_of_triangles(triangles_in_a_corner_row() + 1)))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "refused" in ctx.not_ready[-1]
+    assert len(render.writes) == 2, "the node keeps drawing"
+    draws = ctx.gpu_full_access.kernels[0].draws
+    assert all(not texture.closed for texture in draws[-1]["bindings"].values())
+    assert draws[-1]["bindings"]["corners"] is not held_corners, "the closed texture is not handed out again"
+    assert draws[-1]["push_constants"] == draws[0]["push_constants"]
+
+
+def triangles_in_a_corner_row() -> int:
+    textures = _native.DrawingTextures
+    return textures.DATA_TEXTURE_WIDTH // textures.TEXELS_PER_CORNER // 3
+
+
+def test_an_exposure_past_what_a_float_holds_draws_as_the_brightest(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render(exposure=1e40)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    assert len(render.writes) == 1
+
+
+def test_depth_targets_the_gpu_refuses_at_a_new_size_leave_the_old_pair_and_are_tried_again(tmp_path: Path):
+    width = ValueInput(64)
+    each_frame, ctx, states, render, _ = a_scene_render(width=width)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    (old_attachment,) = uploaded(ctx, "depth32_float", 64)
+    (old_drawn,) = uploaded(ctx, "r32_float", 64)
+
+    width.value = 128
+    ctx.gpu_limited_access.refusing = "r32_float"
+    each_frame(ctx)
+    refused_frame_writes = len(render.writes)
+    (new_attachment_refused,) = uploaded(ctx, "depth32_float", 128)
+    each_frame(ctx)
+
+    assert refused_frame_writes == 1, "the refused frame draws nothing"
+    assert ctx.not_ready and "128x32" in ctx.not_ready[-1]
+    assert new_attachment_refused.closed, "the attachment acquired before the refusal is let go"
+    assert len(render.writes) == 2, "the next frame draws at the new size"
+    assert old_attachment.closed and old_drawn.closed
+    assert [texture.closed for texture in uploaded(ctx, "r32_float", 128)] == [False]
+    assert ctx.ready_reports == 2, "ready again once it draws"
+
+
+class RecordingStage:
+    """A stage that records what it is driven to and let go of, passing each call on."""
+
+    def __init__(self, stage: Any) -> None:
+        self.stage = stage
+        self.calls: "list[tuple[str, ...]]" = []
+
+    def replace_overrides(self, overrides: str) -> None:
+        self.calls.append(("replace_overrides",))
+        self.stage.replace_overrides(overrides)
+
+    def drive(self, prim: str, attribute: str, value: float) -> None:
+        self.calls.append(("drive", prim, attribute))
+        self.stage.drive(prim, attribute, value)
+
+    def stop_driving(self, prim: str, attribute: str) -> None:
+        self.calls.append(("stop_driving", prim, attribute))
+        self.stage.stop_driving(prim, attribute)
+
+
+def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(tmp_path: Path):
+    room = str(the_room(tmp_path))
+    driven = (("/World/Floor", "glow", 0.5),)
+    opened = tatolab.scene.scene_render._OpenedStage(SceneState(room, "", driven))
+    opened.follow(SceneState(room, "", driven))
+    recording = RecordingStage(opened.stage)
+    opened.stage = recording
+
+    opened.follow(SceneState(room, THE_FLOOR_RAISED, driven))
+
+    assert recording.calls == [
+        ("replace_overrides",),
+        ("stop_driving", "/World/Floor", "glow"),
+        ("drive", "/World/Floor", "glow"),
+    ]
+    assert opened.state == SceneState(room, THE_FLOOR_RAISED, driven)

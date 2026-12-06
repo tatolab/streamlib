@@ -211,8 +211,10 @@ impl InputReader<'_> {
         let wrap = |name: &str| match token(name).as_ref().map(tf::Token::as_str) {
             Some("clamp") => TextureWrap::Clamp,
             Some("mirror") => TextureWrap::Mirror,
-            Some("black") => TextureWrap::Black,
-            _ => TextureWrap::Repeat,
+            Some("repeat") => TextureWrap::Repeat,
+            // `useMetadata`, the fallback: the images read here carry no wrap metadata, so the
+            // Preview Surface's rule for that case, black, holds.
+            _ => TextureWrap::Black,
         };
         let channel = match output.trim_start_matches("outputs:") {
             "r" => TextureChannel::R,

@@ -652,6 +652,22 @@ def test_a_scene_sends_its_stage_at_every_look_with_its_edits_and_wired_numbers(
     assert sent.driven == (("/World/Chair", "weight", 2.0),)
 
 
+def test_a_wired_number_that_is_not_finite_warns_and_the_stage_is_still_sent(
+    tmp_path: Path, logged: "list[str]", warned: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    wired, stage = PrimInputs(), RecordingOutputPin()
+    each_frame, _, _, _ = a_scene_node(ROOM_ASSET, prim_inputs=wired, stage=stage)
+    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=float("inf"))]
+    each_frame(ctx)
+
+    assert any("must be finite" in warning for warning in warned), warned
+    assert stage.writes == [SceneState(str(room))]
+    assert stage.writes[-1].to_bytes()
+
+
 def test_a_scene_that_cannot_open_sends_no_stage(logged: "list[str]"):
     stage = RecordingOutputPin()
     each_frame, _, _, _ = a_scene_node(None, stage=stage)

@@ -87,6 +87,9 @@ struct VertexToFragment {
     // The normal of the corner's triangle on its front, the side its corners wind
     // counter-clockwise around in the mesh's own space.
     nointerpolation float3 face_normal : FACE_NORMAL;
+    // How far ahead of the camera the corner is, along its view axis, in the units its clip
+    // range is in.
+    float camera_depth : CAMERA_DEPTH;
 };
 
 float srgb_to_linear(float c) {
@@ -119,9 +122,11 @@ float4 material_input(uint at, float2 st) {
     float4 scale = texel_of(records, at + 2);
     float4 bias = texel_of(records, at + 3);
     float4 read_mode = texel_of(records, at + 4);
-    bool outside = st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0;
+    // Black past an edge only along the axis whose wrap is black.
+    bool black_across = (st.x < 0.0 || st.x > 1.0) && read_mode.z > 2.5;
+    bool black_down = (st.y < 0.0 || st.y > 1.0) && read_mode.w > 2.5;
     float4 texel = float4(0.0, 0.0, 0.0, 0.0);
-    if (!(outside && (read_mode.z > 2.5 || read_mode.w > 2.5))) {
+    if (!black_across && !black_down) {
         // USD's coordinates start at an image's bottom, the atlas's rows at its top.
         float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
         texel = atlas.SampleLevel(rectangle.xy + within * rectangle.zw, 0.0);
@@ -205,6 +210,7 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
     output.display_color = float3(1.0, 1.0, 1.0);
     output.double_sided = 1.0;
     output.face_normal = float3(0.0, 0.0, 1.0);
+    output.camera_depth = 0.0;
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -235,6 +241,11 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
     float4 at = float4(world, 1.0);
     output.clip_position = float4(dot(at, view.clip_column_0), dot(at, view.clip_column_1),
                                   dot(at, view.clip_column_2), dot(at, view.clip_column_3));
+    // A perspective clip w is the distance ahead; an orthographic clip z runs 0 at near to 1 at
+    // far.
+    output.camera_depth = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
+                        ? view.near + output.clip_position.z * (view.far - view.near)
+                        : output.clip_position.w;
     return output;
 }
 """
@@ -298,8 +309,9 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
             float2 duv2 = ddy(st);
             float3 dp2_perpendicular = cross(dp2, n);
             float3 dp1_perpendicular = cross(n, dp1);
-            float3 t = dp2_perpendicular * duv1.x + dp1_perpendicular * duv2.x;
-            float3 b = dp2_perpendicular * duv1.y + dp1_perpendicular * duv2.y;
+            // Negated, since the picture's y runs down: the frame is drawn for a y that runs up.
+            float3 t = -(dp2_perpendicular * duv1.x + dp1_perpendicular * duv2.x);
+            float3 b = -(dp2_perpendicular * duv1.y + dp1_perpendicular * duv2.y);
             float longest = max(dot(t, t), dot(b, b));
             if (longest > 1e-20) {
                 float scale = rsqrt(longest);
@@ -355,11 +367,9 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
 float main(VertexToFragment fragment) : SV_Target0 {
     discard_what_is_not_drawn(fragment);
-    float ahead = max(dot(fragment.world_position - view.eye, view.forward), 1e-6);
-    if ((view.flags & FLAG_ORTHOGRAPHIC) != 0u) {
-        return saturate((view.far - ahead) / (view.far - view.near));
-    }
-    // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's.
+    float ahead = max(fragment.camera_depth, 1e-6);
+    // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
+    // either projection.
     return saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
 }
 """

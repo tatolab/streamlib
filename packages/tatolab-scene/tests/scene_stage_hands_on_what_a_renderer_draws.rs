@@ -8,7 +8,9 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use _native::scene_drawing::{DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, UpAxis};
+use _native::scene_drawing::{
+    DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, TextureWrap, UpAxis,
+};
 use _native::scene_refusal::SceneRefusal;
 use _native::scene_stage::SceneStage;
 use base64::Engine as _;
@@ -278,6 +280,14 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
     let material = &drawing.materials[mesh.material.unwrap()];
     assert_eq!(material.texture_coordinates_primvar, "uv");
     assert_eq!(material.roughness, MaterialInput::Value(0.75));
+    let MaterialInput::Texture(base) = &material.base_color else {
+        panic!("the base colour is not textured: {material:?}");
+    };
+    assert_eq!(
+        base.wrap,
+        [TextureWrap::Black; 2],
+        "a texture that names no wrap reads black past its edges, as the Preview Surface says"
+    );
     let MaterialInput::Texture(base_color) = &material.base_color else {
         panic!("the base colour is not textured: {material:?}");
     };

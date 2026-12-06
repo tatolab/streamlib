@@ -196,14 +196,19 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 }
 
 impl DrawingTextures {
-    /// Refuses a drawing whose corners or records take more than `longest` rows, saying how
-    /// many triangles it has and how many fit.
-    pub fn fitting(self, longest: usize) -> Result<Self, SceneRefusal> {
-        if self.corners.rows <= longest && self.records.rows <= longest {
-            return Ok(self);
+    /// Refuses `drawing` when its corners or records would take more than `longest` rows,
+    /// saying how many triangles it has and how many fit, before anything is laid out.
+    pub fn check_it_fits(drawing: &SceneDrawing, longest: usize) -> Result<(), SceneRefusal> {
+        let rows = |texels: usize| texels.div_ceil(DATA_TEXTURE_WIDTH);
+        let corner_count: usize = drawing.meshes.iter().map(|mesh| mesh.positions.len()).sum();
+        let record_texels = drawing.meshes.len() * TEXELS_PER_MESH
+            + drawing.materials.len() * TEXELS_PER_MATERIAL
+            + drawing.lights.len() * TEXELS_PER_LIGHT;
+        if rows(corner_count * TEXELS_PER_CORNER) <= longest && rows(record_texels) <= longest {
+            return Ok(());
         }
         Err(SceneRefusal::TooLargeToDraw {
-            triangles: self.corner_count / 3,
+            triangles: corner_count / 3,
             most: longest * DATA_TEXTURE_WIDTH / TEXELS_PER_CORNER / 3,
         })
     }
