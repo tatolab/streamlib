@@ -6,7 +6,7 @@
 //! apart from the matrix they compose to where they are anything else, such as the one
 //! `transform` matrix a glTF node is read into.
 
-use openusd::gf::Mat4d;
+use openusd::gf::{Mat4d, Vec3d};
 use openusd::{tf, usd};
 
 use super::{RESET_XFORM_STACK, local_transform_in_order, order_of, triple_of};
@@ -131,6 +131,16 @@ impl OpOrder {
     }
 }
 
+impl OpOrder {
+    /// The operations the order lists, without a `!resetXformStack!` it begins with.
+    pub(crate) fn operations(&self) -> impl Iterator<Item = &str> {
+        self.order
+            .iter()
+            .skip(usize::from(self.resets))
+            .map(tf::Token::as_str)
+    }
+}
+
 /// Whether `prim`, whose operations are `ops`, has a transform of its own: a transformable
 /// type, or transform operations whatever its type.
 pub(crate) fn is_transformable(prim: &usd::Prim, ops: &OpOrder) -> Result<bool, SceneRefusal> {
@@ -181,40 +191,40 @@ pub(crate) fn pose_of_the_matrix(local: Mat4d) -> PrimPose {
     }
 }
 
-/// The rows of a rotation whose surviving rows are `turned`: a lost row is the cross product of
-/// the two after it, as each row of a rotation is; where two are lost, the one before the
-/// survivor is the axis least along it made square to it; where all are, no turn.
+/// The rows of a rotation whose surviving rows are `turned`, each row of a rotation being the
+/// cross product of the two after it. Where one survives, the row before it is the axis least
+/// along it made perpendicular to it; where none does, there is no turn.
 fn rotation_rows_from(turned: [Option<[f64; 3]>; 3]) -> [[f64; 3]; 3] {
-    let cross = |[ax, ay, az]: [f64; 3], [bx, by, bz]: [f64; 3]| {
-        [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]
-    };
-    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let mut rows = turned;
-    let lost = rows.iter().filter(|row| row.is_none()).count();
-    if lost == 3 {
+    let mut rows = turned.map(|row| row.map(Vec3d::from));
+    let mut surviving = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| row.map(|row| (index, row)));
+    let Some((first, along)) = surviving.next() else {
         return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    };
+    if surviving.next().is_none() {
+        rows[(first + 2) % 3] = Some(perpendicular_to(along));
     }
-    if lost == 2 {
-        let survivor = rows.iter().position(Option::is_some).unwrap_or_default();
-        let along = rows[survivor].unwrap_or_default();
-        let least = (0..3)
-            .min_by(|&a, &b| along[a].abs().total_cmp(&along[b].abs()))
-            .unwrap_or_default();
-        let mut axis = [0.0; 3];
-        axis[least] = 1.0;
-        let reach = dot(axis, along);
-        let square: [f64; 3] = std::array::from_fn(|i| axis[i] - reach * along[i]);
-        let length = dot(square, square).sqrt();
-        rows[(survivor + 2) % 3] = Some(square.map(|component| component / length));
-    }
-    std::array::from_fn(|index| {
-        rows[index].unwrap_or_else(|| {
-            cross(
-                rows[(index + 1) % 3].unwrap_or_default(),
-                rows[(index + 2) % 3].unwrap_or_default(),
-            )
-        })
-    })
+    // At most one row is lost by now, so the two after it survive.
+    let rebuilt = std::array::from_fn(|index| match rows[index] {
+        Some(row) => row,
+        None => match (rows[(index + 1) % 3], rows[(index + 2) % 3]) {
+            (Some(next), Some(after)) => next.cross(after),
+            _ => Vec3d::default(),
+        },
+    });
+    rebuilt.map(<[f64; 3]>::from)
+}
+
+/// The unit axis least along the unit vector `along`, less its part along it.
+fn perpendicular_to(along: Vec3d) -> Vec3d {
+    let least = (0..3)
+        .min_by(|&a, &b| along[a].abs().total_cmp(&along[b].abs()))
+        .unwrap_or(0);
+    let mut axis = Vec3d::default();
+    axis[least] = 1.0;
+    (axis - along * axis.dot(along)).normalize()
 }
 
 /// The turns about X, then Y, then Z, in degrees, that the rotation `rows` makes. For a row

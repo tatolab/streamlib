@@ -167,6 +167,35 @@ fn shader_id(stage: &usd::Stage, path: &sdf::Path) -> Option<String> {
     Some(id.as_str().to_owned())
 }
 
+/// A texture read of a file, and the output of it that feeds an input.
+struct FeedingTexture {
+    prim: usd::Prim,
+    output: String,
+    file: sdf::AssetPath,
+}
+
+/// The texture read that feeds `attribute`, or `None` where it is not connected to a texture
+/// read naming a file, which the input then draws with its own value.
+fn feeding_texture(
+    stage: &usd::Stage,
+    attribute: &usd::Attribute,
+) -> Result<Option<FeedingTexture>, SceneRefusal> {
+    let Some((source, output)) = connection_source(attribute) else {
+        return Ok(None);
+    };
+    if shader_id(stage, &source).as_deref() != Some(UV_TEXTURE_ID) {
+        return Ok(None);
+    }
+    let prim = stage.prim(source).map_err(SceneRefusal::stage)?;
+    let file: Option<sdf::AssetPath> = prim
+        .attribute("inputs:file")
+        .get()
+        .map_err(SceneRefusal::stage)?;
+    Ok(file
+        .filter(|file| !file.asset_path().is_empty())
+        .map(|file| FeedingTexture { prim, output, file }))
+}
+
 /// The Preview Surface shader the material at `material_path` draws with, or `None` for a
 /// material without one.
 fn preview_surface(
@@ -199,28 +228,16 @@ pub fn bound_preview_surface(
 }
 
 /// The file of the texture read that feeds `input` of `shader`, as the layer names it, or
-/// `None` where no texture read naming a file feeds it, as the drawing reads it: an input
-/// connected to a read of no file draws with its own value.
+/// `None` where none feeds it.
 pub fn texture_feeding(
     stage: &usd::Stage,
     shader: &usd::Prim,
     input: EditableInput,
 ) -> Result<Option<String>, SceneRefusal> {
-    let Some((source, _)) = connection_source(&shader.attribute(input.attribute())) else {
-        return Ok(None);
-    };
-    if shader_id(stage, &source).as_deref() != Some(UV_TEXTURE_ID) {
-        return Ok(None);
-    }
-    let file: Option<sdf::AssetPath> = stage
-        .prim(source)
-        .map_err(SceneRefusal::stage)?
-        .attribute("inputs:file")
-        .get()
-        .map_err(SceneRefusal::stage)?;
-    Ok(file
-        .map(|file| file.asset_path().to_owned())
-        .filter(|file| !file.is_empty()))
+    Ok(
+        feeding_texture(stage, &shader.attribute(input.attribute()))?
+            .map(|texture| texture.file.asset_path().to_owned()),
+    )
 }
 
 /// The Preview Surface the material at `material_path` draws with, or `None` for a material
@@ -304,18 +321,12 @@ impl InputReader<'_> {
         input: &str,
         srgb_by_default: bool,
     ) -> Result<Option<TextureRead>, SceneRefusal> {
-        let Some((source, output)) = connection_source(&self.shader.attribute(input)) else {
-            return Ok(None);
-        };
-        if shader_id(self.stage, &source).as_deref() != Some(UV_TEXTURE_ID) {
-            return Ok(None);
-        }
-        let texture_prim = self.stage.prim(source).map_err(SceneRefusal::stage)?;
-        let file: Option<sdf::AssetPath> = texture_prim
-            .attribute("inputs:file")
-            .get()
-            .map_err(SceneRefusal::stage)?;
-        let Some(file) = file else {
+        let Some(FeedingTexture {
+            prim: texture_prim,
+            output,
+            file,
+        }) = feeding_texture(self.stage, &self.shader.attribute(input))?
+        else {
             return Ok(None);
         };
         let resolved = file
