@@ -275,9 +275,9 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
 
 #[test]
 fn a_drawing_with_more_rows_than_fit_is_refused_saying_how_many_triangles_fit() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
-    assert!(textures.clone().fitting(1).is_ok());
-    let refused = textures.fitting(0).unwrap_err();
+    let drawing = a_drawing();
+    assert!(DrawingTextures::check_it_fits(&drawing, 1).is_ok());
+    let refused = DrawingTextures::check_it_fits(&drawing, 0).unwrap_err();
     assert_eq!(
         refused.to_string(),
         "the scene has 1 triangles, more than the 0 the Scene Render draws"
@@ -296,4 +296,62 @@ fn a_mesh_under_a_mirroring_transform_says_its_front_winds_clockwise() {
         texel(&DrawingTextures::of(&drawing, None).records, 7)[2],
         1.0
     );
+}
+
+/// `a_drawing` seen through an orthographic camera at `(2.5, 0.5, 10)` whose frame is
+/// `width` by `height` scene units, clipping between `clipping`.
+fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -> DrawingTextures {
+    let mut drawing = a_drawing();
+    drawing.camera = Some(DrawnCamera {
+        path: "/World/Camera".to_owned(),
+        world: Mat4d::translation([2.5, 0.5, 10.0]),
+        orthographic: true,
+        focal_length: 50.0,
+        horizontal_aperture: width * 10.0,
+        vertical_aperture: height * 10.0,
+        clipping_range: clipping,
+    });
+    DrawingTextures::of(&drawing, None)
+}
+
+#[test]
+fn a_camera_frame_wider_than_the_picture_is_fitted_across_it() {
+    // Four units across and two down, in a square picture: the width fits, as a viewer fits it.
+    let textures = through_an_orthographic_camera(4.0, 2.0, [0.1, 100.0]);
+    let view = drawing_view(&textures, 400, 400, None);
+    let edge = device_coordinates(&view, [2.5 + 2.0, 0.5, 0.0]);
+    assert!((edge[0] - 1.0).abs() < 1e-5, "{edge:?}");
+    let top = device_coordinates(&view, [2.5, 0.5 + 2.0, 0.0]);
+    assert!((top[1] + 1.0).abs() < 1e-5, "{top:?}");
+}
+
+#[test]
+fn a_scene_outside_the_camera_clip_range_stays_clipped() {
+    // The scene sits ten units ahead; the camera draws from one to five.
+    let textures = through_an_orthographic_camera(4.0, 4.0, [1.0, 5.0]);
+    let view = drawing_view(&textures, 400, 400, None);
+    assert_eq!((view.near, view.far), (1.0, 5.0));
+    assert!(
+        device_coordinates(&view, [2.5, 0.5, 0.0])[2] > 1.0,
+        "{view:?}"
+    );
+}
+
+#[test]
+fn geometry_behind_the_camera_leaves_its_own_near_plane() {
+    let mut drawing = a_drawing();
+    drawing.camera = Some(DrawnCamera {
+        path: "/World/Camera".to_owned(),
+        world: Mat4d::translation([2.5, 0.5, 0.5]),
+        orthographic: false,
+        focal_length: 50.0,
+        horizontal_aperture: 36.0,
+        vertical_aperture: 24.0,
+        clipping_range: [0.1, 1000.0],
+    });
+    let mut far_behind = drawing.meshes[0].clone();
+    far_behind.world = Mat4d::translation([0.0, 0.0, 50_000.0]);
+    drawing.meshes.push(far_behind);
+    let view = drawing_view(&DrawingTextures::of(&drawing, None), 600, 400, None);
+    assert_eq!(view.near, 0.1);
 }

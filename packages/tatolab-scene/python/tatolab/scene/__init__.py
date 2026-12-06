@@ -14,6 +14,7 @@ lines.
 
 from __future__ import annotations
 
+import math
 import shutil
 import tempfile
 import time
@@ -324,6 +325,9 @@ def Scene(
             if driving.get(attribute) == value:
                 continue
             try:
+                if not math.isfinite(value):
+                    # No stage value, nor the state a Scene Render reads, holds one.
+                    raise ValueError(f"a wired number must be finite, and this one is {value}")
                 stage.drive(*attribute, value)
             except ValueError as refusal:
                 if not_driven.get(attribute) != str(refusal):

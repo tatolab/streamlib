@@ -121,10 +121,10 @@ impl PySceneStage {
     /// shaders read. Raises `ValueError` for a scene with more to draw than those textures hold.
     fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
         let mut drawing = self.stage.drawing()?;
+        DrawingTextures::check_it_fits(&drawing, drawing_textures::LONGEST_DATA_TEXTURE)?;
         let earlier_atlas = self.last_atlas.borrow_mut().take();
         let textures = DrawingTextures::of(&drawing, earlier_atlas);
         *self.last_atlas.borrow_mut() = Some(Arc::clone(&textures.atlas));
-        let textures = textures.fitting(drawing_textures::LONGEST_DATA_TEXTURE)?;
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),

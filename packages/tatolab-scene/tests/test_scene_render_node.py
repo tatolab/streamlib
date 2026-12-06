@@ -112,11 +112,16 @@ class GpuStandIn:
     def __init__(self) -> None:
         self.acquired: "list[TextureStandIn]" = []
         self.copies: "list[tuple[str, TextureStandIn]]" = []
+        # A texture format the GPU refuses to allocate once, as when memory runs short.
+        self.refusing: "str | None" = None
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
         self.copies.append((source_surface_id, destination))
 
     def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
+        if texture_format == self.refusing:
+            self.refusing = None
+            raise RuntimeError(f"the GPU refused a {texture_format} texture")
         texture = TextureStandIn(width, height, texture_format, usage)
         self.acquired.append(texture)
         return texture
@@ -163,13 +168,15 @@ class ContextStandIn:
         self.ready_reports += 1
 
 
-def a_scene_render() -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
+def a_scene_render(
+    exposure: float = 1.0,
+) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     each_frame = SceneRender.__wrapped__(
         scene=states,
         width=ValueInput(64),
         height=ValueInput(32),
-        exposure=ValueInput(1.0),
+        exposure=ValueInput(exposure),
         render=render,
         depth=depth,
         ctx=ctx,
@@ -391,3 +398,55 @@ def test_the_shaders_read_the_layout_the_wheel_writes():
     ):
         value = getattr(_native.DrawingTextures, name)
         assert f"static const uint {name} = {value};" in SCENE_RENDER_VERTEX_SLANG
+
+
+def refusing_to_draw_second_usda(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = tatolab.scene.scene_render._OpenedStage.__init__
+
+    def refusing_the_second_room(self: Any, state: SceneState) -> None:
+        original(self, state)
+        if state.source.endswith("second.usda"):
+            self.stage = DrawingRefused(self.stage)
+
+    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", refusing_the_second_room)
+
+
+def test_coming_back_to_the_scene_drawn_last_is_ready_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    refusing_to_draw_second_usda(monkeypatch)
+    each_frame, ctx, states, _, _ = a_scene_render()
+    first = SceneState(str(the_room(tmp_path)))
+    second = tmp_path / "second.usda"
+    second.write_text(A_ROOM_WITH_A_FLOOR_USDA)
+    states.waiting.extend([first, SceneState(str(second)), first])
+    for _ in range(3):
+        each_frame(ctx)
+
+    assert len(ctx.not_ready) == 1
+    assert ctx.ready_reports == 2, "ready at first, and again once the first scene is back"
+
+
+def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_it_holds(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    held = uploaded(ctx, "rgba32_float", 4096)
+    ctx.gpu_limited_access.refusing = "rgba32_float"
+    for texture in held:
+        texture.height += 1  # The next drawing no longer fits the textures held.
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "refused" in ctx.not_ready[-1]
+    assert len(render.writes) == 2, "the node keeps drawing"
+    draws = ctx.gpu_full_access.kernels[0].draws
+    assert all(not texture.closed for texture in draws[-1]["bindings"].values())
+    assert draws[-1]["push_constants"] == draws[0]["push_constants"]
+
+
+def test_an_exposure_past_what_a_float_holds_draws_as_the_brightest(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render(exposure=1e40)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    assert len(render.writes) == 1

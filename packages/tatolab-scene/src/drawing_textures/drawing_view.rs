@@ -92,18 +92,27 @@ pub fn drawing_view(
     let radius = radius_of(&bounds);
     let framed = framed.unwrap_or(bounds);
     let framed_radius = radius_of(&framed);
-    // The camera's world transform, the tangent of half its vertical field of view (or half
-    // its height, for an orthographic one) and the depths it may draw between.
-    let (world, half_height, orthographic, clipping) = match &textures.camera {
+    // The camera's world transform, the tangents of half its horizontal and vertical fields of
+    // view (or half its width and height, for an orthographic one) and the depths it may draw
+    // between.
+    let (world, half_width, half_height, orthographic, clipping) = match &textures.camera {
         Some(camera) => {
             let orthographic = camera.orthographic;
-            let half_height = if orthographic {
-                f64::from(camera.vertical_aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0
-            } else {
-                f64::from(camera.vertical_aperture) / (2.0 * f64::from(camera.focal_length))
+            let half = |aperture: f32| {
+                if orthographic {
+                    f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0
+                } else {
+                    f64::from(aperture) / (2.0 * f64::from(camera.focal_length))
+                }
             };
             let [near, far] = camera.clipping_range.map(f64::from);
-            (camera.world, half_height, orthographic, (near, far))
+            (
+                camera.world,
+                half(camera.horizontal_aperture),
+                half(camera.vertical_aperture),
+                orthographic,
+                (near, far),
+            )
         }
         None => {
             let (direction, up) = match textures.up_axis {
@@ -120,6 +129,7 @@ pub fn drawing_view(
             let eye = centre + Vec3d::from(direction).normalize() * distance;
             (
                 looking_at(eye, centre, up.into()),
+                tan_half_angle * aspect,
                 tan_half_angle,
                 false,
                 (
@@ -138,19 +148,38 @@ pub fn drawing_view(
     let nearest = ahead.into_iter().fold(f64::INFINITY, f64::min);
     let farthest = ahead.into_iter().fold(f64::NEG_INFINITY, f64::max);
     let (clip_near, clip_far) = clipping;
-    let mut near = match (nearest > 0.0, orthographic) {
-        (true, _) => clip_near.max(nearest * (1.0 - DEPTH_RANGE_SLACK)),
-        (false, true) => clip_near,
-        (false, false) => clip_near.max(radius * NEAREST_DEPTH_FRACTION),
+    // The camera's own near plane where it has a usable one, so geometry behind the eye never
+    // pushes it out past what the camera sees.
+    let usable_near = if clip_near > 0.0 {
+        clip_near
+    } else {
+        radius * NEAREST_DEPTH_FRACTION
+    };
+    // Tightened to the scene's box where the box lies ahead, inside the camera's own range.
+    let mut near = if nearest > 0.0 {
+        usable_near.max(nearest * (1.0 - DEPTH_RANGE_SLACK))
+    } else {
+        usable_near
     };
     let mut far = clip_far.min(farthest.max(0.0) * (1.0 + DEPTH_RANGE_SLACK));
-    if !far.is_finite() || far <= near * (1.0 + 1e-6) {
-        far = near + 2.0 * radius;
+    if far <= near * (1.0 + 1e-6) {
+        if clip_far.is_finite() && clip_far > usable_near {
+            // The scene lies outside the camera's range: the range clips it as it should.
+            (near, far) = (usable_near, clip_far);
+        } else {
+            far = near + 2.0 * radius;
+        }
     }
-    near = near.max(f64::EPSILON);
 
-    let scale_y = 1.0 / half_height.max(f64::EPSILON);
-    let scale_x = scale_y / aspect;
+    // Fit the camera's frame inside the picture: matched on the side whose proportion is
+    // tighter, so an aperture of another shape than the picture is never stretched.
+    let half_height = half_height.max(f64::EPSILON);
+    let half_width = half_width.max(f64::EPSILON);
+    let (scale_x, scale_y) = if aspect >= half_width / half_height {
+        (1.0 / (half_height * aspect), 1.0 / half_height)
+    } else {
+        (1.0 / half_width, aspect / half_width)
+    };
     // Row-vector projections into Vulkan's clip space: y points down and depth runs 0 at near
     // to 1 at far, the camera looking down its -Z.
     let projection = if orthographic {

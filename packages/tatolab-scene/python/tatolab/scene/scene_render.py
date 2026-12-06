@@ -73,6 +73,9 @@ DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 #: The colour picture: the shader writes sRGB-encoded values into a unorm texture.
 SCENE_RENDER_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
+#: The largest finite 32-bit float.
+FLOAT32_LARGEST = float(numpy.finfo(numpy.float32).max)
+
 #: How often a Scene Render draws a frame.
 SCENE_RENDER_INTERVAL_MS = 16
 
@@ -97,13 +100,22 @@ class _OpenedStage:
     def follow(self, state: SceneState) -> None:
         """Make the open stage what `state` says: its override layer replaced and each attribute
         driven, or let go of, as `state` drives it. Raises `ValueError` for an override layer
-        that does not open, keeping the one it had."""
+        that does not open, keeping the one it had.
+
+        A new override layer lets go of every driven value first, so each is driven again over
+        what the new layer holds, as the Scene node drives it over a stage it opens again."""
+        wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
         if state.overrides != self.state.overrides:
             self.stage.replace_overrides(state.overrides)
-        wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
-        for prim, attribute, _ in self.state.driven:
-            if (prim, attribute) not in wanted:
-                self.stage.stop_driving(prim, attribute)
+            let_go = [(prim, attribute) for prim, attribute, _ in self.state.driven]
+        else:
+            let_go = [
+                (prim, attribute)
+                for prim, attribute, _ in self.state.driven
+                if (prim, attribute) not in wanted
+            ]
+        for prim, attribute in let_go:
+            self.stage.stop_driving(prim, attribute)
         driven: "list[tuple[str, str, float]]" = []
         for (prim, attribute), value in wanted.items():
             try:
@@ -121,6 +133,8 @@ def push_constants(
     """The block both passes read for a picture `width` by `height` of `textures`, a stage
     without a camera framed around `framed` when it is given."""
     clip_columns, eye, forward, near, far, orthographic = textures.view(width, height, framed)
+    # A 32-bit float holds the exposure the shaders scale by; a larger one is as bright as any.
+    exposure = min(max(exposure, 0.0), FLOAT32_LARGEST)
     flags = (FLAG_ORTHOGRAPHIC if orthographic else 0) | (FLAG_Z_UP if textures.z_up else 0)
     return struct.pack(
         SCENE_RENDER_PUSH_CONSTANT_FORMAT,
@@ -171,6 +185,11 @@ class _UploadedTextures:
         self._held[name] = held
         self._written.pop(name, None)
         return held
+
+    def forget_what_was_written(self) -> None:
+        """Write every texture again at the next upload, as after one that failed part way
+        through writing over what the drawing before reads."""
+        self._written.clear()
 
     def _float_texture(self, gpu: Any, name: str, texels: bytes, rows: int) -> Any:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
@@ -286,6 +305,8 @@ def SceneRender(
     # again until another arrives.
     newest: "SceneState | None" = None
     refused: "SceneState | None" = None
+    # The last state drawn whole.
+    drawn: "SceneState | None" = None
     warned_unreadable: "set[str]" = set()
 
     def take_up(ctx: RuntimeContextLimitedAccess, state: SceneState) -> None:
@@ -298,7 +319,18 @@ def SceneRender(
         following.follow(state)
         textures = following.stage.drawing_textures()
         framed = following.framed if following.framed is not None else textures.bounds
-        uploaded_bindings = uploaded.upload(ctx.gpu_limited_access, textures)
+        try:
+            uploaded_bindings = uploaded.upload(ctx.gpu_limited_access, textures)
+        except Exception:
+            # The upload may have written part of the new drawing over the textures the last
+            # one reads, so they are written again from the last one.
+            uploaded.forget_what_was_written()
+            if drawing_textures is not None:
+                try:
+                    bindings = uploaded.upload(ctx.gpu_limited_access, drawing_textures)
+                except RuntimeError:
+                    drawing_textures = None
+            raise
         # Everything is in hand: the stage, its drawing and its bindings change together.
         opened, drawing_textures, bindings = following, textures, uploaded_bindings
         opened.framed = framed
@@ -308,7 +340,7 @@ def SceneRender(
                 log.warning(f"Scene Render draws without the texture it cannot read: {texture}")
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal newest, opened, refused, depth_attachment, drawn_depth
+        nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
@@ -321,12 +353,17 @@ def SceneRender(
         if newest != refused and (opened is None or newest != opened.state):
             try:
                 take_up(ctx, newest)
-            except (ValueError, LookupError) as failure:
+            except (ValueError, LookupError, RuntimeError) as failure:
+                # A RuntimeError is the GPU refusing a texture the drawing needs.
                 refused = newest
                 ctx.report_not_ready(f"Scene Render cannot open its scene: {failure}")
             else:
-                refused = None
+                refused, drawn = None, newest
                 ctx.report_ready()
+        elif refused is not None and newest == drawn:
+            # Back to the state drawn last, which the open stage still draws.
+            refused = None
+            ctx.report_ready()
         if opened is None or drawing_textures is None:
             return
         frame_width, frame_height = width.get(), height.get()
@@ -335,16 +372,22 @@ def SceneRender(
             frame_width,
             frame_height,
         ):
-            if depth_attachment is not None:
-                depth_attachment.close()
-            depth_attachment = gpu.acquire_texture(
+            # Both are acquired before either is replaced, so a refusal leaves the pair as it
+            # was and the next frame tries again.
+            new_attachment = gpu.acquire_texture(
                 frame_width, frame_height, DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE
             )
-            if drawn_depth is not None:
-                drawn_depth.close()
-            drawn_depth = gpu.acquire_texture(
-                frame_width, frame_height, DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE
-            )
+            try:
+                new_drawn_depth = gpu.acquire_texture(
+                    frame_width, frame_height, DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE
+                )
+            except BaseException:
+                new_attachment.close()
+                raise
+            for replaced in (depth_attachment, drawn_depth):
+                if replaced is not None:
+                    replaced.close()
+            depth_attachment, drawn_depth = new_attachment, new_drawn_depth
         constants = push_constants(
             drawing_textures, frame_width, frame_height, exposure.get(), opened.framed
         )
