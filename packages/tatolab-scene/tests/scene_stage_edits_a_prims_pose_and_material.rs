@@ -672,7 +672,8 @@ def Xform "Spun"
 }
 
 #[test]
-fn an_edit_that_would_start_using_an_operation_a_wire_drives_is_refused_and_writes_nothing() {
+fn an_edit_of_an_operation_that_holds_no_triple_or_of_an_order_a_wire_drives_is_refused_and_writes_nothing()
+ {
     let folder = tempfile::tempdir().unwrap();
     let source = written(
         folder.path(),
@@ -688,7 +689,16 @@ def Xform "Spun"
 def Xform "Common"
 {
     double3 xformOp:translate = (1, 2, 3)
+    float xformOp:scale = 2
     uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+
+def Xform "Flat"
+{
+    double3 xformOp:translate = (1, 2, 3)
+    float xformOp:rotateZ = 30
+    float xformOp:scale = 2
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 }
 
 def Xform "Bare"
@@ -714,15 +724,28 @@ def Xform "Bare"
     let refused = [
         ("/Spun", moved, "xformOp:rotateXYZ"),
         ("/Common", turned, "xformOp:rotateXYZ"),
-        ("/Bare", moved, "xformOpOrder"),
+        ("/Flat", moved, "xformOp:scale"),
+        (
+            "/Common",
+            PoseEdit {
+                scale: Some([3.0; 3]),
+                ..PoseEdit::default()
+            },
+            "xformOp:scale",
+        ),
     ];
-    for (path, edit, wired) in refused {
+    for (path, edit, operation_named) in refused {
         let refusal = stage.set_pose(path, edit).unwrap_err();
         assert!(
-            matches!(&refusal, SceneRefusal::PoseDrivenByAWire { attribute, .. } if attribute == wired),
+            matches!(&refusal, SceneRefusal::OperationHoldsNoTriple { operation, .. } if operation == operation_named),
             "{path}: {refusal}"
         );
     }
+    let reordered = stage.set_pose("/Bare", moved).unwrap_err();
+    assert!(
+        matches!(&reordered, SceneRefusal::PoseDrivenByAWire { attribute, .. } if attribute == "xformOpOrder"),
+        "{reordered}"
+    );
 
     assert_eq!(
         stage.overrides_usda().unwrap(),

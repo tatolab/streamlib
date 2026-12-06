@@ -309,22 +309,25 @@ impl SceneStage {
             .filter(|operation| written.contains(operation) || already_listed(operation))
             .collect();
         let rewrites_the_order = ops.common.as_ref() != Some(&listed);
-        // A wire must drive none of what the order stops listing, nor the order, nor what it
-        // starts listing unless that holds a triple, which then composes under the wire.
-        let unlisted = ops
+        // Everything is checked before anything is written, so a refused edit writes nothing.
+        for &operation in &written {
+            if let Some(type_name) = type_holding_no_triple(&prim, operation)? {
+                return Err(SceneRefusal::OperationHoldsNoTriple {
+                    path: prim_path.to_owned(),
+                    operation: operation.to_owned(),
+                    type_name,
+                });
+            }
+        }
+        // A prim not in common form has every operation it lists replaced by the common three.
+        let replaced = ops
             .common
             .is_none()
             .then(|| ops.operations())
             .into_iter()
             .flatten();
-        let mut newly_listed = Vec::new();
-        for &operation in listed.iter().filter(|op| !already_listed(op)) {
-            if !holds_a_triple(&prim, operation)? {
-                newly_listed.push(operation);
-            }
-        }
         let reordered = rewrites_the_order.then_some(XFORM_OP_ORDER);
-        self.refuse_a_wired_operation(&prim, unlisted.chain(newly_listed).chain(reordered))?;
+        self.refuse_a_wired_operation(&prim, replaced.chain(reordered))?;
         self.edit_overrides()?;
         for operation in &written {
             if let Some(value) = edited.part_mut(operation) {
@@ -550,10 +553,9 @@ impl SceneStage {
         })
     }
 
-    /// Refuse an edit of `prim` that would stop or start listing one of `attributes` among its
-    /// operations, or rewrite its `xformOpOrder` named among them, where the wired layer drives
-    /// it: a wire into an operation no longer listed stops moving the prim, one into an
-    /// operation newly listed takes it over, and its value would be saved in the override layer.
+    /// Refuse an edit of `prim` that would replace one of `attributes`, its operations or its
+    /// `xformOpOrder`, where the wired layer drives it: the wire would stop moving the prim, and
+    /// the value it drives would be saved in the override layer.
     fn refuse_a_wired_operation<'a>(
         &self,
         prim: &usd::Prim,
@@ -614,13 +616,18 @@ impl SceneStage {
     }
 }
 
-/// Whether `prim`'s `operation` is unauthored or of a type a triple is authored as.
-fn holds_a_triple(prim: &usd::Prim, operation: &str) -> Result<bool, SceneRefusal> {
+/// The type of `prim`'s `operation`, as it composes, where it is one a triple cannot be
+/// authored as, or `None` for an operation unauthored or of type `float3` or `double3`.
+fn type_holding_no_triple(
+    prim: &usd::Prim,
+    operation: &str,
+) -> Result<Option<String>, SceneRefusal> {
     Ok(prim
         .attribute(operation)
         .type_name()
         .map_err(SceneRefusal::stage)?
-        .is_none_or(|type_name| matches!(type_name.as_str(), "float3" | "double3")))
+        .map(|type_name| type_name.as_str().to_owned())
+        .filter(|type_name| !matches!(type_name.as_str(), "float3" | "double3")))
 }
 
 /// Author the transform operation `operation` of `prim` as `value` where the stage's edits go:
