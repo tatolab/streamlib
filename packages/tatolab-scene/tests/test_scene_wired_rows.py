@@ -113,9 +113,12 @@ def test_a_wire_on_a_material_input_a_texture_feeds_is_warned_of_and_not_marked(
     each_frame(ctx)
     each_frame(ctx)
 
-    wall = next(row for row in ctx.contents_reports[-1] if row["path"] == "/World/Wall")
-    assert wall["properties"]["roughness"] == {"texture": "rough.png"}
-    assert "roughness" not in wall.get("wired", {})
+    rows = {row["path"]: row for row in ctx.contents_reports[-1]}
+    assert rows["/World/Wall"]["properties"]["roughness"] == {"texture": "rough.png"}
+    assert "roughness" not in rows["/World/Wall"].get("wired", {})
+    shader = rows["/Looks/Painted/Surface"]
+    assert "inputs:roughness" not in shader.get("wired", {}), "nor on the shader's own row"
+    assert "inputs:roughness" not in shader.get("properties", {})
     assert warned == [
         "Scene's `prim_inputs` element 0 drives 'inputs:roughness' of /Looks/Painted/Surface, which "
         "its contents do not show. A texture feeds it, so the number changes nothing. To fix: take "
