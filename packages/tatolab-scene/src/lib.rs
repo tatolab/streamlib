@@ -368,8 +368,8 @@ impl PyDrawingTextures {
         let view = self.editor_drawing_view(width, height, camera, field_of_view);
         (
             py_drawing_view(&view),
-            numbers_multiplying_a_column(view.view),
-            numbers_multiplying_a_column(view.projection),
+            view.view.transpose().0.to_vec(),
+            view.projection.transpose().0.to_vec(),
         )
     }
 
@@ -418,11 +418,8 @@ impl PyDrawingTextures {
         camera: [f64; 16],
         field_of_view: f64,
     ) -> DrawingView {
-        // A Transform multiplies a column; a `Mat4d` takes a row vector on its left, so it is the
-        // Transform's transpose.
-        let world = gf::Mat4d(std::array::from_fn(|index| {
-            camera[(index % 4) * 4 + index / 4]
-        }));
+        // A Transform multiplies a column; a `Mat4d` takes a row vector on its left.
+        let world = gf::Mat4d(camera).transpose();
         drawing_textures::editor_drawing_view(
             &self.textures,
             width,
@@ -445,14 +442,6 @@ fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
         view.far,
         view.orthographic,
     )
-}
-
-/// `matrix`, which takes a row vector on its left, as the sixteen numbers row by row of the
-/// matrix that multiplies a column to the same effect: its transpose.
-fn numbers_multiplying_a_column(matrix: gf::Mat4d) -> Vec<f64> {
-    (0..16)
-        .map(|index| matrix[(index % 4, index / 4)])
-        .collect()
 }
 
 /// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and

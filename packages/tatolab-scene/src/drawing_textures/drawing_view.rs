@@ -99,7 +99,7 @@ pub fn drawing_view(
     height: u32,
     framed: Option<Range3d>,
 ) -> DrawingView {
-    looked_through(textures, width, height, framed, None)
+    looked_through(textures, width, height, LookingThrough::Stage { framed })
 }
 
 /// The view of `textures` an editor steers through `camera`, into a picture `width` by `height`
@@ -110,85 +110,91 @@ pub fn editor_drawing_view(
     height: u32,
     camera: &ViewCamera,
 ) -> DrawingView {
-    looked_through(textures, width, height, None, Some(camera))
+    looked_through(textures, width, height, LookingThrough::Editor(camera))
 }
 
-/// The view through `view_camera` where one is given, otherwise through the stage's camera, or
-/// the one framing `framed` where the stage has none.
+/// Which camera a view looks through.
+enum LookingThrough<'a> {
+    /// The stage's camera, or the one framing `framed` where the stage has none.
+    Stage { framed: Option<Range3d> },
+    /// A view camera an editor steers.
+    Editor(&'a ViewCamera),
+}
+
+/// The tangent of half a field of view of `degrees`.
+fn tan_half_angle(degrees: f64) -> f64 {
+    (degrees / 2.0).to_radians().tan()
+}
+
 fn looked_through(
     textures: &DrawingTextures,
     width: u32,
     height: u32,
-    framed: Option<Range3d>,
-    view_camera: Option<&ViewCamera>,
+    looking: LookingThrough<'_>,
 ) -> DrawingView {
     let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
     let bounds = textures
         .bounds
         .unwrap_or(Range3d::new([-1.0; 3].into(), [1.0; 3].into()));
     let radius = radius_of(&bounds);
-    let framed = framed.unwrap_or(bounds);
-    let framed_radius = radius_of(&framed);
     // The camera's world transform, the tangents of half its horizontal and vertical fields of
     // view (or half its width and height, for an orthographic one) and the depths it may draw
     // between.
-    let (world, half_width, half_height, orthographic, clipping) =
-        match (view_camera, &textures.camera) {
-            (Some(camera), _) => {
-                let tan_half_angle = (camera.vertical_field_of_view_degrees / 2.0)
-                    .to_radians()
-                    .tan();
+    let (world, half_width, half_height, orthographic, clipping) = match (looking, &textures.camera)
+    {
+        (LookingThrough::Editor(camera), _) => {
+            let tan_half_angle = tan_half_angle(camera.vertical_field_of_view_degrees);
+            (
+                camera.world,
+                tan_half_angle * aspect,
+                tan_half_angle,
+                false,
+                (0.0, f64::INFINITY),
+            )
+        }
+        (LookingThrough::Stage { .. }, Some(camera)) => {
+            let orthographic = camera.orthographic;
+            let half = |aperture: f32| {
+                if orthographic {
+                    f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0
+                } else {
+                    f64::from(aperture) / (2.0 * f64::from(camera.focal_length))
+                }
+            };
+            let [near, far] = camera.clipping_range.map(f64::from);
+            (
+                camera.world,
+                half(camera.horizontal_aperture),
+                half(camera.vertical_aperture),
+                orthographic,
+                (near, far),
+            )
+        }
+        (LookingThrough::Stage { framed }, None) => {
+            let framed = framed.unwrap_or(bounds);
+            let framed_radius = radius_of(&framed);
+            let (direction, up) = match textures.up_axis {
+                UpAxis::Y => (FRAMING_CAMERA_DIRECTION_Y_UP, [0.0, 1.0, 0.0]),
+                UpAxis::Z => (FRAMING_CAMERA_DIRECTION_Z_UP, [0.0, 0.0, 1.0]),
+            };
+            let tan_half_angle = tan_half_angle(FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES);
+            // Far enough that the sphere about the scene fits the narrower of the two fields.
+            let narrower = tan_half_angle.min(tan_half_angle * aspect).atan();
+            let distance = FRAMING_MARGIN * framed_radius / narrower.sin();
+            let centre = framed.midpoint();
+            let eye = centre + Vec3d::from(direction).normalize() * distance;
+            (
+                looking_at(eye, centre, up.into()),
+                tan_half_angle * aspect,
+                tan_half_angle,
+                false,
                 (
-                    camera.world,
-                    tan_half_angle * aspect,
-                    tan_half_angle,
-                    false,
-                    (0.0, f64::INFINITY),
-                )
-            }
-            (None, Some(camera)) => {
-                let orthographic = camera.orthographic;
-                let half = |aperture: f32| {
-                    if orthographic {
-                        f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0
-                    } else {
-                        f64::from(aperture) / (2.0 * f64::from(camera.focal_length))
-                    }
-                };
-                let [near, far] = camera.clipping_range.map(f64::from);
-                (
-                    camera.world,
-                    half(camera.horizontal_aperture),
-                    half(camera.vertical_aperture),
-                    orthographic,
-                    (near, far),
-                )
-            }
-            (None, None) => {
-                let (direction, up) = match textures.up_axis {
-                    UpAxis::Y => (FRAMING_CAMERA_DIRECTION_Y_UP, [0.0, 1.0, 0.0]),
-                    UpAxis::Z => (FRAMING_CAMERA_DIRECTION_Z_UP, [0.0, 0.0, 1.0]),
-                };
-                let tan_half_angle = (FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES / 2.0)
-                    .to_radians()
-                    .tan();
-                // Far enough that the sphere about the scene fits the narrower of the two fields.
-                let narrower = tan_half_angle.min(tan_half_angle * aspect).atan();
-                let distance = FRAMING_MARGIN * framed_radius / narrower.sin();
-                let centre = framed.midpoint();
-                let eye = centre + Vec3d::from(direction).normalize() * distance;
-                (
-                    looking_at(eye, centre, up.into()),
-                    tan_half_angle * aspect,
-                    tan_half_angle,
-                    false,
-                    (
-                        framed_radius.min(radius) * NEAREST_DEPTH_FRACTION,
-                        f64::INFINITY,
-                    ),
-                )
-            }
-        };
+                    framed_radius.min(radius) * NEAREST_DEPTH_FRACTION,
+                    f64::INFINITY,
+                ),
+            )
+        }
+    };
     let view = world.inverse().unwrap_or(Mat4d::IDENTITY);
     let eye = world.transform([0.0; 3].into());
     let forward = world.transform_dir([0.0, 0.0, -1.0].into()).normalize();

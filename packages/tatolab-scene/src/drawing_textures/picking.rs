@@ -62,9 +62,9 @@ pub fn mesh_drawn_at<'a>(
     let along = clip_to_stage.transform([x, y, 1.0].into()) - start;
     let mut nearest: Option<(f64, &PickableMesh)> = None;
     for mesh in meshes {
-        for triangle in mesh.positions.chunks_exact(3) {
-            let [a, b, c] = [0, 1, 2]
-                .map(|corner| mesh.world.transform(triangle[corner].map(f64::from).into()));
+        for triangle in mesh.positions.as_chunks::<3>().0 {
+            let [a, b, c] =
+                triangle.map(|corner| mesh.world.transform(corner.map(f64::from).into()));
             let Some(reached) = fraction_along_to(start, along, [a, b, c]) else {
                 continue;
             };
