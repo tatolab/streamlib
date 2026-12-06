@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a_face_with_arkit_blend_shapes import ARKIT_BLEND_SHAPES, face_glb
 from tatolab.scene import PrimInput
 from tatolab.stream import Asset
 from test_scene_node import (
@@ -202,3 +203,26 @@ def test_an_animations_row_shows_each_blend_shape_weight_and_marks_the_one_a_wir
     assert animation["properties"]["blendShape:frown"] == pytest.approx(0.5)
     assert animation["properties"]["blendShape:smile"] == pytest.approx(0.2)
     assert animation["wired"] == {"blendShape:smile": {"input": "prim_inputs", "element": 0}}
+
+
+FACE_ASSET = Asset("9a4e2c71-6b0d-4f83-a5e9-3c1d7b2f8e46")
+
+
+def test_a_gltf_faces_row_shows_a_weight_for_each_arkit_blend_shape_and_marks_the_wired_one(
+    tmp_path: Path, logged: "list[str]"
+):
+    face = tmp_path / "face.glb"
+    face.write_bytes(face_glb())
+    ctx = ProjectContext({FACE_ASSET.asset: face})
+    wired = PrimInputs()
+    each_frame, _, _, _ = a_scene_node(FACE_ASSET, prim_inputs=wired)
+    wired.elements = [PrimInput(prim="/Scene/Face", attribute="blendShape:jawOpen", value=0.6)]
+
+    each_frame(ctx)
+
+    face_row = next(row for row in ctx.contents_reports[-1] if row["path"] == "/Scene/Face")
+    weights = {name: value for name, value in face_row["properties"].items() if name.startswith("blendShape:")}
+    assert list(weights) == [f"blendShape:{name}" for name in ARKIT_BLEND_SHAPES]
+    assert weights["blendShape:jawOpen"] == pytest.approx(0.6)
+    assert weights["blendShape:eyeBlinkLeft"] == 0.0
+    assert face_row["wired"] == {"blendShape:jawOpen": {"input": "prim_inputs", "element": 0}}
