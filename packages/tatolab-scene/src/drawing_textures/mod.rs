@@ -303,11 +303,25 @@ impl DrawingTextures {
                     texture_of(&material.emissive),
                 ),
                 (
-                    [0.0, 0.0, 1.0, if material.normal.is_some() { 1.0 } else { 0.0 }],
+                    [
+                        0.0,
+                        0.0,
+                        1.0,
+                        if material.normal.is_some() { 1.0 } else { 0.0 },
+                    ],
                     material.normal.as_ref(),
                 ),
                 (
-                    [1.0, 1.0, 1.0, if material.occlusion.is_some() { 1.0 } else { 0.0 }],
+                    [
+                        1.0,
+                        1.0,
+                        1.0,
+                        if material.occlusion.is_some() {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                    ],
                     material.occlusion.as_ref(),
                 ),
             ];

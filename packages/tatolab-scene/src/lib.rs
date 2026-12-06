@@ -121,7 +121,10 @@ impl PySceneStage {
 
 /// Little-endian bytes of `floats`, as a float texture's texels are uploaded.
 fn float_bytes(floats: &[f32]) -> Vec<u8> {
-    floats.iter().flat_map(|value| value.to_le_bytes()).collect()
+    floats
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
 }
 
 /// A stage's drawing as the textures the Scene Render node's shaders read: the corners, the

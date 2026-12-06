@@ -73,10 +73,22 @@ fn looking_at(eye: [f64; 3], target: [f64; 3], up: [f64; 3]) -> Mat4d {
     let right = unit(right);
     let camera_up = crossed(back, right);
     Mat4d([
-        right[0], right[1], right[2], 0.0, //
-        camera_up[0], camera_up[1], camera_up[2], 0.0, //
-        back[0], back[1], back[2], 0.0, //
-        eye[0], eye[1], eye[2], 1.0,
+        right[0],
+        right[1],
+        right[2],
+        0.0, //
+        camera_up[0],
+        camera_up[1],
+        camera_up[2],
+        0.0, //
+        back[0],
+        back[1],
+        back[2],
+        0.0, //
+        eye[0],
+        eye[1],
+        eye[2],
+        1.0,
     ])
 }
 
@@ -120,9 +132,8 @@ pub fn drawing_view(
             let narrower = half_angle.tan().min(half_angle.tan() * aspect).atan();
             let distance = FRAMING_MARGIN * framed_radius / narrower.sin();
             let centre = framed.centre();
-            let eye: [f64; 3] = std::array::from_fn(|axis| {
-                centre[axis] + unit(direction)[axis] * distance
-            });
+            let eye: [f64; 3] =
+                std::array::from_fn(|axis| centre[axis] + unit(direction)[axis] * distance);
             (
                 looking_at(eye, centre, up),
                 half_angle.tan(),
@@ -164,17 +175,41 @@ pub fn drawing_view(
     // to 1 at far, the camera looking down its -Z.
     let projection = if orthographic {
         Mat4d([
-            scale_x, 0.0, 0.0, 0.0, //
-            0.0, -scale_y, 0.0, 0.0, //
-            0.0, 0.0, -1.0 / (far - near), 0.0, //
-            0.0, 0.0, -near / (far - near), 1.0,
+            scale_x,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            -scale_y,
+            0.0,
+            0.0, //
+            0.0,
+            0.0,
+            -1.0 / (far - near),
+            0.0, //
+            0.0,
+            0.0,
+            -near / (far - near),
+            1.0,
         ])
     } else {
         Mat4d([
-            scale_x, 0.0, 0.0, 0.0, //
-            0.0, -scale_y, 0.0, 0.0, //
-            0.0, 0.0, far / (near - far), -1.0, //
-            0.0, 0.0, near * far / (near - far), 0.0,
+            scale_x,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            -scale_y,
+            0.0,
+            0.0, //
+            0.0,
+            0.0,
+            far / (near - far),
+            -1.0, //
+            0.0,
+            0.0,
+            near * far / (near - far),
+            0.0,
         ])
     };
     let clip = view * projection;

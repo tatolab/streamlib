@@ -191,8 +191,9 @@ class _UploadedTextures:
         "A stage without a camera is framed whole, from its front; one without lights is lit "
         "softly all around, with a key light from above the camera, and stays framed where it "
         "first opened, so moving a prim of the Scene node shows it moved in the next frame.\n\n"
-        "`depth` is how near each pixel is, 1 at the scene's nearest point and 0 at its "
-        "farthest, linear in inverse distance as Estimate depth writes it."
+        "`depth` is how near each pixel is, 1 at the near side of the box around the scene "
+        "and 0 at its far side, linear in inverse distance as Estimate depth writes it; the "
+        "background is 0."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
@@ -231,7 +232,7 @@ def SceneRender(
             Texture,
             TexturePixelFormats(DEPTH_TEXTURE_FORMAT),
             Description(
-                "How near each pixel is, 1 at the scene's nearest point and 0 at its farthest"
+                "How near each pixel is, 1 at the near side of the box around the scene, 0 at its far side"
             ),
             Label("Depth"),
         ]

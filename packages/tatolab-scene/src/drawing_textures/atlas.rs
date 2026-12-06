@@ -109,13 +109,19 @@ pub fn packed(textures: &[DrawnTexture]) -> PackedAtlas {
     for ((texture, &(width, height)), &(x, y, _, _)) in
         textures.iter().zip(&sizes).zip(&layout.places)
     {
-        let source = image::RgbaImage::from_raw(texture.width, texture.height, texture.rgba.clone())
-            .filter(|_| texture.width > 0 && texture.height > 0)
-            .unwrap_or_else(|| image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])));
+        let source =
+            image::RgbaImage::from_raw(texture.width, texture.height, texture.rgba.clone())
+                .filter(|_| texture.width > 0 && texture.height > 0)
+                .unwrap_or_else(|| image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])));
         let placed = if (source.width(), source.height()) == (width, height) {
             source
         } else {
-            image::imageops::resize(&source, width, height, image::imageops::FilterType::Triangle)
+            image::imageops::resize(
+                &source,
+                width,
+                height,
+                image::imageops::FilterType::Triangle,
+            )
         };
         for row in 0..height {
             let from = row as usize * width as usize * 4;
