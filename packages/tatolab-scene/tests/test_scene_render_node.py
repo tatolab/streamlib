@@ -18,6 +18,7 @@ import pytest
 
 import tatolab.scene.scene_render
 from tatolab.scene import SceneRender, SceneState, _native
+from tatolab.stream import Transform, Vector3
 from tatolab.scene.scene_render_shaders import (
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_VERTEX_SLANG,
@@ -159,6 +160,7 @@ class ContextStandIn:
         self.not_ready: "list[str]" = []
         self.ready_reports = 0
         self.time = 0
+        self.contents_reports: "list[Any]" = []
 
     def report_not_ready(self, reason: str, **keywords: Any) -> None:
         del keywords
@@ -167,19 +169,42 @@ class ContextStandIn:
     def report_ready(self) -> None:
         self.ready_reports += 1
 
+    def report_contents(self, rows: Any) -> None:
+        self.contents_reports.append(rows)
+
+
+class EditorViewInputs:
+    """A Scene Render's view camera and pick, as Studio sets them live, and its editor view."""
+
+    def __init__(self) -> None:
+        self.camera = ValueInput(None)
+        self.field_of_view = ValueInput(40.0)
+        self.width = ValueInput(48)
+        self.height = ValueInput(36)
+        self.pick_at = ValueInput(None)
+        self.editor_view = RecordingOutputPin()
+
 
 def a_scene_render(
     exposure: float = 1.0,
     width: "ValueInput | None" = None,
+    editor: "EditorViewInputs | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
+    editor = editor or EditorViewInputs()
     each_frame = SceneRender.__wrapped__(
         scene=states,
         width=width or ValueInput(64),
         height=ValueInput(32),
         exposure=ValueInput(exposure),
+        view_camera=editor.camera,
+        view_field_of_view=editor.field_of_view,
+        view_width=editor.width,
+        view_height=editor.height,
+        pick_at=editor.pick_at,
         render=render,
         depth=depth,
+        editor_view=editor.editor_view,
         ctx=ctx,
     )
     return each_frame, ctx, states, render, depth
@@ -536,3 +561,166 @@ def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(t
         ("drive", "/World/Floor", "glow"),
     ]
     assert opened.state == SceneState(room, THE_FLOOR_RAISED, driven)
+
+
+def a_camera_at(eye: "tuple[float, float, float]", target: "tuple[float, float, float]") -> Transform:
+    """The world transform of a camera at `eye` facing `target` with +Y up, as Studio's orbit
+    sets `view_camera`: a Transform multiplying a column, row by row."""
+    eye_at, target_at = numpy.array(eye, float), numpy.array(target, float)
+    back = (eye_at - target_at) / numpy.linalg.norm(eye_at - target_at)
+    right = numpy.cross([0.0, 1.0, 0.0], back)
+    right /= numpy.linalg.norm(right)
+    up = numpy.cross(back, right)
+    world = numpy.identity(4)
+    world[:3, 0], world[:3, 1], world[:3, 2], world[:3, 3] = right, up, back, eye_at
+    return Transform(tuple(world.flatten().tolist()))
+
+
+def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") -> "tuple[float, float]":
+    """The pixel of the editor view `point` is drawn at, as Studio reads it off the reported
+    matrices: Vulkan's clip space, y pointing down, scaled to the view's size."""
+    properties = row["properties"]
+    view = numpy.array(properties["view"]).reshape(4, 4)
+    projection = numpy.array(properties["projection"]).reshape(4, 4)
+    clip = projection @ view @ numpy.array([*point, 1.0])
+    x, y = clip[0] / clip[3], clip[1] / clip[3]
+    return ((x + 1) / 2 * properties["width"], (y + 1) / 2 * properties["height"])
+
+
+def test_the_scene_render_declares_a_view_camera_a_pick_and_an_editor_view():
+    declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in SceneRender.members}
+
+    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "editor_view"} <= set(declared)
+    assert declared["view_camera"]["may_be_unset"] is True
+    assert declared["pick_at"]["may_be_unset"] is True
+
+
+def test_without_a_view_camera_no_editor_view_is_drawn_or_reported(tmp_path: Path):
+    editor = EditorViewInputs()
+    each_frame, ctx, states, render, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    colour_kernel, _ = ctx.gpu_full_access.kernels
+    assert len(colour_kernel.draws) == 2 and len(render.writes) == 2
+    assert editor.editor_view.writes == []
+    assert ctx.contents_reports == [], "nothing was reported, so there is nothing to take away"
+
+
+def test_a_view_camera_draws_the_editor_view_from_it_and_leaves_render_as_it_was(tmp_path: Path):
+    editor = EditorViewInputs()
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame(ctx)
+
+    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels
+    without, with_render, with_editor = colour_kernel.draws
+    assert with_render["push_constants"] == without["push_constants"], "render keeps the stage's view"
+    assert with_render["extent"] == (64, 32) and with_editor["extent"] == (48, 36)
+    assert with_editor["push_constants"] != without["push_constants"]
+    assert with_editor["depth_target"].format == "depth32_float"
+    assert (with_editor["depth_target"].width, with_editor["depth_target"].height) == (48, 36)
+    assert len(depth_kernel.draws) == 2, "depth is drawn from the stage's view alone"
+    assert len(editor.editor_view.writes) == 1
+    ((row,),) = ctx.contents_reports
+    assert row["path"] == "/EditorView" and row["kind"] == "EditorView"
+    assert "picked" not in row["properties"]
+
+
+def test_the_reported_matrices_put_a_point_at_the_pixel_the_shader_draws_it_at(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((1.0, 2.5, 3.0), (0.2, 0.0, -0.1))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    colour_kernel, _ = ctx.gpu_full_access.kernels
+    unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, colour_kernel.draws[-1]["push_constants"])
+    columns = numpy.array(unpacked[:16]).reshape(4, 4)
+    ((row,),) = ctx.contents_reports
+    for point in [(0.0, 0.0, 0.0), (1.0, 0.0, -1.0), (-0.5, 0.0, 0.75)]:
+        clip = columns @ numpy.array([*point, 1.0])
+        drawn = ((clip[0] / clip[3] + 1) / 2 * 48, (clip[1] / clip[3] + 1) / 2 * 36)
+        assert numpy.allclose(pixel_through(row, point), drawn, atol=1e-3), point
+
+
+def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_none(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    ((row,),) = ctx.contents_reports
+    pivot_pixel = pixel_through(row, (0.0, 0.0, 0.0))
+    assert numpy.allclose(pivot_pixel, (24.0, 18.0), atol=1e-6), "the camera looks at the floor's pivot"
+
+    editor.pick_at.value = Vector3(*pivot_pixel, 1)
+    each_frame(ctx)
+    picked = ctx.contents_reports[-1][0]["properties"]["picked"]
+    assert picked == {
+        "request": 1.0,
+        "path": "/World/Floor",
+        "pivot": [0.0, 0.0, 0.0],
+        "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    }
+
+    editor.pick_at.value = Vector3(1.0, 1.0, 2)
+    each_frame(ctx)
+    picked = ctx.contents_reports[-1][0]["properties"]["picked"]
+    assert picked == {"request": 2.0, "path": None, "pivot": None, "axes": None}
+
+
+def test_a_picked_prim_moved_by_its_scene_reports_its_new_pivot(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    editor.pick_at.value = Vector3(24.0, 18.0, 7)
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    each_frame(ctx)
+
+    picked = ctx.contents_reports[-1][0]["properties"]["picked"]
+    assert picked["request"] == 7.0 and picked["path"] == "/World/Floor"
+    assert picked["pivot"] == [0.0, 2.0, 0.0], "the pick is kept and its pivot follows the prim"
+
+
+def test_letting_go_of_the_view_camera_takes_the_report_away(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+    editor.camera.value = None
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert len(ctx.contents_reports) == 2, "the same row is reported once"
+    assert ctx.contents_reports[-1] is None
+    assert len(editor.editor_view.writes) == 2
+
+
+def test_an_editor_view_depth_target_the_gpu_refuses_skips_that_view_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warned: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", lambda message, **attrs: warned.append(message))
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, render, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    editor.width.value = 50
+    ctx.gpu_limited_access.refusing = "depth32_float"
+    each_frame(ctx)
+
+    assert len(render.writes) == 2 and len(editor.editor_view.writes) == 1
+    assert ctx.not_ready == [], "the stream's own pictures are still drawn"
+    assert warned == ["Scene Render cannot draw its editor view at 50x36: the GPU refused a depth32_float texture"]
+    each_frame(ctx)
+    assert len(editor.editor_view.writes) == 2, "the next frame tries again"
