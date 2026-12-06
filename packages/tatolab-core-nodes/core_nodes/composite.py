@@ -63,7 +63,8 @@ float4 BlendAdd(ImageInput a, ImageInput b, float amount)
     float4 top = b.sample(a.uv);
     float3 shown = a.pixel.rgb * a.pixel.a;
     float3 lit = shown + top.rgb * top.a * amount;
-    float laid = max(max(lit.r - shown.r, lit.g - shown.g), lit.b - shown.b);
+    // A negative amount takes light away, which leaves a no more see-through than it was.
+    float laid = max(max(max(lit.r - shown.r, lit.g - shown.g), lit.b - shown.b), 0.0);
     float alpha = saturate(a.pixel.a + (1.0 - a.pixel.a) * laid);
     return float4(alpha > 0.0 ? saturate(lit / alpha) : float3(0.0, 0.0, 0.0), alpha);
 }
