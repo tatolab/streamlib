@@ -4,10 +4,10 @@
 """The Slang a Scene Render node draws with, and the push-constant block both its passes share.
 
 One draw draws the whole scene. The vertex stage takes each corner from the vertex buffer, its
-mesh's transforms from the records texture, and takes it into clip space. The colour pass shades each fragment with its material's Preview Surface
-inputs, read from the records texture and the atlas, lit by the scene's lights; the depth pass
-writes how near each fragment is. The vertices' and textures' layout is `drawing_textures` in
-the wheel's Rust.
+mesh's transforms from the records texture, and takes it into clip space. The colour pass shades
+each fragment with its material's Preview Surface inputs, read from the records texture and the
+atlas, lit by the scene's lights; the depth pass writes how near each fragment is. The vertices'
+and textures' layout is `drawing_textures` in the wheel's Rust.
 """
 
 from __future__ import annotations
@@ -187,12 +187,12 @@ SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
 // One corner as the vertex buffer holds it, `VERTEX_INPUT` in `scene_render`.
 struct Corner {
     // Its position in its mesh's space, and its mesh's index.
-    float4 position_and_mesh : POSITION;
-    float3 normal : NORMAL;
-    float2 texture_coordinates : TEXCOORD0;
+    [[vk::location(0)]] float4 position_and_mesh : POSITION;
+    [[vk::location(1)]] float3 normal : NORMAL;
+    [[vk::location(2)]] float2 texture_coordinates : TEXCOORD0;
     // The normal of its triangle's front, the side its corners wind counter-clockwise around,
     // in its mesh's space.
-    float3 front : FRONT;
+    [[vk::location(3)]] float3 front : FRONT;
 };
 
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
