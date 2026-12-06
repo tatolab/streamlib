@@ -140,7 +140,7 @@ def push_constants(
     )
 
 
-def upload(handle: Any, data: bytes, width: int, rows: int, dtype: Any) -> None:
+def write_texels_into(handle: Any, data: bytes, width: int, rows: int, dtype: Any) -> None:
     """Write `data`, `rows` rows of `width` four-component texels of `dtype`, into `handle`."""
     handle.lock(read_only=False)
     try:
@@ -153,10 +153,13 @@ def upload(handle: Any, data: bytes, width: int, rows: int, dtype: Any) -> None:
 
 class _UploadedTextures:
     """The corners, records and atlas textures one drawing is uploaded into, each kept while
-    the next drawing's fits the same size."""
+    the next drawing's fits the same size, and written again only when what it holds changed:
+    a moved prim writes the records alone."""
 
     def __init__(self) -> None:
         self._held: "dict[str, Any]" = {}
+        # What each held texture was last written with: the texels, or the atlas's generation.
+        self._written: "dict[str, Any]" = {}
 
     def _texture(self, gpu: Any, name: str, width: int, height: int, texture_format: str) -> Any:
         held = self._held.get(name)
@@ -166,19 +169,26 @@ class _UploadedTextures:
             held.close()
         held = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE)
         self._held[name] = held
+        self._written.pop(name, None)
+        return held
+
+    def _float_texture(self, gpu: Any, name: str, texels: bytes, rows: int) -> Any:
+        width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
+        held = self._texture(gpu, name, width, rows, DATA_TEXTURE_FORMAT)
+        if self._written.get(name) != texels:
+            write_texels_into(held, texels, width, rows, numpy.float32)
+            self._written[name] = texels
         return held
 
     def upload(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """`textures` uploaded, as the bindings a draw takes."""
-        width = textures.DATA_TEXTURE_WIDTH
-        corners = self._texture(gpu, "corners", width, textures.corner_rows, DATA_TEXTURE_FORMAT)
-        upload(corners, textures.corners, width, textures.corner_rows, numpy.float32)
-        records = self._texture(gpu, "records", width, textures.record_rows, DATA_TEXTURE_FORMAT)
-        upload(records, textures.records, width, textures.record_rows, numpy.float32)
-        atlas = self._texture(
-            gpu, "atlas", textures.atlas_width, textures.atlas_height, ATLAS_TEXTURE_FORMAT
-        )
-        upload(atlas, textures.atlas, textures.atlas_width, textures.atlas_height, numpy.uint8)
+        corners = self._float_texture(gpu, "corners", textures.corners, textures.corner_rows)
+        records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
+        width, height = textures.atlas_width, textures.atlas_height
+        atlas = self._texture(gpu, "atlas", width, height, ATLAS_TEXTURE_FORMAT)
+        if self._written.get("atlas") != textures.atlas_generation:
+            write_texels_into(atlas, textures.atlas, width, height, numpy.uint8)
+            self._written["atlas"] = textures.atlas_generation
         return {"corners": corners, "records": records, "atlas": atlas}
 
 
@@ -242,8 +252,9 @@ def SceneRender(
     """Opens the stage each `SceneState` names, follows each change of its override layer and
     driven attributes on the open stage, and draws it every frame into `render` and `depth`.
 
-    Until a state arrives, or while the one that arrived cannot open, the node reports itself
-    not ready, saying why, and draws nothing.
+    Until a state arrives the node reports itself not ready and draws nothing. While the one
+    that arrived cannot be opened or followed, it reports itself not ready, saying why, and
+    draws on the last stage it could follow, if it had one.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -267,7 +278,7 @@ def SceneRender(
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     uploaded = _UploadedTextures()
     opened: "_OpenedStage | None" = None
-    drawing: Any = None
+    drawing_textures: Any = None
     bindings: "dict[str, Any]" = {}
     depth_attachment: Any = None
     drawn_depth: Any = None
@@ -277,19 +288,21 @@ def SceneRender(
     refused: "SceneState | None" = None
     warned_unreadable: "set[str]" = set()
 
-    def follow(ctx: RuntimeContextLimitedAccess, state: SceneState) -> None:
-        nonlocal opened, drawing, bindings
+    def take_up(ctx: RuntimeContextLimitedAccess, state: SceneState) -> None:
+        """Draw `state` from now on, or raise and keep drawing what was drawn before."""
+        nonlocal opened, drawing_textures, bindings
         if opened is None or opened.state.source != state.source:
-            opening = _OpenedStage(state)
-            opening.follow(state)
-            opened = opening
+            following = _OpenedStage(state)
         else:
-            opened.follow(state)
-        drawing = opened.stage.drawing_textures()
-        if opened.framed is None:
-            opened.framed = drawing.bounds
-        bindings = uploaded.upload(ctx.gpu_limited_access, drawing)
-        for texture in drawing.unreadable_textures:
+            following = opened
+        following.follow(state)
+        textures = following.stage.drawing_textures()
+        framed = following.framed if following.framed is not None else textures.bounds
+        uploaded_bindings = uploaded.upload(ctx.gpu_limited_access, textures)
+        # Everything is in hand: the stage, its drawing and its bindings change together.
+        opened, drawing_textures, bindings = following, textures, uploaded_bindings
+        opened.framed = framed
+        for texture in textures.unreadable_textures:
             if texture not in warned_unreadable:
                 warned_unreadable.add(texture)
                 log.warning(f"Scene Render draws without the texture it cannot read: {texture}")
@@ -307,16 +320,14 @@ def SceneRender(
             return
         if newest != refused and (opened is None or newest != opened.state):
             try:
-                follow(ctx, newest)
+                take_up(ctx, newest)
             except (ValueError, LookupError) as failure:
                 refused = newest
-                if opened is not None and opened.state.source != newest.source:
-                    opened = None
                 ctx.report_not_ready(f"Scene Render cannot open its scene: {failure}")
             else:
                 refused = None
                 ctx.report_ready()
-        if opened is None or drawing is None:
+        if opened is None or drawing_textures is None:
             return
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
@@ -335,11 +346,11 @@ def SceneRender(
                 frame_width, frame_height, DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE
             )
         constants = push_constants(
-            drawing, frame_width, frame_height, exposure.get(), opened.framed
+            drawing_textures, frame_width, frame_height, exposure.get(), opened.framed
         )
         # A draw of no corners would read none, so an empty scene draws one triangle the vertex
         # stage puts behind the camera.
-        vertex_count = max(drawing.corner_count, 3)
+        vertex_count = max(drawing_textures.corner_count, 3)
         render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):

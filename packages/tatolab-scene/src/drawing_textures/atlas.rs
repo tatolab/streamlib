@@ -4,6 +4,9 @@
 //! Every texture a stage's materials read, packed side by side into one image: rows of
 //! textures, tallest first, each texture shrunk until the whole fits a texture the GPU takes.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::scene_drawing::DrawnTexture;
 
 /// The longest side a texture keeps in the atlas; a larger one is shrunk to it.
@@ -12,7 +15,11 @@ const LONGEST_TEXTURE_SIDE: u32 = 2048;
 /// The longest side the atlas may have, which every GPU the runtime draws on takes.
 const LONGEST_ATLAS_SIDE: u32 = 8192;
 
+/// Counts the atlases packed, so each has a number no other atlas in the process has.
+static ATLASES_PACKED: AtomicU64 = AtomicU64::new(0);
+
 /// The atlas: its pixels and, for each texture, the rectangle it fills.
+#[derive(Debug, PartialEq)]
 pub struct PackedAtlas {
     /// RGBA, eight bits a channel, row by row from the top.
     pub rgba: Vec<u8>,
@@ -22,6 +29,11 @@ pub struct PackedAtlas {
     /// from the centre of its first texel to the centre of its last, so a read inside it never
     /// blends in a neighbour.
     pub rectangles: Vec<[f32; 4]>,
+    /// The path of each texture it holds, in order.
+    pub paths: Vec<String>,
+    /// A number no other atlas packed in this process has, so a reader can tell it already
+    /// holds this one.
+    pub generation: u64,
 }
 
 /// Where each texture lands, as `(x, y, width, height)` in pixels, and the atlas's size.
@@ -83,14 +95,37 @@ fn laid_out(sizes: &[(u32, u32)]) -> Layout {
     }
 }
 
+/// `earlier` when it holds exactly `textures`, read from the same paths in the same order, or
+/// `textures` packed into a new atlas.
+pub fn packed_or_kept(
+    textures: &[DrawnTexture],
+    earlier: Option<Arc<PackedAtlas>>,
+) -> Arc<PackedAtlas> {
+    match earlier {
+        Some(earlier)
+            if earlier
+                .paths
+                .iter()
+                .map(String::as_str)
+                .eq(textures.iter().map(|texture| texture.path.as_str())) =>
+        {
+            earlier
+        }
+        _ => Arc::new(packed(textures)),
+    }
+}
+
 /// `textures` packed into one atlas; a single white texel for none.
 pub fn packed(textures: &[DrawnTexture]) -> PackedAtlas {
+    let generation = ATLASES_PACKED.fetch_add(1, Ordering::Relaxed);
     if textures.is_empty() {
         return PackedAtlas {
             rgba: vec![255; 4],
             width: 1,
             height: 1,
             rectangles: Vec::new(),
+            paths: Vec::new(),
+            generation,
         };
     }
     let mut longest = LONGEST_TEXTURE_SIDE;
@@ -115,7 +150,7 @@ pub fn packed(textures: &[DrawnTexture]) -> PackedAtlas {
         let source = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(
             texture.width,
             texture.height,
-            texture.rgba.as_slice(),
+            &texture.rgba[..],
         )
         .filter(|_| texture.width > 0 && texture.height > 0)
         .unwrap_or_else(|| {
@@ -150,5 +185,10 @@ pub fn packed(textures: &[DrawnTexture]) -> PackedAtlas {
         width: layout.width,
         height: layout.height,
         rectangles,
+        paths: textures
+            .iter()
+            .map(|texture| texture.path.clone())
+            .collect(),
+        generation,
     }
 }

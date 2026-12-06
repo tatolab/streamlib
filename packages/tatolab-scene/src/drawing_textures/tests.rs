@@ -53,13 +53,13 @@ fn a_drawing() -> SceneDrawing {
                 path: "a.png".to_owned(),
                 width: 4,
                 height: 2,
-                rgba: vec![10; 4 * 2 * 4],
+                rgba: vec![10; 4 * 2 * 4].into(),
             },
             DrawnTexture {
                 path: "b.png".to_owned(),
                 width: 2,
                 height: 4,
-                rgba: vec![200; 2 * 4 * 4],
+                rgba: vec![200; 2 * 4 * 4].into(),
             },
         ],
         lights: vec![DrawnLight {
@@ -76,7 +76,7 @@ fn a_drawing() -> SceneDrawing {
 
 #[test]
 fn each_corner_takes_three_texels_and_names_its_mesh() {
-    let textures = DrawingTextures::of(&a_drawing());
+    let textures = DrawingTextures::of(&a_drawing(), None);
     assert_eq!(textures.corner_count, 3);
     assert_eq!(textures.corners.rows, 1);
     assert_eq!(textures.corners.texels.len(), DATA_TEXTURE_WIDTH * 4);
@@ -90,7 +90,7 @@ fn each_corner_takes_three_texels_and_names_its_mesh() {
 
 #[test]
 fn a_mesh_record_holds_its_transforms_its_material_and_its_colour() {
-    let textures = DrawingTextures::of(&a_drawing());
+    let textures = DrawingTextures::of(&a_drawing(), None);
     assert_eq!(texel(&textures.records, 3), [2.0, 0.0, 0.0, 1.0]);
     assert_eq!(texel(&textures.records, 4), [1.0, 0.0, 0.0, 0.0]);
     assert_eq!(texel(&textures.records, 7), [0.0, 1.0, 0.0, 0.0]);
@@ -100,7 +100,7 @@ fn a_mesh_record_holds_its_transforms_its_material_and_its_colour() {
 
 #[test]
 fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
-    let textures = DrawingTextures::of(&a_drawing());
+    let textures = DrawingTextures::of(&a_drawing(), None);
     let first = textures.first_material_texel;
     let input = |index: usize, offset: usize| {
         texel(
@@ -132,7 +132,7 @@ fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
 
 #[test]
 fn a_light_record_says_where_the_light_faces() {
-    let textures = DrawingTextures::of(&a_drawing());
+    let textures = DrawingTextures::of(&a_drawing(), None);
     let first = textures.first_light_texel;
     assert_eq!(textures.light_count, 1);
     assert_eq!(texel(&textures.records, first), [0.0, 3.0, -2.0, 0.0]);
@@ -144,9 +144,9 @@ fn a_light_record_says_where_the_light_faces() {
 
 #[test]
 fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
-    let textures = DrawingTextures::of(&a_drawing());
-    let (width, height) = (textures.atlas_width, textures.atlas_height);
-    assert_eq!(textures.atlas.len(), (width * height * 4) as usize);
+    let textures = DrawingTextures::of(&a_drawing(), None);
+    let (width, height) = (textures.atlas.width, textures.atlas.height);
+    assert_eq!(textures.atlas.rgba.len(), (width * height * 4) as usize);
     let rectangles = atlas::packed(&a_drawing().textures).rectangles;
     let pixel_box = |[left, top, wide, tall]: [f32; 4]| {
         let x = (left * width as f32 - 0.5).round() as u32;
@@ -162,15 +162,29 @@ fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
     for row in y..y + h {
         for column in x..x + w {
             let at = ((row * width + column) * 4) as usize;
-            assert_eq!(textures.atlas[at], 200, "({column}, {row})");
+            assert_eq!(textures.atlas.rgba[at], 200, "({column}, {row})");
         }
     }
     let (x, y, w, h) = pixel_box(rectangles[0]);
     for row in y..y + h {
         for column in x..x + w {
-            assert_eq!(textures.atlas[((row * width + column) * 4) as usize], 10);
+            assert_eq!(
+                textures.atlas.rgba[((row * width + column) * 4) as usize],
+                10
+            );
         }
     }
+}
+
+#[test]
+fn a_drawing_of_the_same_textures_keeps_the_earlier_atlas_and_one_of_others_packs_anew() {
+    let first = DrawingTextures::of(&a_drawing(), None);
+    let again = DrawingTextures::of(&a_drawing(), Some(Arc::clone(&first.atlas)));
+    assert!(Arc::ptr_eq(&first.atlas, &again.atlas));
+    let mut other = a_drawing();
+    other.textures.pop();
+    let repacked = DrawingTextures::of(&other, Some(Arc::clone(&first.atlas)));
+    assert_ne!(repacked.atlas.generation, first.atlas.generation);
 }
 
 #[test]
@@ -179,7 +193,7 @@ fn a_texture_too_large_for_the_atlas_is_shrunk() {
         path: "large.png".to_owned(),
         width: 4096,
         height: 16,
-        rgba: vec![7; 4096 * 16 * 4],
+        rgba: vec![7; 4096 * 16 * 4].into(),
     };
     let packed = atlas::packed(std::slice::from_ref(&large));
     assert_eq!((packed.width, packed.height), (2048, 8));
@@ -197,7 +211,7 @@ fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
 
 #[test]
 fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
-    let textures = DrawingTextures::of(&a_drawing());
+    let textures = DrawingTextures::of(&a_drawing(), None);
     let view = drawing_view(&textures, 1280, 720, None);
     let centre = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(
@@ -217,7 +231,7 @@ fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
 
 #[test]
 fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
-    let textures = DrawingTextures::of(&a_drawing());
+    let textures = DrawingTextures::of(&a_drawing(), None);
     let first = textures.bounds.unwrap();
     let one = Vec3d::from([1.0; 3]);
     let moved = Range3d::new(first.min() + one, first.max() + one);
@@ -248,7 +262,7 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
     });
-    let textures = DrawingTextures::of(&drawing);
+    let textures = DrawingTextures::of(&drawing, None);
     let view = drawing_view(&textures, 600, 400, None);
     assert_eq!(view.forward, [0.0, 0.0, -1.0]);
     let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);

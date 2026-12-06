@@ -12,6 +12,7 @@ mod lights_and_camera;
 mod prim_transform;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use openusd::gf::Mat4d;
 use openusd::{sdf, usd};
@@ -169,7 +170,15 @@ pub struct DrawnTexture {
     pub path: String,
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    /// Shared, so a drawing made again from the same decoded texture does not copy it.
+    pub rgba: Arc<[u8]>,
+}
+
+/// Every texture a stage has decoded, by the path it was read from, `None` for one that could
+/// not be read or decoded, so drawing the stage again after an edit decodes nothing again.
+#[derive(Debug, Default)]
+pub struct DecodedTextures {
+    pub(crate) by_path: HashMap<String, Option<DrawnTexture>>,
 }
 
 /// A light, by its schema.
@@ -233,7 +242,11 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
 
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
 /// materials and textures they read, the lights and the first camera.
-pub(crate) fn drawing_of_the_stage(stage: &usd::Stage) -> Result<SceneDrawing, SceneRefusal> {
+/// Each texture is decoded once into `decoded` and taken from it after.
+pub(crate) fn drawing_of_the_stage(
+    stage: &usd::Stage,
+    decoded: &mut DecodedTextures,
+) -> Result<SceneDrawing, SceneRefusal> {
     let mut paths = Vec::new();
     stage
         .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
@@ -265,6 +278,7 @@ pub(crate) fn drawing_of_the_stage(stage: &usd::Stage) -> Result<SceneDrawing, S
                                 &material_path,
                                 &mut drawing.textures,
                                 &mut textures_by_path,
+                                decoded,
                                 &mut drawing.unreadable_textures,
                             )?
                             .map(|material| {

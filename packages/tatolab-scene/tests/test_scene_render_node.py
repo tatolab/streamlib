@@ -7,6 +7,7 @@ again, and is not ready, saying why, without a stage it can open."""
 
 from __future__ import annotations
 
+import re
 import struct
 import tomllib
 from pathlib import Path
@@ -16,8 +17,11 @@ import numpy
 import pytest
 
 import tatolab.scene.scene_render
-from tatolab.scene import SceneRender, SceneState
-from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
+from tatolab.scene import SceneRender, SceneState, _native
+from tatolab.scene.scene_render_shaders import (
+    SCENE_RENDER_PUSH_CONSTANT_FORMAT,
+    SCENE_RENDER_VERTEX_SLANG,
+)
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -85,11 +89,13 @@ class TextureStandIn:
         channels = 1 if texture_format == "r32_float" else 4
         self.pixels = numpy.zeros((height, width, channels), self.DTYPES.get(texture_format, numpy.float32))
         self.locked_for_writing = False
+        self.writes = 0
         self.closed = False
         self.surface_id = f"{texture_format}-{width}x{height}"
 
     def lock(self, read_only: bool = True) -> None:
         self.locked_for_writing = not read_only
+        self.writes += 0 if read_only else 1
 
     def as_numpy(self) -> Any:
         assert self.locked_for_writing
@@ -299,3 +305,84 @@ def test_a_scene_file_that_does_not_open_is_not_ready_saying_why(tmp_path: Path)
 
     assert ctx.not_ready and "cannot open its scene" in ctx.not_ready[-1]
     assert render.writes == []
+
+
+def test_a_moved_prim_writes_the_records_texture_alone(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    each_frame(ctx)
+
+    corners, records = uploaded(ctx, "rgba32_float", 4096)
+    (atlas,) = [texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"]
+    assert (corners.writes, records.writes, atlas.writes) == (1, 2, 1)
+
+
+class DrawingRefused:
+    """A stage that opens and follows, but whose drawing raises."""
+
+    def __init__(self, stage: Any) -> None:
+        self.stage = stage
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stage, name)
+
+    def drawing_textures(self) -> Any:
+        raise ValueError("the drawing is refused")
+
+
+def test_a_new_scene_that_cannot_be_drawn_leaves_the_last_one_drawn_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    original = tatolab.scene.scene_render._OpenedStage.__init__
+
+    def refusing_the_second_room(self: Any, state: SceneState) -> None:
+        original(self, state)
+        if state.source.endswith("second.usda"):
+            self.stage = DrawingRefused(self.stage)
+
+    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", refusing_the_second_room)
+    each_frame, ctx, states, render, _ = a_scene_render()
+    first = str(the_room(tmp_path))
+    second = tmp_path / "second.usda"
+    second.write_text(A_ROOM_WITH_A_FLOOR_USDA)
+    states.waiting.append(SceneState(first))
+    each_frame(ctx)
+    states.waiting.append(SceneState(str(second)))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "the drawing is refused" in ctx.not_ready[-1]
+    colour_kernel, _ = ctx.gpu_full_access.kernels
+    first_draw, second_draw = colour_kernel.draws
+    assert second_draw["bindings"] == first_draw["bindings"]
+    assert second_draw["push_constants"] == first_draw["push_constants"], "framed as before"
+    assert len(render.writes) == 2
+
+
+SLANG_FIELD_FORMATS = {"float4": "4f", "float3": "3f", "float": "f", "uint": "I"}
+
+
+def test_the_push_constant_block_packs_the_fields_the_shaders_declare():
+    declared = re.search(r"struct SceneRenderPushConstants \{(.*?)\};", SCENE_RENDER_VERTEX_SLANG, re.S)
+    assert declared is not None
+    fields = re.findall(r"^\s*(\w+) \w+;", declared.group(1), re.M)
+    packed = "<" + "".join(SLANG_FIELD_FORMATS[field] for field in fields)
+    assert struct.calcsize(packed) == struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FORMAT)
+    assert re.sub(r"(\d*)(\w)", lambda m: m.group(2) * int(m.group(1) or 1), packed) == re.sub(
+        r"(\d*)(\w)", lambda m: m.group(2) * int(m.group(1) or 1), SCENE_RENDER_PUSH_CONSTANT_FORMAT
+    )
+
+
+def test_the_shaders_read_the_layout_the_wheel_writes():
+    for name in (
+        "DATA_TEXTURE_WIDTH",
+        "TEXELS_PER_CORNER",
+        "TEXELS_PER_MESH",
+        "TEXELS_PER_MATERIAL_INPUT",
+        "TEXELS_PER_MATERIAL",
+        "TEXELS_PER_LIGHT",
+    ):
+        value = getattr(_native.DrawingTextures, name)
+        assert f"static const uint {name} = {value};" in SCENE_RENDER_VERTEX_SLANG

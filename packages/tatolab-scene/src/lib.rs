@@ -9,14 +9,16 @@ pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use openusd::gf;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use crate::drawing_textures::{DATA_TEXTURE_WIDTH, DrawingTextures};
+use crate::drawing_textures::{DATA_TEXTURE_WIDTH, DrawingTextures, PackedAtlas};
 
 use crate::scene_refusal::SceneRefusal;
 
@@ -30,6 +32,9 @@ impl From<SceneRefusal> for PyErr {
 #[pyclass(name = "SceneStage", module = "tatolab.scene._native", unsendable)]
 struct PySceneStage {
     stage: scene_stage::SceneStage,
+    /// The atlas of the last drawing handed over, kept for the next while it reads the same
+    /// textures.
+    last_atlas: RefCell<Option<Arc<PackedAtlas>>>,
 }
 
 #[pymethods]
@@ -39,7 +44,10 @@ impl PySceneStage {
     #[new]
     fn open(source: PathBuf, overrides_usda: &str, scratch_folder: PathBuf) -> PyResult<Self> {
         let stage = scene_stage::SceneStage::open(&source, overrides_usda, &scratch_folder)?;
-        Ok(Self { stage })
+        Ok(Self {
+            stage,
+            last_atlas: RefCell::default(),
+        })
     }
 
     /// Every prim as `(path, type_name)`, parents before their children.
@@ -110,10 +118,20 @@ impl PySceneStage {
     }
 
     /// What a renderer draws of the stage, laid out as the textures the Scene Render node's
-    /// shaders read.
+    /// shaders read. Raises `ValueError` for a scene with more to draw than those textures hold.
     fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
         let mut drawing = self.stage.drawing()?;
-        let textures = DrawingTextures::of(&drawing);
+        let earlier_atlas = self.last_atlas.borrow_mut().take();
+        let textures = DrawingTextures::of(&drawing, earlier_atlas);
+        let longest = drawing_textures::LONGEST_DATA_TEXTURE;
+        if textures.corners.rows > longest || textures.records.rows > longest {
+            return Err(PyValueError::new_err(format!(
+                "the scene has {} triangles, more than the {} the Scene Render draws",
+                textures.corner_count / 3,
+                longest * DATA_TEXTURE_WIDTH / drawing_textures::TEXELS_PER_CORNER / 3,
+            )));
+        }
+        *self.last_atlas.borrow_mut() = Some(Arc::clone(&textures.atlas));
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
@@ -142,6 +160,23 @@ impl PyDrawingTextures {
     /// How many texels wide the corners and records textures are.
     #[classattr]
     const DATA_TEXTURE_WIDTH: usize = DATA_TEXTURE_WIDTH;
+
+    /// How many texels a corner, a mesh, a material input, a material and a light take, as the
+    /// shaders read them.
+    #[classattr]
+    const TEXELS_PER_CORNER: usize = drawing_textures::TEXELS_PER_CORNER;
+    #[classattr]
+    const TEXELS_PER_MESH: usize = drawing_textures::TEXELS_PER_MESH;
+    #[classattr]
+    const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
+    #[classattr]
+    const TEXELS_PER_MATERIAL: usize = drawing_textures::TEXELS_PER_MATERIAL;
+    #[classattr]
+    const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
+
+    /// The most rows a float texture may have, which every GPU the runtime draws on takes.
+    #[classattr]
+    const LONGEST_DATA_TEXTURE: usize = drawing_textures::LONGEST_DATA_TEXTURE;
 
     /// The corners texture's texels, four little-endian floats each, row by row.
     #[getter]
@@ -189,17 +224,24 @@ impl PyDrawingTextures {
     /// The atlas's RGBA pixels, eight bits a channel, row by row from the top.
     #[getter]
     fn atlas<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(python, &self.textures.atlas)
+        PyBytes::new(python, &self.textures.atlas.rgba)
     }
 
     #[getter]
     fn atlas_width(&self) -> u32 {
-        self.textures.atlas_width
+        self.textures.atlas.width
     }
 
     #[getter]
     fn atlas_height(&self) -> u32 {
-        self.textures.atlas_height
+        self.textures.atlas.height
+    }
+
+    /// A number no other atlas has, the same as the drawing before's when this drawing kept its
+    /// atlas, so a reader that uploaded that one need not upload it again.
+    #[getter]
+    fn atlas_generation(&self) -> u64 {
+        self.textures.atlas.generation
     }
 
     /// Whether the stage's up axis is Z rather than Y.

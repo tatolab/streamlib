@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import struct
 
+from . import _native
+
 #: `float4 clip_column_0..3; float3 eye; uint light_count; float3 forward; uint
 #: first_material_texel; uint first_light_texel; float near; float far; uint flags; float
 #: exposure; uint corner_count; uint pad0; uint pad1;`, little-endian.
@@ -25,6 +27,19 @@ SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FOR
 FLAG_ORTHOGRAPHIC = 1
 #: `flags`: the stage's up axis is Z.
 FLAG_Z_UP = 2
+
+#: The textures' layout, as the wheel's Rust writes them.
+_LAYOUT_SLANG = "\n".join(
+    f"static const uint {name} = {getattr(_native.DrawingTextures, name)};"
+    for name in (
+        "DATA_TEXTURE_WIDTH",
+        "TEXELS_PER_CORNER",
+        "TEXELS_PER_MESH",
+        "TEXELS_PER_MATERIAL_INPUT",
+        "TEXELS_PER_MATERIAL",
+        "TEXELS_PER_LIGHT",
+    )
+)
 
 # Declared identically in every stage: reflection unions them.
 _SHARED_SLANG = """
@@ -52,12 +67,7 @@ struct SceneRenderPushConstants {
 [[vk::binding(1, 0)]] Sampler2D records;
 [[vk::binding(2, 0)]] Sampler2D atlas;
 
-static const uint DATA_TEXTURE_WIDTH = 4096;
-static const uint TEXELS_PER_CORNER = 3;
-static const uint TEXELS_PER_MESH = 9;
-static const uint TEXELS_PER_MATERIAL_INPUT = 5;
-static const uint TEXELS_PER_MATERIAL = 36;
-static const uint TEXELS_PER_LIGHT = 4;
+THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
 static const uint FLAG_Z_UP = 2u;
 static const float PI = 3.14159265358979;
@@ -73,6 +83,7 @@ struct VertexToFragment {
     float2 texture_coordinates : TEXTURE_COORDINATES;
     nointerpolation int material : MATERIAL;
     nointerpolation float3 display_color : DISPLAY_COLOR;
+    nointerpolation float double_sided : DOUBLE_SIDED;
 };
 
 float srgb_to_linear(float c) {
@@ -104,22 +115,22 @@ float4 material_input(uint at, float2 st) {
     float4 rectangle = texel_of(records, at + 1);
     float4 scale = texel_of(records, at + 2);
     float4 bias = texel_of(records, at + 3);
-    float4 how = texel_of(records, at + 4);
+    float4 read_mode = texel_of(records, at + 4);
     bool outside = st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0;
     float4 texel = float4(0.0, 0.0, 0.0, 0.0);
-    if (!(outside && (how.z > 2.5 || how.w > 2.5))) {
+    if (!(outside && (read_mode.z > 2.5 || read_mode.w > 2.5))) {
         // USD's coordinates start at an image's bottom, the atlas's rows at its top.
-        float2 within = float2(wrapped(st.x, how.z), 1.0 - wrapped(st.y, how.w));
+        float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
         texel = atlas.SampleLevel(rectangle.xy + within * rectangle.zw, 0.0);
     }
-    if (how.y > 0.5) {
+    if (read_mode.y > 0.5) {
         texel.rgb = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));
     }
     texel = texel * scale + bias;
-    float channel = how.x;
+    float channel = read_mode.x;
     if (channel < 0.5) return texel;
-    float one = channel < 1.5 ? texel.r : channel < 2.5 ? texel.g : channel < 3.5 ? texel.b : texel.a;
-    return float4(one, one, one, texel.a);
+    float taken = channel < 1.5 ? texel.r : channel < 2.5 ? texel.g : channel < 3.5 ? texel.b : texel.a;
+    return float4(taken, taken, taken, texel.a);
 }
 
 uint material_record(int material) {
@@ -139,9 +150,20 @@ float dither_threshold(float4 clip_position) {
     return (BAYER[at.y * 4u + at.x] + 0.5) / 16.0;
 }
 
-// Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
-// material, as often as it is transparent.
-void discard_what_the_material_cuts(VertexToFragment fragment) {
+// Which way the eye sees `fragment` from, unit length.
+float3 towards_the_eye(VertexToFragment fragment) {
+    return (view.flags & FLAG_ORTHOGRAPHIC) != 0u
+         ? -view.forward
+         : normalize(view.eye - fragment.world_position);
+}
+
+// Drop a fragment the eye sees the back of on a single-sided mesh, as a viewer culls it, and
+// one its material cuts away: below its opacity threshold, or, for a blended material, as
+// often as it is transparent.
+void discard_what_is_not_drawn(VertexToFragment fragment) {
+    if (fragment.double_sided < 0.5 && dot(fragment.world_normal, towards_the_eye(fragment)) < 0.0) {
+        discard;
+    }
     if (fragment.material < 0) return;
     uint record = material_record(fragment.material);
     float threshold = texel_of(records, record).x;
@@ -152,7 +174,7 @@ void discard_what_the_material_cuts(VertexToFragment fragment) {
         discard;
     }
 }
-"""
+""".replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG)
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
 VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
@@ -162,6 +184,7 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
     output.texture_coordinates = float2(0.0, 0.0);
     output.material = -1;
     output.display_color = float3(1.0, 1.0, 1.0);
+    output.double_sided = 1.0;
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -181,7 +204,9 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
                         + normal.y * texel_of(records, record + 5).xyz
                         + normal.z * texel_of(records, record + 6).xyz;
     output.texture_coordinates = texel_of(corners, corner + 2).xy;
-    output.material = int(texel_of(records, record + 7).x);
+    float4 drawn_as = texel_of(records, record + 7);
+    output.material = int(drawn_as.x);
+    output.double_sided = drawn_as.y;
     output.display_color = texel_of(records, record + 8).xyz;
     float4 at = float4(world, 1.0);
     output.clip_position = float4(dot(at, view.clip_column_0), dot(at, view.clip_column_1),
@@ -221,7 +246,7 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
 }
 
 float4 main(VertexToFragment fragment) : SV_Target0 {
-    discard_what_the_material_cuts(fragment);
+    discard_what_is_not_drawn(fragment);
     float2 st = fragment.texture_coordinates;
     float3 base = fragment.display_color;
     float metallic = 0.0;
@@ -229,11 +254,8 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
     float3 emissive = float3(0.0, 0.0, 0.0);
     float occlusion = 1.0;
     float3 n = normalize(fragment.world_normal);
-    float3 v = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
-             ? -view.forward
-             : normalize(view.eye - fragment.world_position);
-    // Facing away, as the inside of a double-sided surface or a mesh wound the other way: the
-    // side the eye sees is lit.
+    float3 v = towards_the_eye(fragment);
+    // Facing away, as the inside of a double-sided surface: the side the eye sees is lit.
     if (dot(n, v) < 0.0) n = -n;
     if (fragment.material >= 0) {
         uint record = material_record(fragment.material);
@@ -277,23 +299,23 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
     }
     for (uint light = 0u; light < view.light_count; light++) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
-        float4 kind = texel_of(records, at);
-        float3 radiance = texel_of(records, at + 1).rgb * kind.y;
+        float4 kind_intensity_cone_size = texel_of(records, at);
+        float3 radiance = texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
         float3 position = texel_of(records, at + 2).xyz;
         float3 facing = texel_of(records, at + 3).xyz;
-        if (kind.x > 3.5) {
+        if (kind_intensity_cone_size.x > 3.5) {
             ambient += radiance;
             continue;
         }
         float3 l = -facing;
-        if (kind.x > 0.5) {
+        if (kind_intensity_cone_size.x > 0.5) {
             float3 to_light = position - fragment.world_position;
             float distance_squared = max(dot(to_light, to_light), 1e-6);
             l = to_light * rsqrt(distance_squared);
             radiance /= distance_squared;
-            if (kind.z > -1.5) {
-                float spread = 1.0 - kind.z;
-                radiance *= smoothstep(kind.z, kind.z + spread * 0.1, dot(-l, facing));
+            if (kind_intensity_cone_size.z > -1.5) {
+                float spread = 1.0 - kind_intensity_cone_size.z;
+                radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + spread * 0.1, dot(-l, facing));
             }
         }
         colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
@@ -308,7 +330,7 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
 float main(VertexToFragment fragment) : SV_Target0 {
-    discard_what_the_material_cuts(fragment);
+    discard_what_is_not_drawn(fragment);
     float ahead = max(dot(fragment.world_position - view.eye, view.forward), 1e-6);
     if ((view.flags & FLAG_ORTHOGRAPHIC) != 0u) {
         return saturate((view.far - ahead) / (view.far - view.near));

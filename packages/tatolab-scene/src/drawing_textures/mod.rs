@@ -15,10 +15,13 @@
 //! `i / DATA_TEXTURE_WIDTH`.
 
 mod atlas;
+
+use std::sync::Arc;
 mod drawing_view;
 
 use openusd::gf::{Mat4d, Range3d};
 
+pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, drawing_view};
 
 use crate::scene_drawing::{
@@ -50,6 +53,10 @@ pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL
 /// How many texels a light takes in the records texture: its kind and size, its colour, where
 /// it is and which way it faces.
 pub const TEXELS_PER_LIGHT: usize = 4;
+
+/// The most rows a float texture may have: the longest side every GPU the runtime draws on
+/// takes, so a scene with more corners than fit is refused rather than failing on the GPU.
+pub const LONGEST_DATA_TEXTURE: usize = 8192;
 
 /// One RGBA float texel.
 type Texel = [f32; 4];
@@ -89,11 +96,9 @@ pub struct DrawingTextures {
     pub first_light_texel: usize,
     /// How many lights the records texture holds.
     pub light_count: usize,
-    /// Every texture a material reads, packed into one RGBA image, eight bits a channel, row by
-    /// row from its top.
-    pub atlas: Vec<u8>,
-    pub atlas_width: u32,
-    pub atlas_height: u32,
+    /// Every texture a material reads, packed into one image, shared with the drawing before
+    /// it when that read the same textures.
+    pub atlas: Arc<PackedAtlas>,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
     /// The camera the stage holds, which the view looks through, if it holds one.
@@ -190,9 +195,10 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 }
 
 impl DrawingTextures {
-    /// `drawing` laid out as the textures the shaders read.
-    pub fn of(drawing: &SceneDrawing) -> Self {
-        let packed_atlas = atlas::packed(&drawing.textures);
+    /// `drawing` laid out as the textures the shaders read, keeping `earlier_atlas` when it
+    /// holds the textures `drawing` reads.
+    pub fn of(drawing: &SceneDrawing, earlier_atlas: Option<Arc<PackedAtlas>>) -> Self {
+        let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
 
         let mut corners: Vec<Texel> = Vec::new();
         let mut records: Vec<Texel> = Vec::new();
@@ -222,8 +228,7 @@ impl DrawingTextures {
                 records.push([a, b, c, 0.0]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
-            let mirrored = flag(mesh.world.determinant3() < 0.0);
-            records.push([material, flag(mesh.double_sided), mirrored, 0.0]);
+            records.push([material, flag(mesh.double_sided), 0.0, 0.0]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, 0.0]);
         }
@@ -275,9 +280,7 @@ impl DrawingTextures {
             first_material_texel,
             first_light_texel,
             light_count: drawing.lights.len(),
-            atlas: packed_atlas.rgba,
-            atlas_width: packed_atlas.width,
-            atlas_height: packed_atlas.height,
+            atlas: packed_atlas,
             bounds: (!bounds.is_empty()).then_some(bounds),
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,

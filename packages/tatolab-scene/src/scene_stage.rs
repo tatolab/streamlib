@@ -8,12 +8,13 @@
 //! root layer so that edits never reach the file a stage was opened from: the wired layer is the
 //! session layer and the override layer its one sublayer.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use openusd::{gf, sdf, tf, usd};
 
 use crate::gltf_scene_layer::usda_of_the_gltf_scene;
-use crate::scene_drawing::{SceneDrawing, drawing_of_the_stage, world_transform};
+use crate::scene_drawing::{DecodedTextures, SceneDrawing, drawing_of_the_stage, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// The override layer's file in the stage's scratch folder, written from the
@@ -88,6 +89,8 @@ pub struct SceneStage {
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
+    /// The textures the stage's drawings have decoded, kept while it is open.
+    decoded_textures: RefCell<DecodedTextures>,
 }
 
 /// A value a wire drives a prim's attribute to, as the attribute composes it.
@@ -154,6 +157,7 @@ impl SceneStage {
             stage,
             override_layer,
             override_layer_file,
+            decoded_textures: RefCell::default(),
         })
     }
 
@@ -184,9 +188,9 @@ impl SceneStage {
     }
 
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first
-    /// camera.
+    /// camera. Each texture is decoded the first time a drawing reads it, and kept.
     pub fn drawing(&self) -> Result<SceneDrawing, SceneRefusal> {
-        drawing_of_the_stage(&self.stage)
+        drawing_of_the_stage(&self.stage, &mut self.decoded_textures.borrow_mut())
     }
 
     /// The transform the prim at `prim_path` composes to through its parents.

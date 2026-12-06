@@ -59,7 +59,7 @@ class SceneStage:
 
     def drawing_textures(self) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as the textures the Scene Render node's
-        shaders read."""
+        shaders read. Raises `ValueError` for a scene with more to draw than those textures hold."""
 
 @final
 class DrawingTextures:
@@ -68,6 +68,13 @@ class DrawingTextures:
 
     DATA_TEXTURE_WIDTH: ClassVar[int]
     """How many texels wide the corners and records textures are."""
+    TEXELS_PER_CORNER: ClassVar[int]
+    TEXELS_PER_MESH: ClassVar[int]
+    TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
+    TEXELS_PER_MATERIAL: ClassVar[int]
+    TEXELS_PER_LIGHT: ClassVar[int]
+    LONGEST_DATA_TEXTURE: ClassVar[int]
+    """The most rows a float texture may have, which every GPU the runtime draws on takes."""
 
     @property
     def corners(self) -> bytes:
@@ -95,6 +102,10 @@ class DrawingTextures:
     def atlas_width(self) -> int: ...
     @property
     def atlas_height(self) -> int: ...
+    @property
+    def atlas_generation(self) -> int:
+        """A number no other atlas has, the same as the drawing before's when this drawing kept
+        its atlas, so a reader that uploaded that one need not upload it again."""
     @property
     def z_up(self) -> bool:
         """Whether the stage's up axis is Z rather than Y."""
