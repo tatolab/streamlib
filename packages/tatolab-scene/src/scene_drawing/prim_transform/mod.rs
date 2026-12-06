@@ -9,13 +9,13 @@
 use openusd::gf::Mat4d;
 use openusd::{gf, sdf, tf, usd};
 
-use super::{ancestors_and_self, number_of};
-
-pub(crate) mod prim_pose;
+use super::{ancestors_and_self, number_of, triple_of};
 use crate::scene_refusal::SceneRefusal;
 
+pub(crate) mod prim_pose;
+
 /// The attribute that lists a prim's transform operations, in the order they apply.
-const XFORM_OP_ORDER: &str = "xformOpOrder";
+pub(crate) const XFORM_OP_ORDER: &str = "xformOpOrder";
 
 /// The entry of an `xformOpOrder` that drops every parent's transform.
 pub(crate) const RESET_XFORM_STACK: &str = "!resetXformStack!";
@@ -31,15 +31,6 @@ fn rotation_about(axis: char, degrees: f64) -> Mat4d {
         'Y' => Mat4d::rotation_y(radians),
         _ => Mat4d::rotation_z(radians),
     }
-}
-
-/// The composed value of `attribute` as three numbers, double or float.
-fn triple_of(attribute: &usd::Attribute) -> Option<[f64; 3]> {
-    if let Ok(Some(double)) = attribute.get::<gf::Vec3d>() {
-        return Some([double.x, double.y, double.z]);
-    }
-    let float: gf::Vec3f = attribute.get().ok().flatten()?;
-    Some([float.x, float.y, float.z].map(f64::from))
 }
 
 /// The matrix of the transform operation `name` on `prim`, or `None` for an operation the prim
@@ -85,13 +76,26 @@ fn operation_matrix(prim: &usd::Prim, name: &str) -> Result<Option<Mat4d>, Scene
     })
 }
 
-/// `prim`'s own transform, and whether its `xformOpOrder` drops its parents' transforms.
-fn local_transform(prim: &usd::Prim) -> Result<(Mat4d, bool), SceneRefusal> {
-    let order: Vec<tf::Token> = prim
+/// `prim`'s `xformOpOrder`, empty where it lists none.
+pub(crate) fn order_of(prim: &usd::Prim) -> Result<Vec<tf::Token>, SceneRefusal> {
+    Ok(prim
         .attribute(XFORM_OP_ORDER)
         .get()
         .map_err(SceneRefusal::stage)?
-        .unwrap_or_default();
+        .unwrap_or_default())
+}
+
+/// `prim`'s own transform, and whether its `xformOpOrder` drops its parents' transforms.
+fn local_transform(prim: &usd::Prim) -> Result<(Mat4d, bool), SceneRefusal> {
+    local_transform_in_order(prim, &order_of(prim)?)
+}
+
+/// `prim`'s own transform from the operations `order` lists, and whether it drops its
+/// parents' transforms.
+fn local_transform_in_order(
+    prim: &usd::Prim,
+    order: &[tf::Token],
+) -> Result<(Mat4d, bool), SceneRefusal> {
     let mut resets = false;
     let mut local = Mat4d::IDENTITY;
     // The last listed applies to a point first, so each operation goes on the left of those

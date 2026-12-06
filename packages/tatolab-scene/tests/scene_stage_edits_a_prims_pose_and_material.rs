@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use _native::scene_drawing::MaterialInput;
 use _native::scene_refusal::SceneRefusal;
-use _native::scene_stage::{MaterialInputEdit, MaterialInputValue, PoseEdit, PrimPose, SceneStage};
+use _native::scene_stage::{MaterialInputValue, MaterialValue, PoseEdit, PrimPose, SceneStage};
 use openusd::gf::{self, Mat4d};
 
 fn written(folder: &Path, name: &str, text: &str) -> PathBuf {
@@ -425,7 +425,7 @@ fn a_prim_reports_the_inputs_of_the_material_its_parent_binds_and_which_a_textur
             .map(|(_, value)| value.clone())
             .unwrap()
     };
-    let MaterialInputValue::Color(diffuse) = value_of("diffuseColor") else {
+    let MaterialInputValue::Value(MaterialValue::Color(diffuse)) = value_of("diffuseColor") else {
         panic!("{inputs:?}");
     };
     assert_close(diffuse, [0.8, 0.1, 0.1], "diffuseColor");
@@ -433,15 +433,18 @@ fn a_prim_reports_the_inputs_of_the_material_its_parent_binds_and_which_a_textur
         value_of("roughness"),
         MaterialInputValue::Texture("textures/rough.png".to_owned())
     );
-    assert_eq!(value_of("metallic"), MaterialInputValue::Number(0.25));
+    assert_eq!(
+        value_of("metallic"),
+        MaterialInputValue::Value(MaterialValue::Number(0.25))
+    );
     assert_eq!(
         value_of("opacity"),
-        MaterialInputValue::Number(1.0),
+        MaterialInputValue::Value(MaterialValue::Number(1.0)),
         "an input with no value takes the Preview Surface's own"
     );
     assert_eq!(
         value_of("emissiveColor"),
-        MaterialInputValue::Color([0.0; 3])
+        MaterialInputValue::Value(MaterialValue::Color([0.0; 3]))
     );
     assert_eq!(stage.material_inputs_of("/Unbound").unwrap(), None);
 }
@@ -455,11 +458,11 @@ fn a_material_input_set_on_a_prim_is_drawn_and_survives_a_reopen() {
         .set_material_input(
             "/Room/Floor",
             "diffuseColor",
-            MaterialInputEdit::Color([0.0, 0.5, 1.0]),
+            MaterialValue::Color([0.0, 0.5, 1.0]),
         )
         .unwrap();
     stage
-        .set_material_input("/Room/Floor", "roughness", MaterialInputEdit::Number(0.9))
+        .set_material_input("/Room/Floor", "roughness", MaterialValue::Number(0.9))
         .unwrap();
     let drawing = stage.drawing().unwrap();
     let overrides = stage.overrides_usda().unwrap();
@@ -475,7 +478,10 @@ fn a_material_input_set_on_a_prim_is_drawn_and_survives_a_reopen() {
     assert_eq!(plain.roughness, MaterialInput::Value(0.9));
     let inputs = reopened.material_inputs_of("/Room/Floor").unwrap().unwrap();
     assert!(
-        inputs.contains(&("roughness", MaterialInputValue::Number(0.9f32.into()))),
+        inputs.contains(&(
+            "roughness",
+            MaterialInputValue::Value(MaterialValue::Number(0.9f32.into()))
+        )),
         "{inputs:?}"
     );
     assert_eq!(
@@ -491,16 +497,16 @@ fn a_material_input_that_cannot_take_the_value_is_refused_saying_why() {
     let before = stage.overrides_usda().unwrap();
 
     let fed = stage
-        .set_material_input("/Room/Wall", "roughness", MaterialInputEdit::Number(0.2))
+        .set_material_input("/Room/Wall", "roughness", MaterialValue::Number(0.2))
         .unwrap_err();
     let unbound = stage
-        .set_material_input("/Unbound", "metallic", MaterialInputEdit::Number(1.0))
+        .set_material_input("/Unbound", "metallic", MaterialValue::Number(1.0))
         .unwrap_err();
     let unknown = stage
-        .set_material_input("/Room/Wall", "ior", MaterialInputEdit::Number(1.5))
+        .set_material_input("/Room/Wall", "ior", MaterialValue::Number(1.5))
         .unwrap_err();
     let misshapen = stage
-        .set_material_input("/Room/Wall", "metallic", MaterialInputEdit::Color([1.0; 3]))
+        .set_material_input("/Room/Wall", "metallic", MaterialValue::Color([1.0; 3]))
         .unwrap_err();
 
     assert!(

@@ -15,13 +15,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use openusd::gf::Mat4d;
-use openusd::{sdf, usd};
+use openusd::{gf, sdf, usd};
 
 pub(crate) use drawn_materials::{
-    EDITABLE_INPUTS, EditableInput, bound_preview_surface, color_of, number_input_of,
-    texture_feeding,
+    EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
-pub(crate) use prim_transform::{prim_pose, world_transform};
+pub(crate) use prim_transform::{RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, world_transform};
 
 use crate::scene_refusal::SceneRefusal;
 
@@ -39,6 +38,15 @@ fn number_of(attribute: &usd::Attribute) -> Option<f64> {
         Ok(Some(double)) => Some(double),
         _ => attribute.get::<f32>().ok().flatten().map(f64::from),
     }
+}
+
+/// The composed value of `attribute` as three numbers, authored as doubles or floats.
+fn triple_of(attribute: &usd::Attribute) -> Option<[f64; 3]> {
+    if let Ok(Some(double)) = attribute.get::<gf::Vec3d>() {
+        return Some([double.x, double.y, double.z]);
+    }
+    let float: gf::Vec3f = attribute.get().ok().flatten()?;
+    Some([float.x, float.y, float.z].map(f64::from))
 }
 
 /// Everything a renderer draws of a stage.

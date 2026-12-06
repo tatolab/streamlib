@@ -9,8 +9,7 @@
 use openusd::gf::Mat4d;
 use openusd::{tf, usd};
 
-pub(crate) use super::RESET_XFORM_STACK;
-use super::{XFORM_OP_ORDER, local_transform, triple_of};
+use super::{RESET_XFORM_STACK, local_transform_in_order, order_of, triple_of};
 use crate::scene_refusal::SceneRefusal;
 
 /// The translate operation of USD's common transform operations.
@@ -77,72 +76,81 @@ impl PrimPose {
         rotate: [0.0; 3],
         scale: [1.0; 3],
     };
+
+    /// The part of the pose the common operation `operation` sets, or `None` for any other.
+    pub(crate) fn part_mut(&mut self, operation: &str) -> Option<&mut [f64; 3]> {
+        match operation {
+            TRANSLATE_OP => Some(&mut self.translate),
+            ROTATE_XYZ_OP => Some(&mut self.rotate),
+            SCALE_OP => Some(&mut self.scale),
+            _ => None,
+        }
+    }
 }
 
-/// A prim's transform operations where they are USD's common ones: which of them it lists, in
-/// their order and none twice, and whether a `!resetXformStack!` comes first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CommonOps {
+/// A prim's `xformOpOrder`, read once: what it lists, whether a `!resetXformStack!` comes
+/// first, and which of USD's common operations it lists, in their order and none twice, where
+/// those are all it lists.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OpOrder {
+    pub order: Vec<tf::Token>,
     pub resets: bool,
-    pub listed: Vec<&'static str>,
+    /// `None` where the order lists anything else, such as a matrix, an orient, another
+    /// rotation order, a pivot or an inverted operation.
+    pub common: Option<Vec<&'static str>>,
 }
 
-/// Whether `prim` has a transform of its own: a transformable type, or transform operations
-/// whatever its type.
-pub(crate) fn is_transformable(prim: &usd::Prim) -> Result<bool, SceneRefusal> {
+impl OpOrder {
+    pub(crate) fn of(prim: &usd::Prim) -> Result<Self, SceneRefusal> {
+        let order = order_of(prim)?;
+        let mut entries = order.iter().map(tf::Token::as_str).peekable();
+        let resets = entries.next_if_eq(&RESET_XFORM_STACK).is_some();
+        let mut common = Some(Vec::new());
+        // Each must come after the one before it among the common operations.
+        let mut next_allowed = 0;
+        for entry in entries {
+            let Some(at) = COMMON_OPS[next_allowed..]
+                .iter()
+                .position(|operation| *operation == entry)
+            else {
+                common = None;
+                break;
+            };
+            next_allowed += at + 1;
+            if let Some(listed) = common.as_mut() {
+                listed.push(COMMON_OPS[next_allowed - 1]);
+            }
+        }
+        Ok(Self {
+            order,
+            resets,
+            common,
+        })
+    }
+}
+
+/// Whether `prim`, whose operations are `ops`, has a transform of its own: a transformable
+/// type, or transform operations whatever its type.
+pub(crate) fn is_transformable(prim: &usd::Prim, ops: &OpOrder) -> Result<bool, SceneRefusal> {
     let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
-    if type_name.is_some_and(|name| TRANSFORMABLE_TYPES.contains(&name.as_str())) {
-        return Ok(true);
-    }
-    Ok(!order_of(prim)?.is_empty())
+    Ok(!ops.order.is_empty()
+        || type_name.is_some_and(|name| TRANSFORMABLE_TYPES.contains(&name.as_str())))
 }
 
-/// `prim`'s `xformOpOrder`, empty where it lists none.
-pub(crate) fn order_of(prim: &usd::Prim) -> Result<Vec<tf::Token>, SceneRefusal> {
-    Ok(prim
-        .attribute(XFORM_OP_ORDER)
-        .get()
-        .map_err(SceneRefusal::stage)?
-        .unwrap_or_default())
-}
-
-/// `prim`'s operations where they are USD's common ones, or `None` where they are anything
-/// else, such as a matrix, an orient, another rotation order, a pivot or an inverted operation.
-pub(crate) fn common_ops(prim: &usd::Prim) -> Result<Option<CommonOps>, SceneRefusal> {
-    let order = order_of(prim)?;
-    let mut entries = order.iter().map(tf::Token::as_str).peekable();
-    let resets = entries.next_if_eq(&RESET_XFORM_STACK).is_some();
-    let mut listed = Vec::new();
-    // Each must come after the one before it among the common operations.
-    let mut next_allowed = 0;
-    for entry in entries {
-        let Some(at) = COMMON_OPS[next_allowed..]
-            .iter()
-            .position(|operation| *operation == entry)
-        else {
-            return Ok(None);
-        };
-        next_allowed += at + 1;
-        listed.push(COMMON_OPS[next_allowed - 1]);
-    }
-    Ok(Some(CommonOps { resets, listed }))
-}
-
-/// `prim`'s own transform as its pose, as it composes from every layer.
-pub(crate) fn pose_of(prim: &usd::Prim) -> Result<PrimPose, SceneRefusal> {
-    let Some(common) = common_ops(prim)? else {
-        let (local, _) = local_transform(prim)?;
+/// `prim`'s own transform as its pose, as it composes from every layer, its operations being
+/// `ops`.
+pub(crate) fn pose_of(prim: &usd::Prim, ops: &OpOrder) -> Result<PrimPose, SceneRefusal> {
+    let Some(common) = &ops.common else {
+        let (local, _) = local_transform_in_order(prim, &ops.order)?;
         return Ok(pose_of_the_matrix(local));
     };
     let mut pose = PrimPose::IDENTITY;
-    for operation in common.listed {
-        let Some(value) = triple_of(&prim.attribute(operation)) else {
-            continue;
-        };
-        match operation {
-            TRANSLATE_OP => pose.translate = value,
-            ROTATE_XYZ_OP => pose.rotate = value,
-            _ => pose.scale = value,
+    for &operation in common {
+        if let (Some(value), Some(part)) = (
+            triple_of(&prim.attribute(operation)),
+            pose.part_mut(operation),
+        ) {
+            *part = value;
         }
     }
     Ok(pose)
@@ -190,5 +198,7 @@ fn degrees_about_x_y_and_z(rows: [[f64; 3]; 3]) -> [f64; 3] {
         // rows are then `(_, cos(x), 0)` and `(_, -sin(x), 0)`.
         ((-rows[2][1]).atan2(rows[1][1]), 0.0)
     };
+    // Adding zero turns a -0, which an exact zero turn can come out as, into the 0 a person
+    // expects to read.
     [x, y, z].map(|radians| radians.to_degrees() + 0.0)
 }

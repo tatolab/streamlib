@@ -11,15 +11,13 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use openusd::{gf, sdf, tf, usd};
+use openusd::{gf, sdf, tf, usd, vt};
 
 use crate::gltf_scene_layer::usda_of_the_gltf_scene;
-use crate::scene_drawing::prim_pose::{
-    self, COMMON_OPS, CommonOps, ROTATE_XYZ_OP, SCALE_OP, TRANSLATE_OP,
-};
+use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
-    DecodedTextures, EDITABLE_INPUTS, EditableInput, SceneDrawing, bound_preview_surface, color_of,
-    drawing_of_the_stage, number_input_of, texture_feeding, world_transform,
+    DecodedTextures, EDITABLE_INPUTS, EditableInput, RESET_XFORM_STACK, SceneDrawing,
+    XFORM_OP_ORDER, bound_preview_surface, drawing_of_the_stage, texture_feeding, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -47,9 +45,6 @@ const REPLACING_OVERRIDE_LAYER_FILE_NAME: &str = "overrides-replacing.usda";
 
 /// What an empty override layer holds: a USDA header and no opinions.
 const AN_EMPTY_OVERRIDE_LAYER: &str = "#usda 1.0\n";
-
-/// The attribute that lists a prim's transform operations, in the order they apply.
-const XFORM_OP_ORDER: &str = "xformOpOrder";
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,20 +102,19 @@ pub struct PoseEdit {
     pub scale: Option<[f64; 3]>,
 }
 
+/// A value a material input holds, or an edit sets it to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MaterialValue {
+    Number(f64),
+    Color([f64; 3]),
+}
+
 /// One Preview Surface input of the material a prim is bound to, as a person sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MaterialInputValue {
-    Number(f64),
-    Color([f64; 3]),
+    Value(MaterialValue),
     /// A texture read feeds the input, from this file as its layer names it.
     Texture(String),
-}
-
-/// A value an edit sets a material input to.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum MaterialInputEdit {
-    Number(f64),
-    Color([f64; 3]),
 }
 
 /// A value a wire drives a prim's attribute to, as the attribute composes it.
@@ -259,10 +253,11 @@ impl SceneStage {
     /// or `None` for a prim with no transform of its own.
     pub fn pose_of(&self, prim_path: &str) -> Result<Option<PrimPose>, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        if !prim_pose::is_transformable(&prim)? {
+        let ops = OpOrder::of(&prim)?;
+        if !prim_pose::is_transformable(&prim, &ops)? {
             return Ok(None);
         }
-        prim_pose::pose_of(&prim).map(Some)
+        prim_pose::pose_of(&prim, &ops).map(Some)
     }
 
     /// Author the parts of the prim at `prim_path`'s pose that `edit` names in the override
@@ -272,55 +267,58 @@ impl SceneStage {
     /// the parts the edit names change. A `!resetXformStack!` it begins with is kept.
     pub fn set_pose(&self, prim_path: &str, edit: PoseEdit) -> Result<(), SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        if !prim_pose::is_transformable(&prim)? {
+        let ops = OpOrder::of(&prim)?;
+        if !prim_pose::is_transformable(&prim, &ops)? {
             return Err(SceneRefusal::NotTransformable {
                 path: prim_path.to_owned(),
             });
         }
-        let (resets, listed_before, written) = match prim_pose::common_ops(&prim)? {
-            Some(CommonOps { resets, listed }) => {
-                let written: Vec<(&str, [f64; 3])> = [
-                    (TRANSLATE_OP, edit.translate),
-                    (ROTATE_XYZ_OP, edit.rotate),
-                    (SCALE_OP, edit.scale),
-                ]
-                .into_iter()
-                .filter_map(|(operation, value)| value.map(|value| (operation, value)))
-                .collect();
-                (resets, Some(listed), written)
-            }
+        let mut edited = PrimPose {
+            translate: edit.translate.unwrap_or_default(),
+            rotate: edit.rotate.unwrap_or_default(),
+            scale: edit.scale.unwrap_or_default(),
+        };
+        let named = |operation: &str| match operation {
+            prim_pose::TRANSLATE_OP => edit.translate.is_some(),
+            prim_pose::ROTATE_XYZ_OP => edit.rotate.is_some(),
+            _ => edit.scale.is_some(),
+        };
+        // Which operations are written: those the edit names on a prim that keeps its common
+        // operations, and all three, the parts it leaves out as they compose now, on any other.
+        let written: Vec<&str> = match &ops.common {
+            Some(_) => COMMON_OPS.into_iter().filter(|op| named(op)).collect(),
             None => {
-                let resets = prim_pose::order_of(&prim)?
-                    .first()
-                    .is_some_and(|entry| entry.as_str() == prim_pose::RESET_XFORM_STACK);
-                let pose = prim_pose::pose_of(&prim)?;
-                let written = vec![
-                    (TRANSLATE_OP, edit.translate.unwrap_or(pose.translate)),
-                    (ROTATE_XYZ_OP, edit.rotate.unwrap_or(pose.rotate)),
-                    (SCALE_OP, edit.scale.unwrap_or(pose.scale)),
-                ];
-                (resets, None, written)
+                let mut now = prim_pose::pose_of(&prim, &ops)?;
+                for operation in COMMON_OPS.into_iter().filter(|op| !named(op)) {
+                    if let (Some(part), Some(composed)) =
+                        (edited.part_mut(operation), now.part_mut(operation))
+                    {
+                        *part = *composed;
+                    }
+                }
+                COMMON_OPS.to_vec()
             }
         };
-        self.edit_into(
-            self.stage.edit_target_for_local_layer(&self.override_layer),
-            SceneRefusal::NoOverrideLayer,
-        )?;
-        for (operation, value) in &written {
-            author_triple(&prim, operation, *value)?;
+        self.edit_overrides()?;
+        for operation in &written {
+            if let Some(value) = edited.part_mut(operation) {
+                author_triple(&prim, operation, *value)?;
+            }
         }
         let listed: Vec<&str> = COMMON_OPS
             .into_iter()
             .filter(|operation| {
-                listed_before
-                    .as_ref()
-                    .is_some_and(|listed| listed.contains(operation))
-                    || written.iter().any(|(written, _)| written == operation)
+                written.contains(operation)
+                    || ops
+                        .common
+                        .as_ref()
+                        .is_some_and(|listed| listed.contains(operation))
             })
             .collect();
-        if listed_before.as_ref() != Some(&listed) {
-            let operations: Vec<tf::Token> = resets
-                .then_some(prim_pose::RESET_XFORM_STACK)
+        if ops.common.as_ref() != Some(&listed) {
+            let operations: Vec<tf::Token> = ops
+                .resets
+                .then_some(RESET_XFORM_STACK)
                 .into_iter()
                 .chain(listed)
                 .map(tf::Token::from)
@@ -349,18 +347,18 @@ impl SceneStage {
             EDITABLE_INPUTS
                 .into_iter()
                 .map(|input| {
-                    let value = match (texture_feeding(&self.stage, &surface, input), input) {
+                    let value = match (texture_feeding(&self.stage, &surface, input)?, input) {
                         (Some(texture), _) => MaterialInputValue::Texture(texture),
-                        (None, EditableInput::Color(..)) => {
-                            MaterialInputValue::Color(color_of(&surface, input).map(f64::from))
-                        }
-                        (None, EditableInput::Number(..)) => {
-                            MaterialInputValue::Number(number_input_of(&surface, input).into())
-                        }
+                        (None, EditableInput::Color(color)) => MaterialInputValue::Value(
+                            MaterialValue::Color(color.value_on(&surface).map(f64::from)),
+                        ),
+                        (None, EditableInput::Number(number)) => MaterialInputValue::Value(
+                            MaterialValue::Number(number.value_on(&surface).into()),
+                        ),
                     };
-                    (input.name(), value)
+                    Ok((input.name(), value))
                 })
-                .collect(),
+                .collect::<Result<_, SceneRefusal>>()?,
         ))
     }
 
@@ -372,7 +370,7 @@ impl SceneStage {
         &self,
         prim_path: &str,
         input_name: &str,
-        value: MaterialInputEdit,
+        value: MaterialValue,
     ) -> Result<(), SceneRefusal> {
         let not_editable = |given| SceneRefusal::NotAnEditableInput {
             input: input_name.to_owned(),
@@ -383,15 +381,15 @@ impl SceneStage {
             .find(|input| input.name() == input_name)
             .ok_or_else(|| not_editable("a value"))?;
         let (type_name, value) = match (input, value) {
-            (EditableInput::Color(..), MaterialInputEdit::Color(color)) => (
+            (EditableInput::Color(..), MaterialValue::Color(color)) => (
                 "color3f",
-                openusd::vt::Value::from(gf::Vec3f::from(color.map(|component| component as f32))),
+                vt::Value::from(gf::Vec3f::from(color.map(|component| component as f32))),
             ),
-            (EditableInput::Number(..), MaterialInputEdit::Number(number)) => {
-                ("float", openusd::vt::Value::from(number as f32))
+            (EditableInput::Number(..), MaterialValue::Number(number)) => {
+                ("float", vt::Value::from(number as f32))
             }
-            (_, MaterialInputEdit::Color(_)) => return Err(not_editable("three numbers")),
-            (_, MaterialInputEdit::Number(_)) => return Err(not_editable("one number")),
+            (_, MaterialValue::Color(_)) => return Err(not_editable("three numbers")),
+            (_, MaterialValue::Number(_)) => return Err(not_editable("one number")),
         };
         let prim = self.defined_prim(prim_path)?;
         let surface = bound_preview_surface(&self.stage, prim.path())?.ok_or_else(|| {
@@ -400,17 +398,14 @@ impl SceneStage {
                 input: input_name.to_owned(),
             }
         })?;
-        if let Some(texture) = texture_feeding(&self.stage, &surface, input) {
+        if let Some(texture) = texture_feeding(&self.stage, &surface, input)? {
             return Err(SceneRefusal::InputFedByATexture {
                 path: prim_path.to_owned(),
                 input: input_name.to_owned(),
                 texture,
             });
         }
-        self.edit_into(
-            self.stage.edit_target_for_local_layer(&self.override_layer),
-            SceneRefusal::NoOverrideLayer,
-        )?;
+        self.edit_overrides()?;
         surface
             .create_attribute(input.attribute(), type_name)
             .map_err(SceneRefusal::authoring)?
@@ -535,6 +530,14 @@ impl SceneStage {
         })
     }
 
+    /// Point the stage's edits at the override layer.
+    fn edit_overrides(&self) -> Result<(), SceneRefusal> {
+        self.edit_into(
+            self.stage.edit_target_for_local_layer(&self.override_layer),
+            SceneRefusal::NoOverrideLayer,
+        )
+    }
+
     /// Point the stage's edits at `target`, refusing with `missing` when the stage lacks it.
     fn edit_into(
         &self,
@@ -568,17 +571,18 @@ fn author_triple(prim: &usd::Prim, operation: &str, value: [f64; 3]) -> Result<(
         .type_name()
         .map_err(SceneRefusal::stage)?
         .is_some_and(|type_name| type_name.as_str() == "float3");
-    if declared_as_float {
-        prim.create_attribute(operation, "float3")
-            .map_err(SceneRefusal::authoring)?
-            .set(gf::Vec3f::from(value.map(|component| component as f32)))
-            .map_err(SceneRefusal::authoring)?;
+    let (type_name, value) = if declared_as_float {
+        (
+            "float3",
+            vt::Value::from(gf::Vec3f::from(value.map(|component| component as f32))),
+        )
     } else {
-        prim.create_attribute(operation, "double3")
-            .map_err(SceneRefusal::authoring)?
-            .set(gf::Vec3d::from(value))
-            .map_err(SceneRefusal::authoring)?;
-    }
+        ("double3", vt::Value::from(gf::Vec3d::from(value)))
+    };
+    prim.create_attribute(operation, type_name)
+        .map_err(SceneRefusal::authoring)?
+        .set(value)
+        .map_err(SceneRefusal::authoring)?;
     Ok(())
 }
 

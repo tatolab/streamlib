@@ -21,6 +21,7 @@ use pyo3::types::PyBytes;
 use crate::drawing_textures::{DATA_TEXTURE_WIDTH, DrawingTextures, PackedAtlas};
 
 use crate::scene_refusal::SceneRefusal;
+use crate::scene_stage::{MaterialInputValue, MaterialValue};
 
 impl From<SceneRefusal> for PyErr {
     fn from(refusal: SceneRefusal) -> Self {
@@ -110,15 +111,15 @@ impl PySceneStage {
             .into_iter()
             .map(|(name, value)| {
                 Ok(match value {
-                    scene_stage::MaterialInputValue::Number(number) => {
+                    MaterialInputValue::Value(MaterialValue::Number(number)) => {
                         (name, Some(number.into_pyobject(python)?.into_any()), None)
                     }
-                    scene_stage::MaterialInputValue::Color(color) => (
+                    MaterialInputValue::Value(MaterialValue::Color(color)) => (
                         name,
                         Some(triple(color).into_pyobject(python)?.into_any()),
                         None,
                     ),
-                    scene_stage::MaterialInputValue::Texture(file) => (name, None, Some(file)),
+                    MaterialInputValue::Texture(file) => (name, None, Some(file)),
                 })
             })
             .collect::<PyResult<_>>()
@@ -136,9 +137,9 @@ impl PySceneStage {
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         let value = if let Ok((r, g, b)) = value.extract::<PyTriple>() {
-            scene_stage::MaterialInputEdit::Color([r, g, b])
+            MaterialValue::Color([r, g, b])
         } else {
-            scene_stage::MaterialInputEdit::Number(value.extract::<f64>()?)
+            MaterialValue::Number(value.extract::<f64>()?)
         };
         Ok(self.stage.set_material_input(prim_path, input, value)?)
     }
