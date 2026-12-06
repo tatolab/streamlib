@@ -18,6 +18,7 @@ import shutil
 import struct
 import tempfile
 import weakref
+from dataclasses import dataclass
 from typing import Annotated, Any, Callable
 
 import numpy
@@ -31,6 +32,7 @@ from tatolab.stream import (
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
+    PinGroup,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     StreamDelivery,
@@ -45,6 +47,7 @@ from tatolab.stream import (
 
 from . import _native
 from .scene_render_shaders import (
+    CARD_IMAGE_SLOTS,
     FLAG_ORTHOGRAPHIC,
     FLAG_Z_UP,
     SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
@@ -53,6 +56,9 @@ from .scene_render_shaders import (
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
     SCENE_RENDER_VERTEX_SLANG,
+    MOST_CARDS_MAPPED,
+    card_binding_names,
+    pack_card_slots,
 )
 from .scene_state import SceneState
 
@@ -90,6 +96,22 @@ DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 #: whose one pixel under the pick is read back.
 PICK_TEXTURE_FORMAT = "r32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
+
+#: A camera card's images, as the nodes that make them write them: its video, its mask and
+#: its depth picture.
+CARD_VIDEO_FORMAT = "rgba8_unorm"
+CARD_MASK_FORMAT = "r8_unorm"
+CARD_DEPTH_FORMAT = "r32_float"
+CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
+
+#: The colour pass lays a camera card's shadow over what it falls on; everything else it draws
+#: is opaque.
+COLOUR_BLEND = {
+    "src_color_factor": "src_alpha",
+    "dst_color_factor": "one_minus_src_alpha",
+    "src_alpha_factor": "one",
+    "dst_alpha_factor": "one_minus_src_alpha",
+}
 
 #: The colour picture: the shader writes sRGB-encoded values into a unorm texture.
 SCENE_RENDER_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
@@ -153,9 +175,12 @@ class _OpenedStage:
         self.state = SceneState(state.source, state.overrides, tuple(driven))
 
 
-def push_constants(textures: Any, view: Any, exposure: float) -> bytes:
+def push_constants(
+    textures: Any, view: Any, exposure: float, card_slots: "tuple[int, int]" = (0, 0)
+) -> bytes:
     """The block both passes read for a picture of `textures` drawn through `view`, as
-    `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands it back."""
+    `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands it back,
+    with `card_slots` mapping each camera card to the image slot it draws from."""
     clip_columns, eye, forward, near, far, orthographic = view
     # A 32-bit float holds the exposure the shaders scale by; a larger one is as bright as any.
     exposure = min(max(exposure, 0.0), FLOAT32_LARGEST)
@@ -173,8 +198,7 @@ def push_constants(textures: Any, view: Any, exposure: float) -> bytes:
         flags,
         exposure,
         textures.corner_count,
-        0,
-        0,
+        *card_slots,
     )
 
 
@@ -269,6 +293,114 @@ class _UploadedDrawing:
         }
 
 
+@dataclass(frozen=True)
+class CameraCardImages:
+    """One element of a Scene Render's `cards`: the live images a camera card prim shows."""
+
+    video: InputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(CARD_VIDEO_FORMAT),
+            StreamDelivery("newest"),
+            Description("The video the card shows, as wide as its shape for the card's height"),
+            Label("Video"),
+        ]
+    ]
+    mask: InputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(CARD_MASK_FORMAT),
+            StreamDelivery("newest"),
+            Description(
+                "What of the video shows: white where it shows and black where it is cut away, "
+                "as Segment body parts writes a person; all of it shows without one"
+            ),
+            Label("Mask"),
+        ]
+    ]
+    depth: InputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(CARD_DEPTH_FORMAT),
+            StreamDelivery("newest"),
+            Description(
+                "How near each pixel of the video is, 1 nearest, as Estimate depth writes it; "
+                "the card pushes its near parts toward its front by its `relief`"
+            ),
+            Label("Depth"),
+        ]
+    ]
+    prim: Annotated[
+        str,
+        Description("The camera card prim the images stand on, by its path, such as `/Set/Card`."),
+    ] = ""
+
+
+class _CardImages:
+    """The textures each image slot's newest frames are copied into, which the passes read,
+    and the stand-ins bound where a slot has none: an empty video, a mask that shows
+    everything and a depth picture that is all far."""
+
+    def __init__(self) -> None:
+        self._rings = [
+            [NodeOutputTextureRing(image_format, SAMPLED_USAGE, depth=1) for image_format in CARD_IMAGE_FORMATS]
+            for _ in range(CARD_IMAGE_SLOTS)
+        ]
+        self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
+        self._stand_ins: "list[Any] | None" = None
+
+    def _stand_ins_for(self, gpu: Any) -> "list[Any]":
+        if self._stand_ins is None:
+            stand_ins = [gpu.acquire_texture(1, 1, image_format, SAMPLED_USAGE) for image_format in CARD_IMAGE_FORMATS]
+            mask = stand_ins[1]
+            mask.lock(read_only=False)
+            try:
+                mask.as_numpy()[...] = 255
+            finally:
+                mask.unlock()
+            self._stand_ins = stand_ins
+        return self._stand_ins
+
+    def land(self, gpu: Any, elements: "list[Any]") -> None:
+        """Copy each slot's newest frames in, and forget the frames of a slot no element holds."""
+        for slot in range(CARD_IMAGE_SLOTS):
+            if slot >= len(elements):
+                self._newest[slot] = [None] * 3
+                continue
+            element = elements[slot]
+            for index, pin in enumerate((element.video, element.mask, element.depth)):
+                frame = pin.read()
+                if frame is None:
+                    continue
+                landing = self._rings[slot][index].next_texture_for_this_frame(gpu, frame.width, frame.height)
+                gpu.copy_surface_to_surface(frame.surface_id, landing)
+                self._newest[slot][index] = landing
+
+    def has_video(self, slot: int) -> bool:
+        return self._newest[slot][0] is not None
+
+    def bindings(self, gpu: Any) -> "dict[str, Any]":
+        """Each slot's images as the passes bind them, a stand-in where a slot has none."""
+        stand_ins = self._stand_ins_for(gpu)
+        bound: "dict[str, Any]" = {}
+        for slot in range(CARD_IMAGE_SLOTS):
+            for index, name in enumerate(card_binding_names(slot)):
+                bound[name] = self._newest[slot][index] or stand_ins[index]
+        return bound
+
+
+def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Callable[[int], bool]") -> "tuple[int, int]":
+    """The push constants' `card_slots`: each camera card an element of `cards` names, among
+    the first `CARD_IMAGE_SLOTS` and holding a video, drawn from that element's slot."""
+    number_of = {path: number for number, path in enumerate(card_paths, start=1)}
+    slot_of_card: "dict[int, int]" = {}
+    for slot, element in enumerate(elements[:CARD_IMAGE_SLOTS]):
+        number = number_of.get(element.prim)
+        if number is not None and has_video(slot):
+            slot_of_card[number] = slot
+    return pack_card_slots(slot_of_card)
+
+
 @node.meta(
     category="3D",
     description=(
@@ -286,7 +418,16 @@ class _UploadedDrawing:
         "they are. The node then reports an `EditorView` row in its contents: the editor view's "
         "`view` and `projection` matrices, the prim `pick_at` last picked, and the prim "
         "`view_prim` names, each with its pivot and its axes in the stage, each axis as long as "
-        "the prim's transform scales it."
+        "the prim's transform scales it.\n\n"
+        "A `CameraCard` prim stands a live video in the scene: add an element to `cards`, name "
+        "the card prim in it, and wire its `video`, and a `mask` to cut out what shows, as "
+        "Segment body parts' `person`, and a `depth` picture, as Estimate depth's, to push it "
+        "into relief. The card stands on its origin, its `height` tall (1.7 unless set) and as "
+        "wide as its video, facing +Z (-Y in a Z-up stage); its nearest part comes `relief` "
+        "toward its front (0.15 unless set), and unless `castShadow` is false it casts a shadow "
+        "on the ground it stands on, from the scene's first light or the key light. Wire those "
+        "through the Scene node's `prim_inputs`. The first four elements of `cards` are drawn, "
+        "for the first eight camera cards of the stage."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
@@ -357,6 +498,7 @@ def SceneRender(
         ]
         | None
     ] = Input(None),
+    cards: PinGroup[CameraCardImages],
     render: OutputPin[
         Annotated[
             Texture,
@@ -396,6 +538,10 @@ def SceneRender(
     GPU that refuses the editor view's depth target skips that view alone, warning once. A new
     `pick_at` draws the pick pass, which drops what the colour pass drops, and reads back the
     mesh drawn at its pixel.
+
+    Each frame copies in the newest images wired into each of the first four elements of
+    `cards`, and draws each camera card an element names from its images once it has a video;
+    an element naming no camera card of the stage is drawn nowhere, warning once.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -407,6 +553,7 @@ def SceneRender(
     colour_kernel = ctx.gpu_full_access.create_graphics_kernel(
         color_attachment_formats=[RENDER_TEXTURE_FORMAT],
         fragment_source=SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
+        color_blend=COLOUR_BLEND,
         label="scene-render-colour",
         **kernel_arguments,
     )
@@ -439,6 +586,12 @@ def SceneRender(
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
+    card_images = _CardImages()
+    # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
+    # and which image slot each card draws from.
+    drawn_this_frame: "dict[str, Any]" = {}
+    card_slots: "tuple[int, int]" = (0, 0)
+    warned_cards: "set[str]" = set()
     depth_attachment: Any = None
     drawn_depth: Any = None
     # Whether the GPU refused the depth targets at the frame's size, which the node reported.
@@ -517,7 +670,7 @@ def SceneRender(
                 pick_target.close()
             pick_target = target
         pick_kernel.draw(
-            **drawn_from,
+            **drawn_this_frame,
             color_targets=[pick_target],
             extent=view_size,
             push_constants=constants,
@@ -582,10 +735,10 @@ def SceneRender(
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
             *view_size, camera_numbers, field_of_view
         )
-        constants = push_constants(drawing_textures, view, exposure.get())
+        constants = push_constants(drawing_textures, view, exposure.get(), card_slots)
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         colour_kernel.draw(
-            **drawn_from,
+            **drawn_this_frame,
             color_targets=[target],
             extent=view_size,
             push_constants=constants,
@@ -620,6 +773,31 @@ def SceneRender(
         if contents != reported:
             ctx.report_contents(contents)  # pyright: ignore[reportArgumentType]
             reported = contents
+
+    def take_up_the_cards(ctx: RuntimeContextLimitedAccess) -> None:
+        """Copy in the cards' newest images, and bind them for this frame's draws."""
+        nonlocal drawn_this_frame, card_slots
+        gpu = ctx.gpu_limited_access
+        elements = list(cards.get())
+        card_images.land(gpu, elements)
+        card_paths = list(drawing_textures.card_paths)
+        for index, element in enumerate(elements):
+            if index >= CARD_IMAGE_SLOTS:
+                warning = f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not {element.prim!r}"
+            elif element.prim not in card_paths:
+                warning = f"Scene Render's `cards` names {element.prim!r}, which is no camera card of its scene"
+            elif card_paths.index(element.prim) >= MOST_CARDS_MAPPED:
+                warning = f"Scene Render draws the first {MOST_CARDS_MAPPED} camera cards of its scene, not {element.prim!r}"
+            else:
+                continue
+            if warning not in warned_cards:
+                warned_cards.add(warning)
+                log.warning(warning)
+        card_slots = card_slots_of(card_paths, elements, card_images.has_video)
+        drawn_this_frame = {
+            **drawn_from,
+            "bindings": {**drawn_from["bindings"], **card_images.bindings(gpu)},
+        }
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
@@ -678,16 +856,18 @@ def SceneRender(
                 if replaced is not None:
                     replaced.close()
             depth_attachment, drawn_depth = new_attachment, new_drawn_depth
+        take_up_the_cards(ctx)
         constants = push_constants(
             drawing_textures,
             drawing_textures.view(frame_width, frame_height, opened.framed),
             exposure.get(),
+            card_slots,
         )
         render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):
             kernel.draw(
-                **drawn_from,
+                **drawn_this_frame,
                 color_targets=[target],
                 extent=(frame_width, frame_height),
                 push_constants=constants,

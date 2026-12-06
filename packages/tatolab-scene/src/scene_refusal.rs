@@ -79,7 +79,7 @@ pub enum SceneRefusal {
     /// A wire drives an attribute of a type no number is written into.
     #[error(
         "the attribute {attribute} of {path} is a {type_name}, and a wired number drives a float, \
-         double, int, or a three-component attribute such as a color3f"
+         double, int, bool, or a three-component attribute such as a color3f"
     )]
     NotDrivenByANumber {
         path: String,

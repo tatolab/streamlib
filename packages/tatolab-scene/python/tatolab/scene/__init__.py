@@ -66,9 +66,10 @@ class PrimInput:
     attribute: Annotated[
         str,
         Description(
-            "The prim's attribute the wire drives, such as `tint`: a float, double, int or "
-            "three-component one, such as a color3f, which takes the number in each component. "
-            "One the prim lacks is made a double."
+            "The prim's attribute the wire drives, such as `tint`: a float, double, int, bool, "
+            "which a number of a half or more turns on, or three-component one, such as a "
+            "color3f, which takes the number in each component. One the prim lacks is made a "
+            "double."
         ),
     ] = ""
     value: Annotated[

@@ -6,6 +6,7 @@
 //! Preview Surface material each is bound to with its textures decoded to RGBA pixels, the
 //! lights and the first camera.
 
+mod camera_cards;
 mod drawn_materials;
 mod drawn_meshes;
 mod lights_and_camera;
@@ -61,6 +62,8 @@ pub struct SceneDrawing {
     pub textures: Vec<DrawnTexture>,
     /// Every light the stage shows.
     pub lights: Vec<DrawnLight>,
+    /// Every camera card the stage shows, in the stage's prim order.
+    pub cards: Vec<DrawnCard>,
     /// The first camera of the stage, in prim order, if it has one.
     pub camera: Option<DrawnCamera>,
     /// Which axis of the stage points up.
@@ -93,6 +96,24 @@ pub struct DrawnMesh {
     pub display_color: [f32; 3],
     /// Whether both faces of each triangle are drawn.
     pub double_sided: bool,
+}
+
+/// A camera card: a live video standing in the scene, which Scene Render is wired with.
+///
+/// It stands on its origin along the stage's up axis, `height` tall and as wide as its video
+/// is for that height, facing its +Z in a Y-up stage and its -Y in a Z-up one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnCard {
+    /// The card prim's path, which an element of Scene Render's `cards` names.
+    pub path: String,
+    /// The transform the card composes to through its parents.
+    pub world: Mat4d,
+    /// How tall it stands, in its own space's units.
+    pub height: f32,
+    /// How far toward its front the nearest part of its depth picture comes.
+    pub relief: f32,
+    /// Whether it casts a shadow on the ground it stands on.
+    pub cast_shadow: bool,
 }
 
 /// A Preview Surface material: each input as a value or a texture read.
@@ -254,7 +275,7 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
 }
 
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
-/// materials and textures they read, the lights and the first camera.
+/// materials and textures they read, the lights, the camera cards and the first camera.
 /// Each texture is decoded once into `decoded` and taken from it after.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
@@ -317,6 +338,7 @@ pub(crate) fn drawing_of_the_stage(
                 mesh.material = material;
                 drawing.meshes.push(mesh);
             }
+            "CameraCard" => drawing.cards.push(camera_cards::drawn_card(stage, &prim)?),
             "Camera" if drawing.camera.is_none() => {
                 drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
             }

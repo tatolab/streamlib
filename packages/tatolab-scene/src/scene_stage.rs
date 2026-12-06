@@ -521,6 +521,7 @@ impl SceneStage {
             .map_err(SceneRefusal::authoring)?;
         let as_float = value as f32;
         match wired_type {
+            WiredType::Bool => attribute.set(value >= 0.5),
             WiredType::Float => attribute.set(as_float),
             WiredType::Double => attribute.set(value),
             WiredType::Int => attribute.set(value.round() as i32),
@@ -569,6 +570,9 @@ impl SceneStage {
         let triple =
             |vector: gf::Vec3f| DrivenValue::Triple([vector.x, vector.y, vector.z].map(f64::from));
         Ok(match wired_type {
+            WiredType::Bool => {
+                value_of::<bool>(&attribute)?.map(|on| DrivenValue::Number(f64::from(u8::from(on))))
+            }
             WiredType::Float => {
                 value_of::<f32>(&attribute)?.map(|value| DrivenValue::Number(value.into()))
             }
@@ -711,6 +715,8 @@ fn author_triple(prim: &usd::Prim, operation: &str, value: [f64; 3]) -> Result<(
 /// The attribute types a wired number drives, by how the number is written into each.
 #[derive(Debug, Clone, Copy)]
 enum WiredType {
+    /// On for a number of a half or more.
+    Bool,
     Float,
     Double,
     Int,
@@ -723,6 +729,7 @@ enum WiredType {
 impl WiredType {
     fn of(type_name: &str) -> Option<Self> {
         Some(match type_name {
+            "bool" => Self::Bool,
             "float" => Self::Float,
             "double" => Self::Double,
             "int" => Self::Int,

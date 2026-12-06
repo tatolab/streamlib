@@ -6,8 +6,8 @@
 //!
 //! - the vertices, `FLOATS_PER_CORNER` floats a corner: its position and the index of its mesh,
 //!   its normal, its texture coordinates, and the normal of its triangle in its mesh's space;
-//! - the records texture, RGBA float texels holding each mesh's transforms, material index and
-//!   display colour, then each material's inputs, then each light;
+//! - the records texture, RGBA float texels holding each mesh's transforms, material index,
+//!   camera card number and display colour, then each material's inputs, then each light;
 //! - the atlas, every texture a material reads packed side by side into one RGBA image, each
 //!   read naming the rectangle its texture fills.
 //!
@@ -25,8 +25,8 @@ pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 
 use crate::scene_drawing::{
-    DrawnCamera, DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, TextureRead,
-    TextureWrap, UpAxis,
+    DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput, SceneDrawing, TextureChannel,
+    TextureRead, TextureWrap, UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -111,8 +111,10 @@ pub struct DrawingTextures {
     pub camera: Option<DrawnCamera>,
     pub up_axis: UpAxis,
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
-    /// pick pass drew.
+    /// pick pass drew; a camera card and its shadow name the card.
     pub mesh_paths: Vec<String>,
+    /// The prim path of every camera card by its number less one, as its mesh record names it.
+    pub card_paths: Vec<String>,
 }
 
 /// A shader flag: 1 when `on`, 0 when not.
@@ -203,9 +205,64 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
     }
 }
 
-/// How many corners `drawing`'s meshes hold, three to a triangle.
+/// How many cells a camera card's grid has along each side, so its depth picture bends it
+/// smoothly.
+pub const CARD_GRID_CELLS: usize = 48;
+
+/// How many corners a camera card's grid takes, and its shadow's again.
+const CORNERS_PER_CARD: usize = CARD_GRID_CELLS * CARD_GRID_CELLS * 6;
+
+/// How many corners `drawing`'s meshes and camera cards hold, three to a triangle.
 fn corner_count(drawing: &SceneDrawing) -> usize {
-    drawing.meshes.iter().map(|mesh| mesh.positions.len()).sum()
+    drawing
+        .meshes
+        .iter()
+        .map(|mesh| mesh.positions.len())
+        .sum::<usize>()
+        + drawing.cards.len() * 2 * CORNERS_PER_CARD
+}
+
+/// `card` as a grid of triangles standing on its origin along `up_axis`, `card.height` tall
+/// and square, its front facing +Z in a Y-up stage and -Y in a Z-up one. The vertex stage
+/// widens it to its video's shape and pushes it into relief by its depth picture.
+fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
+    let cells = CARD_GRID_CELLS as f32;
+    let place = |column: usize, row: usize| {
+        let (u, v) = (column as f32 / cells, row as f32 / cells);
+        let across = (u - 0.5) * card.height;
+        let up = v * card.height;
+        let position = match up_axis {
+            UpAxis::Y => [across, up, 0.0],
+            UpAxis::Z => [across, 0.0, up],
+        };
+        (position, [u, v])
+    };
+    let normal = match up_axis {
+        UpAxis::Y => [0.0, 0.0, 1.0],
+        UpAxis::Z => [0.0, -1.0, 0.0],
+    };
+    let mut positions = Vec::with_capacity(CORNERS_PER_CARD);
+    let mut texture_coordinates = Vec::with_capacity(CORNERS_PER_CARD);
+    for row in 0..CARD_GRID_CELLS {
+        for column in 0..CARD_GRID_CELLS {
+            // Counter-clockwise seen from the front.
+            for (corner_column, corner_row) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
+                let (position, coordinates) = place(column + corner_column, row + corner_row);
+                positions.push(position);
+                texture_coordinates.push(coordinates);
+            }
+        }
+    }
+    DrawnMesh {
+        path: card.path.clone(),
+        world: card.world,
+        normals: vec![normal; positions.len()],
+        positions,
+        texture_coordinates,
+        material: None,
+        display_color: [1.0; 3],
+        double_sided: true,
+    }
 }
 
 impl DrawingTextures {
@@ -224,7 +281,7 @@ impl DrawingTextures {
                 most: most_triangles,
             });
         }
-        let record_texels = drawing.meshes.len() * TEXELS_PER_MESH
+        let record_texels = (drawing.meshes.len() + 2 * drawing.cards.len()) * TEXELS_PER_MESH
             + drawing.materials.len() * TEXELS_PER_MATERIAL
             + drawing.lights.len() * TEXELS_PER_LIGHT;
         if record_texels.div_ceil(DATA_TEXTURE_WIDTH) > longest {
@@ -244,7 +301,32 @@ impl DrawingTextures {
         let mut vertices = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut records: Vec<Texel> = Vec::new();
         let mut bounds = Range3d::EMPTY;
-        for (mesh_index, mesh) in drawing.meshes.iter().enumerate() {
+        let card_grids: Vec<DrawnMesh> = drawing
+            .cards
+            .iter()
+            .map(|card| card_grid(card, drawing.up_axis))
+            .collect();
+        // Each mesh, then each card as its number from 1 and its relief, then the shadow of
+        // each card that casts one as its negated number: last, so it falls on what is drawn
+        // before it.
+        let cards = drawing.cards.iter().zip(&card_grids).enumerate();
+        let drawn = drawing
+            .meshes
+            .iter()
+            .map(|mesh| (mesh, [0.0, 0.0]))
+            .chain(
+                cards
+                    .clone()
+                    .map(|(number, (card, grid))| (grid, [number as f32 + 1.0, card.relief])),
+            )
+            .chain(
+                cards
+                    .filter(|(_, (card, _))| card.cast_shadow)
+                    .map(|(number, (card, grid))| (grid, [-(number as f32 + 1.0), card.relief])),
+            );
+        let mut mesh_paths = Vec::new();
+        for (mesh_index, (mesh, [card, relief])) in drawn.enumerate() {
+            let a_shadow = card < 0.0;
             // Each triangle's corners wind counter-clockwise around its front in the mesh's
             // own space, so the normal of that front is the same for all three.
             for ((triangle, normals), coordinates) in mesh
@@ -265,7 +347,9 @@ impl DrawingTextures {
                     vertices.extend(normal);
                     vertices.extend(coordinates);
                     vertices.extend(front);
-                    bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
+                    if !a_shadow {
+                        bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
+                    }
                 }
             }
             for row in 0..4 {
@@ -278,9 +362,10 @@ impl DrawingTextures {
                 records.push([a, b, c, 0.0]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
-            records.push([material, flag(mesh.double_sided), 0.0, 0.0]);
+            records.push([material, flag(mesh.double_sided), card, relief]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, 0.0]);
+            mesh_paths.push(mesh.path.clone());
         }
 
         let first_material_texel = records.len();
@@ -334,11 +419,8 @@ impl DrawingTextures {
             bounds: (!bounds.is_empty()).then_some(bounds),
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
-            mesh_paths: drawing
-                .meshes
-                .iter()
-                .map(|mesh| mesh.path.clone())
-                .collect(),
+            mesh_paths,
+            card_paths: drawing.cards.iter().map(|card| card.path.clone()).collect(),
         }
     }
 }
