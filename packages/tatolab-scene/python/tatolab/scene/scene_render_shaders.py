@@ -336,9 +336,11 @@ void apply_the_blend_shapes(uint record, uint point, inout float3 position, inou
     }
 }
 
-// Move `position` and turn `normal` by the joints of the skinned mesh whose record is at
-// `record` that move its point `point`, each by its share: into its skeleton's space.
-void apply_the_skin(uint record, uint point, inout float3 position, inout float3 normal) {
+// Move `position` and turn `normal` and `front`, its triangle's front, by the joints of the
+// skinned mesh whose record is at `record` that move its point `point`, each by its share: into
+// its skeleton's space.
+void apply_the_skin(uint record, uint point, inout float3 position, inout float3 normal,
+                    inout float3 front) {
     float4 skin = texel_of(records, record + 10);
     uint joint_count = uint(skin.y + 0.5);
     if (joint_count == 0u) return;
@@ -348,6 +350,7 @@ void apply_the_skin(uint record, uint point, inout float3 position, inout float3
     uint first_joint = uint(skin.z + 0.5);
     float3 skinned_position = float3(0.0, 0.0, 0.0);
     float3 skinned_normal = float3(0.0, 0.0, 0.0);
+    float3 skinned_front = float3(0.0, 0.0, 0.0);
     for (uint influence = 0u; influence < 4u; influence++) {
         float weight = weights[influence];
         if (weight == 0.0) continue;
@@ -359,11 +362,14 @@ void apply_the_skin(uint record, uint point, inout float3 position, inout float3
         float4 z = texel_of(records, column + 2u);
         float4 point_row = float4(position, 1.0);
         float4 normal_row = float4(normal, 0.0);
+        float4 front_row = float4(front, 0.0);
         skinned_position += weight * float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
         skinned_normal += weight * float3(dot(normal_row, x), dot(normal_row, y), dot(normal_row, z));
+        skinned_front += weight * float3(dot(front_row, x), dot(front_row, y), dot(front_row, z));
     }
     position = skinned_position;
     normal = skinned_normal;
+    front = skinned_front;
 }
 
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
@@ -389,7 +395,10 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
     uint point = uint(corner.point + 0.5);
     apply_the_blend_shapes(record, point, position, normal);
-    apply_the_skin(record, point, position, normal);
+    // The front a single-sided triangle is culled by turns with its corners: the provoking
+    // corner's, which the fragment reads.
+    float3 front = corner.front;
+    apply_the_skin(record, point, position, normal, front);
     float4 drawn_as = texel_of(records, record + 7);
     output.kind = uint(texel_of(records, record + 8).w + 0.5);
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
@@ -460,8 +469,8 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     // The triangle's front, so a face is culled whole or not at all, whatever way its corners'
     // normals lean at a silhouette or a crease. Taken as a normal is, it stays on the side its
     // corners wind counter-clockwise around, a transform that mirrors or not.
-    output.face_normal = corner.front.x * normal_row_0 + corner.front.y * normal_row_1
-                       + corner.front.z * normal_row_2;
+    output.face_normal = front.x * normal_row_0 + front.y * normal_row_1
+                       + front.z * normal_row_2;
     output.texture_coordinates = corner.texture_coordinates;
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;

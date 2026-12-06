@@ -9,9 +9,11 @@
 //! wire drives one; else the `blendShape:<name>` attribute of the `SkelAnimation` its skeleton
 //! is animated by, then that animation's own `blendShapeWeights`; else 0.
 
-use openusd::{gf, sdf, tf, usd};
+use std::sync::Arc;
 
-use super::{ancestors_and_self, number_of};
+use openusd::{gf, tf, usd};
+
+use super::{ancestors_and_self, array_of, first_target, number_of, value_of};
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
 use crate::scene_refusal::SceneRefusal;
 
@@ -23,28 +25,24 @@ pub struct DrawnBlendShapes {
     /// How many points the mesh has.
     pub point_count: usize,
     /// The offset each blend shape moves each point by at a weight of 1, `point_count` to a
-    /// shape, in the order of `names`.
-    pub offsets: Vec<[f32; 3]>,
+    /// shape, in the order of `names`: the mesh's geometry, shared by every drawing of it.
+    pub offsets: Arc<[[f32; 3]]>,
     /// The offset each blend shape turns each point's normal by at a weight of 1, laid out as
     /// `offsets`.
-    pub normal_offsets: Vec<[f32; 3]>,
+    pub normal_offsets: Arc<[[f32; 3]]>,
     /// The weight each blend shape is drawn at, in the order of `names`.
     pub weights: Vec<f32>,
 }
 
-/// The blend shapes the mesh `prim`, of `point_count` points, binds, or `None` for a mesh that
-/// binds none.
-pub fn drawn_blend_shapes(
+/// The blend shapes the mesh `prim`, of `point_count` points, binds, each weighed at nothing,
+/// or `None` for a mesh that binds none: what of them is the mesh's geometry, which
+/// `weigh_blend_shapes` weighs.
+pub fn bound_blend_shapes(
     stage: &usd::Stage,
     prim: &usd::Prim,
     point_count: usize,
 ) -> Result<Option<DrawnBlendShapes>, SceneRefusal> {
-    let names: Vec<tf::Token> = prim
-        .attribute("skel:blendShapes")
-        .get()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let names: Vec<tf::Token> = array_of(prim, "skel:blendShapes");
     if names.is_empty() {
         return Ok(None);
     }
@@ -52,46 +50,57 @@ pub fn drawn_blend_shapes(
         .relationship("skel:blendShapeTargets")
         .targets()
         .unwrap_or_default();
-    let animation = animation_of(stage, prim.path())?;
-    let mut shapes = DrawnBlendShapes {
-        names: Vec::new(),
-        point_count,
-        offsets: Vec::new(),
-        normal_offsets: Vec::new(),
-        weights: Vec::new(),
-    };
+    let mut bound_names = Vec::new();
+    let mut all_offsets = Vec::new();
+    let mut all_normal_offsets = Vec::new();
     for (name, target) in names.iter().zip(&targets) {
         let shape = stage.prim(target.clone()).map_err(SceneRefusal::stage)?;
-        let offsets: Vec<gf::Vec3f> = shape
-            .attribute("offsets")
-            .get()
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+        let offsets: Vec<gf::Vec3f> = array_of(&shape, "offsets");
         if offsets.is_empty() {
             continue;
         }
-        let normal_offsets: Vec<gf::Vec3f> = shape
-            .attribute("normalOffsets")
-            .get()
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        let point_indices: Option<Vec<i32>> = shape.attribute("pointIndices").get().ok().flatten();
-        shapes
-            .offsets
-            .extend(per_point(&offsets, point_indices.as_deref(), point_count));
-        shapes.normal_offsets.extend(per_point(
+        let normal_offsets: Vec<gf::Vec3f> = array_of(&shape, "normalOffsets");
+        let point_indices: Option<Vec<i32>> = value_of(&shape, "pointIndices");
+        all_offsets.extend(per_point(&offsets, point_indices.as_deref(), point_count));
+        all_normal_offsets.extend(per_point(
             &normal_offsets,
             point_indices.as_deref(),
             point_count,
         ));
-        shapes
-            .weights
-            .push(weight_of(stage, prim.path(), animation.as_ref(), name.as_str())? as f32);
-        shapes.names.push(name.as_str().to_owned());
+        bound_names.push(name.as_str().to_owned());
     }
-    Ok((!shapes.names.is_empty()).then_some(shapes))
+    if bound_names.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(DrawnBlendShapes {
+        weights: vec![0.0; bound_names.len()],
+        names: bound_names,
+        point_count,
+        offsets: all_offsets.into(),
+        normal_offsets: all_normal_offsets.into(),
+    }))
+}
+
+/// Weigh each of `shapes`, the blend shapes of the mesh `prim`, at the weight it is drawn at.
+pub fn weigh_blend_shapes(
+    stage: &usd::Stage,
+    prim: &usd::Prim,
+    shapes: &mut DrawnBlendShapes,
+) -> Result<(), SceneRefusal> {
+    let holders = ancestors_and_self(prim.path())
+        .map(|at| stage.prim(at).map_err(SceneRefusal::stage))
+        .collect::<Result<Vec<_>, _>>()?;
+    let animation = animation_of(stage, &holders)?;
+    let animated = animation
+        .as_ref()
+        .map(animation_weights)
+        .unwrap_or_default();
+    shapes.weights = shapes
+        .names
+        .iter()
+        .map(|name| weight_of(&holders, animation.as_ref(), &animated, name) as f32)
+        .collect();
+    Ok(())
 }
 
 /// `offsets`, one for each of `point_count` points: the point `point_indices` names for each
@@ -116,55 +125,46 @@ fn per_point(
     per_point
 }
 
-/// The `SkelAnimation` prim animating the skeleton the mesh at `path` is bound to: the
-/// `skel:animationSource` of that skeleton, or of the mesh or a prim above it.
-fn animation_of(stage: &usd::Stage, path: &sdf::Path) -> Result<Option<usd::Prim>, SceneRefusal> {
-    let first_target = |prim: &usd::Prim, relationship: &str| {
-        prim.relationship(relationship)
-            .targets()
-            .ok()
-            .and_then(|targets| targets.into_iter().next())
-    };
-    let mut holders = Vec::new();
-    for at in ancestors_and_self(path) {
-        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        if let Some(skeleton) = first_target(&prim, "skel:skeleton") {
-            holders.push(stage.prim(skeleton).map_err(SceneRefusal::stage)?);
-        }
-        holders.push(prim);
-    }
+/// The `SkelAnimation` prim animating the skeleton a mesh is bound to, `holders` being the
+/// mesh and each prim above it, nearest first: the `skel:animationSource` of that skeleton, or
+/// of the mesh or a prim above it.
+fn animation_of(
+    stage: &usd::Stage,
+    holders: &[usd::Prim],
+) -> Result<Option<usd::Prim>, SceneRefusal> {
     for holder in holders {
-        if let Some(animation) = first_target(&holder, "skel:animationSource") {
+        if let Some(skeleton) = first_target(holder, "skel:skeleton") {
+            let skeleton = stage.prim(skeleton).map_err(SceneRefusal::stage)?;
+            if let Some(animation) = first_target(&skeleton, "skel:animationSource") {
+                return Ok(Some(stage.prim(animation).map_err(SceneRefusal::stage)?));
+            }
+        }
+        if let Some(animation) = first_target(holder, "skel:animationSource") {
             return Ok(Some(stage.prim(animation).map_err(SceneRefusal::stage)?));
         }
     }
     Ok(None)
 }
 
-/// The weight the blend shape `name` of the mesh at `path` is drawn at.
+/// The weight the blend shape `name` of a mesh is drawn at, `holders` being the mesh and each
+/// prim above it, nearest first, and `animated` the weights its `animation` gives by name.
 fn weight_of(
-    stage: &usd::Stage,
-    path: &sdf::Path,
+    holders: &[usd::Prim],
     animation: Option<&usd::Prim>,
+    animated: &[(String, f32)],
     name: &str,
-) -> Result<f64, SceneRefusal> {
+) -> f64 {
     let attribute = format!("{BLEND_SHAPE_WEIGHT_NAMESPACE}:{name}");
-    for at in ancestors_and_self(path) {
-        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        if let Some(weight) = number_of(&prim.attribute(attribute.as_str())) {
-            return Ok(weight);
-        }
-    }
-    let Some(animation) = animation else {
-        return Ok(0.0);
-    };
-    if let Some(weight) = number_of(&animation.attribute(attribute.as_str())) {
-        return Ok(weight);
-    }
-    Ok(animation_weights(animation)
-        .into_iter()
-        .find_map(|(shape, weight)| (shape == name).then_some(f64::from(weight)))
-        .unwrap_or(0.0))
+    holders
+        .iter()
+        .chain(animation)
+        .find_map(|holder| number_of(&holder.attribute(attribute.as_str())))
+        .or_else(|| {
+            animated
+                .iter()
+                .find_map(|(shape, weight)| (shape == name).then_some(f64::from(*weight)))
+        })
+        .unwrap_or(0.0)
 }
 
 /// The blend shape weights `prim` holds, by name: each its `blendShape:<name>` attributes give,
@@ -195,18 +195,8 @@ pub fn blend_shape_weights_of(prim: &usd::Prim) -> Result<Vec<(String, f64)>, Sc
 
 /// The weight `animation`'s `blendShapeWeights` gives each blend shape its `blendShapes` names.
 fn animation_weights(animation: &usd::Prim) -> Vec<(String, f32)> {
-    let names: Vec<tf::Token> = animation
-        .attribute("blendShapes")
-        .get()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let weights: Vec<f32> = animation
-        .attribute("blendShapeWeights")
-        .get()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let names: Vec<tf::Token> = array_of(animation, "blendShapes");
+    let weights: Vec<f32> = array_of(animation, "blendShapeWeights");
     names
         .iter()
         .zip(weights)

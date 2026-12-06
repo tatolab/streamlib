@@ -16,12 +16,14 @@ fn a_drawing_with_a_skin() -> SceneDrawing {
         [1.0, 0.0, 0.0, 1.0],
     ]);
     drawing.meshes[0].skin = Some(DrawnSkin {
-        joint_indices: vec![[0; INFLUENCES_PER_POINT], [0, 1, 0, 0], [1, 0, 0, 0]],
+        skeleton: "/Character/Skeleton".to_owned(),
+        joint_indices: vec![[0; INFLUENCES_PER_POINT], [0, 1, 0, 0], [1, 0, 0, 0]].into(),
         joint_weights: vec![
             [1.0, 0.0, 0.0, 0.0],
             [0.75, 0.25, 0.0, 0.0],
             [1.0, 0.0, 0.0, 0.0],
-        ],
+        ]
+        .into(),
         joint_transforms: vec![Mat4d::IDENTITY, turned],
     });
     drawing
@@ -78,8 +80,8 @@ fn the_check_counts_a_skins_points_and_joints() {
     drawing.meshes[0].blend_shapes = None;
     let skin = drawing.meshes[0].skin.as_mut().unwrap();
     // 2,100 points take 4,200 deformation texels, more than one row holds.
-    skin.joint_indices = vec![[0; INFLUENCES_PER_POINT]; 2100];
-    skin.joint_weights = vec![[1.0, 0.0, 0.0, 0.0]; 2100];
+    skin.joint_indices = vec![[0; INFLUENCES_PER_POINT]; 2100].into();
+    skin.joint_weights = vec![[1.0, 0.0, 0.0, 0.0]; 2100].into();
 
     DrawingTextures::check_it_fits(&drawing, usize::MAX, 2).unwrap();
     let refusal = DrawingTextures::check_it_fits(&drawing, usize::MAX, 1).unwrap_err();
@@ -93,4 +95,36 @@ fn the_check_counts_a_skins_points_and_joints() {
         ),
         "{refusal}"
     );
+}
+
+#[test]
+fn a_drawing_of_the_same_geometry_generation_keeps_the_earlier_deformations_without_laying_them_out()
+ {
+    let mut first_drawing = a_drawing_with_a_skin();
+    first_drawing.geometry_generation = Some(7);
+    let first = DrawingTextures::of(&first_drawing, None, None);
+    // Offsets that differ would be laid out anew; the generation says they cannot.
+    let mut same_generation = first_drawing.clone();
+    same_generation.meshes[0]
+        .skin
+        .as_mut()
+        .unwrap()
+        .joint_weights = vec![[0.5, 0.5, 0.0, 0.0]; 3].into();
+    let mut next_generation = same_generation.clone();
+    next_generation.geometry_generation = Some(8);
+
+    let kept = DrawingTextures::of(
+        &same_generation,
+        None,
+        Some(Arc::clone(&first.deformations)),
+    );
+    let laid_out = DrawingTextures::of(
+        &next_generation,
+        None,
+        Some(Arc::clone(&first.deformations)),
+    );
+
+    assert!(Arc::ptr_eq(&first.deformations, &kept.deformations));
+    assert_eq!(texel(&kept.records, 10), texel(&first.records, 10));
+    assert!(!Arc::ptr_eq(&first.deformations, &laid_out.deformations));
 }

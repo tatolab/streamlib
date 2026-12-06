@@ -6,7 +6,10 @@
 
 use openusd::{gf, sdf, tf, usd};
 
-use super::{DrawnMesh, ancestors_and_self, blend_shapes, bool_of, skinning, world_transform};
+use super::{
+    BoundDeformations, DrawnMesh, ancestors_and_self, blend_shapes, bool_of, skinning,
+    world_transform,
+};
 use crate::scene_refusal::SceneRefusal;
 
 /// How a primvar's values are spread over a mesh: one for the whole mesh, one per face, one per
@@ -110,11 +113,13 @@ pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneR
 }
 
 /// The triangles of the mesh `prim`, with its texture coordinates from the primvar
-/// `texture_coordinates_primvar` names, or `None` for a mesh with no faces.
+/// `texture_coordinates_primvar` names, or `None` for a mesh with no faces. Its blend shapes'
+/// and skin's geometry is taken from `bound`, read into it where it holds none for the mesh.
 pub fn drawn_mesh(
     stage: &usd::Stage,
     prim: &usd::Prim,
     texture_coordinates_primvar: &str,
+    bound: &mut BoundDeformations,
 ) -> Result<Option<DrawnMesh>, SceneRefusal> {
     let points: Vec<gf::Vec3f> = prim
         .attribute("points")
@@ -215,10 +220,24 @@ pub fn drawn_mesh(
     if mesh.positions.is_empty() {
         return Ok(None);
     }
-    mesh.blend_shapes = blend_shapes::drawn_blend_shapes(stage, prim, points.len())?;
-    if let Some((skin, skeleton_world)) = skinning::drawn_skin(stage, prim, points.len())? {
+    let (blend_shapes, skin) = match bound.meshes.get(&mesh.path) {
+        Some(held) => held.clone(),
+        None => {
+            let read = (
+                blend_shapes::bound_blend_shapes(stage, prim, points.len())?,
+                skinning::bound_skin(prim, points.len())?,
+            );
+            bound.meshes.insert(mesh.path.clone(), read.clone());
+            read
+        }
+    };
+    if let Some(mut shapes) = blend_shapes {
+        blend_shapes::weigh_blend_shapes(stage, prim, &mut shapes)?;
+        mesh.blend_shapes = Some(shapes);
+    }
+    if let Some(mut skin) = skin {
+        mesh.world = skinning::pose_skin(stage, prim, &mut skin)?;
         mesh.skin = Some(skin);
-        mesh.world = skeleton_world;
     }
     Ok(Some(mesh))
 }

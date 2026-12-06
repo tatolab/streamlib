@@ -39,7 +39,7 @@ struct PySceneStage {
     /// textures.
     last_atlas: RefCell<Option<Arc<PackedAtlas>>>,
     /// The deformations of the last drawing handed over, kept for the next while it holds the
-    /// same blend shapes.
+    /// same blend shapes and skins.
     last_deformations: RefCell<Option<Arc<Deformations>>>,
 }
 
@@ -354,7 +354,8 @@ impl PyDrawingTextures {
     }
 
     /// The deformations texture's texels, four little-endian floats each, row by row: every
-    /// blend shape's offset of each point and of its normal.
+    /// blend shape's offset of each point and of its normal, then every skinned point's joints and
+    /// their weights.
     #[getter]
     fn deformations<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
         PyBytes::new(
@@ -369,7 +370,7 @@ impl PyDrawingTextures {
     }
 
     /// A number no other deformations texture has, the same as the drawing before's when this
-    /// drawing kept its blend shapes, so a reader that uploaded that one need not upload it
+    /// drawing kept its blend shapes and skins, so a reader that uploaded that one need not upload it
     /// again.
     #[getter]
     fn deformations_generation(&self) -> u64 {

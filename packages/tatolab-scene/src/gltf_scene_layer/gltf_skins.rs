@@ -19,7 +19,7 @@ use openusd::gf::Mat4d;
 use super::{GLTF_SCENE_ROOT_PRIM, UsdaLayer, unique_prim_name};
 
 /// How many joints a glTF primitive's one set of `JOINTS_0` and `WEIGHTS_0` names each point.
-const INFLUENCES_PER_POINT: usize = 4;
+const GLTF_JOINTS_PER_SET: usize = 4;
 
 /// glTF's column-major matrix as USD's.
 fn usd_matrix(columns: [[f32; 4]; 4]) -> Mat4d {
@@ -30,8 +30,8 @@ fn usd_matrix(columns: [[f32; 4]; 4]) -> Mat4d {
 /// and the transform it composes to below the root.
 #[derive(Default)]
 pub(super) struct Skins {
-    /// The path of each skin's `Skeleton` prim, by the skin's index.
-    skeleton_paths: Vec<String>,
+    /// The name of each skin's `Skeleton` prim under the root, by the skin's index.
+    skeleton_names: Vec<String>,
     /// Each node's parent, by index, for every node with one.
     parents: HashMap<usize, usize>,
     /// The transform each node composes to below the root, by index.
@@ -46,18 +46,15 @@ impl Skins {
         scene: &gltf::Scene,
         root_names: &mut HashSet<String>,
     ) -> Self {
-        let skeleton_paths = document
+        let skeleton_names = document
             .skins()
-            .map(|skin| {
-                let name = unique_prim_name(skin.name(), "Skeleton", skin.index(), root_names);
-                format!("/{GLTF_SCENE_ROOT_PRIM}/{name}")
-            })
+            .map(|skin| unique_prim_name(skin.name(), "Skeleton", skin.index(), root_names))
             .collect();
         let mut skins = Self {
-            skeleton_paths,
+            skeleton_names,
             ..Self::default()
         };
-        if skins.skeleton_paths.is_empty() {
+        if skins.skeleton_names.is_empty() {
             return skins;
         }
         // A node visited twice, as a hierarchy that loops back on itself has, is the layer's
@@ -79,8 +76,10 @@ impl Skins {
     }
 
     /// The path of the skeleton of the skin `skin`.
-    pub(super) fn skeleton_path(&self, skin: &gltf::Skin) -> Option<&str> {
-        self.skeleton_paths.get(skin.index()).map(String::as_str)
+    pub(super) fn skeleton_path(&self, skin: &gltf::Skin) -> Option<String> {
+        self.skeleton_names
+            .get(skin.index())
+            .map(|name| format!("/{GLTF_SCENE_ROOT_PRIM}/{name}"))
     }
 }
 
@@ -97,10 +96,9 @@ impl UsdaLayer {
         let node_paths = std::mem::take(&mut self.node_paths);
         let root = format!("/{GLTF_SCENE_ROOT_PRIM}/");
         for skin in document.skins() {
-            let Some(path) = skins.skeleton_path(&skin) else {
+            let Some(name) = skins.skeleton_names.get(skin.index()) else {
                 continue;
             };
-            let name = path.rsplit('/').next().unwrap_or_default().to_owned();
             let joints: Vec<usize> = skin.joints().map(|joint| joint.index()).collect();
             let mut joint_names = Vec::with_capacity(joints.len());
             for joint in &joints {
@@ -140,7 +138,7 @@ impl UsdaLayer {
                     }
                 })
                 .collect();
-            self.prim("Skeleton", &name, depth, |layer| {
+            self.prim("Skeleton", name, depth, |layer| {
                 let inner = depth + 1;
                 layer.list(
                     inner,
@@ -197,42 +195,27 @@ impl UsdaLayer {
             ));
         }
         self.line(depth, format_args!("rel skel:skeleton = <{skeleton_path}>"));
-        self.list_of_elements(
+        self.list_with_interpolation(
             depth,
             "int[] primvars:skel:jointIndices",
+            Some(GLTF_JOINTS_PER_SET),
+            "vertex",
             joints.iter().flatten(),
             |text, joint| {
                 let _ = write!(text, "{joint}");
             },
         );
-        self.list_of_elements(
+        self.list_with_interpolation(
             depth,
             "float[] primvars:skel:jointWeights",
+            Some(GLTF_JOINTS_PER_SET),
+            "vertex",
             weights.iter().flatten(),
             |text, weight| {
                 let _ = write!(text, "{weight}");
             },
         );
         Ok(())
-    }
-
-    /// A per-point primvar of `INFLUENCES_PER_POINT` values a point, as `list` writes it.
-    fn list_of_elements<T>(
-        &mut self,
-        depth: usize,
-        declaration: &str,
-        items: impl IntoIterator<Item = T>,
-        item: impl FnMut(&mut String, T),
-    ) {
-        self.list(depth, declaration, ['[', ']'], items, item);
-        // `list` ends its line; the metadata goes in parentheses after the value.
-        self.text.pop();
-        let _ = writeln!(
-            self.text,
-            " (\n{indent}elementSize = {INFLUENCES_PER_POINT}\n{indent}interpolation = \"vertex\"\n{})",
-            super::Indent(depth),
-            indent = super::Indent(depth + 1),
-        );
     }
 }
 

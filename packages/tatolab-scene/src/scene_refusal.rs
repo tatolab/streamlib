@@ -110,7 +110,7 @@ pub enum SceneRefusal {
     /// texture a Scene Render draws from holds.
     #[error(
         "the scene's blend shapes and skins take {texels} texels, more than the {most} the Scene \
-         Render draws from. To fix: give its meshes fewer points or fewer blend shapes"
+         Render draws from. To fix: give its meshes fewer points or fewer blend shapes, or skin fewer meshes"
     )]
     TooManyDeformationsToDraw { texels: usize, most: usize },
     /// The stage was opened without the override layer every edit goes to.

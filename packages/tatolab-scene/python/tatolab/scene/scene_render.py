@@ -272,8 +272,9 @@ class _UploadedDrawing:
         return held
 
     def _deformations(self, gpu: Any, textures: Any) -> Any:
-        """The deformations texture, written only when the drawing's blend shapes changed:
-        its texels are read from the drawing only then, as they can run to many megabytes."""
+        """The deformations texture, written only when the drawing's blend shapes or skins
+        changed: its texels are read from the drawing only then, as they can run to many
+        megabytes."""
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         rows = textures.deformation_rows
         held = self._texture(gpu, "deformations", width, rows, DATA_TEXTURE_FORMAT)

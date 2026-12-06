@@ -8,17 +8,19 @@
 //! root layer so that edits never reach the file a stage was opened from: the wired layer is the
 //! session layer and the override layer its one sublayer.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::{gf, sdf, tf, usd, vt};
 
-use crate::gltf_scene_layer::usda_of_the_gltf_scene;
+use crate::gltf_scene_layer::{BLEND_SHAPE_WEIGHT_NAMESPACE, usda_of_the_gltf_scene};
 use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
-    DecodedTextures, EDITABLE_INPUTS, EditableInput, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing,
-    XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage,
-    joint_poses_of, texture_feeding, world_transform,
+    BoundDeformations, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
+    JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER,
+    blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage, joint_poses_of,
+    texture_feeding, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -92,6 +94,36 @@ pub struct SceneStage {
     override_layer_file: PathBuf,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
+    /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
+    /// wire may change a mesh's points, blend shapes or skin.
+    geometry_generation: Cell<u64>,
+    /// Each mesh's blend shapes and skin as its geometry at `geometry_generation` binds them.
+    bound_deformations: RefCell<BoundDeformations>,
+}
+
+/// How many geometry generations every stage has taken, which numbers the next.
+static GEOMETRY_GENERATIONS: AtomicU64 = AtomicU64::new(0);
+
+fn a_new_geometry_generation() -> u64 {
+    GEOMETRY_GENERATIONS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Whether a wire on `attribute` leaves every mesh's points, blend shapes and skin as they are:
+/// a blend shape's weight, a joint's pose, a transform operation, a material input or a face
+/// anchor's head transform, which a wire drives every frame. Any other may change them.
+fn leaves_the_geometry_as_it_is(attribute: &str) -> bool {
+    [
+        BLEND_SHAPE_WEIGHT_NAMESPACE,
+        JOINT_POSE_NAMESPACE,
+        "xformOp",
+        "inputs",
+    ]
+    .iter()
+    .any(|namespace| {
+        attribute
+            .strip_prefix(namespace)
+            .is_some_and(|rest| rest.starts_with(':'))
+    }) || attribute == HEAD_TRANSFORM
 }
 
 /// What an edit sets of a prim's pose: each part it names, the others kept as they compose.
@@ -207,6 +239,8 @@ impl SceneStage {
             override_layer,
             override_layer_file,
             decoded_textures: RefCell::default(),
+            geometry_generation: Cell::new(a_new_geometry_generation()),
+            bound_deformations: RefCell::default(),
         })
     }
 
@@ -230,13 +264,19 @@ impl SceneStage {
         self.override_layer_handle()?
             .reload(true)
             .map_err(SceneRefusal::stage)?;
+        self.geometry_generation.set(a_new_geometry_generation());
         Ok(())
     }
 
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first
     /// camera. Each texture is decoded the first time a drawing reads it, and kept.
     pub fn drawing(&self) -> Result<SceneDrawing, SceneRefusal> {
-        drawing_of_the_stage(&self.stage, &mut self.decoded_textures.borrow_mut())
+        drawing_of_the_stage(
+            &self.stage,
+            &mut self.decoded_textures.borrow_mut(),
+            &mut self.bound_deformations.borrow_mut(),
+            self.geometry_generation.get(),
+        )
     }
 
     /// The transform the prim at `prim_path` composes to through its parents.
@@ -470,7 +510,7 @@ impl SceneStage {
 
     /// The transform each joint of the skeleton at `prim_path` is posed by relative to its
     /// parent, by the `joint:` attribute a wire poses it through, as that wire's transform
-    /// drives it: 16 numbers row by row, multiplying a column. None for a prim that is no
+    /// drives it: 16 numbers row by row, multiplying a column. Empty for a prim that is no
     /// skeleton.
     pub fn joint_poses_of(
         &self,
@@ -567,6 +607,9 @@ impl SceneStage {
         value: impl Into<WiredValue>,
     ) -> Result<(), SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
+        if !leaves_the_geometry_as_it_is(attribute) {
+            self.geometry_generation.set(a_new_geometry_generation());
+        }
         let declared = prim
             .attribute(attribute)
             .type_name()
@@ -668,6 +711,9 @@ impl SceneStage {
         else {
             return Ok(());
         };
+        if !leaves_the_geometry_as_it_is(attribute) {
+            self.geometry_generation.set(a_new_geometry_generation());
+        }
         self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
         self.stage
             .remove_property(path)

@@ -394,7 +394,9 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "`blendShape:<name>` attribute of its mesh, or of the node above it, such as "
         "`blendShape:jawOpen`, and its skeleton's joints are posed by Transforms wired into "
         "the skeleton's `joint:<path>` attributes, such as `joint:Armature:Hips`, each relative "
-        "to the joint above it.\n\n"
+        "to the joint above it. A file's own animation is not played: a SkelAnimation gives "
+        "only the blend shape weights it holds, and the skeleton rests in its rest pose until "
+        "a wire poses it.\n\n"
         "Link `stage` to a Scene Render node to draw the scene."
     ),
 )

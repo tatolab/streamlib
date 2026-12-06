@@ -127,7 +127,7 @@ fn a_gltf_meshs_morph_targets_are_its_blend_shapes_weighed_by_its_node() {
     assert_eq!(shapes.names, ["jawOpen", "mouth_smile"]);
     assert_eq!(shapes.point_count, 3);
     assert_eq!(
-        shapes.offsets,
+        *shapes.offsets,
         [
             [0.0, 1.0, 0.0],
             [0.0; 3],
@@ -188,8 +188,8 @@ fn a_usd_meshs_blend_shapes_are_weighed_by_its_skeletons_animation_until_a_wire_
 
     let shapes = blend_shapes_of(&animated, "/Character/Face");
     assert_eq!(shapes.names, ["smile"]);
-    assert_eq!(shapes.offsets, [[0.0; 3], [0.0; 3], [0.0, 0.0, 3.0]]);
-    assert_eq!(shapes.normal_offsets, [[0.0; 3]; 3]);
+    assert_eq!(*shapes.offsets, [[0.0; 3], [0.0; 3], [0.0, 0.0, 3.0]]);
+    assert_eq!(*shapes.normal_offsets, [[0.0; 3]; 3]);
     assert_eq!(shapes.weights, [0.75]);
     assert_eq!(blend_shapes_of(&driven, "/Character/Face").weights, [0.125]);
 }
@@ -208,5 +208,43 @@ fn a_wire_on_the_animation_drives_the_blend_shape_of_every_mesh_its_skeleton_bin
     assert_eq!(
         blend_shapes_of(&stage.drawing().unwrap(), "/Character/Face").weights,
         [1.0]
+    );
+}
+
+#[test]
+fn a_wired_weight_keeps_the_meshes_geometry_and_a_wire_on_anything_else_reads_it_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = SceneStage::open(
+        &a_face_gltf(folder.path()),
+        "",
+        &folder.path().join("scratch"),
+    )
+    .unwrap();
+    let at_first = stage.drawing().unwrap();
+
+    stage
+        .drive("/Scene/Face", "blendShape:jawOpen", 1.0)
+        .unwrap();
+    stage
+        .drive("/Scene/Face", "xformOp:translate", 2.0)
+        .unwrap();
+    let weighed = stage.drawing().unwrap();
+    stage
+        .drive("/Scene/Face/Mesh_0/jawOpen", "offsets", 5.0)
+        .unwrap();
+    let reshaped = stage.drawing().unwrap();
+
+    assert!(at_first.geometry_generation.is_some());
+    assert_eq!(weighed.geometry_generation, at_first.geometry_generation);
+    let weighed_shapes = blend_shapes_of(&weighed, "/Scene/Face/Mesh_0");
+    assert_eq!(weighed_shapes.weights, [1.0, 0.0]);
+    assert!(std::sync::Arc::ptr_eq(
+        &weighed_shapes.offsets,
+        &blend_shapes_of(&at_first, "/Scene/Face/Mesh_0").offsets
+    ));
+    assert_ne!(reshaped.geometry_generation, at_first.geometry_generation);
+    assert_eq!(
+        blend_shapes_of(&reshaped, "/Scene/Face/Mesh_0").offsets[..3],
+        [[5.0; 3]; 3]
     );
 }

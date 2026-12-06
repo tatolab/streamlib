@@ -715,8 +715,8 @@ pub(super) fn a_drawing_with_blend_shapes() -> SceneDrawing {
     mesh.blend_shapes = Some(DrawnBlendShapes {
         names: (0..7).map(|shape| format!("shape{shape}")).collect(),
         point_count: 3,
-        offsets,
-        normal_offsets,
+        offsets: offsets.into(),
+        normal_offsets: normal_offsets.into(),
         weights: vec![0.25, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0],
     });
     drawing
@@ -777,8 +777,8 @@ fn the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds
     drawing.meshes[0].blend_shapes = Some(DrawnBlendShapes {
         names: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
         point_count: 700,
-        offsets: vec![[0.0; 3]; 3 * 700],
-        normal_offsets: vec![[0.0; 3]; 3 * 700],
+        offsets: vec![[0.0; 3]; 3 * 700].into(),
+        normal_offsets: vec![[0.0; 3]; 3 * 700].into(),
         weights: vec![0.0; 3],
     });
 

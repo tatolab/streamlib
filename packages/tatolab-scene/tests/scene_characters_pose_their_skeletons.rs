@@ -145,11 +145,11 @@ fn a_gltf_skin_binds_its_mesh_to_a_skeleton_resting_where_it_was_bound() {
 
     let skin = skin_of(&drawing, "/Scene/Body/Mesh_0");
     assert_eq!(
-        skin.joint_indices,
+        *skin.joint_indices,
         [[0, 0, 0, 0], [0, 1, 0, 0], [1, 0, 0, 0]]
     );
     assert_eq!(
-        skin.joint_weights,
+        *skin.joint_weights,
         [
             [1.0, 0.0, 0.0, 0.0],
             [0.5, 0.5, 0.0, 0.0],

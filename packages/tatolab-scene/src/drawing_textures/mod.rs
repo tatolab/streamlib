@@ -60,6 +60,9 @@ pub const TEXELS_PER_MESH: usize = 11;
 /// then its normal's.
 pub const TEXELS_PER_BLEND_SHAPE_POINT: usize = 2;
 
+/// How many blend shape weights one texel of the records texture holds.
+pub const WEIGHTS_PER_TEXEL: usize = 4;
+
 /// How many texels one point of a skinned mesh takes in the deformations texture: the indices
 /// of the joints that move it, then how much each does.
 pub const TEXELS_PER_SKINNED_POINT: usize = 2;
@@ -116,27 +119,36 @@ impl FloatTexture {
     }
 }
 
-/// The deformations texture: every blend shape's offsets, with a number no other one has, the
-/// same as the drawing before's when it holds the same offsets, so a reader that uploaded that
-/// one need not upload it again.
+/// The deformations texture: every blend shape's offsets and every skinned point's joints and
+/// weights, with a number no other one has, the same as the drawing before's when it holds the
+/// same, so a reader that uploaded that one need not upload it again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Deformations {
     pub texture: FloatTexture,
     pub generation: u64,
+    /// The geometry generation of the stage it was laid out from, which a drawing of the same
+    /// generation keeps it for without laying it out again.
+    geometry_generation: Option<u64>,
 }
 
 /// How many deformations textures have been laid out, which numbers the next.
 static DEFORMATIONS_LAID_OUT: AtomicU64 = AtomicU64::new(0);
 
 impl Deformations {
-    /// `texels` as a deformations texture: `earlier` when it holds them.
-    fn of_or_kept(texels: &[Texel], earlier: Option<Arc<Self>>) -> Arc<Self> {
+    /// `texels`, laid out from a stage's geometry at `geometry_generation`, as a deformations
+    /// texture: `earlier` when it holds them.
+    fn of_or_kept(
+        texels: &[Texel],
+        geometry_generation: Option<u64>,
+        earlier: Option<Arc<Self>>,
+    ) -> Arc<Self> {
         let texture = FloatTexture::of(texels);
         match earlier {
             Some(earlier) if earlier.texture == texture => earlier,
             _ => Arc::new(Self {
                 texture,
                 generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
+                geometry_generation,
             }),
         }
     }
@@ -167,7 +179,7 @@ fn weight_and_joint_texel_count(drawing: &SceneDrawing) -> usize {
         .map(|mesh| {
             mesh.blend_shapes
                 .as_ref()
-                .map_or(0, |shapes| shapes.weights.len().div_ceil(4))
+                .map_or(0, |shapes| shapes.weights.len().div_ceil(WEIGHTS_PER_TEXEL))
                 + mesh
                     .skin
                     .as_ref()
@@ -184,7 +196,8 @@ pub struct DrawingTextures {
     /// How many corners the vertices hold.
     pub corner_count: usize,
     pub records: FloatTexture,
-    /// Every blend shape's offsets, shared with the drawing before it when that held the same.
+    /// Every blend shape's offsets and every skinned point's joints and weights, shared with the
+    /// drawing before it when that held the same.
     pub deformations: Arc<Deformations>,
     /// The index of the first material's first texel in the records texture.
     pub first_material_texel: usize,
@@ -523,14 +536,25 @@ impl DrawingTextures {
 
     /// `drawing` laid out as the textures the shaders read, keeping `earlier_atlas` when it
     /// holds the textures `drawing` reads, and `earlier_deformations` when it holds its blend
-    /// shapes' offsets.
+    /// shapes' offsets and skins' joints: without laying them out again when it was laid out
+    /// from the same geometry generation.
     pub fn of(
         drawing: &SceneDrawing,
         earlier_atlas: Option<Arc<PackedAtlas>>,
         earlier_deformations: Option<Arc<Deformations>>,
     ) -> Self {
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
-        let mut deformations: Vec<Texel> = Vec::with_capacity(deformation_texel_count(drawing));
+        let kept_deformations = earlier_deformations.clone().filter(|earlier| {
+            drawing.geometry_generation.is_some()
+                && earlier.geometry_generation == drawing.geometry_generation
+        });
+        // The deformations' texels, laid out only where the earlier ones are not kept, and how
+        // many there are.
+        let mut deformations: Vec<Texel> = match kept_deformations {
+            Some(_) => Vec::new(),
+            None => Vec::with_capacity(deformation_texel_count(drawing)),
+        };
+        let mut deformation_texels = 0;
         // Each mesh's blend shape weights and joint transforms, and the record texel that names
         // where they land once the lights are laid out.
         let mut weights_of_each_mesh: Vec<(usize, &[f32])> = Vec::new();
@@ -628,17 +652,21 @@ impl DrawingTextures {
                 Some(shapes) => {
                     weights_of_each_mesh.push((records.len(), &shapes.weights));
                     records.push([
-                        deformations.len() as f32,
+                        deformation_texels as f32,
                         shapes.point_count as f32,
                         shapes.weights.len() as f32,
                         0.0,
                     ]);
-                    for (offset, normal_offset) in shapes.offsets.iter().zip(&shapes.normal_offsets)
-                    {
-                        let [x, y, z] = *offset;
-                        deformations.push([x, y, z, 0.0]);
-                        let [x, y, z] = *normal_offset;
-                        deformations.push([x, y, z, 0.0]);
+                    deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;
+                    if kept_deformations.is_none() {
+                        for (offset, normal_offset) in
+                            shapes.offsets.iter().zip(shapes.normal_offsets.iter())
+                        {
+                            let [x, y, z] = *offset;
+                            deformations.push([x, y, z, 0.0]);
+                            let [x, y, z] = *normal_offset;
+                            deformations.push([x, y, z, 0.0]);
+                        }
                     }
                 }
                 None => records.push([0.0; 4]),
@@ -647,14 +675,19 @@ impl DrawingTextures {
                 Some(skin) => {
                     joints_of_each_mesh.push((records.len(), &skin.joint_transforms));
                     records.push([
-                        deformations.len() as f32,
+                        deformation_texels as f32,
                         skin.joint_transforms.len() as f32,
                         0.0,
                         0.0,
                     ]);
-                    for (joints, weights) in skin.joint_indices.iter().zip(&skin.joint_weights) {
-                        deformations.push(joints.map(|joint| joint as f32));
-                        deformations.push(*weights);
+                    deformation_texels += skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT;
+                    if kept_deformations.is_none() {
+                        for (joints, weights) in
+                            skin.joint_indices.iter().zip(skin.joint_weights.iter())
+                        {
+                            deformations.push(joints.map(|joint| joint as f32));
+                            deformations.push(*weights);
+                        }
                     }
                 }
                 None => records.push([0.0; 4]),
@@ -710,9 +743,9 @@ impl DrawingTextures {
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
-            for four in weights.chunks(4) {
+            for some in weights.chunks(WEIGHTS_PER_TEXEL) {
                 let mut texel = [0.0; 4];
-                texel[..four.len()].copy_from_slice(four);
+                texel[..some.len()].copy_from_slice(some);
                 records.push(texel);
             }
         }
@@ -729,7 +762,13 @@ impl DrawingTextures {
             corner_count: vertices.len() / FLOATS_PER_CORNER,
             vertices,
             records: FloatTexture::of(&records),
-            deformations: Deformations::of_or_kept(&deformations, earlier_deformations),
+            deformations: kept_deformations.unwrap_or_else(|| {
+                Deformations::of_or_kept(
+                    &deformations,
+                    drawing.geometry_generation,
+                    earlier_deformations,
+                )
+            }),
             first_material_texel,
             first_light_texel,
             light_count: drawing.lights.len(),
