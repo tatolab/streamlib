@@ -13,8 +13,9 @@ use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateGraphicsBindingKind, EscalateRequestAcquirePixelBuffer,
-    EscalateRequestCreateGeometryBuffer, EscalateRequestRefillGeometryBuffer,
-    EscalateRequestRegisterGraphicsKernel, EscalateRequestRegisterGraphicsKernelBinding,
+    EscalateRequestAcquireStorageBuffer, EscalateRequestCreateGeometryBuffer,
+    EscalateRequestRefillGeometryBuffer, EscalateRequestRegisterGraphicsKernel,
+    EscalateRequestRegisterGraphicsKernelBinding,
     EscalateRequestRegisterGraphicsKernelPipelineState,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendColorOp,

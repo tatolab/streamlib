@@ -280,6 +280,45 @@ fn a_draw_binds_each_geometry_buffer_only_in_a_role_it_was_created_for() {
 }
 
 #[test]
+fn a_draw_binds_only_the_geometry_buffers_its_own_helper_holds() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_draw_binds_only_the_geometry_buffers_its_own_helper_holds: no GPU — skipping");
+        return;
+    };
+    let maker = EscalateHandleRegistry::new();
+    let vertices = create_geometry_buffer_or_panic(
+        &sandbox,
+        &maker,
+        &corner_bytes(),
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let indices = create_geometry_buffer_or_panic(
+        &sandbox,
+        &maker,
+        &index_bytes(&LEFT_HALF_QUAD_INDICES),
+        vec![EscalateGeometryBufferUsage::Index],
+    );
+    let another_helper = EscalateHandleRegistry::new();
+    let kernel_id = register_position_attribute_kernel(&sandbox, &another_helper);
+    let _target = registered_colour_target(&sandbox, "foreign-geometry-target");
+    let message = refusal_message(draw(
+        &sandbox,
+        &another_helper,
+        indexed_quad_draw_req(
+            &kernel_id,
+            "foreign-geometry-target",
+            &vertices,
+            &indices,
+            LEFT_HALF_QUAD_INDICES.len() as u32,
+        ),
+    ));
+    assert!(
+        message.contains("not a geometry buffer this helper holds"),
+        "{message}"
+    );
+}
+
+#[test]
 fn a_geometry_buffer_holds_the_helpers_bytes_until_its_handle_is_released() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_geometry_buffer_holds_the_helpers_bytes: no GPU — skipping");
@@ -407,6 +446,31 @@ fn a_refill_past_the_buffers_end_or_from_a_surface_this_helper_does_not_hold_is_
     assert!(
         message.contains("not a geometry buffer this helper holds"),
         "{message}"
+    );
+
+    let storage = answered(
+        &sandbox,
+        &registry,
+        EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
+            request_id: "acquire-tensor".to_string(),
+            dtype: "uint8".to_string(),
+            shape: vec![8],
+            node_output_pool: None,
+        }),
+    );
+    let EscalateResponse::Ok(storage) = storage else {
+        panic!("acquiring a tensor storage buffer failed: {storage:?}");
+    };
+    let message = refusal_message(refill_geometry_buffer(
+        &sandbox,
+        &registry,
+        &storage.handle_id,
+        0,
+        &[1],
+    ));
+    assert!(
+        message.contains("not a geometry buffer this helper holds"),
+        "a tensor storage buffer is no geometry buffer: {message}"
     );
 
     let message = refusal_message(answered(

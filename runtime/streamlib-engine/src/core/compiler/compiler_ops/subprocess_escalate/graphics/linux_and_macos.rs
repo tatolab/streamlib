@@ -376,7 +376,8 @@ pub(super) fn bind_and_render_graphics_kernel(
         .collect();
     let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)?;
     // Resolved and checked before anything binds, and held across the render
-    // so no buffer a draw reads is freed under it.
+    // so no buffer a draw reads is freed or refilled under it.
+    let _geometry_held_against_a_refill = registry.hold_the_geometry_buffers();
     let geometry =
         resolve_and_check_the_geometry_of_one_draw(registry, kernel.vertex_input(), req)?;
 

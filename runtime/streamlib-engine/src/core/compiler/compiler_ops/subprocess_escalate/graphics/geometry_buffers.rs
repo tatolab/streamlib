@@ -10,9 +10,9 @@
 //! buffer it names among those the drawing helper holds and checks each
 //! against the kernel's vertex input before anything binds, so an index past
 //! the end of a vertex buffer is refused by name rather than read out of
-//! bounds on the GPU. One helper's escalate requests run one at a time, and a
-//! draw retires before it is answered, so no refill lands while a draw reads
-//! the buffer.
+//! bounds on the GPU. A draw holds the helper's geometry buffers from that
+//! check until its fence, and a refill holds them for its copy, so no refill
+//! lands while a draw reads the buffer.
 
 use super::super::handle_lifecycle::{EscalateHandleRegistry, RegisteredHandle};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
@@ -145,6 +145,7 @@ fn refill_geometry_buffer(
             destination.byte_size()
         )));
     }
+    let _held_against_a_draw = registry.hold_the_geometry_buffers();
     let landing = destination.mapped_range(byte_offset, byte_count)?;
     // SAFETY: `source` maps at least `staging_size >= byte_count` bytes, and
     // `landing` at least `byte_count`, both checked above. They are two
@@ -216,7 +217,9 @@ pub(super) struct GeometryBoundForOneDraw {
 }
 
 /// Resolve the draw's vertex and index buffers and check that every vertex
-/// and instance the draw reads lies inside them, before anything binds.
+/// and instance the draw reads lies inside them, before anything binds. The
+/// caller holds the helper's geometry buffers from here until the draw's
+/// fence.
 pub(super) fn resolve_and_check_the_geometry_of_one_draw(
     registry: &EscalateHandleRegistry,
     vertex_input: &VertexInputState,
@@ -513,10 +516,9 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
         ));
     }
     // SAFETY: a geometry buffer is a persistent HOST_VISIBLE | HOST_COHERENT
-    // mapping of `byte_size` bytes, written only by a refill, which runs on
-    // the same helper's escalate worker as this draw and so never alongside
-    // it, and never by the GPU; `read_start..read_end` lies inside it, checked
-    // above.
+    // mapping of `byte_size` bytes, written only by a refill, which the draw's
+    // hold on the helper's geometry buffers keeps out until its fence, and
+    // never by the GPU; `read_start..read_end` lies inside it, checked above.
     let index_bytes = unsafe {
         std::slice::from_raw_parts(
             mapped.add(read_start as usize).cast_const(),
