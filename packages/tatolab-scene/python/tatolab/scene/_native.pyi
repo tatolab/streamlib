@@ -134,6 +134,9 @@ class DrawingTextures:
         """Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
         vertex buffer holds them."""
     @property
+    def card_paths(self) -> list[str]:
+        """The prim path of every camera card, in the order the drawing numbers them from 1."""
+    @property
     def corner_count(self) -> int:
         """How many corners there are to draw, three to a triangle."""
     @property

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::scene_drawing::{
-    DrawnCamera, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh, DrawnTexture,
+    DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh, DrawnTexture,
 };
 use openusd::gf::Vec3d;
 
@@ -463,4 +463,151 @@ fn the_view_and_projection_multiply_to_the_matrix_the_shader_reads() {
             assert!((f64::from(*number) - product[(row, column)]).abs() < 1e-5);
         }
     }
+}
+
+/// `a_drawing` with a camera card standing 1 along Z, 2 tall, beside a second card that casts
+/// no shadow.
+fn a_drawing_with_cards() -> SceneDrawing {
+    let card = |path: &str, z: f64, cast_shadow: bool| DrawnCard {
+        path: path.to_owned(),
+        world: Mat4d::translation([0.0, 0.0, z]),
+        height: 2.0,
+        relief: 0.25,
+        cast_shadow,
+    };
+    SceneDrawing {
+        cards: vec![
+            card("/World/Presenter", 1.0, true),
+            card("/World/Guest", 3.0, false),
+        ],
+        ..a_drawing()
+    }
+}
+
+fn mesh_record(textures: &DrawingTextures, record: usize, texel_within: usize) -> [f32; 4] {
+    texel(&textures.records, record * TEXELS_PER_MESH + texel_within)
+}
+
+#[test]
+fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
+    let textures = DrawingTextures::of(&a_drawing_with_cards(), None);
+
+    assert_eq!(textures.corner_count, 3 + 3 * CORNERS_PER_CARD);
+    assert_eq!(textures.card_paths, ["/World/Presenter", "/World/Guest"]);
+    assert_eq!(
+        textures.mesh_paths,
+        [
+            "/World/Shard",
+            "/World/Presenter",
+            "/World/Guest",
+            "/World/Presenter"
+        ],
+        "the shadow names the card it falls from"
+    );
+    assert_eq!(mesh_record(&textures, 1, 7), [-1.0, 1.0, 1.0, 0.25]);
+    assert_eq!(mesh_record(&textures, 2, 7), [-1.0, 1.0, 2.0, 0.25]);
+    assert_eq!(
+        mesh_record(&textures, 3, 7),
+        [-1.0, 1.0, -1.0, 0.25],
+        "the only shadow is the first card's, as its negated number"
+    );
+    assert_eq!(mesh_record(&textures, 1, 3), [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(textures.first_material_texel, 4 * TEXELS_PER_MESH);
+}
+
+#[test]
+fn a_card_stands_on_its_origin_as_tall_as_its_height_with_its_video_upright() {
+    let textures = DrawingTextures::of(&a_drawing_with_cards(), None);
+    let first_corner_of_the_card = 3;
+    let corners = || {
+        (first_corner_of_the_card..first_corner_of_the_card + CORNERS_PER_CARD)
+            .map(|index| corner(&textures, index))
+    };
+
+    for corner in corners() {
+        assert_eq!(corner[3], 1.0, "every corner is the card's");
+        assert_eq!(corner[4..7], [0.0, 0.0, 1.0], "it faces +Z in a Y-up stage");
+        let front = &corner[9..12];
+        assert!(
+            front[0] == 0.0 && front[1] == 0.0 && front[2] > 0.0,
+            "{front:?}"
+        );
+    }
+    let across = corners().map(|corner| corner[0]);
+    let up = corners().map(|corner| corner[1]);
+    assert_eq!(across.clone().fold(f32::MAX, f32::min), -1.0);
+    assert_eq!(across.fold(f32::MIN, f32::max), 1.0);
+    assert_eq!(up.clone().fold(f32::MAX, f32::min), 0.0);
+    assert_eq!(up.fold(f32::MIN, f32::max), 2.0);
+    let lowest_left = corners()
+        .find(|corner| corner[0] == -1.0 && corner[1] == 0.0)
+        .unwrap();
+    assert_eq!(lowest_left[7..9], [0.0, 0.0]);
+    let highest_right = corners()
+        .find(|corner| corner[0] == 1.0 && corner[1] == 2.0)
+        .unwrap();
+    assert_eq!(highest_right[7..9], [1.0, 1.0]);
+}
+
+#[test]
+fn a_card_in_a_z_up_stage_stands_along_z_and_faces_minus_y() {
+    let drawing = SceneDrawing {
+        up_axis: UpAxis::Z,
+        ..a_drawing_with_cards()
+    };
+    let textures = DrawingTextures::of(&drawing, None);
+
+    let corners: Vec<&[f32]> = (3..3 + CORNERS_PER_CARD)
+        .map(|index| corner(&textures, index))
+        .collect();
+    assert!(
+        corners
+            .iter()
+            .all(|corner| corner[1] == 0.0 && corner[4..7] == [0.0, -1.0, 0.0])
+    );
+    assert_eq!(
+        corners
+            .iter()
+            .map(|corner| corner[2])
+            .fold(f32::MIN, f32::max),
+        2.0
+    );
+}
+
+#[test]
+fn a_shadow_is_left_out_of_the_bounds_the_scene_is_framed_by() {
+    let mut drawing = a_drawing_with_cards();
+    let with_shadow = DrawingTextures::of(&drawing, None).bounds.unwrap();
+    drawing.cards[0].cast_shadow = false;
+    let without = DrawingTextures::of(&drawing, None).bounds.unwrap();
+
+    assert_eq!(with_shadow, without);
+    assert_eq!(with_shadow.max().y, 2.0);
+}
+
+#[test]
+fn the_bounds_reach_as_wide_as_a_wide_video_and_as_far_out_as_a_cards_relief() {
+    let bounds = DrawingTextures::of(&a_drawing_with_cards(), None)
+        .bounds
+        .unwrap();
+
+    let half_width = 2.0 * f64::from(CARD_WIDEST_ASPECT) / 2.0;
+    assert!((bounds.min().x + half_width).abs() < 1e-6, "{bounds:?}");
+    assert!(
+        (bounds.max().z - 3.25).abs() < 1e-6,
+        "the far card's relief: {bounds:?}"
+    );
+}
+
+#[test]
+fn the_check_counts_each_card_and_the_shadow_of_each_that_casts_one() {
+    let drawing = a_drawing_with_cards();
+    let triangles = (3 + 3 * CORNERS_PER_CARD) / 3;
+
+    DrawingTextures::check_it_fits(&drawing, triangles, usize::MAX).unwrap();
+    let refusal = DrawingTextures::check_it_fits(&drawing, triangles - 1, usize::MAX).unwrap_err();
+    assert!(
+        matches!(refusal, SceneRefusal::TooLargeToDraw { .. }),
+        "{refusal}"
+    );
 }
