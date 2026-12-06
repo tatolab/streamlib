@@ -731,6 +731,7 @@ dependencies = [
  "image",
  "openusd",
  "pyo3",
+ "serde_json",
  "tempfile",
  "thiserror",
 ]

@@ -69,7 +69,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
-        assert set(draw["bindings"]) == {"records", "atlas"} | {
+        assert set(draw["bindings"]) == {"records", "atlas", "deformations"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
         }
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
@@ -142,7 +142,7 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    (records,) = uploaded(ctx, "rgba32_float", 4096)
+    records, _ = uploaded(ctx, "rgba32_float", 4096)
     # The records texture's fourth texel is the floor's translation row.
     assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
     assert len(opened) == 1, "the override layer is replaced on the open stage"
@@ -177,7 +177,7 @@ def test_a_scene_file_that_does_not_open_is_not_ready_saying_why(tmp_path: Path)
     assert render.writes == []
 
 
-def test_a_moved_prim_writes_the_records_texture_alone(tmp_path: Path):
+def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
@@ -187,14 +187,20 @@ def test_a_moved_prim_writes_the_records_texture_alone(tmp_path: Path):
 
     (vertices,) = geometry(ctx, "vertex")
     (indices,) = geometry(ctx, "index")
-    (records,) = uploaded(ctx, "rgba32_float", 4096)
+    records, deformations = uploaded(ctx, "rgba32_float", 4096)
     # The atlas is acquired as the stage opens, before the stand-in a card slot with no video
     # is bound to, which has the atlas's format too.
     atlas, card_video_stand_in = [
         texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"
     ]
     assert card_video_stand_in.width == 1
-    assert (vertices.writes, indices.writes, records.writes, atlas.writes) == (1, 1, 2, 1)
+    assert (vertices.writes, indices.writes, records.writes, atlas.writes, deformations.writes) == (
+        1,
+        1,
+        2,
+        1,
+        1,
+    )
 
 
 class DrawingRefused:
@@ -369,7 +375,7 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    (held_records,) = uploaded(ctx, "rgba32_float", 4096)
+    held_records, _ = uploaded(ctx, "rgba32_float", 4096)
     # Records a row taller than the texture held: the texture replaced is refused.
     original = tatolab.scene.scene_render._OpenedStage.follow
 

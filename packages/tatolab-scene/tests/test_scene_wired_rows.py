@@ -154,3 +154,51 @@ def test_a_wire_on_the_material_shaders_input_marks_that_input_on_every_prim_bou
     assert rows["/Looks/Painted/Surface"]["wired"] == {
         "inputs:diffuseColor": {"input": "prim_inputs", "element": 0}
     }
+
+
+A_CHARACTER_USDA = """#usda 1.0
+def SkelRoot "Character"
+{
+    def Skeleton "Skeleton"
+    {
+        rel skel:animationSource = </Character/Animation>
+    }
+
+    def SkelAnimation "Animation"
+    {
+        uniform token[] blendShapes = ["frown", "smile"]
+        float[] blendShapeWeights = [0.5, 0.75]
+    }
+
+    def Mesh "Face"
+    {
+        rel skel:skeleton = </Character/Skeleton>
+        uniform token[] skel:blendShapes = ["smile"]
+        rel skel:blendShapeTargets = [</Character/Face/Smile>]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+
+        def BlendShape "Smile"
+        {
+            uniform vector3f[] offsets = [(0, 0, 3)]
+            uniform int[] pointIndices = [2]
+        }
+    }
+}
+"""
+CHARACTER_ASSET = Asset("5c0f8e2b-3a1d-4f6e-9b7c-2d8a4e6f1c03")
+
+
+def test_an_animations_row_shows_each_blend_shape_weight_and_marks_the_one_a_wire_drives(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_CHARACTER_USDA, CHARACTER_ASSET)
+    wired.elements = [PrimInput(prim="/Character/Animation", attribute="blendShape:smile", value=0.2)]
+
+    each_frame(ctx)
+
+    animation = next(row for row in ctx.contents_reports[-1] if row["path"] == "/Character/Animation")
+    assert animation["properties"]["blendShape:frown"] == pytest.approx(0.5)
+    assert animation["properties"]["blendShape:smile"] == pytest.approx(0.2)
+    assert animation["wired"] == {"blendShape:smile": {"input": "prim_inputs", "element": 0}}

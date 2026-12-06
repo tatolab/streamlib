@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::scene_drawing::{
-    DrawnBackground, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh,
-    DrawnTexture,
+    DrawnBackground, DrawnBlendShapes, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind,
+    DrawnMaterial, DrawnMesh, DrawnTexture,
 };
 use openusd::gf::Vec3d;
 
@@ -36,6 +36,8 @@ fn a_drawing() -> SceneDrawing {
             material: Some(0),
             display_color: [0.5, 0.5, 0.5],
             double_sided: true,
+            corner_points: Vec::new(),
+            blend_shapes: None,
         }],
         materials: vec![DrawnMaterial {
             path: "/World/Looks/Shard".to_owned(),
@@ -80,13 +82,15 @@ fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
 }
 
 #[test]
-fn each_corner_holds_its_position_mesh_normal_coordinates_and_its_triangles_front() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+fn each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_and_its_point() {
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     assert_eq!(textures.corner_count, 3);
     assert_eq!(textures.vertices.len(), 3 * FLOATS_PER_CORNER);
     assert_eq!(
         corner(&textures, 1),
-        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        [
+            1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0
+        ]
     );
     assert_eq!(corner(&textures, 2)[7..9], [0.0, 1.0]);
     let bounds = textures.bounds.unwrap();
@@ -96,7 +100,7 @@ fn each_corner_holds_its_position_mesh_normal_coordinates_and_its_triangles_fron
 
 #[test]
 fn a_mesh_record_holds_its_transforms_its_material_and_its_colour() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     assert_eq!(texel(&textures.records, 3), [2.0, 0.0, 0.0, 1.0]);
     assert_eq!(texel(&textures.records, 4), [1.0, 0.0, 0.0, 0.0]);
     assert_eq!(texel(&textures.records, 7), [0.0, 1.0, 0.0, 0.0]);
@@ -106,7 +110,7 @@ fn a_mesh_record_holds_its_transforms_its_material_and_its_colour() {
 
 #[test]
 fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     let first = textures.first_material_texel;
     let input = |index: usize, offset: usize| {
         texel(
@@ -138,7 +142,7 @@ fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
 
 #[test]
 fn a_light_record_says_where_the_light_faces() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     let first = textures.first_light_texel;
     assert_eq!(textures.light_count, 1);
     assert_eq!(texel(&textures.records, first), [0.0, 3.0, -2.0, 0.0]);
@@ -150,7 +154,7 @@ fn a_light_record_says_where_the_light_faces() {
 
 #[test]
 fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     let (width, height) = (textures.atlas.width, textures.atlas.height);
     assert_eq!(textures.atlas.rgba.len(), (width * height * 4) as usize);
     let rectangles = atlas::packed(&a_drawing().textures).rectangles;
@@ -184,12 +188,12 @@ fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
 
 #[test]
 fn a_drawing_of_the_same_textures_keeps_the_earlier_atlas_and_one_of_others_packs_anew() {
-    let first = DrawingTextures::of(&a_drawing(), None);
-    let again = DrawingTextures::of(&a_drawing(), Some(Arc::clone(&first.atlas)));
+    let first = DrawingTextures::of(&a_drawing(), None, None);
+    let again = DrawingTextures::of(&a_drawing(), Some(Arc::clone(&first.atlas)), None);
     assert!(Arc::ptr_eq(&first.atlas, &again.atlas));
     let mut other = a_drawing();
     other.textures.pop();
-    let repacked = DrawingTextures::of(&other, Some(Arc::clone(&first.atlas)));
+    let repacked = DrawingTextures::of(&other, Some(Arc::clone(&first.atlas)), None);
     assert_ne!(repacked.atlas.generation, first.atlas.generation);
 }
 
@@ -217,7 +221,7 @@ fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
 
 #[test]
 fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     let view = drawing_view(&textures, 1280, 720, None);
     let centre = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(
@@ -237,7 +241,7 @@ fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
 
 #[test]
 fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     let first = textures.bounds.unwrap();
     let one = Vec3d::from([1.0; 3]);
     let moved = Range3d::new(first.min() + one, first.max() + one);
@@ -268,7 +272,7 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
     });
-    let textures = DrawingTextures::of(&drawing, None);
+    let textures = DrawingTextures::of(&drawing, None, None);
     let view = drawing_view(&textures, 600, 400, None);
     assert_eq!(view.forward, [0.0, 0.0, -1.0]);
     let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);
@@ -318,7 +322,7 @@ fn front_in_the_stage(textures: &DrawingTextures, index: usize) -> [f32; 3] {
 fn a_triangles_front_under_a_mirroring_transform_stays_on_the_side_its_corners_wind_around() {
     let mut drawing = a_drawing();
     drawing.meshes[0].world = Mat4d::scale([-1.0, 1.0, 1.0]);
-    let textures = DrawingTextures::of(&drawing, None);
+    let textures = DrawingTextures::of(&drawing, None, None);
     // Mirrored in X, the corners land at (0, 0), (-1, 0) and (0, 1): clockwise seen from +Z,
     // their stage-space cross product pointing down -Z, and their front still facing +Z.
     assert_eq!(front_in_the_stage(&textures, 0), [0.0, 0.0, 1.0]);
@@ -337,7 +341,7 @@ fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -
         vertical_aperture: height * 10.0,
         clipping_range: clipping,
     });
-    DrawingTextures::of(&drawing, None)
+    DrawingTextures::of(&drawing, None, None)
 }
 
 #[test]
@@ -378,7 +382,7 @@ fn geometry_behind_the_camera_leaves_its_own_near_plane() {
     let mut far_behind = drawing.meshes[0].clone();
     far_behind.world = Mat4d::translation([0.0, 0.0, 50_000.0]);
     drawing.meshes.push(far_behind);
-    let view = drawing_view(&DrawingTextures::of(&drawing, None), 600, 400, None);
+    let view = drawing_view(&DrawingTextures::of(&drawing, None, None), 600, 400, None);
     assert_eq!(view.near, 0.1);
 }
 
@@ -433,7 +437,7 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
     });
-    let textures = DrawingTextures::of(&drawing, None);
+    let textures = DrawingTextures::of(&drawing, None, None);
     let stage_view = drawing_view(&textures, 600, 400, None);
     let camera = a_view_camera_at([8.0, 0.5, 0.0], [2.5, 0.5, 0.0]);
     let editor_view = editor_drawing_view(&textures, 600, 400, &camera);
@@ -455,7 +459,7 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
 
 #[test]
 fn the_view_and_projection_multiply_to_the_matrix_the_shader_reads() {
-    let textures = DrawingTextures::of(&a_drawing(), None);
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
     let camera = a_view_camera_at([4.0, 3.0, 6.0], [2.0, 0.0, 0.0]);
     let view = editor_drawing_view(&textures, 640, 360, &camera);
     let product = view.view * view.projection;
@@ -491,7 +495,7 @@ fn mesh_record(textures: &DrawingTextures, record: usize, texel_within: usize) -
 
 #[test]
 fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
-    let textures = DrawingTextures::of(&a_drawing_with_cards(), None);
+    let textures = DrawingTextures::of(&a_drawing_with_cards(), None, None);
 
     assert_eq!(textures.corner_count, 3 + 3 * CORNERS_PER_CARD);
     assert_eq!(textures.card_paths, ["/World/Presenter", "/World/Guest"]);
@@ -518,7 +522,7 @@ fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
 
 #[test]
 fn a_card_stands_on_its_origin_as_tall_as_its_height_with_its_video_upright() {
-    let textures = DrawingTextures::of(&a_drawing_with_cards(), None);
+    let textures = DrawingTextures::of(&a_drawing_with_cards(), None, None);
     let first_corner_of_the_card = 3;
     let corners = || {
         (first_corner_of_the_card..first_corner_of_the_card + CORNERS_PER_CARD)
@@ -556,7 +560,7 @@ fn a_card_in_a_z_up_stage_stands_along_z_and_faces_minus_y() {
         up_axis: UpAxis::Z,
         ..a_drawing_with_cards()
     };
-    let textures = DrawingTextures::of(&drawing, None);
+    let textures = DrawingTextures::of(&drawing, None, None);
 
     let corners: Vec<&[f32]> = (3..3 + CORNERS_PER_CARD)
         .map(|index| corner(&textures, index))
@@ -578,9 +582,9 @@ fn a_card_in_a_z_up_stage_stands_along_z_and_faces_minus_y() {
 #[test]
 fn a_shadow_is_left_out_of_the_bounds_the_scene_is_framed_by() {
     let mut drawing = a_drawing_with_cards();
-    let with_shadow = DrawingTextures::of(&drawing, None).bounds.unwrap();
+    let with_shadow = DrawingTextures::of(&drawing, None, None).bounds.unwrap();
     drawing.cards[0].cast_shadow = false;
-    let without = DrawingTextures::of(&drawing, None).bounds.unwrap();
+    let without = DrawingTextures::of(&drawing, None, None).bounds.unwrap();
 
     assert_eq!(with_shadow, without);
     assert_eq!(with_shadow.max().y, 2.0);
@@ -588,7 +592,7 @@ fn a_shadow_is_left_out_of_the_bounds_the_scene_is_framed_by() {
 
 #[test]
 fn the_bounds_reach_as_wide_as_a_wide_video_and_as_far_out_as_a_cards_relief() {
-    let bounds = DrawingTextures::of(&a_drawing_with_cards(), None)
+    let bounds = DrawingTextures::of(&a_drawing_with_cards(), None, None)
         .bounds
         .unwrap();
 
@@ -630,7 +634,7 @@ fn a_face_filter_drawing() -> SceneDrawing {
 
 #[test]
 fn a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards() {
-    let textures = DrawingTextures::of(&a_face_filter_drawing(), None);
+    let textures = DrawingTextures::of(&a_face_filter_drawing(), None, None);
 
     assert_eq!(
         textures.mesh_paths,
@@ -673,10 +677,10 @@ fn a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards() {
 
 #[test]
 fn neither_a_background_nor_an_occluder_is_framed() {
-    let with_both = DrawingTextures::of(&a_face_filter_drawing(), None)
+    let with_both = DrawingTextures::of(&a_face_filter_drawing(), None, None)
         .bounds
         .unwrap();
-    let without = DrawingTextures::of(&a_drawing_with_cards(), None)
+    let without = DrawingTextures::of(&a_drawing_with_cards(), None, None)
         .bounds
         .unwrap();
 
@@ -692,6 +696,101 @@ fn the_check_counts_each_background_and_occluder() {
     let refusal = DrawingTextures::check_it_fits(&drawing, triangles - 1, usize::MAX).unwrap_err();
     assert!(
         matches!(refusal, SceneRefusal::TooLargeToDraw { .. }),
+        "{refusal}"
+    );
+}
+
+/// `a_drawing` with its triangle given two blend shapes over its three points, weighed at a
+/// quarter and a half, and five more shapes at nothing, so its weights fill two texels.
+fn a_drawing_with_blend_shapes() -> SceneDrawing {
+    let mut drawing = a_drawing();
+    let mesh = &mut drawing.meshes[0];
+    mesh.corner_points = vec![2, 0, 1];
+    let mut offsets = vec![[0.0; 3]; 7 * 3];
+    offsets[0] = [0.0, 1.0, 0.0];
+    offsets[3 + 2] = [3.0, 0.0, 0.0];
+    let mut normal_offsets = vec![[0.0; 3]; 7 * 3];
+    normal_offsets[0] = [0.0, 0.0, -1.0];
+    mesh.blend_shapes = Some(DrawnBlendShapes {
+        names: (0..7).map(|shape| format!("shape{shape}")).collect(),
+        point_count: 3,
+        offsets,
+        normal_offsets,
+        weights: vec![0.25, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0],
+    });
+    drawing
+}
+
+#[test]
+fn each_corner_names_the_point_it_is_at_and_a_mesh_record_where_its_blend_shapes_are() {
+    let textures = DrawingTextures::of(&a_drawing_with_blend_shapes(), None, None);
+
+    let points: Vec<f32> = (0..3)
+        .map(|index| corner(&textures, index)[FLOATS_PER_CORNER - 1])
+        .collect();
+    assert_eq!(points, [2.0, 0.0, 1.0]);
+    let weights_at = textures.first_light_texel + TEXELS_PER_LIGHT;
+    assert_eq!(
+        texel(&textures.records, 9),
+        [0.0, 3.0, 7.0, weights_at as f32]
+    );
+    assert_eq!(texel(&textures.records, weights_at), [0.25, 0.5, 0.0, 0.0]);
+    assert_eq!(texel(&textures.records, weights_at + 1), [0.0; 4]);
+    let deformation = |shape: usize, point: usize, which: usize| {
+        texel(
+            &textures.deformations.texture,
+            (shape * 3 + point) * TEXELS_PER_BLEND_SHAPE_POINT + which,
+        )
+    };
+    assert_eq!(deformation(0, 0, 0), [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(deformation(0, 0, 1), [0.0, 0.0, -1.0, 0.0]);
+    assert_eq!(deformation(1, 2, 0), [3.0, 0.0, 0.0, 0.0]);
+    assert_eq!(deformation(1, 2, 1), [0.0; 4]);
+}
+
+#[test]
+fn a_mesh_without_blend_shapes_has_none_in_its_record() {
+    let textures = DrawingTextures::of(&a_drawing(), None, None);
+
+    assert_eq!(texel(&textures.records, 9), [0.0; 4]);
+}
+
+#[test]
+fn a_drawing_of_the_same_blend_shapes_keeps_the_earlier_deformations_whatever_their_weights() {
+    let first = DrawingTextures::of(&a_drawing_with_blend_shapes(), None, None);
+    let mut reweighed = a_drawing_with_blend_shapes();
+    reweighed.meshes[0].blend_shapes.as_mut().unwrap().weights[0] = 1.0;
+
+    let again = DrawingTextures::of(&reweighed, None, Some(Arc::clone(&first.deformations)));
+    let other = DrawingTextures::of(&a_drawing(), None, Some(Arc::clone(&first.deformations)));
+
+    assert!(Arc::ptr_eq(&first.deformations, &again.deformations));
+    assert_ne!(first.records, again.records);
+    assert_ne!(other.deformations.generation, first.deformations.generation);
+}
+
+#[test]
+fn the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds() {
+    let mut drawing = a_drawing();
+    // Three shapes over 700 points take 4,200 texels, more than one row of the texture holds.
+    drawing.meshes[0].blend_shapes = Some(DrawnBlendShapes {
+        names: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+        point_count: 700,
+        offsets: vec![[0.0; 3]; 3 * 700],
+        normal_offsets: vec![[0.0; 3]; 3 * 700],
+        weights: vec![0.0; 3],
+    });
+
+    DrawingTextures::check_it_fits(&drawing, usize::MAX, 2).unwrap();
+    let refusal = DrawingTextures::check_it_fits(&drawing, usize::MAX, 1).unwrap_err();
+    assert!(
+        matches!(
+            refusal,
+            SceneRefusal::TooManyBlendShapesToDraw {
+                texels: 4200,
+                most: 4096
+            }
+        ),
         "{refusal}"
     );
 }

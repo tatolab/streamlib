@@ -6,6 +6,7 @@
 //! Preview Surface material each is bound to with its textures decoded to RGBA pixels, the
 //! lights and the first camera.
 
+mod blend_shapes;
 mod camera_cards;
 mod drawn_materials;
 mod drawn_meshes;
@@ -19,6 +20,8 @@ use std::sync::Arc;
 use openusd::gf::Mat4d;
 use openusd::{gf, sdf, usd};
 
+pub use blend_shapes::DrawnBlendShapes;
+pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
@@ -107,6 +110,10 @@ pub struct DrawnMesh {
     pub display_color: [f32; 3],
     /// Whether both faces of each triangle are drawn.
     pub double_sided: bool,
+    /// The index of the mesh's point each corner is at, which its blend shapes move.
+    pub corner_points: Vec<u32>,
+    /// The blend shapes the mesh binds, if it binds any.
+    pub blend_shapes: Option<DrawnBlendShapes>,
 }
 
 /// A camera card: a live video standing in the scene, which Scene Render is wired with.

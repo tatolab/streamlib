@@ -14,6 +14,10 @@ from typing import ClassVar, final
 # pyo3 builds this from what the module registers, so the stub carries it too.
 __all__ = ["DrawingTextures", "SceneStage", "editable_material_inputs"]
 
+#: The namespace of the attribute a blend shape's weight is read from and a wire drives:
+#: `blendShape:jawOpen`.
+BLEND_SHAPE_WEIGHT_NAMESPACE: str
+
 def editable_material_inputs() -> list[tuple[str, int]]:
     """Each Preview Surface input a Scene reports and edits on a prim bound to the material, as
     `(name, how many numbers its value is)`."""
@@ -47,6 +51,10 @@ class SceneStage:
     ):
         """The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
         degrees about X, then Y, then Z, or `None` for a prim with no transform of its own."""
+
+    def blend_shape_weights_of(self, prim_path: str) -> list[tuple[str, float]]:
+        """The blend shape weights the prim at `prim_path` holds, as `(name, weight)`: a glTF
+        node's targets', an animation's, or one a wire drives on it."""
 
     def bound_surface_of(self, prim_path: str) -> str | None:
         """The path of the Preview Surface shader the prim at `prim_path` is bound to, whose

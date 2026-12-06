@@ -6,7 +6,7 @@
 
 use openusd::{gf, sdf, tf, usd};
 
-use super::{DrawnMesh, ancestors_and_self, bool_of, world_transform};
+use super::{DrawnMesh, ancestors_and_self, blend_shapes, bool_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// How a primvar's values are spread over a mesh: one for the whole mesh, one per face, one per
@@ -165,6 +165,8 @@ pub fn drawn_mesh(
         material: None,
         display_color,
         double_sided,
+        corner_points: Vec::new(),
+        blend_shapes: None,
     };
     let point_at = |index: i32| -> Option<[f32; 3]> {
         let point = points.get(usize::try_from(index).ok()?)?;
@@ -201,6 +203,8 @@ pub fn drawn_mesh(
                     .and_then(|coordinates| coordinates.at(face, point, corner))
                     .map_or([0.0; 2], |coordinates| [coordinates.x, coordinates.y]);
                 mesh.positions.push(*position);
+                mesh.corner_points
+                    .push(u32::try_from(point).unwrap_or_default());
                 mesh.normals.push(normal);
                 mesh.texture_coordinates.push(coordinates);
             }
@@ -210,6 +214,7 @@ pub fn drawn_mesh(
     if mesh.positions.is_empty() {
         return Ok(None);
     }
+    mesh.blend_shapes = blend_shapes::drawn_blend_shapes(stage, prim, points.len())?;
     Ok(Some(mesh))
 }
 

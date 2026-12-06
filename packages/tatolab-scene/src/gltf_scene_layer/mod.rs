@@ -8,6 +8,7 @@
 
 mod gltf_cameras_and_lights;
 mod gltf_materials;
+mod gltf_morph_targets;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -29,6 +30,7 @@ const GLTF_DEEPEST_NODE_NESTING: usize = 256;
 const DATA_URI_CHARACTERS_QUOTED: usize = 48;
 
 pub use gltf_materials::{GLTF_MATERIALS_SCOPE, material_prim_path};
+pub use gltf_morph_targets::BLEND_SHAPE_WEIGHT_NAMESPACE;
 
 /// The glTF or GLB file at `path`, as a USDA layer, writing the images it embeds into
 /// `scratch_folder` for its textures to read.
@@ -55,9 +57,10 @@ pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<Stri
                 return Ok(());
             };
             let mut names = HashSet::from([GLTF_MATERIALS_SCOPE.to_owned()]);
+            let root = format!("/{GLTF_SCENE_ROOT_PRIM}");
             scene
                 .nodes()
-                .try_for_each(|node| layer.write_node(&node, &buffers, 1, &mut names))?;
+                .try_for_each(|node| layer.write_node(&node, &buffers, &root, 1, &mut names))?;
             layer.write_materials(&document, &images, 1)
         })
         .map_err(unreadable)?;
@@ -222,6 +225,7 @@ impl UsdaLayer {
         &mut self,
         node: &gltf::Node,
         buffers: &[Cow<'_, [u8]>],
+        parent_path: &str,
         depth: usize,
         sibling_names: &mut HashSet<String>,
     ) -> Result<(), String> {
@@ -231,6 +235,7 @@ impl UsdaLayer {
             ));
         }
         let name = unique_prim_name(node.name(), "Node", node.index(), sibling_names);
+        let path = format!("{parent_path}/{name}");
         self.prim("Xform", &name, depth, |layer| {
             let inner = depth + 1;
             // glTF's matrix is column-major, and USD writes a `matrix4d` row by row with the
@@ -257,19 +262,33 @@ impl UsdaLayer {
                 layer.write_light(&light, inner, &mut child_names)?;
             }
             if let Some(mesh) = node.mesh() {
+                let target_names = gltf_morph_targets::target_names(&mesh);
+                layer.write_blend_shape_weights(node, &mesh, &target_names, inner);
                 for primitive in mesh.primitives() {
-                    layer.write_primitive(&primitive, buffers, inner, &mut child_names)?;
+                    layer.write_primitive(
+                        &primitive,
+                        buffers,
+                        &target_names,
+                        &path,
+                        inner,
+                        &mut child_names,
+                    )?;
                 }
             }
-            node.children()
-                .try_for_each(|child| layer.write_node(&child, buffers, inner, &mut child_names))
+            node.children().try_for_each(|child| {
+                layer.write_node(&child, buffers, &path, inner, &mut child_names)
+            })
         })
     }
 
+    /// One triangle primitive as a `Mesh` under the node at `node_path`, with the morph targets
+    /// its mesh names `target_names`.
     fn write_primitive(
         &mut self,
         primitive: &gltf::Primitive,
         buffers: &[Cow<'_, [u8]>],
+        target_names: &[String],
+        node_path: &str,
         depth: usize,
         sibling_names: &mut HashSet<String>,
     ) -> Result<(), String> {
@@ -312,6 +331,7 @@ impl UsdaLayer {
             .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
             .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
+        let mesh_path = format!("{node_path}/{name}");
         let material = primitive.material();
         // A primitive with no material has glTF's default one, whose base colour is white.
         let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
@@ -351,7 +371,7 @@ impl UsdaLayer {
                     Indent(inner)
                 ),
             );
-            Ok(())
+            layer.write_blend_shapes(&reader, target_names, &mesh_path, points.len(), inner)
         })
     }
 }
