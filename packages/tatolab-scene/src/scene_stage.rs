@@ -310,6 +310,21 @@ impl SceneStage {
         prim_pose::pose_of(&prim, &ops).map(Some)
     }
 
+    /// The part of the prim at `prim_path`'s pose, `translate`, `rotate` or `scale`, that its
+    /// `attribute` sets: one of USD's common transform operations its `xformOpOrder` lists.
+    /// `None` for any other attribute, or a prim with no transform of its own.
+    pub fn pose_part_set_by(
+        &self,
+        prim_path: &str,
+        attribute: &str,
+    ) -> Result<Option<&'static str>, SceneRefusal> {
+        let Some((_, ops)) = self.transformable_prim(prim_path)? else {
+            return Ok(None);
+        };
+        let listed = ops.order.iter().any(|op| op.as_str() == attribute);
+        Ok(listed.then(|| prim_pose::part_name(attribute)).flatten())
+    }
+
     /// Where the prim at `prim_path` has its own origin and axes in the stage, as an editor draws
     /// a gizmo on it, or `None` for a prim with no transform of its own or one the stage does not
     /// define, as a selection left over from another scene names.
@@ -441,6 +456,14 @@ impl SceneStage {
                 })
                 .collect::<Result<_, SceneRefusal>>()?,
         ))
+    }
+
+    /// The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
+    /// `inputs:` attributes its material inputs are, or `None` for a prim bound to none.
+    pub fn bound_surface_of(&self, prim_path: &str) -> Result<Option<String>, SceneRefusal> {
+        let prim = self.defined_prim(prim_path)?;
+        Ok(bound_preview_surface(&self.stage, prim.path())?
+            .map(|surface| surface.path().to_string()))
     }
 
     /// Author the material input `input_name` of the Preview Surface the prim at `prim_path`

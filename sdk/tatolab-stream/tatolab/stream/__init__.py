@@ -110,6 +110,7 @@ from ._gpu_protocols import RayTracingKernel as RayTracingKernel
 from ._node_context_protocols import LinkInputDataReader as LinkInputDataReader
 from ._node_context_protocols import LinkOutputDataWriter as LinkOutputDataWriter
 from ._node_context_protocols import NodeContentsRow as NodeContentsRow
+from ._node_context_protocols import WiredProperty as WiredProperty
 from ._node_context_protocols import NodeLinkDataAccess as NodeLinkDataAccess
 from ._node_context_protocols import EncodedMedia as EncodedMedia
 from ._node_context_protocols import TensorCpuAttribute as TensorCpuAttribute
@@ -234,6 +235,7 @@ __all__ = [
     "MonotonicTimer",
     "NodeInputPortReference",
     "NodeContentsRow",
+    "WiredProperty",
     "NodeLinkDataAccess",
     "NodeOutputPortReference",
     "NodeOutputTextureRing",

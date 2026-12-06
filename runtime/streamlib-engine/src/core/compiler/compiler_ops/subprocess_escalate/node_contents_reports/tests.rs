@@ -30,11 +30,13 @@ fn a_chair_moved_to(x: f64) -> Vec<NodeContentsRowOnTheWire> {
             path: "/World".to_owned(),
             kind: "Xform".to_owned(),
             properties: Map::new(),
+            wired: Default::default(),
         },
         NodeContentsRowOnTheWire {
             path: "/World/Chair".to_owned(),
             kind: "Xform".to_owned(),
             properties,
+            wired: Default::default(),
         },
     ]
 }

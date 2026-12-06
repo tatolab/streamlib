@@ -1402,6 +1402,26 @@ export interface NodeContentsRowOnTheWire {
    * has none.
    */
   properties?: { [key: string]: unknown };
+  /**
+   * Its properties a wire into the node drives, by name, each with the element of the
+   * node's input that drives it; empty where a wire drives none.
+   */
+  wired?: { [key: string]: WiredPropertyOnTheWire };
+}
+
+/**
+ * Where the wire driving a node's contents row's property comes in: an element of one of the
+ * node's pin groups, such as a Scene's `prim_inputs`.
+ */
+export interface WiredPropertyOnTheWire {
+  /**
+   * The node's input the wire comes in on, by name, such as `prim_inputs`.
+   */
+  input: string;
+  /**
+   * Which element of that input, from 0.
+   */
+  element: number;
 }
 
 /**
@@ -6662,6 +6682,7 @@ export interface ControlContractComponents {
   GraphInterfacePortDirectionOnTheWire: GraphInterfacePortDirectionOnTheWire;
   GraphVariableOnTheWire: GraphVariableOnTheWire;
   NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
+  WiredPropertyOnTheWire: WiredPropertyOnTheWire;
   GraphFragmentOnTheWire: GraphFragmentOnTheWire;
   GraphLinkOnTheWire: GraphLinkOnTheWire;
   GraphLinkPortRefOnTheWire: GraphLinkPortRefOnTheWire;
@@ -7839,7 +7860,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 13;
+export declare const CONTROL_CONTRACT_REVISION: 14;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

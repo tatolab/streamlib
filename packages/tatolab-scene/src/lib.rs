@@ -81,6 +81,18 @@ impl PySceneStage {
         }))
     }
 
+    /// The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
+    /// `inputs:` attributes its material inputs are, or `None` for a prim bound to none.
+    fn bound_surface_of(&self, prim_path: &str) -> PyResult<Option<String>> {
+        Ok(self.stage.bound_surface_of(prim_path)?)
+    }
+
+    /// The part of the prim at `prim_path`'s pose, `"translate"`, `"rotate"` or `"scale"`, that
+    /// its `attribute` sets, or `None` where it sets none.
+    fn pose_part_set_by(&self, prim_path: &str, attribute: &str) -> PyResult<Option<&'static str>> {
+        Ok(self.stage.pose_part_set_by(prim_path, attribute)?)
+    }
+
     /// Where the prim at `prim_path` has its own origin in the stage's space, and where its own
     /// X, Y and Z go there, each as long as its transform scales it, as `(pivot, (x, y, z))`;
     /// `None` for a prim with no transform of its own or one the stage does not define. Raises

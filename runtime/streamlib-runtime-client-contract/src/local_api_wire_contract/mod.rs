@@ -39,6 +39,7 @@ pub use graph_answer_node_component_wire_types::{
     HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
     NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
     NodeStateOnTheWire, NodeThreadHandleOnTheWire, ShaderNodeFusedGroupOnTheWire,
+    WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, ConfigNodeReferenceEdgeOnTheWire,

@@ -48,6 +48,14 @@ class SceneStage:
         """The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
         degrees about X, then Y, then Z, or `None` for a prim with no transform of its own."""
 
+    def bound_surface_of(self, prim_path: str) -> str | None:
+        """The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
+        `inputs:` attributes its material inputs are, or `None` for a prim bound to none."""
+
+    def pose_part_set_by(self, prim_path: str, attribute: str) -> str | None:
+        """The part of the prim at `prim_path`'s pose, `"translate"`, `"rotate"` or `"scale"`,
+        that its `attribute` sets, or `None` where it sets none."""
+
     def pivot_and_axes_of(
         self, prim_path: str
     ) -> (

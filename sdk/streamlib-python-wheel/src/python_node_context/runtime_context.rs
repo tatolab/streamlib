@@ -144,7 +144,9 @@ fn record_a_contents_report(
             let not_rows = |refusal: &dyn std::fmt::Display| {
                 pyo3::exceptions::PyValueError::new_err(format!(
                     "report_contents takes a list of rows, each a dict of `path` and `kind` \
-                     strings and an optional `properties` dict of JSON values: {refusal}"
+                     strings, an optional `properties` dict of JSON values and an optional \
+                     `wired` dict naming, for each property a wire drives, its `input` and \
+                     `element`: {refusal}"
                 ))
             };
             let dumps_keywords = pyo3::types::PyDict::new(python);

@@ -432,6 +432,7 @@ pub(super) fn stream_tools_test_source_whose_contents_change()
             path: path.to_owned(),
             kind: "Mesh".to_owned(),
             properties: serde_json::Map::new(),
+            wired: Default::default(),
         }]));
         Ok(())
     }

@@ -22,7 +22,7 @@ import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from numbers import Real
-from typing import Annotated, Any, Callable, Iterable, NamedTuple
+from typing import Annotated, Any, Callable, Mapping, NamedTuple
 
 from tatolab.stream import (
     Asset,
@@ -34,6 +34,7 @@ from tatolab.stream import (
     PinGroup,
     RuntimeContextLimitedAccess,
     Transform,
+    WiredProperty,
     log,
     node,
 )
@@ -108,6 +109,16 @@ def the_attributes_the_wires_drive(elements: "tuple[PrimInput, ...]") -> "dict[_
     return wired
 
 
+def the_elements_driving(elements: "tuple[PrimInput, ...]") -> "dict[_DrivenAttribute, int]":
+    """Which element of `prim_inputs` drives each attribute, by its index: the one whose
+    transform or number `the_attributes_the_wires_drive` takes."""
+    driving: "dict[_DrivenAttribute, int]" = {}
+    for index, element in enumerate(elements):
+        if element.prim and element.attribute and (element.transform is not None or element.value is not None):
+            driving[(element.prim, element.attribute)] = index
+    return driving
+
+
 class _OpenedFrom(NamedTuple):
     """What a stage was opened from: the asset and the override layer's text."""
 
@@ -134,6 +145,9 @@ class _OpenedScene:
 #: turns in degrees about X, then Y, then Z, and its scale.
 POSE_PROPERTIES = ("translate", "rotate", "scale")
 
+#: The transform operation a wire names to set each part of a prim's pose.
+_POSE_OPERATIONS = {"translate": "xformOp:translate", "rotate": "xformOp:rotateXYZ", "scale": "xformOp:scale"}
+
 #: Each Preview Surface input a Scene reports and edits on a prim bound to the material, and
 #: how many numbers its value is, as the stage lists them.
 MATERIAL_PROPERTIES = dict(_native.editable_material_inputs())
@@ -157,36 +171,83 @@ _WHAT_AN_EDIT_TAKES = (
 
 
 def rows_of_the_prims(
-    stage: _native.SceneStage, driven: "Iterable[_DrivenAttribute]" = ()
+    stage: _native.SceneStage,
+    driven: "Mapping[_DrivenAttribute, int]" = {},
+    unshown: "Callable[[str, str, int, str], None]" = lambda *_: None,
 ) -> "list[NodeContentsRow]":
     """Each prim of `stage` as a row of the node's contents, parents before their children,
     with its translate, rotate and scale when it has a transform of its own, the inputs of the
     Preview Surface it is bound to (each a value, or `{"texture": <file>}` where a texture feeds
-    it), and the value of each attribute of it in `driven`."""
-    driven_by_prim: "dict[str, list[str]]" = {}
-    for prim, attribute in driven:
-        driven_by_prim.setdefault(prim, []).append(attribute)
+    it), and the value of each attribute of it in `driven`, each driven by the element of
+    `prim_inputs` it maps to.
+
+    A row marks each of its properties a wire drives under `wired`, with that element: a
+    material input when a wire drives its Preview Surface's `inputs:` attribute. An
+    attribute driven by a name the row already shows for something else, such as a material's
+    `roughness`, is a separate attribute of the prim, and a material input a texture feeds is
+    not changed by a wire on its `inputs:` attribute; the row neither shows nor marks either:
+    `unshown` is called with the prim and attribute the wire names, its element, and why and
+    what to name instead."""
+    driven_by_prim: "dict[str, list[tuple[str, int]]]" = {}
+    for (prim, attribute), element in driven.items():
+        driven_by_prim.setdefault(prim, []).append((attribute, element))
     rows: "list[NodeContentsRow]" = []
     for path, type_name in stage.prims():
         row: NodeContentsRow = {"path": path, "kind": type_name}
         properties: "dict[str, Any]" = {}
+        wired: "dict[str, WiredProperty]" = {}
         pose = stage.pose_of(path)
         if pose is not None:
             for name, part in zip(POSE_PROPERTIES, pose):
                 properties[name] = list(part)
-        for name, value, texture in stage.material_inputs_of(path) or ():
+        material_inputs = stage.material_inputs_of(path)
+        for name, value, texture in material_inputs or ():
             if texture is not None:
                 properties[name] = {"texture": texture}
             else:
                 properties[name] = list(value) if isinstance(value, tuple) else value
-        for attribute in driven_by_prim.get(path, ()):
+        surface = stage.bound_surface_of(path) if material_inputs is not None else None
+        for name, _, texture in material_inputs or ():
+            element = driven.get((surface or "", f"inputs:{name}"))
+            if element is None:
+                continue
+            if texture is not None:
+                unshown(
+                    surface or "",
+                    f"inputs:{name}",
+                    element,
+                    f"A texture feeds it, so the number changes nothing. To fix: take {texture} "
+                    f"off its {name}",
+                )
+                continue
+            wired[name] = {"input": "prim_inputs", "element": element}
+        for attribute, element in driven_by_prim.get(path, ()):
+            pose_part = stage.pose_part_set_by(path, attribute)
+            if pose_part is not None:
+                wired[pose_part] = {"input": "prim_inputs", "element": element}
+                continue
             value = stage.driven_value_of(path, attribute)
-            # A property the prim already shows, such as its `translate`, is its own, which an
-            # attribute a wire drives by that name does not take over.
-            if value is not None and attribute not in properties:
-                properties[attribute] = list(value) if isinstance(value, tuple) else value
+            if value is None:
+                continue
+            if attribute in properties:
+                instead = (
+                    f"to set its {attribute}, name `{_POSE_OPERATIONS[attribute]}`"
+                    if attribute in _POSE_OPERATIONS
+                    else f"to drive its material's {attribute}, name `{surface}` and `inputs:{attribute}`"
+                )
+                unshown(
+                    path,
+                    attribute,
+                    element,
+                    f"It is an attribute of its own, not the {attribute} its contents show. To fix: {instead}",
+                )
+                continue
+            properties[attribute] = list(value) if isinstance(value, tuple) else value
+            wired[attribute] = {"input": "prim_inputs", "element": element}
         if properties:
             row["properties"] = properties
+        if wired:
+            row["wired"] = wired
         rows.append(row)
     return rows
 
@@ -353,6 +414,10 @@ def Scene(
     driving: "dict[_DrivenAttribute, float | tuple[float, ...]]" = {}
     # Why each attribute a wire names is not driven, so each reason is logged once.
     not_driven: "dict[_DrivenAttribute, str]" = {}
+    # Each driven attribute whose row shows another property by its name, logged once.
+    unshown_wires: "set[_DrivenAttribute]" = set()
+    # The element driving each attribute, as the rows last handed on mark it.
+    marked: "dict[_DrivenAttribute, int]" = {}
     # The context of the last look, which an edit finding the stage behind the inputs opens
     # them through.
     context_of_the_last_look: "RuntimeContextLimitedAccess | None" = None
@@ -418,6 +483,12 @@ def Scene(
         overrides_on_their_way.clear()
         return False
 
+    def warn_of_an_unshown_wire(prim: str, attribute: str, element: int, why: str) -> None:
+        if (prim, attribute) in unshown_wires:
+            return
+        unshown_wires.add((prim, attribute))
+        log.warning(f"Scene's `prim_inputs` element {element} drives {attribute!r} of {prim}, which its contents do not show. {why}")
+
     def drive_the_wired_attributes(
         stage: _native.SceneStage, wired: "dict[_DrivenAttribute, float | tuple[float, ...]]"
     ) -> bool:
@@ -430,6 +501,7 @@ def Scene(
             changed = True
         for attribute in [attribute for attribute in not_driven if attribute not in wired]:
             del not_driven[attribute]
+        unshown_wires.intersection_update(wired)
         for attribute, value in wired.items():
             if driving.get(attribute) == value:
                 continue
@@ -482,7 +554,17 @@ def Scene(
             ctx.edit_contents_with(edit_the_contents)
             editor_named = True
         chosen = scene.get()
-        wired = the_attributes_the_wires_drive(prim_inputs.get())
+        elements = prim_inputs.get()
+        wired = the_attributes_the_wires_drive(elements)
+        driving_elements = the_elements_driving(elements)
+
+        def marks() -> "dict[_DrivenAttribute, int]":
+            return {attribute: driving_elements[attribute] for attribute in driving if attribute in driving_elements}
+
+        def rows_of(stage: _native.SceneStage) -> "list[NodeContentsRow]":
+            nonlocal marked
+            marked = marks()
+            return rows_of_the_prims(stage, marked, warn_of_an_unshown_wire)
         if chosen is None:
             if opened is not None:
                 ctx.report_contents(None)
@@ -509,15 +591,16 @@ def Scene(
             if opened is not None and (
                 drive_the_wired_attributes(opened.stage, wired)
                 or edited_since_the_prims_were_handed_on
+                or marks() != marked
             ):
-                hand_on_the_prims(ctx, opened.stage, rows_of_the_prims(opened.stage, driving))
+                hand_on_the_prims(ctx, opened.stage, rows_of(opened.stage))
                 edited_since_the_prims_were_handed_on = False
             return
         try:
             opening, source = open_from(ctx, wanted)
             driving.clear()
             drive_the_wired_attributes(opening.stage, wired)
-            rows = rows_of_the_prims(opening.stage, driving)
+            rows = rows_of(opening.stage)
             lacked = opening.stage.overridden_prims_the_scene_lacks()
         except (ValueError, LookupError) as failure:
             if opened is not None:
