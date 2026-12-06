@@ -16,7 +16,7 @@ use openusd::{gf, sdf, tf, usd, vt};
 use crate::gltf_scene_layer::usda_of_the_gltf_scene;
 use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
-    DecodedTextures, EDITABLE_INPUTS, EditableInput, RESET_XFORM_STACK, SceneDrawing,
+    DecodedTextures, EDITABLE_INPUTS, EditableInput, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing,
     XFORM_OP_ORDER, bound_preview_surface, drawing_of_the_stage, texture_feeding, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
@@ -280,12 +280,24 @@ impl SceneStage {
     /// The prim at `prim_path`'s own transform as its pose, as it composes from every layer,
     /// or `None` for a prim with no transform of its own.
     pub fn pose_of(&self, prim_path: &str) -> Result<Option<PrimPose>, SceneRefusal> {
-        let prim = self.defined_prim(prim_path)?;
-        let ops = OpOrder::of(&prim)?;
-        if !prim_pose::is_transformable(&prim, &ops)? {
+        let Some((prim, ops)) = self.transformable_prim(prim_path)? else {
             return Ok(None);
-        }
+        };
         prim_pose::pose_of(&prim, &ops).map(Some)
+    }
+
+    /// Where the prim at `prim_path` has its own origin and axes in the stage, as an editor draws
+    /// a gizmo on it, or `None` for a prim with no transform of its own or one the stage does not
+    /// define, as a selection left over from another scene names.
+    pub fn pivot_and_axes_of(&self, prim_path: &str) -> Result<Option<PivotAndAxes>, SceneRefusal> {
+        let prim = match self.transformable_prim(prim_path) {
+            Ok(Some((prim, _))) => prim,
+            Ok(None) | Err(SceneRefusal::NoSuchPrim { .. }) => return Ok(None),
+            Err(refusal) => return Err(refusal),
+        };
+        world_transform(&self.stage, prim.path())
+            .map(PivotAndAxes::of)
+            .map(Some)
     }
 
     /// Author the parts of the prim at `prim_path`'s pose that `edit` names in the override
@@ -294,13 +306,11 @@ impl SceneStage {
     /// `xformOpOrder` then lists in place of what it had, so it still sits where it did before
     /// the parts the edit names change. A `!resetXformStack!` it begins with is kept.
     pub fn set_pose(&self, prim_path: &str, edit: PoseEdit) -> Result<(), SceneRefusal> {
-        let prim = self.defined_prim(prim_path)?;
-        let ops = OpOrder::of(&prim)?;
-        if !prim_pose::is_transformable(&prim, &ops)? {
-            return Err(SceneRefusal::NotTransformable {
-                path: prim_path.to_owned(),
-            });
-        }
+        let (prim, ops) =
+            self.transformable_prim(prim_path)?
+                .ok_or_else(|| SceneRefusal::NotTransformable {
+                    path: prim_path.to_owned(),
+                })?;
         let mut edited = PrimPose {
             translate: edit.translate.unwrap_or_default(),
             rotate: edit.rotate.unwrap_or_default(),
@@ -634,6 +644,17 @@ impl SceneStage {
         self.stage
             .set_edit_target(target.ok_or(missing)?)
             .map_err(SceneRefusal::authoring)
+    }
+
+    /// The prim at `prim_path` with its operations, or `None` for a prim with no transform of
+    /// its own.
+    fn transformable_prim(
+        &self,
+        prim_path: &str,
+    ) -> Result<Option<(usd::Prim, OpOrder)>, SceneRefusal> {
+        let prim = self.defined_prim(prim_path)?;
+        let ops = OpOrder::of(&prim)?;
+        Ok(prim_pose::is_transformable(&prim, &ops)?.then_some((prim, ops)))
     }
 
     fn defined_prim(&self, prim_path: &str) -> Result<usd::Prim, SceneRefusal> {

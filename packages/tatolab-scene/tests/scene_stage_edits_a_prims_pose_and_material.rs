@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Scene node's stage reports and edits a prim's position, rotation and scale, whatever
-//! transform operations the prim has, and the Preview Surface inputs of the material it is
-//! bound to, each edit kept in the override layer and drawn.
+//! transform operations the prim has, reports where its pivot and axes lie in the stage, and
+//! reports and edits the Preview Surface inputs of the material it is bound to, each edit kept in
+//! the override layer and drawn.
 
 use std::path::{Path, PathBuf};
 
 use _native::scene_drawing::MaterialInput;
+use _native::scene_drawing::PivotAndAxes;
 use _native::scene_refusal::SceneRefusal;
 use _native::scene_stage::{MaterialInputValue, MaterialValue, PoseEdit, PrimPose, SceneStage};
-use openusd::gf::{self, Mat4d};
+use openusd::gf::{self, Mat4d, Vec3d};
 
 fn written(folder: &Path, name: &str, text: &str) -> PathBuf {
     let path = folder.join(name);
@@ -216,6 +218,91 @@ fn a_prim_with_no_transform_of_its_own_reports_none_and_refuses_a_pose() {
         matches!(refusal, SceneRefusal::NotTransformable { .. }),
         "{refusal}"
     );
+}
+
+const A_SPINNER_USDA: &str = r#"#usda 1.0
+def Xform "World"
+{
+    double3 xformOp:translate = (0, 0, 10)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def Xform "Spinner"
+    {
+        double3 xformOp:translate = (2, 1, 0)
+        float xformOp:rotateZ = 90
+        float3 xformOp:scale = (2, 2, 2)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+
+        def Mesh "Blade"
+        {
+            double3 xformOp:translate = (1, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        }
+    }
+
+    def Xform "Flattened"
+    {
+        float3 xformOp:scale = (2, 0, 1)
+        uniform token[] xformOpOrder = ["xformOp:scale"]
+    }
+
+    def Scope "Looks"
+    {
+    }
+}
+"#;
+
+fn assert_close_point(found: Vec3d, expected: [f64; 3], what: &str) {
+    assert_close([found.x, found.y, found.z], expected, what);
+}
+
+#[test]
+fn an_xform_holding_a_mesh_reports_its_own_origin_and_axes_in_the_stage_at_their_scaled_lengths() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = written(folder.path(), "spinner.usda", A_SPINNER_USDA);
+    let stage = SceneStage::open(&source, "", &folder.path().join("scratch")).unwrap();
+
+    let PivotAndAxes { pivot, axes } = stage.pivot_and_axes_of("/World/Spinner").unwrap().unwrap();
+
+    assert_close_point(
+        pivot,
+        [2.0, 1.0, 10.0],
+        "the pivot, under the parent's move",
+    );
+    assert_close_point(axes[0], [0.0, 2.0, 0.0], "X, turned and scaled");
+    assert_close_point(axes[1], [-2.0, 0.0, 0.0], "Y, turned and scaled");
+    assert_close_point(axes[2], [0.0, 0.0, 2.0], "Z, scaled");
+
+    let blade = stage
+        .pivot_and_axes_of("/World/Spinner/Blade")
+        .unwrap()
+        .unwrap();
+    assert_close_point(
+        blade.pivot,
+        [2.0, 3.0, 10.0],
+        "the mesh, moved along its parent's X",
+    );
+}
+
+#[test]
+fn an_axis_scaled_to_nothing_points_along_the_stages_own_and_a_prim_with_no_transform_or_none_at_all_reports_none()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let source = written(folder.path(), "spinner.usda", A_SPINNER_USDA);
+    let stage = SceneStage::open(&source, "", &folder.path().join("scratch")).unwrap();
+
+    let PivotAndAxes { axes, .. } = stage
+        .pivot_and_axes_of("/World/Flattened")
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(axes[1], Vec3d::from([0.0, 1.0, 0.0]));
+    assert_close_point(axes[0], [2.0, 0.0, 0.0], "X, scaled");
+    assert_eq!(stage.pivot_and_axes_of("/World/Looks").unwrap(), None);
+    assert_eq!(stage.pivot_and_axes_of("/World/Nowhere").unwrap(), None);
 }
 
 #[test]

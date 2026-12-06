@@ -81,6 +81,17 @@ impl PySceneStage {
         }))
     }
 
+    /// Where the prim at `prim_path` has its own origin in the stage's space, and where its own
+    /// X, Y and Z go there, each as long as its transform scales it, as `(pivot, (x, y, z))`;
+    /// `None` for a prim with no transform of its own or one the stage does not define. Raises
+    /// `ValueError` saying why the stage cannot read the prim's transform.
+    fn pivot_and_axes_of(&self, prim_path: &str) -> PyResult<Option<PyPivotAndAxes>> {
+        Ok(self.stage.pivot_and_axes_of(prim_path)?.map(|placed| {
+            let [x, y, z] = placed.axes.map(tuple_of);
+            (tuple_of(placed.pivot), (x, y, z))
+        }))
+    }
+
     /// Author the parts of the prim at `prim_path`'s pose given, in the override layer, keeping
     /// the others. Raises `ValueError` for a prim the stage does not hold or one with no
     /// transform of its own.
@@ -376,20 +387,7 @@ impl PyDrawingTextures {
     /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
     /// `None` for an index no mesh has.
     fn path_of_mesh(&self, index: usize) -> Option<String> {
-        self.textures
-            .meshes
-            .get(index)
-            .map(|mesh| mesh.path.clone())
-    }
-
-    /// Where the mesh at `path` has its own origin in the stage's space, and where its own X, Y
-    /// and Z go there, each as long as its transform scales it, as `(pivot, (x, y, z))`; `None`
-    /// when no mesh of the drawing is at `path`.
-    fn pivot_and_axes_of(&self, path: &str) -> Option<(PyTriple, (PyTriple, PyTriple, PyTriple))> {
-        let mesh = self.textures.meshes.iter().find(|mesh| mesh.path == path)?;
-        let placed = mesh.pivot_and_axes();
-        let [x, y, z] = placed.axes.map(tuple_of);
-        Some((tuple_of(placed.pivot), (x, y, z)))
+        self.textures.mesh_paths.get(index).cloned()
     }
 }
 
@@ -441,6 +439,9 @@ type PyTriple = (f64, f64, f64);
 
 /// A pose as `SceneStage.pose_of` hands it over: its translate, rotate and scale.
 type PyPose = (PyTriple, PyTriple, PyTriple);
+
+/// A prim's pivot and its X, Y and Z axes, as `(pivot, (x, y, z))`.
+type PyPivotAndAxes = (PyTriple, (PyTriple, PyTriple, PyTriple));
 
 /// One material input as `SceneStage.material_inputs_of` hands it over.
 type PyMaterialInput<'py> = (&'static str, Option<Bound<'py, PyAny>>, Option<String>);

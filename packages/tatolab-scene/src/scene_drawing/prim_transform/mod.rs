@@ -12,7 +12,10 @@ use openusd::{gf, sdf, tf, usd};
 use super::{ancestors_and_self, number_of, triple_of};
 use crate::scene_refusal::SceneRefusal;
 
+mod pivot_and_axes;
 pub(crate) mod prim_pose;
+
+pub use pivot_and_axes::PivotAndAxes;
 
 /// The attribute that lists a prim's transform operations, in the order they apply.
 pub(crate) const XFORM_OP_ORDER: &str = "xformOpOrder";
