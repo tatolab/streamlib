@@ -199,7 +199,10 @@ fn a_head_occluder_under_an_anchor_sits_behind_the_heads_centre_wherever_the_anc
         .iter()
         .map(|position| f64::from(position[0]))
         .fold(f64::MIN, f64::max);
-    assert!((widest - 0.07).abs() < 1e-6, "7 cm to the side: {widest}");
+    assert!(
+        (widest - 0.076).abs() < 1e-6,
+        "7.6 cm to the side: {widest}"
+    );
     assert!(
         drawing
             .meshes

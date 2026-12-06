@@ -461,7 +461,8 @@ def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Ca
         "in the background. With no face in sight, the anchor holds where it last was. A "
         "`HeadOccluder` prim under the anchor hides what is behind the head, such as the arms "
         "of glasses, and is not drawn itself: it sits just behind the head's centre, `radii` "
-        "long (7, 11 and 7 cm unless set), behind the eyes and the nose's bridge, and its own "
+        "long (7.6, 11 and 7 cm unless set), just inside the temples and behind the eyes and "
+        "the nose's bridge, so glasses arms resting on the temples hide on the far side; its own "
         "transform moves it from there, turning about the anchor's point."
     ),
 )

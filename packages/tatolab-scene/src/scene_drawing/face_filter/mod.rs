@@ -56,10 +56,11 @@ const HEAD_CENTER: [f64; 3] = [0.0, 0.7, -2.5];
 const OCCLUDER_CENTRE: [f64; 3] = [0.0, 0.7, -3.5];
 
 /// How far a head occluder reaches from its centre, in centimetres, where it authors no
-/// `radii`: inside the temples and behind the eyes and the nose's bridge, so every point a
-/// face anchor attaches to but the head's centre stands in front of it and what rests on the
-/// face shows.
-const HEAD_RADII_DEFAULT: [f64; 3] = [7.0, 11.0, 7.0];
+/// `radii`: out to just inside the canonical face's temples, 7.7 cm to each side, so the far
+/// arm of a pair of glasses resting on them hides behind the head while the near arm shows,
+/// and behind the eyes and the nose's bridge, so every point a face anchor attaches to but the
+/// head's centre stands in front of it.
+const HEAD_RADII_DEFAULT: [f64; 3] = [7.6, 11.0, 7.0];
 
 /// How many rings and segments a head occluder's ellipsoid is made of.
 const OCCLUDER_RINGS: usize = 16;
