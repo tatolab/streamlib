@@ -548,15 +548,19 @@ def test_a_wired_number_drives_the_prims_attribute_live_and_saves_nothing(
     assert len(logged) == 1, "a wired number opens no stage again"
 
 
-def test_a_wire_into_an_unbound_prims_attribute_named_as_a_material_input_is_in_its_line(
+def test_wires_into_an_unbound_prims_attributes_named_as_material_inputs_are_in_its_line(
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
 
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="opacity", value=0.5)]
+    wired.elements = [
+        PrimInput(prim="/World/Lens", attribute=name, value=0.5) for name in tatolab.scene.MATERIAL_PROPERTIES
+    ]
     each_frame(ctx)
 
-    assert prims.writes[-1][-1] == "/World/Lens Sphere opacity=0.5"
+    assert prims.writes[-1][-1] == (
+        "/World/Lens Sphere diffuseColor=0.5 roughness=0.5 metallic=0.5 opacity=0.5 emissiveColor=0.5"
+    ), "even every material input's name, wired on an unbound prim, is an attribute a wire drives"
 
 
 def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path, logged: "list[str]"):

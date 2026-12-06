@@ -21,7 +21,7 @@ pub(crate) const XFORM_OP_ORDER: &str = "xformOpOrder";
 pub(crate) const RESET_XFORM_STACK: &str = "!resetXformStack!";
 
 /// The prefix of an entry of an `xformOpOrder` that applies the operation inverted.
-const INVERTED_OPERATION: &str = "!invert!";
+pub(crate) const INVERTED_OPERATION: &str = "!invert!";
 
 /// A rotation of `degrees` about the axis `axis` names.
 fn rotation_about(axis: char, degrees: f64) -> Mat4d {

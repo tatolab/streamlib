@@ -234,15 +234,13 @@ def the_edit_of_a_prim(edit: "dict[str, Any]") -> PrimEdit:
     return PrimEdit(path, pose, material)
 
 
-def line_of_the_prim(row: NodeContentsRow) -> str:
+def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
     """A prim's row as `<path> <type>`, with ` <name>=<value>` for each part of its pose that
-    does something, such as ` translate=(x, y, z)`, and each attribute a wire drives; its
-    material inputs, all of which a bound prim's row holds, are left to its row."""
+    does something, such as ` translate=(x, y, z)`, and each attribute a wire drives; the
+    material inputs of a prim `bound` to a Preview Surface are left to its row, and an unbound
+    prim's property named as one is an attribute a wire drives."""
     line = f"{row['path']} {row['kind'] or 'typeless'}"
     properties = row.get("properties", {})
-    # An unbound prim's row holds none of them, so a name it does hold is an attribute a wire
-    # drives.
-    bound = all(name in properties for name in MATERIAL_PROPERTIES)
     for name, value in properties.items():
         if (bound and name in MATERIAL_PROPERTIES) or _POSE_IDENTITY.get(name) == value:
             continue
@@ -435,8 +433,10 @@ def Scene(
             changed = True
         return changed
 
-    def hand_on_the_prims(ctx: RuntimeContextLimitedAccess, rows: "list[NodeContentsRow]") -> "list[str]":
-        lines = [line_of_the_prim(row) for row in rows]
+    def hand_on_the_prims(
+        ctx: RuntimeContextLimitedAccess, stage: _native.SceneStage, rows: "list[NodeContentsRow]"
+    ) -> "list[str]":
+        lines = [line_of_the_prim(row, stage.material_inputs_of(row["path"]) is not None) for row in rows]
         prims.write(lines)
         ctx.report_contents(rows)
         return lines
@@ -489,7 +489,7 @@ def Scene(
                 drive_the_wired_attributes(opened.stage, wired)
                 or edited_since_the_prims_were_handed_on
             ):
-                hand_on_the_prims(ctx, rows_of_the_prims(opened.stage, driving))
+                hand_on_the_prims(ctx, opened.stage, rows_of_the_prims(opened.stage, driving))
                 edited_since_the_prims_were_handed_on = False
             return
         try:
@@ -508,7 +508,7 @@ def Scene(
         opened, opened_from = opening, wanted
         edited_since_the_prims_were_handed_on = False
         overrides_on_their_way.clear()
-        lines = hand_on_the_prims(ctx, rows)
+        lines = hand_on_the_prims(ctx, opening.stage, rows)
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
         ctx.report_ready()
 

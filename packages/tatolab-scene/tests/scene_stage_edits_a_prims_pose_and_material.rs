@@ -632,11 +632,33 @@ def Xform "Spun"
     float xformOp:rotateZ = 30
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 }
+
+def Xform "Pivoted"
+{
+    double3 xformOp:translate:pivot = (1, 0, 0)
+    uniform token[] xformOpOrder = ["!invert!xformOp:translate:pivot"]
+}
 "#,
     );
     let stage = SceneStage::open(&source, "", &folder.path().join("scratch")).unwrap();
     stage.drive("/Spun", "xformOp:translate", 5.0).unwrap();
+    stage
+        .drive("/Pivoted", "xformOp:translate:pivot", 1.0)
+        .unwrap();
     let before = stage.overrides_usda().unwrap();
+    let pivoted = stage
+        .set_pose(
+            "/Pivoted",
+            PoseEdit {
+                rotate: Some([0.0, 0.0, 90.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&pivoted, SceneRefusal::PoseDrivenByAWire { attribute, .. } if attribute == "xformOp:translate:pivot"),
+        "an operation listed only inverted is checked by its attribute: {pivoted}"
+    );
 
     let refusal = stage
         .set_pose(

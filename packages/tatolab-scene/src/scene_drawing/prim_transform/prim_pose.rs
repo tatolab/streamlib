@@ -9,7 +9,7 @@
 use openusd::gf::{Mat4d, Vec3d};
 use openusd::{tf, usd};
 
-use super::{RESET_XFORM_STACK, local_transform_in_order, order_of, triple_of};
+use super::{INVERTED_OPERATION, RESET_XFORM_STACK, local_transform_in_order, order_of, triple_of};
 use crate::scene_refusal::SceneRefusal;
 
 /// The translate operation of USD's common transform operations.
@@ -132,12 +132,16 @@ impl OpOrder {
 }
 
 impl OpOrder {
-    /// The operations the order lists, without a `!resetXformStack!` it begins with.
+    /// The attributes of the operations the order lists, without a `!resetXformStack!` it
+    /// begins with, an inverted one named by its attribute.
     pub(crate) fn operations(&self) -> impl Iterator<Item = &str> {
         self.order
             .iter()
             .skip(usize::from(self.resets))
-            .map(tf::Token::as_str)
+            .map(|entry| {
+                let entry = entry.as_str();
+                entry.strip_prefix(INVERTED_OPERATION).unwrap_or(entry)
+            })
     }
 }
 
