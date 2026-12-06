@@ -195,6 +195,6 @@ class DrawingTextures:
         ]
         | None
     ):
-        """Where the mesh at `path` has its own origin in the stage's space, and the unit
-        directions its own X, Y and Z point along there, as `(pivot, (x, y, z))`; `None` when no
-        mesh of the drawing is at `path`."""
+        """Where the mesh at `path` has its own origin in the stage's space, and where its own
+        X, Y and Z go there, each as long as its transform scales it, as `(pivot, (x, y, z))`;
+        `None` when no mesh of the drawing is at `path`."""

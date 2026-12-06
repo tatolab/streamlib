@@ -14,9 +14,10 @@ pub struct PlacedMesh {
     pub world: Mat4d,
 }
 
-/// Where a mesh's own origin lies in the stage's space, and the directions its own X, Y and Z
-/// point along there, each unit length. An axis its transform scales to nothing points along
-/// the stage's own axis of the same name.
+/// Where a mesh's own origin lies in the stage's space, and where its own X, Y and Z go there,
+/// each as long as its transform scales it, so an editor can undo the scale above the mesh. An
+/// axis its transform scales to nothing points along the stage's own axis of the same name, at
+/// unit length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PivotAndAxes {
     pub pivot: Vec3d,
@@ -28,7 +29,7 @@ impl PlacedMesh {
         let axis = |direction: [f64; 3]| {
             let along = self.world.transform_dir(direction.into());
             if along.length() > f64::EPSILON {
-                along.normalize()
+                along
             } else {
                 direction.into()
             }

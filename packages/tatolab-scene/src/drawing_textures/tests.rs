@@ -441,7 +441,7 @@ fn the_view_and_projection_multiply_to_the_matrix_the_shader_reads() {
 }
 
 #[test]
-fn a_meshs_pivot_and_axes_are_its_own_origin_and_axes_in_the_stage() {
+fn a_meshs_pivot_and_axes_are_its_own_origin_and_axes_in_the_stage_at_their_scaled_lengths() {
     let mut drawing = a_drawing();
     drawing.meshes[0].world = Mat4d::scale([2.0, 2.0, 2.0])
         * Mat4d::rotation_z(std::f64::consts::FRAC_PI_2)
@@ -450,9 +450,9 @@ fn a_meshs_pivot_and_axes_are_its_own_origin_and_axes_in_the_stage() {
     let PivotAndAxes { pivot, axes } = textures.meshes[0].pivot_and_axes();
     let close = |got: Vec3d, want: [f64; 3]| (got - Vec3d::from(want)).length() < 1e-9;
     assert!(close(pivot, [2.0, 1.0, 0.0]), "{pivot:?}");
-    assert!(close(axes[0], [0.0, 1.0, 0.0]), "{axes:?}");
-    assert!(close(axes[1], [-1.0, 0.0, 0.0]), "{axes:?}");
-    assert!(close(axes[2], [0.0, 0.0, 1.0]), "{axes:?}");
+    assert!(close(axes[0], [0.0, 2.0, 0.0]), "{axes:?}");
+    assert!(close(axes[1], [-2.0, 0.0, 0.0]), "{axes:?}");
+    assert!(close(axes[2], [0.0, 0.0, 2.0]), "{axes:?}");
 }
 
 #[test]
@@ -462,5 +462,5 @@ fn an_axis_scaled_to_nothing_points_along_the_stages_own() {
     let textures = DrawingTextures::of(&drawing, None);
     let PivotAndAxes { axes, .. } = textures.meshes[0].pivot_and_axes();
     assert_eq!(axes[1], Vec3d::from([0.0, 1.0, 0.0]));
-    assert!((axes[0] - Vec3d::from([1.0, 0.0, 0.0])).length() < 1e-12);
+    assert!((axes[0] - Vec3d::from([2.0, 0.0, 0.0])).length() < 1e-12);
 }
