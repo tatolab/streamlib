@@ -177,16 +177,44 @@ impl Buffer {
 
     /// Copy `bytes` into the start of this buffer's mapping, or say why they
     /// could not be.
+    pub fn write_from(&self, bytes: &[u8]) -> Result<()> {
+        self.write_at(0, bytes)
+    }
+
+    /// Copy `bytes` into this buffer's mapping from byte `offset` on, or say
+    /// why they could not be.
     ///
     /// The one safe door onto the mapping, so the null check, the length check
     /// and the safety argument live on the type that owns it rather than in
     /// each caller.
-    pub fn write_from(&self, bytes: &[u8]) -> Result<()> {
-        if bytes.len() as u64 > self.byte_size() {
+    pub fn write_at(&self, offset: u64, bytes: &[u8]) -> Result<()> {
+        let mapped = self.mapped_range(offset, bytes.len() as u64)?;
+        // SAFETY: `mapped_range` proved the mapping holds `bytes.len()` bytes
+        // from `mapped`, and `bytes` is a separate allocation the caller owns.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapped, bytes.len()) };
+        Ok(())
+    }
+
+    /// Set every byte of this buffer's mapping to zero, or say why it could
+    /// not be.
+    pub fn write_zeros(&self) -> Result<()> {
+        let mapped = self.mapped_range(0, self.byte_size())?;
+        // SAFETY: `mapped_range` proved the mapping holds `byte_size()` bytes
+        // from `mapped`.
+        unsafe { std::ptr::write_bytes(mapped, 0, self.byte_size() as usize) };
+        Ok(())
+    }
+
+    /// Where the mapping holds `length` bytes from byte `offset` on, refused
+    /// when it does not or the buffer is not host-mapped.
+    pub(crate) fn mapped_range(&self, offset: u64, length: u64) -> Result<*mut u8> {
+        if offset
+            .checked_add(length)
+            .is_none_or(|end| end > self.byte_size())
+        {
             return Err(Error::GpuError(format!(
-                "this buffer holds {} bytes and {} were offered",
+                "this buffer holds {} bytes and {length} were offered from byte {offset}",
                 self.byte_size(),
-                bytes.len()
             )));
         }
         let mapped = self.mapped_ptr();
@@ -195,11 +223,9 @@ impl Buffer {
                 "this buffer is not host-mapped, so nothing can be written into it".into(),
             ));
         }
-        // SAFETY: the mapping is `byte_size()` bytes long, which the check
-        // above proved holds every byte offered, and `bytes` is a separate
-        // allocation the caller owns.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapped, bytes.len()) };
-        Ok(())
+        // SAFETY: `offset` is at most `byte_size()`, checked above, so the
+        // result stays inside the mapping or one past its end.
+        Ok(unsafe { mapped.add(offset as usize) })
     }
 
     /// Number of handles sharing this buffer's host `Arc`. Engine-internal — a

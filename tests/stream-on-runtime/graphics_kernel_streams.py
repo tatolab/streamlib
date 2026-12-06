@@ -20,6 +20,7 @@ from graphics_kernel_probes import (
     GraphicsPassShapeRefusalProbe,
     GraphicsStageMismatchProbe,
     IndexedQuadsFrameProducer,
+    RefilledIndexedQuadsFrameProducer,
     RenderedFrameCpuReader,
     RenderedTextureFrameProducer,
 )
@@ -76,6 +77,17 @@ def depth_tested_quads_frame_read_through_cpu_downstream(stream_builder: StreamB
 @graph_generator
 def indexed_quads_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
     producer = stream_builder.add(IndexedQuadsFrameProducer)
+    reader = stream_builder.add(RenderedFrameCpuReader)
+    stream_builder.connect(
+        producer.output("video_to_downstream"), reader.input("video_from_upstream")
+    )
+
+
+@graph_generator
+def refilled_indexed_quads_frame_read_through_cpu_downstream(
+    stream_builder: StreamBuilder,
+) -> None:
+    producer = stream_builder.add(RefilledIndexedQuadsFrameProducer)
     reader = stream_builder.add(RenderedFrameCpuReader)
     stream_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")

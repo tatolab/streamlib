@@ -20,7 +20,9 @@ mod runtime_context;
 mod store_scoped_to_this_node;
 
 pub(crate) use format_vocabulary::parse_pixel_format_name;
-pub(crate) use geometry_buffer::PythonGeometryBuffer;
+pub(crate) use geometry_buffer::{
+    PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
+};
 pub(crate) use gpu_context::{
     PooledGpuFrameClaimHeldByARead, PythonGpuContextFullAccess, PythonGpuContextLimitedAccess,
     gpu_operation_error,

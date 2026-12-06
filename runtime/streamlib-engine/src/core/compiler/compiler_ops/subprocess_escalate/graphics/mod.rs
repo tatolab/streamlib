@@ -15,10 +15,11 @@ mod pipeline_state_from_wire;
 mod tests;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use geometry_buffers::handle_create_geometry_buffer;
+pub(super) use geometry_buffers::{handle_create_geometry_buffer, handle_refill_geometry_buffer};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use linux_and_macos::{handle_register_graphics_kernel, handle_run_graphics_draw};
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) use neither_linux_nor_macos::{
-    handle_create_geometry_buffer, handle_register_graphics_kernel, handle_run_graphics_draw,
+    handle_create_geometry_buffer, handle_refill_geometry_buffer, handle_register_graphics_kernel,
+    handle_run_graphics_draw,
 };

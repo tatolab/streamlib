@@ -3,24 +3,28 @@
 
 //! The vertex and index buffers a helper fills and a draw pulls from.
 //!
-//! A helper creates a geometry buffer from bytes it sends; the parent-wide
-//! buffer map names it by surface id, as it names a tensor storage buffer. A
-//! draw resolves every buffer it names and checks each against the kernel's
-//! vertex input before anything binds, so an index past the end of a vertex
-//! buffer is refused by name rather than read out of bounds on the GPU.
+//! A helper creates a geometry buffer, every byte zero, and fills it, whole or
+//! in part and as often as it likes, through a pixel buffer it acquired and
+//! wrote: the parent copies from its own mapping of that pixel buffer, so the
+//! helper never reaches the geometry buffer's memory. A draw resolves every
+//! buffer it names among those the drawing helper holds and checks each
+//! against the kernel's vertex input before anything binds, so an index past
+//! the end of a vertex buffer is refused by name rather than read out of
+//! bounds on the GPU. One helper's escalate requests run one at a time, and a
+//! draw retires before it is answered, so no refill lands while a draw reads
+//! the buffer.
 
 use super::super::handle_lifecycle::{EscalateHandleRegistry, RegisteredHandle};
-use super::super::hex_encoded_wire_bytes::decode_hex;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
-    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawDrawKind,
-    EscalateRequestRunGraphicsDrawIndexBufferIndexType,
+    EscalateRequestRefillGeometryBuffer, EscalateRequestRunGraphicsDraw,
+    EscalateRequestRunGraphicsDrawDrawKind, EscalateRequestRunGraphicsDrawIndexBufferIndexType,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
-use crate::core::context::{GpuContext, GpuContextLimitedAccess, OneOffAcquisitionShape};
+use crate::core::context::{GpuContextLimitedAccess, OneOffAcquisitionShape};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
     Buffer, BufferUsages, IndexType, VertexInputAttribute, VertexInputBinding, VertexInputRate,
@@ -28,9 +32,9 @@ use crate::core::rhi::{
 };
 use crate::vulkan::rhi::VulkanBufferLike as _;
 
-/// Create one geometry buffer filled with the helper's bytes, counted against
-/// the node's one-offs of its size and usage, and answer the surface id it is
-/// registered under.
+/// Create one geometry buffer, every byte zero, counted against the node's
+/// one-offs of its size and usage, and answer the surface id it is registered
+/// under.
 pub(in super::super) fn handle_create_geometry_buffer(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -55,11 +59,10 @@ fn create_geometry_buffer(
     registry: &EscalateHandleRegistry,
     req: &EscalateRequestCreateGeometryBuffer,
 ) -> Result<String> {
-    let contents = decode_hex(&req.data_hex)
-        .map_err(|e| Error::Configuration(format!("data_hex does not decode: {e}")))?;
-    if contents.is_empty() {
+    let byte_size = parse_byte_count("byte_size", &req.byte_size)?;
+    if byte_size == 0 {
         return Err(Error::Configuration(
-            "data_hex is empty; a geometry buffer holds at least one byte".to_string(),
+            "byte_size is 0; a geometry buffer holds at least one byte".to_string(),
         ));
     }
     if req.usage.is_empty() {
@@ -68,29 +71,106 @@ fn create_geometry_buffer(
         ));
     }
     let usages = buffer_usages_of_the_wire(&req.usage);
-    let byte_size = contents.len() as u64;
     registry.acquire_a_one_off_for_the_helper_counted_under_its_shape(
         sandbox,
         OneOffAcquisitionShape::Buffer { byte_size, usages },
         |full| {
             let host = full.host_inner();
             let buffer = host.acquire_buffer(byte_size, usages)?;
-            let mapped = buffer.mapped_ptr();
-            if mapped.is_null() {
-                return Err(Error::GpuError(
-                    "the geometry buffer allocated without a host mapping to fill it through"
-                        .to_string(),
-                ));
-            }
-            // SAFETY: `mapped` is the persistent HOST_VISIBLE | HOST_COHERENT
-            // mapping of a buffer exactly `contents.len()` bytes long, which
-            // nothing else can reach before it is registered below.
-            unsafe { std::ptr::copy_nonoverlapping(contents.as_ptr(), mapped, contents.len()) };
+            // Zeroed before anything can reach it, so a draw never reads what
+            // the memory last held for somebody else.
+            buffer.write_zeros()?;
             let handle_id = uuid::Uuid::new_v4().to_string();
             host.register_buffer_in_the_parent_wide_map(&handle_id, buffer.clone());
             Ok((handle_id, RegisteredHandle::Buffer { buffer }))
         },
     )
+}
+
+/// Copy the bytes the helper wrote into a pixel buffer it holds into a
+/// geometry buffer it holds.
+pub(in super::super) fn handle_refill_geometry_buffer(
+    registry: &EscalateHandleRegistry,
+    rid: String,
+    req: EscalateRequestRefillGeometryBuffer,
+) -> EscalateResponse {
+    match refill_geometry_buffer(registry, &req) {
+        Ok(()) => EscalateResponse::Ok(EscalateResponseOk {
+            request_id: rid,
+            handle_id: req.surface_id,
+            ..Default::default()
+        }),
+        Err(e) => EscalateResponse::Err(EscalateResponseErr {
+            request_id: rid,
+            message: format!("refill_geometry_buffer refused: {e}"),
+        }),
+    }
+}
+
+fn refill_geometry_buffer(
+    registry: &EscalateHandleRegistry,
+    req: &EscalateRequestRefillGeometryBuffer,
+) -> Result<()> {
+    let byte_offset = parse_byte_count("byte_offset", &req.byte_offset)?;
+    let byte_count = parse_byte_count("byte_count", &req.byte_count)?;
+    let destination = geometry_buffer_the_helper_holds(registry, "the refill", &req.surface_id)?;
+    let staging =
+        registry.read_the_one_off_held_under(&req.staging_surface_id, |held| match held {
+            Some(RegisteredHandle::PixelBuffer(staging)) => Ok(staging.clone()),
+            _ => Err(Error::Configuration(format!(
+                "staging_surface_id {:?} names no pixel buffer this helper holds",
+                req.staging_surface_id
+            ))),
+        })?;
+    let staging_size = staging.plane_size(0);
+    if byte_count > staging_size {
+        return Err(Error::Configuration(format!(
+            "byte_count {byte_count} is more than the {staging_size} byte(s) the staging pixel \
+             buffer holds"
+        )));
+    }
+    let source = staging.plane_base_address(0);
+    if source.is_null() {
+        return Err(Error::GpuError(
+            "the staging pixel buffer has no host mapping to copy from".to_string(),
+        ));
+    }
+    let landing = destination.mapped_range(byte_offset, byte_count).map_err(|_| {
+        Error::Configuration(format!(
+            "{byte_count} byte(s) from byte {byte_offset} do not fit the geometry buffer, which \
+             holds {}",
+            destination.byte_size()
+        ))
+    })?;
+    // SAFETY: `source` maps at least `staging_size >= byte_count` bytes, and
+    // `landing` at least `byte_count`, both checked above. They are two
+    // allocations, and the copy is a raw one because the helper may still be
+    // writing the staging's pages: what it copies is whatever they hold.
+    unsafe { std::ptr::copy_nonoverlapping(source.cast_const(), landing, byte_count as usize) };
+    Ok(())
+}
+
+fn parse_byte_count(what: &str, count: &str) -> Result<u64> {
+    count.parse::<u64>().map_err(|_| {
+        Error::Configuration(format!(
+            "{what} {count:?} is not a byte count (a decimal string)"
+        ))
+    })
+}
+
+/// The geometry buffer `surface_id` names among those this helper holds.
+fn geometry_buffer_the_helper_holds(
+    registry: &EscalateHandleRegistry,
+    what: &str,
+    surface_id: &str,
+) -> Result<Buffer> {
+    registry.read_the_one_off_held_under(surface_id, |held| match held {
+        Some(RegisteredHandle::Buffer { buffer }) => Ok(buffer.clone()),
+        _ => Err(Error::Configuration(format!(
+            "{what} names surface {surface_id:?}, which is not a geometry buffer this helper \
+             holds"
+        ))),
+    })
 }
 
 fn buffer_usages_of_the_wire(usage: &[EscalateGeometryBufferUsage]) -> BufferUsages {
@@ -127,7 +207,7 @@ pub(super) struct GeometryBoundForOneDraw {
 /// Resolve the draw's vertex and index buffers and check that every vertex
 /// and instance the draw reads lies inside them, before anything binds.
 pub(super) fn resolve_and_check_the_geometry_of_one_draw(
-    host_gpu_context: &GpuContext,
+    registry: &EscalateHandleRegistry,
     vertex_input: &VertexInputState,
     req: &EscalateRequestRunGraphicsDraw,
 ) -> Result<GeometryBoundForOneDraw> {
@@ -164,7 +244,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw(
         }
         let what = format!("vertex binding {}", supplied.binding);
         let buffer = resolve_geometry_buffer(
-            host_gpu_context,
+            registry,
             &what,
             &supplied.surface_uuid,
             BufferUsages::VERTEX,
@@ -209,7 +289,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw(
                 EscalateRequestRunGraphicsDrawIndexBufferIndexType::Uint32 => IndexType::Uint32,
             };
             let buffer = resolve_geometry_buffer(
-                host_gpu_context,
+                registry,
                 "the index buffer",
                 &supplied.surface_uuid,
                 BufferUsages::INDEX,
@@ -265,22 +345,16 @@ fn declared_binding_list(declared_bindings: &[VertexInputBinding]) -> String {
         .join(", ")
 }
 
-/// The geometry buffer `surface_id` names, refused unless it was created for
-/// `role` — checked here, before its contents are read as that role.
+/// The geometry buffer `surface_id` names among those the drawing helper
+/// holds, refused unless it was created for `role` — checked here, before its
+/// contents are read as that role.
 fn resolve_geometry_buffer(
-    host_gpu_context: &GpuContext,
+    registry: &EscalateHandleRegistry,
     what: &str,
     surface_id: &str,
     role: BufferUsages,
 ) -> Result<Buffer> {
-    let buffer = host_gpu_context
-        .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
-        .map_err(|e| {
-            Error::Configuration(format!(
-                "{what} names surface {surface_id:?}, which is not a geometry buffer this graph \
-                 can resolve: {e}"
-            ))
-        })?;
+    let buffer = geometry_buffer_the_helper_holds(registry, what, surface_id)?;
     buffer.vk_buffer_bound_as(role, || what.to_string())?;
     Ok(buffer)
 }
@@ -432,8 +506,10 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
         ));
     }
     // SAFETY: a geometry buffer is a persistent HOST_VISIBLE | HOST_COHERENT
-    // mapping of `byte_size` bytes, written once when it was created and never
-    // by the GPU; `read_start..read_end` lies inside it, checked above.
+    // mapping of `byte_size` bytes, written only by a refill, which runs on
+    // the same helper's escalate worker as this draw and so never alongside
+    // it, and never by the GPU; `read_start..read_end` lies inside it, checked
+    // above.
     let index_bytes = unsafe {
         std::slice::from_raw_parts(
             mapped.add(read_start as usize).cast_const(),

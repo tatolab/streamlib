@@ -836,15 +836,15 @@ pub(crate) enum EscalateGeometryBufferUsage {
     Vertex,
 }
 
-/// Create a buffer a draw pulls vertices or indices from, filled with the bytes
-/// the helper sends and named by the surface id the answer carries. The helper
-/// releases it with `release_handle`.
+/// Create a buffer a draw pulls vertices or indices from, every byte zero,
+/// named by the surface id the answer carries. The helper fills it with
+/// `refill_geometry_buffer` and releases it with `release_handle`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestCreateGeometryBuffer {
-    /// The buffer's contents, lowercase hex. Its length is the buffer's size,
-    /// so an empty one is an `err` response.
-    pub(crate) data_hex: String,
+    /// How many bytes the buffer holds, a decimal string; zero is an `err`
+    /// response.
+    pub(crate) byte_size: String,
 
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
@@ -852,4 +852,26 @@ pub(crate) struct EscalateRequestCreateGeometryBuffer {
     /// What a draw may bind the buffer as: a non-empty array drawn from
     /// `vertex` and `index`.
     pub(crate) usage: Vec<EscalateGeometryBufferUsage>,
+}
+
+/// Copy the first `byte_count` bytes of a pixel buffer the helper acquired and
+/// wrote into a geometry buffer it created, from byte `byte_offset` of the
+/// geometry buffer on. Both must be held by the helper asking.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestRefillGeometryBuffer {
+    /// How many bytes to copy, a decimal string.
+    pub(crate) byte_count: String,
+
+    /// Where in the geometry buffer the bytes land, a decimal string.
+    pub(crate) byte_offset: String,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+
+    /// The surface id of the pixel buffer the bytes are copied from.
+    pub(crate) staging_surface_id: String,
+
+    /// The surface id of the geometry buffer the bytes are copied into.
+    pub(crate) surface_id: String,
 }

@@ -370,7 +370,6 @@ impl EscalateHandleRegistry {
     }
 
     /// Read the one-off held under `handle_id` with the registry's lock held.
-    #[cfg(test)]
     pub(crate) fn read_the_one_off_held_under<Answer>(
         &self,
         handle_id: &str,

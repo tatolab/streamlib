@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::super::handle_escalate_op;
-use super::super::handle_lifecycle::EscalateHandleRegistry;
+use super::super::handle_lifecycle::{EscalateHandleRegistry, RegisteredHandle};
 use super::super::kernel_shader_stage_source::{SPIRV_MAGIC_LE, registered_shader_stage_source};
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
@@ -12,7 +12,8 @@ use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphi
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGeometryBufferUsage, EscalateGraphicsBindingKind, EscalateRequestCreateGeometryBuffer,
+    EscalateGeometryBufferUsage, EscalateGraphicsBindingKind, EscalateRequestAcquirePixelBuffer,
+    EscalateRequestCreateGeometryBuffer, EscalateRequestRefillGeometryBuffer,
     EscalateRequestRegisterGraphicsKernel, EscalateRequestRegisterGraphicsKernelBinding,
     EscalateRequestRegisterGraphicsKernelPipelineState,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
@@ -282,23 +283,104 @@ fn depth_tested_with(
     pipeline_state.depth_write = true;
 }
 
+/// Answer one escalate op through the handler.
+fn answered(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    op: EscalateRequest,
+) -> EscalateResponse {
+    handle_escalate_op(
+        sandbox,
+        registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        op,
+    )
+    .expect("must produce a response")
+}
+
+/// A `gray8` pixel buffer one row long holding `contents` at its start, as a
+/// helper stages the bytes of a refill; answered with its surface id.
+fn staged_in_a_pixel_buffer(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    contents: &[u8],
+) -> String {
+    let acquired = answered(
+        sandbox,
+        registry,
+        EscalateRequest::AcquirePixelBuffer(EscalateRequestAcquirePixelBuffer {
+            request_id: "acquire-staging".to_string(),
+            format: "gray8".to_string(),
+            width: contents.len().max(1) as u32,
+            height: 1,
+        }),
+    );
+    let EscalateResponse::Ok(ok) = acquired else {
+        panic!("acquiring the staging pixel buffer failed: {acquired:?}");
+    };
+    registry.read_the_one_off_held_under(&ok.handle_id, |held| {
+        let Some(RegisteredHandle::PixelBuffer(staging)) = held else {
+            panic!("the staging is not a pixel buffer");
+        };
+        let mut plane = vec![0u8; staging.plane_size(0) as usize];
+        plane[..contents.len()].copy_from_slice(contents);
+        staging
+            .write_this_plane_from(0, &plane)
+            .expect("the staging takes the bytes");
+    });
+    ok.handle_id
+}
+
+/// Copy `contents` into the geometry buffer `surface_id` from `byte_offset`
+/// on, through a staging pixel buffer released after.
+fn refill_geometry_buffer(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    surface_id: &str,
+    byte_offset: u64,
+    contents: &[u8],
+) -> EscalateResponse {
+    let staging_surface_id = staged_in_a_pixel_buffer(sandbox, registry, contents);
+    let refilled = answered(
+        sandbox,
+        registry,
+        EscalateRequest::RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer {
+            request_id: "refill-geometry".to_string(),
+            surface_id: surface_id.to_string(),
+            staging_surface_id: staging_surface_id.clone(),
+            byte_offset: byte_offset.to_string(),
+            byte_count: contents.len().to_string(),
+        }),
+    );
+    registry.remove_handle(&staging_surface_id);
+    refilled
+}
+
+/// Create a geometry buffer of `contents.len()` bytes and fill it with them,
+/// as a helper does; answered with the create's answer, or the refill's
+/// refusal.
 fn create_geometry_buffer(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     contents: &[u8],
     usage: Vec<EscalateGeometryBufferUsage>,
 ) -> EscalateResponse {
-    handle_escalate_op(
+    let created = answered(
         sandbox,
         registry,
-        &WhatAHelperPlacedNodeReaches::default(),
         EscalateRequest::CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer {
             request_id: "create-geometry".to_string(),
-            data_hex: hex_of(contents),
+            byte_size: contents.len().to_string(),
             usage,
         }),
-    )
-    .expect("must produce a response")
+    );
+    let EscalateResponse::Ok(ok) = &created else {
+        return created;
+    };
+    match refill_geometry_buffer(sandbox, registry, &ok.handle_id, 0, contents) {
+        EscalateResponse::Ok(_) => created,
+        refused => refused,
+    }
 }
 
 fn create_geometry_buffer_or_panic(

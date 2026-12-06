@@ -24,6 +24,7 @@ use crate::python_node_context::kernel_wire_encoding::{
 };
 use crate::python_node_context::kernels::PythonComputeKernel;
 use crate::python_node_context::{
+    PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
     escalate_scope_cannot_cross_the_process_boundary_error,
     gpu_unreachable_from_a_helper_process_error,
 };
@@ -240,6 +241,30 @@ impl PythonGpuContextLimitedAccess {
                 pool_key,
                 rotation_depth,
             }),
+        )
+    }
+
+    /// Create a buffer a graphics draw pulls vertices or indices from, of
+    /// `byte_size` bytes, or of `data`'s length, with `data` written at its
+    /// start and every other byte zero.
+    ///
+    /// `usage` is some of `"vertex"` and `"index"`: a draw binds the buffer in
+    /// those roles and is refused in any other. Allowed while a frame runs; it
+    /// lives as long as the returned object does, and `write` fills it again.
+    #[pyo3(signature = (data, usage, byte_size = None))]
+    fn create_geometry_buffer(
+        &self,
+        python: Python<'_>,
+        data: Option<&[u8]>,
+        usage: Vec<String>,
+        byte_size: Option<u64>,
+    ) -> PyResult<PythonGeometryBuffer> {
+        create_geometry_buffer_through_the_helper_process_exchange(
+            self.helper_process_exchange_client.as_ref(),
+            python,
+            data,
+            &usage,
+            byte_size,
         )
     }
 
