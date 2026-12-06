@@ -90,6 +90,17 @@ impl PrimPose {
     }
 }
 
+/// The name of the part of a pose the common operation `operation` sets, `translate`, `rotate`
+/// or `scale`, as `PrimPose`'s fields are named, or `None` for any other operation.
+pub(crate) fn part_name(operation: &str) -> Option<&'static str> {
+    match operation {
+        TRANSLATE_OP => Some("translate"),
+        ROTATE_XYZ_OP => Some("rotate"),
+        SCALE_OP => Some("scale"),
+        _ => None,
+    }
+}
+
 /// A prim's `xformOpOrder`, read once: what it lists, whether a `!resetXformStack!` comes
 /// first, and which of USD's common operations it lists, in their order and none twice, where
 /// those are all it lists.

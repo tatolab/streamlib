@@ -321,15 +321,8 @@ impl SceneStage {
         let Some((_, ops)) = self.transformable_prim(prim_path)? else {
             return Ok(None);
         };
-        if !ops.order.iter().any(|op| op.as_str() == attribute) {
-            return Ok(None);
-        }
-        Ok(match attribute {
-            prim_pose::TRANSLATE_OP => Some("translate"),
-            prim_pose::ROTATE_XYZ_OP => Some("rotate"),
-            prim_pose::SCALE_OP => Some("scale"),
-            _ => None,
-        })
+        let listed = ops.order.iter().any(|op| op.as_str() == attribute);
+        Ok(listed.then(|| prim_pose::part_name(attribute)).flatten())
     }
 
     /// Where the prim at `prim_path` has its own origin and axes in the stage, as an editor draws
