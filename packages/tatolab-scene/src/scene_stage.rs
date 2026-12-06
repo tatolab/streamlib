@@ -220,8 +220,8 @@ impl SceneStage {
         world_transform(&self.stage, prim.path())
     }
 
-    /// Every prim the stage defines, parents before their children; a prim only an override
-    /// names, such as an edit of a prim of another scene, is none.
+    /// Every prim the stage defines, parents before their children; a prim that only an `over`
+    /// names, such as an edit of another scene's prim, is left out.
     pub fn prims(&self) -> Result<Vec<ScenePrim>, SceneRefusal> {
         let mut prims = Vec::new();
         for prim in self.composed_prims()? {

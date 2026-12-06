@@ -32,7 +32,7 @@ class SceneStage:
 
     def prims(self) -> list[tuple[str, str]]:
         """Every prim the stage defines as `(path, type_name)`, parents before their children; a
-        prim only an override names is none."""
+        prim that only an `over` names is left out."""
 
     def overridden_prims_the_scene_lacks(self) -> list[str]:
         """The paths of the topmost prims the override layer edits that the stage does not

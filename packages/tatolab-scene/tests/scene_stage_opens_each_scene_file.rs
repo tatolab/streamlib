@@ -473,3 +473,23 @@ fn a_scene_with_every_prim_its_edits_name_lacks_none() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn an_over_the_scene_file_itself_holds_is_no_prim_and_no_edit_it_lacks() {
+    let folder = tempfile::tempdir().unwrap();
+    let room = written(
+        folder.path(),
+        "room.usda",
+        format!("{A_ROOM_USDA}\nover \"Extra\"\n{{\n    over \"Thing\"\n    {{\n    }}\n}}\n")
+            .as_bytes(),
+    );
+
+    let stage = SceneStage::open(&room, "", &folder.path().join("scratch")).unwrap();
+
+    assert_eq!(stage.prims().unwrap(), the_room_prims());
+    assert_eq!(
+        stage.overridden_prims_the_scene_lacks().unwrap(),
+        Vec::<String>::new(),
+        "only an edit in the override layer is one"
+    );
+}
