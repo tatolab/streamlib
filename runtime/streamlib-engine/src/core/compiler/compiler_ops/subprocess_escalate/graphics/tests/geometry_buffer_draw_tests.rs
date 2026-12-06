@@ -427,19 +427,23 @@ fn a_refill_waits_while_a_draw_holds_its_helpers_geometry_buffers() {
     std::thread::scope(|scope| {
         let held_as_a_draw_holds_it = registry.hold_the_geometry_buffers();
         let (answer_sender, answer) = std::sync::mpsc::channel();
-        scope.spawn(|| {
-            let refilled = answered(
-                &sandbox,
-                &registry,
-                EscalateRequest::RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer {
-                    request_id: "refill-while-held".to_string(),
-                    surface_id: surface_id.clone(),
-                    staging_surface_id: staging_surface_id.clone(),
-                    byte_offset: "0".to_string(),
-                    byte_count: "8".to_string(),
-                }),
-            );
-            answer_sender.send(refilled).expect("the test is listening");
+        scope.spawn({
+            let (sandbox, registry) = (&sandbox, &registry);
+            let (surface_id, staging_surface_id) = (surface_id.clone(), staging_surface_id.clone());
+            move || {
+                let refilled = answered(
+                    sandbox,
+                    registry,
+                    EscalateRequest::RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer {
+                        request_id: "refill-while-held".to_string(),
+                        surface_id,
+                        staging_surface_id,
+                        byte_offset: "0".to_string(),
+                        byte_count: "8".to_string(),
+                    }),
+                );
+                answer_sender.send(refilled).expect("the test is listening");
+            }
         });
 
         assert!(
