@@ -413,20 +413,28 @@ def SceneRender(
             following = _OpenedStage(state)
         else:
             following = opened
+        # The state the open stage held, followed again should the new one not be drawn, so the
+        # prims it places for the editor view are where the picture shows them.
+        kept = following.state if following is opened else None
         following.follow(state)
-        textures = following.stage.drawing_textures()
-        framed = following.framed if following.framed is not None else textures.bounds
         try:
-            uploaded_bindings = uploaded.upload(ctx.gpu_limited_access, textures)
+            textures = following.stage.drawing_textures()
+            framed = following.framed if following.framed is not None else textures.bounds
+            try:
+                uploaded_bindings = uploaded.upload(ctx.gpu_limited_access, textures)
+            except Exception:
+                # The upload may have written part of the new drawing over the textures the
+                # last one reads, so they are written again from the last one.
+                uploaded.forget_what_was_written()
+                if drawing_textures is not None:
+                    try:
+                        bindings = uploaded.upload(ctx.gpu_limited_access, drawing_textures)
+                    except RuntimeError:
+                        drawing_textures = None
+                raise
         except Exception:
-            # The upload may have written part of the new drawing over the textures the last
-            # one reads, so they are written again from the last one.
-            uploaded.forget_what_was_written()
-            if drawing_textures is not None:
-                try:
-                    bindings = uploaded.upload(ctx.gpu_limited_access, drawing_textures)
-                except RuntimeError:
-                    drawing_textures = None
+            if kept is not None:
+                following.follow(kept)
             raise
         # Everything is in hand: the stage, its drawing and its bindings change together.
         opened, drawing_textures, bindings = following, textures, uploaded_bindings

@@ -499,6 +499,27 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
 
+def test_a_drawing_the_gpu_refuses_leaves_the_editor_view_placing_prims_where_the_last_one_drew_them(
+    tmp_path: Path,
+):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    editor.view_prim.value = "/World/Floor"
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    ctx.gpu_limited_access.refusing = "rgba32_float"
+    raised_floor_and_a_crowd = THE_FLOOR_RAISED + a_crowd_of_triangles(triangles_in_a_corner_row() + 1).replace(
+        "#usda 1.0\n", ""
+    )
+    states.waiting.append(SceneState(room, raised_floor_and_a_crowd))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "refused" in ctx.not_ready[-1]
+    assert ctx.contents_reports[-1][0]["properties"]["shown"]["pivot"] == [0.0, 0.0, 0.0]
+
+
 def triangles_in_a_corner_row() -> int:
     textures = _native.DrawingTextures
     return textures.DATA_TEXTURE_WIDTH // textures.TEXELS_PER_CORNER // 3
