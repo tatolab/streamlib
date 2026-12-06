@@ -462,6 +462,16 @@ class StoreScopedToThisNode(Protocol):
         ...
 
 
+class WiredProperty(TypedDict):
+    """Where the wire driving a property of a `NodeContentsRow` comes in: an element of one of
+    the node's pin groups, such as a Scene's `prim_inputs`."""
+
+    #: The node's input the wire comes in on, by name, such as `prim_inputs`.
+    input: str
+    #: Which element of that input, from 0.
+    element: int
+
+
 class NodeContentsRow(TypedDict):
     """One thing a node holds inside it, such as a prim of a scene, as `report_contents` takes
     it and the graph shows it on the node."""
@@ -472,6 +482,8 @@ class NodeContentsRow(TypedDict):
     kind: str
     #: What a client shows and edits on it, by name, as JSON values, such as `{"translate": [1, 0, 0]}`.
     properties: NotRequired["dict[str, Any]"]
+    #: Its properties a wire into the node drives, by name, each with the element that drives it.
+    wired: NotRequired["dict[str, WiredProperty]"]
 
 
 class _RuntimeContextMembersBothCapabilitiesShare(Protocol):

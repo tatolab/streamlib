@@ -110,6 +110,21 @@ pub struct NodeContentsRowOnTheWire {
     /// has none.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub properties: Map<String, Value>,
+    /// Its properties a wire into the node drives, by name, each with the element of the
+    /// node's input that drives it; empty where a wire drives none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wired: BTreeMap<String, WiredPropertyOnTheWire>,
+}
+
+/// Where the wire driving a node's contents row's property comes in: an element of one of the
+/// node's pin groups, such as a Scene's `prim_inputs`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct WiredPropertyOnTheWire {
+    /// The node's input the wire comes in on, by name, such as `prim_inputs`.
+    pub input: String,
+    /// Which element of that input, from 0.
+    pub element: u32,
 }
 
 /// The schema of a string that is always present and may be null.

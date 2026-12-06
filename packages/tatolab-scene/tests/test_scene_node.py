@@ -681,8 +681,8 @@ def test_an_edit_that_opens_the_stage_again_keeps_the_wired_number_driving_it(
 
 
 
-def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_is(
-    tmp_path: Path, logged: "list[str]"
+def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_is_and_says_which_to_name(
+    tmp_path: Path, logged: "list[str]", warned: "list[str]"
 ):
     room = tmp_path / "room.usda"
     room.write_text(A_ROOM_USDA)
@@ -694,6 +694,12 @@ def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_i
     each_frame(ctx)
 
     assert ctx.contents_reports[-1][-1]["properties"] == posed([1.0, 0.0, 0.0])
+    assert "wired" not in ctx.contents_reports[-1][-1]
+    assert warned == [
+        "Scene's `prim_inputs` element 0 drives an attribute 'translate' of /World/Chair of its "
+        "own, not the translate its contents show for it. To fix: to set its translate, name "
+        "`xformOp:translate`"
+    ]
 
 
 def test_a_scene_sends_its_stage_at_every_look_with_its_edits_and_wired_numbers(

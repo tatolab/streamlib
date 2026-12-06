@@ -1,0 +1,121 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A Scene's contents rows mark each property a wire drives with the `prim_inputs` element
+driving it, and a wire on a name the row shows for something else is warned of, never shown as
+that property."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_scene_node import (
+    A_PAINTED_ROOM_USDA,
+    A_ROOM_USDA,
+    PAINTED_ROOM_ASSET,
+    ROOM_ASSET,
+    PrimInputs,
+    ProjectContext,
+    a_lens_scene,
+    a_scene_node,
+    logged,
+    warned,
+)
+
+from tatolab.stream import Asset
+
+from tatolab.scene import PrimInput
+
+__all__ = ["logged", "warned"]
+
+
+def a_room(tmp_path: Path, usda: str, asset: Asset) -> "tuple[Any, ProjectContext, PrimInputs]":
+    room = tmp_path / "room.usda"
+    room.write_text(usda)
+    ctx = ProjectContext({asset.asset: room})
+    wired = PrimInputs()
+    each_frame, _, _, _ = a_scene_node(asset, prim_inputs=wired)
+    return each_frame, ctx, wired
+
+
+def test_a_wire_into_a_pose_operation_marks_that_part_of_the_pose_with_its_element(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_ROOM_USDA, ROOM_ASSET)
+    wired.elements = [
+        PrimInput(prim="/World/Chair", attribute="label", value=None),
+        PrimInput(prim="/World/Chair", attribute="xformOp:translate", value=2.0),
+    ]
+
+    each_frame(ctx)
+
+    chair = ctx.contents_reports[-1][-1]
+    assert chair["properties"]["translate"] == [2.0, 2.0, 2.0]
+    assert chair["wired"] == {"translate": {"input": "prim_inputs", "element": 1}}
+
+
+def test_a_wire_into_a_pose_operation_the_prim_does_not_list_marks_no_part_of_its_pose(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_ROOM_USDA, ROOM_ASSET)
+    wired.elements = [PrimInput(prim="/World/Chair", attribute="xformOp:scale", value=2.0)]
+
+    each_frame(ctx)
+
+    chair = ctx.contents_reports[-1][-1]
+    assert chair["properties"]["scale"] == [1.0, 1.0, 1.0], "an op its order leaves out sets nothing"
+    assert "scale" not in chair.get("wired", {})
+
+
+def test_a_wired_attribute_shown_under_its_own_name_is_marked_with_the_element_that_wins(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, _, _, wired = a_lens_scene(tmp_path)
+    wired.elements = [
+        PrimInput(prim="/World/Lens", attribute="tint", value=0.2),
+        PrimInput(prim="/World/Lens", attribute="tint", value=0.4),
+    ]
+
+    each_frame(ctx)
+
+    lens = ctx.contents_reports[-1][-1]
+    assert lens["properties"]["tint"] == pytest.approx([0.4] * 3)
+    assert lens["wired"] == {"tint": {"input": "prim_inputs", "element": 1}}
+
+
+def test_a_wire_on_a_material_inputs_name_is_warned_of_once_and_neither_shown_nor_marked(
+    tmp_path: Path, logged: "list[str]", warned: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_PAINTED_ROOM_USDA, PAINTED_ROOM_ASSET)
+    wired.elements = [PrimInput(prim="/World/Wall", attribute="diffuseColor", value=0.9)]
+
+    each_frame(ctx)
+    wired.elements = [PrimInput(prim="/World/Wall", attribute="diffuseColor", value=0.1)]
+    each_frame(ctx)
+
+    wall = next(row for row in ctx.contents_reports[-1] if row["path"] == "/World/Wall")
+    assert wall["properties"]["diffuseColor"] == pytest.approx([0.5] * 3), "the material's own value"
+    assert "wired" not in wall
+    assert warned == [
+        "Scene's `prim_inputs` element 0 drives an attribute 'diffuseColor' of /World/Wall of its "
+        "own, not the diffuseColor its contents show for it. To fix: to drive its material's "
+        "diffuseColor, name the material's shader prim and `inputs:diffuseColor`"
+    ]
+
+
+def test_a_wire_on_the_material_shaders_input_marks_that_input_on_every_prim_bound_to_it(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_PAINTED_ROOM_USDA, PAINTED_ROOM_ASSET)
+    wired.elements = [PrimInput(prim="/Looks/Painted/Surface", attribute="inputs:diffuseColor", value=0.9)]
+
+    each_frame(ctx)
+
+    rows = {row["path"]: row for row in ctx.contents_reports[-1]}
+    assert rows["/World/Wall"]["properties"]["diffuseColor"] == pytest.approx([0.9] * 3)
+    assert rows["/World/Wall"]["wired"] == {"diffuseColor": {"input": "prim_inputs", "element": 0}}
+    assert rows["/Looks/Painted/Surface"]["wired"] == {
+        "inputs:diffuseColor": {"input": "prim_inputs", "element": 0}
+    }
