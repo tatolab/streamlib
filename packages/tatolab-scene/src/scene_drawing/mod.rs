@@ -12,6 +12,7 @@ mod lights_and_camera;
 mod prim_transform;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use openusd::gf::Mat4d;
 use openusd::{sdf, usd};
@@ -49,6 +50,8 @@ pub struct SceneDrawing {
     pub lights: Vec<DrawnLight>,
     /// The first camera of the stage, in prim order, if it has one.
     pub camera: Option<DrawnCamera>,
+    /// Which axis of the stage points up.
+    pub up_axis: UpAxis,
     /// Every texture a material reads that could not be read or decoded, such as a missing
     /// file or a format other than PNG and JPEG; the inputs it feeds take their own values.
     pub unreadable_textures: Vec<String>,
@@ -124,6 +127,30 @@ pub struct TextureRead {
     pub bias: [f32; 4],
     /// Whether the texture's colours are sRGB, to be made linear before the scale and bias.
     pub srgb: bool,
+    /// How the texture repeats past its edges across and down.
+    pub wrap: [TextureWrap; 2],
+}
+
+/// How a texture is read past its edges, as `UsdUVTexture`'s `wrapS` and `wrapT` say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextureWrap {
+    /// Over again from the other edge, as USD reads one that names none.
+    #[default]
+    Repeat,
+    /// The edge's texel.
+    Clamp,
+    /// Over again, flipped each time.
+    Mirror,
+    /// Black.
+    Black,
+}
+
+/// The axis of a stage that points up, as its `upAxis` says: Y unless it names Z.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpAxis {
+    #[default]
+    Y,
+    Z,
 }
 
 /// The channels of a texture an input takes.
@@ -143,7 +170,15 @@ pub struct DrawnTexture {
     pub path: String,
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    /// Shared, so a drawing made again from the same decoded texture does not copy it.
+    pub rgba: Arc<[u8]>,
+}
+
+/// Every texture a stage has decoded, by the path it was read from, `None` for one that could
+/// not be read or decoded, so drawing the stage again after an edit decodes nothing again.
+#[derive(Debug, Default)]
+pub struct DecodedTextures {
+    pub(crate) by_path: HashMap<String, Option<DrawnTexture>>,
 }
 
 /// A light, by its schema.
@@ -192,14 +227,34 @@ pub struct DrawnCamera {
     pub clipping_range: [f32; 2],
 }
 
+/// The axis `stage`'s `upAxis` names, Y for one that names none.
+fn up_axis_of(stage: &usd::Stage) -> UpAxis {
+    let up_axis = stage
+        .stage_metadata("upAxis")
+        .ok()
+        .flatten()
+        .and_then(|value| openusd::tf::Token::try_from(value).ok());
+    match up_axis.as_ref().map(openusd::tf::Token::as_str) {
+        Some("Z") => UpAxis::Z,
+        _ => UpAxis::Y,
+    }
+}
+
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
 /// materials and textures they read, the lights and the first camera.
-pub(crate) fn drawing_of_the_stage(stage: &usd::Stage) -> Result<SceneDrawing, SceneRefusal> {
+/// Each texture is decoded once into `decoded` and taken from it after.
+pub(crate) fn drawing_of_the_stage(
+    stage: &usd::Stage,
+    decoded: &mut DecodedTextures,
+) -> Result<SceneDrawing, SceneRefusal> {
     let mut paths = Vec::new();
     stage
         .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
         .map_err(SceneRefusal::stage)?;
-    let mut drawing = SceneDrawing::default();
+    let mut drawing = SceneDrawing {
+        up_axis: up_axis_of(stage),
+        ..SceneDrawing::default()
+    };
     let mut materials_by_path: HashMap<String, Option<usize>> = HashMap::new();
     let mut textures_by_path: HashMap<String, usize> = HashMap::new();
     for path in paths {
@@ -223,6 +278,7 @@ pub(crate) fn drawing_of_the_stage(stage: &usd::Stage) -> Result<SceneDrawing, S
                                 &material_path,
                                 &mut drawing.textures,
                                 &mut textures_by_path,
+                                decoded,
                                 &mut drawing.unreadable_textures,
                             )?
                             .map(|material| {

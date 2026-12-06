@@ -14,7 +14,7 @@ import pytest
 from tatolab.stream import Asset
 
 import tatolab.scene
-from tatolab.scene import PrimInput, Scene
+from tatolab.scene import PrimInput, Scene, SceneState
 
 A_ROOM_USDA = """#usda 1.0
 (
@@ -110,7 +110,10 @@ def logged(monkeypatch: pytest.MonkeyPatch) -> "list[str]":
 
 
 def a_scene_node(
-    scene: "Asset | None", overrides: str = "", prim_inputs: "PrimInputs | None" = None
+    scene: "Asset | None",
+    overrides: str = "",
+    prim_inputs: "PrimInputs | None" = None,
+    stage: "RecordingOutputPin | None" = None,
 ) -> "tuple[Any, ValueInput, ValueInput, RecordingOutputPin]":
     scene_input, overrides_input, prims = ValueInput(scene), ValueInput(overrides), RecordingOutputPin()
     each_frame = Scene.__wrapped__(
@@ -118,6 +121,7 @@ def a_scene_node(
         overrides=overrides_input,
         prim_inputs=prim_inputs or PrimInputs(),
         prims=prims,
+        stage=stage or RecordingOutputPin(),
     )
     return each_frame, scene_input, overrides_input, prims
 
@@ -623,3 +627,42 @@ def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_i
     each_frame(ctx)
 
     assert ctx.contents_reports[-1][-1]["properties"] == {"translate": [1.0, 0.0, 0.0]}
+
+
+def test_a_scene_sends_its_stage_at_every_look_with_its_edits_and_wired_numbers(
+    tmp_path: Path, logged: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    wired, stage = PrimInputs(), RecordingOutputPin()
+    each_frame, _, _, _ = a_scene_node(ROOM_ASSET, prim_inputs=wired, stage=stage)
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert stage.writes == [SceneState(str(room)), SceneState(str(room))]
+
+    ctx.editor(MOVE_THE_CHAIR)
+    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=2.0)]
+    each_frame(ctx)
+
+    sent = stage.writes[-1]
+    assert sent.source == str(room)
+    assert "(4, 5, 6)" in sent.overrides, "the edit is sent before its value set lands"
+    assert sent.driven == (("/World/Chair", "weight", 2.0),)
+
+
+def test_a_scene_that_cannot_open_sends_no_stage(logged: "list[str]"):
+    stage = RecordingOutputPin()
+    each_frame, _, _, _ = a_scene_node(None, stage=stage)
+    each_frame(ProjectContext({}))
+
+    assert stage.writes == []
+
+
+def test_a_scene_state_travels_as_bytes_and_refuses_bytes_that_are_not_one():
+    state = SceneState("/assets/room.usda", '#usda 1.0\nover "World" {}\n', (("/World", "tint", 0.5),))
+
+    assert SceneState.from_bytes(state.to_bytes()) == state
+    with pytest.raises(ValueError, match="naming its `source`"):
+        SceneState.from_bytes(b"[]")

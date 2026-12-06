@@ -5,12 +5,14 @@
 //! an image a .glb carries in its binary chunk is read back from the scratch folder, a normal
 //! map's scale and an occlusion map's strength reach the texture's scale and bias, an opaque
 //! material stays opaque whatever its alpha, a blended one takes its opacity from the base
-//! colour's alpha, and an image beside a .gltf is found by its escaped name.
+//! colour's alpha, a sampler's wrap modes reach each read, and an image beside a .gltf is found by its escaped name.
 
 use std::io::Cursor;
 use std::path::Path;
 
-use _native::scene_drawing::{DrawnMaterial, MaterialInput, SceneDrawing, TextureChannel};
+use _native::scene_drawing::{
+    DrawnMaterial, MaterialInput, SceneDrawing, TextureChannel, TextureWrap,
+};
 use _native::scene_stage::SceneStage;
 
 /// A 1×2 image: a green pixel over a half-transparent white one.
@@ -128,7 +130,7 @@ fn a_glb_image_is_read_back_from_the_scratch_folder_and_each_factor_maps_as_gltf
         texture.path
     );
     assert_eq!((texture.width, texture.height), (1, 2));
-    assert_eq!(texture.rgba, vec![0, 255, 0, 255, 255, 255, 255, 128]);
+    assert_eq!(*texture.rgba, [0, 255, 0, 255, 255, 255, 255, 128]);
     assert!(drawing.unreadable_textures.is_empty());
 
     let opaque = material_of(&drawing, "/Scene/Pair/Mesh_0");
@@ -141,6 +143,8 @@ fn a_glb_image_is_read_back_from_the_scratch_folder_and_each_factor_maps_as_gltf
     assert!(!normal.srgb);
     assert_eq!(normal.scale, [1.0, 1.0, 2.0, 1.0]);
     assert_eq!(normal.bias, [-0.5, -0.5, -1.0, 0.0]);
+    // The sampler clamps along S (33071) and mirrors along T (33648).
+    assert_eq!(normal.wrap, [TextureWrap::Clamp, TextureWrap::Mirror]);
     // glTF's occlusion is `1 + strength * (texel - 1)`: a texel of 0 still lets most light in.
     let occlusion = opaque.occlusion.as_ref().expect("the occlusion map");
     assert_eq!(occlusion.channel, TextureChannel::R);

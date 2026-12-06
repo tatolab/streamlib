@@ -1,0 +1,393 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A Scene Render node opens the stage a Scene node sends, uploads its drawing, draws it into its
+colour and depth pictures every frame, follows a moved prim on the open stage without opening it
+again, and is not ready, saying why, without a stage it can open."""
+
+from __future__ import annotations
+
+import re
+import struct
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+
+import tatolab.scene.scene_render
+from tatolab.scene import SceneRender, SceneState, _native
+from tatolab.scene.scene_render_shaders import (
+    SCENE_RENDER_PUSH_CONSTANT_FORMAT,
+    SCENE_RENDER_VERTEX_SLANG,
+)
+
+A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
+(
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+    }
+}
+"""
+
+THE_FLOOR_RAISED = """#usda 1.0
+
+over "World"
+{
+    over "Floor"
+    {
+        double3 xformOp:translate = (0, 2, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+"""
+
+
+class ValueInput:
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def get(self) -> Any:
+        return self.value
+
+
+class StatesArriving:
+    """A Scene Render's `scene` pin: each read hands on the next state that arrived."""
+
+    def __init__(self) -> None:
+        self.waiting: "list[Any]" = []
+
+    def read(self) -> Any:
+        return self.waiting.pop(0) if self.waiting else None
+
+
+class RecordingOutputPin:
+    def __init__(self) -> None:
+        self.writes: "list[Any]" = []
+
+    def write(self, value: Any, timestamp_ns: "int | None" = None, **keywords: Any) -> None:
+        del timestamp_ns, keywords
+        self.writes.append(value)
+
+
+class TextureStandIn:
+    """A texture whose pixels are a numpy array, as `as_numpy` hands them over."""
+
+    DTYPES = {"rgba32_float": numpy.float32, "rgba8_unorm": numpy.uint8, "r32_float": numpy.float32}
+
+    def __init__(self, width: int, height: int, texture_format: str, usage: "list[str]") -> None:
+        self.width, self.height, self.format, self.usage = width, height, texture_format, usage
+        channels = 1 if texture_format == "r32_float" else 4
+        self.pixels = numpy.zeros((height, width, channels), self.DTYPES.get(texture_format, numpy.float32))
+        self.locked_for_writing = False
+        self.writes = 0
+        self.closed = False
+        self.surface_id = f"{texture_format}-{width}x{height}"
+
+    def lock(self, read_only: bool = True) -> None:
+        self.locked_for_writing = not read_only
+        self.writes += 0 if read_only else 1
+
+    def as_numpy(self) -> Any:
+        assert self.locked_for_writing
+        return self.pixels
+
+    def unlock(self) -> None:
+        self.locked_for_writing = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class GpuStandIn:
+    def __init__(self) -> None:
+        self.acquired: "list[TextureStandIn]" = []
+        self.copies: "list[tuple[str, TextureStandIn]]" = []
+
+    def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
+        self.copies.append((source_surface_id, destination))
+
+    def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
+        texture = TextureStandIn(width, height, texture_format, usage)
+        self.acquired.append(texture)
+        return texture
+
+    def acquire_texture_from_node_output_pool(
+        self, pool_key: str, depth: int, width: int, height: int, texture_format: str, usage: "list[str]"
+    ) -> TextureStandIn:
+        del pool_key, depth
+        return TextureStandIn(width, height, texture_format, usage)
+
+
+class RecordingKernel:
+    def __init__(self, arguments: "dict[str, Any]") -> None:
+        self.arguments = arguments
+        self.draws: "list[dict[str, Any]]" = []
+
+    def draw(self, **arguments: Any) -> None:
+        self.draws.append(arguments)
+
+
+class FullGpuStandIn:
+    def __init__(self) -> None:
+        self.kernels: "list[RecordingKernel]" = []
+
+    def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
+        kernel = RecordingKernel(arguments)
+        self.kernels.append(kernel)
+        return kernel
+
+
+class ContextStandIn:
+    def __init__(self) -> None:
+        self.gpu_full_access = FullGpuStandIn()
+        self.gpu_limited_access = GpuStandIn()
+        self.not_ready: "list[str]" = []
+        self.ready_reports = 0
+        self.time = 0
+
+    def report_not_ready(self, reason: str, **keywords: Any) -> None:
+        del keywords
+        self.not_ready.append(reason)
+
+    def report_ready(self) -> None:
+        self.ready_reports += 1
+
+
+def a_scene_render() -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
+    ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
+    each_frame = SceneRender.__wrapped__(
+        scene=states,
+        width=ValueInput(64),
+        height=ValueInput(32),
+        exposure=ValueInput(1.0),
+        render=render,
+        depth=depth,
+        ctx=ctx,
+    )
+    return each_frame, ctx, states, render, depth
+
+
+def the_room(tmp_path: Path) -> Path:
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_WITH_A_FLOOR_USDA)
+    return room
+
+
+def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":
+    return [
+        texture
+        for texture in ctx.gpu_limited_access.acquired
+        if texture.format == texture_format and texture.width == width
+    ]
+
+
+def test_the_scene_render_declares_a_scene_input_and_a_render_and_a_depth_picture():
+    declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in SceneRender.members}
+
+    assert {"scene", "width", "height", "exposure", "render", "depth"} <= set(declared)
+
+
+def test_a_scene_render_without_a_stage_is_not_ready_and_draws_nothing():
+    each_frame, ctx, _, render, _ = a_scene_render()
+    each_frame(ctx)
+
+    assert ctx.not_ready and "link a Scene node's `stage`" in ctx.not_ready[-1]
+    assert render.writes == []
+    assert all(not kernel.draws for kernel in ctx.gpu_full_access.kernels)
+
+
+def test_a_stage_is_drawn_into_colour_and_depth_with_its_corners_uploaded(tmp_path: Path):
+    each_frame, ctx, states, render, depth = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels
+    assert colour_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
+    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float"]
+    for kernel in (colour_kernel, depth_kernel):
+        (draw,) = kernel.draws
+        assert draw["vertex_count"] == 6, "the floor is two triangles"
+        assert draw["extent"] == (64, 32)
+        assert draw["depth_target"].format == "depth32_float"
+        assert set(draw["bindings"]) == {"corners", "records", "atlas"}
+        unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
+        near, far = unpacked[25], unpacked[26]
+        assert 0 < near < far
+    (corners,) = uploaded(ctx, "rgba32_float", 4096)[:1]
+    assert corners.pixels[0, 0].tolist() == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
+    assert len(render.writes) == 1 and len(depth.writes) == 1
+    assert ctx.ready_reports == 1
+
+
+def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_storage_texture(tmp_path: Path):
+    each_frame, ctx, states, _, depth = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    _, depth_kernel = ctx.gpu_full_access.kernels
+    (draw,) = depth_kernel.draws
+    (drawn,) = draw["color_targets"]
+    assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
+    ((copied_from, handed_on),) = ctx.gpu_limited_access.copies
+    assert copied_from == drawn.surface_id
+    assert handed_on.format == "r32_float"
+    assert handed_on.usage == ["storage_binding", "texture_binding"], (
+        "a render-attachment r32_float texture may have no layout another process can import"
+    )
+    assert len(depth.writes) == 1
+
+
+def test_each_node_is_declared_by_the_import_path_it_is_defined_at():
+    declared = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"][
+        "entry-points"
+    ]["tatolab.nodes"]
+    assert declared["SceneRender"] == f"{tatolab.scene.scene_render.__name__}:SceneRender"
+
+
+def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    opened: "list[SceneState]" = []
+    original = tatolab.scene.scene_render._OpenedStage.__init__
+
+    def counting(self: Any, state: SceneState) -> None:
+        opened.append(state)
+        original(self, state)
+
+    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", counting)
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    each_frame(ctx)
+
+    records = [texture for texture in uploaded(ctx, "rgba32_float", 4096)][1]
+    # The records texture's fourth texel is the floor's translation row.
+    assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
+    assert len(opened) == 1, "the override layer is replaced on the open stage"
+    assert len(render.writes) == 2
+    colour_kernel, _ = ctx.gpu_full_access.kernels
+    eyes = [
+        struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[16:19]
+        for draw in colour_kernel.draws
+    ]
+    assert eyes[0] == eyes[1], "the framing camera stays put, so the raised floor shows raised"
+
+
+def test_a_broken_override_layer_keeps_the_last_drawing_and_is_tried_once(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    states.waiting.append(SceneState(room, "#usda 1.0\nover \"World\" {"))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert len(ctx.not_ready) == 1 and "cannot open its scene" in ctx.not_ready[0]
+    assert len(render.writes) == 3, "the stage it had is drawn on"
+
+
+def test_a_scene_file_that_does_not_open_is_not_ready_saying_why(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(str(tmp_path / "missing.usda")))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "cannot open its scene" in ctx.not_ready[-1]
+    assert render.writes == []
+
+
+def test_a_moved_prim_writes_the_records_texture_alone(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    each_frame(ctx)
+
+    corners, records = uploaded(ctx, "rgba32_float", 4096)
+    (atlas,) = [texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"]
+    assert (corners.writes, records.writes, atlas.writes) == (1, 2, 1)
+
+
+class DrawingRefused:
+    """A stage that opens and follows, but whose drawing raises."""
+
+    def __init__(self, stage: Any) -> None:
+        self.stage = stage
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stage, name)
+
+    def drawing_textures(self) -> Any:
+        raise ValueError("the drawing is refused")
+
+
+def test_a_new_scene_that_cannot_be_drawn_leaves_the_last_one_drawn_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    original = tatolab.scene.scene_render._OpenedStage.__init__
+
+    def refusing_the_second_room(self: Any, state: SceneState) -> None:
+        original(self, state)
+        if state.source.endswith("second.usda"):
+            self.stage = DrawingRefused(self.stage)
+
+    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", refusing_the_second_room)
+    each_frame, ctx, states, render, _ = a_scene_render()
+    first = str(the_room(tmp_path))
+    second = tmp_path / "second.usda"
+    second.write_text(A_ROOM_WITH_A_FLOOR_USDA)
+    states.waiting.append(SceneState(first))
+    each_frame(ctx)
+    # Raised, the floor is drawn moved inside the framing its first drawing set.
+    states.waiting.append(SceneState(first, THE_FLOOR_RAISED))
+    each_frame(ctx)
+    states.waiting.append(SceneState(str(second)))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "the drawing is refused" in ctx.not_ready[-1]
+    colour_kernel, _ = ctx.gpu_full_access.kernels
+    _, raised_draw, refused_draw = colour_kernel.draws
+    assert refused_draw["bindings"] == raised_draw["bindings"]
+    assert refused_draw["push_constants"] == raised_draw["push_constants"], (
+        "the raised floor is drawn on, framed as it was"
+    )
+    assert len(render.writes) == 3
+
+
+SLANG_FIELD_FORMATS = {"float4": "4f", "float3": "3f", "float": "f", "uint": "I"}
+
+
+def test_the_push_constant_block_packs_the_fields_the_shaders_declare():
+    declared = re.search(r"struct SceneRenderPushConstants \{(.*?)\};", SCENE_RENDER_VERTEX_SLANG, re.S)
+    assert declared is not None
+    fields = re.findall(r"^\s*(\w+) \w+;", declared.group(1), re.M)
+    packed = "<" + "".join(SLANG_FIELD_FORMATS[field] for field in fields)
+    assert struct.calcsize(packed) == struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FORMAT)
+    assert re.sub(r"(\d*)(\w)", lambda m: m.group(2) * int(m.group(1) or 1), packed) == re.sub(
+        r"(\d*)(\w)", lambda m: m.group(2) * int(m.group(1) or 1), SCENE_RENDER_PUSH_CONSTANT_FORMAT
+    )
+
+
+def test_the_shaders_read_the_layout_the_wheel_writes():
+    for name in (
+        "DATA_TEXTURE_WIDTH",
+        "TEXELS_PER_CORNER",
+        "TEXELS_PER_MESH",
+        "TEXELS_PER_MATERIAL_INPUT",
+        "TEXELS_PER_MATERIAL",
+        "TEXELS_PER_LIGHT",
+    ):
+        value = getattr(_native.DrawingTextures, name)
+        assert f"static const uint {name} = {value};" in SCENE_RENDER_VERTEX_SLANG

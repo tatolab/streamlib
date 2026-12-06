@@ -8,7 +8,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use _native::scene_drawing::{DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel};
+use _native::scene_drawing::{DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, UpAxis};
 use _native::scene_refusal::SceneRefusal;
 use _native::scene_stage::SceneStage;
 use base64::Engine as _;
@@ -220,7 +220,7 @@ fn a_gltf_hands_on_its_triangle_its_textured_material_its_light_and_its_camera()
     assert!(!metallic.srgb && !roughness.srgb);
     let texture = &drawing.textures[base_color.texture];
     assert_eq!((texture.width, texture.height), (2, 1));
-    assert_eq!(texture.rgba, vec![255, 0, 0, 255, 0, 0, 255, 255]);
+    assert_eq!(*texture.rgba, [255, 0, 0, 255, 0, 0, 255, 255]);
     assert_eq!(drawing.textures.len(), 1, "the image is decoded once");
 
     assert_eq!(drawing.lights.len(), 1, "{:?}", drawing.lights);
@@ -287,7 +287,7 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
         "{}",
         texture.path
     );
-    assert_eq!(texture.rgba, vec![255, 0, 0, 255, 0, 0, 255, 255]);
+    assert_eq!(*texture.rgba, [255, 0, 0, 255, 0, 0, 255, 255]);
 }
 
 const A_CHAIR_USDA: &str = r#"#usda 1.0
@@ -383,4 +383,39 @@ fn a_left_handed_mesh_is_wound_counter_clockwise_and_keeps_its_indexed_normals()
     );
     assert_eq!(mesh.material, None);
     assert_eq!(mesh.display_color, [0.25, 0.5, 1.0]);
+}
+
+#[test]
+fn a_stage_says_which_axis_is_up() {
+    let folder = tempfile::tempdir().unwrap();
+    let z_up = folder.path().join("z_up.usda");
+    std::fs::write(&z_up, "#usda 1.0\n(\n    upAxis = \"Z\"\n)\n").unwrap();
+    let y_up = folder.path().join("y_up.usda");
+    std::fs::write(&y_up, "#usda 1.0\n").unwrap();
+
+    let z_scratch = folder.path().join("z");
+    let y_scratch = folder.path().join("y");
+    assert_eq!(
+        opened(&z_up, &z_scratch).drawing().unwrap().up_axis,
+        UpAxis::Z
+    );
+    assert_eq!(
+        opened(&y_up, &y_scratch).drawing().unwrap().up_axis,
+        UpAxis::Y,
+        "Y is up when the stage does not say"
+    );
+}
+
+#[test]
+fn a_texture_is_decoded_once_however_often_the_stage_is_drawn() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = opened(&a_textured_quad_usdz(folder.path()), folder.path());
+
+    let first = stage.drawing().unwrap();
+    let again = stage.drawing().unwrap();
+
+    assert!(std::sync::Arc::ptr_eq(
+        &first.textures[0].rgba,
+        &again.textures[0].rgba
+    ));
 }

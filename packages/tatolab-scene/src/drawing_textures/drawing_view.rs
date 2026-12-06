@@ -1,0 +1,206 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Where a Scene Render node looks at a stage from: the stage's camera, or one that frames the
+//! whole scene when it has none, as the matrix the vertex shader takes a corner to clip space
+//! with, and the depths it draws between.
+
+use openusd::gf::{Mat4d, Range3d, Vec3d};
+
+use super::DrawingTextures;
+use crate::scene_drawing::UpAxis;
+
+/// The vertical field of view of the camera that frames a scene without one, in degrees.
+const FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES: f64 = 45.0;
+
+/// The direction the framing camera looks at a Y-up scene from, before it is made unit length:
+/// from the front, a little to the right and above, as a viewer opens a model.
+const FRAMING_CAMERA_DIRECTION_Y_UP: [f64; 3] = [0.35, 0.3, 1.0];
+
+/// The same direction for a Z-up scene, whose front faces -Y.
+const FRAMING_CAMERA_DIRECTION_Z_UP: [f64; 3] = [0.35, -1.0, 0.3];
+
+/// How much room the framing camera leaves around the sphere about the scene.
+const FRAMING_MARGIN: f64 = 1.1;
+
+/// How far past the scene's nearest and farthest points the depths drawn reach, as a fraction
+/// of each, so nothing on them is clipped.
+const DEPTH_RANGE_SLACK: f64 = 0.02;
+
+/// The nearest depth drawn when nothing else bounds it, as a fraction of the scene's radius.
+const NEAREST_DEPTH_FRACTION: f64 = 1e-3;
+
+/// The smallest radius a scene is framed and drawn as, so a single point still has a view.
+const SMALLEST_RADIUS: f64 = 1e-6;
+
+/// USD camera apertures are in tenths of a scene unit.
+const APERTURE_UNITS_PER_SCENE_UNIT: f64 = 10.0;
+
+/// What the shaders look through.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawingView {
+    /// The matrix from the stage's space to Vulkan's clip space, as its four columns, so a
+    /// point `p` lands at `(dot(p, c0), dot(p, c1), dot(p, c2), dot(p, c3))`.
+    pub clip_columns: [[f32; 4]; 4],
+    /// Where the camera is.
+    pub eye: [f32; 3],
+    /// Which way it looks, unit length.
+    pub forward: [f32; 3],
+    /// The nearest and farthest distances along `forward` it draws.
+    pub near: f32,
+    pub far: f32,
+    pub orthographic: bool,
+}
+
+/// The radius of the sphere around `bounds`: half its diagonal.
+fn radius_of(bounds: &Range3d) -> f64 {
+    (bounds.size().length() / 2.0).max(SMALLEST_RADIUS)
+}
+
+/// The world transform of a camera at `eye` looking at `target`, its +Y as near `up` as it can
+/// be, facing its -Z as a USD camera does.
+#[rustfmt::skip]
+fn looking_at(eye: Vec3d, target: Vec3d, up: Vec3d) -> Mat4d {
+    let back = (eye - target).normalize();
+    let mut right = up.cross(back);
+    if right.length() < 1e-9 {
+        right = Vec3d::from([1.0, 0.0, 0.0]);
+    }
+    let right = right.normalize();
+    let camera_up = back.cross(right);
+    Mat4d([
+        right.x, right.y, right.z, 0.0, //
+        camera_up.x, camera_up.y, camera_up.z, 0.0, //
+        back.x, back.y, back.z, 0.0, //
+        eye.x, eye.y, eye.z, 1.0,
+    ])
+}
+
+/// The view `textures` is drawn through into a picture `width` by `height` pixels. A stage
+/// without a camera is framed around `framed`, or around its own bounds when that is `None`,
+/// so the framing can stay where an earlier drawing put it while the stage's prims move.
+pub fn drawing_view(
+    textures: &DrawingTextures,
+    width: u32,
+    height: u32,
+    framed: Option<Range3d>,
+) -> DrawingView {
+    let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
+    let bounds = textures
+        .bounds
+        .unwrap_or(Range3d::new([-1.0; 3].into(), [1.0; 3].into()));
+    let radius = radius_of(&bounds);
+    let framed = framed.unwrap_or(bounds);
+    let framed_radius = radius_of(&framed);
+    // The camera's world transform, the tangent of half its vertical field of view (or half
+    // its height, for an orthographic one) and the depths it may draw between.
+    let (world, half_height, orthographic, clipping) = match &textures.camera {
+        Some(camera) => {
+            let orthographic = camera.orthographic;
+            let half_height = if orthographic {
+                f64::from(camera.vertical_aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0
+            } else {
+                f64::from(camera.vertical_aperture) / (2.0 * f64::from(camera.focal_length))
+            };
+            let [near, far] = camera.clipping_range.map(f64::from);
+            (camera.world, half_height, orthographic, (near, far))
+        }
+        None => {
+            let (direction, up) = match textures.up_axis {
+                UpAxis::Y => (FRAMING_CAMERA_DIRECTION_Y_UP, [0.0, 1.0, 0.0]),
+                UpAxis::Z => (FRAMING_CAMERA_DIRECTION_Z_UP, [0.0, 0.0, 1.0]),
+            };
+            let tan_half_angle = (FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES / 2.0)
+                .to_radians()
+                .tan();
+            // Far enough that the sphere about the scene fits the narrower of the two fields.
+            let narrower = tan_half_angle.min(tan_half_angle * aspect).atan();
+            let distance = FRAMING_MARGIN * framed_radius / narrower.sin();
+            let centre = framed.midpoint();
+            let eye = centre + Vec3d::from(direction).normalize() * distance;
+            (
+                looking_at(eye, centre, up.into()),
+                tan_half_angle,
+                false,
+                (
+                    framed_radius.min(radius) * NEAREST_DEPTH_FRACTION,
+                    f64::INFINITY,
+                ),
+            )
+        }
+    };
+    let view = world.inverse().unwrap_or(Mat4d::IDENTITY);
+    let eye = world.transform([0.0; 3].into());
+    let forward = world.transform_dir([0.0, 0.0, -1.0].into()).normalize();
+
+    // How far ahead of the camera each corner of the scene's box is.
+    let ahead = bounds.corners().map(|corner| -view.transform(corner).z);
+    let nearest = ahead.into_iter().fold(f64::INFINITY, f64::min);
+    let farthest = ahead.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    let (clip_near, clip_far) = clipping;
+    let mut near = match (nearest > 0.0, orthographic) {
+        (true, _) => clip_near.max(nearest * (1.0 - DEPTH_RANGE_SLACK)),
+        (false, true) => clip_near,
+        (false, false) => clip_near.max(radius * NEAREST_DEPTH_FRACTION),
+    };
+    let mut far = clip_far.min(farthest.max(0.0) * (1.0 + DEPTH_RANGE_SLACK));
+    if !far.is_finite() || far <= near * (1.0 + 1e-6) {
+        far = near + 2.0 * radius;
+    }
+    near = near.max(f64::EPSILON);
+
+    let scale_y = 1.0 / half_height.max(f64::EPSILON);
+    let scale_x = scale_y / aspect;
+    // Row-vector projections into Vulkan's clip space: y points down and depth runs 0 at near
+    // to 1 at far, the camera looking down its -Z.
+    let projection = if orthographic {
+        Mat4d([
+            scale_x,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            -scale_y,
+            0.0,
+            0.0, //
+            0.0,
+            0.0,
+            -1.0 / (far - near),
+            0.0, //
+            0.0,
+            0.0,
+            -near / (far - near),
+            1.0,
+        ])
+    } else {
+        Mat4d([
+            scale_x,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            -scale_y,
+            0.0,
+            0.0, //
+            0.0,
+            0.0,
+            far / (near - far),
+            -1.0, //
+            0.0,
+            0.0,
+            near * far / (near - far),
+            0.0,
+        ])
+    };
+    let clip = view * projection;
+    DrawingView {
+        clip_columns: std::array::from_fn(|column| {
+            std::array::from_fn(|row| clip[(row, column)] as f32)
+        }),
+        eye: [eye.x as f32, eye.y as f32, eye.z as f32],
+        forward: [forward.x as f32, forward.y as f32, forward.z as f32],
+        near: near as f32,
+        far: far as f32,
+        orthographic,
+    }
+}

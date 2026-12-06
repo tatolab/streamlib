@@ -1,0 +1,307 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A stage's drawing laid out as the textures a Scene Render node's shaders read, so a whole
+//! scene draws in one draw call whatever it holds:
+//!
+//! - the corners texture, three RGBA float texels a corner: its position and the index of its
+//!   mesh, its normal, and its texture coordinates;
+//! - the records texture, RGBA float texels holding each mesh's transforms, material index and
+//!   display colour, then each material's inputs, then each light;
+//! - the atlas, every texture a material reads packed side by side into one RGBA image, each
+//!   read naming the rectangle its texture fills.
+//!
+//! A texel at index `i` of a float texture sits at column `i % DATA_TEXTURE_WIDTH`, row
+//! `i / DATA_TEXTURE_WIDTH`.
+
+mod atlas;
+mod drawing_view;
+
+use std::sync::Arc;
+
+use openusd::gf::{Mat4d, Range3d};
+
+pub use atlas::PackedAtlas;
+pub use drawing_view::{DrawingView, drawing_view};
+
+use crate::scene_drawing::{
+    DrawnCamera, DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, TextureRead,
+    TextureWrap, UpAxis,
+};
+use crate::scene_refusal::SceneRefusal;
+
+/// How many texels wide each float texture is.
+pub const DATA_TEXTURE_WIDTH: usize = 4096;
+
+/// How many texels a corner takes in the corners texture.
+pub const TEXELS_PER_CORNER: usize = 3;
+
+/// How many texels a mesh takes in the records texture: four rows of its transform, three of
+/// the transform its normals take, its material and its display colour.
+pub const TEXELS_PER_MESH: usize = 9;
+
+/// How many texels one material input takes: its value, then the rectangle its texture fills
+/// in the atlas, the texture's scale, its bias, and how it is read.
+pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
+
+/// The material inputs, in the order a material record holds them.
+pub const MATERIAL_INPUTS: usize = 7;
+
+/// How many texels a material takes in the records texture: its opacity threshold, then each
+/// input.
+pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL_INPUT;
+
+/// How many texels a light takes in the records texture: its kind and size, its colour, where
+/// it is and which way it faces.
+pub const TEXELS_PER_LIGHT: usize = 4;
+
+/// The most rows a float texture may have: the longest side every GPU the runtime draws on
+/// takes, so a scene with more corners than fit is refused rather than failing on the GPU.
+pub const LONGEST_DATA_TEXTURE: usize = 8192;
+
+/// One RGBA float texel.
+type Texel = [f32; 4];
+
+/// A float texture's texels, padded to whole rows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FloatTexture {
+    /// Its texels, `DATA_TEXTURE_WIDTH` to a row, four floats each.
+    pub texels: Vec<f32>,
+    /// How many rows it has, at least one.
+    pub rows: usize,
+}
+
+impl FloatTexture {
+    fn of(texels: &[Texel]) -> Self {
+        let rows = texels.len().div_ceil(DATA_TEXTURE_WIDTH).max(1);
+        let mut floats = Vec::with_capacity(rows * DATA_TEXTURE_WIDTH * 4);
+        floats.extend(texels.iter().flatten());
+        floats.resize(rows * DATA_TEXTURE_WIDTH * 4, 0.0);
+        Self {
+            texels: floats,
+            rows,
+        }
+    }
+}
+
+/// A stage's drawing as the textures the Scene Render node's shaders read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawingTextures {
+    pub corners: FloatTexture,
+    /// How many corners the corners texture holds, three to a triangle.
+    pub corner_count: usize,
+    pub records: FloatTexture,
+    /// The index of the first material's first texel in the records texture.
+    pub first_material_texel: usize,
+    /// The index of the first light's first texel in the records texture.
+    pub first_light_texel: usize,
+    /// How many lights the records texture holds.
+    pub light_count: usize,
+    /// Every texture a material reads, packed into one image, shared with the drawing before
+    /// it when that read the same textures.
+    pub atlas: Arc<PackedAtlas>,
+    /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
+    pub bounds: Option<Range3d>,
+    /// The camera the stage holds, which the view looks through, if it holds one.
+    pub camera: Option<DrawnCamera>,
+    pub up_axis: UpAxis,
+}
+
+/// A shader flag: 1 when `on`, 0 when not.
+fn flag(on: bool) -> f32 {
+    f32::from(u8::from(on))
+}
+
+/// The transform a mesh's normals take under `world`: the inverse transpose of its rotation
+/// and scale, as rows, so a normal `n` lands at `n * N` as a point does.
+fn normal_transform(world: &Mat4d) -> [[f64; 3]; 3] {
+    let inverse = world.inverse().unwrap_or(Mat4d::IDENTITY);
+    // Row `r` of the transpose of the inverse is column `r` of the inverse.
+    std::array::from_fn(|row| std::array::from_fn(|column| inverse[(column, row)]))
+}
+
+/// A material input's value texel, its fourth float saying whether a texture feeds it, and
+/// the texture read that feeds it, if one does.
+fn input_texel<T: Copy>(
+    input: &MaterialInput<T>,
+    as_rgb: impl Fn(T) -> [f32; 3],
+) -> (Texel, Option<&TextureRead>) {
+    match input {
+        MaterialInput::Value(value) => {
+            let [r, g, b] = as_rgb(*value);
+            ([r, g, b, 0.0], None)
+        }
+        MaterialInput::Texture(read) => ([0.0, 0.0, 0.0, 1.0], Some(read)),
+    }
+}
+
+/// The value texel of an input only a texture can feed, `default` when none does, and that
+/// texture's read.
+fn optional_texture_texel(
+    default: [f32; 3],
+    read: Option<&TextureRead>,
+) -> (Texel, Option<&TextureRead>) {
+    let [r, g, b] = default;
+    ([r, g, b, flag(read.is_some())], read)
+}
+
+fn channel_number(channel: TextureChannel) -> f32 {
+    match channel {
+        TextureChannel::Rgb => 0.0,
+        TextureChannel::R => 1.0,
+        TextureChannel::G => 2.0,
+        TextureChannel::B => 3.0,
+        TextureChannel::A => 4.0,
+    }
+}
+
+fn wrap_number(wrap: TextureWrap) -> f32 {
+    match wrap {
+        TextureWrap::Repeat => 0.0,
+        TextureWrap::Clamp => 1.0,
+        TextureWrap::Mirror => 2.0,
+        TextureWrap::Black => 3.0,
+    }
+}
+
+/// The four texels after a material input's value: where its texture sits in the atlas, its
+/// scale, its bias and how it is read, all zero for an input no texture feeds.
+fn texture_read_texels(read: Option<&TextureRead>, rectangles: &[[f32; 4]]) -> [Texel; 4] {
+    let Some(read) = read else {
+        return [[0.0; 4]; 4];
+    };
+    let rectangle = rectangles.get(read.texture).copied().unwrap_or([0.0; 4]);
+    [
+        rectangle,
+        read.scale,
+        read.bias,
+        [
+            channel_number(read.channel),
+            flag(read.srgb),
+            wrap_number(read.wrap[0]),
+            wrap_number(read.wrap[1]),
+        ],
+    ]
+}
+
+/// The kind number a light record starts with, and the size it holds beside it.
+fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
+    match kind {
+        DrawnLightKind::Distant => (0.0, 0.0),
+        DrawnLightKind::Sphere { radius } => (1.0, radius),
+        DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0),
+        DrawnLightKind::Disk { radius } => (3.0, radius),
+        DrawnLightKind::Dome => (4.0, 0.0),
+    }
+}
+
+impl DrawingTextures {
+    /// Refuses a drawing whose corners or records take more than `longest` rows, saying how
+    /// many triangles it has and how many fit.
+    pub fn fitting(self, longest: usize) -> Result<Self, SceneRefusal> {
+        if self.corners.rows <= longest && self.records.rows <= longest {
+            return Ok(self);
+        }
+        Err(SceneRefusal::TooLargeToDraw {
+            triangles: self.corner_count / 3,
+            most: longest * DATA_TEXTURE_WIDTH / TEXELS_PER_CORNER / 3,
+        })
+    }
+
+    /// `drawing` laid out as the textures the shaders read, keeping `earlier_atlas` when it
+    /// holds the textures `drawing` reads.
+    pub fn of(drawing: &SceneDrawing, earlier_atlas: Option<Arc<PackedAtlas>>) -> Self {
+        let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
+
+        let mut corners: Vec<Texel> = Vec::new();
+        let mut records: Vec<Texel> = Vec::new();
+        let mut bounds = Range3d::EMPTY;
+        for (mesh_index, mesh) in drawing.meshes.iter().enumerate() {
+            for ((position, normal), coordinates) in mesh
+                .positions
+                .iter()
+                .zip(&mesh.normals)
+                .zip(&mesh.texture_coordinates)
+            {
+                let [x, y, z] = *position;
+                corners.push([x, y, z, mesh_index as f32]);
+                let [nx, ny, nz] = *normal;
+                corners.push([nx, ny, nz, 0.0]);
+                let [u, v] = *coordinates;
+                corners.push([u, v, 0.0, 0.0]);
+                bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
+            }
+            for row in 0..4 {
+                records.push(std::array::from_fn(|column| {
+                    mesh.world[(row, column)] as f32
+                }));
+            }
+            for row in normal_transform(&mesh.world) {
+                let [a, b, c] = row.map(|value| value as f32);
+                records.push([a, b, c, 0.0]);
+            }
+            let material = mesh.material.map_or(-1.0, |index| index as f32);
+            // A transform that mirrors turns the triangles' counter-clockwise front clockwise.
+            let mirrored = flag(mesh.world.determinant3() < 0.0);
+            records.push([material, flag(mesh.double_sided), mirrored, 0.0]);
+            let [r, g, b] = mesh.display_color;
+            records.push([r, g, b, 0.0]);
+        }
+
+        let first_material_texel = records.len();
+        let rectangles = &packed_atlas.rectangles;
+        for material in &drawing.materials {
+            records.push([material.opacity_threshold, 0.0, 0.0, 0.0]);
+            let rgb = |value: [f32; 3]| value;
+            let number = |value: f32| [value, value, value];
+            let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [
+                input_texel(&material.base_color, rgb),
+                input_texel(&material.opacity, number),
+                input_texel(&material.metallic, number),
+                input_texel(&material.roughness, number),
+                input_texel(&material.emissive, rgb),
+                optional_texture_texel([0.0, 0.0, 1.0], material.normal.as_ref()),
+                optional_texture_texel([1.0, 1.0, 1.0], material.occlusion.as_ref()),
+            ];
+            for (value, read) in inputs {
+                records.push(value);
+                records.extend(texture_read_texels(read, rectangles));
+            }
+        }
+
+        let first_light_texel = records.len();
+        for light in &drawing.lights {
+            let (kind, size) = light_kind_and_size(light.kind);
+            let cone = light
+                .cone_angle_degrees
+                .map_or(-2.0, |degrees| degrees.to_radians().cos());
+            records.push([kind, light.intensity, cone, size]);
+            let [r, g, b] = light.color;
+            records.push([r, g, b, 0.0]);
+            let at = light.world.transform([0.0; 3].into());
+            records.push([at.x as f32, at.y as f32, at.z as f32, 0.0]);
+            // A light faces its -Z.
+            let facing = light
+                .world
+                .transform_dir([0.0, 0.0, -1.0].into())
+                .normalize();
+            records.push([facing.x as f32, facing.y as f32, facing.z as f32, 0.0]);
+        }
+
+        Self {
+            corner_count: corners.len() / TEXELS_PER_CORNER,
+            corners: FloatTexture::of(&corners),
+            records: FloatTexture::of(&records),
+            first_material_texel,
+            first_light_texel,
+            light_count: drawing.lights.len(),
+            atlas: packed_atlas,
+            bounds: (!bounds.is_empty()).then_some(bounds),
+            camera: drawing.camera.clone(),
+            up_axis: drawing.up_axis,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

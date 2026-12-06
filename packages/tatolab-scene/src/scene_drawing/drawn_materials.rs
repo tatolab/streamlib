@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use openusd::{gf, sdf, tf, usd};
 
 use super::{
-    DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DrawnMaterial, DrawnTexture, MaterialInput,
-    TextureChannel, TextureRead, ancestors_and_self, number_of,
+    DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
+    MaterialInput, TextureChannel, TextureRead, TextureWrap, ancestors_and_self, number_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -70,6 +70,7 @@ pub fn drawn_material(
     material_path: &str,
     textures: &mut Vec<DrawnTexture>,
     textures_by_path: &mut HashMap<String, usize>,
+    decoded: &mut DecodedTextures,
     unreadable_textures: &mut Vec<String>,
 ) -> Result<Option<DrawnMaterial>, SceneRefusal> {
     let Ok(path) = sdf::Path::new(material_path) else {
@@ -88,6 +89,7 @@ pub fn drawn_material(
         shader: &shader,
         textures,
         textures_by_path,
+        decoded,
         unreadable_textures,
         texture_coordinates_primvar: None,
     };
@@ -116,6 +118,7 @@ struct InputReader<'reading> {
     shader: &'reading usd::Prim,
     textures: &'reading mut Vec<DrawnTexture>,
     textures_by_path: &'reading mut HashMap<String, usize>,
+    decoded: &'reading mut DecodedTextures,
     unreadable_textures: &'reading mut Vec<String>,
     /// The primvar the first texture read takes its coordinates from.
     texture_coordinates_primvar: Option<String>,
@@ -195,15 +198,21 @@ impl InputReader<'_> {
                 .flatten()
                 .map_or(default, |value| [value.x, value.y, value.z, value.w])
         };
-        let color_space: Option<tf::Token> = texture_prim
-            .attribute("inputs:sourceColorSpace")
-            .get()
-            .ok()
-            .flatten();
-        let srgb = match color_space.as_ref().map(tf::Token::as_str) {
+        let token =
+            |name: &str| -> Option<tf::Token> { texture_prim.attribute(name).get().ok().flatten() };
+        let srgb = match token("inputs:sourceColorSpace")
+            .as_ref()
+            .map(tf::Token::as_str)
+        {
             Some("sRGB") => true,
             Some("raw") => false,
             _ => srgb_by_default,
+        };
+        let wrap = |name: &str| match token(name).as_ref().map(tf::Token::as_str) {
+            Some("clamp") => TextureWrap::Clamp,
+            Some("mirror") => TextureWrap::Mirror,
+            Some("black") => TextureWrap::Black,
+            _ => TextureWrap::Repeat,
         };
         let channel = match output.trim_start_matches("outputs:") {
             "r" => TextureChannel::R,
@@ -218,30 +227,28 @@ impl InputReader<'_> {
             scale: float4("inputs:scale", [1.0; 4]),
             bias: float4("inputs:bias", [0.0; 4]),
             srgb,
+            wrap: [wrap("inputs:wrapS"), wrap("inputs:wrapT")],
         }))
     }
 
-    /// The index of the texture at `resolved`, decoding it the first time it is read, or `None`
-    /// for one that cannot be read or decoded.
+    /// The index of the texture at `resolved`, decoding it the first time the stage reads it,
+    /// or `None` for one that cannot be read or decoded.
     fn texture_index(&mut self, resolved: &str) -> Result<Option<usize>, SceneRefusal> {
         if let Some(&index) = self.textures_by_path.get(resolved) {
             return Ok(Some(index));
         }
-        let Some(image) =
-            texture_bytes(resolved).and_then(|bytes| image::load_from_memory(&bytes).ok())
-        else {
+        let decoded = self
+            .decoded
+            .by_path
+            .entry(resolved.to_owned())
+            .or_insert_with(|| decoded_texture(resolved));
+        let Some(texture) = decoded.clone() else {
             if !self.unreadable_textures.iter().any(|path| path == resolved) {
                 self.unreadable_textures.push(resolved.to_owned());
             }
             return Ok(None);
         };
-        let rgba = image.to_rgba8();
-        self.textures.push(DrawnTexture {
-            path: resolved.to_owned(),
-            width: rgba.width(),
-            height: rgba.height(),
-            rgba: rgba.into_raw(),
-        });
+        self.textures.push(texture);
         let index = self.textures.len() - 1;
         self.textures_by_path.insert(resolved.to_owned(), index);
         Ok(Some(index))
@@ -270,6 +277,19 @@ fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> 
             .map(|token| token.as_str().to_owned())
     })?;
     (!name.is_empty()).then_some(name)
+}
+
+/// The texture at `resolved` decoded to RGBA, or `None` for one that cannot be read or decoded.
+fn decoded_texture(resolved: &str) -> Option<DrawnTexture> {
+    let rgba = image::load_from_memory(&texture_bytes(resolved)?)
+        .ok()?
+        .to_rgba8();
+    Some(DrawnTexture {
+        path: resolved.to_owned(),
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw().into(),
+    })
 }
 
 /// The bytes of the texture at `resolved`: a file, or `package.usdz[inner/path.png]` for one

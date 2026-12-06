@@ -3,15 +3,22 @@
 
 //! `tatolab.scene._native`: the Scene node's USD stage, in Rust, for its Python node.
 
+pub mod drawing_textures;
 pub mod gltf_scene_layer;
 pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use openusd::gf;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+
+use crate::drawing_textures::{DATA_TEXTURE_WIDTH, DrawingTextures, PackedAtlas};
 
 use crate::scene_refusal::SceneRefusal;
 
@@ -25,6 +32,9 @@ impl From<SceneRefusal> for PyErr {
 #[pyclass(name = "SceneStage", module = "tatolab.scene._native", unsendable)]
 struct PySceneStage {
     stage: scene_stage::SceneStage,
+    /// The atlas of the last drawing handed over, kept for the next while it reads the same
+    /// textures.
+    last_atlas: RefCell<Option<Arc<PackedAtlas>>>,
 }
 
 #[pymethods]
@@ -34,7 +44,10 @@ impl PySceneStage {
     #[new]
     fn open(source: PathBuf, overrides_usda: &str, scratch_folder: PathBuf) -> PyResult<Self> {
         let stage = scene_stage::SceneStage::open(&source, overrides_usda, &scratch_folder)?;
-        Ok(Self { stage })
+        Ok(Self {
+            stage,
+            last_atlas: RefCell::default(),
+        })
     }
 
     /// Every prim as `(path, type_name)`, parents before their children.
@@ -97,10 +110,190 @@ impl PySceneStage {
     fn overrides_usda(&self) -> PyResult<String> {
         Ok(self.stage.overrides_usda()?)
     }
+
+    /// Replace the override layer with `overrides_usda` without reading the scene file again.
+    /// Raises `ValueError` for a broken layer, and the stage keeps the one it had.
+    fn replace_overrides(&self, overrides_usda: &str) -> PyResult<()> {
+        Ok(self.stage.replace_overrides(overrides_usda)?)
+    }
+
+    /// What a renderer draws of the stage, laid out as the textures the Scene Render node's
+    /// shaders read. Raises `ValueError` for a scene with more to draw than those textures hold.
+    fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
+        let mut drawing = self.stage.drawing()?;
+        let earlier_atlas = self.last_atlas.borrow_mut().take();
+        let textures = DrawingTextures::of(&drawing, earlier_atlas);
+        *self.last_atlas.borrow_mut() = Some(Arc::clone(&textures.atlas));
+        let textures = textures.fitting(drawing_textures::LONGEST_DATA_TEXTURE)?;
+        Ok(PyDrawingTextures {
+            textures,
+            unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
+        })
+    }
 }
+
+/// Little-endian bytes of `floats`, as a float texture's texels are uploaded.
+fn float_bytes(floats: &[f32]) -> Vec<u8> {
+    floats
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+/// A stage's drawing as the textures the Scene Render node's shaders read: the corners, the
+/// records and the atlas.
+#[pyclass(name = "DrawingTextures", module = "tatolab.scene._native", frozen)]
+struct PyDrawingTextures {
+    textures: DrawingTextures,
+    unreadable_textures: Vec<String>,
+}
+
+#[pymethods]
+impl PyDrawingTextures {
+    /// How many texels wide the corners and records textures are.
+    #[classattr]
+    const DATA_TEXTURE_WIDTH: usize = DATA_TEXTURE_WIDTH;
+
+    /// How many texels a corner, a mesh, a material input, a material and a light take, as the
+    /// shaders read them.
+    #[classattr]
+    const TEXELS_PER_CORNER: usize = drawing_textures::TEXELS_PER_CORNER;
+    #[classattr]
+    const TEXELS_PER_MESH: usize = drawing_textures::TEXELS_PER_MESH;
+    #[classattr]
+    const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
+    #[classattr]
+    const TEXELS_PER_MATERIAL: usize = drawing_textures::TEXELS_PER_MATERIAL;
+    #[classattr]
+    const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
+
+    /// The corners texture's texels, four little-endian floats each, row by row.
+    #[getter]
+    fn corners<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(python, &float_bytes(&self.textures.corners.texels))
+    }
+
+    #[getter]
+    fn corner_rows(&self) -> usize {
+        self.textures.corners.rows
+    }
+
+    /// How many corners there are to draw, three to a triangle.
+    #[getter]
+    fn corner_count(&self) -> usize {
+        self.textures.corner_count
+    }
+
+    /// The records texture's texels, four little-endian floats each, row by row.
+    #[getter]
+    fn records<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(python, &float_bytes(&self.textures.records.texels))
+    }
+
+    #[getter]
+    fn record_rows(&self) -> usize {
+        self.textures.records.rows
+    }
+
+    #[getter]
+    fn first_material_texel(&self) -> usize {
+        self.textures.first_material_texel
+    }
+
+    #[getter]
+    fn first_light_texel(&self) -> usize {
+        self.textures.first_light_texel
+    }
+
+    #[getter]
+    fn light_count(&self) -> usize {
+        self.textures.light_count
+    }
+
+    /// The atlas's RGBA pixels, eight bits a channel, row by row from the top.
+    #[getter]
+    fn atlas<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(python, &self.textures.atlas.rgba)
+    }
+
+    #[getter]
+    fn atlas_width(&self) -> u32 {
+        self.textures.atlas.width
+    }
+
+    #[getter]
+    fn atlas_height(&self) -> u32 {
+        self.textures.atlas.height
+    }
+
+    /// A number no other atlas has, the same as the drawing before's when this drawing kept its
+    /// atlas, so a reader that uploaded that one need not upload it again.
+    #[getter]
+    fn atlas_generation(&self) -> u64 {
+        self.textures.atlas.generation
+    }
+
+    /// Whether the stage's up axis is Z rather than Y.
+    #[getter]
+    fn z_up(&self) -> bool {
+        self.textures.up_axis == scene_drawing::UpAxis::Z
+    }
+
+    /// Every texture a material reads that could not be read or decoded.
+    #[getter]
+    fn unreadable_textures(&self) -> Vec<String> {
+        self.unreadable_textures.clone()
+    }
+
+    /// The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
+    /// nothing to draw.
+    #[getter]
+    fn bounds(&self) -> Option<PyBounds> {
+        self.textures
+            .bounds
+            .map(|bounds| (tuple_of(bounds.min()), tuple_of(bounds.max())))
+    }
+
+    /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
+    /// forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
+    /// point to Vulkan's clip space, where the camera is, which way it looks, the depths it
+    /// draws between and whether it is orthographic. A stage without a camera is framed around
+    /// `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
+    #[pyo3(signature = (width, height, framed=None))]
+    fn view(&self, width: u32, height: u32, framed: Option<PyBounds>) -> PyDrawingView {
+        let framed = framed.map(|(lowest, highest)| {
+            gf::Range3d::new(
+                <[f64; 3]>::from(lowest).into(),
+                <[f64; 3]>::from(highest).into(),
+            )
+        });
+        let view = drawing_textures::drawing_view(&self.textures, width, height, framed);
+        (
+            view.clip_columns.concat(),
+            view.eye.into(),
+            view.forward.into(),
+            view.near,
+            view.far,
+            view.orthographic,
+        )
+    }
+}
+
+/// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and
+/// highest corners.
+type PyBounds = ((f64, f64, f64), (f64, f64, f64));
+
+/// `point` as the tuple Python takes.
+fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
+    (point.x, point.y, point.z)
+}
+
+/// What `DrawingTextures.view` hands back.
+type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySceneStage>()?;
+    module.add_class::<PyDrawingTextures>()?;
     Ok(())
 }
