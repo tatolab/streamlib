@@ -82,6 +82,8 @@ _LAYOUT_SLANG = "\n".join(
         "TEXELS_PER_MATERIAL_INPUT",
         "TEXELS_PER_MATERIAL",
         "TEXELS_PER_LIGHT",
+        "GRID_KIND_BACKGROUND",
+        "GRID_KIND_OCCLUDER",
     )
 )
 
@@ -136,10 +138,19 @@ struct VertexToFragment {
     float camera_depth : CAMERA_DEPTH;
     // The index of the corner's mesh in the drawing plus one; 0 for a corner of no mesh.
     nointerpolation float mesh : MESH;
-    // For a camera card, the image slot it draws from plus one, negated for its shadow; 0 for
-    // any other corner.
+    // For a camera card or background, the image slot it draws from plus one, negated for a
+    // card's shadow; 0 for any other corner.
     nointerpolation int card : CARD;
+    // The kind of grid the corner is of: 0 for what stands in the scene, or
+    // GRID_KIND_BACKGROUND or GRID_KIND_OCCLUDER.
+    nointerpolation uint kind : KIND;
 };
+
+// Whether a fragment is of what stands in the scene: no background or occluder, which no depth
+// is read of and no pick names.
+bool stands_in_the_scene(VertexToFragment fragment) {
+    return fragment.kind == 0u && fragment.card >= 0;
+}
 
 THE_CARD_READS
 
@@ -229,13 +240,13 @@ float3 towards_the_eye(VertexToFragment fragment) {
          : normalize(view.eye - fragment.world_position);
 }
 
-// Drop a fragment of a camera card or its shadow outside the card's mask, a fragment of a
+// Drop a fragment of a camera card, its shadow or a camera background outside its mask, a fragment of a
 // single-sided mesh's triangle that faces away from the eye, as a viewer culls it, and one its
 // material cuts away: below its opacity threshold, or, for a blended
 // material, as often as it is transparent.
 void discard_what_is_not_drawn(VertexToFragment fragment) {
     if (fragment.card != 0) {
-        // A camera card and its shadow are cut out by the card's mask.
+        // A camera card and its shadow are cut out by the card's mask, as a background is.
         float mask = card_mask(uint(abs(fragment.card)), card_st(fragment.texture_coordinates));
         if (mask < 0.5) discard;
         return;
@@ -258,6 +269,9 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
 ).replace("THE_CARD_READS", _CARD_READS_SLANG)
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
+// The depth a camera background is drawn at: behind everything the far plane keeps.
+static const float BACKGROUND_DEPTH = 0.999999;
+
 // How far above the ground a card's shadow is drawn, as a share of its distance from the eye,
 // so the ground never hides it.
 static const float CARD_SHADOW_LIFT = 0.001;
@@ -306,6 +320,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.camera_depth = 0.0;
     output.mesh = 0.0;
     output.card = 0;
+    output.kind = 0u;
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -314,7 +329,31 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     float3 position = corner.position_and_mesh.xyz;
     uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
     float4 drawn_as = texel_of(records, record + 7);
+    output.kind = uint(texel_of(records, record + 8).w + 0.5);
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+    if (output.kind == GRID_KIND_BACKGROUND) {
+        // A camera background: its video spread over the picture from its quad's coordinates,
+        // as tall as the picture and centred, behind everything.
+        uint slot = card_slot_of(uint(drawn_as.z + 0.5));
+        if (slot == 0u) {
+            output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
+            return output;
+        }
+        uint video_width = 1u, video_height = 1u;
+        card_video_size(slot, video_width, video_height);
+        float video_aspect = float(video_width) / float(max(video_height, 1u));
+        // How wide the picture is for its height: the clip transform scales the eye's sideways
+        // and upward axes by its height and its width.
+        float picture_aspect = length(view.clip_column_1.xyz) / max(length(view.clip_column_0.xyz), 1e-12);
+        float2 st = corner.texture_coordinates;
+        output.texture_coordinates = st;
+        output.card = int(slot);
+        // Clip y points down, and the quad's coordinates run up from its bottom.
+        output.clip_position = float4((st.x * 2.0 - 1.0) * video_aspect / picture_aspect,
+                                      1.0 - st.y * 2.0, BACKGROUND_DEPTH, 1.0);
+        output.camera_depth = view.far;
+        return output;
+    }
     if (drawn_as.z != 0.0) {
         // A camera card: as wide as its video for its height, pushed toward its front by its
         // depth picture, its nearest part `relief` ahead.
@@ -421,8 +460,14 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
 
 float4 main(VertexToFragment fragment) : SV_Target0 {
     discard_what_is_not_drawn(fragment);
+    if (fragment.kind == GRID_KIND_OCCLUDER) {
+        // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
+        // behind it.
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
     if (fragment.card > 0) {
-        // A camera card shows its video as it arrives, sRGB-encoded as the picture is.
+        // A camera card or background shows its video as it arrives, sRGB-encoded as the
+        // picture is.
         float3 video = card_video(uint(fragment.card), card_st(fragment.texture_coordinates)).rgb;
         return float4(video, 1.0);
     }
@@ -514,8 +559,9 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
 float main(VertexToFragment fragment) : SV_Target0 {
     discard_what_is_not_drawn(fragment);
-    // A card's shadow is how light falls, not something drawn at a depth.
-    if (fragment.card < 0) discard;
+    // A card's shadow is how light falls, a background is behind everything, and an occluder
+    // is not seen: none is something drawn at a depth.
+    if (!stands_in_the_scene(fragment)) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
     // either projection.
@@ -528,7 +574,7 @@ SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
 // one, and 0 where none is.
 float main(VertexToFragment fragment) : SV_Target0 {
     discard_what_is_not_drawn(fragment);
-    if (fragment.card < 0) discard;
+    if (!stands_in_the_scene(fragment)) discard;
     return fragment.mesh;
 }
 """

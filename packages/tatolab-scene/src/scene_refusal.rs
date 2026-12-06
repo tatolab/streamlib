@@ -86,6 +86,16 @@ pub enum SceneRefusal {
         attribute: String,
         type_name: String,
     },
+    /// A wired transform drives an attribute of a type other than a `matrix4d`.
+    #[error(
+        "the attribute {attribute} of {path} is a {type_name}, and a wired transform drives a \
+         matrix4d"
+    )]
+    NotDrivenByATransform {
+        path: String,
+        attribute: String,
+        type_name: String,
+    },
     /// The stage holds more triangles than a Scene Render draws.
     #[error("the scene has {triangles} triangles, more than the {most} the Scene Render draws")]
     TooLargeToDraw { triangles: usize, most: usize },

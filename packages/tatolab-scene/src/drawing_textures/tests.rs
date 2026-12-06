@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::scene_drawing::{
-    DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh, DrawnTexture,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh,
+    DrawnTexture,
 };
 use openusd::gf::Vec3d;
 
@@ -603,6 +604,89 @@ fn the_bounds_reach_as_wide_as_a_wide_video_and_as_far_out_as_a_cards_relief() {
 fn the_check_counts_each_card_and_the_shadow_of_each_that_casts_one() {
     let drawing = a_drawing_with_cards();
     let triangles = (3 + 3 * CORNERS_PER_CARD) / 3;
+
+    DrawingTextures::check_it_fits(&drawing, triangles, usize::MAX).unwrap();
+    let refusal = DrawingTextures::check_it_fits(&drawing, triangles - 1, usize::MAX).unwrap_err();
+    assert!(
+        matches!(refusal, SceneRefusal::TooLargeToDraw { .. }),
+        "{refusal}"
+    );
+}
+
+/// `a_drawing_with_cards` with a camera background and a head occluder, a triangle 5 along Z.
+fn a_face_filter_drawing() -> SceneDrawing {
+    SceneDrawing {
+        backgrounds: vec![DrawnBackground {
+            path: "/World/Video".to_owned(),
+        }],
+        occluders: vec![DrawnMesh {
+            path: "/World/Face/Head".to_owned(),
+            world: Mat4d::translation([0.0, 0.0, 5.0]),
+            ..a_drawing().meshes[0].clone()
+        }],
+        ..a_drawing_with_cards()
+    }
+}
+
+#[test]
+fn a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards() {
+    let textures = DrawingTextures::of(&a_face_filter_drawing(), None);
+
+    assert_eq!(
+        textures.mesh_paths,
+        [
+            "/World/Video",
+            "/World/Face/Head",
+            "/World/Shard",
+            "/World/Presenter",
+            "/World/Guest",
+            "/World/Presenter"
+        ]
+    );
+    assert_eq!(
+        textures.card_paths,
+        ["/World/Presenter", "/World/Guest", "/World/Video"],
+        "a background is numbered after the cards"
+    );
+    let background = GRID_KIND_BACKGROUND as f32;
+    let occluder = GRID_KIND_OCCLUDER as f32;
+    assert_eq!(
+        mesh_record(&textures, 0, 7)[2],
+        3.0,
+        "the background's number"
+    );
+    assert_eq!(mesh_record(&textures, 0, 8)[3], background);
+    assert_eq!(mesh_record(&textures, 1, 7)[2], 0.0);
+    assert_eq!(mesh_record(&textures, 1, 8)[3], occluder);
+    assert_eq!(mesh_record(&textures, 2, 8)[3], 0.0, "a mesh is a surface");
+    assert_eq!(
+        textures.corner_count,
+        6 + 3 + 3 + 3 * CORNERS_PER_CARD,
+        "the background's quad, the occluder's and the shard's triangle, and the cards"
+    );
+    assert_eq!(
+        corner(&textures, 2)[7..9],
+        [1.0, 1.0],
+        "the quad's corners are its coordinates"
+    );
+}
+
+#[test]
+fn neither_a_background_nor_an_occluder_is_framed() {
+    let with_both = DrawingTextures::of(&a_face_filter_drawing(), None)
+        .bounds
+        .unwrap();
+    let without = DrawingTextures::of(&a_drawing_with_cards(), None)
+        .bounds
+        .unwrap();
+
+    assert_eq!(with_both, without);
+}
+
+#[test]
+fn the_check_counts_each_background_and_occluder() {
+    let drawing = a_face_filter_drawing();
+    let triangles = (6 + 3 + 3 + 3 * CORNERS_PER_CARD) / 3;
 
     DrawingTextures::check_it_fits(&drawing, triangles, usize::MAX).unwrap();
     let refusal = DrawingTextures::check_it_fits(&drawing, triangles - 1, usize::MAX).unwrap_err();

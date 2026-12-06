@@ -120,11 +120,35 @@ pub enum MaterialInputValue {
 /// A value a wire drives a prim's attribute to, as the attribute composes it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DrivenValue {
-    /// A scalar attribute: `float`, `double` or `int`.
+    /// A scalar attribute: `float`, `double`, `int` or `bool`.
     Number(f64),
     /// A three-component attribute, such as a `color3f`, or the first element of an array of
     /// them, such as `primvars:displayColor`.
     Triple([f64; 3]),
+    /// A `matrix4d`, as the transform that drives it: 16 numbers row by row, multiplying a
+    /// column, so the fourth of each of the first three rows is the translation.
+    Transform([f64; 16]),
+}
+
+/// What a wire drives an attribute with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WiredValue {
+    /// A number.
+    Number(f64),
+    /// A transform, as a Transform pin carries it: 16 numbers row by row, multiplying a column.
+    Transform([f64; 16]),
+}
+
+impl From<f64> for WiredValue {
+    fn from(number: f64) -> Self {
+        Self::Number(number)
+    }
+}
+
+/// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
+/// same numbers, transposed. Its own inverse.
+fn transposed(numbers: [f64; 16]) -> [f64; 16] {
+    std::array::from_fn(|index| numbers[(index % 4) * 4 + index / 4])
 }
 
 impl SceneStage {
@@ -483,17 +507,45 @@ impl SceneStage {
     }
 
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, stronger than
-    /// the override layer and never saved in it: a scalar attribute takes the value, a
-    /// three-component one or an array of them takes it in each component, and an attribute
-    /// the prim lacks is made a `double`, or a `double3` for its translate so a later move
-    /// still composes. Refuses an attribute of any other type.
-    pub fn drive(&self, prim_path: &str, attribute: &str, value: f64) -> Result<(), SceneRefusal> {
+    /// the override layer and never saved in it.
+    ///
+    /// A number drives a scalar attribute, each component of a three-component one or of an
+    /// array of them, and one the prim lacks, which is made a `double`, or a `double3` for its
+    /// translate so a later move still composes. A transform drives a `matrix4d`, made one where
+    /// the prim lacks it. Refuses an attribute of any other type.
+    pub fn drive(
+        &self,
+        prim_path: &str,
+        attribute: &str,
+        value: impl Into<WiredValue>,
+    ) -> Result<(), SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
         let declared = prim
             .attribute(attribute)
             .type_name()
             .map_err(SceneRefusal::stage)?
             .map(|type_name| type_name.as_str().to_owned());
+        let value = match value.into() {
+            WiredValue::Number(number) => number,
+            WiredValue::Transform(numbers) => {
+                if declared
+                    .as_deref()
+                    .is_some_and(|type_name| type_name != MATRIX)
+                {
+                    return Err(SceneRefusal::NotDrivenByATransform {
+                        path: prim_path.to_owned(),
+                        attribute: attribute.to_owned(),
+                        type_name: declared.unwrap_or_default(),
+                    });
+                }
+                self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+                prim.create_attribute(attribute, MATRIX)
+                    .map_err(SceneRefusal::authoring)?
+                    .set(gf::Mat4d(transposed(numbers)))
+                    .map_err(SceneRefusal::authoring)?;
+                return Ok(());
+            }
+        };
         let (wired_type, type_name) = match declared.as_deref() {
             None if attribute == TRANSLATE_OP => (WiredType::Double3, "double3"),
             None => (WiredType::Double, "double"),
@@ -564,6 +616,10 @@ impl SceneStage {
         let Some(type_name) = attribute.type_name().map_err(SceneRefusal::stage)? else {
             return Ok(None);
         };
+        if type_name.as_str() == MATRIX {
+            return Ok(value_of::<gf::Mat4d>(&attribute)?
+                .map(|matrix| DrivenValue::Transform(transposed(matrix.0))));
+        }
         let Some(wired_type) = WiredType::of(type_name.as_str()) else {
             return Ok(None);
         };
@@ -711,6 +767,9 @@ fn author_triple(prim: &usd::Prim, operation: &str, value: [f64; 3]) -> Result<(
         .map_err(SceneRefusal::authoring)?;
     Ok(())
 }
+
+/// The type a transform drives.
+const MATRIX: &str = "matrix4d";
 
 /// The attribute types a wired number drives, by how the number is written into each.
 #[derive(Debug, Clone, Copy)]

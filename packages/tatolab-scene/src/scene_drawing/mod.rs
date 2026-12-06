@@ -9,6 +9,7 @@
 mod camera_cards;
 mod drawn_materials;
 mod drawn_meshes;
+mod face_filter;
 mod lights_and_camera;
 mod prim_transform;
 
@@ -21,6 +22,7 @@ use openusd::{gf, sdf, usd};
 pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
+pub use face_filter::{DrawnBackground, HEAD_TRANSFORM};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, world_transform};
 
@@ -69,6 +71,10 @@ pub struct SceneDrawing {
     pub lights: Vec<DrawnLight>,
     /// Every camera card the stage shows, in the stage's prim order.
     pub cards: Vec<DrawnCard>,
+    /// Every camera background the stage holds, in the stage's prim order.
+    pub backgrounds: Vec<DrawnBackground>,
+    /// Every head occluder the stage shows, as the ellipsoid it hides what is behind with.
+    pub occluders: Vec<DrawnMesh>,
     /// The first camera of the stage, in prim order, if it has one.
     pub camera: Option<DrawnCamera>,
     /// Which axis of the stage points up.
@@ -280,7 +286,7 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
 }
 
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
-/// materials and textures they read, the lights, the camera cards and the first camera.
+/// materials and textures they read, the lights, the camera cards, backgrounds and head occluders, and the first camera.
 /// Each texture is decoded once into `decoded` and taken from it after.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
@@ -344,6 +350,12 @@ pub(crate) fn drawing_of_the_stage(
                 drawing.meshes.push(mesh);
             }
             "CameraCard" => drawing.cards.push(camera_cards::drawn_card(stage, &prim)?),
+            "CameraBackground" => drawing.backgrounds.push(DrawnBackground {
+                path: path.to_string(),
+            }),
+            "HeadOccluder" => drawing
+                .occluders
+                .push(face_filter::drawn_head_occluder(stage, &prim)?),
             "Camera" if drawing.camera.is_none() => {
                 drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
             }

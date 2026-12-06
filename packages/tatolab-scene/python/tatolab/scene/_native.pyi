@@ -89,19 +89,21 @@ class SceneStage:
         for an input that is not edited, a value of the wrong shape, a prim bound to no Preview
         Surface, or an input a texture feeds."""
 
-    def drive(self, prim_path: str, attribute: str, value: float) -> None:
+    def drive(self, prim_path: str, attribute: str, value: float | Sequence[float]) -> None:
         """Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
-        saved. Raises `ValueError` for a prim the stage does not hold or an attribute of a type
-        no number drives."""
+        saved: a number, or a transform's 16 numbers, row by row, which drive a `matrix4d`.
+        Raises `ValueError` for a prim the stage does not hold or an attribute of a type the
+        value does not drive."""
 
     def stop_driving(self, prim_path: str, attribute: str) -> None:
         """Stop driving the prim at `prim_path`'s `attribute`, so it takes its own value again."""
 
     def driven_value_of(
         self, prim_path: str, attribute: str
-    ) -> float | tuple[float, float, float] | None:
+    ) -> float | tuple[float, float, float] | list[float] | None:
         """The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-        number, `(r, g, b)`-like for a three-component attribute, or `None`."""
+        number, `(r, g, b)`-like for a three-component attribute, a matrix as the transform's 16
+        numbers that drive it, or `None`."""
 
     def overrides_usda(self) -> str:
         """The override layer, every edit made to the stage, as USDA text."""
@@ -125,6 +127,11 @@ class DrawingTextures:
     FLOATS_PER_CORNER: ClassVar[int]
     """How many floats a corner takes in the vertices."""
     TEXELS_PER_MESH: ClassVar[int]
+    GRID_KIND_BACKGROUND: ClassVar[int]
+    """The kind a mesh record names for a camera background, spread over the picture behind
+    everything."""
+    GRID_KIND_OCCLUDER: ClassVar[int]
+    """The kind a mesh record names for a head occluder, which hides what is behind it."""
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]

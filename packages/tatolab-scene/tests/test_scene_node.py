@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tatolab.stream import Asset
+from tatolab.stream import Asset, Transform
 
 import tatolab.scene
 from tatolab.scene import PrimInput, Scene, SceneState
@@ -552,13 +552,14 @@ def a_lens_scene(tmp_path: Path) -> "tuple[Any, ProjectContext, ValueInput, Reco
     return each_frame, ctx, overrides, prims, wired
 
 
-def test_the_scene_declares_prim_inputs_whose_elements_name_a_prim_an_attribute_and_a_number():
+def test_the_scene_declares_prim_inputs_whose_elements_name_a_prim_an_attribute_and_a_number_or_transform():
     (group,) = Scene.pin_groups
 
     assert group.name == "prim_inputs"
-    assert [member.port for member in group.members] == ["prim", "attribute", "value"]
+    assert [member.port for member in group.members] == ["prim", "attribute", "value", "transform"]
     declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in group.members}
     assert declared["value"]["pin_type"]["pin_type"] == {"type": "float"}
+    assert declared["transform"]["pin_type"]["pin_type"] == {"type": "transform"}
     assert all(slot_input["description"] for slot_input in group.declared["inputs"]), group.declared
 
 
@@ -743,7 +744,11 @@ def test_a_scene_that_cannot_open_sends_no_stage(logged: "list[str]"):
 
 
 def test_a_scene_state_travels_as_bytes_and_refuses_bytes_that_are_not_one():
-    state = SceneState("/assets/room.usda", '#usda 1.0\nover "World" {}\n', (("/World", "tint", 0.5),))
+    state = SceneState(
+        "/assets/room.usda",
+        '#usda 1.0\nover "World" {}\n',
+        (("/World", "tint", 0.5), ("/World/Face", "headTransform", tuple(float(n) for n in range(16)))),
+    )
 
     assert SceneState.from_bytes(state.to_bytes()) == state
     with pytest.raises(ValueError, match="naming its `source`"):
@@ -849,3 +854,45 @@ def test_an_edit_with_a_part_the_stage_refuses_makes_none_of_it(tmp_path: Path, 
 
     assert "(5, 0, 0)" not in answered["overrides"], answered["overrides"]
     assert "metallic = 0.5" in answered["overrides"]
+
+
+A_FACE_ANCHOR_USDA = """#usda 1.0
+def Xform "World"
+{
+    def FaceAnchor "Face"
+    {
+        def Sphere "Nose"
+        {
+        }
+    }
+}
+"""
+
+FACE_ASSET = Asset("0c3f8a52-6d1e-4b7a-9e2c-5a8d1f4b3e60")
+
+
+def a_head_transform(centimetres_ahead: float) -> Transform:
+    return Transform.from_parts([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -centimetres_ahead, 0.0, 0.0, 0.0, 1.0])
+
+
+def test_a_wired_transform_drives_a_face_anchors_head_transform_over_a_number_and_a_scene_render_reads_it(
+    tmp_path: Path, logged: "list[str]"
+):
+    face = tmp_path / "face.usda"
+    face.write_text(A_FACE_ANCHOR_USDA)
+    ctx = ProjectContext({FACE_ASSET.asset: face})
+    wired, stage = PrimInputs(), RecordingOutputPin()
+    each_frame, _, _, prims = a_scene_node(FACE_ASSET, prim_inputs=wired, stage=stage)
+    each_frame(ctx)
+
+    head = a_head_transform(40.0)
+    wired.elements = [PrimInput(prim="/World/Face", attribute="headTransform", value=0.5, transform=head)]
+    each_frame(ctx)
+
+    driven = stage.writes[-1].driven
+    assert driven == (("/World/Face", "headTransform", tuple(head.numbers)),)
+    assert "headTransform=(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -40, 0, 0, 0, 1)" in prims.writes[-1][1]
+    opened = tatolab.scene.scene_render._OpenedStage(stage.writes[-1])
+    opened.follow(stage.writes[-1])
+    assert opened.stage.driven_value_of("/World/Face", "headTransform") == list(head.numbers)
+    assert not [line for line in logged if "drives no" in line], logged

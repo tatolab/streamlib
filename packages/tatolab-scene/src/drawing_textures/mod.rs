@@ -7,7 +7,7 @@
 //! - the vertices, `FLOATS_PER_CORNER` floats a corner: its position and the index of its mesh,
 //!   its normal, its texture coordinates, and the normal of its triangle in its mesh's space;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index,
-//!   camera card number and display colour, then each material's inputs, then each light;
+//!   camera card or background number, display colour and kind, then each material's inputs, then each light;
 //! - the atlas, every texture a material reads packed side by side into one RGBA image, each
 //!   read naming the rectangle its texture fills.
 //!
@@ -25,8 +25,8 @@ pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 
 use crate::scene_drawing::{
-    DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput, SceneDrawing, TextureChannel,
-    TextureRead, TextureWrap, UpAxis,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput,
+    SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -113,7 +113,8 @@ pub struct DrawingTextures {
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
     pub mesh_paths: Vec<String>,
-    /// The prim path of every camera card by its number less one, as its mesh record names it.
+    /// The prim path of every camera card, then every camera background, by its number less one,
+    /// as its mesh record names it.
     pub card_paths: Vec<String>,
 }
 
@@ -218,14 +219,55 @@ fn card_grid_count(drawing: &SceneDrawing) -> usize {
     drawing.cards.len() + drawing.cards.iter().filter(|card| card.cast_shadow).count()
 }
 
-/// How many corners `drawing`'s meshes and camera cards hold, three to a triangle.
+/// How many corners a camera background's quad takes.
+const CORNERS_PER_BACKGROUND: usize = 6;
+
+/// How many mesh records `drawing` lays out: one for each mesh, head occluder, camera
+/// background and card grid.
+fn mesh_record_count(drawing: &SceneDrawing) -> usize {
+    drawing.meshes.len()
+        + drawing.occluders.len()
+        + drawing.backgrounds.len()
+        + card_grid_count(drawing)
+}
+
+/// How many corners `drawing`'s meshes, head occluders, camera backgrounds and camera cards
+/// hold, three to a triangle.
 fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
+        .chain(&drawing.occluders)
         .map(|mesh| mesh.positions.len())
         .sum::<usize>()
+        + drawing.backgrounds.len() * CORNERS_PER_BACKGROUND
         + card_grid_count(drawing) * CORNERS_PER_CARD
+}
+
+/// A camera background as the quad the vertex stage spreads over the picture, from its
+/// texture coordinates alone.
+fn background_quad(background: &DrawnBackground) -> DrawnMesh {
+    let texture_coordinates: Vec<[f32; 2]> = vec![
+        [0.0, 0.0],
+        [1.0, 0.0],
+        [1.0, 1.0],
+        [0.0, 0.0],
+        [1.0, 1.0],
+        [0.0, 1.0],
+    ];
+    DrawnMesh {
+        path: background.path.clone(),
+        world: Mat4d::IDENTITY,
+        positions: texture_coordinates
+            .iter()
+            .map(|&[u, v]| [u, v, 0.0])
+            .collect(),
+        normals: vec![[0.0, 0.0, 1.0]; CORNERS_PER_BACKGROUND],
+        texture_coordinates,
+        material: None,
+        display_color: [1.0; 3],
+        double_sided: true,
+    }
 }
 
 /// The widest a card's video is taken to be for its height, as 16:9 is, for the bounds a
@@ -254,24 +296,49 @@ fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
     })
 }
 
-/// What one drawn grid of triangles is: a mesh of the stage, a camera card by its number from
-/// 0, or the shadow of one.
+/// What one drawn grid of triangles is: a mesh of the stage, a head occluder, a camera
+/// background or a camera card by its number from 0 among `card_paths`, or the shadow of a
+/// card.
 #[derive(Debug, Clone, Copy)]
 enum DrawnGridKind {
     Mesh,
+    Occluder,
+    Background { number: usize },
     Card { number: usize, relief: f32 },
     Shadow { number: usize, relief: f32 },
 }
 
+/// The kinds of grid a mesh record names, in the fourth component of its display colour texel.
+pub const GRID_KIND_SURFACE: usize = 0;
+pub const GRID_KIND_BACKGROUND: usize = 1;
+pub const GRID_KIND_OCCLUDER: usize = 2;
+
 impl DrawnGridKind {
-    /// The card and relief its mesh record holds for the shaders: 0 for a mesh, a card's number
-    /// from 1, and that number negated for its shadow.
+    /// The card and relief its mesh record holds for the shaders: 0 for a mesh or an occluder,
+    /// a card's or background's number from 1, and a card's number negated for its shadow.
     fn card_and_relief(self) -> [f32; 2] {
         match self {
-            Self::Mesh => [0.0, 0.0],
+            Self::Mesh | Self::Occluder => [0.0, 0.0],
+            Self::Background { number } => [number as f32 + 1.0, 0.0],
             Self::Card { number, relief } => [number as f32 + 1.0, relief],
             Self::Shadow { number, relief } => [-(number as f32 + 1.0), relief],
         }
+    }
+
+    /// The kind its mesh record names for the shaders.
+    fn grid_kind_number(self) -> f32 {
+        let kind = match self {
+            Self::Background { .. } => GRID_KIND_BACKGROUND,
+            Self::Occluder => GRID_KIND_OCCLUDER,
+            Self::Mesh | Self::Card { .. } | Self::Shadow { .. } => GRID_KIND_SURFACE,
+        };
+        kind as f32
+    }
+
+    /// Whether its corners stand in the scene and are framed: a background is spread over the
+    /// picture, a shadow falls where the light lays it, and an occluder is never seen.
+    fn is_framed(self) -> bool {
+        matches!(self, Self::Mesh | Self::Card { .. })
     }
 }
 
@@ -334,7 +401,7 @@ impl DrawingTextures {
                 most: most_triangles,
             });
         }
-        let record_texels = (drawing.meshes.len() + card_grid_count(drawing)) * TEXELS_PER_MESH
+        let record_texels = mesh_record_count(drawing) * TEXELS_PER_MESH
             + drawing.materials.len() * TEXELS_PER_MATERIAL
             + drawing.lights.len() * TEXELS_PER_LIGHT;
         if record_texels.div_ceil(DATA_TEXTURE_WIDTH) > longest {
@@ -359,14 +426,32 @@ impl DrawingTextures {
             .iter()
             .map(|card| card_grid(card, drawing.up_axis))
             .collect();
-        // Each mesh, then each card as its number from 1 and its relief, then the shadow of
-        // each card that casts one as its negated number: last, so it falls on what is drawn
-        // before it.
+        let background_quads: Vec<DrawnMesh> =
+            drawing.backgrounds.iter().map(background_quad).collect();
+        // Each camera background first, behind everything, as its number from 1 after the
+        // cards'; each head occluder, before what it hides; each mesh; then each card as its
+        // number from 1 and its relief, then the shadow of each card that casts one as its
+        // negated number: last, so it falls on what is drawn before it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
-        let drawn = drawing
-            .meshes
+        let drawn = background_quads
             .iter()
-            .map(|mesh| (mesh, DrawnGridKind::Mesh))
+            .enumerate()
+            .map(|(index, quad)| {
+                let number = drawing.cards.len() + index;
+                (quad, DrawnGridKind::Background { number })
+            })
+            .chain(
+                drawing
+                    .occluders
+                    .iter()
+                    .map(|occluder| (occluder, DrawnGridKind::Occluder)),
+            )
+            .chain(
+                drawing
+                    .meshes
+                    .iter()
+                    .map(|mesh| (mesh, DrawnGridKind::Mesh)),
+            )
             .chain(cards.clone().map(|(number, (card, grid))| {
                 let relief = card.relief;
                 (grid, DrawnGridKind::Card { number, relief })
@@ -377,9 +462,9 @@ impl DrawingTextures {
                     (grid, DrawnGridKind::Shadow { number, relief })
                 },
             ));
-        let mut mesh_paths = Vec::with_capacity(drawing.meshes.len() + card_grid_count(drawing));
+        let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         for (mesh_index, (mesh, grid_kind)) in drawn.enumerate() {
-            let a_shadow = matches!(grid_kind, DrawnGridKind::Shadow { .. });
+            let framed = grid_kind.is_framed();
             // Each triangle's corners wind counter-clockwise around its front in the mesh's
             // own space, so the normal of that front is the same for all three.
             for ((triangle, normals), coordinates) in mesh
@@ -400,7 +485,7 @@ impl DrawingTextures {
                     vertices.extend(normal);
                     vertices.extend(coordinates);
                     vertices.extend(front);
-                    if !a_shadow {
+                    if framed {
                         bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
                     }
                 }
@@ -418,7 +503,7 @@ impl DrawingTextures {
             let [card, relief] = grid_kind.card_and_relief();
             records.push([material, flag(mesh.double_sided), card, relief]);
             let [r, g, b] = mesh.display_color;
-            records.push([r, g, b, 0.0]);
+            records.push([r, g, b, grid_kind.grid_kind_number()]);
             mesh_paths.push(mesh.path.clone());
         }
 
@@ -480,7 +565,17 @@ impl DrawingTextures {
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
             mesh_paths,
-            card_paths: drawing.cards.iter().map(|card| card.path.clone()).collect(),
+            card_paths: drawing
+                .cards
+                .iter()
+                .map(|card| card.path.clone())
+                .chain(
+                    drawing
+                        .backgrounds
+                        .iter()
+                        .map(|background| background.path.clone()),
+                )
+                .collect(),
         }
     }
 }
