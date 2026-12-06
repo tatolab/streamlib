@@ -1,0 +1,242 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The prims of a face filter: a `FaceAnchor` that moves what is under it with the head a Face
+//! landmarks node sees, a `HeadOccluder` that hides what is behind that head, and a
+//! `CameraBackground` that draws the live video behind the scene.
+//!
+//! Face landmarks' head transform takes MediaPipe's canonical face, in centimetres, to where
+//! the head is in front of the camera, the camera at the origin looking down its -Z with +Y up,
+//! as a USD camera looks. A face anchor composes that under the stage's camera, so what is
+//! under it sits on the face as the camera sees it.
+
+use openusd::gf::{self, Mat4d};
+use openusd::{sdf, tf, usd};
+
+use super::drawn_meshes::is_invisible;
+use super::{DrawnMesh, ancestors_and_self, triple_of, world_transform};
+use crate::scene_refusal::SceneRefusal;
+
+/// The prim type that moves what is under it with a head.
+pub(crate) const FACE_ANCHOR: &str = "FaceAnchor";
+
+/// The face anchor's attribute a wire drives with Face landmarks' head transform.
+pub const HEAD_TRANSFORM: &str = "headTransform";
+
+/// The face anchor's attribute naming the point of the face it is attached to.
+const ATTACHMENT: &str = "attachment";
+
+/// Where a head is before a face is seen: half a metre in front of the camera, looking at it.
+const HEAD_TRANSFORM_UNSEEN: [f64; 3] = [0.0, 0.0, -50.0];
+
+/// The stage's unit, in metres, where it authors no `metersPerUnit`, as USD defaults it.
+const METRES_PER_UNIT_DEFAULT: f64 = 0.01;
+
+/// The points of the canonical face a face anchor attaches to, in centimetres, by the token
+/// its `attachment` names: MediaPipe's canonical face model's points, an eye the middle of its
+/// two corners and the mouth the middle of its lips, and the head's centre between the ears.
+/// The face looks along its +Z, its left toward +X.
+const ATTACHMENTS: [(&str, [f64; 3]); 8] = [
+    ("headCenter", HEAD_CENTER),
+    ("noseBridge", [0.0, 3.271027, 5.236015]),
+    ("noseTip", [0.0, -1.126865, 7.475604]),
+    ("forehead", [0.0, 8.261778, 4.481535]),
+    ("chin", [0.0, -9.403378, 4.264492]),
+    ("mouth", [0.0, -4.268418, 5.312118]),
+    ("leftEye", [3.1511455, 2.624618, 3.465663]),
+    ("rightEye", [-3.1511455, 2.624618, 3.465663]),
+];
+
+/// The centre of the head, in the canonical face's centimetres: level with the ears and
+/// halfway from the nose's tip to the back of the head.
+const HEAD_CENTER: [f64; 3] = [0.0, 0.7, -2.5];
+
+/// Where a head occluder's ellipsoid is centred, in the canonical face's centimetres: a
+/// centimetre behind the head's centre, so its front stays behind the eyes.
+const OCCLUDER_CENTRE: [f64; 3] = [0.0, 0.7, -3.5];
+
+/// How far a head occluder reaches from its centre, in centimetres, where it authors no
+/// `radii`: out to just inside the canonical face's temples, 7.7 cm to each side, so the far
+/// arm of a pair of glasses resting on them hides behind the head while the near arm shows,
+/// and behind the eyes and the nose's bridge, so every point a face anchor attaches to but the
+/// head's centre stands in front of it.
+const HEAD_RADII_DEFAULT: [f64; 3] = [7.6, 11.0, 7.0];
+
+/// How many rings and segments a head occluder's ellipsoid is made of.
+const OCCLUDER_RINGS: usize = 16;
+const OCCLUDER_SEGMENTS: usize = 24;
+
+/// A camera background: the live video an element of Scene Render's `cards` names, drawn behind
+/// everything, as tall as the picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnBackground {
+    /// The background prim's path, which an element of Scene Render's `cards` names.
+    pub path: String,
+}
+
+/// How many stage units a centimetre is.
+fn units_per_centimetre(stage: &usd::Stage) -> f64 {
+    let metres_per_unit = stage
+        .stage_metadata("metersPerUnit")
+        .ok()
+        .flatten()
+        .and_then(|value| f64::try_from(value).ok())
+        .filter(|metres| metres.is_finite() && *metres > 0.0)
+        .unwrap_or(METRES_PER_UNIT_DEFAULT);
+    0.01 / metres_per_unit
+}
+
+/// The canonical face's point `attachment` names, the head's centre for one it does not name.
+fn attachment_point(attachment: Option<&str>) -> [f64; 3] {
+    ATTACHMENTS
+        .iter()
+        .find(|(token, _)| Some(*token) == attachment)
+        .map_or(HEAD_CENTER, |(_, point)| *point)
+}
+
+fn attachment_of(prim: &usd::Prim) -> Option<tf::Token> {
+    prim.attribute(ATTACHMENT).get::<tf::Token>().ok().flatten()
+}
+
+/// The path of the camera Scene Render looks through: the first visible camera of `stage`, in
+/// prim order, or `None` for a stage without one.
+pub(crate) fn first_camera_path(stage: &usd::Stage) -> Result<Option<sdf::Path>, SceneRefusal> {
+    let mut paths = Vec::new();
+    stage
+        .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
+        .map_err(SceneRefusal::stage)?;
+    for path in paths {
+        let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
+        if is_of_type(&prim, "Camera")? && !is_invisible(stage, &path)? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+/// The world transform of the camera Scene Render looks through, or `None` for a stage without
+/// one or whose camera is under a face anchor.
+fn the_stage_cameras_world(stage: &usd::Stage) -> Result<Option<Mat4d>, SceneRefusal> {
+    let Some(camera) = first_camera_path(stage)? else {
+        return Ok(None);
+    };
+    if face_anchor_over(stage, &camera)?.is_some() {
+        return Ok(None);
+    }
+    world_transform(stage, &camera).map(Some)
+}
+
+fn is_of_type(prim: &usd::Prim, type_name: &str) -> Result<bool, SceneRefusal> {
+    Ok(prim
+        .type_name()
+        .map_err(SceneRefusal::stage)?
+        .is_some_and(|token| token.as_str() == type_name))
+}
+
+/// Whether `prim` is a face anchor.
+pub(crate) fn is_face_anchor(prim: &usd::Prim) -> Result<bool, SceneRefusal> {
+    is_of_type(prim, FACE_ANCHOR)
+}
+
+/// The nearest face anchor at or above `path`, if one is.
+pub(crate) fn face_anchor_over(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+) -> Result<Option<usd::Prim>, SceneRefusal> {
+    for at in ancestors_and_self(path) {
+        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
+        if is_face_anchor(&prim)? {
+            return Ok(Some(prim));
+        }
+    }
+    Ok(None)
+}
+
+/// The head transform `anchor` is driven with, as USD writes a matrix, taking a row vector on
+/// its left; a head half a metre in front of the camera before one is.
+fn head_transform_of(anchor: &usd::Prim) -> Mat4d {
+    anchor
+        .attribute(HEAD_TRANSFORM)
+        .get::<gf::Mat4d>()
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| Mat4d::translation(HEAD_TRANSFORM_UNSEEN))
+}
+
+/// The world transform of the face anchor `anchor`: its point of the head, where the stage's
+/// camera sees the head, in the stage's units. Its own transform and its parents' are not
+/// taken: the head moves it. A stage without a camera sees from the origin down -Z.
+pub(crate) fn face_anchor_world(
+    stage: &usd::Stage,
+    anchor: &usd::Prim,
+) -> Result<Mat4d, SceneRefusal> {
+    let units = units_per_centimetre(stage);
+    let attached_at = attachment_point(attachment_of(anchor).as_ref().map(tf::Token::as_str));
+    let camera = the_stage_cameras_world(stage)?.unwrap_or(Mat4d::IDENTITY);
+    // Row vectors: a point under the anchor, in stage units, is taken to centimetres, to the
+    // attached point of the canonical face, through the head transform in front of the camera,
+    // back to stage units, and through the camera into the stage.
+    Ok(Mat4d::scale([1.0 / units; 3])
+        * Mat4d::translation(attached_at)
+        * head_transform_of(anchor)
+        * Mat4d::scale([units; 3])
+        * camera)
+}
+
+/// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under a face
+/// anchor, wherever on the face the anchor is attached; `radii` long along each axis, in the
+/// stage's units. Its own transform moves it from there, rotating and scaling it about the
+/// point the anchor is attached to.
+pub fn drawn_head_occluder(
+    stage: &usd::Stage,
+    prim: &usd::Prim,
+) -> Result<DrawnMesh, SceneRefusal> {
+    let units = units_per_centimetre(stage);
+    let radii = triple_of(&prim.attribute("radii"))
+        .unwrap_or(HEAD_RADII_DEFAULT.map(|centimetres| centimetres * units));
+    let centre = match face_anchor_over(stage, prim.path())? {
+        Some(anchor) => {
+            let attached_at =
+                attachment_point(attachment_of(&anchor).as_ref().map(tf::Token::as_str));
+            std::array::from_fn(|axis| (OCCLUDER_CENTRE[axis] - attached_at[axis]) * units)
+        }
+        None => [0.0; 3],
+    };
+    let point = |ring: usize, segment: usize| {
+        let polar = std::f64::consts::PI * ring as f64 / OCCLUDER_RINGS as f64;
+        let around = std::f64::consts::TAU * segment as f64 / OCCLUDER_SEGMENTS as f64;
+        let unit = [
+            polar.sin() * around.sin(),
+            polar.cos(),
+            polar.sin() * around.cos(),
+        ];
+        let position: [f32; 3] =
+            std::array::from_fn(|axis| (centre[axis] + unit[axis] * radii[axis]) as f32);
+        (position, unit.map(|component| component as f32))
+    };
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    for ring in 0..OCCLUDER_RINGS {
+        for segment in 0..OCCLUDER_SEGMENTS {
+            // Counter-clockwise seen from outside.
+            for (ring_step, segment_step) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
+                let (position, normal) = point(ring + ring_step, segment + segment_step);
+                positions.push(position);
+                normals.push(normal);
+            }
+        }
+    }
+    Ok(DrawnMesh {
+        path: prim.path().to_string(),
+        world: world_transform(stage, prim.path())?,
+        texture_coordinates: vec![[0.0; 2]; positions.len()],
+        positions,
+        normals,
+        material: None,
+        display_color: [1.0; 3],
+        double_sided: true,
+    })
+}
+
+#[cfg(test)]
+mod tests;

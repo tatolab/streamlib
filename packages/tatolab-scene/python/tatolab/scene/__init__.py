@@ -33,6 +33,7 @@ from tatolab.stream import (
     OutputPin,
     PinGroup,
     RuntimeContextLimitedAccess,
+    Transform,
     log,
     node,
 )
@@ -78,20 +79,33 @@ class PrimInput:
             "The number that drives the attribute, live. With none, the prim keeps its own value."
         ),
     ] = None
+    transform: Annotated[
+        Transform | None,
+        Description(
+            "A transform that drives a matrix attribute, live, in place of a number, as a Face "
+            "landmarks node's head transform drives a face anchor's `headTransform`. One the "
+            "prim lacks is made a matrix4d."
+        ),
+    ] = None
 
 
 #: A prim attribute a wire drives, by the prim's path and the attribute's name.
 _DrivenAttribute = tuple[str, str]
 
 
-def the_attributes_the_wires_drive(elements: "tuple[PrimInput, ...]") -> "dict[_DrivenAttribute, float]":
-    """What each element of `prim_inputs` naming a prim, an attribute and a number drives, a
-    later element winning over an earlier one that drives the same attribute."""
-    return {
-        (element.prim, element.attribute): float(element.value)
-        for element in elements
-        if element.prim and element.attribute and element.value is not None
-    }
+def the_attributes_the_wires_drive(elements: "tuple[PrimInput, ...]") -> "dict[_DrivenAttribute, float | tuple[float, ...]]":
+    """What each element of `prim_inputs` naming a prim, an attribute and a transform or a
+    number drives, its transform over its number, a later element winning over an earlier one
+    that drives the same attribute."""
+    wired: "dict[_DrivenAttribute, float | tuple[float, ...]]" = {}
+    for element in elements:
+        if not (element.prim and element.attribute):
+            continue
+        if element.transform is not None:
+            wired[(element.prim, element.attribute)] = tuple(float(number) for number in element.transform.numbers)
+        elif element.value is not None:
+            wired[(element.prim, element.attribute)] = float(element.value)
+    return wired
 
 
 class _OpenedFrom(NamedTuple):
@@ -269,7 +283,10 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "prim bound to that material, and an input a texture feeds is refused.\n\n"
         "Wire a number into an element of `prim_inputs`, naming a prim and one of its "
         "attributes, and the number drives that attribute live, without saving it in "
-        "`overrides`. Take the element out and the prim keeps its own value.\n\n"
+        "`overrides`. Take the element out and the prim keeps its own value. Wire a "
+        "Transform into an element's `transform` instead, such as Face landmarks' "
+        "`head_transform`, and it drives a `matrix4d`, such as a FaceAnchor's "
+        "`headTransform`, over the element's number.\n\n"
         "Link `stage` to a Scene Render node to draw the scene."
     ),
 )
@@ -333,7 +350,7 @@ def Scene(
     on_their_way_until = 0.0
     editor_named = False
     # What the open stage's wired layer drives each attribute to.
-    driving: "dict[_DrivenAttribute, float]" = {}
+    driving: "dict[_DrivenAttribute, float | tuple[float, ...]]" = {}
     # Why each attribute a wire names is not driven, so each reason is logged once.
     not_driven: "dict[_DrivenAttribute, str]" = {}
     # The context of the last look, which an edit finding the stage behind the inputs opens
@@ -401,9 +418,11 @@ def Scene(
         overrides_on_their_way.clear()
         return False
 
-    def drive_the_wired_attributes(stage: _native.SceneStage, wired: "dict[_DrivenAttribute, float]") -> bool:
-        """Drive each attribute in `wired` to its number on `stage`, and let go of each it drove
-        that `wired` leaves out; whether anything it drives changed."""
+    def drive_the_wired_attributes(
+        stage: _native.SceneStage, wired: "dict[_DrivenAttribute, float | tuple[float, ...]]"
+    ) -> bool:
+        """Drive each attribute in `wired` to its number or transform on `stage`, and let go of
+        each it drove that `wired` leaves out; whether anything it drives changed."""
         changed = False
         for attribute in [attribute for attribute in driving if attribute not in wired]:
             stage.stop_driving(*attribute)
@@ -415,7 +434,8 @@ def Scene(
             if driving.get(attribute) == value:
                 continue
             try:
-                if not math.isfinite(value):
+                numbers = value if isinstance(value, tuple) else (value,)
+                if not all(math.isfinite(number) for number in numbers):
                     # No stage value, nor the state a Scene Render reads, holds one.
                     raise ValueError(f"a wired number must be finite, and this one is {value}")
                 stage.drive(*attribute, value)

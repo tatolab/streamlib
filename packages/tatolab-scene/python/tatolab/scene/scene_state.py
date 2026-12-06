@@ -9,9 +9,16 @@ from __future__ import annotations
 import json
 from collections.abc import Buffer
 from dataclasses import dataclass, field
-from typing import Self
+from typing import Any, Self
 
 from tatolab.stream import named_pin_type
+
+
+def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
+    """A wired value as JSON holds it: a number, or a transform's numbers as a list."""
+    if isinstance(packed, list):
+        return tuple(float(number) for number in packed)
+    return float(packed)
 
 
 @named_pin_type(
@@ -23,11 +30,12 @@ from tatolab.stream import named_pin_type
 @dataclass(frozen=True)
 class SceneState:
     """A Scene node's stage as a node opens it again: the scene file's path, the override layer's
-    USDA text, and each prim attribute a wire drives with its number, travelling as UTF-8 JSON."""
+    USDA text, and each prim attribute a wire drives with its number or transform, travelling as
+    UTF-8 JSON."""
 
     source: str
     overrides: str = ""
-    driven: "tuple[tuple[str, str, float], ...]" = field(default_factory=tuple)
+    driven: "tuple[tuple[str, str, float | tuple[float, ...]], ...]" = field(default_factory=tuple)
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -38,7 +46,7 @@ class SceneState:
             source=packed["source"],
             overrides=str(packed.get("overrides", "")),
             driven=tuple(
-                (str(prim), str(attribute), float(value))
+                (str(prim), str(attribute), _wired_value_of(value))
                 for prim, attribute, value in packed.get("driven", [])
             ),
         )

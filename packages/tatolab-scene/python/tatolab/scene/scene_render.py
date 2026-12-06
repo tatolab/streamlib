@@ -165,7 +165,7 @@ class _OpenedStage:
             ]
         for prim, attribute in let_go:
             self.stage.stop_driving(prim, attribute)
-        driven: "list[tuple[str, str, float]]" = []
+        driven: "list[tuple[str, str, float | tuple[float, ...]]]" = []
         for (prim, attribute), value in wanted.items():
             try:
                 self.stage.drive(prim, attribute, value)
@@ -296,7 +296,8 @@ class _UploadedDrawing:
 
 @dataclass(frozen=True)
 class CameraCardImages:
-    """One element of a Scene Render's `cards`: the live images a camera card prim shows."""
+    """One element of a Scene Render's `cards`: the live images a camera card or camera
+    background prim shows."""
 
     video: InputPin[
         Annotated[
@@ -333,7 +334,10 @@ class CameraCardImages:
     ]
     prim: Annotated[
         str,
-        Description("The camera card prim the images stand on, by its path, such as `/Set/Card`."),
+        Description(
+            "The camera card or camera background prim the images stand on, by its path, such as "
+            "`/Set/Card`."
+        ),
     ] = ""
 
 
@@ -377,7 +381,8 @@ class _CardImages:
             if prim != self._landed_for[slot]:
                 self._newest[slot] = [None] * 3
                 self._landed_for[slot] = prim
-            if element is None:
+            if element is None or not prim:
+                # No element, or one just added whose card is not named yet: it waits quietly.
                 continue
             for index, pin in enumerate((element.video, element.mask, element.depth)):
                 frame = pin.read()
@@ -443,7 +448,22 @@ def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Ca
         "toward its front (0.15 unless set), and unless `castShadow` is false it casts a shadow "
         "on the ground it stands on, from the scene's first light or the key light. Wire those "
         "through the Scene node's `prim_inputs`. The first four elements of `cards` are drawn, "
-        "for the first eight camera cards of the stage."
+        "for the first eight camera cards and backgrounds of the stage.\n\n"
+        "For a face filter, a `CameraBackground` prim named in an element of `cards` draws its "
+        "`video` behind everything, as tall as the picture. A `FaceAnchor` prim moves what is "
+        "under it with the head a Face landmarks node sees: wire its `head_transform` into "
+        "an element of the Scene node's `prim_inputs` as the `transform` of the anchor's "
+        "`headTransform`. The anchor sits at the point of the face its `attachment` names, "
+        "`noseBridge`, `noseTip`, `forehead`, `chin`, `mouth`, `leftEye`, `rightEye` or "
+        "`headCenter` (unless set), where the stage's camera sees it, so a face filter needs a "
+        "camera in its stage; give that camera the "
+        "63 degrees tall field of view Face landmarks sees through, so props land on the face "
+        "in the background. With no face in sight, the anchor holds where it last was. A "
+        "`HeadOccluder` prim under the anchor hides what is behind the head, such as the arms "
+        "of glasses, and is not drawn itself: it sits just behind the head's centre, `radii` "
+        "long (7.6, 11 and 7 cm unless set), just inside the temples and behind the eyes and "
+        "the nose's bridge, so glasses arms resting on the temples hide on the far side; its own "
+        "transform moves it from there, turning about the anchor's point."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
@@ -556,8 +576,8 @@ def SceneRender(
     mesh drawn at its pixel.
 
     Each frame copies in the newest images wired into each of the first four elements of
-    `cards`, and draws each camera card an element names from its images once it has a video;
-    an element naming no camera card of the stage is drawn nowhere, warning once.
+    `cards`, and draws each camera card or background an element names from its images once it
+    has a video; an element naming neither of the stage is drawn nowhere, warning once.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -807,9 +827,15 @@ def SceneRender(
             if index >= CARD_IMAGE_SLOTS:
                 warning = f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not {element.prim!r}"
             elif element.prim not in card_paths:
-                warning = f"Scene Render's `cards` names {element.prim!r}, which is no camera card of its scene"
+                warning = (
+                    f"Scene Render's `cards` names {element.prim!r}, which is no camera card or "
+                    "camera background of its scene"
+                )
             elif card_paths.index(element.prim) >= MOST_CARDS_MAPPED:
-                warning = f"Scene Render draws the first {MOST_CARDS_MAPPED} camera cards of its scene, not {element.prim!r}"
+                warning = (
+                    f"Scene Render draws the first {MOST_CARDS_MAPPED} camera cards and "
+                    f"backgrounds of its scene, not {element.prim!r}"
+                )
             else:
                 continue
             if warning not in warned_cards:

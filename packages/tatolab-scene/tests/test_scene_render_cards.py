@@ -134,7 +134,9 @@ def test_an_element_naming_no_camera_card_is_warned_of_once_and_draws_nothing(
 
     (draw, _) = ctx.gpu_full_access.kernels[0].draws
     assert card_slots_drawn(draw) == (0, 0)
-    assert warnings == ["Scene Render's `cards` names '/World/Floor', which is no camera card of its scene"]
+    assert warnings == [
+        "Scene Render's `cards` names '/World/Floor', which is no camera card or camera background of its scene"
+    ]
 
 
 def test_an_element_past_the_image_slots_is_warned_of_and_not_drawn(
@@ -238,4 +240,52 @@ def test_an_element_naming_no_card_yet_draws_nothing_and_is_not_warned_of(
 
     (draw,) = ctx.gpu_full_access.kernels[0].draws
     assert card_slots_drawn(draw) == (0, 0)
+    assert "video" not in dict(ctx.gpu_limited_access.copies), "its frames are not copied in"
+    assert warnings == []
+
+
+A_FACE_FILTER_ROOM_USDA = """#usda 1.0
+def Xform "World"
+{
+    def Camera "Shot"
+    {
+    }
+
+    def CameraBackground "Video"
+    {
+    }
+
+    def FaceAnchor "Face"
+    {
+        def Mesh "Glasses"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(-7, 0, 0), (7, 0, 0), (0, 2, 0)]
+        }
+
+        def HeadOccluder "Head"
+        {
+        }
+    }
+}
+"""
+
+
+def test_an_element_naming_a_camera_background_maps_it_to_the_slot_it_draws_its_video_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
+    room = tmp_path / "face.usda"
+    room.write_text(A_FACE_FILTER_ROOM_USDA)
+    cards = ValueInput([CardElement("/World/Video", video=Frame("camera-video", 1280, 720))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(room)))
+    each_frame(ctx)
+
+    (draw,) = ctx.gpu_full_access.kernels[0].draws
+    assert card_slots_drawn(draw) == (1, 0), "the background, number 1 with no cards, draws from slot 0"
+    assert draw["bindings"]["card_video_0"] is dict(ctx.gpu_limited_access.copies)["camera-video"]
+    assert draw["index_count"] == 6 + 16 * 24 * 6 + 3, "the background's quad, the occluder and the glasses"
     assert warnings == []

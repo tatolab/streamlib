@@ -28,7 +28,7 @@ pub fn drawn_card(stage: &usd::Stage, prim: &usd::Prim) -> Result<DrawnCard, Sce
         relief: number("relief").unwrap_or(CARD_RELIEF_DEFAULT),
         // A wire into a card that authors no `castShadow` drives it as a number.
         cast_shadow: bool_of(&prim.attribute("castShadow"))
-            .or_else(|| number("castShadow").map(|on| on >= 0.5))
+            .or_else(|| number_of(&prim.attribute("castShadow")).map(|on| on >= 0.5))
             .unwrap_or(true),
     })
 }

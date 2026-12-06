@@ -164,9 +164,24 @@ impl PySceneStage {
     }
 
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
-    /// saved. Raises `ValueError` for a prim the stage does not hold or an attribute of a type
-    /// no number drives.
-    fn drive(&self, prim_path: &str, attribute: &str, value: f64) -> PyResult<()> {
+    /// saved: a number, or a transform's 16 numbers, row by row, which drive a `matrix4d`.
+    /// Raises `ValueError` for a prim the stage does not hold or an attribute of a type the
+    /// value does not drive.
+    fn drive(&self, prim_path: &str, attribute: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let value = match value.extract::<f64>() {
+            Ok(number) => scene_stage::WiredValue::Number(number),
+            Err(_) => {
+                let numbers: Vec<f64> = value.extract()?;
+                scene_stage::WiredValue::Transform(numbers.try_into().map_err(
+                    |numbers: Vec<f64>| {
+                        PyValueError::new_err(format!(
+                            "a transform holds 16 numbers, not {}",
+                            numbers.len()
+                        ))
+                    },
+                )?)
+            }
+        };
         Ok(self.stage.drive(prim_path, attribute, value)?)
     }
 
@@ -190,6 +205,9 @@ impl PySceneStage {
             }
             Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
                 Some((x, y, z).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Transform(numbers)) => {
+                Some(numbers.into_pyobject(python)?.into_any())
             }
         })
     }
@@ -255,6 +273,12 @@ impl PyDrawingTextures {
     /// read them.
     #[classattr]
     const TEXELS_PER_MESH: usize = drawing_textures::TEXELS_PER_MESH;
+    /// The kinds of grid a mesh record names: a camera background, spread over the picture
+    /// behind everything, and a head occluder, which hides what is behind it and is not seen.
+    #[classattr]
+    const GRID_KIND_BACKGROUND: usize = drawing_textures::GRID_KIND_BACKGROUND;
+    #[classattr]
+    const GRID_KIND_OCCLUDER: usize = drawing_textures::GRID_KIND_OCCLUDER;
     #[classattr]
     const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
     #[classattr]
