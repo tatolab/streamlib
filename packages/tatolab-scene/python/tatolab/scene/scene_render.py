@@ -462,7 +462,8 @@ def SceneRender(
         row = min(max(int(pick.y), 0), view_size[1] - 1)
         pick_target.lock(read_only=True)
         try:
-            drawn = float(pick_target.as_numpy()[row, column, 0])
+            # A one-channel texture reads as rows of single numbers.
+            drawn = float(pick_target.as_numpy()[row, column])
         finally:
             pick_target.unlock()
         index = round(drawn) - 1

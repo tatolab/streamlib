@@ -87,8 +87,9 @@ class TextureStandIn:
 
     def __init__(self, width: int, height: int, texture_format: str, usage: "list[str]") -> None:
         self.width, self.height, self.format, self.usage = width, height, texture_format, usage
-        channels = 1 if texture_format == "r32_float" else 4
-        self.pixels = numpy.zeros((height, width, channels), self.DTYPES.get(texture_format, numpy.float32))
+        # A one-channel texture reads as rows of single numbers, as the runtime hands it over.
+        shape = (height, width) if texture_format == "r32_float" else (height, width, 4)
+        self.pixels = numpy.zeros(shape, self.DTYPES.get(texture_format, numpy.float32))
         self.locked_for_writing = False
         self.locked = False
         self.writes = 0
