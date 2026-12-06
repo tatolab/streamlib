@@ -355,3 +355,34 @@ fn geometry_behind_the_camera_leaves_its_own_near_plane() {
     let view = drawing_view(&DrawingTextures::of(&drawing, None), 600, 400, None);
     assert_eq!(view.near, 0.1);
 }
+
+/// The distance ahead of the camera the vertex shader hands the depth pass for `point`: clip
+/// w for a perspective view, and near plus clip z across the clip range for an orthographic
+/// one.
+fn camera_depth_the_shader_reads(view: &DrawingView, point: [f32; 3]) -> f32 {
+    let [x, y, z] = point;
+    let clip: [f32; 4] = std::array::from_fn(|column| {
+        let [a, b, c, d] = view.clip_columns[column];
+        x * a + y * b + z * c + d
+    });
+    if view.orthographic {
+        view.near + clip[2] * (view.far - view.near)
+    } else {
+        clip[3]
+    }
+}
+
+#[test]
+fn the_depth_the_shader_reads_is_the_distance_ahead_of_either_camera() {
+    // Both cameras sit at z 10 looking down -Z, so a point at z 7 is three units ahead.
+    let orthographic = through_an_orthographic_camera(4.0, 4.0, [1.0, 20.0]);
+    let mut perspective = orthographic.clone();
+    if let Some(camera) = perspective.camera.as_mut() {
+        camera.orthographic = false;
+    }
+    for textures in [orthographic, perspective] {
+        let view = drawing_view(&textures, 400, 400, None);
+        let ahead = camera_depth_the_shader_reads(&view, [2.5, 0.5, 7.0]);
+        assert!((ahead - 3.0).abs() < 1e-4, "{ahead} for {view:?}");
+    }
+}

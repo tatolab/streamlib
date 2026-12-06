@@ -180,6 +180,10 @@ class _UploadedTextures:
         if held is not None and (held.width, held.height) == (width, height):
             return held
         if held is not None:
+            # Forgotten before it is closed, so an acquisition that is refused leaves no closed
+            # texture behind to be handed out again.
+            del self._held[name]
+            self._written.pop(name, None)
             held.close()
         held = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE)
         self._held[name] = held
@@ -301,6 +305,8 @@ def SceneRender(
     bindings: "dict[str, Any]" = {}
     depth_attachment: Any = None
     drawn_depth: Any = None
+    # Whether the GPU refused the depth targets at the frame's size, which the node reported.
+    depth_targets_refused = False
     # The newest state that arrived, and the last one that could not open, which is not tried
     # again until another arrives.
     newest: "SceneState | None" = None
@@ -339,8 +345,23 @@ def SceneRender(
                 warned_unreadable.add(texture)
                 log.warning(f"Scene Render draws without the texture it cannot read: {texture}")
 
+    def acquire_the_depth_targets(gpu: Any, frame_width: int, frame_height: int) -> "tuple[Any, Any]":
+        """The depth attachment and the target depth is drawn into, at the frame's size; raises
+        `RuntimeError`, holding neither, when the GPU refuses either."""
+        attachment = gpu.acquire_texture(
+            frame_width, frame_height, DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE
+        )
+        try:
+            return attachment, gpu.acquire_texture(
+                frame_width, frame_height, DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE
+            )
+        except BaseException:
+            attachment.close()
+            raise
+
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
+        nonlocal depth_targets_refused
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
@@ -373,17 +394,19 @@ def SceneRender(
             frame_height,
         ):
             # Both are acquired before either is replaced, so a refusal leaves the pair as it
-            # was and the next frame tries again.
-            new_attachment = gpu.acquire_texture(
-                frame_width, frame_height, DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE
-            )
+            # was, skips this frame, and the next frame tries again.
             try:
-                new_drawn_depth = gpu.acquire_texture(
-                    frame_width, frame_height, DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE
+                new_attachment, new_drawn_depth = acquire_the_depth_targets(
+                    gpu, frame_width, frame_height
                 )
-            except BaseException:
-                new_attachment.close()
-                raise
+            except RuntimeError as refusal:
+                depth_targets_refused = True
+                ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal}")
+                return
+            if depth_targets_refused:
+                depth_targets_refused = False
+                if refused is None:
+                    ctx.report_ready()
             for replaced in (depth_attachment, drawn_depth):
                 if replaced is not None:
                     replaced.close()
