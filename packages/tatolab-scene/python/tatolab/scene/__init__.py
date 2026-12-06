@@ -283,7 +283,10 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "prim bound to that material, and an input a texture feeds is refused.\n\n"
         "Wire a number into an element of `prim_inputs`, naming a prim and one of its "
         "attributes, and the number drives that attribute live, without saving it in "
-        "`overrides`. Take the element out and the prim keeps its own value.\n\n"
+        "`overrides`. Take the element out and the prim keeps its own value. Wire a "
+        "Transform into an element's `transform` instead, such as Face landmarks' "
+        "`head_transform`, and it drives a `matrix4d`, such as a FaceAnchor's "
+        "`headTransform`, over the element's number.\n\n"
         "Link `stage` to a Scene Render node to draw the scene."
     ),
 )

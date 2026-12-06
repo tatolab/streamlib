@@ -51,9 +51,15 @@ const ATTACHMENTS: [(&str, [f64; 3]); 8] = [
 /// halfway from the nose's tip to the back of the head.
 const HEAD_CENTER: [f64; 3] = [0.0, 0.7, -2.5];
 
-/// How far a head occluder reaches from the head's centre, in centimetres, where it authors no
-/// `radii`: inside the temples and the eyes' corners, so what rests on the face shows.
-const HEAD_RADII_DEFAULT: [f64; 3] = [7.0, 11.0, 8.0];
+/// Where a head occluder's ellipsoid is centred, in the canonical face's centimetres: a
+/// centimetre behind the head's centre, so its front stays behind the eyes.
+const OCCLUDER_CENTRE: [f64; 3] = [0.0, 0.7, -3.5];
+
+/// How far a head occluder reaches from its centre, in centimetres, where it authors no
+/// `radii`: inside the temples and behind the eyes and the nose's bridge, so every point a
+/// face anchor attaches to but the head's centre stands in front of it and what rests on the
+/// face shows.
+const HEAD_RADII_DEFAULT: [f64; 3] = [7.0, 11.0, 7.0];
 
 /// How many rings and segments a head occluder's ellipsoid is made of.
 const OCCLUDER_RINGS: usize = 16;
@@ -176,9 +182,10 @@ pub(crate) fn face_anchor_world(
         * camera)
 }
 
-/// The head occluder `prim` as an ellipsoid, at the head's centre when it is under a face
-/// anchor, wherever on the face the anchor is attached, its own transform moving it from
-/// there; `radii` long along each axis, in the stage's units.
+/// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under a face
+/// anchor, wherever on the face the anchor is attached; `radii` long along each axis, in the
+/// stage's units. Its own transform moves it from there, rotating and scaling it about the
+/// point the anchor is attached to.
 pub fn drawn_head_occluder(
     stage: &usd::Stage,
     prim: &usd::Prim,
@@ -190,7 +197,7 @@ pub fn drawn_head_occluder(
         Some(anchor) => {
             let attached_at =
                 attachment_point(attachment_of(&anchor).as_ref().map(tf::Token::as_str));
-            std::array::from_fn(|axis| (HEAD_CENTER[axis] - attached_at[axis]) * units)
+            std::array::from_fn(|axis| (OCCLUDER_CENTRE[axis] - attached_at[axis]) * units)
         }
         None => [0.0; 3],
     };
@@ -239,5 +246,20 @@ mod tests {
         assert_eq!(attachment_point(Some("noseBridge")), ATTACHMENTS[1].1);
         assert_eq!(attachment_point(Some("ear")), HEAD_CENTER);
         assert_eq!(attachment_point(None), HEAD_CENTER);
+    }
+
+    #[test]
+    fn every_attached_point_but_the_head_centre_stands_in_front_of_the_default_occluder() {
+        for (token, point) in ATTACHMENTS
+            .iter()
+            .filter(|(token, _)| *token != "headCenter")
+        {
+            let reach: f64 = (0..3)
+                .map(|axis| {
+                    ((point[axis] - OCCLUDER_CENTRE[axis]) / HEAD_RADII_DEFAULT[axis]).powi(2)
+                })
+                .sum();
+            assert!(reach > 1.1, "{token} is inside the occluder: {reach}");
+        }
     }
 }

@@ -454,12 +454,14 @@ def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Ca
         "an element of the Scene node's `prim_inputs` as the `transform` of the anchor's "
         "`headTransform`. The anchor sits at the point of the face its `attachment` names, "
         "`noseBridge`, `noseTip`, `forehead`, `chin`, `mouth`, `leftEye`, `rightEye` or "
-        "`headCenter` (unless set), where the stage's camera sees it; give that camera the "
+        "`headCenter` (unless set), where the stage's camera sees it, so a face filter needs a "
+        "camera in its stage; give that camera the "
         "63 degrees tall field of view Face landmarks sees through, so props land on the face "
         "in the background. With no face in sight, the anchor holds where it last was. A "
         "`HeadOccluder` prim under the anchor hides what is behind the head, such as the arms "
-        "of glasses, and is not drawn itself: it sits at the head's centre, `radii` long (7, "
-        "11 and 8 cm unless set), and its own transform moves it from there."
+        "of glasses, and is not drawn itself: it sits just behind the head's centre, `radii` "
+        "long (7, 11 and 7 cm unless set), behind the eyes and the nose's bridge, and its own "
+        "transform moves it from there, turning about the anchor's point."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)

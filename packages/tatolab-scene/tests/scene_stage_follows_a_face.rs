@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Scene node's stage moves what is under a face anchor with the head transform a wire drives
-//! it with, under the stage's camera, holds a head occluder at the head's centre, and hands on
+//! it with, under the stage's camera, holds a head occluder just behind the head's centre, and hands on
 //! a camera background for Scene Render to draw behind everything.
 
 use std::path::Path;
@@ -171,7 +171,7 @@ fn a_wired_transform_is_read_back_as_it_was_driven_and_refused_by_an_attribute_o
 }
 
 #[test]
-fn a_head_occluder_under_an_anchor_sits_at_the_heads_centre_wherever_the_anchor_is_attached() {
+fn a_head_occluder_under_an_anchor_sits_behind_the_heads_centre_wherever_the_anchor_is_attached() {
     let folder = tempfile::tempdir().unwrap();
     let stage = opened(folder.path());
 
@@ -189,10 +189,11 @@ fn a_head_occluder_under_an_anchor_sits_at_the_heads_centre_wherever_the_anchor_
             / count
     });
     let in_world = head.world.transform(gf::Vec3d::from(centre));
-    // The head's centre, 0.7 cm up and 2.5 cm back in the canonical face, half a metre ahead.
+    // Behind the head's centre, 0.7 cm up and 3.5 cm back in the canonical face, half a metre
+    // ahead.
     assert!((in_world.x - 1.0).abs() < 1e-3, "{in_world:?}");
     assert!((in_world.y - (2.0 + 0.007)).abs() < 2e-3, "{in_world:?}");
-    assert!((in_world.z - (-0.5 - 0.025)).abs() < 1e-3, "{in_world:?}");
+    assert!((in_world.z - (-0.5 - 0.035)).abs() < 1e-3, "{in_world:?}");
     let widest = head
         .positions
         .iter()
