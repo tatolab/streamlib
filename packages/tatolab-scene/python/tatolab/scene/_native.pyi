@@ -48,6 +48,20 @@ class SceneStage:
         """The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
         degrees about X, then Y, then Z, or `None` for a prim with no transform of its own."""
 
+    def pivot_and_axes_of(
+        self, prim_path: str
+    ) -> (
+        tuple[
+            tuple[float, float, float],
+            tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]],
+        ]
+        | None
+    ):
+        """Where the prim at `prim_path` has its own origin in the stage's space, and where its
+        own X, Y and Z go there, each as long as its transform scales it, as `(pivot, (x, y, z))`;
+        `None` for a prim with no transform of its own or one the stage does not define. Raises
+        `ValueError` saying why the stage cannot read the prim's transform."""
+
     def set_pose(
         self,
         prim_path: str,
@@ -186,15 +200,3 @@ class DrawingTextures:
     def path_of_mesh(self, index: int) -> str | None:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
-    def pivot_and_axes_of(
-        self, path: str
-    ) -> (
-        tuple[
-            tuple[float, float, float],
-            tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]],
-        ]
-        | None
-    ):
-        """Where the mesh at `path` has its own origin in the stage's space, and where its own
-        X, Y and Z go there, each as long as its transform scales it, as `(pivot, (x, y, z))`;
-        `None` when no mesh of the drawing is at `path`."""

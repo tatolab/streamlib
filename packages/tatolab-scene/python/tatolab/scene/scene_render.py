@@ -404,6 +404,7 @@ def SceneRender(
     # The last state drawn whole.
     drawn: "SceneState | None" = None
     warned_unreadable: "set[str]" = set()
+    warned_unplaced: "set[tuple[str, str]]" = set()
 
     def take_up(ctx: RuntimeContextLimitedAccess, state: SceneState) -> None:
         """Draw `state` from now on, or raise and keep drawing what was drawn before."""
@@ -481,9 +482,16 @@ def SceneRender(
         return drawing_textures.path_of_mesh(index) if index >= 0 else None
 
     def placement_of(path: "str | None") -> "dict[str, Any]":
-        """The prim at `path` with its pivot and axes as the drawing places it; `None` for each
-        where `path` names no mesh."""
-        placed = drawing_textures.pivot_and_axes_of(path) if path is not None else None
+        """The prim at `path` with its pivot and axes as the open stage places it; `None` for
+        each where `path` names no prim with a transform of its own."""
+        placed = None
+        if path is not None and opened is not None:
+            try:
+                placed = opened.stage.pivot_and_axes_of(path)
+            except ValueError as refusal:
+                if (path, str(refusal)) not in warned_unplaced:
+                    warned_unplaced.add((path, str(refusal)))
+                    log.warning(f"Scene Render cannot place {path} for its gizmo: {refusal}")
         return {
             "path": path,
             "pivot": list(placed[0]) if placed is not None else None,

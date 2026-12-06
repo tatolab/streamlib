@@ -713,7 +713,9 @@ def test_a_picked_prim_moved_by_its_scene_reports_its_new_pivot(tmp_path: Path):
     assert picked["pivot"] == [0.0, 2.0, 0.0], "the pick is kept and its pivot follows the prim"
 
 
-def test_the_prim_view_prim_names_is_reported_with_its_pivot_and_axes_and_a_path_of_no_mesh_with_none(tmp_path: Path):
+def test_the_prim_view_prim_names_is_reported_with_its_pivot_and_axes_and_a_prim_with_no_transform_with_none(
+    tmp_path: Path,
+):
     editor = EditorViewInputs()
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
@@ -735,7 +737,17 @@ def test_the_prim_view_prim_names_is_reported_with_its_pivot_and_axes_and_a_path
 
     editor.view_prim.value = "/World"
     each_frame(ctx)
-    assert ctx.contents_reports[-1][0]["properties"]["shown"] == {"path": "/World", "pivot": None, "axes": None}
+    assert ctx.contents_reports[-1][0]["properties"]["shown"] == {
+        "path": "/World",
+        "pivot": [0.0, 0.0, 0.0],
+        "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    }, "an Xform with no mesh of its own has a gizmo too"
+
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED + '\ndef Scope "Looks"\n{\n}\n'))
+    for prim in ("/Looks", "/Nowhere"):
+        editor.view_prim.value = prim
+        each_frame(ctx)
+        assert ctx.contents_reports[-1][0]["properties"]["shown"] == {"path": prim, "pivot": None, "axes": None}
 
 
 def test_letting_go_of_the_view_camera_takes_the_report_away(tmp_path: Path):
