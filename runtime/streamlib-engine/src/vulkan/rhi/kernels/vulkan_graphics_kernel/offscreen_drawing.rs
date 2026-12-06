@@ -53,12 +53,6 @@ impl VulkanGraphicsKernelInner {
                         self.label
                     ))
                 })?;
-            self.device.reset_fences(&[fence]).map_err(|e| {
-                Error::GpuError(format!(
-                    "Graphics kernel '{}': reset_fences failed: {e}",
-                    self.label
-                ))
-            })?;
 
             self.device
                 .reset_command_buffer(command_buffer, vk::CommandBufferResetFlags::empty())
@@ -217,6 +211,14 @@ impl VulkanGraphicsKernelInner {
             let submit = vk::SubmitInfo2::builder()
                 .command_buffer_infos(&cmd_infos)
                 .build();
+            // Unsignalled only now, so a pass refused while it was being
+            // recorded leaves the fence signalled for the next one to pass.
+            self.device.reset_fences(&[fence]).map_err(|e| {
+                Error::GpuError(format!(
+                    "Graphics kernel '{}': reset_fences failed: {e}",
+                    self.label
+                ))
+            })?;
             self.vulkan_device
                 .submit_to_queue(self.queue, &[submit], fence)?;
 

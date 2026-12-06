@@ -655,8 +655,11 @@ class GeometryBuffer(Protocol):
         """Write `data` into the buffer from byte `offset` on, leaving every other byte as it was.
 
         A draw answered after this returns reads the new bytes; one answered
-        before it read the old. Allowed while a frame runs. Bytes that do not
-        fit raise, naming the buffer's size.
+        before it began reads the old. A write past 1 MiB lands a mebibyte at a
+        time, so a draw from another thread answered while it runs can read the
+        new bytes of the mebibytes already landed and the old of the rest.
+        Allowed while a frame runs. Bytes that do not fit raise, naming the
+        buffer's size.
         """
         ...
 

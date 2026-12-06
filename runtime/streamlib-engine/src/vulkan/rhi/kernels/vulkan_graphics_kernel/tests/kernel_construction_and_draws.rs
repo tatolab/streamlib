@@ -411,8 +411,8 @@ fn dispatch_without_setting_bindings_fails_loud() {
         viewport: Some(Viewport::full(16, 16)),
         scissor: Some(ScissorRect::full(16, 16)),
     };
-    let err = kernel
-        .offscreen_render(
+    let draw_with_nothing_staged = || {
+        kernel.offscreen_render(
             0,
             &[OffscreenColorTarget {
                 texture: &color_target,
@@ -422,10 +422,18 @@ fn dispatch_without_setting_bindings_fails_loud() {
             (16, 16),
             OffscreenDraw::Draw(draw),
         )
-        .expect_err("expected missing-binding error");
+    };
+    let err = draw_with_nothing_staged().expect_err("expected missing-binding error");
     let msg = format!("{err}");
     assert!(
         msg.contains("not set before draw"),
         "expected missing-binding error, got: {msg}"
+    );
+    // A pass refused while it was recorded leaves the kernel's fence
+    // signalled, so the next pass is answered rather than waiting forever.
+    let err = draw_with_nothing_staged().expect_err("expected missing-binding error again");
+    assert!(
+        format!("{err}").contains("not set before draw"),
+        "expected missing-binding error, got: {err}"
     );
 }

@@ -66,7 +66,10 @@ impl PythonGeometryBuffer {
 
     /// Write `data` into the buffer from byte `offset` on, leaving every other
     /// byte as it was. A draw answered after this returns reads the new bytes;
-    /// one answered before it read the old. Allowed while a frame runs.
+    /// one answered before it began reads the old. A write past one staging
+    /// lands a staging at a time, so a draw from another thread answered while
+    /// it runs can read the new bytes of the parts already landed and the old
+    /// of the rest. Allowed while a frame runs.
     #[pyo3(signature = (data, offset = 0))]
     fn write(&self, python: Python<'_>, data: &[u8], offset: u64) -> PyResult<()> {
         if offset
