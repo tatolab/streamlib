@@ -18,7 +18,7 @@ from . import _native
 
 #: `float4 clip_column_0..3; float3 eye; uint light_count; float3 forward; uint
 #: first_material_texel; uint first_light_texel; float near; float far; uint flags; float
-#: exposure; uint corner_count; uint pad0; uint pad1;`, little-endian.
+#: exposure; uint corner_count; uint card_slots_0; uint card_slots_1;`, little-endian.
 SCENE_RENDER_PUSH_CONSTANT_FORMAT = "<16f3fI3fIIffIfIII"
 SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FORMAT)
 
@@ -26,6 +26,52 @@ SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FOR
 FLAG_ORTHOGRAPHIC = 1
 #: `flags`: the stage's up axis is Z.
 FLAG_Z_UP = 2
+
+#: How many camera cards' images one draw binds: each a video, a mask and a depth picture.
+CARD_IMAGE_SLOTS = 4
+#: How many camera cards, by the number the drawing gives them, the push constants map to an
+#: image slot: a byte each in `card_slots_0` and `card_slots_1`.
+MOST_CARDS_MAPPED = 8
+
+
+def card_binding_names(slot: int) -> "tuple[str, str, str]":
+    """The bindings of image slot `slot`: its video, its mask and its depth picture."""
+    return (f"card_video_{slot}", f"card_mask_{slot}", f"card_depth_{slot}")
+
+
+def pack_card_slots(slot_of_card: "dict[int, int]") -> "tuple[int, int]":
+    """`card_slots_0` and `card_slots_1`: for each card number from 1 to `MOST_CARDS_MAPPED`,
+    a byte holding the image slot it draws from plus one, or 0 for a card not drawn."""
+    packed = 0
+    for number, slot in slot_of_card.items():
+        if 1 <= number <= MOST_CARDS_MAPPED and 0 <= slot < CARD_IMAGE_SLOTS:
+            packed |= (slot + 1) << (8 * (number - 1))
+    return packed & 0xFFFFFFFF, packed >> 32
+
+
+_CARD_BINDINGS_SLANG = "\n".join(
+    f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
+    for slot in range(CARD_IMAGE_SLOTS)
+    for index, name in enumerate(card_binding_names(slot))
+)
+
+
+def _card_read_slang(function: str, returns: str, binding: int, read: str) -> str:
+    """A Slang function reading image slot `slot`'s binding of index `binding` with `read`."""
+    branches = "\n".join(
+        f"    if (slot == {slot + 1}u) return {card_binding_names(slot)[binding]}{read};"
+        for slot in range(CARD_IMAGE_SLOTS)
+    )
+    return f"{returns} {function}(uint slot, float2 st) {{\n{branches}\n    return {returns}(0);\n}}"
+
+
+_CARD_READS_SLANG = "\n\n".join(
+    (
+        _card_read_slang("card_video", "float4", 0, ".SampleLevel(st, 0.0)"),
+        _card_read_slang("card_mask", "float", 1, ".SampleLevel(st, 0.0).r"),
+        _card_read_slang("card_depth", "float", 2, ".SampleLevel(st, 0.0).r"),
+    )
+)
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -56,13 +102,14 @@ struct SceneRenderPushConstants {
     uint flags;
     float exposure;
     uint corner_count;
-    uint pad0;
-    uint pad1;
+    uint card_slots_0;
+    uint card_slots_1;
 };
 [[vk::push_constant]] ConstantBuffer<SceneRenderPushConstants> view;
 
 [[vk::binding(0, 0)]] Sampler2D records;
 [[vk::binding(1, 0)]] Sampler2D atlas;
+THE_CARD_BINDINGS
 
 THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
@@ -89,7 +136,25 @@ struct VertexToFragment {
     float camera_depth : CAMERA_DEPTH;
     // The index of the corner's mesh in the drawing plus one; 0 for a corner of no mesh.
     nointerpolation float mesh : MESH;
+    // For a camera card, the image slot it draws from plus one, negated for its shadow; 0 for
+    // any other corner.
+    nointerpolation int card : CARD;
 };
+
+THE_CARD_READS
+
+// The image slot camera card `number` draws from plus one, or 0 for a card not drawn.
+uint card_slot_of(uint number) {
+    if (number < 1u || number > 8u) return 0u;
+    uint ordinal = number - 1u;
+    uint packed = ordinal < 4u ? view.card_slots_0 : view.card_slots_1;
+    return (packed >> ((ordinal % 4u) * 8u)) & 0xFFu;
+}
+
+// A camera card's texture coordinates as its images are read: their rows run down.
+float2 card_st(float2 texture_coordinates) {
+    return float2(texture_coordinates.x, 1.0 - texture_coordinates.y);
+}
 
 float srgb_to_linear(float c) {
     return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
@@ -164,10 +229,17 @@ float3 towards_the_eye(VertexToFragment fragment) {
          : normalize(view.eye - fragment.world_position);
 }
 
-// Drop a fragment of a single-sided mesh's triangle that faces away from the eye, as a viewer
-// culls it, and one its material cuts away: below its opacity threshold, or, for a blended
+// Drop a fragment of a camera card or its shadow outside the card's mask, a fragment of a
+// single-sided mesh's triangle that faces away from the eye, as a viewer culls it, and one its
+// material cuts away: below its opacity threshold, or, for a blended
 // material, as often as it is transparent.
 void discard_what_is_not_drawn(VertexToFragment fragment) {
+    if (fragment.card != 0) {
+        // A camera card and its shadow are cut out by the card's mask.
+        float mask = card_mask(uint(abs(fragment.card)), card_st(fragment.texture_coordinates));
+        if (mask < 0.5) discard;
+        return;
+    }
     if (fragment.double_sided < 0.5 && dot(fragment.face_normal, towards_the_eye(fragment)) < 0.0) {
         discard;
     }
@@ -181,9 +253,36 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
         discard;
     }
 }
-""".replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG)
+""".replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG).replace(
+    "THE_CARD_BINDINGS", _CARD_BINDINGS_SLANG
+).replace("THE_CARD_READS", _CARD_READS_SLANG)
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
+// How far above the ground a card's shadow is drawn, as a share of its distance from the eye,
+// so the ground never hides it.
+static const float CARD_SHADOW_LIFT = 0.001;
+
+// The size of image slot `slot`'s video.
+void card_video_size(uint slot, out uint width, out uint height) {
+    width = 1u;
+    height = 1u;
+THE_CARD_VIDEO_SIZES
+}
+
+// Which way the light a card's shadow falls from lies from `world`: the scene's first light
+// that is not a dome, or the key light a scene without lights is lit by.
+float3 towards_the_key_light(float3 world) {
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float kind = texel_of(records, at).x;
+        if (kind > 3.5) continue;
+        if (kind < 0.5) return -texel_of(records, at + 3).xyz;
+        return normalize(texel_of(records, at + 2).xyz - world);
+    }
+    float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+    return normalize(-view.forward + up * 0.6);
+}
+
 // One corner as the vertex buffer holds it, `VERTEX_INPUT` in `scene_render`.
 struct Corner {
     // Its position in its mesh's space, and its mesh's index.
@@ -206,6 +305,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.face_normal = float3(0.0, 0.0, 1.0);
     output.camera_depth = 0.0;
     output.mesh = 0.0;
+    output.card = 0;
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -213,6 +313,24 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     }
     float3 position = corner.position_and_mesh.xyz;
     uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
+    float4 drawn_as = texel_of(records, record + 7);
+    float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+    if (drawn_as.z != 0.0) {
+        // A camera card: as wide as its video for its height, pushed toward its front by its
+        // depth picture, its nearest part `relief` ahead.
+        uint slot = card_slot_of(uint(abs(drawn_as.z) + 0.5));
+        if (slot == 0u) {
+            // No video wired for it: behind the near plane.
+            output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
+            return output;
+        }
+        float2 st = card_st(corner.texture_coordinates);
+        uint video_width = 1u, video_height = 1u;
+        card_video_size(slot, video_width, video_height);
+        position.x *= float(video_width) / float(max(video_height, 1u));
+        position += corner.normal * (drawn_as.w * saturate(card_depth(slot, st)));
+        output.card = drawn_as.z > 0.0 ? int(slot) : -int(slot);
+    }
     // Row vectors, as USD: a point lands at `p * M`.
     float3 world = position.x * texel_of(records, record).xyz
                  + position.y * texel_of(records, record + 1).xyz
@@ -221,6 +339,20 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     float3 normal_row_0 = texel_of(records, record + 4).xyz;
     float3 normal_row_1 = texel_of(records, record + 5).xyz;
     float3 normal_row_2 = texel_of(records, record + 6).xyz;
+    if (output.card < 0) {
+        // The card's shadow: the card laid along the light onto the ground it stands on, a
+        // little above it.
+        float3 standing_on = texel_of(records, record + 3).xyz;
+        float3 towards_the_light = towards_the_key_light(world);
+        float rise = dot(towards_the_light, up);
+        if (rise < 0.05) {
+            // A light at or below the horizon casts no shadow on the ground.
+            output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
+            return output;
+        }
+        world -= towards_the_light * (dot(world - standing_on, up) / rise);
+        world += up * CARD_SHADOW_LIFT * length(view.eye - world);
+    }
     output.world_position = world;
     output.world_normal = corner.normal.x * normal_row_0 + corner.normal.y * normal_row_1
                         + corner.normal.z * normal_row_2;
@@ -229,7 +361,6 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     // corners wind counter-clockwise around, a transform that mirrors or not.
     output.face_normal = corner.front.x * normal_row_0 + corner.front.y * normal_row_1
                        + corner.front.z * normal_row_2;
-    float4 drawn_as = texel_of(records, record + 7);
     output.texture_coordinates = corner.texture_coordinates;
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;
@@ -246,6 +377,17 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     return output;
 }
 """
+
+SCENE_RENDER_VERTEX_SLANG = SCENE_RENDER_VERTEX_SLANG.replace(
+    "THE_CARD_VIDEO_SIZES",
+    "\n".join(
+        f"    if (slot == {slot + 1}u) {card_binding_names(slot)[0]}.GetDimensions(width, height);"
+        for slot in range(CARD_IMAGE_SLOTS)
+    ),
+)
+
+#: How dark a camera card's shadow is: the share of the light behind it it takes away.
+CARD_SHADOW_OPACITY = 0.45
 
 SCENE_RENDER_COLOUR_FRAGMENT_SLANG = _SHARED_SLANG + """
 float distribution_ggx(float n_dot_h, float alpha) {
@@ -279,6 +421,14 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
 
 float4 main(VertexToFragment fragment) : SV_Target0 {
     discard_what_is_not_drawn(fragment);
+    if (fragment.card > 0) {
+        // A camera card shows its video as it arrives, sRGB-encoded as the picture is.
+        float3 video = card_video(uint(fragment.card), card_st(fragment.texture_coordinates)).rgb;
+        return float4(video, 1.0);
+    }
+    if (fragment.card < 0) {
+        return float4(0.0, 0.0, 0.0, THE_CARD_SHADOW_OPACITY);
+    }
     float2 st = fragment.texture_coordinates;
     float3 base = fragment.display_color;
     float metallic = 0.0;
@@ -359,11 +509,13 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
     colour = saturate(colour);
     return float4(linear_to_srgb(colour.r), linear_to_srgb(colour.g), linear_to_srgb(colour.b), 1.0);
 }
-"""
+""".replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY))
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
 float main(VertexToFragment fragment) : SV_Target0 {
     discard_what_is_not_drawn(fragment);
+    // A card's shadow is how light falls, not something drawn at a depth.
+    if (fragment.card < 0) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
     // either projection.
@@ -376,6 +528,7 @@ SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
 // one, and 0 where none is.
 float main(VertexToFragment fragment) : SV_Target0 {
     discard_what_is_not_drawn(fragment);
+    if (fragment.card < 0) discard;
     return fragment.mesh;
 }
 """

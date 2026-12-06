@@ -429,3 +429,67 @@ fn a_texture_is_decoded_once_however_often_the_stage_is_drawn() {
         &again.textures[0].rgba
     ));
 }
+
+const A_SET_WITH_CAMERA_CARDS_USDA: &str = r#"#usda 1.0
+def Xform "Set"
+{
+    double3 xformOp:translate = (0, 0, -2)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def CameraCard "Presenter"
+    {
+        float height = 1.8
+        float relief = 0.3
+        bool castShadow = 0
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def CameraCard "Guest"
+    {
+    }
+}
+"#;
+
+#[test]
+fn a_camera_card_prim_hands_on_where_it_stands_and_its_height_relief_and_shadow() {
+    let folder = tempfile::tempdir().unwrap();
+    let set = folder.path().join("set.usda");
+    std::fs::write(&set, A_SET_WITH_CAMERA_CARDS_USDA).unwrap();
+
+    let drawing = opened(&set, folder.path()).drawing().unwrap();
+
+    assert!(drawing.meshes.is_empty(), "a card is no mesh");
+    let [presenter, guest] = drawing.cards.as_slice() else {
+        panic!("two cards: {:?}", drawing.cards);
+    };
+    assert_eq!(presenter.path, "/Set/Presenter");
+    assert_eq!(origin_under(presenter.world), [1.0, 0.0, -2.0]);
+    assert_eq!(
+        (presenter.height, presenter.relief, presenter.cast_shadow),
+        (1.8, 0.3, false)
+    );
+    assert_eq!(guest.path, "/Set/Guest");
+    assert_eq!(origin_under(guest.world), [0.0, 0.0, -2.0]);
+    assert_eq!(
+        (guest.height, guest.relief, guest.cast_shadow),
+        (1.7, 0.15, true),
+        "a card that authors nothing stands a person's height, in a little relief, casting a shadow"
+    );
+}
+
+#[test]
+fn a_wire_turns_off_the_shadow_of_a_card_that_authors_no_cast_shadow() {
+    let folder = tempfile::tempdir().unwrap();
+    let set = folder.path().join("set.usda");
+    std::fs::write(&set, A_SET_WITH_CAMERA_CARDS_USDA).unwrap();
+    let stage = opened(&set, folder.path());
+
+    stage.drive("/Set/Guest", "castShadow", 0.0).unwrap();
+    let wired_off = stage.drawing().unwrap().cards[1].cast_shadow;
+    stage.drive("/Set/Guest", "castShadow", 1.0).unwrap();
+    let wired_on = stage.drawing().unwrap().cards[1].cast_shadow;
+
+    assert!(!wired_off);
+    assert!(wired_on);
+}

@@ -1,0 +1,262 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The stand-ins a Scene Render node's tests run it against: its inputs and outputs, a GPU that
+keeps what it is handed, and the rooms they open."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy
+from tatolab.scene import SceneRender
+
+A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
+(
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+    }
+}
+"""
+
+THE_FLOOR_RAISED = """#usda 1.0
+
+over "World"
+{
+    over "Floor"
+    {
+        double3 xformOp:translate = (0, 2, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+"""
+
+
+class ValueInput:
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def get(self) -> Any:
+        return self.value
+
+
+class StatesArriving:
+    """A Scene Render's `scene` pin: each read hands on the next state that arrived."""
+
+    def __init__(self) -> None:
+        self.waiting: "list[Any]" = []
+
+    def read(self) -> Any:
+        return self.waiting.pop(0) if self.waiting else None
+
+
+class RecordingOutputPin:
+    def __init__(self) -> None:
+        self.writes: "list[Any]" = []
+
+    def write(self, value: Any, timestamp_ns: "int | None" = None, **keywords: Any) -> None:
+        del timestamp_ns, keywords
+        self.writes.append(value)
+
+
+class TextureStandIn:
+    """A texture whose pixels are a numpy array, as `as_numpy` hands them over."""
+
+    DTYPES = {"rgba32_float": numpy.float32, "rgba8_unorm": numpy.uint8, "r32_float": numpy.float32}
+
+    def __init__(self, width: int, height: int, texture_format: str, usage: "list[str]") -> None:
+        self.width, self.height, self.format, self.usage = width, height, texture_format, usage
+        # A one-channel texture reads as rows of single numbers, as the runtime hands it over.
+        shape = (height, width) if texture_format == "r32_float" else (height, width, 4)
+        self.pixels = numpy.zeros(shape, self.DTYPES.get(texture_format, numpy.float32))
+        self.locked_for_writing = False
+        self.locked = False
+        self.writes = 0
+        self.closed = False
+        self.surface_id = f"{texture_format}-{width}x{height}"
+
+    def lock(self, read_only: bool = True) -> None:
+        self.locked, self.locked_for_writing = True, not read_only
+        self.writes += 0 if read_only else 1
+
+    def as_numpy(self) -> Any:
+        assert self.locked
+        return self.pixels
+
+    def unlock(self) -> None:
+        self.locked = self.locked_for_writing = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class GeometryBufferStandIn:
+    """A geometry buffer whose bytes are kept, counting each time they are written."""
+
+    def __init__(self, data: bytes, usage: "list[str]") -> None:
+        self.data, self.usage = bytearray(data), usage
+        self.writes = 1
+
+    @property
+    def byte_size(self) -> int:
+        return len(self.data)
+
+    def write(self, data: bytes, offset: int = 0) -> None:
+        assert offset + len(data) <= len(self.data)
+        self.data[offset : offset + len(data)] = data
+        self.writes += 1
+
+    def floats(self) -> "list[float]":
+        return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()
+
+
+class GpuStandIn:
+    def __init__(self) -> None:
+        self.acquired: "list[TextureStandIn]" = []
+        self.buffers: "list[GeometryBufferStandIn]" = []
+        self.copies: "list[tuple[str, TextureStandIn]]" = []
+        # A texture format the GPU refuses to allocate once, as when memory runs short, or
+        # `"geometry"` for the next geometry buffer, or `"copy"` for the next copy.
+        self.refusing: "str | None" = None
+
+    def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
+        if self.refusing == "geometry":
+            self.refusing = None
+            raise RuntimeError("the GPU refused a geometry buffer")
+        buffer = GeometryBufferStandIn(data, usage)
+        self.buffers.append(buffer)
+        return buffer
+
+    def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
+        if self.refusing == "copy":
+            self.refusing = None
+            raise RuntimeError("the GPU refused a copy")
+        self.copies.append((source_surface_id, destination))
+
+    def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
+        if texture_format == self.refusing:
+            self.refusing = None
+            raise RuntimeError(f"the GPU refused a {texture_format} texture")
+        texture = TextureStandIn(width, height, texture_format, usage)
+        self.acquired.append(texture)
+        return texture
+
+    def acquire_texture_from_node_output_pool(
+        self, pool_key: str, depth: int, width: int, height: int, texture_format: str, usage: "list[str]"
+    ) -> TextureStandIn:
+        del pool_key, depth
+        return TextureStandIn(width, height, texture_format, usage)
+
+
+class RecordingKernel:
+    """A kernel that records each draw, and paints its colour target with `painting` when one
+    is given, as the GPU draws the pass."""
+
+    def __init__(self, arguments: "dict[str, Any]") -> None:
+        self.arguments = arguments
+        self.draws: "list[dict[str, Any]]" = []
+        self.painting: "float | None" = None
+
+    def draw(self, **arguments: Any) -> None:
+        self.draws.append(arguments)
+        if self.painting is not None:
+            (target,) = arguments["color_targets"]
+            target.pixels[:] = self.painting
+
+
+class FullGpuStandIn:
+    def __init__(self) -> None:
+        self.kernels: "list[RecordingKernel]" = []
+
+    def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
+        kernel = RecordingKernel(arguments)
+        self.kernels.append(kernel)
+        return kernel
+
+
+class ContextStandIn:
+    def __init__(self) -> None:
+        self.gpu_full_access = FullGpuStandIn()
+        self.gpu_limited_access = GpuStandIn()
+        self.not_ready: "list[str]" = []
+        self.ready_reports = 0
+        self.time = 0
+        self.contents_reports: "list[Any]" = []
+
+    def report_not_ready(self, reason: str, **keywords: Any) -> None:
+        del keywords
+        self.not_ready.append(reason)
+
+    def report_ready(self) -> None:
+        self.ready_reports += 1
+
+    def report_contents(self, rows: Any) -> None:
+        self.contents_reports.append(rows)
+
+
+class EditorViewInputs:
+    """A Scene Render's view camera and pick, as Studio sets them live, and its editor view."""
+
+    def __init__(self) -> None:
+        self.camera = ValueInput(None)
+        self.field_of_view = ValueInput(40.0)
+        self.width = ValueInput(48)
+        self.height = ValueInput(36)
+        self.pick_at = ValueInput(None)
+        self.view_prim = ValueInput(None)
+        self.editor_view = RecordingOutputPin()
+
+
+def a_scene_render(
+    exposure: float = 1.0,
+    width: "ValueInput | None" = None,
+    editor: "EditorViewInputs | None" = None,
+    cards: "ValueInput | None" = None,
+) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
+    ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
+    editor = editor or EditorViewInputs()
+    each_frame = SceneRender.__wrapped__(
+        scene=states,
+        width=width or ValueInput(64),
+        height=ValueInput(32),
+        exposure=ValueInput(exposure),
+        view_camera=editor.camera,
+        view_field_of_view=editor.field_of_view,
+        view_width=editor.width,
+        view_height=editor.height,
+        pick_at=editor.pick_at,
+        view_prim=editor.view_prim,
+        cards=cards or ValueInput([]),
+        render=render,
+        depth=depth,
+        editor_view=editor.editor_view,
+        ctx=ctx,
+    )
+    return each_frame, ctx, states, render, depth
+
+
+def the_room(tmp_path: Path) -> Path:
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_WITH_A_FLOOR_USDA)
+    return room
+
+
+def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":
+    return [
+        texture
+        for texture in ctx.gpu_limited_access.acquired
+        if texture.format == texture_format and texture.width == width
+    ]
+
+
+def geometry(ctx: ContextStandIn, usage: str) -> "list[GeometryBufferStandIn]":
+    return [buffer for buffer in ctx.gpu_limited_access.buffers if buffer.usage == [usage]]

@@ -269,6 +269,12 @@ impl PyDrawingTextures {
         PyBytes::new(python, &float_bytes(&self.textures.vertices))
     }
 
+    /// The prim path of every camera card, in the order the drawing numbers them from 1.
+    #[getter]
+    fn card_paths(&self) -> Vec<String> {
+        self.textures.card_paths.clone()
+    }
+
     /// How many corners there are to draw, three to a triangle.
     #[getter]
     fn corner_count(&self) -> usize {

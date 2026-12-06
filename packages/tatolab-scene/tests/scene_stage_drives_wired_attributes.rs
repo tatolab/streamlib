@@ -16,6 +16,7 @@ def Xform "World"
     {
         color3f tint = (1, 0.5, 0.25)
         float opacity = 1
+        bool castShadow = 1
         int sides = 6
         color3f[] primvars:displayColor = [(0.2, 0.2, 0.2), (0.4, 0.4, 0.4), (0.6, 0.6, 0.6)]
         string label = "lens"
@@ -93,6 +94,21 @@ fn a_wired_number_drives_scalar_and_array_attributes_by_their_type() {
             .unwrap(),
         Some(DrivenValue::Triple([0.25; 3]))
     );
+}
+
+#[test]
+fn a_wired_number_drives_a_bool_on_from_one_half() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage =
+        SceneStage::open(&a_lens(folder.path()), "", &folder.path().join("scratch")).unwrap();
+
+    stage.drive("/World/Lens", "castShadow", 0.4).unwrap();
+    let below_one_half = stage.driven_value_of("/World/Lens", "castShadow").unwrap();
+    stage.drive("/World/Lens", "castShadow", 0.5).unwrap();
+    let at_one_half = stage.driven_value_of("/World/Lens", "castShadow").unwrap();
+
+    assert_eq!(below_one_half, Some(DrivenValue::Number(0.0)));
+    assert_eq!(at_one_half, Some(DrivenValue::Number(1.0)));
 }
 
 #[test]

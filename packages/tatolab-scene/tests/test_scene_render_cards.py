@@ -1,0 +1,241 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A Scene Render node's `cards`: each element binds a camera card's video, mask and depth
+images to an image slot, maps the card it names to that slot, and warns of an element it cannot
+draw."""
+
+from __future__ import annotations
+
+import struct
+from pathlib import Path
+from typing import Any
+
+import pytest
+import tatolab.scene.scene_render
+from scene_render_stand_ins import (
+    ValueInput,
+    a_scene_render,
+)
+from tatolab.scene import SceneRender, SceneState
+from tatolab.scene.scene_render_shaders import (
+    CARD_IMAGE_SLOTS,
+    SCENE_RENDER_PUSH_CONSTANT_FORMAT,
+    card_binding_names,
+    pack_card_slots,
+)
+
+A_ROOM_WITH_TWO_CAMERA_CARDS_USDA = """#usda 1.0
+(
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+    }
+
+    def CameraCard "Presenter"
+    {
+    }
+
+    def CameraCard "Guest"
+    {
+    }
+}
+"""
+
+
+class Frame:
+    def __init__(self, surface_id: str, width: int = 8, height: int = 4) -> None:
+        self.surface_id, self.width, self.height = surface_id, width, height
+
+
+class FramesArriving:
+    """A card element's image pin: each read hands on the newest frame, once."""
+
+    def __init__(self, *frames: Frame) -> None:
+        self.waiting = list(frames)
+
+    def read(self) -> "Frame | None":
+        return self.waiting.pop(0) if self.waiting else None
+
+
+class CardElement:
+    def __init__(self, prim: str, video: "Frame | None" = None, mask: "Frame | None" = None) -> None:
+        self.prim = prim
+        self.video = FramesArriving(*([video] if video else []))
+        self.mask = FramesArriving(*([mask] if mask else []))
+        self.depth = FramesArriving()
+
+    def with_prim(self, prim: str) -> "CardElement":
+        """This element, its pins as they are, naming `prim` instead."""
+        renamed = CardElement(prim)
+        renamed.video, renamed.mask, renamed.depth = self.video, self.mask, self.depth
+        return renamed
+
+
+def the_room_with_cards(tmp_path: Path) -> Path:
+    room = tmp_path / "cards.usda"
+    room.write_text(A_ROOM_WITH_TWO_CAMERA_CARDS_USDA)
+    return room
+
+
+def card_slots_drawn(draw: "dict[str, Any]") -> "tuple[int, int]":
+    unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
+    return unpacked[-2], unpacked[-1]
+
+
+def test_each_camera_card_maps_to_the_slot_it_draws_from_plus_one_a_byte_each():
+    assert pack_card_slots({}) == (0, 0)
+    assert pack_card_slots({1: 0, 3: 2, 8: 3}) == (1 | 3 << 16, 4 << 24)
+    assert pack_card_slots({0: 0, 9: 1, 2: CARD_IMAGE_SLOTS}) == (0, 0), "out of range is not drawn"
+
+
+def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names(tmp_path: Path):
+    cards = ValueInput(
+        [
+            CardElement("/World/Guest", video=Frame("guest-video"), mask=Frame("guest-mask")),
+            CardElement("/World/Presenter"),
+        ]
+    )
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
+    (draw,) = colour_kernel.draws
+    copied = dict(ctx.gpu_limited_access.copies)
+    assert draw["bindings"]["card_video_0"] is copied["guest-video"]
+    assert draw["bindings"]["card_mask_0"] is copied["guest-mask"]
+    assert draw["bindings"]["card_video_1"].width == 1, "a slot with no video binds the stand-in"
+    assert card_slots_drawn(draw) == (1 << 8, 0), "the Guest, card 2, draws from slot 0; the Presenter not at all"
+    assert card_slots_drawn(depth_kernel.draws[0]) == card_slots_drawn(draw)
+
+    each_frame(ctx)
+    assert card_slots_drawn(colour_kernel.draws[-1]) == (1 << 8, 0), "the last video stays bound"
+    assert colour_kernel.draws[-1]["bindings"]["card_video_0"] is copied["guest-video"]
+
+
+def test_an_element_naming_no_camera_card_is_warned_of_once_and_draws_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
+    cards = ValueInput([CardElement("/World/Floor", video=Frame("floor-video"))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    (draw, _) = ctx.gpu_full_access.kernels[0].draws
+    assert card_slots_drawn(draw) == (0, 0)
+    assert warnings == ["Scene Render's `cards` names '/World/Floor', which is no camera card of its scene"]
+
+
+def test_an_element_past_the_image_slots_is_warned_of_and_not_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
+    elements = [CardElement("/World/Guest") for _ in range(CARD_IMAGE_SLOTS)]
+    elements.append(CardElement("/World/Presenter", video=Frame("late-video")))
+    each_frame, ctx, states, _, _ = a_scene_render(cards=ValueInput(elements))
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    (draw,) = ctx.gpu_full_access.kernels[0].draws
+    assert card_slots_drawn(draw) == (0, 0)
+    assert warnings == [f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not '/World/Presenter'"]
+
+
+def test_the_colour_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do_not_blend():
+    _, ctx, _, _, _ = a_scene_render()
+    colour_kernel, depth_kernel, pick_kernel = ctx.gpu_full_access.kernels
+
+    assert colour_kernel.arguments["color_blend"] == {
+        "src_color_factor": "src_alpha",
+        "dst_color_factor": "one_minus_src_alpha",
+        "src_alpha_factor": "one",
+        "dst_alpha_factor": "one_minus_src_alpha",
+    }
+    assert "color_blend" not in depth_kernel.arguments and "color_blend" not in pick_kernel.arguments
+
+
+def test_the_scene_render_declares_cards_as_a_pin_group_of_video_mask_and_depth_and_the_prim():
+    (cards,) = SceneRender.pin_groups
+
+    assert cards.name == "cards"
+    declared: "dict[str, Any]" = {member.port: member for member in cards.members}
+    assert list(declared) == ["video", "mask", "depth", "prim"]
+    formats = {
+        port: declared[port].pin_declaration["pin_type"]["pin_type"]["pixel_formats"]
+        for port in ("video", "mask", "depth")
+    }
+    assert formats == {"video": ["rgba8_unorm"], "mask": ["r8_unorm"], "depth": ["r32_float"]}
+    assert declared["prim"].form == "field" and declared["prim"].default == ""
+
+
+def test_a_slot_with_no_frames_binds_an_empty_video_a_mask_that_shows_all_and_a_depth_all_far(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    bound = ctx.gpu_full_access.kernels[0].draws[0]["bindings"]
+    video, mask, depth = (bound[name] for name in card_binding_names(0))
+    assert (video.writes, mask.writes, depth.writes) == (1, 1, 1)
+    assert not video.pixels.any() and (mask.pixels == 255).all() and not depth.pixels.any()
+
+
+def test_a_frame_the_gpu_refuses_to_copy_in_is_skipped_with_a_warning_and_the_frame_before_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
+    element = CardElement("/World/Guest", video=Frame("first-video"))
+    each_frame, ctx, states, _, _ = a_scene_render(cards=ValueInput([element]))
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    first = dict(ctx.gpu_limited_access.copies)["first-video"]
+
+    element.video.waiting.append(Frame("second-video"))
+    ctx.gpu_limited_access.refusing = "copy"
+    each_frame(ctx)
+
+    draw = ctx.gpu_full_access.kernels[0].draws[-1]
+    assert draw["bindings"]["card_video_0"] is first
+    assert card_slots_drawn(draw) == (1 << 8, 0)
+    assert warnings == ["Scene Render skips a frame of '/World/Guest''s video: the GPU refused a copy"]
+
+
+def test_a_slot_whose_element_names_another_card_shows_none_of_the_frames_landed_before(tmp_path: Path):
+    element = CardElement("/World/Guest", video=Frame("guest-video"))
+    cards = ValueInput([element])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    cards.value = [element.with_prim("/World/Presenter")]
+    each_frame(ctx)
+
+    draw = ctx.gpu_full_access.kernels[0].draws[-1]
+    assert card_slots_drawn(draw) == (0, 0), "the Presenter waits for a video of its own"
+    assert draw["bindings"]["card_video_0"].width == 1
+
+
+def test_an_element_naming_no_card_yet_draws_nothing_and_is_not_warned_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
+    each_frame, ctx, states, _, _ = a_scene_render(cards=ValueInput([CardElement("", video=Frame("video"))]))
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    (draw,) = ctx.gpu_full_access.kernels[0].draws
+    assert card_slots_drawn(draw) == (0, 0)
+    assert warnings == []

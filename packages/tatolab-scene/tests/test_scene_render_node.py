@@ -15,254 +15,25 @@ from typing import Any
 
 import numpy
 import pytest
-
 import tatolab.scene.scene_render
+from scene_render_stand_ins import (
+    A_ROOM_WITH_A_FLOOR_USDA,
+    THE_FLOOR_RAISED,
+    EditorViewInputs,
+    ValueInput,
+    a_scene_render,
+    geometry,
+    the_room,
+    uploaded,
+)
 from tatolab.scene import SceneRender, SceneState, _native
-from tatolab.stream import Transform, Vector3
 from tatolab.scene.scene_render_shaders import (
+    CARD_IMAGE_SLOTS,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_VERTEX_SLANG,
+    card_binding_names,
 )
-
-A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
-(
-    upAxis = "Y"
-)
-
-def Xform "World"
-{
-    def Mesh "Floor"
-    {
-        int[] faceVertexCounts = [4]
-        int[] faceVertexIndices = [0, 1, 2, 3]
-        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
-    }
-}
-"""
-
-THE_FLOOR_RAISED = """#usda 1.0
-
-over "World"
-{
-    over "Floor"
-    {
-        double3 xformOp:translate = (0, 2, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate"]
-    }
-}
-"""
-
-
-class ValueInput:
-    def __init__(self, value: Any) -> None:
-        self.value = value
-
-    def get(self) -> Any:
-        return self.value
-
-
-class StatesArriving:
-    """A Scene Render's `scene` pin: each read hands on the next state that arrived."""
-
-    def __init__(self) -> None:
-        self.waiting: "list[Any]" = []
-
-    def read(self) -> Any:
-        return self.waiting.pop(0) if self.waiting else None
-
-
-class RecordingOutputPin:
-    def __init__(self) -> None:
-        self.writes: "list[Any]" = []
-
-    def write(self, value: Any, timestamp_ns: "int | None" = None, **keywords: Any) -> None:
-        del timestamp_ns, keywords
-        self.writes.append(value)
-
-
-class TextureStandIn:
-    """A texture whose pixels are a numpy array, as `as_numpy` hands them over."""
-
-    DTYPES = {"rgba32_float": numpy.float32, "rgba8_unorm": numpy.uint8, "r32_float": numpy.float32}
-
-    def __init__(self, width: int, height: int, texture_format: str, usage: "list[str]") -> None:
-        self.width, self.height, self.format, self.usage = width, height, texture_format, usage
-        # A one-channel texture reads as rows of single numbers, as the runtime hands it over.
-        shape = (height, width) if texture_format == "r32_float" else (height, width, 4)
-        self.pixels = numpy.zeros(shape, self.DTYPES.get(texture_format, numpy.float32))
-        self.locked_for_writing = False
-        self.locked = False
-        self.writes = 0
-        self.closed = False
-        self.surface_id = f"{texture_format}-{width}x{height}"
-
-    def lock(self, read_only: bool = True) -> None:
-        self.locked, self.locked_for_writing = True, not read_only
-        self.writes += 0 if read_only else 1
-
-    def as_numpy(self) -> Any:
-        assert self.locked
-        return self.pixels
-
-    def unlock(self) -> None:
-        self.locked = self.locked_for_writing = False
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class GeometryBufferStandIn:
-    """A geometry buffer whose bytes are kept, counting each time they are written."""
-
-    def __init__(self, data: bytes, usage: "list[str]") -> None:
-        self.data, self.usage = bytearray(data), usage
-        self.writes = 1
-
-    @property
-    def byte_size(self) -> int:
-        return len(self.data)
-
-    def write(self, data: bytes, offset: int = 0) -> None:
-        assert offset + len(data) <= len(self.data)
-        self.data[offset : offset + len(data)] = data
-        self.writes += 1
-
-    def floats(self) -> "list[float]":
-        return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()
-
-
-class GpuStandIn:
-    def __init__(self) -> None:
-        self.acquired: "list[TextureStandIn]" = []
-        self.buffers: "list[GeometryBufferStandIn]" = []
-        self.copies: "list[tuple[str, TextureStandIn]]" = []
-        # A texture format the GPU refuses to allocate once, as when memory runs short, or
-        # `"geometry"` for the next geometry buffer.
-        self.refusing: "str | None" = None
-
-    def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
-        if self.refusing == "geometry":
-            self.refusing = None
-            raise RuntimeError("the GPU refused a geometry buffer")
-        buffer = GeometryBufferStandIn(data, usage)
-        self.buffers.append(buffer)
-        return buffer
-
-    def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
-        self.copies.append((source_surface_id, destination))
-
-    def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
-        if texture_format == self.refusing:
-            self.refusing = None
-            raise RuntimeError(f"the GPU refused a {texture_format} texture")
-        texture = TextureStandIn(width, height, texture_format, usage)
-        self.acquired.append(texture)
-        return texture
-
-    def acquire_texture_from_node_output_pool(
-        self, pool_key: str, depth: int, width: int, height: int, texture_format: str, usage: "list[str]"
-    ) -> TextureStandIn:
-        del pool_key, depth
-        return TextureStandIn(width, height, texture_format, usage)
-
-
-class RecordingKernel:
-    """A kernel that records each draw, and paints its colour target with `painting` when one
-    is given, as the GPU draws the pass."""
-
-    def __init__(self, arguments: "dict[str, Any]") -> None:
-        self.arguments = arguments
-        self.draws: "list[dict[str, Any]]" = []
-        self.painting: "float | None" = None
-
-    def draw(self, **arguments: Any) -> None:
-        self.draws.append(arguments)
-        if self.painting is not None:
-            (target,) = arguments["color_targets"]
-            target.pixels[:] = self.painting
-
-
-class FullGpuStandIn:
-    def __init__(self) -> None:
-        self.kernels: "list[RecordingKernel]" = []
-
-    def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
-        kernel = RecordingKernel(arguments)
-        self.kernels.append(kernel)
-        return kernel
-
-
-class ContextStandIn:
-    def __init__(self) -> None:
-        self.gpu_full_access = FullGpuStandIn()
-        self.gpu_limited_access = GpuStandIn()
-        self.not_ready: "list[str]" = []
-        self.ready_reports = 0
-        self.time = 0
-        self.contents_reports: "list[Any]" = []
-
-    def report_not_ready(self, reason: str, **keywords: Any) -> None:
-        del keywords
-        self.not_ready.append(reason)
-
-    def report_ready(self) -> None:
-        self.ready_reports += 1
-
-    def report_contents(self, rows: Any) -> None:
-        self.contents_reports.append(rows)
-
-
-class EditorViewInputs:
-    """A Scene Render's view camera and pick, as Studio sets them live, and its editor view."""
-
-    def __init__(self) -> None:
-        self.camera = ValueInput(None)
-        self.field_of_view = ValueInput(40.0)
-        self.width = ValueInput(48)
-        self.height = ValueInput(36)
-        self.pick_at = ValueInput(None)
-        self.view_prim = ValueInput(None)
-        self.editor_view = RecordingOutputPin()
-
-
-def a_scene_render(
-    exposure: float = 1.0,
-    width: "ValueInput | None" = None,
-    editor: "EditorViewInputs | None" = None,
-) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
-    ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
-    editor = editor or EditorViewInputs()
-    each_frame = SceneRender.__wrapped__(
-        scene=states,
-        width=width or ValueInput(64),
-        height=ValueInput(32),
-        exposure=ValueInput(exposure),
-        view_camera=editor.camera,
-        view_field_of_view=editor.field_of_view,
-        view_width=editor.width,
-        view_height=editor.height,
-        pick_at=editor.pick_at,
-        view_prim=editor.view_prim,
-        render=render,
-        depth=depth,
-        editor_view=editor.editor_view,
-        ctx=ctx,
-    )
-    return each_frame, ctx, states, render, depth
-
-
-def the_room(tmp_path: Path) -> Path:
-    room = tmp_path / "room.usda"
-    room.write_text(A_ROOM_WITH_A_FLOOR_USDA)
-    return room
-
-
-def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":
-    return [
-        texture
-        for texture in ctx.gpu_limited_access.acquired
-        if texture.format == texture_format and texture.width == width
-    ]
+from tatolab.stream import Transform, Vector3
 
 
 def test_the_scene_render_declares_a_scene_input_and_a_render_and_a_depth_picture():
@@ -278,10 +49,6 @@ def test_a_scene_render_without_a_stage_is_not_ready_and_draws_nothing():
     assert ctx.not_ready and "link a Scene node's `stage`" in ctx.not_ready[-1]
     assert render.writes == []
     assert all(not kernel.draws for kernel in ctx.gpu_full_access.kernels)
-
-
-def geometry(ctx: ContextStandIn, usage: str) -> "list[GeometryBufferStandIn]":
-    return [buffer for buffer in ctx.gpu_limited_access.buffers if buffer.usage == [usage]]
 
 
 def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_index_buffers(tmp_path: Path):
@@ -302,7 +69,9 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
-        assert set(draw["bindings"]) == {"records", "atlas"}
+        assert set(draw["bindings"]) == {"records", "atlas"} | {
+            name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
+        }
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
         near, far = unpacked[25], unpacked[26]
         assert 0 < near < far
@@ -419,7 +188,12 @@ def test_a_moved_prim_writes_the_records_texture_alone(tmp_path: Path):
     (vertices,) = geometry(ctx, "vertex")
     (indices,) = geometry(ctx, "index")
     (records,) = uploaded(ctx, "rgba32_float", 4096)
-    (atlas,) = [texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"]
+    # The atlas is acquired as the stage opens, before the stand-in a card slot with no video
+    # is bound to, which has the atlas's format too.
+    atlas, card_video_stand_in = [
+        texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"
+    ]
+    assert card_video_stand_in.width == 1
     assert (vertices.writes, indices.writes, records.writes, atlas.writes) == (1, 1, 2, 1)
 
 
