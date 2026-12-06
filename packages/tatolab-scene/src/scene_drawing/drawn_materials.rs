@@ -218,9 +218,9 @@ pub fn texture_feeding(
         .attribute("inputs:file")
         .get()
         .map_err(SceneRefusal::stage)?;
-    Ok(Some(file.map_or_else(String::new, |file| {
-        file.asset_path().to_owned()
-    })))
+    Ok(file
+        .map(|file| file.asset_path().to_owned())
+        .filter(|file| !file.is_empty()))
 }
 
 /// The Preview Surface the material at `material_path` draws with, or `None` for a material

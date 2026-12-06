@@ -288,6 +288,7 @@ impl SceneStage {
         let written: Vec<&str> = match &ops.common {
             Some(_) => COMMON_OPS.into_iter().filter(|op| named(op)).collect(),
             None => {
+                self.refuse_a_wired_operation(prim_path, &ops)?;
                 let mut now = prim_pose::pose_of(&prim, &ops)?;
                 for operation in COMMON_OPS.into_iter().filter(|op| !named(op)) {
                     if let (Some(part), Some(composed)) =
@@ -532,6 +533,37 @@ impl SceneStage {
                 .and_then(|vectors| vectors.first().copied())
                 .map(|vector| DrivenValue::Triple([vector.x, vector.y, vector.z])),
         })
+    }
+
+    /// Refuse to rewrite the operations `ops` of the prim at `prim_path` where the wired layer
+    /// drives one of them or its `xformOpOrder`: the rewritten order would no longer list it, and
+    /// the value it drives would be saved in the override layer.
+    fn refuse_a_wired_operation(&self, prim_path: &str, ops: &OpOrder) -> Result<(), SceneRefusal> {
+        let wired_layer = self
+            .stage
+            .session_layer()
+            .ok_or(SceneRefusal::NoWiredLayer)?
+            .try_borrow()
+            .map_err(SceneRefusal::stage)?;
+        let listed = ops
+            .order
+            .iter()
+            .map(tf::Token::as_str)
+            .filter(|operation| *operation != RESET_XFORM_STACK);
+        for attribute in listed.chain([XFORM_OP_ORDER]) {
+            let driven = sdf::Path::new(prim_path)
+                .and_then(|prim| prim.append_property(attribute))
+                .ok()
+                .and_then(|path| wired_layer.attribute(path).ok().flatten())
+                .is_some();
+            if driven {
+                return Err(SceneRefusal::PoseDrivenByAWire {
+                    path: prim_path.to_owned(),
+                    attribute: attribute.to_owned(),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Point the stage's edits at the override layer.

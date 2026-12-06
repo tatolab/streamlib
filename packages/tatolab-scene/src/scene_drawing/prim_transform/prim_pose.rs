@@ -170,20 +170,51 @@ pub(crate) fn pose_of_the_matrix(local: Mat4d) -> PrimPose {
         scale[0] = -scale[0];
     }
     // Each row of the matrix is its axis scaled then turned, so dividing out the scale leaves
-    // the rotation's rows.
-    let turned: [[f64; 3]; 3] = std::array::from_fn(|index| {
-        let divisor = if scale[index] == 0.0 {
-            1.0
-        } else {
-            scale[index]
-        };
-        rows[index].map(|component| component / divisor)
+    // the rotation's rows; an axis scaled to nothing leaves no row, which the others rebuild.
+    let turned: [Option<[f64; 3]>; 3] = std::array::from_fn(|index| {
+        (scale[index] != 0.0).then(|| rows[index].map(|component| component / scale[index]))
     });
     PrimPose {
         translate: [local[(3, 0)], local[(3, 1)], local[(3, 2)]],
-        rotate: degrees_about_x_y_and_z(turned),
+        rotate: degrees_about_x_y_and_z(rotation_rows_from(turned)),
         scale,
     }
+}
+
+/// The rows of a rotation whose surviving rows are `turned`: a lost row is the cross product of
+/// the two after it, as each row of a rotation is; where two are lost, the one before the
+/// survivor is the axis least along it made square to it; where all are, no turn.
+fn rotation_rows_from(turned: [Option<[f64; 3]>; 3]) -> [[f64; 3]; 3] {
+    let cross = |[ax, ay, az]: [f64; 3], [bx, by, bz]: [f64; 3]| {
+        [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut rows = turned;
+    let lost = rows.iter().filter(|row| row.is_none()).count();
+    if lost == 3 {
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    }
+    if lost == 2 {
+        let survivor = rows.iter().position(Option::is_some).unwrap_or_default();
+        let along = rows[survivor].unwrap_or_default();
+        let least = (0..3)
+            .min_by(|&a, &b| along[a].abs().total_cmp(&along[b].abs()))
+            .unwrap_or_default();
+        let mut axis = [0.0; 3];
+        axis[least] = 1.0;
+        let reach = dot(axis, along);
+        let square: [f64; 3] = std::array::from_fn(|i| axis[i] - reach * along[i]);
+        let length = dot(square, square).sqrt();
+        rows[(survivor + 2) % 3] = Some(square.map(|component| component / length));
+    }
+    std::array::from_fn(|index| {
+        rows[index].unwrap_or_else(|| {
+            cross(
+                rows[(index + 1) % 3].unwrap_or_default(),
+                rows[(index + 2) % 3].unwrap_or_default(),
+            )
+        })
+    })
 }
 
 /// The turns about X, then Y, then Z, in degrees, that the rotation `rows` makes. For a row

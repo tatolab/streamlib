@@ -237,10 +237,14 @@ def the_edit_of_a_prim(edit: "dict[str, Any]") -> PrimEdit:
 def line_of_the_prim(row: NodeContentsRow) -> str:
     """A prim's row as `<path> <type>`, with ` <name>=<value>` for each part of its pose that
     does something, such as ` translate=(x, y, z)`, and each attribute a wire drives; its
-    material inputs are left to its row."""
+    material inputs, all of which a bound prim's row holds, are left to its row."""
     line = f"{row['path']} {row['kind'] or 'typeless'}"
-    for name, value in row.get("properties", {}).items():
-        if name in MATERIAL_PROPERTIES or _POSE_IDENTITY.get(name) == value:
+    properties = row.get("properties", {})
+    # An unbound prim's row holds none of them, so a name it does hold is an attribute a wire
+    # drives.
+    bound = all(name in properties for name in MATERIAL_PROPERTIES)
+    for name, value in properties.items():
+        if (bound and name in MATERIAL_PROPERTIES) or _POSE_IDENTITY.get(name) == value:
             continue
         shown = (
             "(" + ", ".join(f"{component:g}" for component in value) + ")"

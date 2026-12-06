@@ -380,7 +380,14 @@ def Scope "Looks"
             color3f inputs:diffuseColor = (0.8, 0.1, 0.1)
             float inputs:roughness.connect = </Looks/Painted/Rough.outputs:r>
             float inputs:metallic = 0.25
+            color3f inputs:emissiveColor.connect = </Looks/Painted/Glow.outputs:rgb>
             token outputs:surface
+        }
+
+        def Shader "Glow"
+        {
+            uniform token info:id = "UsdUVTexture"
+            float3 outputs:rgb
         }
 
         def Shader "Rough"
@@ -444,9 +451,17 @@ fn a_prim_reports_the_inputs_of_the_material_its_parent_binds_and_which_a_textur
     );
     assert_eq!(
         value_of("emissiveColor"),
-        MaterialInputValue::Value(MaterialValue::Color([0.0; 3]))
+        MaterialInputValue::Value(MaterialValue::Color([0.0; 3])),
+        "a texture read of no file draws the input's own value, which is reported"
     );
     assert_eq!(stage.material_inputs_of("/Unbound").unwrap(), None);
+    stage
+        .set_material_input(
+            "/Room/Wall",
+            "emissiveColor",
+            MaterialValue::Color([1.0; 3]),
+        )
+        .expect("an input a texture read of no file feeds takes a value");
 }
 
 #[test]
@@ -556,4 +571,102 @@ def Xform "Turned"
     let pose = stage.pose_of("/Turned").unwrap().unwrap();
 
     assert_close(pose.rotate, [0.0, 90.0, 0.0], "rotate");
+}
+
+#[test]
+fn moving_a_prim_whose_matrix_scales_an_axis_to_nothing_keeps_the_rest_of_its_matrix() {
+    for flattened in [
+        PrimPose {
+            translate: [1.0, 0.0, 0.0],
+            rotate: [10.0, 20.0, 30.0],
+            scale: [0.0, 2.0, 3.0],
+        },
+        PrimPose {
+            translate: [1.0, 0.0, 0.0],
+            rotate: [10.0, 20.0, 30.0],
+            scale: [0.0, 0.0, 3.0],
+        },
+        PrimPose {
+            translate: [1.0, 0.0, 0.0],
+            rotate: [0.0; 3],
+            scale: [0.0; 3],
+        },
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let source = a_stage_of_transforms(
+            folder.path(),
+            [flattened, A_RESETTING_POSE, A_MIRRORING_POSE].map(matrix_of),
+        );
+        let stage = SceneStage::open(&source, "", &folder.path().join("scratch")).unwrap();
+
+        stage
+            .set_pose(
+                "/World/Matrix",
+                PoseEdit {
+                    translate: Some([7.0, 8.0, 9.0]),
+                    ..PoseEdit::default()
+                },
+            )
+            .unwrap();
+
+        assert_same_matrix(
+            stage.world_transform_of("/World/Matrix").unwrap(),
+            matrix_of(PrimPose {
+                translate: [7.0, 8.0, 9.0],
+                ..flattened
+            }) * Mat4d::translation([0.0, 0.0, 10.0]),
+        );
+    }
+}
+
+#[test]
+fn an_edit_that_would_rewrite_operations_a_wire_drives_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = written(
+        folder.path(),
+        "spun.usda",
+        r#"#usda 1.0
+def Xform "Spun"
+{
+    double3 xformOp:translate = (1, 2, 3)
+    float xformOp:rotateZ = 30
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+}
+"#,
+    );
+    let stage = SceneStage::open(&source, "", &folder.path().join("scratch")).unwrap();
+    stage.drive("/Spun", "xformOp:translate", 5.0).unwrap();
+    let before = stage.overrides_usda().unwrap();
+
+    let refusal = stage
+        .set_pose(
+            "/Spun",
+            PoseEdit {
+                rotate: Some([0.0, 0.0, 90.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(&refusal, SceneRefusal::PoseDrivenByAWire { attribute, .. } if attribute == "xformOp:translate"),
+        "{refusal}"
+    );
+    assert_eq!(
+        stage.overrides_usda().unwrap(),
+        before,
+        "the wired value is not saved"
+    );
+    stage.stop_driving("/Spun", "xformOp:translate").unwrap();
+    stage
+        .set_pose(
+            "/Spun",
+            PoseEdit {
+                rotate: Some([0.0, 0.0, 90.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .expect("with the wire gone the edit is made");
+    let pose = stage.pose_of("/Spun").unwrap().unwrap();
+    assert_close(pose.translate, [1.0, 2.0, 3.0], "translate");
 }

@@ -36,6 +36,13 @@ pub enum SceneRefusal {
     /// An edit sets the pose of a prim with no transform of its own.
     #[error("the prim {path} has no transform of its own, so it is not moved, turned or scaled")]
     NotTransformable { path: String },
+    /// An edit would rewrite the transform operations of a prim, one of which a wire drives:
+    /// the wire would stop moving it, and the value it drives would be saved.
+    #[error(
+        "a wire drives {attribute} of {path}, whose transform an edit would rewrite as translate, \
+         rotate and scale: disconnect the wire, or edit the part it drives through the wire"
+    )]
+    PoseDrivenByAWire { path: String, attribute: String },
     /// An edit sets a material input of a prim bound to no Preview Surface.
     #[error("the prim {path} is bound to no Preview Surface material, so it has no {input} to set")]
     NoBoundSurface { path: String, input: String },

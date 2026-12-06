@@ -548,6 +548,17 @@ def test_a_wired_number_drives_the_prims_attribute_live_and_saves_nothing(
     assert len(logged) == 1, "a wired number opens no stage again"
 
 
+def test_a_wire_into_an_unbound_prims_attribute_named_as_a_material_input_is_in_its_line(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
+
+    wired.elements = [PrimInput(prim="/World/Lens", attribute="opacity", value=0.5)]
+    each_frame(ctx)
+
+    assert prims.writes[-1][-1] == "/World/Lens Sphere opacity=0.5"
+
+
 def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path, logged: "list[str]"):
     each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
     wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
