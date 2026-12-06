@@ -6,6 +6,7 @@
 //! shared memory, with no surface-share request per frame.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
@@ -83,6 +84,46 @@ pub enum GpuPoolFrameClaimAttemptOfThisImporter {
     /// No claim table this importer holds covers the frame; it is held through
     /// a checkout lease instead.
     NotInAClaimTable,
+}
+
+/// Why a pooled frame could not be claimed or held, in words a viewer shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GpuPoolFrameHoldRefusal {
+    /// The frame's slot already publishes a newer frame: its node wrote again
+    /// before the frame was held, so that newer frame is the one to read.
+    Recycled(String),
+    /// Any other refusal.
+    Refused(String),
+}
+
+impl GpuPoolFrameHoldRefusal {
+    /// The refusal's words.
+    pub fn words(&self) -> &str {
+        match self {
+            Self::Recycled(words) | Self::Refused(words) => words,
+        }
+    }
+
+    /// The refusal's words, taken out of it.
+    pub fn into_words(self) -> String {
+        match self {
+            Self::Recycled(words) | Self::Refused(words) => words,
+        }
+    }
+}
+
+impl fmt::Display for GpuPoolFrameHoldRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.words())
+    }
+}
+
+impl std::error::Error for GpuPoolFrameHoldRefusal {}
+
+impl From<GpuPoolFrameHoldRefusal> for String {
+    fn from(refusal: GpuPoolFrameHoldRefusal) -> Self {
+        refusal.into_words()
+    }
 }
 
 /// The slot a claim table row was leased to when this importer was handed
@@ -299,20 +340,22 @@ impl GpuPoolClaimTablesOfThisImporter {
     pub fn claim_the_frame_named_refusing_a_recycled_one(
         &self,
         published_frame_id: &str,
-    ) -> Result<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>, String> {
+    ) -> Result<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>, GpuPoolFrameHoldRefusal> {
         match self.claim_the_frame_named(published_frame_id) {
             GpuPoolFrameClaimAttemptOfThisImporter::Claimed(claimed) => Ok(Some(claimed)),
             GpuPoolFrameClaimAttemptOfThisImporter::NotInAClaimTable => Ok(None),
-            GpuPoolFrameClaimAttemptOfThisImporter::Recycled(recycled) => Err(format!(
-                "frame {published_frame_id:?} was recycled: its slot publishes generation {}{}, \
-                 and a published frame is never answered with newer pixels",
-                recycled.published_generation,
-                if recycled.slot_was_retiring {
-                    " and is being handed out again"
-                } else {
-                    ""
-                }
-            )),
+            GpuPoolFrameClaimAttemptOfThisImporter::Recycled(recycled) => {
+                Err(GpuPoolFrameHoldRefusal::Recycled(format!(
+                    "frame {published_frame_id:?} was recycled: its slot publishes generation {}{}, \
+                     and a published frame is never answered with newer pixels",
+                    recycled.published_generation,
+                    if recycled.slot_was_retiring {
+                        " and is being handed out again"
+                    } else {
+                        ""
+                    }
+                )))
+            }
         }
     }
 
@@ -326,7 +369,7 @@ impl GpuPoolClaimTablesOfThisImporter {
         &self,
         pooled_frame: GpuPoolSlotFrameDescriptorBody,
         surface_share_connection: &SurfaceShareConnectionOfThisImporter<PoolSlotImport>,
-    ) -> Result<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>, String> {
+    ) -> Result<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>, GpuPoolFrameHoldRefusal> {
         if self.the_hand_over_was_refused(&pooled_frame.pool) {
             return Ok(None);
         }
@@ -364,12 +407,12 @@ impl GpuPoolClaimTablesOfThisImporter {
             }
         }
         let Some(pool_slot_key) = self.note_a_pooled_frame(pooled_frame) else {
-            return Err(format!(
+            return Err(GpuPoolFrameHoldRefusal::Refused(format!(
                 "a frame of GPU pool {} names claim table row {}, which the pool's claim table \
                  hand-over leases to no slot",
                 gpu_pool_uuid_wire_name(&pooled_frame.pool),
                 pooled_frame.slot
-            ));
+            )));
         };
         self.claim_the_frame_named_refusing_a_recycled_one(&published_frame_id_of_pool_slot(
             &pool_slot_key,
@@ -532,6 +575,26 @@ mod tests {
             })
         ));
         assert!(!engine_side.rows()[3].is_claimed());
+    }
+
+    #[test]
+    fn a_recycled_frame_is_refused_as_recycled_in_the_words_it_always_had() {
+        let (tables, engine_side, pool) = a_table_and_its_engine_side();
+        tables.note_a_pooled_frame(the_frame(pool, 3, 5));
+        engine_side.rows()[3].publish_generation(6);
+
+        let refused = tables
+            .claim_the_frame_named_refusing_a_recycled_one("slot-d#5")
+            .err()
+            .expect("the recycled frame is refused");
+        let words = "frame \"slot-d#5\" was recycled: its slot publishes generation 6, and a \
+                     published frame is never answered with newer pixels";
+        assert_eq!(
+            refused,
+            GpuPoolFrameHoldRefusal::Recycled(words.to_string())
+        );
+        assert_eq!(refused.to_string(), words);
+        assert_eq!(String::from(refused), words);
     }
 
     #[test]

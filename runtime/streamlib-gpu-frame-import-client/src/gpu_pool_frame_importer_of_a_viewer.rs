@@ -24,8 +24,9 @@ use streamlib_surface_client::{
 };
 
 use crate::{
-    GpuPoolClaimTablesOfThisImporter, GpuPoolSlotFrameClaimOfThisImporter, GpuPoolSlotOfAViewer,
-    SurfaceShareConnectionOfThisImporter, pool_slots_a_reply_lists_as_retired,
+    GpuPoolClaimTablesOfThisImporter, GpuPoolFrameHoldRefusal, GpuPoolSlotFrameClaimOfThisImporter,
+    GpuPoolSlotOfAViewer, SurfaceShareConnectionOfThisImporter,
+    pool_slots_a_reply_lists_as_retired,
 };
 
 /// A viewer's importer of the frames a runtime's GPU pools publish, over the
@@ -92,20 +93,21 @@ impl GpuPoolFrameImporterOfAViewer {
     /// fetches its claim table, the first frame over a registration imports
     /// it, and every later one reuses that import. On Linux each frame is
     /// asked of the engine, which copies it on its GPU when its slot is not
-    /// memory the viewer reads the way it was made to. Refused when the slot moved past the frame,
-    /// when its pool's claim table was refused to this viewer, when the
-    /// table's request failed, which the pool's next frame asks again, and
+    /// memory the viewer reads the way it was made to. Refused as recycled
+    /// when the slot moved past the frame, so a newer one is written; refused
+    /// otherwise when its pool's claim table was refused to this viewer, when
+    /// the table's request failed, which the pool's next frame asks again, and
     /// when the engine refuses the copy.
     pub fn hold_the_frame(
         &self,
         frame: GpuPoolSlotFrameDescriptorBody,
-    ) -> Result<GpuPoolFrameHeldByAViewer, String> {
+    ) -> Result<GpuPoolFrameHeldByAViewer, GpuPoolFrameHoldRefusal> {
         let claim = self
             .gpu_pool_claim_tables
             .note_and_claim_a_pooled_frame(frame, &self.surface_share_connection)?
             .ok_or_else(|| {
                 let pool_wire_name = gpu_pool_uuid_wire_name(&frame.pool);
-                if self
+                GpuPoolFrameHoldRefusal::Refused(if self
                     .gpu_pool_claim_tables
                     .the_hand_over_was_refused(&frame.pool)
                 {
@@ -118,12 +120,16 @@ impl GpuPoolFrameImporterOfAViewer {
                         "GPU pool {pool_wire_name}'s claim table could not be fetched; the next \
                          frame of the pool asks for it again"
                     )
-                }
+                })
             })?;
         #[cfg(target_os = "linux")]
-        let pool_slot = self.the_viewed_frame_import(&frame, claim.pool_slot_key())?;
+        let pool_slot = self
+            .the_viewed_frame_import(&frame, claim.pool_slot_key())
+            .map_err(GpuPoolFrameHoldRefusal::Refused)?;
         #[cfg(target_os = "macos")]
-        let pool_slot = self.the_pool_slot_imported(claim.pool_slot_key())?;
+        let pool_slot = self
+            .the_pool_slot_imported(claim.pool_slot_key())
+            .map_err(GpuPoolFrameHoldRefusal::Refused)?;
         Ok(GpuPoolFrameHeldByAViewer {
             frame,
             #[cfg(target_os = "macos")]
@@ -263,4 +269,32 @@ enum ViewedFrameImportAnswered {
         fresh_import_reservation:
             Option<crate::PoolSlotImportReservation<Arc<GpuPoolSlotOfAViewer>>>,
     },
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_whose_claim_table_cannot_be_fetched_is_refused_but_not_as_recycled() {
+        let importer = GpuPoolFrameImporterOfAViewer::new(
+            std::env::temp_dir().join("no-surface-share-service-answers-here.sock"),
+            ViewedFrameReadBy::CpuRead,
+        );
+        let frame = GpuPoolSlotFrameDescriptorBody {
+            pool: [7u8; 16],
+            slot: 3,
+            generation: 5,
+            timeline_value: 0,
+            image_layout: 0,
+        };
+
+        match importer.hold_the_frame(frame) {
+            Err(GpuPoolFrameHoldRefusal::Refused(words)) => {
+                assert!(words.contains("could not be fetched"), "{words}");
+            }
+            Err(recycled) => panic!("refused as recycled: {recycled}"),
+            Ok(_) => panic!("a frame with no claim table was held"),
+        }
+    }
 }
