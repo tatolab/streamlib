@@ -269,7 +269,6 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     }
 
     /// The acquisition held under `handle_id`.
-    #[cfg(test)]
     pub(crate) fn held_acquisition(&self, handle_id: &str) -> Option<&HeldAcquisition> {
         self.held_by_handle_id.get(handle_id).map(|(_, held)| held)
     }
