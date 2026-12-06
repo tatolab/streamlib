@@ -107,7 +107,7 @@ impl GpuPoolFrameImporterOfAViewer {
             .note_and_claim_a_pooled_frame(frame, &self.surface_share_connection)?
             .ok_or_else(|| {
                 let pool_wire_name = gpu_pool_uuid_wire_name(&frame.pool);
-                if self
+                GpuPoolFrameHoldRefusal::Refused(if self
                     .gpu_pool_claim_tables
                     .the_hand_over_was_refused(&frame.pool)
                 {
@@ -120,12 +120,16 @@ impl GpuPoolFrameImporterOfAViewer {
                         "GPU pool {pool_wire_name}'s claim table could not be fetched; the next \
                          frame of the pool asks for it again"
                     )
-                }
+                })
             })?;
         #[cfg(target_os = "linux")]
-        let pool_slot = self.the_viewed_frame_import(&frame, claim.pool_slot_key())?;
+        let pool_slot = self
+            .the_viewed_frame_import(&frame, claim.pool_slot_key())
+            .map_err(GpuPoolFrameHoldRefusal::Refused)?;
         #[cfg(target_os = "macos")]
-        let pool_slot = self.the_pool_slot_imported(claim.pool_slot_key())?;
+        let pool_slot = self
+            .the_pool_slot_imported(claim.pool_slot_key())
+            .map_err(GpuPoolFrameHoldRefusal::Refused)?;
         Ok(GpuPoolFrameHeldByAViewer {
             frame,
             #[cfg(target_os = "macos")]
@@ -265,4 +269,32 @@ enum ViewedFrameImportAnswered {
         fresh_import_reservation:
             Option<crate::PoolSlotImportReservation<Arc<GpuPoolSlotOfAViewer>>>,
     },
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_whose_claim_table_cannot_be_fetched_is_refused_but_not_as_recycled() {
+        let importer = GpuPoolFrameImporterOfAViewer::new(
+            std::env::temp_dir().join("no-surface-share-service-answers-here.sock"),
+            ViewedFrameReadBy::CpuRead,
+        );
+        let frame = GpuPoolSlotFrameDescriptorBody {
+            pool: [7u8; 16],
+            slot: 3,
+            generation: 5,
+            timeline_value: 0,
+            image_layout: 0,
+        };
+
+        match importer.hold_the_frame(frame) {
+            Err(GpuPoolFrameHoldRefusal::Refused(words)) => {
+                assert!(words.contains("could not be fetched"), "{words}");
+            }
+            Err(recycled) => panic!("refused as recycled: {recycled}"),
+            Ok(_) => panic!("a frame with no claim table was held"),
+        }
+    }
 }

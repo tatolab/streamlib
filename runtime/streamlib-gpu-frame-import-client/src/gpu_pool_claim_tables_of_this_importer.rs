@@ -96,27 +96,33 @@ pub enum GpuPoolFrameHoldRefusal {
     Refused(String),
 }
 
-impl fmt::Display for GpuPoolFrameHoldRefusal {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl GpuPoolFrameHoldRefusal {
+    /// The refusal's words.
+    pub fn words(&self) -> &str {
         match self {
-            Self::Recycled(words) | Self::Refused(words) => formatter.write_str(words),
+            Self::Recycled(words) | Self::Refused(words) => words,
+        }
+    }
+
+    /// The refusal's words, taken out of it.
+    pub fn into_words(self) -> String {
+        match self {
+            Self::Recycled(words) | Self::Refused(words) => words,
         }
     }
 }
 
-impl From<String> for GpuPoolFrameHoldRefusal {
-    fn from(words: String) -> Self {
-        Self::Refused(words)
+impl fmt::Display for GpuPoolFrameHoldRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.words())
     }
 }
+
+impl std::error::Error for GpuPoolFrameHoldRefusal {}
 
 impl From<GpuPoolFrameHoldRefusal> for String {
     fn from(refusal: GpuPoolFrameHoldRefusal) -> Self {
-        match refusal {
-            GpuPoolFrameHoldRefusal::Recycled(words) | GpuPoolFrameHoldRefusal::Refused(words) => {
-                words
-            }
-        }
+        refusal.into_words()
     }
 }
 
@@ -341,7 +347,7 @@ impl GpuPoolClaimTablesOfThisImporter {
             GpuPoolFrameClaimAttemptOfThisImporter::Recycled(recycled) => {
                 Err(GpuPoolFrameHoldRefusal::Recycled(format!(
                     "frame {published_frame_id:?} was recycled: its slot publishes generation {}{}, \
-                 and a published frame is never answered with newer pixels",
+                     and a published frame is never answered with newer pixels",
                     recycled.published_generation,
                     if recycled.slot_was_retiring {
                         " and is being handed out again"
@@ -572,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recycled_frame_is_refused_apart_from_every_other_refusal_in_the_same_words() {
+    fn a_recycled_frame_is_refused_as_recycled_in_the_words_it_always_had() {
         let (tables, engine_side, pool) = a_table_and_its_engine_side();
         tables.note_a_pooled_frame(the_frame(pool, 3, 5));
         engine_side.rows()[3].publish_generation(6);
@@ -589,13 +595,6 @@ mod tests {
         );
         assert_eq!(refused.to_string(), words);
         assert_eq!(String::from(refused), words);
-
-        let other = GpuPoolFrameHoldRefusal::from("the claim table was refused".to_string());
-        assert_eq!(
-            other,
-            GpuPoolFrameHoldRefusal::Refused("the claim table was refused".to_string())
-        );
-        assert_eq!(other.to_string(), "the claim table was refused");
     }
 
     #[test]
