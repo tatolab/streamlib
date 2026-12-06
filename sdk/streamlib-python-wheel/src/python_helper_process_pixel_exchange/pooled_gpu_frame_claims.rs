@@ -35,6 +35,7 @@ impl HelperProcessGpuExchangeClient {
     ) -> Result<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>, String> {
         self.gpu_pool_claim_tables
             .claim_the_frame_named_refusing_a_recycled_one(surface_id)
+            .map_err(String::from)
     }
 
     /// Take in the pooled frame a read carried and claim it, so the slot is
@@ -57,6 +58,7 @@ impl HelperProcessGpuExchangeClient {
     ) -> Result<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>, String> {
         self.gpu_pool_claim_tables
             .note_and_claim_a_pooled_frame(pooled_frame, &self.surface_share_connection)
+            .map_err(String::from)
     }
 
     /// Remember the descriptor an acquire from this helper's own output pool

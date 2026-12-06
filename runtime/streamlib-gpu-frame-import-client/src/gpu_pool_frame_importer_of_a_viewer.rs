@@ -24,8 +24,9 @@ use streamlib_surface_client::{
 };
 
 use crate::{
-    GpuPoolClaimTablesOfThisImporter, GpuPoolSlotFrameClaimOfThisImporter, GpuPoolSlotOfAViewer,
-    SurfaceShareConnectionOfThisImporter, pool_slots_a_reply_lists_as_retired,
+    GpuPoolClaimTablesOfThisImporter, GpuPoolFrameHoldRefusal, GpuPoolSlotFrameClaimOfThisImporter,
+    GpuPoolSlotOfAViewer, SurfaceShareConnectionOfThisImporter,
+    pool_slots_a_reply_lists_as_retired,
 };
 
 /// A viewer's importer of the frames a runtime's GPU pools publish, over the
@@ -92,14 +93,15 @@ impl GpuPoolFrameImporterOfAViewer {
     /// fetches its claim table, the first frame over a registration imports
     /// it, and every later one reuses that import. On Linux each frame is
     /// asked of the engine, which copies it on its GPU when its slot is not
-    /// memory the viewer reads the way it was made to. Refused when the slot moved past the frame,
-    /// when its pool's claim table was refused to this viewer, when the
-    /// table's request failed, which the pool's next frame asks again, and
+    /// memory the viewer reads the way it was made to. Refused as recycled
+    /// when the slot moved past the frame, so a newer one is written; refused
+    /// otherwise when its pool's claim table was refused to this viewer, when
+    /// the table's request failed, which the pool's next frame asks again, and
     /// when the engine refuses the copy.
     pub fn hold_the_frame(
         &self,
         frame: GpuPoolSlotFrameDescriptorBody,
-    ) -> Result<GpuPoolFrameHeldByAViewer, String> {
+    ) -> Result<GpuPoolFrameHeldByAViewer, GpuPoolFrameHoldRefusal> {
         let claim = self
             .gpu_pool_claim_tables
             .note_and_claim_a_pooled_frame(frame, &self.surface_share_connection)?
