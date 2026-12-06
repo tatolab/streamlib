@@ -283,3 +283,17 @@ fn a_drawing_with_more_rows_than_fit_is_refused_saying_how_many_triangles_fit() 
         "the scene has 1 triangles, more than the 0 the Scene Render draws"
     );
 }
+
+#[test]
+fn a_mesh_under_a_mirroring_transform_says_its_front_winds_clockwise() {
+    let mut drawing = a_drawing();
+    assert_eq!(
+        texel(&DrawingTextures::of(&drawing, None).records, 7)[2],
+        0.0
+    );
+    drawing.meshes[0].world = Mat4d::scale([-1.0, 1.0, 1.0]);
+    assert_eq!(
+        texel(&DrawingTextures::of(&drawing, None).records, 7)[2],
+        1.0
+    );
+}

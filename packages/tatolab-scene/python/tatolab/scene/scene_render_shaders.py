@@ -84,7 +84,8 @@ struct VertexToFragment {
     nointerpolation int material : MATERIAL;
     nointerpolation float3 display_color : DISPLAY_COLOR;
     nointerpolation float double_sided : DOUBLE_SIDED;
-    // The flat normal of the corner's triangle, turned to the side its corners' normals face.
+    // The normal of the corner's triangle on its front, the side its corners wind
+    // counter-clockwise around in the mesh's own space.
     nointerpolation float3 face_normal : FACE_NORMAL;
 };
 
@@ -216,17 +217,18 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
     corner_in_the_stage(vertex_index, world, world_normal);
     output.world_position = world;
     output.world_normal = world_normal;
-    // The triangle's own facing, from its three corners, so a face is culled whole or not at
-    // all, whatever way its corners' smoothed normals lean at a silhouette.
-    uint first = vertex_index - vertex_index % 3u;
-    float3 a, b, c, na, nb, nc;
-    corner_in_the_stage(first, a, na);
-    corner_in_the_stage(first + 1u, b, nb);
-    corner_in_the_stage(first + 2u, c, nc);
-    float3 across = cross(b - a, c - a);
-    output.face_normal = dot(across, na + nb + nc) < 0.0 ? -across : across;
-    output.texture_coordinates = texel_of(corners, corner + 2).xy;
     float4 drawn_as = texel_of(records, record + 7);
+    // The triangle's front from its winding, so a face is culled whole or not at all, whatever
+    // way its corners' normals lean at a silhouette or a crease. Every drawn mesh winds its
+    // front counter-clockwise; a mirroring transform turns that clockwise.
+    uint first = vertex_index - vertex_index % 3u;
+    float3 a, b, c, unused;
+    corner_in_the_stage(first, a, unused);
+    corner_in_the_stage(first + 1u, b, unused);
+    corner_in_the_stage(first + 2u, c, unused);
+    float3 across = cross(b - a, c - a);
+    output.face_normal = drawn_as.z > 0.5 ? -across : across;
+    output.texture_coordinates = texel_of(corners, corner + 2).xy;
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;
     output.display_color = texel_of(records, record + 8).xyz;

@@ -241,7 +241,9 @@ impl DrawingTextures {
                 records.push([a, b, c, 0.0]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
-            records.push([material, flag(mesh.double_sided), 0.0, 0.0]);
+            // A transform that mirrors turns the triangles' counter-clockwise front clockwise.
+            let mirrored = flag(mesh.world.determinant3() < 0.0);
+            records.push([material, flag(mesh.double_sided), mirrored, 0.0]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, 0.0]);
         }
