@@ -4,6 +4,7 @@
 //! `tatolab.scene._native`: the Scene node's USD stage, in Rust, for its Python node.
 
 pub mod gltf_scene_layer;
+pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
 

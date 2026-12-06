@@ -1,0 +1,415 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A glTF file's metallic-roughness materials as USD Preview Surface materials, and its images
+//! as files a texture reads.
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+
+use base64::Engine as _;
+
+use super::{GLTF_SCENE_ROOT_PRIM, UsdaLayer, quoted};
+
+/// The scope every glTF material is placed under, beside the scene's nodes.
+pub const GLTF_MATERIALS_SCOPE: &str = "Materials";
+
+/// The folder in the scratch folder a glTF file's embedded images are written into.
+const GLTF_IMAGES_FOLDER: &str = "gltf-images";
+
+/// The material a primitive without one is bound to: glTF's default, as
+/// `write_the_default_material` writes it.
+const GLTF_DEFAULT_MATERIAL_PRIM: &str = "DefaultMaterial";
+
+/// The name of the material prim of glTF material `index`, or of the default material for a
+/// primitive with none.
+fn material_prim_name(index: Option<usize>) -> String {
+    match index {
+        Some(index) => format!("Material_{index}"),
+        None => GLTF_DEFAULT_MATERIAL_PRIM.to_owned(),
+    }
+}
+
+/// The path of the material prim a primitive binds, by its glTF material index, or the
+/// default material's for a primitive with none.
+pub fn material_prim_path(index: Option<usize>) -> String {
+    format!(
+        "/{GLTF_SCENE_ROOT_PRIM}/{GLTF_MATERIALS_SCOPE}/{}",
+        material_prim_name(index)
+    )
+}
+
+/// The file each glTF image is read from, by image index: an image beside the `.gltf` where it
+/// names one, else its bytes written into the scratch folder.
+pub fn image_files(
+    document: &gltf::Document,
+    buffers: &[Cow<'_, [u8]>],
+    gltf_path: &Path,
+    scratch_folder: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let folder = scratch_folder.join(GLTF_IMAGES_FOLDER);
+    let mut folder_made = false;
+    document
+        .images()
+        .map(|image| {
+            let (bytes, mime_type): (Cow<'_, [u8]>, Option<&str>) = match image.source() {
+                gltf::image::Source::View { view, mime_type } => {
+                    let buffer = buffers.get(view.buffer().index()).ok_or_else(|| {
+                        format!("image {} names a buffer it does not have", image.index())
+                    })?;
+                    let bytes = buffer
+                        .get(view.offset()..view.offset() + view.length())
+                        .ok_or_else(|| {
+                            format!("image {}'s bytes run past its buffer", image.index())
+                        })?;
+                    (Cow::Borrowed(bytes), Some(mime_type))
+                }
+                gltf::image::Source::Uri { uri, mime_type } => match uri.strip_prefix("data:") {
+                    Some(data) => {
+                        let (header, encoded) = data.split_once(";base64,").ok_or_else(|| {
+                            format!("an image's data URI is not base64: {}", quoted(uri))
+                        })?;
+                        let bytes = base64::engine::general_purpose::STANDARD
+                            .decode(encoded)
+                            .map_err(|failure| {
+                                format!("an image's data URI does not decode: {failure}")
+                            })?;
+                        (Cow::Owned(bytes), mime_type.or(Some(header)))
+                    }
+                    None => {
+                        let beside = gltf_path
+                            .parent()
+                            .unwrap_or(Path::new("."))
+                            .join(urlencoded_path_decoded(uri));
+                        return Ok(beside);
+                    }
+                },
+            };
+            let extension = match mime_type {
+                Some("image/jpeg") => "jpg",
+                _ => "png",
+            };
+            if !folder_made {
+                std::fs::create_dir_all(&folder).map_err(|failure| {
+                    format!(
+                        "its images could not be written into {}: {failure}",
+                        folder.display()
+                    )
+                })?;
+                folder_made = true;
+            }
+            let path = folder.join(format!("image_{}.{extension}", image.index()));
+            std::fs::write(&path, &bytes).map_err(|failure| {
+                format!(
+                    "its image {} could not be written: {failure}",
+                    path.display()
+                )
+            })?;
+            Ok(path)
+        })
+        .collect()
+}
+
+/// A relative URI with its `%XX` escapes decoded, as a glTF file names a file beside it.
+fn urlencoded_path_decoded(uri: &str) -> String {
+    let bytes = uri.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && let Some(byte) = uri
+                .get(index + 1..index + 3)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            decoded.push(byte);
+            index += 3;
+            continue;
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// One texture a material reads: the shader's name, its file, each Preview Surface input it
+/// feeds with the output that feeds it, and the scale and bias its values go through,
+/// `value * scale + bias`.
+struct TextureRead<'image> {
+    shader: &'static str,
+    file: &'image Path,
+    /// Each input it feeds, as `<type> inputs:<name>`, and the output that feeds it.
+    feeds: Vec<(&'static str, &'static str)>,
+    scale: [f32; 4],
+    bias: Option<[f32; 4]>,
+    source_color_space: &'static str,
+    /// How it repeats past its edges across and down, as `UsdUVTexture`'s `wrapS` and `wrapT`.
+    wrap: [&'static str; 2],
+}
+
+/// A glTF sampler's wrapping mode as `UsdUVTexture`'s.
+fn wrap_mode(mode: gltf::texture::WrappingMode) -> &'static str {
+    match mode {
+        gltf::texture::WrappingMode::ClampToEdge => "clamp",
+        gltf::texture::WrappingMode::MirroredRepeat => "mirror",
+        gltf::texture::WrappingMode::Repeat => "repeat",
+    }
+}
+
+/// A texture output's type: three channels for `rgb`, one for any single channel.
+fn output_type(output: &str) -> &'static str {
+    if output == "rgb" { "float3" } else { "float" }
+}
+
+impl UsdaLayer {
+    /// Every material of `document`, and the default one, as Preview Surface materials under
+    /// the materials scope, at `depth`.
+    pub(super) fn write_materials(
+        &mut self,
+        document: &gltf::Document,
+        images: &[PathBuf],
+        depth: usize,
+    ) -> Result<(), String> {
+        self.prim("Scope", GLTF_MATERIALS_SCOPE, depth, |layer| {
+            for material in document.materials() {
+                layer.write_material(&material, images, depth + 1)?;
+            }
+            if layer.binds_the_default_material {
+                layer.write_the_default_material(depth + 1)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// glTF's default material, which a primitive without one has: white, fully metallic and
+    /// fully rough, as glTF's factors default.
+    fn write_the_default_material(&mut self, depth: usize) -> Result<(), String> {
+        let inputs = [
+            "color3f inputs:diffuseColor = (1, 1, 1)".to_owned(),
+            "float inputs:metallic = 1".to_owned(),
+            "float inputs:roughness = 1".to_owned(),
+        ];
+        self.write_preview_surface_material(None, &inputs, &[], depth)
+    }
+
+    fn write_material(
+        &mut self,
+        material: &gltf::Material,
+        images: &[PathBuf],
+        depth: usize,
+    ) -> Result<(), String> {
+        use gltf::material::AlphaMode;
+        let texture_read = |shader: &'static str,
+                            texture: gltf::texture::Texture,
+                            source_color_space: &'static str|
+         -> Result<TextureRead, String> {
+            let image = texture.source().index();
+            let file = images
+                .get(image)
+                .ok_or_else(|| format!("a texture names image {image}, which it lacks"))?;
+            let sampler = texture.sampler();
+            Ok(TextureRead {
+                shader,
+                file,
+                feeds: Vec::new(),
+                scale: [1.0; 4],
+                bias: None,
+                source_color_space,
+                wrap: [wrap_mode(sampler.wrap_s()), wrap_mode(sampler.wrap_t())],
+            })
+        };
+        let pbr = material.pbr_metallic_roughness();
+        let [red, green, blue, alpha] = pbr.base_color_factor();
+        let metallic = pbr.metallic_factor();
+        let roughness = pbr.roughness_factor();
+        let [emissive_red, emissive_green, emissive_blue] = material.emissive_factor();
+        // glTF ignores an opaque material's alpha.
+        let blends_or_cuts = material.alpha_mode() != AlphaMode::Opaque;
+        let mut inputs: Vec<String> = Vec::new();
+        let mut textures: Vec<TextureRead> = Vec::new();
+        match pbr.base_color_texture() {
+            Some(info) => {
+                let mut read = texture_read("BaseColorTexture", info.texture(), "sRGB")?;
+                read.feeds.push(("color3f inputs:diffuseColor", "rgb"));
+                if blends_or_cuts {
+                    read.feeds.push(("float inputs:opacity", "a"));
+                }
+                read.scale = [red, green, blue, alpha];
+                textures.push(read);
+            }
+            None => {
+                inputs.push(format!(
+                    "color3f inputs:diffuseColor = ({red}, {green}, {blue})"
+                ));
+                if blends_or_cuts {
+                    inputs.push(format!("float inputs:opacity = {alpha}"));
+                }
+            }
+        }
+        if material.alpha_mode() == AlphaMode::Mask {
+            let cutoff = material.alpha_cutoff().unwrap_or(0.5);
+            inputs.push(format!("float inputs:opacityThreshold = {cutoff}"));
+        }
+        match pbr.metallic_roughness_texture() {
+            Some(info) => {
+                // glTF keeps roughness in the green channel and metalness in the blue.
+                let mut metallic_read = texture_read("MetallicTexture", info.texture(), "raw")?;
+                metallic_read.feeds.push(("float inputs:metallic", "b"));
+                metallic_read.scale = [metallic; 4];
+                let mut roughness_read = texture_read("RoughnessTexture", info.texture(), "raw")?;
+                roughness_read.feeds.push(("float inputs:roughness", "g"));
+                roughness_read.scale = [roughness; 4];
+                textures.extend([metallic_read, roughness_read]);
+            }
+            None => {
+                inputs.push(format!("float inputs:metallic = {metallic}"));
+                inputs.push(format!("float inputs:roughness = {roughness}"));
+            }
+        }
+        if let Some(normal) = material.normal_texture() {
+            // glTF's normal is `(texel * 2 - 1) * (scale, scale, 1)`, and Preview Surface reads
+            // it in -1..1 after the texture's scale and bias.
+            let scale = normal.scale();
+            let mut read = texture_read("NormalTexture", normal.texture(), "raw")?;
+            read.feeds.push(("normal3f inputs:normal", "rgb"));
+            read.scale = [2.0 * scale, 2.0 * scale, 2.0, 1.0];
+            read.bias = Some([-scale, -scale, -1.0, 0.0]);
+            textures.push(read);
+        }
+        match material.emissive_texture() {
+            Some(info) => {
+                let mut read = texture_read("EmissiveTexture", info.texture(), "sRGB")?;
+                read.feeds.push(("color3f inputs:emissiveColor", "rgb"));
+                read.scale = [emissive_red, emissive_green, emissive_blue, 1.0];
+                textures.push(read);
+            }
+            None => inputs.push(format!(
+                "color3f inputs:emissiveColor = ({emissive_red}, {emissive_green}, {emissive_blue})"
+            )),
+        }
+        if let Some(occlusion) = material.occlusion_texture() {
+            // glTF's occlusion is `1 + strength * (texel - 1)`.
+            let strength = occlusion.strength();
+            let mut read = texture_read("OcclusionTexture", occlusion.texture(), "raw")?;
+            read.feeds.push(("float inputs:occlusion", "r"));
+            read.scale = [strength; 4];
+            read.bias = Some([1.0 - strength, 1.0 - strength, 1.0 - strength, 0.0]);
+            textures.push(read);
+        }
+        self.write_preview_surface_material(material.index(), &inputs, &textures, depth)
+    }
+
+    /// The material prim of glTF material `index` at `depth`: a Preview Surface with `inputs`
+    /// and an input connected to each texture's output it feeds, then the primvar reader and
+    /// the texture reads.
+    fn write_preview_surface_material(
+        &mut self,
+        index: Option<usize>,
+        inputs: &[String],
+        textures: &[TextureRead],
+        depth: usize,
+    ) -> Result<(), String> {
+        let path = material_prim_path(index);
+        self.prim("Material", &material_prim_name(index), depth, |layer| {
+            let inner = depth + 1;
+            layer.line(
+                inner,
+                format_args!(
+                    "token outputs:surface.connect = <{path}/PreviewSurface.outputs:surface>"
+                ),
+            );
+            layer.prim("Shader", "PreviewSurface", inner, |layer| {
+                let body = inner + 1;
+                layer.line(body, "uniform token info:id = \"UsdPreviewSurface\"");
+                inputs.iter().for_each(|input| layer.line(body, input));
+                for texture in textures {
+                    for (input, output) in &texture.feeds {
+                        layer.line(
+                            body,
+                            format_args!(
+                                "{input}.connect = <{path}/{}.outputs:{output}>",
+                                texture.shader
+                            ),
+                        );
+                    }
+                }
+                layer.line(body, "token outputs:surface");
+                Ok(())
+            })?;
+            if !textures.is_empty() {
+                layer.prim("Shader", "StReader", inner, |layer| {
+                    let body = inner + 1;
+                    layer.line(body, "uniform token info:id = \"UsdPrimvarReader_float2\"");
+                    layer.line(body, "string inputs:varname = \"st\"");
+                    layer.line(body, "float2 outputs:result");
+                    Ok(())
+                })?;
+            }
+            for texture in textures {
+                layer.write_texture_read(&path, texture, inner)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn write_texture_read(
+        &mut self,
+        material_path: &str,
+        texture: &TextureRead,
+        depth: usize,
+    ) -> Result<(), String> {
+        let file = texture.file.to_str().ok_or_else(|| {
+            format!(
+                "the image {} has a path that is not UTF-8",
+                texture.file.display()
+            )
+        })?;
+        if file.contains('@') {
+            return Err(format!(
+                "the image {file} has an `@` in its path, which USD cannot name"
+            ));
+        }
+        self.prim("Shader", texture.shader, depth, |layer| {
+            let body = depth + 1;
+            let [r, g, b, a] = texture.scale;
+            let [wrap_across, wrap_down] = texture.wrap;
+            layer.line(body, "uniform token info:id = \"UsdUVTexture\"");
+            layer.line(body, format_args!("asset inputs:file = @{file}@"));
+            layer.line(
+                body,
+                format_args!(
+                    "float2 inputs:st.connect = <{material_path}/StReader.outputs:result>"
+                ),
+            );
+            layer.line(
+                body,
+                format_args!("float4 inputs:scale = ({r}, {g}, {b}, {a})"),
+            );
+            if let Some([r, g, b, a]) = texture.bias {
+                layer.line(
+                    body,
+                    format_args!("float4 inputs:bias = ({r}, {g}, {b}, {a})"),
+                );
+            }
+            layer.line(
+                body,
+                format_args!(
+                    "token inputs:sourceColorSpace = \"{}\"",
+                    texture.source_color_space
+                ),
+            );
+            layer.line(body, format_args!("token inputs:wrapS = \"{wrap_across}\""));
+            layer.line(body, format_args!("token inputs:wrapT = \"{wrap_down}\""));
+            let mut declared: Vec<&str> = Vec::new();
+            for (_, output) in &texture.feeds {
+                if !declared.contains(output) {
+                    declared.push(output);
+                    layer.line(
+                        body,
+                        format_args!("{} outputs:{output}", output_type(output)),
+                    );
+                }
+            }
+            Ok(())
+        })
+    }
+}

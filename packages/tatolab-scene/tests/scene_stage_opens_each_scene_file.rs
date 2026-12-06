@@ -136,6 +136,9 @@ fn a_glb_opens_as_xforms_and_meshes_under_the_scene_prim() {
             prim("/Scene", "Xform"),
             prim("/Scene/Box_Node", "Xform"),
             prim("/Scene/Box_Node/Mesh_0", "Mesh"),
+            prim("/Scene/Materials", "Scope"),
+            prim("/Scene/Materials/Material_0", "Material"),
+            prim("/Scene/Materials/Material_0/PreviewSurface", "Shader"),
         ]
     );
 }
