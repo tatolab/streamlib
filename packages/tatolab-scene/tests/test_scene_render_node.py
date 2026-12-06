@@ -1174,3 +1174,17 @@ def test_a_slot_whose_element_names_another_card_shows_none_of_the_frames_landed
     draw = ctx.gpu_full_access.kernels[0].draws[-1]
     assert card_slots_drawn(draw) == (0, 0), "the Presenter waits for a video of its own"
     assert draw["bindings"]["card_video_0"].width == 1
+
+
+def test_an_element_naming_no_card_yet_draws_nothing_and_is_not_warned_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
+    each_frame, ctx, states, _, _ = a_scene_render(cards=ValueInput([CardElement("", video=Frame("video"))]))
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    (draw,) = ctx.gpu_full_access.kernels[0].draws
+    assert card_slots_drawn(draw) == (0, 0)
+    assert warnings == []

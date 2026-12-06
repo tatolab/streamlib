@@ -801,6 +801,9 @@ def SceneRender(
                 log.warning(refusal)
         card_paths = list(drawing_textures.card_paths)
         for index, element in enumerate(elements):
+            if not element.prim:
+                # Just added, its card not named yet.
+                continue
             if index >= CARD_IMAGE_SLOTS:
                 warning = f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not {element.prim!r}"
             elif element.prim not in card_paths:
