@@ -12,6 +12,7 @@ use openusd::{gf, sdf, tf, usd};
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
     MaterialInput, TextureChannel, TextureRead, TextureWrap, ancestors_and_self, number_of,
+    triple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -26,6 +27,109 @@ const UV_TEXTURE_ID: &str = "UsdUVTexture";
 
 /// How many interface inputs a primvar reader's name is followed through, to stop at a loop.
 const VARNAME_CONNECTION_HOPS: usize = 8;
+
+/// The attribute on a Preview Surface of its input `name`, such as `inputs:diffuseColor`.
+fn input_attribute(name: &str) -> String {
+    format!("inputs:{name}")
+}
+
+/// A colour input of a Preview Surface, and the colour the surface takes where it has none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColorInput {
+    pub name: &'static str,
+    pub default: [f32; 3],
+}
+
+impl ColorInput {
+    /// The colour the input of `shader` composes to, or its default.
+    pub fn value_on(self, shader: &usd::Prim) -> [f32; 3] {
+        triple_of(&shader.attribute(input_attribute(self.name))).map_or(self.default, |color| {
+            color.map(|component| component as f32)
+        })
+    }
+}
+
+/// A number input of a Preview Surface, and the number the surface takes where it has none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NumberInput {
+    pub name: &'static str,
+    pub default: f32,
+}
+
+impl NumberInput {
+    /// The number the input of `shader` composes to, or its default.
+    pub fn value_on(self, shader: &usd::Prim) -> f32 {
+        number_of(&shader.attribute(input_attribute(self.name)))
+            .map_or(self.default, |value| value as f32)
+    }
+}
+
+/// A Preview Surface input a person sees and edits on a prim bound to the material.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EditableInput {
+    Color(ColorInput),
+    Number(NumberInput),
+}
+
+impl EditableInput {
+    /// The input's name on the surface, such as `diffuseColor`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Color(ColorInput { name, .. }) | Self::Number(NumberInput { name, .. }) => name,
+        }
+    }
+
+    /// The input's attribute on the surface, such as `inputs:diffuseColor`.
+    pub fn attribute(self) -> String {
+        input_attribute(self.name())
+    }
+
+    /// How many numbers the input's value is.
+    pub fn arity(self) -> usize {
+        match self {
+            Self::Color(_) => 3,
+            Self::Number(_) => 1,
+        }
+    }
+
+    /// What the input's value is, in words.
+    pub fn shape(self) -> &'static str {
+        match self {
+            Self::Color(_) => "three numbers",
+            Self::Number(_) => "one number",
+        }
+    }
+}
+
+const DIFFUSE_COLOR: ColorInput = ColorInput {
+    name: "diffuseColor",
+    default: [0.18; 3],
+};
+const ROUGHNESS: NumberInput = NumberInput {
+    name: "roughness",
+    default: 0.5,
+};
+const METALLIC: NumberInput = NumberInput {
+    name: "metallic",
+    default: 0.0,
+};
+const OPACITY: NumberInput = NumberInput {
+    name: "opacity",
+    default: 1.0,
+};
+const EMISSIVE_COLOR: ColorInput = ColorInput {
+    name: "emissiveColor",
+    default: [0.0; 3],
+};
+
+/// The Preview Surface inputs a person sees and edits on a prim bound to the material.
+pub const EDITABLE_INPUTS: [EditableInput; 5] = [
+    EditableInput::Color(DIFFUSE_COLOR),
+    EditableInput::Number(ROUGHNESS),
+    EditableInput::Number(METALLIC),
+    EditableInput::Number(OPACITY),
+    EditableInput::Color(EMISSIVE_COLOR),
+];
 
 /// The path of the material the prim at `path` is bound to, its own binding or its nearest
 /// ancestor's.
@@ -63,16 +167,41 @@ fn shader_id(stage: &usd::Stage, path: &sdf::Path) -> Option<String> {
     Some(id.as_str().to_owned())
 }
 
-/// The Preview Surface the material at `material_path` draws with, or `None` for a material
-/// without one, which a mesh is drawn in its display colour for.
-pub fn drawn_material(
+/// A texture read of a file, and the output of it that feeds an input.
+struct FeedingTexture {
+    prim: usd::Prim,
+    output: String,
+    file: sdf::AssetPath,
+}
+
+/// The texture read that feeds `attribute`, or `None` where it is not connected to a texture
+/// read naming a file, which the input then draws with its own value.
+fn feeding_texture(
+    stage: &usd::Stage,
+    attribute: &usd::Attribute,
+) -> Result<Option<FeedingTexture>, SceneRefusal> {
+    let Some((source, output)) = connection_source(attribute) else {
+        return Ok(None);
+    };
+    if shader_id(stage, &source).as_deref() != Some(UV_TEXTURE_ID) {
+        return Ok(None);
+    }
+    let prim = stage.prim(source).map_err(SceneRefusal::stage)?;
+    let file: Option<sdf::AssetPath> = prim
+        .attribute("inputs:file")
+        .get()
+        .map_err(SceneRefusal::stage)?;
+    Ok(file
+        .filter(|file| !file.asset_path().is_empty())
+        .map(|file| FeedingTexture { prim, output, file }))
+}
+
+/// The Preview Surface shader the material at `material_path` draws with, or `None` for a
+/// material without one.
+fn preview_surface(
     stage: &usd::Stage,
     material_path: &str,
-    textures: &mut Vec<DrawnTexture>,
-    textures_by_path: &mut HashMap<String, usize>,
-    decoded: &mut DecodedTextures,
-    unreadable_textures: &mut Vec<String>,
-) -> Result<Option<DrawnMaterial>, SceneRefusal> {
+) -> Result<Option<usd::Prim>, SceneRefusal> {
     let Ok(path) = sdf::Path::new(material_path) else {
         return Ok(None);
     };
@@ -83,7 +212,47 @@ pub fn drawn_material(
     if shader_id(stage, &surface).as_deref() != Some(PREVIEW_SURFACE_ID) {
         return Ok(None);
     }
-    let shader = stage.prim(surface).map_err(SceneRefusal::stage)?;
+    Ok(Some(stage.prim(surface).map_err(SceneRefusal::stage)?))
+}
+
+/// The Preview Surface shader of the material the prim at `path` is bound to, or `None` for a
+/// prim bound to none, or to a material without one.
+pub fn bound_preview_surface(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+) -> Result<Option<usd::Prim>, SceneRefusal> {
+    match bound_material_path(stage, path)? {
+        Some(material_path) => preview_surface(stage, &material_path),
+        None => Ok(None),
+    }
+}
+
+/// The file of the texture read that feeds `input` of `shader`, as the layer names it, or
+/// `None` where none feeds it.
+pub fn texture_feeding(
+    stage: &usd::Stage,
+    shader: &usd::Prim,
+    input: EditableInput,
+) -> Result<Option<String>, SceneRefusal> {
+    Ok(
+        feeding_texture(stage, &shader.attribute(input.attribute()))?
+            .map(|texture| texture.file.asset_path().to_owned()),
+    )
+}
+
+/// The Preview Surface the material at `material_path` draws with, or `None` for a material
+/// without one, which a mesh is drawn in its display colour for.
+pub fn drawn_material(
+    stage: &usd::Stage,
+    material_path: &str,
+    textures: &mut Vec<DrawnTexture>,
+    textures_by_path: &mut HashMap<String, usize>,
+    decoded: &mut DecodedTextures,
+    unreadable_textures: &mut Vec<String>,
+) -> Result<Option<DrawnMaterial>, SceneRefusal> {
+    let Some(shader) = preview_surface(stage, material_path)? else {
+        return Ok(None);
+    };
     let mut reader = InputReader {
         stage,
         shader: &shader,
@@ -93,17 +262,17 @@ pub fn drawn_material(
         unreadable_textures,
         texture_coordinates_primvar: None,
     };
-    let base_color = reader.color("inputs:diffuseColor", [0.18; 3])?;
+    let base_color = reader.color(DIFFUSE_COLOR)?;
     Ok(Some(DrawnMaterial {
         path: material_path.to_owned(),
         base_color,
-        opacity: reader.number("inputs:opacity", 1.0)?,
+        opacity: reader.number(OPACITY)?,
         opacity_threshold: reader
             .value_number("inputs:opacityThreshold")
             .unwrap_or(0.0),
-        metallic: reader.number("inputs:metallic", 0.0)?,
-        roughness: reader.number("inputs:roughness", 0.5)?,
-        emissive: reader.color("inputs:emissiveColor", [0.0; 3])?,
+        metallic: reader.number(METALLIC)?,
+        roughness: reader.number(ROUGHNESS)?,
+        emissive: reader.color(EMISSIVE_COLOR)?,
         normal: reader.texture_read("inputs:normal", false)?,
         occlusion: reader.texture_read("inputs:occlusion", false)?,
         texture_coordinates_primvar: reader
@@ -130,30 +299,18 @@ impl InputReader<'_> {
     }
 
     /// A colour input, whose texture is read as sRGB unless it says its colours are raw.
-    fn color(
-        &mut self,
-        input: &str,
-        default: [f32; 3],
-    ) -> Result<MaterialInput<[f32; 3]>, SceneRefusal> {
-        if let Some(read) = self.texture_read(input, true)? {
+    fn color(&mut self, input: ColorInput) -> Result<MaterialInput<[f32; 3]>, SceneRefusal> {
+        if let Some(read) = self.texture_read(&input_attribute(input.name), true)? {
             return Ok(MaterialInput::Texture(read));
         }
-        let attribute = self.shader.attribute(input);
-        let value = attribute
-            .get::<gf::Vec3f>()
-            .ok()
-            .flatten()
-            .map(|color| [color.x, color.y, color.z]);
-        Ok(MaterialInput::Value(value.unwrap_or(default)))
+        Ok(MaterialInput::Value(input.value_on(self.shader)))
     }
 
-    fn number(&mut self, input: &str, default: f32) -> Result<MaterialInput<f32>, SceneRefusal> {
-        if let Some(read) = self.texture_read(input, false)? {
+    fn number(&mut self, input: NumberInput) -> Result<MaterialInput<f32>, SceneRefusal> {
+        if let Some(read) = self.texture_read(&input_attribute(input.name), false)? {
             return Ok(MaterialInput::Texture(read));
         }
-        Ok(MaterialInput::Value(
-            self.value_number(input).unwrap_or(default),
-        ))
+        Ok(MaterialInput::Value(input.value_on(self.shader)))
     }
 
     /// The texture read `input` is connected to, or `None` for an input with a value or a
@@ -164,18 +321,12 @@ impl InputReader<'_> {
         input: &str,
         srgb_by_default: bool,
     ) -> Result<Option<TextureRead>, SceneRefusal> {
-        let Some((source, output)) = connection_source(&self.shader.attribute(input)) else {
-            return Ok(None);
-        };
-        if shader_id(self.stage, &source).as_deref() != Some(UV_TEXTURE_ID) {
-            return Ok(None);
-        }
-        let texture_prim = self.stage.prim(source).map_err(SceneRefusal::stage)?;
-        let file: Option<sdf::AssetPath> = texture_prim
-            .attribute("inputs:file")
-            .get()
-            .map_err(SceneRefusal::stage)?;
-        let Some(file) = file else {
+        let Some(FeedingTexture {
+            prim: texture_prim,
+            output,
+            file,
+        }) = feeding_texture(self.stage, &self.shader.attribute(input))?
+        else {
             return Ok(None);
         };
         let resolved = file

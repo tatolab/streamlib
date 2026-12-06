@@ -16,6 +16,14 @@ from tatolab.stream import Asset
 import tatolab.scene
 from tatolab.scene import PrimInput, Scene, SceneState
 
+#: The pose properties of a prim that is not moved, turned or scaled.
+STILL = {"translate": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
+
+
+def posed(translate: "list[float]") -> "dict[str, list[float]]":
+    """The pose properties of a prim moved to `translate` and not turned or scaled."""
+    return {**STILL, "translate": translate}
+
 A_ROOM_USDA = """#usda 1.0
 (
     defaultPrim = "World"
@@ -165,7 +173,7 @@ def test_an_edit_in_the_override_layer_opens_the_stage_again_and_leaves_the_file
     assert room.read_text() == A_ROOM_USDA
 
 
-def test_each_opening_reports_the_prims_as_the_nodes_contents_with_their_translate(
+def test_each_opening_reports_the_prims_as_the_nodes_contents_with_their_pose(
     tmp_path: Path, logged: "list[str]"
 ):
     room = tmp_path / "room.usda"
@@ -180,12 +188,12 @@ def test_each_opening_reports_the_prims_as_the_nodes_contents_with_their_transla
 
     assert ctx.contents_reports == [
         [
-            {"path": "/World", "kind": "Xform"},
-            {"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [1.0, 0.0, 0.0]}},
+            {"path": "/World", "kind": "Xform", "properties": STILL},
+            {"path": "/World/Chair", "kind": "Xform", "properties": posed([1.0, 0.0, 0.0])},
         ],
         [
-            {"path": "/World", "kind": "Xform"},
-            {"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [0.0, 2.5, -1.0]}},
+            {"path": "/World", "kind": "Xform", "properties": STILL},
+            {"path": "/World/Chair", "kind": "Xform", "properties": posed([0.0, 2.5, -1.0])},
         ],
     ]
 
@@ -319,7 +327,7 @@ def test_an_edit_moves_the_prim_on_the_open_stage_and_answers_the_override_layer
     assert 'over "Chair"' in answered["overrides"] and "(4, 5, 6)" in answered["overrides"]
     assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(4, 5, 6)"]
     assert len(prims.writes) == 2, "the edit hands the prims on once, and its value set opens nothing"
-    assert ctx.contents_reports[-1][1]["properties"] == {"translate": [4.0, 5.0, 6.0]}
+    assert ctx.contents_reports[-1][1]["properties"] == posed([4.0, 5.0, 6.0])
     assert len(logged) == 1, "an edit opens no stage again"
     assert room.read_text() == A_ROOM_USDA
 
@@ -444,9 +452,16 @@ def test_an_edit_made_before_the_node_looks_builds_on_overrides_set_from_elsewhe
     ("edit", "reason"),
     [
         ({"path": "/World/Sofa", "properties": {"translate": [0, 0, 0]}}, "no prim at /World/Sofa"),
-        ({"path": "/World/Chair", "properties": {"rotate": [0, 0, 0]}}, "edits the translate of one prim"),
-        ({"path": "/World/Chair", "properties": {"translate": [0, True, 0]}}, "edits the translate of one prim"),
-        ({"properties": {"translate": [0, 0, 0]}}, "edits the translate of one prim"),
+        ({"path": "/World/Chair", "properties": {"orient": [0, 0, 0, 1]}}, "has no property orient to set"),
+        ({"path": "/World/Chair", "properties": {"translate": [0, True, 0]}}, r"cannot set translate to \[0, True, 0\]"),
+        ({"path": "/World/Chair", "properties": {"rotate": [0, 90]}}, r"cannot set rotate to \[0, 90\]"),
+        ({"path": "/World/Chair", "properties": {"scale": [1, float("nan"), 1]}}, "cannot set scale"),
+        ({"path": "/World/Chair", "properties": {"roughness": [0.5, 0.5]}}, "cannot set roughness"),
+        ({"path": "/World/Chair", "properties": {"roughness": [0.5]}}, "cannot set roughness"),
+        ({"path": "/World/Chair", "properties": {"diffuseColor": 0.5}}, "cannot set diffuseColor"),
+        ({"path": "/World/Chair", "properties": {}}, "edits one prim's translate, rotate"),
+        ({"path": "/World/Chair", "properties": {"roughness": 0.5}}, "bound to no Preview Surface"),
+        ({"properties": {"translate": [0, 0, 0]}}, "edits one prim's translate, rotate"),
     ],
 )
 def test_an_edit_the_scene_cannot_make_is_refused_saying_why(
@@ -533,6 +548,21 @@ def test_a_wired_number_drives_the_prims_attribute_live_and_saves_nothing(
     assert len(logged) == 1, "a wired number opens no stage again"
 
 
+def test_wires_into_an_unbound_prims_attributes_named_as_material_inputs_are_in_its_line(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
+
+    wired.elements = [
+        PrimInput(prim="/World/Lens", attribute=name, value=0.5) for name in tatolab.scene.MATERIAL_PROPERTIES
+    ]
+    each_frame(ctx)
+
+    assert prims.writes[-1][-1] == (
+        "/World/Lens Sphere diffuseColor=0.5 roughness=0.5 metallic=0.5 opacity=0.5 emissiveColor=0.5"
+    ), "even every material input's name, wired on an unbound prim, is an attribute a wire drives"
+
+
 def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path, logged: "list[str]"):
     each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
     wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
@@ -547,7 +577,7 @@ def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path,
         "/World/Lens Sphere tint=(0.5, 0.5, 0.5)",
         "/World/Lens Sphere",
     ], "an element with no number drives nothing"
-    assert "properties" not in ctx.contents_reports[-1][-1]
+    assert ctx.contents_reports[-1][-1]["properties"] == STILL
 
 
 def test_a_wire_survives_the_stage_opening_again_for_a_change_of_its_overrides(
@@ -626,7 +656,7 @@ def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_i
 
     each_frame(ctx)
 
-    assert ctx.contents_reports[-1][-1]["properties"] == {"translate": [1.0, 0.0, 0.0]}
+    assert ctx.contents_reports[-1][-1]["properties"] == posed([1.0, 0.0, 0.0])
 
 
 def test_a_scene_sends_its_stage_at_every_look_with_its_edits_and_wired_numbers(
@@ -682,3 +712,104 @@ def test_a_scene_state_travels_as_bytes_and_refuses_bytes_that_are_not_one():
     assert SceneState.from_bytes(state.to_bytes()) == state
     with pytest.raises(ValueError, match="naming its `source`"):
         SceneState.from_bytes(b"[]")
+
+
+A_PAINTED_ROOM_USDA = """#usda 1.0
+def Xform "World"
+{
+    def Mesh "Wall"
+    {
+        rel material:binding = </Looks/Painted>
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+    }
+}
+
+def Scope "Looks"
+{
+    def Material "Painted"
+    {
+        token outputs:surface.connect = </Looks/Painted/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.5, 0.5, 0.5)
+            float inputs:roughness.connect = </Looks/Painted/Rough.outputs:r>
+            token outputs:surface
+        }
+
+        def Shader "Rough"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @rough.png@
+            float outputs:r
+        }
+    }
+}
+"""
+
+PAINTED_ROOM_ASSET = Asset("8e1d4c2a-7b3f-4a9e-b5c6-0d2f1e3a4b68")
+
+
+def a_painted_room(tmp_path: Path) -> "tuple[Any, ProjectContext, ValueInput, RecordingOutputPin]":
+    room = tmp_path / "painted.usda"
+    room.write_text(A_PAINTED_ROOM_USDA)
+    ctx = ProjectContext({PAINTED_ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(PAINTED_ROOM_ASSET)
+    each_frame(ctx)
+    return each_frame, ctx, overrides, prims
+
+
+def test_a_bound_prim_reports_its_materials_inputs_and_marks_the_one_a_texture_feeds(
+    tmp_path: Path, logged: "list[str]"
+):
+    _, ctx, _, prims = a_painted_room(tmp_path)
+
+    wall = ctx.contents_reports[-1][1]
+
+    assert wall["path"] == "/World/Wall"
+    assert wall["properties"] == {
+        **STILL,
+        "diffuseColor": [0.5, 0.5, 0.5],
+        "roughness": {"texture": "rough.png"},
+        "metallic": 0.0,
+        "opacity": 1.0,
+        "emissiveColor": [0.0, 0.0, 0.0],
+    }
+    assert prims.writes[-1][1] == "/World/Wall Mesh", "a prim's line leaves its material to its row"
+
+
+def test_one_edit_turns_scales_and_recolours_a_prim_and_is_answered_as_one_override_layer(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, overrides, prims = a_painted_room(tmp_path)
+
+    answered = ctx.editor(
+        {
+            "path": "/World/Wall",
+            "properties": {"rotate": [0, 90, 0], "scale": [2, 2, 2], "diffuseColor": [1, 0, 0], "metallic": 1},
+        }
+    )
+    overrides.value = answered["overrides"]
+    each_frame(ctx)
+
+    wall = ctx.contents_reports[-1][1]["properties"]
+    assert wall["rotate"] == [0.0, 90.0, 0.0]
+    assert wall["scale"] == [2.0, 2.0, 2.0]
+    assert wall["diffuseColor"] == [1.0, 0.0, 0.0]
+    assert wall["metallic"] == 1.0
+    assert prims.writes[-1][1] == "/World/Wall Mesh rotate=(0, 90, 0) scale=(2, 2, 2)"
+    assert len(logged) == 1, "the edit opens no stage again"
+
+
+def test_an_edit_with_a_part_the_stage_refuses_makes_none_of_it(tmp_path: Path, logged: "list[str]"):
+    each_frame, ctx, overrides, _ = a_painted_room(tmp_path)
+
+    with pytest.raises(ValueError, match="fed by the texture rough.png"):
+        ctx.editor({"path": "/World/Wall", "properties": {"translate": [5, 0, 0], "roughness": 0.2}})
+    answered = ctx.editor({"path": "/World/Wall", "properties": {"metallic": 0.5}})
+
+    assert "(5, 0, 0)" not in answered["overrides"], answered["overrides"]
+    assert "metallic = 0.5" in answered["overrides"]

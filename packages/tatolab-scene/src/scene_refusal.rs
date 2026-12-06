@@ -33,6 +33,49 @@ pub enum SceneRefusal {
     /// The stage has no prim at the path an edit names.
     #[error("the scene has no prim at {path}")]
     NoSuchPrim { path: String },
+    /// An edit sets the pose of a prim with no transform of its own.
+    #[error("the prim {path} has no transform of its own, so it is not moved, turned or scaled")]
+    NotTransformable { path: String },
+    /// An edit of a prim's pose would replace an operation a wire drives, or the operation
+    /// order: the wire would stop moving the prim, and the value it drives would be saved.
+    #[error(
+        "a wire drives {attribute} of {path}, which this edit of its pose would replace: \
+         disconnect the wire first, or edit what the wire leaves alone"
+    )]
+    PoseDrivenByAWire { path: String, attribute: String },
+    /// An edit of a prim's pose would write a translate, rotation or scale the prim declares as
+    /// a type that holds no three numbers, which a wire driving it as a number also makes it.
+    #[error(
+        "{path}'s {operation} is a {type_name}, which cannot take the three numbers this edit of \
+         its pose writes"
+    )]
+    OperationHoldsNoTriple {
+        path: String,
+        operation: String,
+        type_name: String,
+    },
+    /// An edit sets a material input of a prim bound to no Preview Surface.
+    #[error("the prim {path} is bound to no Preview Surface material, so it has no {input} to set")]
+    NoBoundSurface { path: String, input: String },
+    /// An edit sets a material input a texture feeds, which a value set on it would not change.
+    #[error(
+        "the {input} of {path}'s material is fed by the texture {texture}, so a value set on it \
+         would not show"
+    )]
+    InputFedByATexture {
+        path: String,
+        input: String,
+        texture: String,
+    },
+    /// An edit names a material input that is not edited.
+    #[error("{input} is not a material input a Scene sets: it sets {accepted}")]
+    NotAnEditableInput { input: String, accepted: String },
+    /// An edit gives a material input a value of the wrong shape.
+    #[error("a material's {input} takes {expected}")]
+    MisshapenMaterialValue {
+        input: String,
+        expected: &'static str,
+    },
     /// A wire drives an attribute of a type no number is written into.
     #[error(
         "the attribute {attribute} of {path} is a {type_name}, and a wired number drives a float, \
