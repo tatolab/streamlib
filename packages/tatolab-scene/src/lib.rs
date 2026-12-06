@@ -61,11 +61,10 @@ impl PySceneStage {
             .collect())
     }
 
-    /// The prims the override layer edits that the scene does not define, each named once by
-    /// the topmost of them, in the stage's order: edits of another scene's prims, kept in the
-    /// layer, where they apply again to a scene that has those prims.
-    fn edits_of_prims_it_lacks(&self) -> PyResult<Vec<String>> {
-        Ok(self.stage.edits_of_prims_it_lacks()?)
+    /// The paths of the topmost prims the override layer edits that the stage does not define,
+    /// in the stage's order.
+    fn overridden_prims_the_scene_lacks(&self) -> PyResult<Vec<String>> {
+        Ok(self.stage.overridden_prims_the_scene_lacks()?)
     }
 
     /// The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in

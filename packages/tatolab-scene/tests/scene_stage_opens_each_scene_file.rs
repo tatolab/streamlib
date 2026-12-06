@@ -434,7 +434,7 @@ fn edits_of_prims_the_scene_lacks_are_kept_apart_and_the_rest_apply() {
         "a prim only an edit names is no prim of the scene"
     );
     assert_eq!(
-        stage.edits_of_prims_it_lacks().unwrap(),
+        stage.overridden_prims_the_scene_lacks().unwrap(),
         vec!["/World/Sofa".to_owned(), "/Scene".to_owned()],
         "each prim the scene lacks is named once, from the topmost, in the stage's order"
     );
@@ -469,7 +469,7 @@ fn a_scene_with_every_prim_its_edits_name_lacks_none() {
         .unwrap();
 
     assert_eq!(
-        stage.edits_of_prims_it_lacks().unwrap(),
+        stage.overridden_prims_the_scene_lacks().unwrap(),
         Vec::<String>::new()
     );
 }

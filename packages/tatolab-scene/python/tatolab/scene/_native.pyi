@@ -34,10 +34,9 @@ class SceneStage:
         """Every prim the stage defines as `(path, type_name)`, parents before their children; a
         prim only an override names is none."""
 
-    def edits_of_prims_it_lacks(self) -> list[str]:
-        """The prims the override layer edits that the scene does not define, each named once by
-        the topmost of them, in the stage's order: edits of another scene's prims, kept in the
-        layer, where they apply again to a scene that has those prims."""
+    def overridden_prims_the_scene_lacks(self) -> list[str]:
+        """The paths of the topmost prims the override layer edits that the stage does not
+        define, in the stage's order."""
 
     def pose_of(
         self, prim_path: str

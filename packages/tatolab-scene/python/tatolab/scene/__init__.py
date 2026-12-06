@@ -510,7 +510,7 @@ def Scene(
         overrides_on_their_way.clear()
         lines = hand_on_the_prims(ctx, opening.stage, rows)
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
-        lacked = opening.stage.edits_of_prims_it_lacks()
+        lacked = opening.stage.overridden_prims_the_scene_lacks()
         if lacked:
             log.warning(
                 f"Scene keeps its edits of {', '.join(lacked)}, which {Path(source).name} lacks: they "
