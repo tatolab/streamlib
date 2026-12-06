@@ -770,7 +770,16 @@ fn serialized_frame(msg: &serde_json::Value) -> Result<Vec<u8>> {
 
 /// Write `bytes` as one length-prefixed frame and flush it.
 fn write_serialized_frame<W: Write>(writer: &mut W, bytes: &[u8]) -> std::io::Result<()> {
-    writer.write_all(&(bytes.len() as u32).to_be_bytes())?;
+    let len = u32::try_from(bytes.len()).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "a bridge frame of {} bytes is longer than its length prefix holds",
+                bytes.len()
+            ),
+        )
+    })?;
+    writer.write_all(&len.to_be_bytes())?;
     writer.write_all(bytes)?;
     writer.flush()
 }
