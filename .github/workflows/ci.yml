@@ -528,7 +528,8 @@ jobs:
       # iceoryx2's PAL crates run bindgen. The image's own cmake and ninja build
       # aws-lc-sys's C. The engine loads the Vulkan loader at run time and VMA
       # builds against its vendored headers, so no Vulkan package is installed.
-      # The action fetches only the packages the image lacks.
+      # MediaPipe's library loads EGL and GLES even on a CPU, for the tatolab-ai
+      # suite. The action fetches only the packages the image lacks.
       # `timeout-minutes` is the backstop the composite action cannot declare itself.
       - name: Install system dependencies
         timeout-minutes: 15
@@ -539,6 +540,8 @@ jobs:
             libclang1-18
             libclang-common-18-dev
             python3-dev
+            libegl1
+            libgles2
 
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-dependencies
@@ -675,10 +678,15 @@ jobs:
           done
 
       # The model nodes' reading of a model's answer into what each node hands
-      # on, with no model loaded and no GPU.
+      # on, and the models themselves on a CPU: MediaPipe's landmarker and
+      # segmenter, RAFT and the segmenter's graph in torch. torch and
+      # torchvision come from the CPU index first, so the project's own
+      # dependencies install without CUDA.
       - name: tatolab-ai suite
         working-directory: packages/tatolab-ai
         run: |
+          VIRTUAL_ENV="$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv" uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          VIRTUAL_ENV="$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv" uv pip install -e .
           "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
 
       # The Scene node's USD stage in Rust, opening each scene format from fixtures
