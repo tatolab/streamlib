@@ -197,7 +197,7 @@ fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
 #[test]
 fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
     let textures = DrawingTextures::of(&a_drawing());
-    let view = drawing_view(&textures, 1280, 720);
+    let view = drawing_view(&textures, 1280, 720, None);
     let centre = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(centre[0].abs() < 1e-4 && centre[1].abs() < 1e-4, "{centre:?}");
     assert!(view.eye[2] > 0.0, "the camera stands in front, along +Z: {view:?}");
@@ -206,6 +206,23 @@ fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
         assert!(landed[0].abs() < 1.0 && landed[1].abs() < 1.0, "{landed:?}");
         assert!((0.0..=1.0).contains(&landed[2]), "{landed:?}");
     }
+}
+
+#[test]
+fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
+    let textures = DrawingTextures::of(&a_drawing());
+    let first = textures.bounds.unwrap();
+    let moved = Bounds {
+        lowest: first.lowest.map(|value| value + 1.0),
+        highest: first.highest.map(|value| value + 1.0),
+    };
+    let kept = drawing_view(&textures, 1280, 720, Some(first));
+    let reframed = drawing_view(&textures, 1280, 720, Some(moved));
+    assert_eq!(kept, drawing_view(&textures, 1280, 720, None));
+    for axis in 0..3 {
+        assert!((reframed.eye[axis] - kept.eye[axis] - 1.0).abs() < 1e-4, "{reframed:?} {kept:?}");
+    }
+    assert_eq!(reframed.forward, kept.forward, "the framing camera moves without turning");
 }
 
 #[test]
@@ -221,7 +238,7 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
         clipping_range: [0.1, 1000.0],
     });
     let textures = DrawingTextures::of(&drawing);
-    let view = drawing_view(&textures, 600, 400);
+    let view = drawing_view(&textures, 600, 400, None);
     assert_eq!(view.forward, [0.0, 0.0, -1.0]);
     let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(ahead[0].abs() < 1e-5 && ahead[1].abs() < 1e-5, "{ahead:?}");

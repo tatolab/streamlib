@@ -8,6 +8,7 @@ again, and is not ready, saying why, without a stage it can open."""
 from __future__ import annotations
 
 import struct
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -104,6 +105,10 @@ class TextureStandIn:
 class GpuStandIn:
     def __init__(self) -> None:
         self.acquired: "list[TextureStandIn]" = []
+        self.copies: "list[tuple[str, TextureStandIn]]" = []
+
+    def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
+        self.copies.append((source_surface_id, destination))
 
     def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
         texture = TextureStandIn(width, height, texture_format, usage)
@@ -218,6 +223,31 @@ def test_a_stage_is_drawn_into_colour_and_depth_with_its_corners_uploaded(tmp_pa
     assert ctx.ready_reports == 1
 
 
+def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_storage_texture(tmp_path: Path):
+    each_frame, ctx, states, _, depth = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    _, depth_kernel = ctx.gpu_full_access.kernels
+    (draw,) = depth_kernel.draws
+    (drawn,) = draw["color_targets"]
+    assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
+    ((copied_from, handed_on),) = ctx.gpu_limited_access.copies
+    assert copied_from == drawn.surface_id
+    assert handed_on.format == "r32_float"
+    assert handed_on.usage == ["storage_binding", "texture_binding"], (
+        "a render-attachment r32_float texture may have no layout another process can import"
+    )
+    assert len(depth.writes) == 1
+
+
+def test_each_node_is_declared_by_the_import_path_it_is_defined_at():
+    declared = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"][
+        "entry-points"
+    ]["tatolab.nodes"]
+    assert declared["SceneRender"] == f"{tatolab.scene.scene_render.__name__}:SceneRender"
+
+
 def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -241,6 +271,12 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
     assert len(opened) == 1, "the override layer is replaced on the open stage"
     assert len(render.writes) == 2
+    colour_kernel, _ = ctx.gpu_full_access.kernels
+    eyes = [
+        struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[16:19]
+        for draw in colour_kernel.draws
+    ]
+    assert eyes[0] == eyes[1], "the framing camera stays put, so the raised floor shows raised"
 
 
 def test_a_broken_override_layer_keeps_the_last_drawing_and_is_tried_once(tmp_path: Path):

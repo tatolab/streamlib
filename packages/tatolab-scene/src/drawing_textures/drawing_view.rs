@@ -80,14 +80,23 @@ fn looking_at(eye: [f64; 3], target: [f64; 3], up: [f64; 3]) -> Mat4d {
     ])
 }
 
-/// The view `textures` is drawn through into a picture `width` by `height` pixels.
-pub fn drawing_view(textures: &DrawingTextures, width: u32, height: u32) -> DrawingView {
+/// The view `textures` is drawn through into a picture `width` by `height` pixels. A stage
+/// without a camera is framed around `framed`, or around its own bounds when that is `None`,
+/// so the framing can stay where an earlier drawing put it while the stage's prims move.
+pub fn drawing_view(
+    textures: &DrawingTextures,
+    width: u32,
+    height: u32,
+    framed: Option<Bounds>,
+) -> DrawingView {
     let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
     let bounds = textures.bounds.unwrap_or(Bounds {
         lowest: [-1.0; 3],
         highest: [1.0; 3],
     });
     let radius = bounds.radius().max(1e-6);
+    let framed = framed.unwrap_or(bounds);
+    let framed_radius = framed.radius().max(1e-6);
     // The camera's world transform, the tangent of half its vertical field of view (or half
     // its height, for an orthographic one) and the depths it may draw between.
     let (world, half_height, orthographic, clipping) = match &textures.camera {
@@ -109,8 +118,8 @@ pub fn drawing_view(textures: &DrawingTextures, width: u32, height: u32) -> Draw
             let half_angle = (FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES / 2.0).to_radians();
             // Far enough that the sphere about the scene fits the narrower of the two fields.
             let narrower = half_angle.tan().min(half_angle.tan() * aspect).atan();
-            let distance = FRAMING_MARGIN * radius / narrower.sin();
-            let centre = bounds.centre();
+            let distance = FRAMING_MARGIN * framed_radius / narrower.sin();
+            let centre = framed.centre();
             let eye: [f64; 3] = std::array::from_fn(|axis| {
                 centre[axis] + unit(direction)[axis] * distance
             });
@@ -118,7 +127,7 @@ pub fn drawing_view(textures: &DrawingTextures, width: u32, height: u32) -> Draw
                 looking_at(eye, centre, up),
                 half_angle.tan(),
                 false,
-                (radius * 1e-3, f64::INFINITY),
+                (framed_radius.min(radius) * 1e-3, f64::INFINITY),
             )
         }
     };

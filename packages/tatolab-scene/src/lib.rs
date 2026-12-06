@@ -209,12 +209,27 @@ impl PyDrawingTextures {
         self.unreadable_textures.clone()
     }
 
+    /// The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
+    /// nothing to draw.
+    #[getter]
+    fn bounds(&self) -> Option<PyBounds> {
+        self.textures
+            .bounds
+            .map(|bounds| (bounds.lowest.into(), bounds.highest.into()))
+    }
+
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
     /// forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
     /// point to Vulkan's clip space, where the camera is, which way it looks, the depths it
-    /// draws between and whether it is orthographic.
-    fn view(&self, width: u32, height: u32) -> PyDrawingView {
-        let view = drawing_textures::drawing_view(&self.textures, width, height);
+    /// draws between and whether it is orthographic. A stage without a camera is framed around
+    /// `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
+    #[pyo3(signature = (width, height, framed=None))]
+    fn view(&self, width: u32, height: u32, framed: Option<PyBounds>) -> PyDrawingView {
+        let framed = framed.map(|(lowest, highest)| drawing_textures::Bounds {
+            lowest: lowest.into(),
+            highest: highest.into(),
+        });
+        let view = drawing_textures::drawing_view(&self.textures, width, height, framed);
         (
             view.clip_columns.concat(),
             view.eye.into(),
@@ -225,6 +240,10 @@ impl PyDrawingTextures {
         )
     }
 }
+
+/// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and
+/// highest corners.
+type PyBounds = ((f64, f64, f64), (f64, f64, f64));
 
 /// What `DrawingTextures.view` hands back.
 type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);

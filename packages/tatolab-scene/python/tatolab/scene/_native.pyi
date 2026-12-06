@@ -101,12 +101,22 @@ class DrawingTextures:
     @property
     def unreadable_textures(self) -> list[str]:
         """Every texture a material reads that could not be read or decoded."""
+    @property
+    def bounds(
+        self,
+    ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
+        """The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
+        nothing to draw."""
     def view(
-        self, width: int, height: int
+        self,
+        width: int,
+        height: int,
+        framed: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
     ]:
         """What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
         forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
         point to Vulkan's clip space, where the camera is, which way it looks, the depths it
-        draws between and whether it is orthographic."""
+        draws between and whether it is orthographic. A stage without a camera is framed around
+        `framed`, a `bounds` of an earlier drawing, or around its own bounds without one."""

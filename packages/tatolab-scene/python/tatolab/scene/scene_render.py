@@ -61,6 +61,11 @@ DATA_TEXTURE_FORMAT = "rgba32_float"
 ATLAS_TEXTURE_FORMAT = "rgba8_unorm"
 #: Drawn into, then read by the next node in its own process.
 DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
+#: The depth picture is drawn into a target of this node's own, since a device may have no
+#: render-target layout another process can import for `r32_float`, then copied into a texture
+#: of the usage a depth picture crosses processes with, as Estimate depth hands its own on.
+DEPTH_DRAWN_USAGE = ["render_attachment", "texture_binding"]
+DEPTH_HANDED_ON_USAGE = ["storage_binding", "texture_binding"]
 SAMPLED_USAGE = ["texture_binding"]
 DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
@@ -85,6 +90,9 @@ class _OpenedStage:
             self._remove_the_folder()
             raise
         self.state = SceneState(state.source, state.overrides)
+        # The box a stage without a camera is framed around: its first drawing's, kept while
+        # the stage is open so a moved prim shows moved instead of the camera following it.
+        self.framed: Any = None
 
     def follow(self, state: SceneState) -> None:
         """Make the open stage what `state` says: its override layer replaced and each attribute
@@ -108,10 +116,11 @@ class _OpenedStage:
 
 
 def push_constants(
-    textures: Any, width: int, height: int, exposure: float
+    textures: Any, width: int, height: int, exposure: float, framed: Any = None
 ) -> bytes:
-    """The block both passes read for a picture `width` by `height` of `textures`."""
-    clip_columns, eye, forward, near, far, orthographic = textures.view(width, height)
+    """The block both passes read for a picture `width` by `height` of `textures`, a stage
+    without a camera framed around `framed` when it is given."""
+    clip_columns, eye, forward, near, far, orthographic = textures.view(width, height, framed)
     flags = (FLAG_ORTHOGRAPHIC if orthographic else 0) | (FLAG_Z_UP if textures.z_up else 0)
     return struct.pack(
         SCENE_RENDER_PUSH_CONSTANT_FORMAT,
@@ -180,8 +189,8 @@ class _UploadedTextures:
         "its USD Preview Surface or glTF materials and their textures. Link a Scene node's "
         "`stage` to its `scene`.\n\n"
         "A stage without a camera is framed whole, from its front; one without lights is lit "
-        "softly all around, with a key light from above the camera. Moving a prim of the Scene "
-        "node shows in the next frame.\n\n"
+        "softly all around, with a key light from above the camera, and stays framed where it "
+        "first opened, so moving a prim of the Scene node shows it moved in the next frame.\n\n"
         "`depth` is how near each pixel is, 1 at the scene's nearest point and 0 at its "
         "farthest, linear in inverse distance as Estimate depth writes it."
     ),
@@ -254,12 +263,13 @@ def SceneRender(
         **kernel_arguments,
     )
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
-    depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
+    depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     uploaded = _UploadedTextures()
     opened: "_OpenedStage | None" = None
     drawing: Any = None
     bindings: "dict[str, Any]" = {}
     depth_attachment: Any = None
+    drawn_depth: Any = None
     # The newest state that arrived, and the last one that could not open, which is not tried
     # again until another arrives.
     newest: "SceneState | None" = None
@@ -275,6 +285,8 @@ def SceneRender(
         else:
             opened.follow(state)
         drawing = opened.stage.drawing_textures()
+        if opened.framed is None:
+            opened.framed = drawing.bounds
         bindings = uploaded.upload(ctx.gpu_limited_access, drawing)
         for texture in drawing.unreadable_textures:
             if texture not in warned_unreadable:
@@ -282,7 +294,7 @@ def SceneRender(
                 log.warning(f"Scene Render draws without the texture it cannot read: {texture}")
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal newest, opened, refused, depth_attachment
+        nonlocal newest, opened, refused, depth_attachment, drawn_depth
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
@@ -316,13 +328,20 @@ def SceneRender(
             depth_attachment = gpu.acquire_texture(
                 frame_width, frame_height, DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE
             )
-        constants = push_constants(drawing, frame_width, frame_height, exposure.get())
+            if drawn_depth is not None:
+                drawn_depth.close()
+            drawn_depth = gpu.acquire_texture(
+                frame_width, frame_height, DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE
+            )
+        constants = push_constants(
+            drawing, frame_width, frame_height, exposure.get(), opened.framed
+        )
         # A draw of no corners would read none, so an empty scene draws one triangle the vertex
         # stage puts behind the camera.
         vertex_count = max(drawing.corner_count, 3)
         render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-        for kernel, target in ((colour_kernel, render_texture), (depth_kernel, depth_texture)):
+        for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):
             kernel.draw(
                 bindings=bindings,
                 color_targets=[target],
@@ -331,6 +350,7 @@ def SceneRender(
                 push_constants=constants,
                 depth_target=depth_attachment,
             )
+        gpu.copy_surface_to_surface(drawn_depth.surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
 
