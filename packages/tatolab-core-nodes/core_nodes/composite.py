@@ -1,7 +1,14 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Picture nodes that combine two pictures into one."""
+"""Picture nodes that combine two pictures into one.
+
+The blends that light a up (Add, Screen and Difference) work on a's colour as it shows over
+black, so where a is see-through they lay b's light on nothing rather than on a's hidden colour,
+and the result turns as opaque as the light they lay there: a glow added over transparent black
+shows around each dot, not only on it. Multiply only darkens what a shows, so it keeps a's
+alpha.
+"""
 
 from __future__ import annotations
 
@@ -54,7 +61,12 @@ def Over(  # noqa: N802
 float4 BlendAdd(ImageInput a, ImageInput b, float amount)
 {
     float4 top = b.sample(a.uv);
-    return float4(saturate(a.pixel.rgb + top.rgb * top.a * amount), a.pixel.a);
+    float3 shown = a.pixel.rgb * a.pixel.a;
+    float3 lit = shown + top.rgb * top.a * amount;
+    // A negative amount takes light away, which leaves a no more see-through than it was.
+    float laid = amount > 0.0 ? max(max(max(lit.r - shown.r, lit.g - shown.g), lit.b - shown.b), 0.0) : 0.0;
+    float alpha = saturate(a.pixel.a + (1.0 - a.pixel.a) * laid);
+    return float4(alpha > 0.0 ? saturate(lit / alpha) : float3(0.0, 0.0, 0.0), alpha);
 }
 """,
 )
@@ -86,8 +98,11 @@ def BlendMultiply(a: Texture, b: Texture, amount: float = 1.0) -> Texture: ...  
 float4 BlendScreen(ImageInput a, ImageInput b, float amount)
 {
     float4 top = b.sample(a.uv);
-    float3 screened = 1.0 - (1.0 - a.pixel.rgb) * (1.0 - top.rgb);
-    return float4(lerp(a.pixel.rgb, screened, saturate(amount) * top.a), a.pixel.a);
+    float3 shown = a.pixel.rgb * a.pixel.a;
+    float3 lit = lerp(shown, 1.0 - (1.0 - shown) * (1.0 - top.rgb), saturate(amount) * top.a);
+    float laid = max(max(lit.r - shown.r, lit.g - shown.g), lit.b - shown.b);
+    float alpha = saturate(a.pixel.a + (1.0 - a.pixel.a) * laid);
+    return float4(alpha > 0.0 ? saturate(lit / alpha) : float3(0.0, 0.0, 0.0), alpha);
 }
 """,
 )
@@ -103,7 +118,12 @@ def BlendScreen(a: Texture, b: Texture, amount: float = 1.0) -> Texture: ...  # 
 float4 BlendDifference(ImageInput a, ImageInput b, float amount)
 {
     float4 top = b.sample(a.uv);
-    return float4(lerp(a.pixel.rgb, abs(a.pixel.rgb - top.rgb), saturate(amount) * top.a), a.pixel.a);
+    float3 shown = a.pixel.rgb * a.pixel.a;
+    float3 lit = lerp(shown, abs(shown - top.rgb), saturate(amount) * top.a);
+    float3 change = abs(lit - shown);
+    float laid = max(max(change.r, change.g), change.b);
+    float alpha = saturate(a.pixel.a + (1.0 - a.pixel.a) * laid);
+    return float4(alpha > 0.0 ? saturate(lit / alpha) : float3(0.0, 0.0, 0.0), alpha);
 }
 """,
 )

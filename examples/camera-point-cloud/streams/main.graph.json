@@ -93,8 +93,8 @@
     },
     {
       "source": {
-        "node": "0cc1c829-44e8-40ab-bbd8-de474bbaed00",
-        "port": "result"
+        "node": "2bf11600-d023-4b06-b5b3-45bb46f504a3",
+        "port": "points"
       },
       "target": {
         "node": "050f9461-617f-45a8-a25e-2587441445fe",
