@@ -414,10 +414,14 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// the socket is shut down with it and the subprocess's node fails.
     fn write_frame_or_give_up_on_the_subprocess(&self, frame: &serde_json::Value) -> Result<()> {
         let bytes = serialized_frame(frame)?;
-        let Err(failure) = write_serialized_frame(&mut *self.framed_socket_writer.lock(), &bytes)
-        else {
+        let mut writer = self.framed_socket_writer.lock();
+        let Err(failure) = write_serialized_frame(&mut *writer, &bytes) else {
             return Ok(());
         };
+        // Shut down before the lock is let go, so a writer waiting on it never puts a frame
+        // after the one cut short.
+        self.shut_the_socket_down();
+        drop(writer);
         let how_the_subprocess_was_noticed_gone = match failure.kind() {
             std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
                 "stopped reading its socket"
@@ -425,7 +429,6 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             _ => "is gone",
         };
         self.give_up_on_the_subprocess(how_the_subprocess_was_noticed_gone);
-        self.shut_the_socket_down();
         Err(Error::Runtime(format!(
             "failed to write bridge frame: the helper process hosting '{}' \
              {how_the_subprocess_was_noticed_gone}: {failure}",
