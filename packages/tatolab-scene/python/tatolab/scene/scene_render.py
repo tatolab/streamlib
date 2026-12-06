@@ -240,8 +240,9 @@ class _UploadedTextures:
         "While `view_camera` holds a camera, as Studio sets it while a Scene view is open, "
         "`editor_view` draws the stage from that camera too, and `render` and `depth` stay as "
         "they are. The node then reports an `EditorView` row in its contents: the editor view's "
-        "`view` and `projection` matrices, and the prim `pick_at` last picked, with its pivot "
-        "and axes."
+        "`view` and `projection` matrices, the prim `pick_at` last picked, and the prim "
+        "`view_prim` names, each with its pivot and its axes in the stage, each axis as long as "
+        "the prim's transform scales it."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
@@ -298,6 +299,16 @@ def SceneRender(
                 "A point of the editor view to pick the prim drawn at: `x` and `y` in pixels "
                 "from its top left, and `z` a number changed with each pick, which the report "
                 "of the prim picked repeats."
+            ),
+        ]
+        | None
+    ] = Input(None),
+    view_prim: Input[
+        Annotated[
+            str,
+            Description(
+                "The path of a prim whose pivot and axes the editor view's report holds, as "
+                "an editor draws a gizmo on the prim selected."
             ),
         ]
         | None
@@ -469,6 +480,16 @@ def SceneRender(
         index = round(drawn) - 1
         return drawing_textures.path_of_mesh(index) if index >= 0 else None
 
+    def placement_of(path: "str | None") -> "dict[str, Any]":
+        """The prim at `path` with its pivot and axes as the drawing places it; `None` for each
+        where `path` names no mesh."""
+        placed = drawing_textures.pivot_and_axes_of(path) if path is not None else None
+        return {
+            "path": path,
+            "pivot": list(placed[0]) if placed is not None else None,
+            "axes": [list(axis) for axis in placed[1]] if placed is not None else None,
+        }
+
     def draw_the_editor_view(
         ctx: RuntimeContextLimitedAccess, camera: Transform, vertex_count: int
     ) -> "list[dict[str, Any]] | None":
@@ -528,13 +549,10 @@ def SceneRender(
         }
         if picked is not None:
             request, path = picked
-            placed = drawing_textures.pivot_and_axes_of(path) if path is not None else None
-            properties["picked"] = {
-                "request": request,
-                "path": path,
-                "pivot": list(placed[0]) if placed is not None else None,
-                "axes": [list(axis) for axis in placed[1]] if placed is not None else None,
-            }
+            properties["picked"] = {"request": request, **placement_of(path)}
+        shown_path = view_prim.get()
+        if shown_path is not None:
+            properties["shown"] = placement_of(shown_path)
         return [{"path": EDITOR_VIEW_ROW_PATH, "kind": EDITOR_VIEW_ROW_KIND, "properties": properties}]
 
     def report(ctx: RuntimeContextLimitedAccess, contents: "list[dict[str, Any]] | None") -> None:

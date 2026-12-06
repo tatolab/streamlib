@@ -191,6 +191,7 @@ class EditorViewInputs:
         self.width = ValueInput(48)
         self.height = ValueInput(36)
         self.pick_at = ValueInput(None)
+        self.view_prim = ValueInput(None)
         self.editor_view = RecordingOutputPin()
 
 
@@ -211,6 +212,7 @@ def a_scene_render(
         view_width=editor.width,
         view_height=editor.height,
         pick_at=editor.pick_at,
+        view_prim=editor.view_prim,
         render=render,
         depth=depth,
         editor_view=editor.editor_view,
@@ -599,9 +601,10 @@ def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") ->
 def test_the_scene_render_declares_a_view_camera_a_pick_and_an_editor_view():
     declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in SceneRender.members}
 
-    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "editor_view"} <= set(declared)
+    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "view_prim", "editor_view"} <= set(declared)
     assert declared["view_camera"]["may_be_unset"] is True
     assert declared["pick_at"]["may_be_unset"] is True
+    assert declared["view_prim"]["may_be_unset"] is True
 
 
 def test_without_a_view_camera_no_editor_view_is_drawn_or_reported(tmp_path: Path):
@@ -708,6 +711,31 @@ def test_a_picked_prim_moved_by_its_scene_reports_its_new_pivot(tmp_path: Path):
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked["request"] == 7.0 and picked["path"] == "/World/Floor"
     assert picked["pivot"] == [0.0, 2.0, 0.0], "the pick is kept and its pivot follows the prim"
+
+
+def test_the_prim_view_prim_names_is_reported_with_its_pivot_and_axes_and_a_path_of_no_mesh_with_none(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    assert "shown" not in ctx.contents_reports[-1][0]["properties"]
+
+    editor.view_prim.value = "/World/Floor"
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    each_frame(ctx)
+    properties = ctx.contents_reports[-1][0]["properties"]
+    assert "picked" not in properties, "nothing was picked; the prim is named"
+    assert properties["shown"] == {
+        "path": "/World/Floor",
+        "pivot": [0.0, 2.0, 0.0],
+        "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    }
+
+    editor.view_prim.value = "/World"
+    each_frame(ctx)
+    assert ctx.contents_reports[-1][0]["properties"]["shown"] == {"path": "/World", "pivot": None, "axes": None}
 
 
 def test_letting_go_of_the_view_camera_takes_the_report_away(tmp_path: Path):
