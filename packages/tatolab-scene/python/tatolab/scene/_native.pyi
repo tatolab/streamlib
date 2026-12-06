@@ -73,8 +73,6 @@ class DrawingTextures:
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]
-    LONGEST_DATA_TEXTURE: ClassVar[int]
-    """The most rows a float texture may have, which every GPU the runtime draws on takes."""
 
     @property
     def corners(self) -> bytes:

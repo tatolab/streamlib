@@ -15,9 +15,9 @@
 //! `i / DATA_TEXTURE_WIDTH`.
 
 mod atlas;
+mod drawing_view;
 
 use std::sync::Arc;
-mod drawing_view;
 
 use openusd::gf::{Mat4d, Range3d};
 
@@ -28,6 +28,7 @@ use crate::scene_drawing::{
     DrawnCamera, DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, TextureRead,
     TextureWrap, UpAxis,
 };
+use crate::scene_refusal::SceneRefusal;
 
 /// How many texels wide each float texture is.
 pub const DATA_TEXTURE_WIDTH: usize = 4096;
@@ -195,6 +196,18 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 }
 
 impl DrawingTextures {
+    /// Refuses a drawing whose corners or records take more than `longest` rows, saying how
+    /// many triangles it has and how many fit.
+    pub fn fitting(self, longest: usize) -> Result<Self, SceneRefusal> {
+        if self.corners.rows <= longest && self.records.rows <= longest {
+            return Ok(self);
+        }
+        Err(SceneRefusal::TooLargeToDraw {
+            triangles: self.corner_count / 3,
+            most: longest * DATA_TEXTURE_WIDTH / TEXELS_PER_CORNER / 3,
+        })
+    }
+
     /// `drawing` laid out as the textures the shaders read, keeping `earlier_atlas` when it
     /// holds the textures `drawing` reads.
     pub fn of(drawing: &SceneDrawing, earlier_atlas: Option<Arc<PackedAtlas>>) -> Self {

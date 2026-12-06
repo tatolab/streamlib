@@ -123,15 +123,8 @@ impl PySceneStage {
         let mut drawing = self.stage.drawing()?;
         let earlier_atlas = self.last_atlas.borrow_mut().take();
         let textures = DrawingTextures::of(&drawing, earlier_atlas);
-        let longest = drawing_textures::LONGEST_DATA_TEXTURE;
-        if textures.corners.rows > longest || textures.records.rows > longest {
-            return Err(PyValueError::new_err(format!(
-                "the scene has {} triangles, more than the {} the Scene Render draws",
-                textures.corner_count / 3,
-                longest * DATA_TEXTURE_WIDTH / drawing_textures::TEXELS_PER_CORNER / 3,
-            )));
-        }
         *self.last_atlas.borrow_mut() = Some(Arc::clone(&textures.atlas));
+        let textures = textures.fitting(drawing_textures::LONGEST_DATA_TEXTURE)?;
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
@@ -173,10 +166,6 @@ impl PyDrawingTextures {
     const TEXELS_PER_MATERIAL: usize = drawing_textures::TEXELS_PER_MATERIAL;
     #[classattr]
     const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
-
-    /// The most rows a float texture may have, which every GPU the runtime draws on takes.
-    #[classattr]
-    const LONGEST_DATA_TEXTURE: usize = drawing_textures::LONGEST_DATA_TEXTURE;
 
     /// The corners texture's texels, four little-endian floats each, row by row.
     #[getter]

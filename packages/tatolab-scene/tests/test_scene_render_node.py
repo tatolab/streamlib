@@ -350,15 +350,20 @@ def test_a_new_scene_that_cannot_be_drawn_leaves_the_last_one_drawn_whole(
     second.write_text(A_ROOM_WITH_A_FLOOR_USDA)
     states.waiting.append(SceneState(first))
     each_frame(ctx)
+    # Raised, the floor is drawn moved inside the framing its first drawing set.
+    states.waiting.append(SceneState(first, THE_FLOOR_RAISED))
+    each_frame(ctx)
     states.waiting.append(SceneState(str(second)))
     each_frame(ctx)
 
     assert ctx.not_ready and "the drawing is refused" in ctx.not_ready[-1]
     colour_kernel, _ = ctx.gpu_full_access.kernels
-    first_draw, second_draw = colour_kernel.draws
-    assert second_draw["bindings"] == first_draw["bindings"]
-    assert second_draw["push_constants"] == first_draw["push_constants"], "framed as before"
-    assert len(render.writes) == 2
+    _, raised_draw, refused_draw = colour_kernel.draws
+    assert refused_draw["bindings"] == raised_draw["bindings"]
+    assert refused_draw["push_constants"] == raised_draw["push_constants"], (
+        "the raised floor is drawn on, framed as it was"
+    )
+    assert len(render.writes) == 3
 
 
 SLANG_FIELD_FORMATS = {"float4": "4f", "float3": "3f", "float": "f", "uint": "I"}

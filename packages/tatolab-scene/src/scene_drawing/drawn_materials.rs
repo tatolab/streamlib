@@ -279,8 +279,6 @@ fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> 
     (!name.is_empty()).then_some(name)
 }
 
-/// The bytes of the texture at `resolved`: a file, or `package.usdz[inner/path.png]` for one
-/// inside a package.
 /// The texture at `resolved` decoded to RGBA, or `None` for one that cannot be read or decoded.
 fn decoded_texture(resolved: &str) -> Option<DrawnTexture> {
     let rgba = image::load_from_memory(&texture_bytes(resolved)?)
@@ -294,6 +292,8 @@ fn decoded_texture(resolved: &str) -> Option<DrawnTexture> {
     })
 }
 
+/// The bytes of the texture at `resolved`: a file, or `package.usdz[inner/path.png]` for one
+/// inside a package.
 fn texture_bytes(resolved: &str) -> Option<Vec<u8>> {
     if let Some(inside) = resolved.strip_suffix(']')
         && let Some((package, inner)) = inside.split_once('[')

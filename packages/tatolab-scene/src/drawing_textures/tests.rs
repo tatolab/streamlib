@@ -272,3 +272,14 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
     // The depths drawn hug the scene: its one depth sits well inside them.
     assert!(view.near > 9.0 && view.far < 11.0, "{view:?}");
 }
+
+#[test]
+fn a_drawing_with_more_rows_than_fit_is_refused_saying_how_many_triangles_fit() {
+    let textures = DrawingTextures::of(&a_drawing(), None);
+    assert!(textures.clone().fitting(1).is_ok());
+    let refused = textures.fitting(0).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "the scene has 1 triangles, more than the 0 the Scene Render draws"
+    );
+}

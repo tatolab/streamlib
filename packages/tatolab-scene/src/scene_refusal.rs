@@ -43,6 +43,9 @@ pub enum SceneRefusal {
         attribute: String,
         type_name: String,
     },
+    /// The stage holds more triangles than the textures a Scene Render draws from hold.
+    #[error("the scene has {triangles} triangles, more than the {most} the Scene Render draws")]
+    TooLargeToDraw { triangles: usize, most: usize },
     /// The stage was opened without the override layer every edit goes to.
     #[error("the scene's stage has no override layer")]
     NoOverrideLayer,
