@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use _native::scene_refusal::SceneRefusal;
-use _native::scene_stage::{DrivenValue, SceneStage};
+use _native::scene_stage::{DrivenValue, PoseEdit, SceneStage};
 
 const A_LENS_USDA: &str = r#"#usda 1.0
 def Xform "World"
@@ -118,8 +118,19 @@ fn a_translate_the_prim_lacks_is_driven_as_a_triple_and_a_move_still_composes_un
     stage
         .drive("/World/Lens", "xformOp:translate", 2.0)
         .unwrap();
-    stage.set_translate("/World/Lens", [1.0, 2.0, 3.0]).unwrap();
-    let while_driven = stage.translate_of("/World/Lens").unwrap();
+    stage
+        .set_pose(
+            "/World/Lens",
+            PoseEdit {
+                translate: Some([1.0, 2.0, 3.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .unwrap();
+    let while_driven = stage
+        .pose_of("/World/Lens")
+        .unwrap()
+        .map(|pose| pose.translate);
     stage
         .stop_driving("/World/Lens", "xformOp:translate")
         .unwrap();
@@ -130,7 +141,10 @@ fn a_translate_the_prim_lacks_is_driven_as_a_triple_and_a_move_still_composes_un
         "the wired value is the stronger opinion"
     );
     assert_eq!(
-        stage.translate_of("/World/Lens").unwrap(),
+        stage
+            .pose_of("/World/Lens")
+            .unwrap()
+            .map(|pose| pose.translate),
         Some([1.0, 2.0, 3.0])
     );
 }
@@ -142,13 +156,24 @@ fn an_edit_made_while_a_wire_drives_the_prim_saves_the_edit_and_not_the_wired_va
     let stage = SceneStage::open(&lens, "", &folder.path().join("scratch")).unwrap();
 
     stage.drive("/World/Lens", "tint", 0.5).unwrap();
-    stage.set_translate("/World/Lens", [1.0, 2.0, 3.0]).unwrap();
+    stage
+        .set_pose(
+            "/World/Lens",
+            PoseEdit {
+                translate: Some([1.0, 2.0, 3.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .unwrap();
     let overrides = stage.overrides_usda().unwrap();
     let reopened =
         SceneStage::open(&lens, &overrides, &folder.path().join("scratch again")).unwrap();
 
     assert_eq!(
-        reopened.translate_of("/World/Lens").unwrap(),
+        reopened
+            .pose_of("/World/Lens")
+            .unwrap()
+            .map(|pose| pose.translate),
         Some([1.0, 2.0, 3.0])
     );
     assert_eq!(

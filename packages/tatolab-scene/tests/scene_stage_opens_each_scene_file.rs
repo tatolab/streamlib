@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use _native::scene_refusal::SceneRefusal;
-use _native::scene_stage::{ScenePrim, SceneStage};
+use _native::scene_stage::{PoseEdit, ScenePrim, SceneStage};
 
 const A_ROOM_USDA: &str = r#"#usda 1.0
 (
@@ -108,7 +108,10 @@ fn a_usda_opens_with_every_prim_in_order() {
 
     assert_eq!(stage.prims().unwrap(), the_room_prims());
     assert_eq!(
-        stage.translate_of("/World/Chair").unwrap(),
+        stage
+            .pose_of("/World/Chair")
+            .unwrap()
+            .map(|pose| pose.translate),
         Some([1.0, 0.0, 0.0])
     );
 }
@@ -150,20 +153,40 @@ fn an_edit_survives_a_reopen_from_the_override_layer_and_leaves_the_file_as_it_w
     let stage = SceneStage::open(&room, "", &folder.path().join("scratch")).unwrap();
 
     stage
-        .set_translate("/World/Chair", [4.0, 5.0, 6.0])
+        .set_pose(
+            "/World/Chair",
+            PoseEdit {
+                translate: Some([4.0, 5.0, 6.0]),
+                ..PoseEdit::default()
+            },
+        )
         .unwrap();
-    stage.set_translate("/World/Lamp", [0.0, 3.0, 0.0]).unwrap();
+    stage
+        .set_pose(
+            "/World/Lamp",
+            PoseEdit {
+                translate: Some([0.0, 3.0, 0.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .unwrap();
     let overrides = stage.overrides_usda().unwrap();
     drop(stage);
     let reopened =
         SceneStage::open(&room, &overrides, &folder.path().join("scratch again")).unwrap();
 
     assert_eq!(
-        reopened.translate_of("/World/Chair").unwrap(),
+        reopened
+            .pose_of("/World/Chair")
+            .unwrap()
+            .map(|pose| pose.translate),
         Some([4.0, 5.0, 6.0])
     );
     assert_eq!(
-        reopened.translate_of("/World/Lamp").unwrap(),
+        reopened
+            .pose_of("/World/Lamp")
+            .unwrap()
+            .map(|pose| pose.translate),
         Some([0.0, 3.0, 0.0])
     );
     assert_eq!(std::fs::read_to_string(&room).unwrap(), A_ROOM_USDA);
@@ -181,14 +204,23 @@ fn a_translate_authored_on_a_glb_prim_survives_a_reopen() {
     let stage = SceneStage::open(&glb, "", &folder.path().join("scratch")).unwrap();
 
     stage
-        .set_translate("/Scene/Box_Node", [0.0, 0.0, -2.0])
+        .set_pose(
+            "/Scene/Box_Node",
+            PoseEdit {
+                translate: Some([0.0, 0.0, -2.0]),
+                ..PoseEdit::default()
+            },
+        )
         .unwrap();
     let overrides = stage.overrides_usda().unwrap();
     let reopened =
         SceneStage::open(&glb, &overrides, &folder.path().join("scratch again")).unwrap();
 
     assert_eq!(
-        reopened.translate_of("/Scene/Box_Node").unwrap(),
+        reopened
+            .pose_of("/Scene/Box_Node")
+            .unwrap()
+            .map(|pose| pose.translate),
         Some([0.0, 0.0, -2.0])
     );
     assert_eq!(std::fs::read(&glb).unwrap(), a_one_triangle_glb());
@@ -246,7 +278,13 @@ fn an_edit_of_a_prim_the_scene_lacks_is_refused() {
     let stage = SceneStage::open(&room, "", &folder.path().join("scratch")).unwrap();
 
     let refusal = stage
-        .set_translate("/World/Sofa", [0.0, 0.0, 0.0])
+        .set_pose(
+            "/World/Sofa",
+            PoseEdit {
+                translate: Some([0.0, 0.0, 0.0]),
+                ..PoseEdit::default()
+            },
+        )
         .err()
         .unwrap();
 
@@ -292,7 +330,10 @@ fn a_float_translate_is_read_as_well_as_a_double_one() {
 
     let stage = SceneStage::open(&lamp, "", &folder.path().join("scratch")).unwrap();
 
-    assert_eq!(stage.translate_of("/Lamp").unwrap(), Some([0.5, 2.0, -1.0]));
+    assert_eq!(
+        stage.pose_of("/Lamp").unwrap().map(|pose| pose.translate),
+        Some([0.5, 2.0, -1.0])
+    );
 }
 
 #[test]
@@ -324,14 +365,28 @@ fn a_prim_whose_translate_is_a_float_one_is_moved_and_survives_a_reopen() {
     );
     let stage = SceneStage::open(&lamp, "", &folder.path().join("scratch")).unwrap();
 
-    stage.set_translate("/Lamp", [4.0, 5.0, 6.0]).unwrap();
+    stage
+        .set_pose(
+            "/Lamp",
+            PoseEdit {
+                translate: Some([4.0, 5.0, 6.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .unwrap();
     let overrides = stage.overrides_usda().unwrap();
     let reopened =
         SceneStage::open(&lamp, &overrides, &folder.path().join("scratch again")).unwrap();
 
-    assert_eq!(stage.translate_of("/Lamp").unwrap(), Some([4.0, 5.0, 6.0]));
     assert_eq!(
-        reopened.translate_of("/Lamp").unwrap(),
+        stage.pose_of("/Lamp").unwrap().map(|pose| pose.translate),
+        Some([4.0, 5.0, 6.0])
+    );
+    assert_eq!(
+        reopened
+            .pose_of("/Lamp")
+            .unwrap()
+            .map(|pose| pose.translate),
         Some([4.0, 5.0, 6.0])
     );
 }

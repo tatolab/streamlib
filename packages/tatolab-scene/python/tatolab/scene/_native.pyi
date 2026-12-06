@@ -29,12 +29,41 @@ class SceneStage:
     def prims(self) -> list[tuple[str, str]]:
         """Every prim as `(path, type_name)`, parents before their children."""
 
-    def translate_of(self, prim_path: str) -> tuple[float, float, float] | None:
-        """The composed value of the prim at `prim_path`'s `xformOp:translate`, or `None`."""
+    def pose_of(
+        self, prim_path: str
+    ) -> (
+        tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]
+        | None
+    ):
+        """The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
+        degrees about X, then Y, then Z, or `None` for a prim with no transform of its own."""
 
-    def set_translate(self, prim_path: str, translate: tuple[float, float, float]) -> None:
-        """Author `translate` as the prim at `prim_path`'s `xformOp:translate` in the override
-        layer. Raises `ValueError` for a prim the stage does not hold."""
+    def set_pose(
+        self,
+        prim_path: str,
+        translate: tuple[float, float, float] | None = None,
+        rotate: tuple[float, float, float] | None = None,
+        scale: tuple[float, float, float] | None = None,
+    ) -> None:
+        """Author the parts of the prim at `prim_path`'s pose given, in the override layer, keeping
+        the others. Raises `ValueError` for a prim the stage does not hold or one with no
+        transform of its own."""
+
+    def material_inputs_of(
+        self, prim_path: str
+    ) -> list[tuple[str, float | tuple[float, float, float] | None, str | None]] | None:
+        """The Preview Surface inputs a person edits of the material the prim at `prim_path` is
+        bound to, as `(name, value, texture)`: a number or `(r, g, b)` with no texture, or no
+        value and the file of the texture that feeds it. `None` for a prim bound to no Preview
+        Surface."""
+
+    def set_material_input(
+        self, prim_path: str, input: str, value: float | tuple[float, float, float]
+    ) -> None:
+        """Author the material input `input` of the Preview Surface the prim at `prim_path` is
+        bound to as `value`, a number or `(r, g, b)`, in the override layer. Raises `ValueError`
+        for an input that is not edited, a value of the wrong shape, a prim bound to no Preview
+        Surface, or an input a texture feeds."""
 
     def drive(self, prim_path: str, attribute: str, value: float) -> None:
         """Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never

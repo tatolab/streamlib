@@ -33,6 +33,28 @@ pub enum SceneRefusal {
     /// The stage has no prim at the path an edit names.
     #[error("the scene has no prim at {path}")]
     NoSuchPrim { path: String },
+    /// An edit sets the pose of a prim with no transform of its own.
+    #[error("the prim {path} has no transform of its own, so it is not moved, turned or scaled")]
+    NotTransformable { path: String },
+    /// An edit sets a material input of a prim bound to no Preview Surface.
+    #[error("the prim {path} is bound to no Preview Surface material, so it has no {input} to set")]
+    NoBoundSurface { path: String, input: String },
+    /// An edit sets a material input a texture feeds, which a value set on it would not change.
+    #[error(
+        "the {input} of {path}'s material is fed by the texture {texture}, so a value set on it \
+         would not show"
+    )]
+    InputFedByATexture {
+        path: String,
+        input: String,
+        texture: String,
+    },
+    /// An edit names a material input that is not edited, or gives it a value of the wrong shape.
+    #[error(
+        "{input} is not a material input that takes {given}: a Scene sets diffuseColor and \
+         emissiveColor to three numbers, and roughness, metallic and opacity to one"
+    )]
+    NotAnEditableInput { input: String, given: &'static str },
     /// A wire drives an attribute of a type no number is written into.
     #[error(
         "the attribute {attribute} of {path} is a {type_name}, and a wired number drives a float, \

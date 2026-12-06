@@ -14,8 +14,16 @@ use std::path::{Path, PathBuf};
 use openusd::{gf, sdf, tf, usd};
 
 use crate::gltf_scene_layer::usda_of_the_gltf_scene;
-use crate::scene_drawing::{DecodedTextures, SceneDrawing, drawing_of_the_stage, world_transform};
+use crate::scene_drawing::prim_pose::{
+    self, COMMON_OPS, CommonOps, ROTATE_XYZ_OP, SCALE_OP, TRANSLATE_OP,
+};
+use crate::scene_drawing::{
+    DecodedTextures, EDITABLE_INPUTS, EditableInput, SceneDrawing, bound_preview_surface, color_of,
+    drawing_of_the_stage, number_input_of, texture_feeding, world_transform,
+};
 use crate::scene_refusal::SceneRefusal;
+
+pub use crate::scene_drawing::prim_pose::PrimPose;
 
 /// The override layer's file in the stage's scratch folder, written from the
 /// text the node holds before the stage opens it.
@@ -39,9 +47,6 @@ const REPLACING_OVERRIDE_LAYER_FILE_NAME: &str = "overrides-replacing.usda";
 
 /// What an empty override layer holds: a USDA header and no opinions.
 const AN_EMPTY_OVERRIDE_LAYER: &str = "#usda 1.0\n";
-
-/// The translate operation an edit moves a prim with.
-const TRANSLATE_OP: &str = "xformOp:translate";
 
 /// The attribute that lists a prim's transform operations, in the order they apply.
 const XFORM_OP_ORDER: &str = "xformOpOrder";
@@ -91,6 +96,31 @@ pub struct SceneStage {
     override_layer_file: PathBuf,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
+}
+
+/// What an edit sets of a prim's pose: each part it names, the others kept as they compose.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PoseEdit {
+    pub translate: Option<[f64; 3]>,
+    /// Degrees about X, then Y, then Z.
+    pub rotate: Option<[f64; 3]>,
+    pub scale: Option<[f64; 3]>,
+}
+
+/// One Preview Surface input of the material a prim is bound to, as a person sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MaterialInputValue {
+    Number(f64),
+    Color([f64; 3]),
+    /// A texture read feeds the input, from this file as its layer names it.
+    Texture(String),
+}
+
+/// A value an edit sets a material input to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MaterialInputEdit {
+    Number(f64),
+    Color([f64; 3]),
 }
 
 /// A value a wire drives a prim's attribute to, as the attribute composes it.
@@ -225,41 +255,76 @@ impl SceneStage {
             .collect()
     }
 
-    /// Author the prim at `prim_path`'s `xformOp:translate` as `translate` in the override
-    /// layer, putting the operation first in its `xformOpOrder` when the order lacks it. On a
-    /// prim with other transform operations, the translate applies after them.
-    pub fn set_translate(&self, prim_path: &str, translate: [f64; 3]) -> Result<(), SceneRefusal> {
+    /// The prim at `prim_path`'s own transform as its pose, as it composes from every layer,
+    /// or `None` for a prim with no transform of its own.
+    pub fn pose_of(&self, prim_path: &str) -> Result<Option<PrimPose>, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
+        if !prim_pose::is_transformable(&prim)? {
+            return Ok(None);
+        }
+        prim_pose::pose_of(&prim).map(Some)
+    }
+
+    /// Author the parts of the prim at `prim_path`'s pose that `edit` names in the override
+    /// layer. A prim whose operations are USD's common `translate, rotateXYZ, scale` keeps them,
+    /// each listed in its place; any other has its whole pose written as those three, which its
+    /// `xformOpOrder` then lists in place of what it had, so it still sits where it did before
+    /// the parts the edit names change. A `!resetXformStack!` it begins with is kept.
+    pub fn set_pose(&self, prim_path: &str, edit: PoseEdit) -> Result<(), SceneRefusal> {
+        let prim = self.defined_prim(prim_path)?;
+        if !prim_pose::is_transformable(&prim)? {
+            return Err(SceneRefusal::NotTransformable {
+                path: prim_path.to_owned(),
+            });
+        }
+        let (resets, listed_before, written) = match prim_pose::common_ops(&prim)? {
+            Some(CommonOps { resets, listed }) => {
+                let written: Vec<(&str, [f64; 3])> = [
+                    (TRANSLATE_OP, edit.translate),
+                    (ROTATE_XYZ_OP, edit.rotate),
+                    (SCALE_OP, edit.scale),
+                ]
+                .into_iter()
+                .filter_map(|(operation, value)| value.map(|value| (operation, value)))
+                .collect();
+                (resets, Some(listed), written)
+            }
+            None => {
+                let resets = prim_pose::order_of(&prim)?
+                    .first()
+                    .is_some_and(|entry| entry.as_str() == prim_pose::RESET_XFORM_STACK);
+                let pose = prim_pose::pose_of(&prim)?;
+                let written = vec![
+                    (TRANSLATE_OP, edit.translate.unwrap_or(pose.translate)),
+                    (ROTATE_XYZ_OP, edit.rotate.unwrap_or(pose.rotate)),
+                    (SCALE_OP, edit.scale.unwrap_or(pose.scale)),
+                ];
+                (resets, None, written)
+            }
+        };
         self.edit_into(
             self.stage.edit_target_for_local_layer(&self.override_layer),
             SceneRefusal::NoOverrideLayer,
         )?;
-        // A translate the scene declares as `float3` keeps its type, which an override of it
-        // must match; any other is written as `double3`.
-        let declared_as_float =
-            matches!(prim.attribute(TRANSLATE_OP).get::<gf::Vec3f>(), Ok(Some(_)));
-        if declared_as_float {
-            let as_float: [f32; 3] = translate.map(|component| component as f32);
-            prim.create_attribute(TRANSLATE_OP, "float3")
-                .map_err(SceneRefusal::authoring)?
-                .set(gf::Vec3f::from(as_float))
-                .map_err(SceneRefusal::authoring)?;
-        } else {
-            prim.create_attribute(TRANSLATE_OP, "double3")
-                .map_err(SceneRefusal::authoring)?
-                .set(gf::Vec3d::from(translate))
-                .map_err(SceneRefusal::authoring)?;
+        for (operation, value) in &written {
+            author_triple(&prim, operation, *value)?;
         }
-        let order = prim.attribute(XFORM_OP_ORDER);
-        let mut operations: Vec<tf::Token> = order
-            .get()
-            .map_err(SceneRefusal::stage)?
-            .unwrap_or_default();
-        if !operations
-            .iter()
-            .any(|operation| operation.as_str() == TRANSLATE_OP)
-        {
-            operations.insert(0, tf::Token::from(TRANSLATE_OP));
+        let listed: Vec<&str> = COMMON_OPS
+            .into_iter()
+            .filter(|operation| {
+                listed_before
+                    .as_ref()
+                    .is_some_and(|listed| listed.contains(operation))
+                    || written.iter().any(|(written, _)| written == operation)
+            })
+            .collect();
+        if listed_before.as_ref() != Some(&listed) {
+            let operations: Vec<tf::Token> = resets
+                .then_some(prim_pose::RESET_XFORM_STACK)
+                .into_iter()
+                .chain(listed)
+                .map(tf::Token::from)
+                .collect();
             prim.attribute_builder(XFORM_OP_ORDER, "token[]")
                 .variability(sdf::Variability::Uniform)
                 .build()
@@ -270,15 +335,88 @@ impl SceneStage {
         Ok(())
     }
 
-    /// The composed value of the prim at `prim_path`'s `xformOp:translate`, double or float,
-    /// if it has one.
-    pub fn translate_of(&self, prim_path: &str) -> Result<Option<[f64; 3]>, SceneRefusal> {
-        let translate = self.defined_prim(prim_path)?.attribute(TRANSLATE_OP);
-        if let Ok(Some(double)) = translate.get::<gf::Vec3d>() {
-            return Ok(Some([double.x, double.y, double.z]));
+    /// The Preview Surface inputs a person edits of the material the prim at `prim_path` is
+    /// bound to, each as it composes, or `None` for a prim bound to no Preview Surface.
+    pub fn material_inputs_of(
+        &self,
+        prim_path: &str,
+    ) -> Result<Option<Vec<(&'static str, MaterialInputValue)>>, SceneRefusal> {
+        let prim = self.defined_prim(prim_path)?;
+        let Some(surface) = bound_preview_surface(&self.stage, prim.path())? else {
+            return Ok(None);
+        };
+        Ok(Some(
+            EDITABLE_INPUTS
+                .into_iter()
+                .map(|input| {
+                    let value = match (texture_feeding(&self.stage, &surface, input), input) {
+                        (Some(texture), _) => MaterialInputValue::Texture(texture),
+                        (None, EditableInput::Color(..)) => {
+                            MaterialInputValue::Color(color_of(&surface, input).map(f64::from))
+                        }
+                        (None, EditableInput::Number(..)) => {
+                            MaterialInputValue::Number(number_input_of(&surface, input).into())
+                        }
+                    };
+                    (input.name(), value)
+                })
+                .collect(),
+        ))
+    }
+
+    /// Author the material input `input_name` of the Preview Surface the prim at `prim_path`
+    /// is bound to as `value`, in the override layer. Every prim bound to that material shows
+    /// it. Refuses an input that is not edited, a value of the wrong shape, a prim bound to no
+    /// Preview Surface, and an input a texture feeds.
+    pub fn set_material_input(
+        &self,
+        prim_path: &str,
+        input_name: &str,
+        value: MaterialInputEdit,
+    ) -> Result<(), SceneRefusal> {
+        let not_editable = |given| SceneRefusal::NotAnEditableInput {
+            input: input_name.to_owned(),
+            given,
+        };
+        let input = EDITABLE_INPUTS
+            .into_iter()
+            .find(|input| input.name() == input_name)
+            .ok_or_else(|| not_editable("a value"))?;
+        let (type_name, value) = match (input, value) {
+            (EditableInput::Color(..), MaterialInputEdit::Color(color)) => (
+                "color3f",
+                openusd::vt::Value::from(gf::Vec3f::from(color.map(|component| component as f32))),
+            ),
+            (EditableInput::Number(..), MaterialInputEdit::Number(number)) => {
+                ("float", openusd::vt::Value::from(number as f32))
+            }
+            (_, MaterialInputEdit::Color(_)) => return Err(not_editable("three numbers")),
+            (_, MaterialInputEdit::Number(_)) => return Err(not_editable("one number")),
+        };
+        let prim = self.defined_prim(prim_path)?;
+        let surface = bound_preview_surface(&self.stage, prim.path())?.ok_or_else(|| {
+            SceneRefusal::NoBoundSurface {
+                path: prim_path.to_owned(),
+                input: input_name.to_owned(),
+            }
+        })?;
+        if let Some(texture) = texture_feeding(&self.stage, &surface, input) {
+            return Err(SceneRefusal::InputFedByATexture {
+                path: prim_path.to_owned(),
+                input: input_name.to_owned(),
+                texture,
+            });
         }
-        let float: Option<gf::Vec3f> = translate.get().map_err(SceneRefusal::stage)?;
-        Ok(float.map(|float| [float.x.into(), float.y.into(), float.z.into()]))
+        self.edit_into(
+            self.stage.edit_target_for_local_layer(&self.override_layer),
+            SceneRefusal::NoOverrideLayer,
+        )?;
+        surface
+            .create_attribute(input.attribute(), type_name)
+            .map_err(SceneRefusal::authoring)?
+            .set(value)
+            .map_err(SceneRefusal::authoring)?;
+        Ok(())
     }
 
     /// The override layer as USDA text: every edit made to the stage, and nothing of the file.
@@ -419,6 +557,29 @@ impl SceneStage {
             .then_some(prim)
             .ok_or_else(no_such_prim)
     }
+}
+
+/// Author the transform operation `operation` of `prim` as `value` where the stage's edits go:
+/// as a `float3` where the prim declares it one, which an opinion over it must match, and
+/// otherwise as a `double3`.
+fn author_triple(prim: &usd::Prim, operation: &str, value: [f64; 3]) -> Result<(), SceneRefusal> {
+    let declared_as_float = prim
+        .attribute(operation)
+        .type_name()
+        .map_err(SceneRefusal::stage)?
+        .is_some_and(|type_name| type_name.as_str() == "float3");
+    if declared_as_float {
+        prim.create_attribute(operation, "float3")
+            .map_err(SceneRefusal::authoring)?
+            .set(gf::Vec3f::from(value.map(|component| component as f32)))
+            .map_err(SceneRefusal::authoring)?;
+    } else {
+        prim.create_attribute(operation, "double3")
+            .map_err(SceneRefusal::authoring)?
+            .set(gf::Vec3d::from(value))
+            .map_err(SceneRefusal::authoring)?;
+    }
+    Ok(())
 }
 
 /// The attribute types a wired number drives, by how the number is written into each.

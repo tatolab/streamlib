@@ -60,19 +60,87 @@ impl PySceneStage {
             .collect())
     }
 
-    /// The composed value of the prim at `prim_path`'s `xformOp:translate`, or `None`.
-    fn translate_of(&self, prim_path: &str) -> PyResult<Option<(f64, f64, f64)>> {
-        Ok(self
-            .stage
-            .translate_of(prim_path)?
-            .map(|[x, y, z]| (x, y, z)))
+    /// The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
+    /// degrees about X, then Y, then Z, or `None` for a prim with no transform of its own.
+    fn pose_of(&self, prim_path: &str) -> PyResult<Option<PyPose>> {
+        Ok(self.stage.pose_of(prim_path)?.map(|pose| {
+            (
+                triple(pose.translate),
+                triple(pose.rotate),
+                triple(pose.scale),
+            )
+        }))
     }
 
-    /// Author `translate` as the prim at `prim_path`'s `xformOp:translate` in the override
-    /// layer. Raises `ValueError` for a prim the stage does not hold.
-    fn set_translate(&self, prim_path: &str, translate: (f64, f64, f64)) -> PyResult<()> {
-        let (x, y, z) = translate;
-        Ok(self.stage.set_translate(prim_path, [x, y, z])?)
+    /// Author the parts of the prim at `prim_path`'s pose given, in the override layer, keeping
+    /// the others. Raises `ValueError` for a prim the stage does not hold or one with no
+    /// transform of its own.
+    #[pyo3(signature = (prim_path, translate=None, rotate=None, scale=None))]
+    fn set_pose(
+        &self,
+        prim_path: &str,
+        translate: Option<PyTriple>,
+        rotate: Option<PyTriple>,
+        scale: Option<PyTriple>,
+    ) -> PyResult<()> {
+        let array = |(x, y, z): PyTriple| [x, y, z];
+        Ok(self.stage.set_pose(
+            prim_path,
+            scene_stage::PoseEdit {
+                translate: translate.map(array),
+                rotate: rotate.map(array),
+                scale: scale.map(array),
+            },
+        )?)
+    }
+
+    /// The Preview Surface inputs a person edits of the material the prim at `prim_path` is
+    /// bound to, as `(name, value, texture)`: a number or `(r, g, b)` with no texture, or no
+    /// value and the file of the texture that feeds it. `None` for a prim bound to no Preview
+    /// Surface.
+    fn material_inputs_of<'py>(
+        &self,
+        python: Python<'py>,
+        prim_path: &str,
+    ) -> PyResult<Option<Vec<PyMaterialInput<'py>>>> {
+        let Some(inputs) = self.stage.material_inputs_of(prim_path)? else {
+            return Ok(None);
+        };
+        inputs
+            .into_iter()
+            .map(|(name, value)| {
+                Ok(match value {
+                    scene_stage::MaterialInputValue::Number(number) => {
+                        (name, Some(number.into_pyobject(python)?.into_any()), None)
+                    }
+                    scene_stage::MaterialInputValue::Color(color) => (
+                        name,
+                        Some(triple(color).into_pyobject(python)?.into_any()),
+                        None,
+                    ),
+                    scene_stage::MaterialInputValue::Texture(file) => (name, None, Some(file)),
+                })
+            })
+            .collect::<PyResult<_>>()
+            .map(Some)
+    }
+
+    /// Author the material input `input` of the Preview Surface the prim at `prim_path` is
+    /// bound to as `value`, a number or `(r, g, b)`, in the override layer. Raises `ValueError`
+    /// for an input that is not edited, a value of the wrong shape, a prim bound to no Preview
+    /// Surface, or an input a texture feeds.
+    fn set_material_input(
+        &self,
+        prim_path: &str,
+        input: &str,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let value = if let Ok((r, g, b)) = value.extract::<PyTriple>() {
+            scene_stage::MaterialInputEdit::Color([r, g, b])
+        } else {
+            scene_stage::MaterialInputEdit::Number(value.extract::<f64>()?)
+        };
+        Ok(self.stage.set_material_input(prim_path, input, value)?)
     }
 
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
@@ -286,6 +354,20 @@ type PyBounds = ((f64, f64, f64), (f64, f64, f64));
 /// `point` as the tuple Python takes.
 fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
     (point.x, point.y, point.z)
+}
+
+/// Three numbers, as Python passes a position, rotation, scale or colour.
+type PyTriple = (f64, f64, f64);
+
+/// A pose as `SceneStage.pose_of` hands it over: its translate, rotate and scale.
+type PyPose = (PyTriple, PyTriple, PyTriple);
+
+/// One material input as `SceneStage.material_inputs_of` hands it over.
+type PyMaterialInput<'py> = (&'static str, Option<Bound<'py, PyAny>>, Option<String>);
+
+/// `[x, y, z]` as the tuple Python takes.
+fn triple<T: Into<f64>>([x, y, z]: [T; 3]) -> PyTriple {
+    (x.into(), y.into(), z.into())
 }
 
 /// What `DrawingTextures.view` hands back.

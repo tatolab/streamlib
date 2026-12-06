@@ -17,7 +17,11 @@ use std::sync::Arc;
 use openusd::gf::Mat4d;
 use openusd::{sdf, usd};
 
-pub(crate) use prim_transform::world_transform;
+pub(crate) use drawn_materials::{
+    EDITABLE_INPUTS, EditableInput, bound_preview_surface, color_of, number_input_of,
+    texture_feeding,
+};
+pub(crate) use prim_transform::{prim_pose, world_transform};
 
 use crate::scene_refusal::SceneRefusal;
 

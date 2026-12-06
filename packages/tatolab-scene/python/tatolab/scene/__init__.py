@@ -115,12 +115,39 @@ class _OpenedScene:
             raise
 
 
+#: The parts of a prim's pose a Scene reports and edits, each three numbers: where it is, its
+#: turns in degrees about X, then Y, then Z, and its scale.
+POSE_PROPERTIES = ("translate", "rotate", "scale")
+
+#: Each Preview Surface input a Scene reports and edits on a prim bound to the material, and
+#: how many numbers its value is.
+MATERIAL_PROPERTIES = {
+    "diffuseColor": 3,
+    "roughness": 1,
+    "metallic": 1,
+    "opacity": 1,
+    "emissiveColor": 3,
+}
+
+#: What a pose part is where it does nothing, which a prim's line leaves out.
+_POSE_IDENTITY = {"translate": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
+
+#: What an edit of a Scene's contents takes, as its refusal says it.
+_WHAT_AN_EDIT_TAKES = (
+    "Scene edits one prim's translate, rotate (degrees about X, then Y, then Z) and scale, each "
+    "[x, y, z], and its material's diffuseColor and emissiveColor, each [r, g, b], and "
+    "roughness, metallic and opacity, each a number. To fix: send "
+    '{"path": "/World/Chair", "properties": {"translate": [x, y, z], "rotate": [0, 90, 0]}}'
+)
+
+
 def rows_of_the_prims(
     stage: _native.SceneStage, driven: "Iterable[_DrivenAttribute]" = ()
 ) -> "list[NodeContentsRow]":
     """Each prim of `stage` as a row of the node's contents, parents before their children,
-    with the translate it composes to when it has one and the value of each attribute of it in
-    `driven`."""
+    with its translate, rotate and scale when it has a transform of its own, the inputs of the
+    Preview Surface it is bound to (each a value, or `{"texture": <file>}` where a texture feeds
+    it), and the value of each attribute of it in `driven`."""
     driven_by_prim: "dict[str, list[str]]" = {}
     for prim, attribute in driven:
         driven_by_prim.setdefault(prim, []).append(attribute)
@@ -128,13 +155,19 @@ def rows_of_the_prims(
     for path, type_name in stage.prims():
         row: NodeContentsRow = {"path": path, "kind": type_name}
         properties: "dict[str, Any]" = {}
-        translate = stage.translate_of(path)
-        if translate is not None:
-            properties["translate"] = list(translate)
+        pose = stage.pose_of(path)
+        if pose is not None:
+            for name, part in zip(POSE_PROPERTIES, pose):
+                properties[name] = list(part)
+        for name, value, texture in stage.material_inputs_of(path) or ():
+            if texture is not None:
+                properties[name] = {"texture": texture}
+            else:
+                properties[name] = list(value) if isinstance(value, tuple) else value
         for attribute in driven_by_prim.get(path, ()):
             value = stage.driven_value_of(path, attribute)
-            # `translate` is the prim's place, which an attribute a wire drives by that name
-            # does not take over.
+            # A property the prim already shows, such as its `translate`, is its own, which an
+            # attribute a wire drives by that name does not take over.
             if value is not None and attribute not in properties:
                 properties[attribute] = list(value) if isinstance(value, tuple) else value
         if properties:
@@ -143,34 +176,68 @@ def rows_of_the_prims(
     return rows
 
 
-def the_translate_an_edit_moves_a_prim_to(edit: "dict[str, Any]") -> "tuple[str, tuple[float, float, float]]":
-    """The prim an edit of a Scene's contents moves and where to, from
-    `{"path": "/World/Chair", "properties": {"translate": [x, y, z]}}`; raises `ValueError` for
-    an edit of any other shape."""
+class PrimEdit(NamedTuple):
+    """What one edit of a Scene's contents sets on one prim."""
+
+    path: str
+    #: The parts of its pose it sets, by name in `POSE_PROPERTIES`.
+    pose: "dict[str, tuple[float, float, float]]"
+    #: The material inputs it sets, by name in `MATERIAL_PROPERTIES`.
+    material: "dict[str, float | tuple[float, float, float]]"
+
+
+def _numbers(value: Any, count: int) -> "tuple[float, ...] | None":
+    """`value` as `count` finite numbers: a list of them, or one number where `count` is 1."""
+    items = [value] if count == 1 and not isinstance(value, list) else value
+    if (
+        not isinstance(items, list)
+        or len(items) != count
+        or not all(isinstance(item, Real) and not isinstance(item, bool) for item in items)
+    ):
+        return None
+    numbers = tuple(float(item) for item in items)
+    return numbers if all(math.isfinite(number) for number in numbers) else None
+
+
+def the_edit_of_a_prim(edit: "dict[str, Any]") -> PrimEdit:
+    """What an edit of a Scene's contents sets, from
+    `{"path": "/World/Chair", "properties": {"translate": [x, y, z], "roughness": 0.4}}`;
+    raises `ValueError` for an edit of any other shape, naming what it takes."""
     path = edit.get("path")
     properties = edit.get("properties")
-    translate = properties.get("translate") if isinstance(properties, dict) else None
-    if (
-        not isinstance(path, str)
-        or not isinstance(properties, dict)
-        or set(properties) != {"translate"}
-        or not isinstance(translate, list)
-        or len(translate) != 3
-        or not all(isinstance(axis, Real) and not isinstance(axis, bool) for axis in translate)
-    ):
-        raise ValueError(
-            "Scene edits the translate of one prim. To fix: send "
-            '{"path": "/World/Chair", "properties": {"translate": [x, y, z]}}'
-        )
-    x, y, z = (float(axis) for axis in translate)
-    return path, (x, y, z)
+    if not isinstance(path, str) or not isinstance(properties, dict) or not properties:
+        raise ValueError(_WHAT_AN_EDIT_TAKES)
+    pose: "dict[str, tuple[float, float, float]]" = {}
+    material: "dict[str, float | tuple[float, float, float]]" = {}
+    for name, value in properties.items():
+        count = 3 if name in POSE_PROPERTIES else MATERIAL_PROPERTIES.get(name)
+        numbers = _numbers(value, count) if count is not None else None
+        if numbers is None:
+            refused = (
+                f"Scene has no property {name} to set"
+                if count is None
+                else f"Scene cannot set {name} to {value!r}"
+            )
+            raise ValueError(f"{refused}. {_WHAT_AN_EDIT_TAKES}")
+        if name in POSE_PROPERTIES:
+            x, y, z = numbers
+            pose[name] = (x, y, z)
+        elif count == 3:
+            r, g, b = numbers
+            material[name] = (r, g, b)
+        else:
+            material[name] = numbers[0]
+    return PrimEdit(path, pose, material)
 
 
 def line_of_the_prim(row: NodeContentsRow) -> str:
-    """A prim's row as `<path> <type>`, with ` <name>=<value>` for each property it shows, such
-    as ` translate=(x, y, z)`."""
+    """A prim's row as `<path> <type>`, with ` <name>=<value>` for each part of its pose that
+    does something, such as ` translate=(x, y, z)`, and each attribute a wire drives; its
+    material inputs are left to its row."""
     line = f"{row['path']} {row['kind'] or 'typeless'}"
     for name, value in row.get("properties", {}).items():
+        if name in MATERIAL_PROPERTIES or _POSE_IDENTITY.get(name) == value:
+            continue
         shown = (
             "(" + ", ".join(f"{component:g}" for component in value) + ")"
             if isinstance(value, list)
@@ -188,8 +255,11 @@ def line_of_the_prim(row: NodeContentsRow) -> str:
         "Edits live in the stage's override layer, held as USDA text in `overrides` and saved "
         "with the project, so the scene file itself is never rewritten. `prims` hands on each "
         "prim of the composed stage, the node shows them as its contents, and each opening logs "
-        "them. Moving a prim through the runtime's `edit_node_contents` writes its translate "
-        "into `overrides`.\n\n"
+        "them, each with its translate, rotate and scale and the inputs of the Preview Surface "
+        "it is bound to. An edit through the runtime's `edit_node_contents` moves, turns or "
+        "scales a prim, or sets its material's diffuseColor, roughness, metallic, opacity or "
+        "emissiveColor, and writes it into `overrides`. Setting a material input changes every "
+        "prim bound to that material, and an input a texture feeds is refused.\n\n"
         "Wire a number into an element of `prim_inputs`, naming a prim and one of its "
         "attributes, and the number drives that attribute live, without saving it in "
         "`overrides`. Take the element out and the prim keeps its own value.\n\n"
@@ -215,8 +285,8 @@ def Scene(
             list[str],
             Description(
                 "Each prim of the stage as its path and type, parents before their children, "
-                "with the translate it composes to when it has one and each attribute a wire "
-                "drives"
+                "with each part of its pose that moves, turns or scales it, and each attribute "
+                "a wire drives"
             ),
         ]
     ],
@@ -235,7 +305,7 @@ def Scene(
     as `stage`, for a Scene Render node to draw.
 
     Each opening reports the stage's prims as the node's contents, so a client lists them on
-    the node, and a client's edit of a prim's translate is made on the open stage and answered
+    the node, and a client's edit of a prim's pose or material is made on the open stage and answered
     as the new `overrides`, which the runtime sets as the client's value set. Each look drives
     the prim attributes `prim_inputs` names with the numbers wired into them, in the stage's
     wired layer, and lets go of each no element drives any more. While no scene is chosen, or
@@ -271,10 +341,10 @@ def Scene(
 
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
         nonlocal opened, opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
-        path, translate = the_translate_an_edit_moves_a_prim_to(edit)
+        prim_edit = the_edit_of_a_prim(edit)
         chosen = scene.get()
         if chosen is None or context_of_the_last_look is None:
-            raise ValueError("Scene has no scene open, so it moves no prim")
+            raise ValueError("Scene has no scene open, so it edits no prim")
         # Every value set made before this edit has reached the inputs, so a stage that is not
         # what they say holds a change it must not keep: an edit whose transaction was refused,
         # or one whose value set never came, or it misses one made elsewhere. It opens again.
@@ -285,7 +355,7 @@ def Scene(
             opened = editing
             driving.clear()
             overrides_on_their_way.clear()
-        editing.stage.set_translate(path, translate)
+        apply_the_edit(editing.stage, prim_edit)
         overrides_after_the_edit = editing.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing
         # again, nor does any text the input passes through on its way there.
@@ -296,6 +366,19 @@ def Scene(
         opened_from = wanted._replace(overrides=overrides_after_the_edit)
         edited_since_the_prims_were_handed_on = True
         return {"overrides": overrides_after_the_edit}
+
+    def apply_the_edit(stage: _native.SceneStage, prim_edit: PrimEdit) -> None:
+        """Make every part of `prim_edit` on `stage`, or none: a part the stage refuses puts
+        the override layer back as it was before raising."""
+        before = stage.overrides_usda()
+        try:
+            if prim_edit.pose:
+                stage.set_pose(prim_edit.path, **prim_edit.pose)
+            for name, value in prim_edit.material.items():
+                stage.set_material_input(prim_edit.path, name, value)
+        except ValueError:
+            stage.replace_overrides(before)
+            raise
 
     def still_catching_up_with_the_stage(wanted: _OpenedFrom) -> bool:
         """Whether `wanted` is the inputs on their way to the open stage's edits, dropping

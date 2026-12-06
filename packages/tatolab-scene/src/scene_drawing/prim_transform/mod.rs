@@ -10,13 +10,15 @@ use openusd::gf::Mat4d;
 use openusd::{gf, sdf, tf, usd};
 
 use super::{ancestors_and_self, number_of};
+
+pub(crate) mod prim_pose;
 use crate::scene_refusal::SceneRefusal;
 
 /// The attribute that lists a prim's transform operations, in the order they apply.
 const XFORM_OP_ORDER: &str = "xformOpOrder";
 
 /// The entry of an `xformOpOrder` that drops every parent's transform.
-const RESET_XFORM_STACK: &str = "!resetXformStack!";
+pub(crate) const RESET_XFORM_STACK: &str = "!resetXformStack!";
 
 /// The prefix of an entry of an `xformOpOrder` that applies the operation inverted.
 const INVERTED_OPERATION: &str = "!invert!";
