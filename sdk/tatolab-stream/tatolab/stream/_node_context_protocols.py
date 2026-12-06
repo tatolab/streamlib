@@ -571,10 +571,12 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         before their children.
 
         Each row is `{"path": "/World/Chair", "kind": "Xform", "properties": {...}}`: `path`
-        `/`-separated from the top, `kind` in the node's own words, and `properties` (optional)
-        what a client shows and edits, by name, as JSON values. The graph shows the rows on the
-        node until the next report, and `None` takes them away. Raises `ValueError` for a row
-        of any other shape.
+        `/`-separated from the top, `kind` in the node's own words, `properties` (optional)
+        what a client shows and edits, by name, as JSON values, and `wired` (optional) which of
+        those properties a wire into the node drives, by name, each as
+        `{"input": "prim_inputs", "element": 0}`. The graph shows the rows on the node until
+        the next report, and `None` takes them away. Raises `ValueError` for a row of any other
+        shape.
         """
         ...
 

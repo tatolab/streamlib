@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tatolab.scene import PrimInput
+from tatolab.stream import Asset
 from test_scene_node import (
     A_PAINTED_ROOM_USDA,
     A_ROOM_USDA,
@@ -23,10 +25,6 @@ from test_scene_node import (
     logged,
     warned,
 )
-
-from tatolab.stream import Asset
-
-from tatolab.scene import PrimInput
 
 __all__ = ["logged", "warned"]
 
@@ -99,10 +97,44 @@ def test_a_wire_on_a_material_inputs_name_is_warned_of_once_and_neither_shown_no
     assert wall["properties"]["diffuseColor"] == pytest.approx([0.5] * 3), "the material's own value"
     assert "wired" not in wall
     assert warned == [
-        "Scene's `prim_inputs` element 0 drives an attribute 'diffuseColor' of /World/Wall of its "
-        "own, not the diffuseColor its contents show for it. To fix: to drive its material's "
-        "diffuseColor, name the material's shader prim and `inputs:diffuseColor`"
+        "Scene's `prim_inputs` element 0 drives 'diffuseColor' of /World/Wall, which its contents "
+        "do not show. It is an attribute of its own, not the diffuseColor its contents show. To "
+        "fix: to drive its material's diffuseColor, name `/Looks/Painted/Surface` and "
+        "`inputs:diffuseColor`"
     ]
+
+
+def test_a_wire_on_a_material_input_a_texture_feeds_is_warned_of_and_not_marked(
+    tmp_path: Path, logged: "list[str]", warned: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_PAINTED_ROOM_USDA, PAINTED_ROOM_ASSET)
+    wired.elements = [PrimInput(prim="/Looks/Painted/Surface", attribute="inputs:roughness", value=0.9)]
+
+    each_frame(ctx)
+    each_frame(ctx)
+
+    wall = next(row for row in ctx.contents_reports[-1] if row["path"] == "/World/Wall")
+    assert wall["properties"]["roughness"] == {"texture": "rough.png"}
+    assert "roughness" not in wall.get("wired", {})
+    assert warned == [
+        "Scene's `prim_inputs` element 0 drives 'inputs:roughness' of /Looks/Painted/Surface, which "
+        "its contents do not show. A texture feeds it, so the number changes nothing. To fix: take "
+        "rough.png off its roughness"
+    ]
+
+
+def test_an_element_put_ahead_of_a_driving_one_hands_the_rows_on_again_with_its_new_index(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, wired = a_room(tmp_path, A_ROOM_USDA, ROOM_ASSET)
+    driving = PrimInput(prim="/World/Chair", attribute="xformOp:translate", value=2.0)
+    wired.elements = [driving]
+    each_frame(ctx)
+
+    wired.elements = [PrimInput(prim="/World/Chair", attribute="label"), driving]
+    each_frame(ctx)
+
+    assert ctx.contents_reports[-1][-1]["wired"] == {"translate": {"input": "prim_inputs", "element": 1}}
 
 
 def test_a_wire_on_the_material_shaders_input_marks_that_input_on_every_prim_bound_to_it(

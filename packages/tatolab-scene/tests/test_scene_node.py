@@ -696,9 +696,9 @@ def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_i
     assert ctx.contents_reports[-1][-1]["properties"] == posed([1.0, 0.0, 0.0])
     assert "wired" not in ctx.contents_reports[-1][-1]
     assert warned == [
-        "Scene's `prim_inputs` element 0 drives an attribute 'translate' of /World/Chair of its "
-        "own, not the translate its contents show for it. To fix: to set its translate, name "
-        "`xformOp:translate`"
+        "Scene's `prim_inputs` element 0 drives 'translate' of /World/Chair, which its contents do "
+        "not show. It is an attribute of its own, not the translate its contents show. To fix: to "
+        "set its translate, name `xformOp:translate`"
     ]
 
 
