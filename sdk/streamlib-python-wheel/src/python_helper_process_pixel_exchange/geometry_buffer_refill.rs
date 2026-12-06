@@ -87,6 +87,11 @@ impl HelperProcessGpuExchangeClient {
             ));
         }
         let capacity = (staging.bytes_per_row * u64::from(staging.height)) as usize;
+        if capacity == 0 {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "the staging pixel buffer a geometry buffer is filled through holds no bytes",
+            ));
+        }
         let mut landing = offset;
         for chunk in data.chunks(capacity) {
             // SAFETY: the staging's mapping is `bytes_per_row * height` bytes

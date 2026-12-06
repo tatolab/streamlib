@@ -135,13 +135,17 @@ fn refill_geometry_buffer(
             "the staging pixel buffer has no host mapping to copy from".to_string(),
         ));
     }
-    let landing = destination.mapped_range(byte_offset, byte_count).map_err(|_| {
-        Error::Configuration(format!(
+    if byte_offset
+        .checked_add(byte_count)
+        .is_none_or(|end| end > destination.byte_size())
+    {
+        return Err(Error::Configuration(format!(
             "{byte_count} byte(s) from byte {byte_offset} do not fit the geometry buffer, which \
              holds {}",
             destination.byte_size()
-        ))
-    })?;
+        )));
+    }
+    let landing = destination.mapped_range(byte_offset, byte_count)?;
     // SAFETY: `source` maps at least `staging_size >= byte_count` bytes, and
     // `landing` at least `byte_count`, both checked above. They are two
     // allocations, and the copy is a raw one because the helper may still be
@@ -165,7 +169,14 @@ fn geometry_buffer_the_helper_holds(
     surface_id: &str,
 ) -> Result<Buffer> {
     registry.read_the_one_off_held_under(surface_id, |held| match held {
-        Some(RegisteredHandle::Buffer { buffer }) => Ok(buffer.clone()),
+        // A tensor storage buffer is held as a buffer too; only one made to
+        // be bound as vertices or indices is a geometry buffer.
+        Some(RegisteredHandle::Buffer { buffer })
+            if buffer.usages().contains(BufferUsages::VERTEX)
+                || buffer.usages().contains(BufferUsages::INDEX) =>
+        {
+            Ok(buffer.clone())
+        }
         _ => Err(Error::Configuration(format!(
             "{what} names surface {surface_id:?}, which is not a geometry buffer this helper \
              holds"
@@ -368,11 +379,7 @@ fn parse_byte_offset_inside(
     buffer: &Buffer,
     alignment: u64,
 ) -> Result<u64> {
-    let parsed = offset.parse::<u64>().map_err(|_| {
-        Error::Configuration(format!(
-            "{what}'s offset {offset:?} is not a byte count (a decimal string)"
-        ))
-    })?;
+    let parsed = parse_byte_count(&format!("{what}'s offset"), offset)?;
     if parsed >= buffer.byte_size() {
         return Err(Error::Configuration(format!(
             "{what}'s offset {parsed} is not inside the buffer, which holds {} byte(s)",
