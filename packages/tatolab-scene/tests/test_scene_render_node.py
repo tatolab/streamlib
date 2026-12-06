@@ -111,12 +111,42 @@ class TextureStandIn:
         self.closed = True
 
 
+class GeometryBufferStandIn:
+    """A geometry buffer whose bytes are kept, counting each time they are written."""
+
+    def __init__(self, data: bytes, usage: "list[str]") -> None:
+        self.data, self.usage = bytearray(data), usage
+        self.writes = 1
+
+    @property
+    def byte_size(self) -> int:
+        return len(self.data)
+
+    def write(self, data: bytes, offset: int = 0) -> None:
+        assert offset + len(data) <= len(self.data)
+        self.data[offset : offset + len(data)] = data
+        self.writes += 1
+
+    def floats(self) -> "list[float]":
+        return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()
+
+
 class GpuStandIn:
     def __init__(self) -> None:
         self.acquired: "list[TextureStandIn]" = []
+        self.buffers: "list[GeometryBufferStandIn]" = []
         self.copies: "list[tuple[str, TextureStandIn]]" = []
-        # A texture format the GPU refuses to allocate once, as when memory runs short.
+        # A texture format the GPU refuses to allocate once, as when memory runs short, or
+        # `"geometry"` for the next geometry buffer.
         self.refusing: "str | None" = None
+
+    def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
+        if self.refusing == "geometry":
+            self.refusing = None
+            raise RuntimeError("the GPU refused a geometry buffer")
+        buffer = GeometryBufferStandIn(data, usage)
+        self.buffers.append(buffer)
+        return buffer
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
         self.copies.append((source_surface_id, destination))
@@ -250,7 +280,11 @@ def test_a_scene_render_without_a_stage_is_not_ready_and_draws_nothing():
     assert all(not kernel.draws for kernel in ctx.gpu_full_access.kernels)
 
 
-def test_a_stage_is_drawn_into_colour_and_depth_with_its_corners_uploaded(tmp_path: Path):
+def geometry(ctx: ContextStandIn, usage: str) -> "list[GeometryBufferStandIn]":
+    return [buffer for buffer in ctx.gpu_limited_access.buffers if buffer.usage == [usage]]
+
+
+def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_index_buffers(tmp_path: Path):
     each_frame, ctx, states, render, depth = a_scene_render()
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
@@ -258,19 +292,42 @@ def test_a_stage_is_drawn_into_colour_and_depth_with_its_corners_uploaded(tmp_pa
     colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
     assert colour_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float"]
+    (vertices,) = geometry(ctx, "vertex")
+    (indices,) = geometry(ctx, "index")
     for kernel in (colour_kernel, depth_kernel):
+        (stride,) = [binding["stride"] for binding in kernel.arguments["vertex_input"]]
+        assert stride == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
         (draw,) = kernel.draws
-        assert draw["vertex_count"] == 6, "the floor is two triangles"
+        assert draw["index_count"] == 6, "the floor is two triangles"
+        assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
-        assert set(draw["bindings"]) == {"corners", "records", "atlas"}
+        assert set(draw["bindings"]) == {"records", "atlas"}
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
         near, far = unpacked[25], unpacked[26]
         assert 0 < near < far
-    (corners,) = uploaded(ctx, "rgba32_float", 4096)[:1]
-    assert corners.pixels[0, 0].tolist() == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
+    assert vertices.byte_size == 6 * stride
+    assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
+    assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == list(range(6))
     assert len(render.writes) == 1 and len(depth.writes) == 1
     assert ctx.ready_reports == 1
+
+
+def test_a_stage_with_nothing_to_draw_draws_three_corners_the_vertex_stage_puts_behind_the_camera(
+    tmp_path: Path,
+):
+    empty = tmp_path / "empty.usda"
+    empty.write_text('#usda 1.0\n\ndef Xform "World"\n{\n}\n')
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(str(empty)))
+    each_frame(ctx)
+
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    (draw,) = colour_kernel.draws
+    assert draw["index_count"] == 3
+    corner_count = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[-3]
+    assert corner_count == 0, "the vertex stage draws no corner past the scene's"
+    assert len(render.writes) == 1
 
 
 def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_storage_texture(tmp_path: Path):
@@ -316,7 +373,7 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    records = [texture for texture in uploaded(ctx, "rgba32_float", 4096)][1]
+    (records,) = uploaded(ctx, "rgba32_float", 4096)
     # The records texture's fourth texel is the floor's translation row.
     assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
     assert len(opened) == 1, "the override layer is replaced on the open stage"
@@ -359,9 +416,11 @@ def test_a_moved_prim_writes_the_records_texture_alone(tmp_path: Path):
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    corners, records = uploaded(ctx, "rgba32_float", 4096)
+    (vertices,) = geometry(ctx, "vertex")
+    (indices,) = geometry(ctx, "index")
+    (records,) = uploaded(ctx, "rgba32_float", 4096)
     (atlas,) = [texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"]
-    assert (corners.writes, records.writes, atlas.writes) == (1, 2, 1)
+    assert (vertices.writes, indices.writes, records.writes, atlas.writes) == (1, 1, 2, 1)
 
 
 class DrawingRefused:
@@ -427,7 +486,6 @@ def test_the_push_constant_block_packs_the_fields_the_shaders_declare():
 def test_the_shaders_read_the_layout_the_wheel_writes():
     for name in (
         "DATA_TEXTURE_WIDTH",
-        "TEXELS_PER_CORNER",
         "TEXELS_PER_MESH",
         "TEXELS_PER_MATERIAL_INPUT",
         "TEXELS_PER_MATERIAL",
@@ -463,8 +521,7 @@ def test_coming_back_to_the_scene_drawn_last_is_ready_again(tmp_path: Path, monk
 
 
 def a_crowd_of_triangles(count: int) -> str:
-    """An override layer adding a mesh of `count` separate triangles to the room, enough to
-    take the corners texture past one row."""
+    """An override layer adding a mesh of `count` separate triangles to the room."""
     points = ", ".join(f"({index}, 0, 0), ({index}, 1, 0), ({index + 1}, 0, 0)" for index in range(count))
     return f"""#usda 1.0
 
@@ -480,22 +537,83 @@ over "World"
 """
 
 
-def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_it_holds(tmp_path: Path):
+def test_a_geometry_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_the_buffers_it_holds(
+    tmp_path: Path,
+):
     each_frame, ctx, states, render, _ = a_scene_render()
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    (held_corners,) = uploaded(ctx, "rgba32_float", 4096)[:1]
+    (held_vertices,) = geometry(ctx, "vertex")
+    ctx.gpu_limited_access.refusing = "geometry"
+    # More corners than the vertex buffer held: the buffer made for them is refused.
+    states.waiting.append(SceneState(room, a_crowd_of_triangles(4)))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "refused" in ctx.not_ready[-1]
+    assert len(render.writes) == 2, "the node keeps drawing"
+    draws = ctx.gpu_full_access.kernels[0].draws
+    assert draws[-1]["vertex_buffers"] == [held_vertices] and draws[-1]["index_count"] == 6
+    assert held_vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "it still holds the floor"
+    assert draws[-1]["push_constants"] == draws[0]["push_constants"]
+
+
+class TallerRecords:
+    """A drawing whose records texture is a row taller than its own."""
+
+    def __init__(self, textures: Any) -> None:
+        self.textures = textures
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.textures, name)
+
+    @property
+    def record_rows(self) -> int:
+        return self.textures.record_rows + 1
+
+    @property
+    def records(self) -> bytes:
+        row = _native.DrawingTextures.DATA_TEXTURE_WIDTH * 4 * 4
+        return self.textures.records + bytes(row)
+
+
+class StageWithTallerRecords:
+    def __init__(self, stage: Any) -> None:
+        self.stage = stage
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stage, name)
+
+    def drawing_textures(self) -> Any:
+        return TallerRecords(self.stage.drawing_textures())
+
+
+def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    (held_records,) = uploaded(ctx, "rgba32_float", 4096)
+    # Records a row taller than the texture held: the texture replaced is refused.
+    original = tatolab.scene.scene_render._OpenedStage.follow
+
+    def following_with_taller_records(self: Any, state: SceneState) -> None:
+        original(self, state)
+        if not isinstance(self.stage, StageWithTallerRecords):
+            self.stage = StageWithTallerRecords(self.stage)
+
+    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "follow", following_with_taller_records)
     ctx.gpu_limited_access.refusing = "rgba32_float"
-    # Taller corners than the textures held: the first texture replaced is refused.
-    states.waiting.append(SceneState(room, a_crowd_of_triangles(triangles_in_a_corner_row() + 1)))
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
     assert ctx.not_ready and "refused" in ctx.not_ready[-1]
     assert len(render.writes) == 2, "the node keeps drawing"
     draws = ctx.gpu_full_access.kernels[0].draws
     assert all(not texture.closed for texture in draws[-1]["bindings"].values())
-    assert draws[-1]["bindings"]["corners"] is not held_corners, "the closed texture is not handed out again"
+    assert draws[-1]["bindings"]["records"] is not held_records, "the closed texture is not handed out again"
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
 
@@ -509,20 +627,13 @@ def test_a_drawing_the_gpu_refuses_leaves_the_editor_view_placing_prims_where_th
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    ctx.gpu_limited_access.refusing = "rgba32_float"
-    raised_floor_and_a_crowd = THE_FLOOR_RAISED + a_crowd_of_triangles(triangles_in_a_corner_row() + 1).replace(
-        "#usda 1.0\n", ""
-    )
+    ctx.gpu_limited_access.refusing = "geometry"
+    raised_floor_and_a_crowd = THE_FLOOR_RAISED + a_crowd_of_triangles(4).replace("#usda 1.0\n", "")
     states.waiting.append(SceneState(room, raised_floor_and_a_crowd))
     each_frame(ctx)
 
     assert ctx.not_ready and "refused" in ctx.not_ready[-1]
     assert ctx.contents_reports[-1][0]["properties"]["shown"]["pivot"] == [0.0, 0.0, 0.0]
-
-
-def triangles_in_a_corner_row() -> int:
-    textures = _native.DrawingTextures
-    return textures.DATA_TEXTURE_WIDTH // textures.TEXELS_PER_CORNER // 3
 
 
 def test_an_exposure_past_what_a_float_holds_draws_as_the_brightest(tmp_path: Path):

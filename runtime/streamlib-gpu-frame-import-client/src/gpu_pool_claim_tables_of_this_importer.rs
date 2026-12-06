@@ -89,8 +89,9 @@ pub enum GpuPoolFrameClaimAttemptOfThisImporter {
 /// Why a pooled frame could not be claimed or held, in words a viewer shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuPoolFrameHoldRefusal {
-    /// The frame's slot already publishes a newer frame: its node wrote again
-    /// before the frame was held, so that newer frame is the one to read.
+    /// The frame's slot moved past it before it was held: its node wrote a
+    /// newer frame, or is handing the slot out again and writes its next frame
+    /// into another, so a newer frame is the one to read.
     Recycled(String),
     /// Any other refusal.
     Refused(String),
@@ -334,16 +335,37 @@ impl GpuPoolClaimTablesOfThisImporter {
         GpuPoolFrameClaimAttemptOfThisImporter::Claimed(claim)
     }
 
+    /// The generation of the newest frame this importer took in over the slot
+    /// `published_frame_id` names, when it is newer than the one it names.
+    fn newer_generation_taken_in_than(&self, published_frame_id: &str) -> Option<u64> {
+        let (pool_slot_key, generation) = split_pool_slot_and_frame_generation(published_frame_id)?;
+        self.newest_frame_by_pool_slot_key
+            .lock()
+            .get(pool_slot_key)
+            .map(|newest| newest.generation)
+            .filter(|newest| *newest > generation)
+    }
+
     /// Claim the frame `published_frame_id` names in its pool's table;
     /// `None` for a frame no table this importer holds covers, which a
-    /// checkout holds instead, and refused when the slot moved past it.
+    /// checkout holds instead, and refused when the slot moved past it,
+    /// as when this importer already took in a newer frame of the slot.
     pub fn claim_the_frame_named_refusing_a_recycled_one(
         &self,
         published_frame_id: &str,
     ) -> Result<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>, GpuPoolFrameHoldRefusal> {
         match self.claim_the_frame_named(published_frame_id) {
             GpuPoolFrameClaimAttemptOfThisImporter::Claimed(claimed) => Ok(Some(claimed)),
-            GpuPoolFrameClaimAttemptOfThisImporter::NotInAClaimTable => Ok(None),
+            GpuPoolFrameClaimAttemptOfThisImporter::NotInAClaimTable => {
+                match self.newer_generation_taken_in_than(published_frame_id) {
+                    Some(newer) => Err(GpuPoolFrameHoldRefusal::Recycled(format!(
+                        "frame {published_frame_id:?} was recycled: its slot already published \
+                         generation {newer}, and a published frame is never answered with \
+                         newer pixels"
+                    ))),
+                    None => Ok(None),
+                }
+            }
             GpuPoolFrameClaimAttemptOfThisImporter::Recycled(recycled) => {
                 Err(GpuPoolFrameHoldRefusal::Recycled(format!(
                     "frame {published_frame_id:?} was recycled: its slot publishes generation {}{}, \
@@ -595,6 +617,26 @@ mod tests {
         );
         assert_eq!(refused.to_string(), words);
         assert_eq!(String::from(refused), words);
+    }
+
+    #[test]
+    fn a_frame_older_than_one_already_taken_in_over_its_slot_is_refused_as_recycled() {
+        let (tables, engine_side, pool) = a_table_and_its_engine_side();
+        engine_side.rows()[3].publish_generation(6);
+        tables.note_a_pooled_frame(the_frame(pool, 3, 6));
+        tables.note_a_pooled_frame(the_frame(pool, 3, 5));
+
+        assert_eq!(
+            tables
+                .claim_the_frame_named_refusing_a_recycled_one("slot-d#5")
+                .err(),
+            Some(GpuPoolFrameHoldRefusal::Recycled(
+                "frame \"slot-d#5\" was recycled: its slot already published generation 6, and \
+                 a published frame is never answered with newer pixels"
+                    .to_string()
+            ))
+        );
+        assert!(!engine_side.rows()[3].is_claimed());
     }
 
     #[test]

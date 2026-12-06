@@ -3,12 +3,11 @@
 
 """The Slang a Scene Render node draws with, and the push-constant block both its passes share.
 
-One draw draws the whole scene. The vertex stage fabricates each corner from its index: it reads
-the corner from the corners texture, its mesh's transforms from the records texture, and takes
-it into clip space. The colour pass shades each fragment with its material's Preview Surface
-inputs, read from the records texture and the atlas, lit by the scene's lights; the depth pass
-writes how near each fragment is. The textures' layout is `drawing_textures` in the wheel's
-Rust.
+One draw draws the whole scene. The vertex stage takes each corner from the vertex buffer, its
+mesh's transforms from the records texture, and takes it into clip space. The colour pass shades
+each fragment with its material's Preview Surface inputs, read from the records texture and the
+atlas, lit by the scene's lights; the depth pass writes how near each fragment is. The vertices'
+and textures' layout is `drawing_textures` in the wheel's Rust.
 """
 
 from __future__ import annotations
@@ -33,7 +32,6 @@ _LAYOUT_SLANG = "\n".join(
     f"static const uint {name} = {getattr(_native.DrawingTextures, name)};"
     for name in (
         "DATA_TEXTURE_WIDTH",
-        "TEXELS_PER_CORNER",
         "TEXELS_PER_MESH",
         "TEXELS_PER_MATERIAL_INPUT",
         "TEXELS_PER_MATERIAL",
@@ -63,9 +61,8 @@ struct SceneRenderPushConstants {
 };
 [[vk::push_constant]] ConstantBuffer<SceneRenderPushConstants> view;
 
-[[vk::binding(0, 0)]] Sampler2D corners;
-[[vk::binding(1, 0)]] Sampler2D records;
-[[vk::binding(2, 0)]] Sampler2D atlas;
+[[vk::binding(0, 0)]] Sampler2D records;
+[[vk::binding(1, 0)]] Sampler2D atlas;
 
 THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
@@ -85,7 +82,7 @@ struct VertexToFragment {
     nointerpolation float3 display_color : DISPLAY_COLOR;
     nointerpolation float double_sided : DOUBLE_SIDED;
     // The normal of the corner's triangle on its front, the side its corners wind
-    // counter-clockwise around in the mesh's own space.
+    // counter-clockwise around in the mesh's own space, in the stage's space.
     nointerpolation float3 face_normal : FACE_NORMAL;
     // How far ahead of the camera the corner is, along its view axis, in the units its clip
     // range is in.
@@ -187,23 +184,18 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
 """.replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG)
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
-// The corner at `vertex_index` in the stage's space: its position, and its normal.
-void corner_in_the_stage(uint vertex_index, out float3 world, out float3 world_normal) {
-    uint corner = vertex_index * TEXELS_PER_CORNER;
-    float4 position = texel_of(corners, corner);
-    float3 normal = texel_of(corners, corner + 1).xyz;
-    uint record = uint(position.w + 0.5) * TEXELS_PER_MESH;
-    // Row vectors, as USD: a point lands at `p * M`.
-    world = position.x * texel_of(records, record).xyz
-          + position.y * texel_of(records, record + 1).xyz
-          + position.z * texel_of(records, record + 2).xyz
-          + texel_of(records, record + 3).xyz;
-    world_normal = normal.x * texel_of(records, record + 4).xyz
-                 + normal.y * texel_of(records, record + 5).xyz
-                 + normal.z * texel_of(records, record + 6).xyz;
-}
+// One corner as the vertex buffer holds it, `VERTEX_INPUT` in `scene_render`.
+struct Corner {
+    // Its position in its mesh's space, and its mesh's index.
+    [[vk::location(0)]] float4 position_and_mesh : POSITION;
+    [[vk::location(1)]] float3 normal : NORMAL;
+    [[vk::location(2)]] float2 texture_coordinates : TEXCOORD0;
+    // The normal of its triangle's front, the side its corners wind counter-clockwise around,
+    // in its mesh's space.
+    [[vk::location(3)]] float3 front : FRONT;
+};
 
-VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
+VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     VertexToFragment output;
     output.world_position = float3(0.0, 0.0, 0.0);
     output.world_normal = float3(0.0, 0.0, 1.0);
@@ -219,29 +211,30 @@ VertexToFragment main(uint vertex_index : SV_VulkanVertexID) {
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
         return output;
     }
-    uint corner = vertex_index * TEXELS_PER_CORNER;
-    uint record = uint(texel_of(corners, corner).w + 0.5) * TEXELS_PER_MESH;
-    float3 world;
-    float3 world_normal;
-    corner_in_the_stage(vertex_index, world, world_normal);
+    float3 position = corner.position_and_mesh.xyz;
+    uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
+    // Row vectors, as USD: a point lands at `p * M`.
+    float3 world = position.x * texel_of(records, record).xyz
+                 + position.y * texel_of(records, record + 1).xyz
+                 + position.z * texel_of(records, record + 2).xyz
+                 + texel_of(records, record + 3).xyz;
+    float3 normal_row_0 = texel_of(records, record + 4).xyz;
+    float3 normal_row_1 = texel_of(records, record + 5).xyz;
+    float3 normal_row_2 = texel_of(records, record + 6).xyz;
     output.world_position = world;
-    output.world_normal = world_normal;
+    output.world_normal = corner.normal.x * normal_row_0 + corner.normal.y * normal_row_1
+                        + corner.normal.z * normal_row_2;
+    // The triangle's front, so a face is culled whole or not at all, whatever way its corners'
+    // normals lean at a silhouette or a crease. Taken as a normal is, it stays on the side its
+    // corners wind counter-clockwise around, a transform that mirrors or not.
+    output.face_normal = corner.front.x * normal_row_0 + corner.front.y * normal_row_1
+                       + corner.front.z * normal_row_2;
     float4 drawn_as = texel_of(records, record + 7);
-    // The triangle's front from its winding, so a face is culled whole or not at all, whatever
-    // way its corners' normals lean at a silhouette or a crease. Every drawn mesh winds its
-    // front counter-clockwise; a mirroring transform turns that clockwise.
-    uint first = vertex_index - vertex_index % 3u;
-    float3 a, b, c, unused;
-    corner_in_the_stage(first, a, unused);
-    corner_in_the_stage(first + 1u, b, unused);
-    corner_in_the_stage(first + 2u, c, unused);
-    float3 across = cross(b - a, c - a);
-    output.face_normal = drawn_as.z > 0.5 ? -across : across;
-    output.texture_coordinates = texel_of(corners, corner + 2).xy;
+    output.texture_coordinates = corner.texture_coordinates;
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;
     output.display_color = texel_of(records, record + 8).xyz;
-    output.mesh = texel_of(corners, corner).w + 1.0;
+    output.mesh = corner.position_and_mesh.w + 1.0;
     float4 at = float4(world, 1.0);
     output.clip_position = float4(dot(at, view.clip_column_0), dot(at, view.clip_column_1),
                                   dot(at, view.clip_column_2), dot(at, view.clip_column_3));
