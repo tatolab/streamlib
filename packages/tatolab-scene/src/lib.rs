@@ -374,8 +374,18 @@ fn triple<T: Into<f64>>([x, y, z]: [T; 3]) -> PyTriple {
 /// What `DrawingTextures.view` hands back.
 type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);
 
+/// Each Preview Surface input a Scene reports and edits on a prim bound to the material, as
+/// `(name, how many numbers its value is)`.
+#[pyfunction]
+fn editable_material_inputs() -> Vec<(&'static str, usize)> {
+    scene_drawing::EDITABLE_INPUTS
+        .map(|input| (input.name(), input.arity()))
+        .to_vec()
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(editable_material_inputs, module)?)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;
     Ok(())

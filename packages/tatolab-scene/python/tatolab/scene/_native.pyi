@@ -11,7 +11,11 @@ from os import PathLike
 from typing import ClassVar, final
 
 # pyo3 builds this from what the module registers, so the stub carries it too.
-__all__ = ["DrawingTextures", "SceneStage"]
+__all__ = ["DrawingTextures", "SceneStage", "editable_material_inputs"]
+
+def editable_material_inputs() -> list[tuple[str, int]]:
+    """Each Preview Surface input a Scene reports and edits on a prim bound to the material, as
+    `(name, how many numbers its value is)`."""
 
 @final
 class SceneStage:

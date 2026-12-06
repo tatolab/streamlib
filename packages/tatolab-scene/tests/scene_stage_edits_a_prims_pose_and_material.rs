@@ -522,13 +522,38 @@ fn a_material_input_that_cannot_take_the_value_is_refused_saying_why() {
         matches!(unknown, SceneRefusal::NotAnEditableInput { .. }),
         "{unknown}"
     );
+    assert_eq!(
+        misshapen.to_string(),
+        "a material's metallic takes one number"
+    );
     assert!(
-        misshapen.to_string().contains("three numbers"),
-        "{misshapen}"
+        unknown.to_string().contains("diffuseColor (three numbers)"),
+        "{unknown}"
     );
     assert_eq!(
         stage.overrides_usda().unwrap(),
         before,
         "nothing refused is written"
     );
+}
+
+#[test]
+fn a_quarter_turn_about_y_stored_as_floats_reads_as_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = written(
+        folder.path(),
+        "turned.usda",
+        r#"#usda 1.0
+def Xform "Turned"
+{
+    quatf xformOp:orient = (0.7071068, 0, 0.7071068, 0)
+    uniform token[] xformOpOrder = ["xformOp:orient"]
+}
+"#,
+    );
+    let stage = SceneStage::open(&source, "", &folder.path().join("scratch")).unwrap();
+
+    let pose = stage.pose_of("/Turned").unwrap().unwrap();
+
+    assert_close(pose.rotate, [0.0, 90.0, 0.0], "rotate");
 }

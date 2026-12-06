@@ -83,6 +83,22 @@ impl EditableInput {
     pub fn attribute(self) -> String {
         input_attribute(self.name())
     }
+
+    /// How many numbers the input's value is.
+    pub fn arity(self) -> usize {
+        match self {
+            Self::Color(_) => 3,
+            Self::Number(_) => 1,
+        }
+    }
+
+    /// What the input's value is, in words.
+    pub fn shape(self) -> &'static str {
+        match self {
+            Self::Color(_) => "three numbers",
+            Self::Number(_) => "one number",
+        }
+    }
 }
 
 const DIFFUSE_COLOR: ColorInput = ColorInput {
@@ -183,7 +199,8 @@ pub fn bound_preview_surface(
 }
 
 /// The file of the texture read that feeds `input` of `shader`, as the layer names it, or
-/// `None` where no texture read feeds it. A texture read naming no file is `Some("")`.
+/// `None` where no texture read naming a file feeds it, as the drawing reads it: an input
+/// connected to a read of no file draws with its own value.
 pub fn texture_feeding(
     stage: &usd::Stage,
     shader: &usd::Prim,

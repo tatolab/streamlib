@@ -372,14 +372,19 @@ impl SceneStage {
         input_name: &str,
         value: MaterialValue,
     ) -> Result<(), SceneRefusal> {
-        let not_editable = |given| SceneRefusal::NotAnEditableInput {
+        let misshapen = |expected| SceneRefusal::MisshapenMaterialValue {
             input: input_name.to_owned(),
-            given,
+            expected,
         };
         let input = EDITABLE_INPUTS
             .into_iter()
             .find(|input| input.name() == input_name)
-            .ok_or_else(|| not_editable("a value"))?;
+            .ok_or_else(|| SceneRefusal::NotAnEditableInput {
+                input: input_name.to_owned(),
+                accepted: EDITABLE_INPUTS
+                    .map(|input| format!("{} ({})", input.name(), input.shape()))
+                    .join(", "),
+            })?;
         let (type_name, value) = match (input, value) {
             (EditableInput::Color(..), MaterialValue::Color(color)) => (
                 "color3f",
@@ -388,8 +393,7 @@ impl SceneStage {
             (EditableInput::Number(..), MaterialValue::Number(number)) => {
                 ("float", vt::Value::from(number as f32))
             }
-            (_, MaterialValue::Color(_)) => return Err(not_editable("three numbers")),
-            (_, MaterialValue::Number(_)) => return Err(not_editable("one number")),
+            (input, _) => return Err(misshapen(input.shape())),
         };
         let prim = self.defined_prim(prim_path)?;
         let surface = bound_preview_surface(&self.stage, prim.path())?.ok_or_else(|| {

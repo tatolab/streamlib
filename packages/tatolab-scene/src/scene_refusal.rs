@@ -49,12 +49,15 @@ pub enum SceneRefusal {
         input: String,
         texture: String,
     },
-    /// An edit names a material input that is not edited, or gives it a value of the wrong shape.
-    #[error(
-        "{input} is not a material input that takes {given}: a Scene sets diffuseColor and \
-         emissiveColor to three numbers, and roughness, metallic and opacity to one"
-    )]
-    NotAnEditableInput { input: String, given: &'static str },
+    /// An edit names a material input that is not edited.
+    #[error("{input} is not a material input a Scene sets: it sets {accepted}")]
+    NotAnEditableInput { input: String, accepted: String },
+    /// An edit gives a material input a value of the wrong shape.
+    #[error("a material's {input} takes {expected}")]
+    MisshapenMaterialValue {
+        input: String,
+        expected: &'static str,
+    },
     /// A wire drives an attribute of a type no number is written into.
     #[error(
         "the attribute {attribute} of {path} is a {type_name}, and a wired number drives a float, \

@@ -120,23 +120,23 @@ class _OpenedScene:
 POSE_PROPERTIES = ("translate", "rotate", "scale")
 
 #: Each Preview Surface input a Scene reports and edits on a prim bound to the material, and
-#: how many numbers its value is.
-MATERIAL_PROPERTIES = {
-    "diffuseColor": 3,
-    "roughness": 1,
-    "metallic": 1,
-    "opacity": 1,
-    "emissiveColor": 3,
-}
+#: how many numbers its value is, as the stage lists them.
+MATERIAL_PROPERTIES = dict(_native.editable_material_inputs())
 
 #: What a pose part is where it does nothing, which a prim's line leaves out.
 _POSE_IDENTITY = {"translate": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
 
+
+def _names_taking(count: int) -> str:
+    names = [name for name, arity in MATERIAL_PROPERTIES.items() if arity == count]
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+
 #: What an edit of a Scene's contents takes, as its refusal says it.
 _WHAT_AN_EDIT_TAKES = (
     "Scene edits one prim's translate, rotate (degrees about X, then Y, then Z) and scale, each "
-    "[x, y, z], and its material's diffuseColor and emissiveColor, each [r, g, b], and "
-    "roughness, metallic and opacity, each a number. To fix: send "
+    f"[x, y, z], and its material's {_names_taking(3)}, each [r, g, b], and {_names_taking(1)}, "
+    "each a number. To fix: send "
     '{"path": "/World/Chair", "properties": {"translate": [x, y, z], "rotate": [0, 90, 0]}}'
 )
 
@@ -187,11 +187,15 @@ class PrimEdit(NamedTuple):
 
 
 def _numbers(value: Any, count: int) -> "tuple[float, ...] | None":
-    """`value` as `count` finite numbers: a list of them, or one number where `count` is 1."""
-    items = [value] if count == 1 and not isinstance(value, list) else value
+    """`value` as `count` finite numbers: a list of them, or a lone number where `count` is 1."""
+    if count == 1:
+        items = [value]
+    elif isinstance(value, list):
+        items = value
+    else:
+        return None
     if (
-        not isinstance(items, list)
-        or len(items) != count
+        len(items) != count
         or not all(isinstance(item, Real) and not isinstance(item, bool) for item in items)
     ):
         return None

@@ -57,8 +57,10 @@ const TRANSFORMABLE_TYPES: &[&str] = &[
 ];
 
 /// Below this, the cosine of a rotation's turn about Y counts as zero, where the turns about X
-/// and Z fall on one axis and the rotation is read as a turn about X alone.
-const GIMBAL_LOCK_COSINE: f64 = 1e-9;
+/// and Z fall on one axis and the rotation is read as a quarter turn about Y and a turn about X
+/// alone. It is well above the rounding of a matrix or quaternion stored as floats, whose
+/// quarter turn about Y would otherwise read as half turns about X and Z.
+const GIMBAL_LOCK_COSINE: f64 = 1e-5;
 
 /// A prim's own transform as a person edits it: a point is scaled, then turned about X, Y and Z
 /// in that order, then moved.
@@ -189,14 +191,18 @@ pub(crate) fn pose_of_the_matrix(local: Mat4d) -> PrimPose {
 /// holds `sin(x) cos(y)` and `cos(x) cos(y)`, and whose first row starts `cos(y) cos(z)`,
 /// `cos(y) sin(z)`.
 fn degrees_about_x_y_and_z(rows: [[f64; 3]; 3]) -> [f64; 3] {
-    let sin_y = (-rows[0][2]).clamp(-1.0, 1.0);
-    let y = sin_y.asin();
-    let (x, z) = if y.cos() > GIMBAL_LOCK_COSINE {
-        (rows[1][2].atan2(rows[2][2]), rows[0][1].atan2(rows[0][0]))
+    let cos_y = rows[0][0].hypot(rows[0][1]);
+    let (x, y, z) = if cos_y > GIMBAL_LOCK_COSINE {
+        (
+            rows[1][2].atan2(rows[2][2]),
+            (-rows[0][2]).atan2(cos_y),
+            rows[0][1].atan2(rows[0][0]),
+        )
     } else {
         // With Y a quarter turn, X and Z turn about one axis: all of it is read as X, whose
         // rows are then `(_, cos(x), 0)` and `(_, -sin(x), 0)`.
-        ((-rows[2][1]).atan2(rows[1][1]), 0.0)
+        let quarter_turn = std::f64::consts::FRAC_PI_2.copysign(-rows[0][2]);
+        ((-rows[2][1]).atan2(rows[1][1]), quarter_turn, 0.0)
     };
     // Adding zero turns a -0, which an exact zero turn can come out as, into the 0 a person
     // expects to read.
