@@ -497,6 +497,7 @@ def Scene(
             driving.clear()
             drive_the_wired_attributes(opening.stage, wired)
             rows = rows_of_the_prims(opening.stage, driving)
+            lacked = opening.stage.overridden_prims_the_scene_lacks()
         except (ValueError, LookupError) as failure:
             if opened is not None:
                 ctx.report_contents(None)
@@ -510,6 +511,12 @@ def Scene(
         overrides_on_their_way.clear()
         lines = hand_on_the_prims(ctx, opening.stage, rows)
         log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
+        if lacked:
+            log.warning(
+                f"Scene keeps its edits of {', '.join(lacked)}, which {Path(source).name} lacks: they "
+                "stay in its overrides and apply again to a scene that has those prims. Clear "
+                "overrides to drop them."
+            )
         ctx.report_ready()
 
     return each_frame

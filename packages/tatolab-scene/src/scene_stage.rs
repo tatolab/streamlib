@@ -202,10 +202,7 @@ impl SceneStage {
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
         std::fs::rename(&candidate, &self.override_layer_file)
             .map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
-        self.stage
-            .layer(&self.override_layer)
-            .map_err(SceneRefusal::stage)?
-            .ok_or(SceneRefusal::NoOverrideLayer)?
+        self.override_layer_handle()?
             .reload(true)
             .map_err(SceneRefusal::stage)?;
         Ok(())
@@ -223,29 +220,60 @@ impl SceneStage {
         world_transform(&self.stage, prim.path())
     }
 
-    /// Every prim of the stage, parents before their children.
+    /// Every prim the stage defines, parents before their children; a prim that only an `over`
+    /// names, such as an edit of another scene's prim, is left out.
     pub fn prims(&self) -> Result<Vec<ScenePrim>, SceneRefusal> {
+        let mut prims = Vec::new();
+        for prim in self.composed_prims()? {
+            if !prim.is_defined().map_err(SceneRefusal::stage)? {
+                continue;
+            }
+            let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
+            prims.push(ScenePrim {
+                path: prim.path().to_string(),
+                type_name: type_name
+                    .map(|token| token.as_str().to_owned())
+                    .unwrap_or_default(),
+            });
+        }
+        Ok(prims)
+    }
+
+    /// The paths of the topmost prims the override layer edits that the stage does not define,
+    /// in the stage's order.
+    pub fn overridden_prims_the_scene_lacks(&self) -> Result<Vec<String>, SceneRefusal> {
+        let override_layer = self
+            .override_layer_handle()?
+            .try_borrow()
+            .map_err(SceneRefusal::stage)?;
+        let defined = |prim: &usd::Prim| prim.is_defined().map_err(SceneRefusal::stage);
+        let mut lacked = Vec::new();
+        for prim in self.composed_prims()? {
+            if !matches!(override_layer.prim(prim.path().clone()), Ok(Some(_))) || defined(&prim)? {
+                continue;
+            }
+            let under_a_defined_prim =
+                match prim.parent().filter(|parent| !parent.path().is_abs_root()) {
+                    Some(parent) => defined(&parent)?,
+                    None => true,
+                };
+            if under_a_defined_prim {
+                lacked.push(prim.path().to_string());
+            }
+        }
+        Ok(lacked)
+    }
+
+    /// Every prim the stage composes, defined or only overridden, parents before their
+    /// children.
+    fn composed_prims(&self) -> Result<Vec<usd::Prim>, SceneRefusal> {
         let mut paths = Vec::new();
         self.stage
             .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
             .map_err(SceneRefusal::stage)?;
         paths
             .into_iter()
-            .map(|path| {
-                let path_text = path.to_string();
-                let type_name = self
-                    .stage
-                    .prim(path)
-                    .map_err(SceneRefusal::stage)?
-                    .type_name()
-                    .map_err(SceneRefusal::stage)?
-                    .map(|token| token.as_str().to_owned())
-                    .unwrap_or_default();
-                Ok(ScenePrim {
-                    path: path_text,
-                    type_name,
-                })
-            })
+            .map(|path| self.stage.prim(path).map_err(SceneRefusal::stage))
             .collect()
     }
 
@@ -439,10 +467,7 @@ impl SceneStage {
 
     /// The override layer as USDA text: every edit made to the stage, and nothing of the file.
     pub fn overrides_usda(&self) -> Result<String, SceneRefusal> {
-        self.stage
-            .layer(&self.override_layer)
-            .map_err(SceneRefusal::stage)?
-            .ok_or(SceneRefusal::NoOverrideLayer)?
+        self.override_layer_handle()?
             .export_to_string()
             .map_err(SceneRefusal::stage)
     }
@@ -582,6 +607,14 @@ impl SceneStage {
             }
         }
         Ok(())
+    }
+
+    /// The override layer, as the stage holds it.
+    fn override_layer_handle(&self) -> Result<sdf::LayerHandle, SceneRefusal> {
+        self.stage
+            .layer(&self.override_layer)
+            .map_err(SceneRefusal::stage)?
+            .ok_or(SceneRefusal::NoOverrideLayer)
     }
 
     /// Point the stage's edits at the override layer.

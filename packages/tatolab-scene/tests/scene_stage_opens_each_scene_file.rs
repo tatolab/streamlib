@@ -390,3 +390,106 @@ fn a_prim_whose_translate_is_a_float_one_is_moved_and_survives_a_reopen() {
         Some([4.0, 5.0, 6.0])
     );
 }
+
+/// An override layer holding edits of a glTF scene's prims, which a USD scene lacks.
+const EDITS_OF_ANOTHER_SCENE: &str = r#"#usda 1.0
+
+over "Scene"
+{
+    over "node_helmet"
+    {
+        double3 xformOp:translate = (0, 2, 0)
+    }
+}
+
+over "World"
+{
+    over "Chair"
+    {
+        double3 xformOp:translate = (5, 0, 0)
+    }
+
+    over "Sofa"
+    {
+        double3 xformOp:translate = (1, 1, 1)
+    }
+}
+"#;
+
+#[test]
+fn edits_of_prims_the_scene_lacks_are_kept_apart_and_the_rest_apply() {
+    let folder = tempfile::tempdir().unwrap();
+    let room = written(folder.path(), "room.usda", A_ROOM_USDA.as_bytes());
+
+    let stage = SceneStage::open(
+        &room,
+        EDITS_OF_ANOTHER_SCENE,
+        &folder.path().join("scratch"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        stage.prims().unwrap(),
+        the_room_prims(),
+        "a prim only an edit names is no prim of the scene"
+    );
+    assert_eq!(
+        stage.overridden_prims_the_scene_lacks().unwrap(),
+        vec!["/World/Sofa".to_owned(), "/Scene".to_owned()],
+        "each prim the scene lacks is named once, from the topmost, in the stage's order"
+    );
+    assert_eq!(
+        stage.pose_of("/World/Chair").unwrap().unwrap().translate,
+        [5.0, 0.0, 0.0],
+        "an edit of a prim the scene has applies"
+    );
+    assert!(
+        stage.overrides_usda().unwrap().contains("node_helmet"),
+        "the edits it lacks prims for stay in the layer, for a scene that has them"
+    );
+    stage
+        .drawing()
+        .expect("the scene draws with them in the layer");
+}
+
+#[test]
+fn a_scene_with_every_prim_its_edits_name_lacks_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let room = written(folder.path(), "room.usda", A_ROOM_USDA.as_bytes());
+
+    let stage = SceneStage::open(&room, "", &folder.path().join("scratch")).unwrap();
+    stage
+        .set_pose(
+            "/World/Lamp",
+            PoseEdit {
+                translate: Some([0.0, 3.0, 0.0]),
+                ..PoseEdit::default()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(
+        stage.overridden_prims_the_scene_lacks().unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn an_over_the_scene_file_itself_holds_is_no_prim_and_no_edit_it_lacks() {
+    let folder = tempfile::tempdir().unwrap();
+    let room = written(
+        folder.path(),
+        "room.usda",
+        format!("{A_ROOM_USDA}\nover \"Extra\"\n{{\n    over \"Thing\"\n    {{\n    }}\n}}\n")
+            .as_bytes(),
+    );
+
+    let stage = SceneStage::open(&room, "", &folder.path().join("scratch")).unwrap();
+
+    assert_eq!(stage.prims().unwrap(), the_room_prims());
+    assert_eq!(
+        stage.overridden_prims_the_scene_lacks().unwrap(),
+        Vec::<String>::new(),
+        "only an edit in the override layer is one"
+    );
+}
