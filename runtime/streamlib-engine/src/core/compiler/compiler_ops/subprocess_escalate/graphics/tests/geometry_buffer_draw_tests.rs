@@ -410,6 +410,57 @@ fn a_geometry_buffer_starts_zeroed_and_a_refill_lands_only_the_bytes_it_names_wh
 }
 
 #[test]
+fn a_refill_waits_while_a_draw_holds_its_helpers_geometry_buffers() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_refill_waits_while_a_draw_holds: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let surface_id = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &[0; 8],
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let staging_surface_id = staged_in_a_pixel_buffer(&sandbox, &registry, &[7; 8]);
+
+    std::thread::scope(|scope| {
+        let held_as_a_draw_holds_it = registry.hold_the_geometry_buffers();
+        let (answer_sender, answer) = std::sync::mpsc::channel();
+        scope.spawn(|| {
+            let refilled = answered(
+                &sandbox,
+                &registry,
+                EscalateRequest::RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer {
+                    request_id: "refill-while-held".to_string(),
+                    surface_id: surface_id.clone(),
+                    staging_surface_id: staging_surface_id.clone(),
+                    byte_offset: "0".to_string(),
+                    byte_count: "8".to_string(),
+                }),
+            );
+            answer_sender.send(refilled).expect("the test is listening");
+        });
+
+        assert!(
+            answer
+                .recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "the refill answered while the geometry buffers were held"
+        );
+        assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![0; 8]);
+
+        drop(held_as_a_draw_holds_it);
+        match answer.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(EscalateResponse::Ok(_)) => {}
+            other => panic!("the refill did not land once the hold was let go: {other:?}"),
+        }
+    });
+    registry.remove_handle(&staging_surface_id);
+    assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![7; 8]);
+}
+
+#[test]
 fn a_refill_past_the_buffers_end_or_from_a_surface_this_helper_does_not_hold_is_refused_by_name() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_refill_past_the_buffers_end: no GPU — skipping");
