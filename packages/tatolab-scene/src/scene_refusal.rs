@@ -92,10 +92,10 @@ pub enum SceneRefusal {
     /// The stage's meshes, materials and lights take more records than the records texture a
     /// Scene Render draws from holds.
     #[error(
-        "the scene's meshes, materials and lights take {records} texels, more than the {most} \
+        "the scene's meshes, materials and lights take {texels} texels, more than the {most} \
          the Scene Render draws from"
     )]
-    TooManyRecordsToDraw { records: usize, most: usize },
+    TooManyRecordsToDraw { texels: usize, most: usize },
     /// The stage was opened without the override layer every edit goes to.
     #[error("the scene's stage has no override layer")]
     NoOverrideLayer,

@@ -279,7 +279,7 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
 }
 
 #[test]
-fn a_drawing_with_more_rows_than_fit_is_refused_saying_how_many_triangles_fit() {
+fn a_drawing_with_more_triangles_than_drawn_is_refused_saying_how_many_are_drawn() {
     let drawing = a_drawing();
     assert!(DrawingTextures::check_it_fits(&drawing, 1, 1).is_ok());
     let refused = DrawingTextures::check_it_fits(&drawing, 0, 1).unwrap_err();

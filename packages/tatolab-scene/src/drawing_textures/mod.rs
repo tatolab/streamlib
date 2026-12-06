@@ -203,6 +203,11 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
     }
 }
 
+/// How many corners `drawing`'s meshes hold, three to a triangle.
+fn corner_count(drawing: &SceneDrawing) -> usize {
+    drawing.meshes.iter().map(|mesh| mesh.positions.len()).sum()
+}
+
 impl DrawingTextures {
     /// Refuses `drawing` when it has more than `most_triangles` triangles, or records that
     /// would take more than `longest` rows, saying what it holds and how much fits, before
@@ -212,12 +217,7 @@ impl DrawingTextures {
         most_triangles: usize,
         longest: usize,
     ) -> Result<(), SceneRefusal> {
-        let triangles = drawing
-            .meshes
-            .iter()
-            .map(|mesh| mesh.positions.len())
-            .sum::<usize>()
-            / 3;
+        let triangles = corner_count(drawing) / 3;
         if triangles > most_triangles {
             return Err(SceneRefusal::TooLargeToDraw {
                 triangles,
@@ -229,7 +229,7 @@ impl DrawingTextures {
             + drawing.lights.len() * TEXELS_PER_LIGHT;
         if record_texels.div_ceil(DATA_TEXTURE_WIDTH) > longest {
             return Err(SceneRefusal::TooManyRecordsToDraw {
-                records: record_texels,
+                texels: record_texels,
                 most: longest * DATA_TEXTURE_WIDTH,
             });
         }
@@ -241,7 +241,7 @@ impl DrawingTextures {
     pub fn of(drawing: &SceneDrawing, earlier_atlas: Option<Arc<PackedAtlas>>) -> Self {
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
 
-        let mut vertices: Vec<f32> = Vec::new();
+        let mut vertices = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut records: Vec<Texel> = Vec::new();
         let mut bounds = Range3d::EMPTY;
         for (mesh_index, mesh) in drawing.meshes.iter().enumerate() {
@@ -256,8 +256,7 @@ impl DrawingTextures {
                 .zip(mesh.texture_coordinates.as_chunks::<3>().0)
             {
                 let [a, b, c] = triangle.map(|corner| Vec3d::from(corner.map(f64::from)));
-                let front = (b - a).cross(c - a);
-                let front = [front.x as f32, front.y as f32, front.z as f32];
+                let front = <[f64; 3]>::from((b - a).cross(c - a)).map(|axis| axis as f32);
                 for ((position, normal), coordinates) in
                     triangle.iter().zip(normals).zip(coordinates)
                 {
