@@ -240,6 +240,7 @@ def test_an_element_naming_no_card_yet_draws_nothing_and_is_not_warned_of(
 
     (draw,) = ctx.gpu_full_access.kernels[0].draws
     assert card_slots_drawn(draw) == (0, 0)
+    assert "video" not in dict(ctx.gpu_limited_access.copies), "its frames are not copied in"
     assert warnings == []
 
 

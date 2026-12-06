@@ -381,7 +381,8 @@ class _CardImages:
             if prim != self._landed_for[slot]:
                 self._newest[slot] = [None] * 3
                 self._landed_for[slot] = prim
-            if element is None:
+            if element is None or not prim:
+                # No element, or one just added whose card is not named yet: it waits quietly.
                 continue
             for index, pin in enumerate((element.video, element.mask, element.depth)):
                 frame = pin.read()
