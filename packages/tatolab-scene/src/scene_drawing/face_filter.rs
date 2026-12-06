@@ -13,6 +13,7 @@
 use openusd::gf::{self, Mat4d};
 use openusd::{sdf, tf, usd};
 
+use super::drawn_meshes::is_invisible;
 use super::{DrawnMesh, ancestors_and_self, triple_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
@@ -86,30 +87,30 @@ fn attachment_point(attachment: Option<&str>) -> [f64; 3] {
         .map_or(HEAD_CENTER, |(_, point)| *point)
 }
 
-fn attachment_of(prim: &usd::Prim) -> Option<String> {
-    prim.attribute(ATTACHMENT)
-        .get::<tf::Token>()
-        .ok()
-        .flatten()
-        .map(|token| token.as_str().to_owned())
+fn attachment_of(prim: &usd::Prim) -> Option<tf::Token> {
+    prim.attribute(ATTACHMENT).get::<tf::Token>().ok().flatten()
 }
 
-/// The world transform of the first camera of `stage`, in prim order, as Scene Render looks
-/// through, or `None` for a stage without one or whose camera is under a face anchor.
-fn the_stage_cameras_world(stage: &usd::Stage) -> Result<Option<Mat4d>, SceneRefusal> {
-    let mut first_camera = None;
+/// The path of the camera Scene Render looks through: the first visible camera of `stage`, in
+/// prim order, or `None` for a stage without one.
+pub(crate) fn first_camera_path(stage: &usd::Stage) -> Result<Option<sdf::Path>, SceneRefusal> {
     let mut paths = Vec::new();
     stage
         .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
         .map_err(SceneRefusal::stage)?;
     for path in paths {
         let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
-        if type_name_of(&prim)?.as_deref() == Some("Camera") {
-            first_camera = Some(path);
-            break;
+        if is_of_type(&prim, "Camera")? && !is_invisible(stage, &path)? {
+            return Ok(Some(path));
         }
     }
-    let Some(camera) = first_camera else {
+    Ok(None)
+}
+
+/// The world transform of the camera Scene Render looks through, or `None` for a stage without
+/// one or whose camera is under a face anchor.
+fn the_stage_cameras_world(stage: &usd::Stage) -> Result<Option<Mat4d>, SceneRefusal> {
+    let Some(camera) = first_camera_path(stage)? else {
         return Ok(None);
     };
     if face_anchor_over(stage, &camera)?.is_some() {
@@ -118,11 +119,16 @@ fn the_stage_cameras_world(stage: &usd::Stage) -> Result<Option<Mat4d>, SceneRef
     world_transform(stage, &camera).map(Some)
 }
 
-fn type_name_of(prim: &usd::Prim) -> Result<Option<String>, SceneRefusal> {
+fn is_of_type(prim: &usd::Prim, type_name: &str) -> Result<bool, SceneRefusal> {
     Ok(prim
         .type_name()
         .map_err(SceneRefusal::stage)?
-        .map(|token| token.as_str().to_owned()))
+        .is_some_and(|token| token.as_str() == type_name))
+}
+
+/// Whether `prim` is a face anchor.
+pub(crate) fn is_face_anchor(prim: &usd::Prim) -> Result<bool, SceneRefusal> {
+    is_of_type(prim, FACE_ANCHOR)
 }
 
 /// The nearest face anchor at or above `path`, if one is.
@@ -132,7 +138,7 @@ pub(crate) fn face_anchor_over(
 ) -> Result<Option<usd::Prim>, SceneRefusal> {
     for at in ancestors_and_self(path) {
         let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        if type_name_of(&prim)?.as_deref() == Some(FACE_ANCHOR) {
+        if is_face_anchor(&prim)? {
             return Ok(Some(prim));
         }
     }
@@ -158,7 +164,7 @@ pub(crate) fn face_anchor_world(
     anchor: &usd::Prim,
 ) -> Result<Mat4d, SceneRefusal> {
     let units = units_per_centimetre(stage);
-    let attached_at = attachment_point(attachment_of(anchor).as_deref());
+    let attached_at = attachment_point(attachment_of(anchor).as_ref().map(tf::Token::as_str));
     let camera = the_stage_cameras_world(stage)?.unwrap_or(Mat4d::IDENTITY);
     // Row vectors: a point under the anchor, in stage units, is taken to centimetres, to the
     // attached point of the canonical face, through the head transform in front of the camera,
@@ -182,7 +188,8 @@ pub fn drawn_head_occluder(
         .unwrap_or(HEAD_RADII_DEFAULT.map(|centimetres| centimetres * units));
     let centre = match face_anchor_over(stage, prim.path())? {
         Some(anchor) => {
-            let attached_at = attachment_point(attachment_of(&anchor).as_deref());
+            let attached_at =
+                attachment_point(attachment_of(&anchor).as_ref().map(tf::Token::as_str));
             std::array::from_fn(|axis| (HEAD_CENTER[axis] - attached_at[axis]) * units)
         }
         None => [0.0; 3],

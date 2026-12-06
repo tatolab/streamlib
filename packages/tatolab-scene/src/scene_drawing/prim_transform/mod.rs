@@ -9,7 +9,7 @@
 use openusd::gf::Mat4d;
 use openusd::{gf, sdf, tf, usd};
 
-use super::face_filter::{FACE_ANCHOR, face_anchor_world};
+use super::face_filter::{face_anchor_world, is_face_anchor};
 use super::{ancestors_and_self, number_of, triple_of};
 use crate::scene_refusal::SceneRefusal;
 
@@ -135,11 +135,7 @@ pub(crate) fn world_transform(stage: &usd::Stage, path: &sdf::Path) -> Result<Ma
     // one drops the transforms above it.
     for at in ancestors_and_self(path) {
         let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        if prim
-            .type_name()
-            .map_err(SceneRefusal::stage)?
-            .is_some_and(|type_name| type_name.as_str() == FACE_ANCHOR)
-        {
+        if is_face_anchor(&prim)? {
             return Ok(world * face_anchor_world(stage, &prim)?);
         }
         let (local, resets) = local_transform(&prim)?;

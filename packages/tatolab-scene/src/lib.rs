@@ -207,7 +207,7 @@ impl PySceneStage {
                 Some((x, y, z).into_pyobject(python)?.into_any())
             }
             Some(scene_stage::DrivenValue::Transform(numbers)) => {
-                Some(numbers.to_vec().into_pyobject(python)?.into_any())
+                Some(numbers.into_pyobject(python)?.into_any())
             }
         })
     }

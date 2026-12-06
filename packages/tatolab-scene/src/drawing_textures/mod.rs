@@ -7,7 +7,8 @@
 //! - the vertices, `FLOATS_PER_CORNER` floats a corner: its position and the index of its mesh,
 //!   its normal, its texture coordinates, and the normal of its triangle in its mesh's space;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index,
-//!   camera card or background number, display colour and kind, then each material's inputs, then each light;
+//!   camera card or background number, display colour and kind, then each material's inputs,
+//!   then each light;
 //! - the atlas, every texture a material reads packed side by side into one RGBA image, each
 //!   read naming the rectangle its texture fills.
 //!
@@ -219,8 +220,18 @@ fn card_grid_count(drawing: &SceneDrawing) -> usize {
     drawing.cards.len() + drawing.cards.iter().filter(|card| card.cast_shadow).count()
 }
 
+/// A camera background's quad, two triangles, by the texture coordinates of its corners.
+const BACKGROUND_CORNERS: [[f32; 2]; 6] = [
+    [0.0, 0.0],
+    [1.0, 0.0],
+    [1.0, 1.0],
+    [0.0, 0.0],
+    [1.0, 1.0],
+    [0.0, 1.0],
+];
+
 /// How many corners a camera background's quad takes.
-const CORNERS_PER_BACKGROUND: usize = 6;
+const CORNERS_PER_BACKGROUND: usize = BACKGROUND_CORNERS.len();
 
 /// How many mesh records `drawing` lays out: one for each mesh, head occluder, camera
 /// background and card grid.
@@ -247,23 +258,12 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
 /// A camera background as the quad the vertex stage spreads over the picture, from its
 /// texture coordinates alone.
 fn background_quad(background: &DrawnBackground) -> DrawnMesh {
-    let texture_coordinates: Vec<[f32; 2]> = vec![
-        [0.0, 0.0],
-        [1.0, 0.0],
-        [1.0, 1.0],
-        [0.0, 0.0],
-        [1.0, 1.0],
-        [0.0, 1.0],
-    ];
     DrawnMesh {
         path: background.path.clone(),
         world: Mat4d::IDENTITY,
-        positions: texture_coordinates
-            .iter()
-            .map(|&[u, v]| [u, v, 0.0])
-            .collect(),
+        positions: BACKGROUND_CORNERS.map(|[u, v]| [u, v, 0.0]).to_vec(),
         normals: vec![[0.0, 0.0, 1.0]; CORNERS_PER_BACKGROUND],
-        texture_coordinates,
+        texture_coordinates: BACKGROUND_CORNERS.to_vec(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
@@ -308,9 +308,12 @@ enum DrawnGridKind {
     Shadow { number: usize, relief: f32 },
 }
 
-/// The kinds of grid a mesh record names, in the fourth component of its display colour texel.
+/// The kind a mesh record names, in the fourth component of its display colour texel, of a
+/// surface lit and drawn in the scene: a mesh, a camera card or its shadow.
 pub const GRID_KIND_SURFACE: usize = 0;
+/// The kind of a camera background, drawn behind everything as tall as the picture.
 pub const GRID_KIND_BACKGROUND: usize = 1;
+/// The kind of a head occluder, which hides what is behind it and draws no colour.
 pub const GRID_KIND_OCCLUDER: usize = 2;
 
 impl DrawnGridKind {

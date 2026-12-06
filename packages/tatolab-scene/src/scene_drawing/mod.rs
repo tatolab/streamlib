@@ -286,8 +286,8 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
 }
 
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
-/// materials and textures they read, the lights, the camera cards, backgrounds and head occluders, and the first camera.
-/// Each texture is decoded once into `decoded` and taken from it after.
+/// materials and textures they read, the lights, the camera cards, camera backgrounds and head
+/// occluders, and the camera Scene Render looks through. Each texture is decoded once into `decoded` and taken from it after.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
     decoded: &mut DecodedTextures,
@@ -300,6 +300,7 @@ pub(crate) fn drawing_of_the_stage(
         up_axis: up_axis_of(stage),
         ..SceneDrawing::default()
     };
+    let looked_through = face_filter::first_camera_path(stage)?;
     let mut materials_by_path: HashMap<String, Option<usize>> = HashMap::new();
     let mut textures_by_path: HashMap<String, usize> = HashMap::new();
     for path in paths {
@@ -356,7 +357,7 @@ pub(crate) fn drawing_of_the_stage(
             "HeadOccluder" => drawing
                 .occluders
                 .push(face_filter::drawn_head_occluder(stage, &prim)?),
-            "Camera" if drawing.camera.is_none() => {
+            "Camera" if looked_through.as_ref() == Some(&path) => {
                 drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
             }
             light_type => {

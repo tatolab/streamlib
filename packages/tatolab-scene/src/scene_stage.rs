@@ -525,28 +525,51 @@ impl SceneStage {
             .type_name()
             .map_err(SceneRefusal::stage)?
             .map(|type_name| type_name.as_str().to_owned());
-        let value = match value.into() {
-            WiredValue::Number(number) => number,
-            WiredValue::Transform(numbers) => {
-                if declared
-                    .as_deref()
-                    .is_some_and(|type_name| type_name != MATRIX)
-                {
-                    return Err(SceneRefusal::NotDrivenByATransform {
-                        path: prim_path.to_owned(),
-                        attribute: attribute.to_owned(),
-                        type_name: declared.unwrap_or_default(),
-                    });
-                }
-                self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
-                prim.create_attribute(attribute, MATRIX)
-                    .map_err(SceneRefusal::authoring)?
-                    .set(gf::Mat4d(transposed(numbers)))
-                    .map_err(SceneRefusal::authoring)?;
-                return Ok(());
+        match value.into() {
+            WiredValue::Number(number) => {
+                self.drive_number(&prim, prim_path, attribute, declared.as_deref(), number)
             }
-        };
-        let (wired_type, type_name) = match declared.as_deref() {
+            WiredValue::Transform(numbers) => {
+                self.drive_transform(&prim, prim_path, attribute, declared, numbers)
+            }
+        }
+    }
+
+    /// Drive `prim`'s `attribute`, declared `declared` or not at all, to the transform `numbers`
+    /// writes row by row, multiplying a column, as USD's `matrix4d` takes its transpose.
+    fn drive_transform(
+        &self,
+        prim: &usd::Prim,
+        prim_path: &str,
+        attribute: &str,
+        declared: Option<String>,
+        numbers: [f64; 16],
+    ) -> Result<(), SceneRefusal> {
+        if let Some(type_name) = declared.filter(|type_name| type_name != MATRIX) {
+            return Err(SceneRefusal::NotDrivenByATransform {
+                path: prim_path.to_owned(),
+                attribute: attribute.to_owned(),
+                type_name,
+            });
+        }
+        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+        prim.create_attribute(attribute, MATRIX)
+            .map_err(SceneRefusal::authoring)?
+            .set(gf::Mat4d(transposed(numbers)))
+            .map_err(SceneRefusal::authoring)?;
+        Ok(())
+    }
+
+    /// Drive `prim`'s `attribute`, declared `declared` or not at all, to the number `value`.
+    fn drive_number(
+        &self,
+        prim: &usd::Prim,
+        prim_path: &str,
+        attribute: &str,
+        declared: Option<&str>,
+        value: f64,
+    ) -> Result<(), SceneRefusal> {
+        let (wired_type, type_name) = match declared {
             None if attribute == TRANSLATE_OP => (WiredType::Double3, "double3"),
             None => (WiredType::Double, "double"),
             Some(type_name) => (
