@@ -171,6 +171,20 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         """
         ...
 
+    def create_geometry_buffer(
+        self, data: bytes | None, usage: Sequence[str], byte_size: int | None = None
+    ) -> GeometryBuffer:
+        """A buffer a graphics draw pulls vertices or indices from: `byte_size` bytes, or `data`'s length, with `data` at its start and every other byte zero.
+
+        `usage` is some of `vertex` and `index`: a draw binds the buffer in
+        those roles and is refused in any other. Allowed while a frame runs, so
+        a node can make one when what it draws changes; it lives as long as the
+        returned object does, `write` fills it again, and the engine frees it
+        once no draw still reads it. A draw binds only the buffers its own node
+        made.
+        """
+        ...
+
 
 @runtime_backed_protocol
 class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
@@ -347,18 +361,6 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         Ray tracing is a tier a device has or lacks. Without it — every macOS
         device, since MoltenVK exposes no `VK_KHR_ray_tracing_pipeline` — this,
         `build_triangles_blas` and `build_tlas` raise naming the absent tier.
-        """
-        ...
-
-    def create_geometry_buffer(
-        self, data: bytes, usage: Sequence[str]
-    ) -> GeometryBuffer:
-        """A buffer a graphics draw pulls vertices or indices from, filled with `data`.
-
-        `usage` is some of `vertex` and `index`: a draw binds the buffer in
-        those roles and is refused in any other. Created in `setup()`, it lives
-        as long as the returned object does; the engine frees it once no draw
-        still reads it.
         """
         ...
 
@@ -637,7 +639,7 @@ class GraphicsKernel(Protocol):
 
 @runtime_backed_protocol
 class GeometryBuffer(Protocol):
-    """A vertex or index buffer the engine holds, filled once from a node's bytes."""
+    """A vertex or index buffer the engine holds, which its node fills and fills again."""
 
     @property
     def byte_size(self) -> int:
@@ -647,6 +649,18 @@ class GeometryBuffer(Protocol):
     @property
     def usage(self) -> list[str]:
         """What a draw may bind the buffer as: some of `vertex` and `index`."""
+        ...
+
+    def write(self, data: bytes, offset: int = 0) -> None:
+        """Write `data` into the buffer from byte `offset` on, leaving every other byte as it was.
+
+        A draw answered after this returns reads the new bytes; one answered
+        before it began reads the old. A write past 1 MiB lands a mebibyte at a
+        time, so a draw from another thread answered while it runs can read the
+        new bytes of the mebibytes already landed and the old of the rest.
+        Allowed while a frame runs. Bytes that do not fit raise, naming the
+        buffer's size.
+        """
         ...
 
 

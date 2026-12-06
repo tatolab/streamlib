@@ -105,6 +105,9 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "refill_device_export_staging")]
     RefillDeviceExportStaging(EscalateRequestRefillDeviceExportStaging),
 
+    #[serde(rename = "refill_geometry_buffer")]
+    RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer),
+
     #[serde(rename = "register_acceleration_structure_blas")]
     RegisterAccelerationStructureBlas(EscalateRequestRegisterAccelerationStructureBlas),
 

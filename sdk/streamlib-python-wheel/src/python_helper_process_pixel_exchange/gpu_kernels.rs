@@ -394,23 +394,6 @@ impl HelperProcessGpuExchangeClient {
         response_field(&response, "handle_id")?.extract()
     }
 
-    /// Create a buffer a draw pulls vertices or indices from, filled with
-    /// `data_hex`, and take back the surface id the parent registered it under.
-    pub(crate) fn create_geometry_buffer(
-        &self,
-        python: Python<'_>,
-        data_hex: &str,
-        usage: &[&'static str],
-    ) -> PyResult<String> {
-        let op = PyDict::new(python);
-        op.set_item("op", "create_geometry_buffer")?;
-        op.set_item("data_hex", data_hex)?;
-        op.set_item("usage", usage)?;
-        let response =
-            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
-        response_field(&response, "handle_id")?.extract()
-    }
-
     /// Hand a geometry buffer this helper created back to the parent, which
     /// frees it once no draw holds it.
     pub(crate) fn release_geometry_buffer(&self, python: Python<'_>, surface_id: &str) {

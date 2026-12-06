@@ -16,6 +16,8 @@ mod checked_out_surface;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod foreign_surface_adoption;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod geometry_buffer_refill;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod gpu_kernels;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -193,6 +195,10 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     )]
     foreign_adoptions_and_whether_a_conversion_named_them:
         Mutex<std::collections::HashMap<String, bool>>,
+    /// The pixel buffer geometry buffers are filled through, acquired at the
+    /// first refill and kept, out of its cell while a refill uses it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    geometry_buffer_staging: Mutex<Option<HelperCheckedOutPixelSurface>>,
 }
 
 impl HelperProcessGpuExchangeClient {
@@ -237,6 +243,8 @@ impl HelperProcessGpuExchangeClient {
             foreign_adoptions_and_whether_a_conversion_named_them: Mutex::new(
                 std::collections::HashMap::new(),
             ),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            geometry_buffer_staging: Mutex::new(None),
         }
     }
 }

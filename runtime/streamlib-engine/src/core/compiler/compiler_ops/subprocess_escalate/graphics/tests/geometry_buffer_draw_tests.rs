@@ -280,6 +280,45 @@ fn a_draw_binds_each_geometry_buffer_only_in_a_role_it_was_created_for() {
 }
 
 #[test]
+fn a_draw_binds_only_the_geometry_buffers_its_own_helper_holds() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_draw_binds_only_the_geometry_buffers_its_own_helper_holds: no GPU — skipping");
+        return;
+    };
+    let maker = EscalateHandleRegistry::new();
+    let vertices = create_geometry_buffer_or_panic(
+        &sandbox,
+        &maker,
+        &corner_bytes(),
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let indices = create_geometry_buffer_or_panic(
+        &sandbox,
+        &maker,
+        &index_bytes(&LEFT_HALF_QUAD_INDICES),
+        vec![EscalateGeometryBufferUsage::Index],
+    );
+    let another_helper = EscalateHandleRegistry::new();
+    let kernel_id = register_position_attribute_kernel(&sandbox, &another_helper);
+    let _target = registered_colour_target(&sandbox, "foreign-geometry-target");
+    let message = refusal_message(draw(
+        &sandbox,
+        &another_helper,
+        indexed_quad_draw_req(
+            &kernel_id,
+            "foreign-geometry-target",
+            &vertices,
+            &indices,
+            LEFT_HALF_QUAD_INDICES.len() as u32,
+        ),
+    ));
+    assert!(
+        message.contains("not a geometry buffer this helper holds"),
+        "{message}"
+    );
+}
+
+#[test]
 fn a_geometry_buffer_holds_the_helpers_bytes_until_its_handle_is_released() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_geometry_buffer_holds_the_helpers_bytes: no GPU — skipping");
@@ -335,6 +374,177 @@ fn a_geometry_buffer_holds_the_helpers_bytes_until_its_handle_is_released() {
     );
 }
 
+/// The bytes the geometry buffer `surface_id` holds now.
+fn bytes_held_by(sandbox: &GpuContextLimitedAccess, surface_id: &str) -> Vec<u8> {
+    let buffer = sandbox
+        .host_inner()
+        .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
+        .expect("the geometry buffer resolves by its surface id");
+    // SAFETY: the buffer's persistent mapping is `byte_size` bytes long.
+    unsafe { std::slice::from_raw_parts(buffer.mapped_ptr(), buffer.byte_size() as usize) }.to_vec()
+}
+
+#[test]
+fn a_geometry_buffer_starts_zeroed_and_a_refill_lands_only_the_bytes_it_names_where_it_names() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_geometry_buffer_starts_zeroed: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let surface_id = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &[0; 16],
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![0; 16]);
+
+    match refill_geometry_buffer(&sandbox, &registry, &surface_id, 4, &[1, 2, 3, 4]) {
+        EscalateResponse::Ok(_) => {}
+        other => panic!("the refill failed: {other:?}"),
+    }
+    assert_eq!(
+        bytes_held_by(&sandbox, &surface_id),
+        [vec![0; 4], vec![1, 2, 3, 4], vec![0; 8]].concat()
+    );
+}
+
+#[test]
+fn a_refill_waits_while_a_draw_holds_its_helpers_geometry_buffers() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_refill_waits_while_a_draw_holds: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let surface_id = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &[0; 8],
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let staging_surface_id = staged_in_a_pixel_buffer(&sandbox, &registry, &[7; 8]);
+
+    std::thread::scope(|scope| {
+        let held_as_a_draw_holds_it = registry.hold_the_geometry_buffers();
+        let (answer_sender, answer) = std::sync::mpsc::channel();
+        scope.spawn({
+            let (sandbox, registry) = (&sandbox, &registry);
+            let (surface_id, staging_surface_id) = (surface_id.clone(), staging_surface_id.clone());
+            move || {
+                let refilled = answered(
+                    sandbox,
+                    registry,
+                    EscalateRequest::RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer {
+                        request_id: "refill-while-held".to_string(),
+                        surface_id,
+                        staging_surface_id,
+                        byte_offset: "0".to_string(),
+                        byte_count: "8".to_string(),
+                    }),
+                );
+                answer_sender.send(refilled).expect("the test is listening");
+            }
+        });
+
+        assert!(
+            answer
+                .recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "the refill answered while the geometry buffers were held"
+        );
+        assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![0; 8]);
+
+        drop(held_as_a_draw_holds_it);
+        match answer.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(EscalateResponse::Ok(_)) => {}
+            other => panic!("the refill did not land once the hold was let go: {other:?}"),
+        }
+    });
+    registry.remove_handle(&staging_surface_id);
+    assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![7; 8]);
+}
+
+#[test]
+fn a_refill_past_the_buffers_end_or_from_a_surface_this_helper_does_not_hold_is_refused_by_name() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_refill_past_the_buffers_end: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let surface_id = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &[0; 8],
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let message = refusal_message(refill_geometry_buffer(
+        &sandbox,
+        &registry,
+        &surface_id,
+        6,
+        &[1, 2, 3, 4],
+    ));
+    assert!(
+        message.contains("do not fit the geometry buffer"),
+        "{message}"
+    );
+    assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![0; 8]);
+
+    let another_helper = EscalateHandleRegistry::new();
+    let message = refusal_message(refill_geometry_buffer(
+        &sandbox,
+        &another_helper,
+        &surface_id,
+        0,
+        &[1],
+    ));
+    assert!(
+        message.contains("not a geometry buffer this helper holds"),
+        "{message}"
+    );
+
+    let storage = answered(
+        &sandbox,
+        &registry,
+        EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
+            request_id: "acquire-tensor".to_string(),
+            dtype: "uint8".to_string(),
+            shape: vec![8],
+            node_output_pool: None,
+        }),
+    );
+    let EscalateResponse::Ok(storage) = storage else {
+        panic!("acquiring a tensor storage buffer failed: {storage:?}");
+    };
+    let message = refusal_message(refill_geometry_buffer(
+        &sandbox,
+        &registry,
+        &storage.handle_id,
+        0,
+        &[1],
+    ));
+    assert!(
+        message.contains("not a geometry buffer this helper holds"),
+        "a tensor storage buffer is no geometry buffer: {message}"
+    );
+
+    let message = refusal_message(answered(
+        &sandbox,
+        &registry,
+        EscalateRequest::RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer {
+            request_id: "refill-from-nothing".to_string(),
+            surface_id: surface_id.clone(),
+            staging_surface_id: "no-such-staging".to_string(),
+            byte_offset: "0".to_string(),
+            byte_count: "1".to_string(),
+        }),
+    ));
+    assert!(
+        message.contains("names no pixel buffer this helper holds"),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_geometry_buffer_with_no_bytes_or_no_usage_is_refused_by_name() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -348,7 +558,7 @@ fn a_geometry_buffer_with_no_bytes_or_no_usage_is_refused_by_name() {
         &[],
         vec![EscalateGeometryBufferUsage::Vertex],
     ));
-    assert!(message.contains("data_hex is empty"), "{message}");
+    assert!(message.contains("byte_size is 0"), "{message}");
 
     let message = refusal_message(create_geometry_buffer(
         &sandbox,

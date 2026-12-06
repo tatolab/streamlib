@@ -15,7 +15,6 @@ use streamlib_scope::CallTooSlowForAFrame;
 use crate::python_helper_process_pixel_exchange::{
     HelperProcessGraphicsKernelRegistration, HelperProcessRayTracingKernelRegistration,
 };
-use crate::python_node_context::PythonGeometryBuffer;
 use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
@@ -23,11 +22,14 @@ use crate::python_node_context::kernel_wire_encoding::{
     GraphicsPipelineStateArguments, RAY_TRACING_BINDING_KIND_WIRE_NAMES,
     RAY_TRACING_SHADER_STAGE_WIRE_BITS, declared_staged_kernel_bindings_to_wire,
     encode_little_endian_f32_hex, encode_little_endian_u32_hex, encode_lowercase_hex,
-    geometry_buffer_usage_to_wire, graphics_pipeline_state_to_wire,
-    ray_tracing_shader_groups_to_wire, ray_tracing_stages_to_wire, tlas_instances_to_wire,
+    graphics_pipeline_state_to_wire, ray_tracing_shader_groups_to_wire, ray_tracing_stages_to_wire,
+    tlas_instances_to_wire,
 };
 use crate::python_node_context::kernels::{
     PythonAccelerationStructureHandle, PythonGraphicsKernel, PythonRayTracingKernel,
+};
+use crate::python_node_context::{
+    PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
 };
 use crate::python_node_scope::raised_while_a_frame_runs;
 
@@ -189,36 +191,28 @@ impl PythonGpuContextFullAccess {
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 
-    /// Create a buffer a graphics draw pulls vertices or indices from, filled
-    /// with `data`.
+    /// Create a buffer a graphics draw pulls vertices or indices from, of
+    /// `byte_size` bytes, or of `data`'s length, with `data` written at its
+    /// start and every other byte zero.
     ///
     /// `usage` is some of `"vertex"` and `"index"`: a draw binds the buffer in
-    /// those roles and is refused in any other. Created once in `setup()`, it
-    /// lives as long as the returned object does.
-    #[pyo3(signature = (data, usage))]
+    /// those roles and is refused in any other. Allowed while a frame runs; it
+    /// lives as long as the returned object does, and `write` fills it again.
+    #[pyo3(signature = (data, usage, byte_size = None))]
     fn create_geometry_buffer(
         &self,
         python: Python<'_>,
-        data: &[u8],
+        data: Option<&[u8]>,
         usage: Vec<String>,
+        byte_size: Option<u64>,
     ) -> PyResult<PythonGeometryBuffer> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(exchange_client) = &self.helper_process_exchange_client {
-            let usage = geometry_buffer_usage_to_wire(&usage)?;
-            let surface_id = exchange_client.create_geometry_buffer(
-                python,
-                &encode_lowercase_hex(data),
-                &usage,
-            )?;
-            return Ok(PythonGeometryBuffer {
-                surface_id,
-                byte_size: data.len() as u64,
-                usage,
-                helper_process_exchange_client: Some(Arc::clone(exchange_client)),
-            });
-        }
-        let _ = (python, data, usage);
-        Err(gpu_unreachable_from_a_helper_process_error())
+        create_geometry_buffer_through_the_helper_process_exchange(
+            self.helper_process_exchange_client.as_ref(),
+            python,
+            data,
+            &usage,
+            byte_size,
+        )
     }
 
     /// Build a ray-tracing kernel from Slang sources, or from pre-compiled

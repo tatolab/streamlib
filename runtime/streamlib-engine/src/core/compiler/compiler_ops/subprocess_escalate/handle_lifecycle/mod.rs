@@ -179,9 +179,23 @@ pub(crate) struct EscalateHandleRegistry {
     /// every helper's registrations, so this is how a torn-down helper's are
     /// let go of.
     compute_kernel_registrations_held_for_the_helper: Mutex<HashMap<String, usize>>,
+    /// Held by a draw from the check of its geometry until its fence, and by
+    /// a refill for its copy: a helper answers escalate requests on more than
+    /// one worker, and a refill landing between a draw's index check and the
+    /// GPU's read would let the GPU read past a vertex buffer.
+    geometry_buffers_read_or_written: Mutex<()>,
 }
 
 impl EscalateHandleRegistry {
+    /// Hold this helper's geometry buffers against every other draw and
+    /// refill of theirs until the guard drops. Recovers from poisoning: the
+    /// guard protects no data of its own.
+    pub(crate) fn hold_the_geometry_buffers(&self) -> MutexGuard<'_, ()> {
+        self.geometry_buffers_read_or_written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     #[cfg(test)]
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self::default())
@@ -370,7 +384,6 @@ impl EscalateHandleRegistry {
     }
 
     /// Read the one-off held under `handle_id` with the registry's lock held.
-    #[cfg(test)]
     pub(crate) fn read_the_one_off_held_under<Answer>(
         &self,
         handle_id: &str,

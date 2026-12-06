@@ -77,6 +77,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::OpenDeviceExportStaging(p) => Some(&p.request_id),
         EscalateRequest::ReadInboundLinkStreamFacts(p) => Some(&p.request_id),
         EscalateRequest::RefillDeviceExportStaging(p) => Some(&p.request_id),
+        EscalateRequest::RefillGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::CopyDeviceExportStagingBackToSurface(p) => Some(&p.request_id),
         EscalateRequest::RegisterComputeKernel(p) => Some(&p.request_id),
         EscalateRequest::RunComputeKernel(p) => Some(&p.request_id),
@@ -253,12 +254,15 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RegisterGraphicsKernel(req) => {
             Some(graphics::handle_register_graphics_kernel(sandbox, rid, req))
         }
-        EscalateRequest::RunGraphicsDraw(req) => {
-            Some(graphics::handle_run_graphics_draw(sandbox, rid, req))
-        }
+        EscalateRequest::RunGraphicsDraw(req) => Some(graphics::handle_run_graphics_draw(
+            sandbox, registry, rid, req,
+        )),
         EscalateRequest::CreateGeometryBuffer(req) => Some(
             graphics::handle_create_geometry_buffer(sandbox, registry, rid, req),
         ),
+        EscalateRequest::RefillGeometryBuffer(req) => {
+            Some(graphics::handle_refill_geometry_buffer(registry, rid, req))
+        }
         EscalateRequest::RegisterAccelerationStructureBlas(req) => Some(
             ray_tracing::handle_register_acceleration_structure_blas(sandbox, registry, rid, req),
         ),

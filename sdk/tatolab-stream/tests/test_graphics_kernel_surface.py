@@ -10,7 +10,12 @@ conformance gate.
 
 import inspect
 
-from tatolab.stream import GeometryBuffer, GpuContextFullAccess, GraphicsKernel
+from tatolab.stream import (
+    GeometryBuffer,
+    GpuContextFullAccess,
+    GpuContextLimitedAccess,
+    GraphicsKernel,
+)
 
 
 def test_a_draw_binds_vertex_and_index_buffers_and_an_optional_depth_target():
@@ -43,7 +48,10 @@ def test_a_graphics_kernel_declares_vertex_input_and_depth_but_no_multisample_st
     )
 
 
-def test_a_geometry_buffer_is_made_from_bytes_for_named_roles():
-    parameters = inspect.signature(GpuContextFullAccess.create_geometry_buffer).parameters
-    assert list(parameters) == ["self", "data", "usage"]
-    assert {"byte_size", "usage"} <= set(dir(GeometryBuffer))
+def test_a_geometry_buffer_is_made_on_either_access_from_bytes_or_a_size_and_written_again():
+    for access in (GpuContextFullAccess, GpuContextLimitedAccess):
+        parameters = inspect.signature(access.create_geometry_buffer).parameters
+        assert list(parameters) == ["self", "data", "usage", "byte_size"]
+        assert parameters["byte_size"].default is None
+    assert {"byte_size", "usage", "write"} <= set(dir(GeometryBuffer))
+    assert list(inspect.signature(GeometryBuffer.write).parameters) == ["self", "data", "offset"]

@@ -630,6 +630,69 @@ def IndexedQuadsFrameProducer(
     return _send_the_rendered_frame_each_tick(video_to_downstream, _color_target)
 
 
+# Indices laid this far into their buffer straddle the first mebibyte, the most
+# one refill round trip carries, so they land only if the write is cut and laid
+# back together in order.
+INDICES_STRADDLING_THE_FIRST_MEBIBYTE_FROM = (1 << 20) // 2 - 3
+
+
+@node(execution="continuous", interval_ms=10)
+def RefilledIndexedQuadsFrameProducer(
+    *,
+    video_to_downstream: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
+    ctx: RuntimeContextFullAccess,
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Draws the two halves as indexed quads out of geometry buffers it makes
+    and fills while its first frame runs: the vertices written wrong first, then
+    right in two halves, and the indices past the first mebibyte of theirs."""
+
+    try:
+        kernel = _indexed_quads_kernel(ctx.gpu_full_access)
+    except BaseException:
+        _report(lambda: {"failure": "the producer: " + traceback.format_exc()})
+        raise
+    color_target = None
+
+    def draw_once(frame_ctx: RuntimeContextLimitedAccess) -> None:
+        nonlocal color_target
+        gpu = frame_ctx.gpu_limited_access
+        vertex_bytes = _indexed_quads_vertex_bytes()
+        vertices = gpu.create_geometry_buffer(None, ["vertex"], byte_size=len(vertex_bytes))
+        vertices.write(b"\xff" * len(vertex_bytes))
+        half = len(vertex_bytes) // 2
+        vertices.write(vertex_bytes[half:], offset=half)
+        vertices.write(vertex_bytes[:half])
+        index_bytes = (
+            bytes(2 * INDICES_STRADDLING_THE_FIRST_MEBIBYTE_FROM)
+            + numpy.array(INDEXED_QUADS_INDICES, dtype=numpy.uint16).tobytes()
+        )
+        indices = gpu.create_geometry_buffer(index_bytes, ["index"])
+        color_target = NodeOutputTextureRing(
+            COLOR_ATTACHMENT_FORMAT, COLOR_TARGET_TEXTURE_USAGE, depth=1
+        ).next_texture_for_this_frame(gpu, SURFACE_WIDTH, SURFACE_HEIGHT)
+        kernel.draw(
+            bindings={},
+            color_targets=[color_target],
+            extent=(SURFACE_WIDTH, SURFACE_HEIGHT),
+            vertex_buffers=[vertices],
+            index_buffer=indices,
+            index_type="uint16",
+            index_count=len(INDEXED_QUADS_INDICES),
+            first_index=INDICES_STRADDLING_THE_FIRST_MEBIBYTE_FROM,
+        )
+
+    def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
+        if color_target is None:
+            try:
+                draw_once(frame_ctx)
+            except BaseException:
+                _report(lambda: {"failure": "the producer's frame: " + traceback.format_exc()})
+                raise
+        _send_the_rendered_frame_each_tick(video_to_downstream, color_target)(frame_ctx)
+
+    return each_frame
+
+
 # A depth target is one pass's own attachment, acquired by the node that draws.
 DEPTH_TARGET_FORMAT = "depth32_float"
 DEPTH_TARGET_USAGE = ["depth_attachment"]

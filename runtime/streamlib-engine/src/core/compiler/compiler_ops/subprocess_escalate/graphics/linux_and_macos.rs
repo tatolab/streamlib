@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
@@ -257,7 +258,7 @@ pub(in super::super) fn handle_register_graphics_kernel(
 /// retired and the writes to the colour targets are visible to any later
 /// submission on the same device.
 ///
-/// Vertex and index buffers are geometry buffers the helper created, each
+/// Vertex and index buffers are geometry buffers the drawing helper holds, each
 /// checked against the kernel's vertex input before anything binds; see
 /// [`resolve_and_check_the_geometry_of_one_draw`].
 ///
@@ -272,6 +273,7 @@ pub(in super::super) fn handle_register_graphics_kernel(
 /// kernel's own bindings so the caller can see what it should have supplied.
 pub(in super::super) fn handle_run_graphics_draw(
     sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
     rid: String,
     req: EscalateRequestRunGraphicsDraw,
 ) -> EscalateResponse {
@@ -308,6 +310,7 @@ pub(in super::super) fn handle_run_graphics_draw(
         .and_then(|mut held_kernel| {
             bind_and_render_graphics_kernel(
                 host_gpu_context,
+                registry,
                 &mut held_kernel,
                 &req,
                 &push_constants,
@@ -339,6 +342,7 @@ pub(in super::super) fn handle_run_graphics_draw(
 /// every caller of the cache, so the whole draw runs under the held draw lock.
 pub(super) fn bind_and_render_graphics_kernel(
     host_gpu_context: &crate::core::context::GpuContext,
+    registry: &EscalateHandleRegistry,
     held_kernel: &mut GraphicsKernelHeldForOneDraw<'_>,
     req: &EscalateRequestRunGraphicsDraw,
     push_constants: &[u8],
@@ -372,9 +376,10 @@ pub(super) fn bind_and_render_graphics_kernel(
         .collect();
     let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)?;
     // Resolved and checked before anything binds, and held across the render
-    // so no buffer a draw reads is freed under it.
+    // so no buffer a draw reads is freed or refilled under it.
+    let _geometry_held_against_a_refill = registry.hold_the_geometry_buffers();
     let geometry =
-        resolve_and_check_the_geometry_of_one_draw(host_gpu_context, kernel.vertex_input(), req)?;
+        resolve_and_check_the_geometry_of_one_draw(registry, kernel.vertex_input(), req)?;
 
     // Held across the render, not consumed by the bind loop: a registration is
     // a refcount on the texture the descriptor set now points at, and dropping

@@ -60,6 +60,9 @@ PROBE_STREAMS = {
         graphics_kernel_streams.indexed_quads_frame_read_through_cpu_downstream
     ),
     "GeometryBufferRefusalProbe": graphics_kernel_streams.geometry_buffer_refusal_probe_alone,
+    "RefilledIndexedQuadsFrameReader": (
+        graphics_kernel_streams.refilled_indexed_quads_frame_read_through_cpu_downstream
+    ),
 }
 
 
@@ -130,6 +133,18 @@ def test_a_python_node_draws_indexed_quads_out_of_its_own_geometry_buffers(
     the halves read back exactly only if the indices, both attributes and the
     stride all reached the pipeline."""
     assert_the_two_halves(run_probe(start_tatolabd_running_stream, "IndexedQuadsFrameReader"))
+
+
+@pytest.mark.requires_gpu
+def test_a_python_node_fills_its_geometry_buffers_again_while_a_frame_runs(
+    start_tatolabd_running_stream,
+):
+    """The same two quads, out of buffers made and written in a frame: the
+    halves read back exactly only if each write landed where it said, the last
+    over the first, and the indices cut across round trips came back whole."""
+    assert_the_two_halves(
+        run_probe(start_tatolabd_running_stream, "RefilledIndexedQuadsFrameReader")
+    )
 
 
 @pytest.mark.requires_gpu
