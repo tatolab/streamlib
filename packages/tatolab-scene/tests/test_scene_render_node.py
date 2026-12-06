@@ -140,7 +140,7 @@ class GpuStandIn:
         self.buffers: "list[GeometryBufferStandIn]" = []
         self.copies: "list[tuple[str, TextureStandIn]]" = []
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
-        # `"geometry"` for the next geometry buffer.
+        # `"geometry"` for the next geometry buffer, or `"copy"` for the next copy.
         self.refusing: "str | None" = None
 
     def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
@@ -152,6 +152,9 @@ class GpuStandIn:
         return buffer
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
+        if self.refusing == "copy":
+            self.refusing = None
+            raise RuntimeError("the GPU refused a copy")
         self.copies.append((source_surface_id, destination))
 
     def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
@@ -431,7 +434,7 @@ def test_a_moved_prim_writes_the_records_texture_alone(tmp_path: Path):
     atlas, card_video_stand_in = [
         texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"
     ]
-    assert card_video_stand_in.writes == 0
+    assert card_video_stand_in.width == 1
     assert (vertices.writes, indices.writes, records.writes, atlas.writes) == (1, 1, 2, 1)
 
 
@@ -1018,6 +1021,12 @@ class CardElement:
         self.mask = FramesArriving(*([mask] if mask else []))
         self.depth = FramesArriving()
 
+    def with_prim(self, prim: str) -> "CardElement":
+        """This element, its pins as they are, naming `prim` instead."""
+        renamed = CardElement(prim)
+        renamed.video, renamed.mask, renamed.depth = self.video, self.mask, self.depth
+        return renamed
+
 
 def the_room_with_cards(tmp_path: Path) -> Path:
     room = tmp_path / "cards.usda"
@@ -1118,3 +1127,50 @@ def test_the_scene_render_declares_cards_as_a_pin_group_of_video_mask_and_depth_
     }
     assert formats == {"video": ["rgba8_unorm"], "mask": ["r8_unorm"], "depth": ["r32_float"]}
     assert declared["prim"].form == "field" and declared["prim"].default == ""
+
+
+def test_a_slot_with_no_frames_binds_an_empty_video_a_mask_that_shows_all_and_a_depth_all_far(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    bound = ctx.gpu_full_access.kernels[0].draws[0]["bindings"]
+    video, mask, depth = (bound[name] for name in card_binding_names(0))
+    assert (video.writes, mask.writes, depth.writes) == (1, 1, 1)
+    assert not video.pixels.any() and (mask.pixels == 255).all() and not depth.pixels.any()
+
+
+def test_a_frame_the_gpu_refuses_to_copy_in_is_skipped_with_a_warning_and_the_frame_before_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
+    element = CardElement("/World/Guest", video=Frame("first-video"))
+    each_frame, ctx, states, _, _ = a_scene_render(cards=ValueInput([element]))
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    first = dict(ctx.gpu_limited_access.copies)["first-video"]
+
+    element.video.waiting.append(Frame("second-video"))
+    ctx.gpu_limited_access.refusing = "copy"
+    each_frame(ctx)
+
+    draw = ctx.gpu_full_access.kernels[0].draws[-1]
+    assert draw["bindings"]["card_video_0"] is first
+    assert card_slots_drawn(draw) == (1 << 8, 0)
+    assert warnings == ["Scene Render skips a frame of '/World/Guest''s video: the GPU refused a copy"]
+
+
+def test_a_slot_whose_element_names_another_card_shows_none_of_the_frames_landed_before(tmp_path: Path):
+    element = CardElement("/World/Guest", video=Frame("guest-video"))
+    cards = ValueInput([element])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    cards.value = [element.with_prim("/World/Presenter")]
+    each_frame(ctx)
+
+    draw = ctx.gpu_full_access.kernels[0].draws[-1]
+    assert card_slots_drawn(draw) == (0, 0), "the Presenter waits for a video of its own"
+    assert draw["bindings"]["card_video_0"].width == 1

@@ -582,7 +582,21 @@ fn a_shadow_is_left_out_of_the_bounds_the_scene_is_framed_by() {
     let without = DrawingTextures::of(&drawing, None).bounds.unwrap();
 
     assert_eq!(with_shadow, without);
-    assert_eq!(with_shadow.max(), [3.0, 2.0, 3.0].into());
+    assert_eq!(with_shadow.max().y, 2.0);
+}
+
+#[test]
+fn the_bounds_reach_as_wide_as_a_wide_video_and_as_far_out_as_a_cards_relief() {
+    let bounds = DrawingTextures::of(&a_drawing_with_cards(), None)
+        .bounds
+        .unwrap();
+
+    let half_width = 2.0 * f64::from(CARD_WIDEST_ASPECT) / 2.0;
+    assert!((bounds.min().x + half_width).abs() < 1e-6, "{bounds:?}");
+    assert!(
+        (bounds.max().z - 3.25).abs() < 1e-6,
+        "the far card's relief: {bounds:?}"
+    );
 }
 
 #[test]

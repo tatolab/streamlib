@@ -228,16 +228,42 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
         + card_grid_count(drawing) * CORNERS_PER_CARD
 }
 
+/// The widest a card's video is taken to be for its height, as 16:9 is, for the bounds a
+/// scene is framed by: the vertex stage widens the card to its video's shape, which the
+/// drawing does not know.
+const CARD_WIDEST_ASPECT: f32 = 16.0 / 9.0;
+
+/// The corners of the box `card` can reach in its own space: as wide as the widest video it
+/// is taken to show, as tall as its height, and out along its front as far as its relief
+/// pushes it.
+fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
+    let half_width = card.height * CARD_WIDEST_ASPECT / 2.0;
+    let out = [card.relief.min(0.0), card.relief.max(0.0)];
+    std::array::from_fn(|corner| {
+        let across = if corner & 1 == 0 {
+            -half_width
+        } else {
+            half_width
+        };
+        let up = if corner & 2 == 0 { 0.0 } else { card.height };
+        let toward_the_front = out[corner >> 2];
+        match up_axis {
+            UpAxis::Y => [across, up, toward_the_front],
+            UpAxis::Z => [across, -toward_the_front, up],
+        }
+    })
+}
+
 /// What one drawn grid of triangles is: a mesh of the stage, a camera card by its number from
 /// 0, or the shadow of one.
 #[derive(Debug, Clone, Copy)]
-enum Drawn {
+enum DrawnGridKind {
     Mesh,
     Card { number: usize, relief: f32 },
     Shadow { number: usize, relief: f32 },
 }
 
-impl Drawn {
+impl DrawnGridKind {
     /// The card and relief its mesh record holds for the shaders: 0 for a mesh, a card's number
     /// from 1, and that number negated for its shadow.
     fn card_and_relief(self) -> [f32; 2] {
@@ -340,20 +366,20 @@ impl DrawingTextures {
         let drawn = drawing
             .meshes
             .iter()
-            .map(|mesh| (mesh, Drawn::Mesh))
+            .map(|mesh| (mesh, DrawnGridKind::Mesh))
             .chain(cards.clone().map(|(number, (card, grid))| {
                 let relief = card.relief;
-                (grid, Drawn::Card { number, relief })
+                (grid, DrawnGridKind::Card { number, relief })
             }))
             .chain(cards.filter(|(_, (card, _))| card.cast_shadow).map(
                 |(number, (card, grid))| {
                     let relief = card.relief;
-                    (grid, Drawn::Shadow { number, relief })
+                    (grid, DrawnGridKind::Shadow { number, relief })
                 },
             ));
         let mut mesh_paths = Vec::with_capacity(drawing.meshes.len() + card_grid_count(drawing));
-        for (mesh_index, (mesh, what)) in drawn.enumerate() {
-            let a_shadow = matches!(what, Drawn::Shadow { .. });
+        for (mesh_index, (mesh, grid_kind)) in drawn.enumerate() {
+            let a_shadow = matches!(grid_kind, DrawnGridKind::Shadow { .. });
             // Each triangle's corners wind counter-clockwise around its front in the mesh's
             // own space, so the normal of that front is the same for all three.
             for ((triangle, normals), coordinates) in mesh
@@ -389,11 +415,17 @@ impl DrawingTextures {
                 records.push([a, b, c, 0.0]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
-            let [card, relief] = what.card_and_relief();
+            let [card, relief] = grid_kind.card_and_relief();
             records.push([material, flag(mesh.double_sided), card, relief]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, 0.0]);
             mesh_paths.push(mesh.path.clone());
+        }
+
+        for card in &drawing.cards {
+            for corner in card_reach(card, drawing.up_axis) {
+                bounds.extend_by(card.world.transform(corner.map(f64::from).into()));
+            }
         }
 
         let first_material_texel = records.len();

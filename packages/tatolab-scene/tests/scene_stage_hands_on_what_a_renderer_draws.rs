@@ -477,3 +477,19 @@ fn a_camera_card_prim_hands_on_where_it_stands_and_its_height_relief_and_shadow(
         "a card that authors nothing stands a person's height, in a little relief, casting a shadow"
     );
 }
+
+#[test]
+fn a_wire_turns_off_the_shadow_of_a_card_that_authors_no_cast_shadow() {
+    let folder = tempfile::tempdir().unwrap();
+    let set = folder.path().join("set.usda");
+    std::fs::write(&set, A_SET_WITH_CAMERA_CARDS_USDA).unwrap();
+    let stage = opened(&set, folder.path());
+
+    stage.drive("/Set/Guest", "castShadow", 0.0).unwrap();
+    let wired_off = stage.drawing().unwrap().cards[1].cast_shadow;
+    stage.drive("/Set/Guest", "castShadow", 1.0).unwrap();
+    let wired_on = stage.drawing().unwrap().cards[1].cast_shadow;
+
+    assert!(!wired_off);
+    assert!(wired_on);
+}

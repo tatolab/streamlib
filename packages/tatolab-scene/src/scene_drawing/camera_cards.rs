@@ -26,6 +26,9 @@ pub fn drawn_card(stage: &usd::Stage, prim: &usd::Prim) -> Result<DrawnCard, Sce
         world: world_transform(stage, prim.path())?,
         height: number("height").unwrap_or(CARD_HEIGHT_DEFAULT).max(0.0),
         relief: number("relief").unwrap_or(CARD_RELIEF_DEFAULT),
-        cast_shadow: bool_of(&prim.attribute("castShadow")).unwrap_or(true),
+        // A wire into a card that authors no `castShadow` drives it as a number.
+        cast_shadow: bool_of(&prim.attribute("castShadow"))
+            .or_else(|| number("castShadow").map(|on| on >= 0.5))
+            .unwrap_or(true),
     })
 }

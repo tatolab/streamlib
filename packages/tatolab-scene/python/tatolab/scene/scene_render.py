@@ -103,6 +103,7 @@ CARD_VIDEO_FORMAT = "rgba8_unorm"
 CARD_MASK_FORMAT = "r8_unorm"
 CARD_DEPTH_FORMAT = "r32_float"
 CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
+CARD_IMAGE_KINDS = ("video", "mask", "depth")
 
 #: The colour pass lays a camera card's shadow over what it falls on; everything else it draws
 #: is opaque.
@@ -347,34 +348,49 @@ class _CardImages:
             for _ in range(CARD_IMAGE_SLOTS)
         ]
         self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
+        # The card prim each slot's frames were landed for, so a slot whose element names
+        # another card shows none of the frames landed for the one before.
+        self._landed_for: "list[str | None]" = [None] * CARD_IMAGE_SLOTS
         self._stand_ins: "list[Any] | None" = None
 
     def _stand_ins_for(self, gpu: Any) -> "list[Any]":
         if self._stand_ins is None:
             stand_ins = [gpu.acquire_texture(1, 1, image_format, SAMPLED_USAGE) for image_format in CARD_IMAGE_FORMATS]
-            mask = stand_ins[1]
-            mask.lock(read_only=False)
-            try:
-                mask.as_numpy()[...] = 255
-            finally:
-                mask.unlock()
+            # An empty video, a mask that shows everything and a depth picture that is all far.
+            for stand_in, fill in zip(stand_ins, (0, 255, 0.0)):
+                stand_in.lock(read_only=False)
+                try:
+                    stand_in.as_numpy()[...] = fill
+                finally:
+                    stand_in.unlock()
             self._stand_ins = stand_ins
         return self._stand_ins
 
-    def land(self, gpu: Any, elements: "list[Any]") -> None:
-        """Copy each slot's newest frames in, and forget the frames of a slot no element holds."""
+    def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
+        """Copy each slot's newest frames in, and forget the frames of a slot no element holds
+        or whose element names another card. Returns why each frame the GPU refused to copy in
+        was skipped; the slot keeps the frame before it."""
+        refused: "list[str]" = []
         for slot in range(CARD_IMAGE_SLOTS):
-            if slot >= len(elements):
+            element = elements[slot] if slot < len(elements) else None
+            prim = element.prim if element is not None else None
+            if prim != self._landed_for[slot]:
                 self._newest[slot] = [None] * 3
+                self._landed_for[slot] = prim
+            if element is None:
                 continue
-            element = elements[slot]
             for index, pin in enumerate((element.video, element.mask, element.depth)):
                 frame = pin.read()
                 if frame is None:
                     continue
-                landing = self._rings[slot][index].next_texture_for_this_frame(gpu, frame.width, frame.height)
-                gpu.copy_surface_to_surface(frame.surface_id, landing)
+                try:
+                    landing = self._rings[slot][index].next_texture_for_this_frame(gpu, frame.width, frame.height)
+                    gpu.copy_surface_to_surface(frame.surface_id, landing)
+                except RuntimeError as refusal:
+                    refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
+                    continue
                 self._newest[slot][index] = landing
+        return refused
 
     def has_video(self, slot: int) -> bool:
         return self._newest[slot][0] is not None
@@ -779,7 +795,10 @@ def SceneRender(
         nonlocal drawn_this_frame, card_slots
         gpu = ctx.gpu_limited_access
         elements = list(cards.get())
-        card_images.land(gpu, elements)
+        for refusal in card_images.land(gpu, elements):
+            if refusal not in warned_cards:
+                warned_cards.add(refusal)
+                log.warning(refusal)
         card_paths = list(drawing_textures.card_paths)
         for index, element in enumerate(elements):
             if index >= CARD_IMAGE_SLOTS:
