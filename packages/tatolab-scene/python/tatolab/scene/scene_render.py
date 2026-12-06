@@ -8,8 +8,8 @@ steers, with the prim drawn at a point of that view picked.
 The node opens the same stage the Scene node linked to it holds, from the `SceneState` it sends,
 in its own process: a change of the override layer is made on the open stage without reading the
 scene file again, and each attribute a wire drives is driven the same way. Each change lays the
-stage's drawing out again as the textures its shaders read, and every frame draws the whole
-scene in one draw for each picture.
+stage's drawing out again as the vertices and textures its shaders read, and every frame draws
+the whole scene in one draw for each picture.
 """
 
 from __future__ import annotations
@@ -60,8 +60,22 @@ __all__ = ["SceneRender"]
 
 RENDER_TEXTURE_FORMAT = "rgba8_unorm"
 DEPTH_TEXTURE_FORMAT = "r32_float"
-#: The corners and records textures: four floats a texel.
+#: The records texture: four floats a texel.
 DATA_TEXTURE_FORMAT = "rgba32_float"
+#: One corner in the vertex buffer, as `DrawingTextures.vertices` lays it out: its position and
+#: its mesh's index, its normal, its texture coordinates, and its triangle's front.
+VERTEX_INPUT = [
+    {
+        "stride": 4 * _native.DrawingTextures.FLOATS_PER_CORNER,
+        "attributes": [
+            {"location": 0, "format": "rgba32_float", "offset": 0},
+            {"location": 1, "format": "rgb32_float", "offset": 16},
+            {"location": 2, "format": "rg32_float", "offset": 28},
+            {"location": 3, "format": "rgb32_float", "offset": 36},
+        ],
+        "input_rate": "vertex",
+    }
+]
 ATLAS_TEXTURE_FORMAT = "rgba8_unorm"
 #: Drawn into, then read by the next node in its own process.
 DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
@@ -175,14 +189,15 @@ def write_texels_into(handle: Any, data: bytes, width: int, rows: int, dtype: An
         handle.unlock()
 
 
-class _UploadedTextures:
-    """The corners, records and atlas textures one drawing is uploaded into, each kept while
-    the next drawing's fits the same size, and written again only when what it holds changed:
-    a moved prim writes the records alone."""
+class _UploadedDrawing:
+    """The vertex and index buffers and the records and atlas textures one drawing is uploaded
+    into, each kept while the next drawing's fits the same size, and written again only when
+    what it holds changed: a moved prim writes the records alone."""
 
     def __init__(self) -> None:
         self._held: "dict[str, Any]" = {}
-        # What each held texture was last written with: the texels, or the atlas's generation.
+        # What each held texture or buffer was last written with: its bytes, or the atlas's
+        # generation.
         self._written: "dict[str, Any]" = {}
 
     def _texture(self, gpu: Any, name: str, width: int, height: int, texture_format: str) -> Any:
@@ -200,8 +215,24 @@ class _UploadedTextures:
         self._written.pop(name, None)
         return held
 
+    def _buffer(self, gpu: Any, name: str, data: bytes, usage: str) -> Any:
+        """A geometry buffer holding `data`: the one held when it is the same size, or a new one
+        that replaces it once the GPU made it."""
+        held = self._held.get(name)
+        if held is not None and held.byte_size == len(data):
+            if self._written.get(name) != data:
+                held.write(data)
+                self._written[name] = data
+            return held
+        # Made before the one held is let go, so a refusal leaves it as it was; the engine frees
+        # the one let go once no draw reads it.
+        made = gpu.create_geometry_buffer(data, [usage])
+        self._held[name] = made
+        self._written[name] = data
+        return made
+
     def forget_what_was_written(self) -> None:
-        """Write every texture again at the next upload, as after one that failed part way
+        """Write everything again at the next upload, as after one that failed part way
         through writing over what the drawing before reads."""
         self._written.clear()
 
@@ -214,15 +245,28 @@ class _UploadedTextures:
         return held
 
     def upload(self, gpu: Any, textures: Any) -> "dict[str, Any]":
-        """`textures` uploaded, as the bindings a draw takes."""
-        corners = self._float_texture(gpu, "corners", textures.corners, textures.corner_rows)
+        """`textures` uploaded, as the arguments every draw of it takes."""
+        # An empty scene draws three corners the vertex stage puts behind the camera, since a
+        # draw of none is refused.
+        corners = max(textures.corner_count, 3)
+        floats_per_corner = _native.DrawingTextures.FLOATS_PER_CORNER
+        vertices = textures.vertices.ljust(corners * floats_per_corner * 4, b"\0")
+        vertex_buffer = self._buffer(gpu, "vertices", vertices, "vertex")
+        indices = numpy.arange(corners, dtype="<u4").tobytes()
+        index_buffer = self._buffer(gpu, "indices", indices, "index")
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
         width, height = textures.atlas_width, textures.atlas_height
         atlas = self._texture(gpu, "atlas", width, height, ATLAS_TEXTURE_FORMAT)
         if self._written.get("atlas") != textures.atlas_generation:
             write_texels_into(atlas, textures.atlas, width, height, numpy.uint8)
             self._written["atlas"] = textures.atlas_generation
-        return {"corners": corners, "records": records, "atlas": atlas}
+        return {
+            "bindings": {"records": records, "atlas": atlas},
+            "vertex_buffers": [vertex_buffer],
+            "index_buffer": index_buffer,
+            "index_type": "uint32",
+            "index_count": corners,
+        }
 
 
 @node.meta(
@@ -356,6 +400,7 @@ def SceneRender(
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
         "push_constant_size": SCENE_RENDER_PUSH_CONSTANT_SIZE,
+        "vertex_input": VERTEX_INPUT,
         "depth_test": "less",
         "cull_mode": "none",
     }
@@ -389,10 +434,11 @@ def SceneRender(
     picked: "tuple[float, str | None] | None" = None
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
-    uploaded = _UploadedTextures()
+    uploaded = _UploadedDrawing()
     opened: "_OpenedStage | None" = None
     drawing_textures: Any = None
-    bindings: "dict[str, Any]" = {}
+    # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
+    drawn_from: "dict[str, Any]" = {}
     depth_attachment: Any = None
     drawn_depth: Any = None
     # Whether the GPU refused the depth targets at the frame's size, which the node reported.
@@ -408,7 +454,7 @@ def SceneRender(
 
     def take_up(ctx: RuntimeContextLimitedAccess, state: SceneState) -> None:
         """Draw `state` from now on, or raise and keep drawing what was drawn before."""
-        nonlocal opened, drawing_textures, bindings
+        nonlocal opened, drawing_textures, drawn_from
         if opened is None or opened.state.source != state.source:
             following = _OpenedStage(state)
         else:
@@ -421,14 +467,14 @@ def SceneRender(
             textures = following.stage.drawing_textures()
             framed = following.framed if following.framed is not None else textures.bounds
             try:
-                uploaded_bindings = uploaded.upload(ctx.gpu_limited_access, textures)
+                uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
             except Exception:
-                # The upload may have written part of the new drawing over the textures the
-                # last one reads, so they are written again from the last one.
+                # The upload may have written part of the new drawing over what the last one
+                # reads, so that is written again from the last one.
                 uploaded.forget_what_was_written()
                 if drawing_textures is not None:
                     try:
-                        bindings = uploaded.upload(ctx.gpu_limited_access, drawing_textures)
+                        drawn_from = uploaded.upload(ctx.gpu_limited_access, drawing_textures)
                     except RuntimeError:
                         drawing_textures = None
                 raise
@@ -436,8 +482,8 @@ def SceneRender(
             if kept is not None:
                 following.follow(kept)
             raise
-        # Everything is in hand: the stage, its drawing and its bindings change together.
-        opened, drawing_textures, bindings = following, textures, uploaded_bindings
+        # Everything is in hand: the stage, its drawing and what it is drawn from change together.
+        opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
         opened.framed = framed
         for texture in textures.unreadable_textures:
             if texture not in warned_unreadable:
@@ -459,7 +505,7 @@ def SceneRender(
             raise
 
     def mesh_drawn_at(
-        gpu: Any, view_size: "tuple[int, int]", constants: bytes, vertex_count: int, pick: Vector3
+        gpu: Any, view_size: "tuple[int, int]", constants: bytes, pick: Vector3
     ) -> "str | None":
         """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, as the
         colour pass draws it there; `None` where none is. Raises `RuntimeError` when the GPU
@@ -471,10 +517,9 @@ def SceneRender(
                 pick_target.close()
             pick_target = target
         pick_kernel.draw(
-            bindings=bindings,
+            **drawn_from,
             color_targets=[pick_target],
             extent=view_size,
-            vertex_count=vertex_count,
             push_constants=constants,
             depth_target=editor_depth_attachment,
         )
@@ -507,7 +552,7 @@ def SceneRender(
         }
 
     def draw_the_editor_view(
-        ctx: RuntimeContextLimitedAccess, camera: Transform, vertex_count: int
+        ctx: RuntimeContextLimitedAccess, camera: Transform
     ) -> "list[dict[str, Any]] | None":
         """Draw `editor_view` from `camera` and take up a new `pick_at`, handing back the
         contents to report; `None` where the GPU refuses the view's depth target."""
@@ -540,10 +585,9 @@ def SceneRender(
         constants = push_constants(drawing_textures, view, exposure.get())
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         colour_kernel.draw(
-            bindings=bindings,
+            **drawn_from,
             color_targets=[target],
             extent=view_size,
-            vertex_count=vertex_count,
             push_constants=constants,
             depth_target=editor_depth_attachment,
         )
@@ -551,7 +595,7 @@ def SceneRender(
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
-                path = mesh_drawn_at(gpu, view_size, constants, vertex_count, pick)
+                path = mesh_drawn_at(gpu, view_size, constants, pick)
             except RuntimeError as refusal:
                 # Not taken, so the next frame picks again.
                 log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
@@ -639,17 +683,13 @@ def SceneRender(
             drawing_textures.view(frame_width, frame_height, opened.framed),
             exposure.get(),
         )
-        # A draw of no corners would read none, so an empty scene draws one triangle the vertex
-        # stage puts behind the camera.
-        vertex_count = max(drawing_textures.corner_count, 3)
         render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):
             kernel.draw(
-                bindings=bindings,
+                **drawn_from,
                 color_targets=[target],
                 extent=(frame_width, frame_height),
-                vertex_count=vertex_count,
                 push_constants=constants,
                 depth_target=depth_attachment,
             )
@@ -658,7 +698,7 @@ def SceneRender(
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:
             return
-        contents = draw_the_editor_view(ctx, camera, vertex_count)
+        contents = draw_the_editor_view(ctx, camera)
         if contents is not None:
             report(ctx, contents)
 

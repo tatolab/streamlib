@@ -1,11 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stage's drawing laid out as the textures a Scene Render node's shaders read, so a whole
-//! scene draws in one draw call whatever it holds:
+//! A stage's drawing laid out as the vertices and textures a Scene Render node's shaders read,
+//! so a whole scene draws in one draw call whatever it holds:
 //!
-//! - the corners texture, three RGBA float texels a corner: its position and the index of its
-//!   mesh, its normal, and its texture coordinates;
+//! - the vertices, `FLOATS_PER_CORNER` floats a corner: its position and the index of its mesh,
+//!   its normal, its texture coordinates, and the normal of its triangle in its mesh's space;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index and
 //!   display colour, then each material's inputs, then each light;
 //! - the atlas, every texture a material reads packed side by side into one RGBA image, each
@@ -19,7 +19,7 @@ mod drawing_view;
 
 use std::sync::Arc;
 
-use openusd::gf::{Mat4d, Range3d};
+use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
@@ -33,8 +33,12 @@ use crate::scene_refusal::SceneRefusal;
 /// How many texels wide each float texture is.
 pub const DATA_TEXTURE_WIDTH: usize = 4096;
 
-/// How many texels a corner takes in the corners texture.
-pub const TEXELS_PER_CORNER: usize = 3;
+/// How many floats a corner takes in the vertices: its position and its mesh's index, its
+/// normal, its texture coordinates, and its triangle's normal.
+pub const FLOATS_PER_CORNER: usize = 12;
+
+/// The most triangles a Scene Render draws, so its vertices stay under 300 MB.
+pub const MOST_TRIANGLES: usize = 2_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
 /// the transform its normals take, its material and its display colour.
@@ -56,7 +60,7 @@ pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL
 pub const TEXELS_PER_LIGHT: usize = 4;
 
 /// The most rows a float texture may have: the longest side every GPU the runtime draws on
-/// takes, so a scene with more corners than fit is refused rather than failing on the GPU.
+/// takes, so a scene with more records than fit is refused rather than failing on the GPU.
 pub const LONGEST_DATA_TEXTURE: usize = 8192;
 
 /// One RGBA float texel.
@@ -84,11 +88,12 @@ impl FloatTexture {
     }
 }
 
-/// A stage's drawing as the textures the Scene Render node's shaders read.
+/// A stage's drawing as the vertices and textures the Scene Render node's shaders read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingTextures {
-    pub corners: FloatTexture,
-    /// How many corners the corners texture holds, three to a triangle.
+    /// Every corner's floats, `FLOATS_PER_CORNER` to a corner, three corners to a triangle.
+    pub vertices: Vec<f32>,
+    /// How many corners the vertices hold.
     pub corner_count: usize,
     pub records: FloatTexture,
     /// The index of the first material's first texel in the records texture.
@@ -199,21 +204,36 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 }
 
 impl DrawingTextures {
-    /// Refuses `drawing` when its corners or records would take more than `longest` rows,
-    /// saying how many triangles it has and how many fit, before anything is laid out.
-    pub fn check_it_fits(drawing: &SceneDrawing, longest: usize) -> Result<(), SceneRefusal> {
-        let rows = |texels: usize| texels.div_ceil(DATA_TEXTURE_WIDTH);
-        let corner_count: usize = drawing.meshes.iter().map(|mesh| mesh.positions.len()).sum();
+    /// Refuses `drawing` when it has more than `most_triangles` triangles, or records that
+    /// would take more than `longest` rows, saying what it holds and how much fits, before
+    /// anything is laid out.
+    pub fn check_it_fits(
+        drawing: &SceneDrawing,
+        most_triangles: usize,
+        longest: usize,
+    ) -> Result<(), SceneRefusal> {
+        let triangles = drawing
+            .meshes
+            .iter()
+            .map(|mesh| mesh.positions.len())
+            .sum::<usize>()
+            / 3;
+        if triangles > most_triangles {
+            return Err(SceneRefusal::TooLargeToDraw {
+                triangles,
+                most: most_triangles,
+            });
+        }
         let record_texels = drawing.meshes.len() * TEXELS_PER_MESH
             + drawing.materials.len() * TEXELS_PER_MATERIAL
             + drawing.lights.len() * TEXELS_PER_LIGHT;
-        if rows(corner_count * TEXELS_PER_CORNER) <= longest && rows(record_texels) <= longest {
-            return Ok(());
+        if record_texels.div_ceil(DATA_TEXTURE_WIDTH) > longest {
+            return Err(SceneRefusal::TooManyRecordsToDraw {
+                records: record_texels,
+                most: longest * DATA_TEXTURE_WIDTH,
+            });
         }
-        Err(SceneRefusal::TooLargeToDraw {
-            triangles: corner_count / 3,
-            most: longest * DATA_TEXTURE_WIDTH / TEXELS_PER_CORNER / 3,
-        })
+        Ok(())
     }
 
     /// `drawing` laid out as the textures the shaders read, keeping `earlier_atlas` when it
@@ -221,23 +241,33 @@ impl DrawingTextures {
     pub fn of(drawing: &SceneDrawing, earlier_atlas: Option<Arc<PackedAtlas>>) -> Self {
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
 
-        let mut corners: Vec<Texel> = Vec::new();
+        let mut vertices: Vec<f32> = Vec::new();
         let mut records: Vec<Texel> = Vec::new();
         let mut bounds = Range3d::EMPTY;
         for (mesh_index, mesh) in drawing.meshes.iter().enumerate() {
-            for ((position, normal), coordinates) in mesh
+            // Each triangle's corners wind counter-clockwise around its front in the mesh's
+            // own space, so the normal of that front is the same for all three.
+            for ((triangle, normals), coordinates) in mesh
                 .positions
+                .as_chunks::<3>()
+                .0
                 .iter()
-                .zip(&mesh.normals)
-                .zip(&mesh.texture_coordinates)
+                .zip(mesh.normals.as_chunks::<3>().0)
+                .zip(mesh.texture_coordinates.as_chunks::<3>().0)
             {
-                let [x, y, z] = *position;
-                corners.push([x, y, z, mesh_index as f32]);
-                let [nx, ny, nz] = *normal;
-                corners.push([nx, ny, nz, 0.0]);
-                let [u, v] = *coordinates;
-                corners.push([u, v, 0.0, 0.0]);
-                bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
+                let [a, b, c] = triangle.map(|corner| Vec3d::from(corner.map(f64::from)));
+                let front = (b - a).cross(c - a);
+                let front = [front.x as f32, front.y as f32, front.z as f32];
+                for ((position, normal), coordinates) in
+                    triangle.iter().zip(normals).zip(coordinates)
+                {
+                    vertices.extend(position);
+                    vertices.push(mesh_index as f32);
+                    vertices.extend(normal);
+                    vertices.extend(coordinates);
+                    vertices.extend(front);
+                    bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
+                }
             }
             for row in 0..4 {
                 records.push(std::array::from_fn(|column| {
@@ -249,9 +279,7 @@ impl DrawingTextures {
                 records.push([a, b, c, 0.0]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
-            // A transform that mirrors turns the triangles' counter-clockwise front clockwise.
-            let mirrored = flag(mesh.world.determinant3() < 0.0);
-            records.push([material, flag(mesh.double_sided), mirrored, 0.0]);
+            records.push([material, flag(mesh.double_sided), 0.0, 0.0]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, 0.0]);
         }
@@ -297,8 +325,8 @@ impl DrawingTextures {
         }
 
         Self {
-            corner_count: corners.len() / TEXELS_PER_CORNER,
-            corners: FloatTexture::of(&corners),
+            corner_count: vertices.len() / FLOATS_PER_CORNER,
+            vertices,
             records: FloatTexture::of(&records),
             first_material_texel,
             first_light_texel,

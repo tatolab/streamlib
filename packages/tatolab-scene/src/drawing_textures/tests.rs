@@ -74,15 +74,20 @@ fn a_drawing() -> SceneDrawing {
     }
 }
 
+fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
+    &textures.vertices[index * FLOATS_PER_CORNER..(index + 1) * FLOATS_PER_CORNER]
+}
+
 #[test]
-fn each_corner_takes_three_texels_and_names_its_mesh() {
+fn each_corner_holds_its_position_mesh_normal_coordinates_and_its_triangles_front() {
     let textures = DrawingTextures::of(&a_drawing(), None);
     assert_eq!(textures.corner_count, 3);
-    assert_eq!(textures.corners.rows, 1);
-    assert_eq!(textures.corners.texels.len(), DATA_TEXTURE_WIDTH * 4);
-    assert_eq!(texel(&textures.corners, 3), [1.0, 0.0, 0.0, 0.0]);
-    assert_eq!(texel(&textures.corners, 4), [0.0, 0.0, 1.0, 0.0]);
-    assert_eq!(texel(&textures.corners, 8), [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(textures.vertices.len(), 3 * FLOATS_PER_CORNER);
+    assert_eq!(
+        corner(&textures, 1),
+        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    );
+    assert_eq!(corner(&textures, 2)[7..9], [0.0, 1.0]);
     let bounds = textures.bounds.unwrap();
     assert_eq!(bounds.min(), [2.0, 0.0, 0.0].into());
     assert_eq!(bounds.max(), [3.0, 1.0, 0.0].into());
@@ -276,8 +281,8 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
 #[test]
 fn a_drawing_with_more_rows_than_fit_is_refused_saying_how_many_triangles_fit() {
     let drawing = a_drawing();
-    assert!(DrawingTextures::check_it_fits(&drawing, 1).is_ok());
-    let refused = DrawingTextures::check_it_fits(&drawing, 0).unwrap_err();
+    assert!(DrawingTextures::check_it_fits(&drawing, 1, 1).is_ok());
+    let refused = DrawingTextures::check_it_fits(&drawing, 0, 1).unwrap_err();
     assert_eq!(
         refused.to_string(),
         "the scene has 1 triangles, more than the 0 the Scene Render draws"
@@ -285,17 +290,37 @@ fn a_drawing_with_more_rows_than_fit_is_refused_saying_how_many_triangles_fit() 
 }
 
 #[test]
-fn a_mesh_under_a_mirroring_transform_says_its_front_winds_clockwise() {
+fn a_drawing_with_more_records_than_fit_is_refused_saying_how_many_fit() {
+    let refused = DrawingTextures::check_it_fits(&a_drawing(), 1, 0).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "the scene's meshes, materials and lights take {} texels, more than the 0 the Scene \
+             Render draws from",
+            TEXELS_PER_MESH + TEXELS_PER_MATERIAL + TEXELS_PER_LIGHT
+        )
+    );
+}
+
+/// A corner's triangle front in the stage, as the vertex stage takes it: through the transform
+/// its mesh's normals take, rows 4 to 6 of the mesh's record.
+fn front_in_the_stage(textures: &DrawingTextures, index: usize) -> [f32; 3] {
+    let front = &corner(textures, index)[9..12];
+    std::array::from_fn(|axis| {
+        (0..3)
+            .map(|row| front[row] * texel(&textures.records, 4 + row)[axis])
+            .sum()
+    })
+}
+
+#[test]
+fn a_triangles_front_under_a_mirroring_transform_stays_on_the_side_its_corners_wind_around() {
     let mut drawing = a_drawing();
-    assert_eq!(
-        texel(&DrawingTextures::of(&drawing, None).records, 7)[2],
-        0.0
-    );
     drawing.meshes[0].world = Mat4d::scale([-1.0, 1.0, 1.0]);
-    assert_eq!(
-        texel(&DrawingTextures::of(&drawing, None).records, 7)[2],
-        1.0
-    );
+    let textures = DrawingTextures::of(&drawing, None);
+    // Mirrored in X, the corners land at (0, 0), (-1, 0) and (0, 1): clockwise seen from +Z,
+    // their stage-space cross product pointing down -Z, and their front still facing +Z.
+    assert_eq!(front_in_the_stage(&textures, 0), [0.0, 0.0, 1.0]);
 }
 
 /// `a_drawing` seen through an orthographic camera at `(2.5, 0.5, 10)` whose frame is

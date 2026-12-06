@@ -205,11 +205,16 @@ impl PySceneStage {
         Ok(self.stage.replace_overrides(overrides_usda)?)
     }
 
-    /// What a renderer draws of the stage, laid out as the textures the Scene Render node's
-    /// shaders read. Raises `ValueError` for a scene with more to draw than those textures hold.
+    /// What a renderer draws of the stage, laid out as the vertices and textures the Scene
+    /// Render node's shaders read. Raises `ValueError` for a scene with more to draw than a
+    /// Scene Render draws.
     fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
         let mut drawing = self.stage.drawing()?;
-        DrawingTextures::check_it_fits(&drawing, drawing_textures::LONGEST_DATA_TEXTURE)?;
+        DrawingTextures::check_it_fits(
+            &drawing,
+            drawing_textures::MOST_TRIANGLES,
+            drawing_textures::LONGEST_DATA_TEXTURE,
+        )?;
         let earlier_atlas = self.last_atlas.borrow_mut().take();
         let textures = DrawingTextures::of(&drawing, earlier_atlas);
         *self.last_atlas.borrow_mut() = Some(Arc::clone(&textures.atlas));
@@ -220,7 +225,7 @@ impl PySceneStage {
     }
 }
 
-/// Little-endian bytes of `floats`, as a float texture's texels are uploaded.
+/// Little-endian bytes of `floats`, as vertices and a float texture's texels are uploaded.
 fn float_bytes(floats: &[f32]) -> Vec<u8> {
     floats
         .iter()
@@ -228,8 +233,8 @@ fn float_bytes(floats: &[f32]) -> Vec<u8> {
         .collect()
 }
 
-/// A stage's drawing as the textures the Scene Render node's shaders read: the corners, the
-/// records and the atlas.
+/// A stage's drawing as the vertices and textures the Scene Render node's shaders read: the
+/// vertices, the records and the atlas.
 #[pyclass(name = "DrawingTextures", module = "tatolab.scene._native", frozen)]
 struct PyDrawingTextures {
     textures: DrawingTextures,
@@ -238,14 +243,16 @@ struct PyDrawingTextures {
 
 #[pymethods]
 impl PyDrawingTextures {
-    /// How many texels wide the corners and records textures are.
+    /// How many texels wide the records texture is.
     #[classattr]
     const DATA_TEXTURE_WIDTH: usize = DATA_TEXTURE_WIDTH;
 
-    /// How many texels a corner, a mesh, a material input, a material and a light take, as the
-    /// shaders read them.
+    /// How many floats a corner takes in the vertices.
     #[classattr]
-    const TEXELS_PER_CORNER: usize = drawing_textures::TEXELS_PER_CORNER;
+    const FLOATS_PER_CORNER: usize = drawing_textures::FLOATS_PER_CORNER;
+
+    /// How many texels a mesh, a material input, a material and a light take, as the shaders
+    /// read them.
     #[classattr]
     const TEXELS_PER_MESH: usize = drawing_textures::TEXELS_PER_MESH;
     #[classattr]
@@ -255,15 +262,11 @@ impl PyDrawingTextures {
     #[classattr]
     const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
 
-    /// The corners texture's texels, four little-endian floats each, row by row.
+    /// Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
+    /// vertex buffer holds them.
     #[getter]
-    fn corners<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(python, &float_bytes(&self.textures.corners.texels))
-    }
-
-    #[getter]
-    fn corner_rows(&self) -> usize {
-        self.textures.corners.rows
+    fn vertices<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(python, &float_bytes(&self.textures.vertices))
     }
 
     /// How many corners there are to draw, three to a triangle.

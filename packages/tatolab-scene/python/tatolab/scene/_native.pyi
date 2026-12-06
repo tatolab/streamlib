@@ -111,27 +111,28 @@ class SceneStage:
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
 
     def drawing_textures(self) -> DrawingTextures:
-        """What a renderer draws of the stage, laid out as the textures the Scene Render node's
-        shaders read. Raises `ValueError` for a scene with more to draw than those textures hold."""
+        """What a renderer draws of the stage, laid out as the vertices and textures the Scene
+        Render node's shaders read. Raises `ValueError` for a scene with more to draw than a
+        Scene Render draws."""
 
 @final
 class DrawingTextures:
-    """A stage's drawing as the textures the Scene Render node's shaders read: the corners, the
-    records and the atlas."""
+    """A stage's drawing as the vertices and textures the Scene Render node's shaders read: the
+    vertices, the records and the atlas."""
 
     DATA_TEXTURE_WIDTH: ClassVar[int]
-    """How many texels wide the corners and records textures are."""
-    TEXELS_PER_CORNER: ClassVar[int]
+    """How many texels wide the records texture is."""
+    FLOATS_PER_CORNER: ClassVar[int]
+    """How many floats a corner takes in the vertices."""
     TEXELS_PER_MESH: ClassVar[int]
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]
 
     @property
-    def corners(self) -> bytes:
-        """The corners texture's texels, four little-endian floats each, row by row."""
-    @property
-    def corner_rows(self) -> int: ...
+    def vertices(self) -> bytes:
+        """Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
+        vertex buffer holds them."""
     @property
     def corner_count(self) -> int:
         """How many corners there are to draw, three to a triangle."""
