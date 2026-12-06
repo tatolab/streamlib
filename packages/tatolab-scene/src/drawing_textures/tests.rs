@@ -586,9 +586,9 @@ fn a_shadow_is_left_out_of_the_bounds_the_scene_is_framed_by() {
 }
 
 #[test]
-fn the_check_counts_each_card_and_its_shadow() {
+fn the_check_counts_each_card_and_the_shadow_of_each_that_casts_one() {
     let drawing = a_drawing_with_cards();
-    let triangles = (3 + 4 * CORNERS_PER_CARD) / 3;
+    let triangles = (3 + 3 * CORNERS_PER_CARD) / 3;
 
     DrawingTextures::check_it_fits(&drawing, triangles, usize::MAX).unwrap();
     let refusal = DrawingTextures::check_it_fits(&drawing, triangles - 1, usize::MAX).unwrap_err();

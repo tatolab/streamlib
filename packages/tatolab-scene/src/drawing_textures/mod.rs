@@ -207,10 +207,16 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 
 /// How many cells a camera card's grid has along each side, so its depth picture bends it
 /// smoothly.
-pub const CARD_GRID_CELLS: usize = 48;
+const CARD_GRID_CELLS: usize = 48;
 
 /// How many corners a camera card's grid takes, and its shadow's again.
 const CORNERS_PER_CARD: usize = CARD_GRID_CELLS * CARD_GRID_CELLS * 6;
+
+/// How many grids `drawing`'s camera cards draw: each card, and the shadow of each that casts
+/// one.
+fn card_grid_count(drawing: &SceneDrawing) -> usize {
+    drawing.cards.len() + drawing.cards.iter().filter(|card| card.cast_shadow).count()
+}
 
 /// How many corners `drawing`'s meshes and camera cards hold, three to a triangle.
 fn corner_count(drawing: &SceneDrawing) -> usize {
@@ -219,7 +225,28 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
         .iter()
         .map(|mesh| mesh.positions.len())
         .sum::<usize>()
-        + drawing.cards.len() * 2 * CORNERS_PER_CARD
+        + card_grid_count(drawing) * CORNERS_PER_CARD
+}
+
+/// What one drawn grid of triangles is: a mesh of the stage, a camera card by its number from
+/// 0, or the shadow of one.
+#[derive(Debug, Clone, Copy)]
+enum Drawn {
+    Mesh,
+    Card { number: usize, relief: f32 },
+    Shadow { number: usize, relief: f32 },
+}
+
+impl Drawn {
+    /// The card and relief its mesh record holds for the shaders: 0 for a mesh, a card's number
+    /// from 1, and that number negated for its shadow.
+    fn card_and_relief(self) -> [f32; 2] {
+        match self {
+            Self::Mesh => [0.0, 0.0],
+            Self::Card { number, relief } => [number as f32 + 1.0, relief],
+            Self::Shadow { number, relief } => [-(number as f32 + 1.0), relief],
+        }
+    }
 }
 
 /// `card` as a grid of triangles standing on its origin along `up_axis`, `card.height` tall
@@ -281,7 +308,7 @@ impl DrawingTextures {
                 most: most_triangles,
             });
         }
-        let record_texels = (drawing.meshes.len() + 2 * drawing.cards.len()) * TEXELS_PER_MESH
+        let record_texels = (drawing.meshes.len() + card_grid_count(drawing)) * TEXELS_PER_MESH
             + drawing.materials.len() * TEXELS_PER_MATERIAL
             + drawing.lights.len() * TEXELS_PER_LIGHT;
         if record_texels.div_ceil(DATA_TEXTURE_WIDTH) > longest {
@@ -313,20 +340,20 @@ impl DrawingTextures {
         let drawn = drawing
             .meshes
             .iter()
-            .map(|mesh| (mesh, [0.0, 0.0]))
-            .chain(
-                cards
-                    .clone()
-                    .map(|(number, (card, grid))| (grid, [number as f32 + 1.0, card.relief])),
-            )
-            .chain(
-                cards
-                    .filter(|(_, (card, _))| card.cast_shadow)
-                    .map(|(number, (card, grid))| (grid, [-(number as f32 + 1.0), card.relief])),
-            );
-        let mut mesh_paths = Vec::new();
-        for (mesh_index, (mesh, [card, relief])) in drawn.enumerate() {
-            let a_shadow = card < 0.0;
+            .map(|mesh| (mesh, Drawn::Mesh))
+            .chain(cards.clone().map(|(number, (card, grid))| {
+                let relief = card.relief;
+                (grid, Drawn::Card { number, relief })
+            }))
+            .chain(cards.filter(|(_, (card, _))| card.cast_shadow).map(
+                |(number, (card, grid))| {
+                    let relief = card.relief;
+                    (grid, Drawn::Shadow { number, relief })
+                },
+            ));
+        let mut mesh_paths = Vec::with_capacity(drawing.meshes.len() + card_grid_count(drawing));
+        for (mesh_index, (mesh, what)) in drawn.enumerate() {
+            let a_shadow = matches!(what, Drawn::Shadow { .. });
             // Each triangle's corners wind counter-clockwise around its front in the mesh's
             // own space, so the normal of that front is the same for all three.
             for ((triangle, normals), coordinates) in mesh
@@ -362,6 +389,7 @@ impl DrawingTextures {
                 records.push([a, b, c, 0.0]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
+            let [card, relief] = what.card_and_relief();
             records.push([material, flag(mesh.double_sided), card, relief]);
             let [r, g, b] = mesh.display_color;
             records.push([r, g, b, 0.0]);

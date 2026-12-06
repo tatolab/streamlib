@@ -42,6 +42,11 @@ fn number_of(attribute: &usd::Attribute) -> Option<f64> {
     }
 }
 
+/// The composed value of `attribute` as a bool.
+fn bool_of(attribute: &usd::Attribute) -> Option<bool> {
+    attribute.get::<bool>().ok().flatten()
+}
+
 /// The composed value of `attribute` as three numbers, authored as doubles or floats.
 fn triple_of(attribute: &usd::Attribute) -> Option<[f64; 3]> {
     if let Ok(Some(double)) = attribute.get::<gf::Vec3d>() {

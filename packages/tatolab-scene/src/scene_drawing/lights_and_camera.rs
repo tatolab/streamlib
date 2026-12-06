@@ -5,7 +5,7 @@
 
 use openusd::{gf, usd};
 
-use super::{DrawnCamera, DrawnLight, DrawnLightKind, number_of, world_transform};
+use super::{DrawnCamera, DrawnLight, DrawnLightKind, bool_of, number_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// A camera's focal length where it has none authored, as USD's schema defaults it.
@@ -33,12 +33,7 @@ pub fn drawn_light(
     let kind = match type_name {
         "DistantLight" => DrawnLightKind::Distant,
         "SphereLight" => {
-            let treated_as_point = prim
-                .attribute("treatAsPoint")
-                .get::<bool>()
-                .ok()
-                .flatten()
-                .unwrap_or(false);
+            let treated_as_point = bool_of(&prim.attribute("treatAsPoint")).unwrap_or(false);
             DrawnLightKind::Sphere {
                 radius: if treated_as_point {
                     0.0

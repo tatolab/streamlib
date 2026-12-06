@@ -6,7 +6,7 @@
 
 use openusd::{gf, sdf, tf, usd};
 
-use super::{DrawnMesh, ancestors_and_self, world_transform};
+use super::{DrawnMesh, ancestors_and_self, bool_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// How a primvar's values are spread over a mesh: one for the whole mesh, one per face, one per
@@ -154,12 +154,7 @@ pub fn drawn_mesh(
         .ok()
         .flatten()
         .is_some_and(|orientation| orientation.as_str() == "leftHanded");
-    let double_sided = prim
-        .attribute("doubleSided")
-        .get::<bool>()
-        .ok()
-        .flatten()
-        .unwrap_or(false);
+    let double_sided = bool_of(&prim.attribute("doubleSided")).unwrap_or(false);
 
     let mut mesh = DrawnMesh {
         path: prim.path().to_string(),
