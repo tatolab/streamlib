@@ -71,18 +71,17 @@ impl ResolvedSurfaceBacking {
 
     /// The one-plane pixel format a host read of this backing presents, and
     /// its bytes per pixel.
-    pub(crate) fn one_plane_pixel_format_and_bytes_per_pixel(&self) -> Result<(PixelFormat, u32)> {
+    pub(crate) fn one_plane_pixel_format_and_bytes_per_pixel(
+        &self,
+        surface_id: &str,
+    ) -> Result<(PixelFormat, u32)> {
         let pixel_format = match self {
             Self::PixelBuffer(pixel_buffer) => pixel_buffer.format(),
             Self::RegisteredTexture(registration) => {
                 export_pixel_shape_for_texture(registration.texture().format())?
             }
             Self::StorageBuffer(_) => {
-                return Err(Error::NotSupported(
-                    "a tensor storage buffer has no pixel format: it holds numbers of a \
-                     declared shape, not pixels"
-                        .into(),
-                ));
+                return Err(Self::refusal_of_pixels_from_a_storage_buffer(surface_id));
             }
         };
         Ok((

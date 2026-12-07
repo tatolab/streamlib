@@ -78,10 +78,7 @@ struct CheckedOutExportStaging {
 pub(crate) struct HelperDeviceExport {
     pub(crate) cuda_import: Arc<CudaImportedSurface>,
     refill_done: Option<ConsumerVulkanTimelineSemaphore>,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) format: PixelFormat,
-    pub(crate) bytes_per_row: u64,
+    pub(crate) pixel_geometry: StagedPixelGeometry,
     pub(crate) writable: bool,
 }
 
@@ -485,10 +482,7 @@ impl HelperProcessGpuExchangeClient {
         Ok(HelperDeviceExport {
             cuda_import,
             refill_done: checked_out.copy_done,
-            width: pixel_geometry.width,
-            height: pixel_geometry.height,
-            format: pixel_geometry.format,
-            bytes_per_row: pixel_geometry.bytes_per_row,
+            pixel_geometry,
             writable: described.writable,
         })
     }
@@ -570,15 +564,16 @@ impl HelperProcessGpuExchangeClient {
             .filter(|format| !format.is_none())
             .map(|format| format.extract())
             .transpose()?;
-        let pixel_geometry = match format_name {
-            None => None,
-            Some(format_name) => Some(StagedPixelGeometry {
-                width: response_field(&response, "width")?.extract()?,
-                height: response_field(&response, "height")?.extract()?,
-                format: crate::python_node_context::parse_pixel_format_name(&format_name)?,
-                bytes_per_row: decimal_string_field(&response, "bytes_per_row")?,
-            }),
-        };
+        let pixel_geometry = format_name
+            .map(|format_name| -> PyResult<StagedPixelGeometry> {
+                Ok(StagedPixelGeometry {
+                    width: response_field(&response, "width")?.extract()?,
+                    height: response_field(&response, "height")?.extract()?,
+                    format: crate::python_node_context::parse_pixel_format_name(&format_name)?,
+                    bytes_per_row: decimal_string_field(&response, "bytes_per_row")?,
+                })
+            })
+            .transpose()?;
         let described = DeviceExportStagingDescription {
             staging_share_id: response_field(&response, "handle_id")?.extract()?,
             staging_byte_size: decimal_string_field(&response, "staging_byte_size")?,

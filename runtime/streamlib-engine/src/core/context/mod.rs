@@ -49,7 +49,7 @@ pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
 };
 #[cfg(target_os = "linux")]
-pub use gpu_context::{SurfaceExportStaging, SurfaceExportStagingResidency};
+pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
 pub(crate) use isolation::FullAccessGrant;
 pub use isolation::IsolationTier;
 pub(crate) use runtime_context::{

@@ -662,9 +662,9 @@ fn resolve_one_image_input(
             )
         }
         ResolvedSurfaceBacking::StorageBuffer(_) => {
-            return Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
-                &surface_id,
-            ));
+            return Err(
+                ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(&surface_id),
+            );
         }
     };
     Ok(ImageInputResolvedForOneEvaluation {

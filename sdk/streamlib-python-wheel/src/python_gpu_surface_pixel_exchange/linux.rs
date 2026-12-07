@@ -25,6 +25,12 @@ use super::pool_slots_holding_a_staged_edit::{
 };
 use super::{DlpackExchangeShape, HostVisiblePixelPlaneView, dlpack_capsule_over};
 
+/// Where a tensor storage buffer's numbers sit on the host this frame.
+pub(crate) struct HostVisibleTensorBytes {
+    pub(crate) base_address: *mut u8,
+    pub(crate) byte_size: u64,
+}
+
 impl GpuSurfaceOwnedMemory {
     /// A DMA-BUF fd for this surface's first plane, plus its byte size.
     ///
@@ -155,18 +161,11 @@ impl GpuSurfaceOwnedMemory {
             return Ok(pixel_surface.host_visible_pixel_plane_view());
         }
         let surface_id = self.checked_out_surface.surface_id();
-        let staged = self
-            .checked_out_surface
-            .exchange_client()
-            .cpu_readback_export_already_open(surface_id)
-            .ok_or_else(|| {
-                PyRuntimeError::new_err(format!(
-                    "no CPU door is open on surface {surface_id:?}: its pixels reach the CPU \
-                     through the engine's host-visible staging, which `lock()` plus a host-side \
-                     accessor (`as_numpy`, `base_address`, `__dlpack__`) checks out and reads \
-                     the frame into"
-                ))
-            })?;
+        let staged = self.open_cpu_readback_staging(
+            "its pixels reach the CPU through the engine's host-visible staging, which \
+             `lock()` plus a host-side accessor (`as_numpy`, `base_address`, `__dlpack__`) \
+             checks out and reads the frame into",
+        )?;
         let geometry = staged
             .pixel_geometry(surface_id)
             .map_err(PyRuntimeError::new_err)?;
@@ -182,20 +181,33 @@ impl GpuSurfaceOwnedMemory {
     /// Where a tensor storage buffer's numbers are on the host, and how many
     /// bytes of them there are: its readback staging's mapping, which the CPU
     /// door checked out and read this frame into on entry.
-    pub(crate) fn host_visible_tensor_bytes(&self) -> PyResult<(*mut u8, u64)> {
+    pub(crate) fn host_visible_tensor_bytes(&self) -> PyResult<HostVisibleTensorBytes> {
+        let staged = self.open_cpu_readback_staging(
+            "a tensor's numbers reach the CPU through the engine's host-visible staging, \
+             which `cpu()` checks out and reads the frame into",
+        )?;
+        Ok(HostVisibleTensorBytes {
+            base_address: staged.consumer_buffer.mapped_ptr(),
+            byte_size: staged.staging_byte_size,
+        })
+    }
+
+    /// The readback staging the CPU door opened on this surface, or the
+    /// refusal saying how its contents reach the CPU.
+    fn open_cpu_readback_staging(
+        &self,
+        how_its_contents_reach_the_cpu: &str,
+    ) -> PyResult<Arc<HelperCpuReadbackExport>> {
         let surface_id = self.checked_out_surface.surface_id();
-        let staged = self
-            .checked_out_surface
+        self.checked_out_surface
             .exchange_client()
             .cpu_readback_export_already_open(surface_id)
             .ok_or_else(|| {
                 PyRuntimeError::new_err(format!(
-                    "no CPU door is open on tensor surface {surface_id:?}: its numbers reach the \
-                     CPU through the engine's host-visible staging, which `cpu()` checks out \
-                     and reads the frame into"
+                    "no CPU door is open on surface {surface_id:?}: \
+                     {how_its_contents_reach_the_cpu}"
                 ))
-            })?;
-        Ok((staged.consumer_buffer.mapped_ptr(), staged.staging_byte_size))
+            })
     }
 }
 
@@ -276,11 +288,12 @@ pub(crate) fn prepare_device_export(
     // sized for — never mixed with the handle's own pixel view. The engine
     // records the pixel shape for both source kinds (a texture source maps
     // to its own color shape, float widths included — BGRA stays BGRA).
+    let geometry = export.helper_device_export.pixel_geometry;
     let layout = PixelExchangeTensorLayout::for_pixel_format(
-        export.helper_device_export.format,
-        export.helper_device_export.width,
-        export.helper_device_export.height,
-        export.helper_device_export.bytes_per_row,
+        geometry.format,
+        geometry.width,
+        geometry.height,
+        geometry.bytes_per_row,
     )?;
     let writable = export.helper_device_export.writable;
     Ok(PreparedDeviceExport {

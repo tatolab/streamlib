@@ -139,9 +139,11 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
                 )?
             }
             ResolvedSurfaceBacking::StorageBuffer(_) => {
-                return Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
-                    &source_surface_id,
-                ));
+                return Err(
+                    ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
+                        &source_surface_id,
+                    ),
+                );
             }
         }
 
@@ -172,9 +174,11 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
                 }
             }
             ResolvedSurfaceBacking::StorageBuffer(_) => {
-                return Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
-                    &source_surface_id,
-                ));
+                return Err(
+                    ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
+                        &source_surface_id,
+                    ),
+                );
             }
         };
         let source_texture = match &pixels_the_kernel_samples {

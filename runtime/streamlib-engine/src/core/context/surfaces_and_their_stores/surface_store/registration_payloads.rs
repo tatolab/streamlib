@@ -380,9 +380,7 @@ pub(super) fn surface_export_staging_registration_payload(
     surface_id: &str,
     runtime_id: &str,
     staging_byte_size: u64,
-    width: u32,
-    height: u32,
-    format: Option<PixelFormat>,
+    pixel_extent: Option<crate::core::context::StagedPixelExtent>,
     memory_type_index: u32,
     exporting_device_uuid: &str,
     refill_done_timeline_crosses: bool,
@@ -391,11 +389,11 @@ pub(super) fn surface_export_staging_registration_payload(
         "op": "register",
         "surface_id": surface_id,
         "runtime_id": runtime_id,
-        "width": width,
-        "height": height,
-        // A tensor storage buffer's staging holds bytes with no pixel shape,
-        // which the service records as `unknown`.
-        "format": format.as_ref().map(PixelFormat::wire_name),
+        // A tensor storage buffer's staging holds bytes with no pixel shape:
+        // zero extent, and no format, which the service records as `unknown`.
+        "width": pixel_extent.map_or(0, |extent| extent.width),
+        "height": pixel_extent.map_or(0, |extent| extent.height),
+        "format": pixel_extent.map(|extent| extent.pixel_format.wire_name()),
         "resource_type": SURFACE_RESOURCE_TYPE_PIXEL_BUFFER,
         "handle_type": SURFACE_HANDLE_TYPE_OPAQUE_FD,
         "plane_sizes": [staging_byte_size],

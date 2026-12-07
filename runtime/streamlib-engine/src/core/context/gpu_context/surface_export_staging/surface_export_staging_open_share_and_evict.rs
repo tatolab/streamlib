@@ -43,9 +43,11 @@ impl GpuContext {
                     staging_byte_size: u64::from(surface_width)
                         * u64::from(surface_height)
                         * u64::from(export_bytes_per_pixel),
-                    surface_width,
-                    surface_height,
-                    pixel_format: Some(pixel_format),
+                    pixel_extent: Some(StagedPixelExtent {
+                        width: surface_width,
+                        height: surface_height,
+                        pixel_format,
+                    }),
                     backing_kind_at_mint:
                         SurfaceExportStagingBackingKindAtMint::RegisteredTexture {
                             texture_takes_a_recorded_copy_in: source_takes_a_write_back,
@@ -64,9 +66,11 @@ impl GpuContext {
                 }
                 SurfaceExportStagingShape {
                     staging_byte_size,
-                    surface_width: pixel_buffer.width,
-                    surface_height: pixel_buffer.height,
-                    pixel_format: Some(pixel_format),
+                    pixel_extent: Some(StagedPixelExtent {
+                        width: pixel_buffer.width,
+                        height: pixel_buffer.height,
+                        pixel_format,
+                    }),
                     backing_kind_at_mint:
                         SurfaceExportStagingBackingKindAtMint::PooledPixelBuffer {
                             pooled_allocation_was_the_only_backing_at_mint:
@@ -88,9 +92,7 @@ impl GpuContext {
                 }
                 SurfaceExportStagingShape {
                     staging_byte_size,
-                    surface_width: 0,
-                    surface_height: 0,
-                    pixel_format: None,
+                    pixel_extent: None,
                     backing_kind_at_mint: SurfaceExportStagingBackingKindAtMint::StorageBuffer,
                     display_importable_image_format: None,
                 }
@@ -157,9 +159,7 @@ impl GpuContext {
             refill_done_timeline_crosses_processes,
             refill_submission,
             staging_byte_size: shape.staging_byte_size,
-            surface_width: shape.surface_width,
-            surface_height: shape.surface_height,
-            pixel_format: shape.pixel_format,
+            pixel_extent: shape.pixel_extent,
             backing_kind_at_mint: shape.backing_kind_at_mint,
             frame_last_read_into_this_staging: Mutex::new(None),
             #[cfg(target_os = "linux")]
@@ -188,21 +188,22 @@ impl GpuContext {
         surface_id: &str,
         shape: &SurfaceExportStagingShape,
     ) -> Result<Texture> {
+        let Some(pixel_extent) = shape.pixel_extent else {
+            return Err(Error::GpuError(format!(
+                "surface {surface_id} is a tensor storage buffer, which holds no pixels, so a \
+                 display cannot be handed a copy of it"
+            )));
+        };
         let image_format = shape.display_importable_image_format.ok_or_else(|| {
-            Error::GpuError(match shape.pixel_format {
-                Some(pixel_format) => format!(
-                    "surface {surface_id} is {pixel_format:?}, which no single-plane colour \
-                     image carries, so a display cannot be handed a copy of it"
-                ),
-                None => format!(
-                    "surface {surface_id} is a tensor storage buffer, which holds no pixels, so a \
-                     display cannot be handed a copy of it"
-                ),
-            })
+            Error::GpuError(format!(
+                "surface {surface_id} is {:?}, which no single-plane colour image carries, so a \
+                 display cannot be handed a copy of it",
+                pixel_extent.pixel_format
+            ))
         })?;
         let staging_image = self.acquire_render_target_dma_buf_image(
-            shape.surface_width,
-            shape.surface_height,
+            pixel_extent.width,
+            pixel_extent.height,
             image_format,
         )?;
         if !staging_image
@@ -263,7 +264,7 @@ impl GpuContext {
                 layout_the_producer_left_the_frame_in,
             )?;
         }
-        let (shared_id, _) = self.share_surface_export_staging(&staging)?;
+        let shared_id = self.share_surface_export_staging(&staging)?;
         Ok(shared_id)
     }
 
@@ -282,19 +283,11 @@ impl GpuContext {
     ///
     /// Registers at most once per staging; later calls answer with the
     /// same id.
-    ///
-    /// Answers with the pixel shape the staging carries as well as the id,
-    /// `None` for a tensor storage buffer's bytes, which its reader lays out
-    /// under the tensor's own shape and type.
     #[cfg(target_os = "linux")]
-    pub fn share_surface_export_staging(
-        &self,
-        staging: &SurfaceExportStaging,
-    ) -> Result<(String, Option<PixelFormat>)> {
-        let pixel_format = staging.pixel_format;
+    pub fn share_surface_export_staging(&self, staging: &SurfaceExportStaging) -> Result<String> {
         let mut registration_id = staging.surface_share_registration_id.lock();
         if let Some(already_registered) = registration_id.as_ref() {
-            return Ok((already_registered.clone(), pixel_format));
+            return Ok(already_registered.clone());
         }
         let surface_store = self.engines_own_surface_store().ok_or_else(|| {
             Error::GpuError(
@@ -316,9 +309,7 @@ impl GpuContext {
                     &shared_id,
                     staging_buffer,
                     staging.staging_byte_size,
-                    staging.surface_width,
-                    staging.surface_height,
-                    pixel_format,
+                    staging.pixel_extent,
                     staging.exporting_device_uuid,
                     staging
                         .refill_done_timeline_another_process_waits_on()
@@ -332,7 +323,7 @@ impl GpuContext {
                 .register_texture(&shared_id, staging_image, None, None, VulkanLayout::GENERAL)?,
         }
         *registration_id = Some(shared_id.clone());
-        Ok((shared_id, pixel_format))
+        Ok(shared_id)
     }
 
     /// Drop every cached export staging for `surface_id` — both

@@ -7,6 +7,8 @@ mod linux;
 mod macos;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod neither_linux_nor_macos;
+#[cfg(all(test, target_os = "linux"))]
+mod tensor_cpu_door_tests;
 
 use std::sync::Arc;
 
@@ -148,9 +150,29 @@ impl PythonGpuSurfaceHandle {
         self.pixel_geometry().map(|_| ())
     }
 
-    /// A tensor surface's DLPack capsule, `None` for a pixel surface. It needs
-    /// no lock — there is no CPU door to open — and serves the device only: a
-    /// host copy is torch's `.cpu()`. The acquirer's capsule is writable, and
+    /// Refuse a CPU lock this surface cannot take. A pixel surface takes
+    /// either; on Linux a tensor surface takes a read, which reaches its
+    /// numbers through the engine's readback staging, and never a write,
+    /// which no staging carries back.
+    fn refuse_a_cpu_door_this_surface_cannot_take(&self, read_only: bool) -> PyResult<()> {
+        if cfg!(target_os = "linux") && self.tensor_layout().is_some() {
+            if read_only {
+                return Ok(());
+            }
+            return Err(PyRuntimeError::new_err(format!(
+                "surface {:?} is a tensor storage buffer, whose CPU door is read-only: lock it \
+                 with read_only=True to read its numbers, or edit it on the device through \
+                 `__dlpack__`",
+                self.minted_surface_id
+            )));
+        }
+        self.refuse_a_pixel_door_on_a_tensor_surface()
+    }
+
+    /// A tensor surface's device DLPack capsule, `None` for a pixel surface
+    /// or a host request. It needs no lock. A host request goes on to the CPU
+    /// door, which on Linux reads the numbers into the readback staging under
+    /// a read-only lock. The acquirer's capsule is writable, and
     /// the close orders its writes; a resolver's is read-only. A write through
     /// the acquirer's tensor after the close is out of contract, not revoked.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -169,6 +191,9 @@ impl PythonGpuSurfaceHandle {
         };
         if let Some(requested_device) = dl_device {
             if requested_device.0 == DeviceType::Cpu as i32 {
+                if cfg!(target_os = "linux") {
+                    return Ok(None);
+                }
                 return Err(PyBufferError::new_err(
                     "a tensor surface lives on the device and exports no host view; copy it \
                      with torch's `.cpu()` after `torch.from_dlpack`",
@@ -379,7 +404,7 @@ impl PythonGpuSurfaceHandle {
     /// tensor writable.
     #[pyo3(signature = (read_only = true))]
     fn lock(&self, python: Python<'_>, read_only: bool) -> PyResult<()> {
-        self.refuse_a_pixel_door_on_a_tensor_surface()?;
+        self.refuse_a_cpu_door_this_surface_cannot_take(read_only)?;
         let owned_memory = self.owned_memory()?;
         self.close_the_previous_lock_scope_before_a_new_one(python)?;
         python.detach(|| -> PyResult<()> {

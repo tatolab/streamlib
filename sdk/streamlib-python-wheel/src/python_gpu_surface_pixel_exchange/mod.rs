@@ -284,18 +284,18 @@ fn host_visible_tensor_dlpack_capsule<'py>(
     exchange_shape: DlpackExchangeShape,
     read_only: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let (base_address, staged_byte_size) = owned_memory.host_visible_tensor_bytes()?;
-    if staged_byte_size < tensor_layout.byte_size() {
+    let staged = owned_memory.host_visible_tensor_bytes()?;
+    if staged.byte_size < tensor_layout.byte_size() {
         return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
             "tensor surface {:?} spans {} bytes, but its readback staging holds {}",
             owned_memory.surface_id_for_a_refusal(),
             tensor_layout.byte_size(),
-            staged_byte_size,
+            staged.byte_size,
         )));
     }
     dlpack_capsule_over(
         python,
-        base_address as u64,
+        staged.base_address as u64,
         PixelExchangeTensorLayout::for_tensor_storage_buffer(tensor_layout)?,
         HOST_VISIBLE_DLPACK_DEVICE,
         exchange_shape,

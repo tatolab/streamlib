@@ -191,14 +191,21 @@ impl GpuContext {
                 )?
             }
             ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {
+                let Some(staged_extent) = staging.pixel_extent else {
+                    return Err(Error::GpuError(format!(
+                        "surface {}'s display staging was minted with no pixel shape — resolve \
+                         the surface again",
+                        staging.source_surface_key,
+                    )));
+                };
                 if pixel_buffer.plane_size(0) != staging.staging_byte_size {
                     return Err(Error::GpuError(format!(
                         "surface {} now resolves to a {}-byte buffer; its display staging \
                          holds {}x{} tightly packed pixels ({} bytes) — resolve the surface again",
                         staging.source_surface_key,
                         pixel_buffer.plane_size(0),
-                        staging.surface_width,
-                        staging.surface_height,
+                        staged_extent.width,
+                        staged_extent.height,
                         staging.staging_byte_size,
                     )));
                 }
@@ -212,8 +219,8 @@ impl GpuContext {
                             staging_image,
                             VulkanLayout::TRANSFER_DST_OPTIMAL,
                             ImageCopyRegion::tightly_packed(
-                                staging.surface_width,
-                                staging.surface_height,
+                                staged_extent.width,
+                                staged_extent.height,
                             ),
                         )
                     },
@@ -222,9 +229,11 @@ impl GpuContext {
             // A display's staging is never minted over a tensor, which has no
             // image format; refused again rather than drawn as one.
             ResolvedSurfaceBacking::StorageBuffer(_) => {
-                return Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
-                    &staging.source_surface_key,
-                ));
+                return Err(
+                    ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
+                        &staging.source_surface_key,
+                    ),
+                );
             }
         };
         recorder

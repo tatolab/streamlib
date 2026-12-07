@@ -145,15 +145,20 @@ impl GpuContext {
         // Format identity, not just byte size: two 4-byte formats (RGBA
         // vs BGRA) match on size, and staging the bytes of one under the
         // label of the other swaps channels.
-        if Some(export_pixel_format) != staging.pixel_format {
-            return Err(Error::GpuError(format!(
-                "surface {surface_named} was re-registered as {:?}; {} presents {:?} — {}",
-                export_pixel_format,
-                direction.staged_subject(),
-                staging.pixel_format,
-                direction.remedy(),
-            )));
-        }
+        let staged_extent = match staging.pixel_extent {
+            Some(staged_extent) if staged_extent.pixel_format == export_pixel_format => {
+                staged_extent
+            }
+            _ => {
+                return Err(Error::GpuError(format!(
+                    "surface {surface_named} was re-registered as {:?}; {} presents {:?} — {}",
+                    export_pixel_format,
+                    direction.staged_subject(),
+                    staging.pixel_format(),
+                    direction.remedy(),
+                )));
+            }
+        };
         let export_bytes_per_pixel = export_bytes_per_pixel_for_pixel_format(export_pixel_format)?;
         if u64::from(texture.width())
             * u64::from(texture.height())
@@ -166,8 +171,8 @@ impl GpuContext {
                 texture.width(),
                 texture.height(),
                 direction.staged_subject(),
-                staging.surface_width,
-                staging.surface_height,
+                staged_extent.width,
+                staged_extent.height,
                 direction.remedy(),
             )));
         }
