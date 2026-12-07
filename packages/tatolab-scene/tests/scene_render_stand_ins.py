@@ -130,13 +130,14 @@ class GpuStandIn:
         # Each node output pool's size and format, its textures and how many it has handed out.
         self.pools: "dict[str, tuple[tuple[int, int, str], list[TextureStandIn], list[int]]]" = {}
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
-        # `"geometry"` for the next geometry buffer, or `"copy"` for the next copy.
+        # `"geometry"` for the next geometry buffer, `"index"` for the next index buffer, or
+        # `"copy"` for the next copy.
         self.refusing: "str | None" = None
 
     def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
-        if self.refusing == "geometry":
+        if self.refusing == "geometry" or [self.refusing] == usage:
             self.refusing = None
-            raise RuntimeError("the GPU refused a geometry buffer")
+            raise RuntimeError(f"the GPU refused a {usage[0]} geometry buffer")
         buffer = GeometryBufferStandIn(data, usage)
         self.buffers.append(buffer)
         return buffer

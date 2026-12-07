@@ -61,7 +61,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     assert colour_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float"]
     (vertices,) = geometry(ctx, "vertex")
-    (indices,) = geometry(ctx, "index")
+    indices, editor_indices = geometry(ctx, "index")
     for kernel in (colour_kernel, depth_kernel):
         (stride,) = [binding["stride"] for binding in kernel.arguments["vertex_input"]]
         assert stride == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
@@ -79,6 +79,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     assert vertices.byte_size == 6 * stride
     assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
     assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == list(range(6))
+    assert bytes(editor_indices.data) == bytes(indices.data), "the editor view's, made with them"
     assert len(render.writes) == 1 and len(depth.writes) == 1
     assert ctx.ready_reports == 1
 
@@ -187,7 +188,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     each_frame(ctx)
 
     (vertices,) = geometry(ctx, "vertex")
-    (indices,) = geometry(ctx, "index")
+    indices, _ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)
     # The atlas is acquired as the stage opens, before the stand-in a card slot with no video
     # is bound to, which has the atlas's format too.
@@ -337,6 +338,25 @@ def test_a_geometry_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_th
     assert draws[-1]["vertex_buffers"] == [held_vertices] and draws[-1]["index_count"] == 6
     assert held_vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "it still holds the floor"
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
+
+
+def test_an_index_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_the_buffers_it_holds(
+    tmp_path: Path,
+):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    held_indices, _ = geometry(ctx, "index")
+    ctx.gpu_limited_access.refusing = "index"
+    states.waiting.append(SceneState(room, a_crowd_of_triangles(4)))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "refused" in ctx.not_ready[-1]
+    assert len(render.writes) == 2, "the node keeps drawing"
+    draws = ctx.gpu_full_access.kernels[0].draws
+    assert draws[-1]["index_buffer"] is held_indices and draws[-1]["index_count"] == 6
+    assert numpy.frombuffer(bytes(held_indices.data), dtype="<u4").tolist() == list(range(6))
 
 
 class TallerRecords:

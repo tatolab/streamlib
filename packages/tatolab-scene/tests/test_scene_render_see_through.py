@@ -10,11 +10,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy
-from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, geometry
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render import VERTEX_INPUT
-from tatolab.scene.scene_render_see_through import corners_back_to_front
+from tatolab.scene.scene_render_see_through import corners_in_order, see_through_farthest_first
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_VERTEX_SLANG
+from tatolab.stream import Vector3
 
 #: Two veils of one see-through material, the near one first on the stage, three corners each
 #: after a solid floor's six.
@@ -73,37 +74,36 @@ def a_view_from(eye: "tuple[float, float, float]", forward: "tuple[float, float,
     return ((0.0,) * 16, eye, forward, 0.1, 100.0, False)
 
 
-def test_a_drawing_without_see_through_meshes_is_drawn_in_the_order_it_is_laid_out():
-    indices = corners_back_to_front(6, [], a_view_from((0, 0, 5), (0, 0, -1)))
-
-    assert numpy.frombuffer(indices, dtype="<u4").tolist() == list(range(6))
+def drawn_in(indices: bytes) -> "list[int]":
+    return numpy.frombuffer(indices, dtype="<u4").tolist()
 
 
-def test_see_through_meshes_are_drawn_farthest_from_the_eye_first_after_the_rest():
+def test_see_through_meshes_are_drawn_farthest_from_the_eye_first():
     see_through = [(6, 3, (0.0, 0.0, 0.0)), (9, 6, (0.0, 0.0, -3.0))]
 
-    from_the_front = corners_back_to_front(15, see_through, a_view_from((0, 0, 5), (0, 0, -1)))
-    from_behind = corners_back_to_front(15, see_through, a_view_from((0, 0, -8), (0, 0, 1)))
+    from_the_front = see_through_farthest_first(see_through, a_view_from((0, 0, 5), (0, 0, -1)))
+    from_behind = see_through_farthest_first(see_through, a_view_from((0, 0, -8), (0, 0, 1)))
 
-    assert numpy.frombuffer(from_the_front, dtype="<u4").tolist() == [*range(6), *range(9, 15), *range(6, 9)]
-    assert numpy.frombuffer(from_behind, dtype="<u4").tolist() == list(range(15))
+    assert from_the_front == [(9, 6), (6, 3)]
+    assert from_behind == [(6, 3), (9, 6)]
 
 
 def test_see_through_meshes_as_far_as_each_other_keep_their_stage_order():
     see_through = [(0, 3, (-1.0, 0.0, 0.0)), (3, 3, (1.0, 0.0, 0.0))]
 
-    indices = corners_back_to_front(6, see_through, a_view_from((0, 0, 5), (0, 0, -1)))
-
-    assert numpy.frombuffer(indices, dtype="<u4").tolist() == list(range(6))
+    assert see_through_farthest_first(see_through, a_view_from((0, 0, 5), (0, 0, -1))) == [(0, 3), (3, 3)]
 
 
 def test_distance_is_taken_along_the_view_axis_not_from_the_eye():
     # The second is nearer the eye, yet farther along the axis the depth buffer measures.
     see_through = [(0, 3, (0.0, 0.0, -2.0)), (3, 3, (0.5, 0.0, -2.5))]
 
-    indices = corners_back_to_front(6, see_through, a_view_from((3, 0, 0), (0, 0, -1)))
+    assert see_through_farthest_first(see_through, a_view_from((3, 0, 0), (0, 0, -1))) == [(3, 3), (0, 3)]
 
-    assert numpy.frombuffer(indices, dtype="<u4").tolist() == [3, 4, 5, 0, 1, 2]
+
+def test_the_corners_before_the_see_through_meshes_keep_their_order_and_the_rest_follow_it():
+    assert drawn_in(corners_in_order(6, [])) == list(range(6))
+    assert drawn_in(corners_in_order(15, [(9, 6), (6, 3)])) == [*range(6), *range(9, 15), *range(6, 9)]
 
 
 def test_the_render_and_the_editor_view_each_draw_the_veils_farthest_from_their_own_eye_first(tmp_path: Path):
@@ -117,11 +117,48 @@ def test_the_render_and_the_editor_view_each_draw_the_veils_farthest_from_their_
 
     colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
     rendered, in_the_editor = colour_kernel.draws
-    order = lambda draw: numpy.frombuffer(bytes(draw["index_buffer"].data), dtype="<u4").tolist()
+    order = lambda draw: drawn_in(bytes(draw["index_buffer"].data))
     assert order(rendered) == [*range(6), 9, 10, 11, 6, 7, 8], "the far veil first, seen from the front"
     assert order(in_the_editor) == list(range(12)), "the near veil first, seen from behind"
     (depth_drawn,) = depth_kernel.draws
     assert depth_drawn["index_buffer"] is rendered["index_buffer"]
+
+
+def test_an_index_buffer_is_written_again_only_when_the_order_it_draws_in_changes(tmp_path: Path):
+    scene = tmp_path / "veils.usda"
+    scene.write_text(TWO_VEILS_USDA)
+    editor = EditorViewInputs()
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(scene)))
+    editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
+    each_frame(ctx)
+    rendered, in_the_editor = geometry(ctx, "index")
+    written = (rendered.writes, in_the_editor.writes)
+    editor.camera.value = a_camera_at((0.3, 0.5, -8.0), (0.0, 0.5, 0.0))
+    each_frame(ctx)
+    unchanged = (rendered.writes, in_the_editor.writes)
+    editor.camera.value = a_camera_at((0.0, 0.5, 8.0), (0.0, 0.5, 0.0))
+    each_frame(ctx)
+
+    assert unchanged == written, "the same order, from a camera moved a little"
+    assert in_the_editor.writes == written[1] + 1, "the order turned, with the camera"
+    assert rendered.writes == written[0]
+    assert drawn_in(bytes(in_the_editor.data)) == [*range(6), 9, 10, 11, 6, 7, 8]
+
+
+def test_the_pick_pass_draws_through_the_editor_views_index_buffer(tmp_path: Path):
+    scene = tmp_path / "veils.usda"
+    scene.write_text(TWO_VEILS_USDA)
+    editor = EditorViewInputs()
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(scene)))
+    editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
+    editor.pick_at.value = Vector3(24.0, 18.0, 0.0)
+    each_frame(ctx)
+
+    colour_kernel, _, pick_kernel = ctx.gpu_full_access.kernels
+    (picked,) = pick_kernel.draws
+    assert picked["index_buffer"] is colour_kernel.draws[-1]["index_buffer"]
 
 
 def test_each_corner_tells_the_shaders_which_of_its_meshs_faces_it_draws():

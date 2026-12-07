@@ -46,7 +46,7 @@ from tatolab.stream import (
 )
 
 from . import _native
-from .scene_render_see_through import corners_back_to_front
+from .scene_render_see_through import corners_in_order, see_through_farthest_first
 from .scene_render_shaders import (
     CARD_IMAGE_SLOTS,
     FLAG_ORTHOGRAPHIC,
@@ -215,6 +215,11 @@ def write_texels_into(handle: Any, data: bytes, width: int, rows: int, dtype: An
         handle.unlock()
 
 
+#: The index buffers a drawing is drawn through: the render's, and the editor view's, which
+#: its pick pass draws through too.
+INDEX_BUFFERS = ("indices", "editor indices")
+
+
 class _UploadedDrawing:
     """The vertex and index buffers and the records and atlas textures one drawing is uploaded
     into, each kept while the next drawing's fits the same size, and written again only when
@@ -282,22 +287,33 @@ class _UploadedDrawing:
             self._written["deformations"] = textures.deformations_generation
         return held
 
-    def index_buffer_for(self, gpu: Any, name: str, textures: Any, view: Any) -> Any:
-        """The index buffer `name` that draws `textures` for `view`, its see-through meshes
-        farthest first; a view of its own takes a name of its own."""
-        corners = max(textures.corner_count, 3)
-        indices = corners_back_to_front(corners, textures.see_through, view)
-        return self._buffer(gpu, name, indices, "index")
+    def index_buffer_for(self, name: str, textures: Any, view: Any) -> Any:
+        """The index buffer `name` of `INDEX_BUFFERS`, as `upload` made it for `textures`,
+        written to draw its see-through meshes farthest from `view`'s eye first. It is written
+        only when that order changed, and never for a drawing with no see-through mesh."""
+        held = self._held[name]
+        if not textures.see_through:
+            return held
+        order = see_through_farthest_first(textures.see_through, view)
+        # The order stands for the bytes, so `upload` writes the drawing's own order again.
+        if self._written.get(name) != order:
+            held.write(corners_in_order(max(textures.corner_count, 3), order))
+            self._written[name] = order
+        return held
 
     def upload(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """`textures` uploaded, as the arguments every draw of it takes but the index buffer,
-        which each view takes from `index_buffer_for`."""
+        which each view takes from `index_buffer_for`; its index buffers are made in order."""
         # An empty scene draws three corners the vertex stage puts behind the camera, since a
         # draw of none is refused.
         corners = max(textures.corner_count, 3)
         floats_per_corner = _native.DrawingTextures.FLOATS_PER_CORNER
         vertices = textures.vertices.ljust(corners * floats_per_corner * 4, b"\0")
         vertex_buffer = self._buffer(gpu, "vertices", vertices, "vertex")
+        # Made here, so a refusal leaves the last drawing drawn; each view orders its own.
+        indices = numpy.arange(corners, dtype="<u4").tobytes()
+        for name in INDEX_BUFFERS:
+            self._buffer(gpu, name, indices, "index")
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
         width, height = textures.atlas_width, textures.atlas_height
         atlas = self._texture(gpu, "atlas", width, height, ATLAS_TEXTURE_FORMAT)
@@ -720,7 +736,7 @@ def SceneRender(
         constants = push_constants(drawing_textures, view, exposure.get(), card_slots)
         draw_arguments = {
             **drawn_this_frame,
-            "index_buffer": uploaded.index_buffer_for(gpu, "editor indices", drawing_textures, view),
+            "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
         }
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         colour_kernel.draw(
@@ -859,7 +875,7 @@ def SceneRender(
         constants = push_constants(drawing_textures, view, exposure.get(), card_slots)
         draw_arguments = {
             **drawn_this_frame,
-            "index_buffer": uploaded.index_buffer_for(gpu, "indices", drawing_textures, view),
+            "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
         }
         render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
