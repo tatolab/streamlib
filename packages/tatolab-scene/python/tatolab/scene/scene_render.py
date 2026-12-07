@@ -21,11 +21,9 @@ from __future__ import annotations
 import shutil
 import struct
 import tempfile
-import time
 import weakref
-from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, Callable, Iterator
+from typing import Annotated, Any, Callable
 
 import numpy
 
@@ -55,6 +53,7 @@ from tatolab.stream import (
 from . import _native
 from .scene_render_face_points import FacePoints
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
+from .scene_render_timings import timed
 from .scene_render_shaders import (
     CARD_IMAGE_SLOTS,
     FACE_POINT_COUNT_SHIFT,
@@ -420,29 +419,6 @@ class CameraCardImages:
             "`/Set/Card`."
         ),
     ] = ""
-
-
-SCENE_RENDER_TIMED_PARTS = (
-    "take_up",
-    "cards",
-    "view and index buffer",
-    "colour draw",
-    "depth draw",
-    "depth copy",
-    "editor view",
-)
-"""The parts of a frame Scene Render reports a timing for, beside `whole frame`, by the names the
-render spike timed them under: taking up a changed scene, taking up the cards' pictures, laying
-out the view and its index buffer and taking this frame's targets, each pass it draws, copying
-the depth picture out, and drawing the editor view."""
-
-
-@contextmanager
-def timed(ctx: RuntimeContextLimitedAccess, part: str) -> Iterator[None]:
-    """Report the time the `with` block takes as the timing `part`, unless it raises."""
-    began = time.perf_counter()
-    yield
-    ctx.report_timing(part, (time.perf_counter() - began) * 1000.0)
 
 
 @node.meta(
