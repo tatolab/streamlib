@@ -107,7 +107,7 @@ pub struct SceneDrawing {
     pub cards: Vec<DrawnCard>,
     /// Every camera background the stage holds, in the stage's prim order.
     pub backgrounds: Vec<DrawnBackground>,
-    /// Every head occluder the stage shows, as the ellipsoid it hides what is behind with.
+    /// Every head occluder the stage shows, as the head-shaped body it hides what is behind with.
     pub occluders: Vec<DrawnMesh>,
     /// The live face each head occluder under a face anchor also hides what is behind with.
     pub faces: Vec<DrawnFace>,
