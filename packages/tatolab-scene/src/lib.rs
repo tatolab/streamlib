@@ -257,9 +257,8 @@ impl PySceneStage {
             drawing_textures::MOST_TRIANGLES,
             drawing_textures::LONGEST_DATA_TEXTURE,
         )?;
-        let earlier = std::mem::take(&mut *self.last_layout.borrow_mut());
-        let textures = DrawingTextures::of(&drawing, earlier);
-        *self.last_layout.borrow_mut() = textures.earlier_layout();
+        let textures = DrawingTextures::of(&drawing, self.last_layout.take());
+        self.last_layout.replace(textures.earlier_layout());
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),

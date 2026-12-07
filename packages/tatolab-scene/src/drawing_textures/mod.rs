@@ -34,8 +34,8 @@ pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};
+use laid_out_vertices::GridCorners;
 pub use laid_out_vertices::Vertices;
-use laid_out_vertices::{GridCorners, VertexLayout};
 
 use crate::scene_drawing::{
     DrawnBackground, DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput,
@@ -792,29 +792,15 @@ impl DrawingTextures {
         let first_see_through = first.len();
         let drawn: Vec<_> = first.into_iter().chain(last).collect();
         let grids: Vec<_> = drawn.iter().map(|(grid, _)| *grid).collect();
-        let vertices = Vertices::of_or_kept(
-            &grids,
-            first_see_through,
-            VertexLayout::of(drawing, &grids, first_see_through),
-            corner_count(drawing),
-            earlier_vertices,
-        );
+        let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
-        for (mesh_index, ((mesh, grid_kind), [blend_shapes_at, skin_at])) in
-            drawn.into_iter().enumerate()
+        for (mesh_index, ((&(mesh, grid_kind), [blend_shapes_at, skin_at]), grid_corners)) in
+            drawn.into_iter().zip(&vertices.grids).enumerate()
         {
-            let (mesh, grid_kind) = (*mesh, *grid_kind);
             let see_through = mesh_index >= first_see_through;
-            let GridCorners { corners, reach } = &vertices.grids[mesh_index];
-            // Where the grid stands: the box its corners fill in its own space, placed.
-            let placed = (!reach.is_empty()).then(|| {
-                let mut placed = Range3d::EMPTY;
-                for corner in reach.corners() {
-                    placed.extend_by(mesh.world.transform(corner));
-                }
-                placed
-            });
+            let GridCorners { corners, reach } = grid_corners;
+            let placed = (!reach.is_empty()).then(|| reach.transformed(mesh.world));
             if grid_kind.is_framed()
                 && let Some(placed) = placed
             {

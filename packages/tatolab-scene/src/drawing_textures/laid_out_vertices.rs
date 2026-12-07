@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Range3d, Vec3d};
 
-use super::{DrawnGridKind, FLOATS_PER_CORNER, faces_drawn};
+use super::{DrawnGridKind, FLOATS_PER_CORNER, corner_count, faces_drawn};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, UpAxis};
 
 /// What a drawing's vertices are laid out from beyond the corners of its stage's geometry: the
@@ -40,7 +40,7 @@ impl VertexLayout {
     /// What `drawing`'s vertices are laid out from when it draws `drawn` in that order, the
     /// grids from `first_see_through` on see-through, or `None` for a drawing of no stage's
     /// geometry, whose vertices no other drawing keeps.
-    pub(super) fn of(
+    fn of(
         drawing: &SceneDrawing,
         drawn: &[&(&DrawnMesh, DrawnGridKind)],
         first_see_through: usize,
@@ -94,24 +94,24 @@ impl Vertices {
         self.floats.len() / FLOATS_PER_CORNER
     }
 
-    /// The vertices of `drawn`, drawn in that order, the grids from `first_see_through` on
-    /// see-through, laid out from `layout`: `earlier` when it was laid out from the same, or
-    /// laid out for `corner_count` corners, keeping `earlier`'s number when they hold the same
-    /// floats, as after an edit that may have changed the geometry but did not.
+    /// The vertices of `drawing` drawing `drawn` in that order, the grids from
+    /// `first_see_through` on see-through: `earlier` when it was laid out from the same, or
+    /// laid out again, keeping `earlier`'s number when they hold the same floats, as after an
+    /// edit that may have changed the geometry but did not.
     pub(super) fn of_or_kept(
+        drawing: &SceneDrawing,
         drawn: &[&(&DrawnMesh, DrawnGridKind)],
         first_see_through: usize,
-        layout: Option<VertexLayout>,
-        corner_count: usize,
         earlier: Option<Arc<Self>>,
     ) -> Arc<Self> {
+        let layout = VertexLayout::of(drawing, drawn, first_see_through);
         if let Some(earlier) = &earlier
             && layout.is_some()
             && earlier.laid_out_from == layout
         {
             return Arc::clone(earlier);
         }
-        let mut floats = Vec::with_capacity(corner_count * FLOATS_PER_CORNER);
+        let mut floats = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut grids = Vec::with_capacity(drawn.len());
         for (mesh_index, (mesh, _)) in drawn.iter().enumerate() {
             let first_corner = floats.len() / FLOATS_PER_CORNER;

@@ -4,6 +4,10 @@
 //! A `Mesh` prim as triangles: each polygon fanned from its first corner, every corner given its
 //! position, its normal and its texture coordinates, however the mesh interpolates them.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::hash::Hash;
+
 use openusd::{gf, sdf, tf, usd};
 
 use super::{
@@ -123,20 +127,11 @@ pub fn drawn_mesh(
     bound: &mut BoundGeometry,
 ) -> Result<Option<DrawnMesh>, SceneRefusal> {
     let path = prim.path().to_string();
-    let triangles = match bound
-        .triangles
-        .get(&(path.clone(), texture_coordinates_primvar.to_owned()))
-    {
-        Some(held) => held.clone(),
-        None => {
-            let read = mesh_triangles(prim, texture_coordinates_primvar)?;
-            bound.triangles.insert(
-                (path.clone(), texture_coordinates_primvar.to_owned()),
-                read.clone(),
-            );
-            read
-        }
-    };
+    let triangles = held_or_read(
+        &mut bound.triangles,
+        (path.clone(), texture_coordinates_primvar.to_owned()),
+        || mesh_triangles(prim, texture_coordinates_primvar),
+    )?;
     let Some(triangles) = triangles else {
         return Ok(None);
     };
@@ -153,17 +148,12 @@ pub fn drawn_mesh(
         skin: None,
         path,
     };
-    let (blend_shapes, skin) = match bound.meshes.get(&mesh.path) {
-        Some(held) => held.clone(),
-        None => {
-            let read = (
-                blend_shapes::bound_blend_shapes(stage, prim, triangles.point_count)?,
-                skinning::bound_skin(prim, triangles.point_count)?,
-            );
-            bound.meshes.insert(mesh.path.clone(), read.clone());
-            read
-        }
-    };
+    let (blend_shapes, skin) = held_or_read(&mut bound.meshes, mesh.path.clone(), || {
+        Ok((
+            blend_shapes::bound_blend_shapes(stage, prim, triangles.point_count)?,
+            skinning::bound_skin(prim, triangles.point_count)?,
+        ))
+    })?;
     if let Some(mut shapes) = blend_shapes {
         blend_shapes::weigh_blend_shapes(stage, prim, &mut shapes)?;
         mesh.blend_shapes = Some(shapes);
@@ -173,6 +163,18 @@ pub fn drawn_mesh(
         mesh.skin = Some(skin);
     }
     Ok(Some(mesh))
+}
+
+/// What `held` holds under `key`, or what `read` reads, held under it from then on.
+fn held_or_read<K: Eq + Hash, V: Clone>(
+    held: &mut HashMap<K, V>,
+    key: K,
+    read: impl FnOnce() -> Result<V, SceneRefusal>,
+) -> Result<V, SceneRefusal> {
+    Ok(match held.entry(key) {
+        Entry::Occupied(entry) => entry.get().clone(),
+        Entry::Vacant(entry) => entry.insert(read()?).clone(),
+    })
 }
 
 /// The triangles of the mesh `prim`, each polygon fanned from its first corner, with its
