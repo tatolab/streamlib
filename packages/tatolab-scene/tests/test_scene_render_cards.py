@@ -51,8 +51,9 @@ def Xform "World"
 
 
 class Frame:
-    def __init__(self, surface_id: str, width: int = 8, height: int = 4) -> None:
+    def __init__(self, surface_id: str, width: int = 8, height: int = 4, timestamp_ns: int = 0) -> None:
         self.surface_id, self.width, self.height = surface_id, width, height
+        self.timestamp_ns = timestamp_ns
 
 
 class FramesArriving:

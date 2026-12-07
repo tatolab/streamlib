@@ -18,6 +18,7 @@ import shutil
 import struct
 import tempfile
 import weakref
+from collections import deque
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable
 
@@ -106,6 +107,11 @@ CARD_MASK_FORMAT = "r8_unorm"
 CARD_DEPTH_FORMAT = "r32_float"
 CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
 CARD_IMAGE_KINDS = ("video", "mask", "depth")
+
+#: How many of a card's newest video frames are kept for its mask to catch up with: a mask
+#: comes from a model that reads the same frame, so it arrives later than the frame does, and
+#: the card shows the frame the mask was found in.
+CARD_VIDEO_FRAMES_HELD = 8
 
 #: The colour pass lays a camera card's shadow over what it falls on; everything else it draws
 #: is opaque.
@@ -333,7 +339,8 @@ class CameraCardImages:
             StreamDelivery("newest"),
             Description(
                 "What of the video shows: white where it shows and black where it is cut away, "
-                "as Segment body parts writes a person; all of it shows without one"
+                "as Segment body parts writes a person; all of it shows without one. The card "
+                "shows the video frame its newest mask was found in"
             ),
             Label("Mask"),
         ]
@@ -362,14 +369,27 @@ class CameraCardImages:
 class _CardImages:
     """The textures each image slot's newest frames are copied into, which the passes read,
     and the stand-ins bound where a slot has none: an empty video, a mask that shows
-    everything and a depth picture that is all far."""
+    everything and a depth picture that is all far. A slot with a mask shows the video frame
+    its newest mask was found in, not the newest video frame."""
 
     def __init__(self) -> None:
         self._rings = [
-            [NodeOutputTextureRing(image_format, SAMPLED_USAGE, depth=1) for image_format in CARD_IMAGE_FORMATS]
+            [
+                NodeOutputTextureRing(
+                    image_format, SAMPLED_USAGE, depth=CARD_VIDEO_FRAMES_HELD if kind == "video" else 1
+                )
+                for image_format, kind in zip(CARD_IMAGE_FORMATS, CARD_IMAGE_KINDS)
+            ]
             for _ in range(CARD_IMAGE_SLOTS)
         ]
         self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
+        # Each slot's newest video frames, oldest first, each with its timestamp: the ring
+        # rotates through as many textures, so each stays as it was copied until it leaves.
+        self._videos_held: "list[deque[tuple[int, Any]]]" = [
+            deque(maxlen=CARD_VIDEO_FRAMES_HELD) for _ in range(CARD_IMAGE_SLOTS)
+        ]
+        # The timestamp of each slot's newest mask.
+        self._mask_timestamps: "list[int | None]" = [None] * CARD_IMAGE_SLOTS
         # The card prim each slot's frames were landed for, so a slot whose element names
         # another card shows none of the frames landed for the one before.
         self._landed_for: "list[str | None]" = [None] * CARD_IMAGE_SLOTS
@@ -398,6 +418,8 @@ class _CardImages:
             prim = element.prim if element is not None else None
             if prim != self._landed_for[slot]:
                 self._newest[slot] = [None] * 3
+                self._videos_held[slot].clear()
+                self._mask_timestamps[slot] = None
                 self._landed_for[slot] = prim
             if element is None or not prim:
                 # No element, or one just added whose card is not named yet: it waits quietly.
@@ -413,6 +435,12 @@ class _CardImages:
                     refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
                     continue
                 self._newest[slot][index] = landing
+                if index == 0:
+                    self._videos_held[slot].append((frame.timestamp_ns, landing))
+                elif index == 1:
+                    self._mask_timestamps[slot] = frame.timestamp_ns
+            if self._videos_held[slot]:
+                self._newest[slot][0] = video_found_in(self._videos_held[slot], self._mask_timestamps[slot])
         return refused
 
     def has_video(self, slot: int) -> bool:
@@ -426,6 +454,21 @@ class _CardImages:
             for index, name in enumerate(card_binding_names(slot)):
                 bound[name] = self._newest[slot][index] or stand_ins[index]
         return bound
+
+
+def video_found_in(videos_held: "deque[tuple[int, Any]]", mask_timestamp: "int | None") -> Any:
+    """The video frame a card shows out of `videos_held`, oldest first: the one its newest mask
+    was found in, so the mask cuts out the person where the frame shows them. Without a mask,
+    the newest frame; where that frame was not read, the newest one before it; and where the
+    mask is older than every frame held, the oldest."""
+    if mask_timestamp is None:
+        return videos_held[-1][1]
+    found = videos_held[0][1]
+    for timestamp, video in videos_held:
+        if timestamp > mask_timestamp:
+            break
+        found = video
+    return found
 
 
 def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Callable[[int], bool]") -> "tuple[int, int]":
