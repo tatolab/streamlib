@@ -231,13 +231,13 @@ uint input_texel(uint record, uint input) {
     return record + 1 + input * TEXELS_PER_MATERIAL_INPUT;
 }
 
-static const float BAYER[16] = { 0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0,
-                                 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0 };
-
-// A 4x4 ordered-dither threshold for the pixel, which a partly opaque fragment is kept above.
-float dither_threshold(float4 clip_position) {
-    uint2 at = uint2(clip_position.xy) % 4u;
-    return (BAYER[at.y * 4u + at.x] + 0.5) / 16.0;
+// How opaque a blended material leaves `fragment`, which the colour pass lays over what is drawn
+// behind it; 1 for a fragment of anything else.
+float blended_opacity(VertexToFragment fragment) {
+    if (fragment.card != 0 || fragment.material < 0) return 1.0;
+    uint record = material_record(fragment.material);
+    if (texel_of(records, record).x > 0.0) return 1.0;
+    return saturate(material_input(input_texel(record, 1), fragment.texture_coordinates).x);
 }
 
 // Which way the eye sees `fragment` from, unit length.
@@ -250,7 +250,7 @@ float3 towards_the_eye(VertexToFragment fragment) {
 // Drop a fragment of a camera card, its shadow or a camera background outside its mask, a fragment of a
 // single-sided mesh's triangle that faces away from the eye, as a viewer culls it, and one its
 // material cuts away: below its opacity threshold, or, for a blended
-// material, as often as it is transparent.
+// material, where it is wholly transparent.
 void discard_what_is_not_drawn(VertexToFragment fragment) {
     if (fragment.card != 0) {
         // A camera card and its shadow are cut out by the card's mask, as a background is.
@@ -267,7 +267,7 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
     float opacity = material_input(input_texel(record, 1), fragment.texture_coordinates).x;
     if (threshold > 0.0) {
         if (opacity < threshold) discard;
-    } else if (opacity < dither_threshold(fragment.clip_position)) {
+    } else if (opacity <= 0.0) {
         discard;
     }
 }
@@ -623,7 +623,9 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
     colour += ambient * (diffuse + ambient_specular * 0.5) * occlusion;
     colour = colour * view.exposure + emissive;
     colour = saturate(colour);
-    return float4(linear_to_srgb(colour.r), linear_to_srgb(colour.g), linear_to_srgb(colour.b), 1.0);
+    // A blended material is laid over what is drawn behind it, which the drawing orders before it.
+    return float4(linear_to_srgb(colour.r), linear_to_srgb(colour.g), linear_to_srgb(colour.b),
+                  blended_opacity(fragment));
 }
 """.replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY))
 
@@ -633,6 +635,8 @@ float main(VertexToFragment fragment) : SV_Target0 {
     // A card's shadow is how light falls, a background is behind everything, and an occluder
     // is not seen: none is something drawn at a depth.
     if (!stands_in_the_scene(fragment)) discard;
+    // A surface mostly see-through is the depth of what shows through it.
+    if (blended_opacity(fragment) < 0.5) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
     // either projection.

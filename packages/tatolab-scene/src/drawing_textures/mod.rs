@@ -129,6 +129,9 @@ pub struct Deformations {
     /// The geometry generation of the stage it was laid out from, which a drawing of the same
     /// generation keeps it for without laying it out again.
     geometry_generation: Option<u64>,
+    /// The order the meshes were drawn in, by their index in the drawing, which lays out their
+    /// deformations in the same order.
+    drawn_order: Vec<usize>,
 }
 
 /// How many deformations textures have been laid out, which numbers the next.
@@ -140,18 +143,45 @@ impl Deformations {
     fn of_or_kept(
         texels: &[Texel],
         geometry_generation: Option<u64>,
+        drawn_order: Vec<usize>,
         earlier: Option<Arc<Self>>,
     ) -> Arc<Self> {
         let texture = FloatTexture::of(texels);
         match earlier {
-            Some(earlier) if earlier.texture == texture => earlier,
+            Some(earlier) if earlier.texture == texture && earlier.drawn_order == drawn_order => {
+                earlier
+            }
             _ => Arc::new(Self {
                 texture,
                 generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
                 geometry_generation,
+                drawn_order,
             }),
         }
     }
+}
+
+/// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
+/// with no opacity threshold whose opacity is under 1 or read from a texture.
+fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
+    mesh.material
+        .and_then(|index| drawing.materials.get(index))
+        .is_some_and(|material| {
+            material.opacity_threshold <= 0.0
+                && match material.opacity {
+                    MaterialInput::Value(opacity) => opacity < 1.0,
+                    MaterialInput::Texture(_) => true,
+                }
+        })
+}
+
+/// `drawing`'s meshes by their index, in the order they are drawn: as the stage holds them,
+/// those see-through after the rest, as a see-through surface is laid over what is drawn before
+/// it.
+fn meshes_in_drawn_order(drawing: &SceneDrawing) -> Vec<usize> {
+    let (see_through, opaque): (Vec<usize>, Vec<usize>) = (0..drawing.meshes.len())
+        .partition(|&index| is_see_through(drawing, &drawing.meshes[index]));
+    opaque.into_iter().chain(see_through).collect()
 }
 
 /// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
@@ -544,9 +574,11 @@ impl DrawingTextures {
         earlier_deformations: Option<Arc<Deformations>>,
     ) -> Self {
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
+        let drawn_order = meshes_in_drawn_order(drawing);
         let kept_deformations = earlier_deformations.clone().filter(|earlier| {
             drawing.geometry_generation.is_some()
                 && earlier.geometry_generation == drawing.geometry_generation
+                && earlier.drawn_order == drawn_order
         });
         // The deformations' texels, laid out only where the earlier ones are not kept, and how
         // many there are.
@@ -571,7 +603,8 @@ impl DrawingTextures {
         let background_quads: Vec<DrawnMesh> =
             drawing.backgrounds.iter().map(background_quad).collect();
         // Each camera background first, behind everything, as its number from 1 after the
-        // cards'; each head occluder, before what it hides; each mesh; then each card as its
+        // cards'; each head occluder, before what it hides; each mesh, those see-through last,
+        // so what shows through them is drawn first; then each card as its
         // number from 1 and its relief, then the shadow of each card that casts one as its
         // negated number: last, so it falls on what is drawn before it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
@@ -589,10 +622,9 @@ impl DrawingTextures {
                     .map(|occluder| (occluder, DrawnGridKind::Occluder)),
             )
             .chain(
-                drawing
-                    .meshes
+                drawn_order
                     .iter()
-                    .map(|mesh| (mesh, DrawnGridKind::Mesh)),
+                    .map(|&index| (&drawing.meshes[index], DrawnGridKind::Mesh)),
             )
             .chain(cards.clone().map(|(number, (card, grid))| {
                 let relief = card.relief;
@@ -766,6 +798,7 @@ impl DrawingTextures {
                 Deformations::of_or_kept(
                     &deformations,
                     drawing.geometry_generation,
+                    drawn_order,
                     earlier_deformations,
                 )
             }),
@@ -792,6 +825,8 @@ impl DrawingTextures {
     }
 }
 
+#[cfg(test)]
+mod see_through_tests;
 #[cfg(test)]
 mod skinning_tests;
 #[cfg(test)]
