@@ -25,6 +25,8 @@ pub mod generate_python_pin_types;
 pub mod generate_runtime_client;
 pub mod normal_build_dep_graph;
 pub mod psnr;
+pub mod render_score;
+pub mod rgba8_image;
 pub(crate) mod runtime_client_contract_schemas;
 pub mod runtime_client_node_ui_manifest;
 pub(crate) mod runtime_client_pin_types;
@@ -545,6 +547,12 @@ enum Commands {
     #[command(subcommand)]
     Psnr(psnr::PsnrCommand),
 
+    /// Grade captured frames of the virtual set against its Blender references: FLIP, SSIM and
+    /// LPIPS per shot against Cycles and EEVEE with the presenter left out, a moving clip's
+    /// still-region change and ColorVideoVDP, and the run's frame times. Writes `scores.json`,
+    /// a FLIP error map per shot and a contact sheet. See [`render_score`].
+    RenderScore(render_score::RenderScoreArguments),
+
     /// Regenerate `tatolab/stream/_built_in_nodes.py` — one Python class per
     /// built-in, each setting a field and each port a pin — from the runtime's own
     /// descriptors. `--check` is the CI gate: it fails when the checked-in
@@ -678,6 +686,7 @@ fn main() -> Result<()> {
             stage_browser_host::stage_the_browser_host(&workspace_root()?)?;
         }
         Commands::Psnr(psnr_command) => psnr::run(psnr_command)?,
+        Commands::RenderScore(arguments) => render_score::run(arguments)?,
         Commands::GenerateBuiltInNodeClasses { check } => {
             generate_built_in_node_classes::run(&workspace_root()?, check)?
         }

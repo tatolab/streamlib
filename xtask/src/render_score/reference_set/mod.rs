@@ -1,0 +1,143 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The virtual set's reference pictures, as `scripts/render_virtual_set_reference.json` lists
+//! them, and the local copy of each one the scorer reads.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+/// The manifest's kind for a Cycles picture: the ceiling a capture is graded against.
+pub const CYCLES_KIND: &str = "cycles";
+
+/// The manifest's kind for an EEVEE picture: the real-time bar.
+pub const EEVEE_KIND: &str = "eevee";
+
+/// The manifest's kind for a shot's presenter mask: white where the presenter's card shows.
+pub const PRESENTER_MASK_KIND: &str = "mask";
+
+/// The manifest's shot name for the frames of the moving-camera clip.
+pub const MOVING_CLIP_SHOT: &str = "clip";
+
+/// The part of the manifest the scorer reads: its shots by name and every picture.
+#[derive(Debug, Deserialize)]
+pub struct ReferenceSetManifest {
+    pub shots: serde_json::Map<String, serde_json::Value>,
+    pub clip: Option<MovingClipPlan>,
+    pub pictures: Vec<ReferencePicture>,
+}
+
+/// The moving-camera clip's timing.
+#[derive(Debug, Deserialize)]
+pub struct MovingClipPlan {
+    pub frames_per_second: u32,
+}
+
+/// One rendered picture, where it is published and the SHA-256 it must have.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReferencePicture {
+    pub file: String,
+    pub kind: String,
+    pub shot: String,
+    pub width: u32,
+    pub height: u32,
+    pub sha256: String,
+    pub url: String,
+    /// The frame's index in the moving-camera clip; absent on a still.
+    #[serde(default)]
+    pub frame: Option<u32>,
+}
+
+impl ReferenceSetManifest {
+    pub fn read(manifest_path: &Path) -> Result<Self> {
+        let manifest_text = std::fs::read_to_string(manifest_path)
+            .with_context(|| format!("reading {}", manifest_path.display()))?;
+        serde_json::from_str(&manifest_text)
+            .with_context(|| format!("{} is not a reference-set manifest", manifest_path.display()))
+    }
+
+    /// The still shots, in the manifest's order.
+    pub fn still_shot_names(&self) -> impl Iterator<Item = &str> {
+        self.shots.keys().map(String::as_str)
+    }
+
+    /// The still of `kind` for `shot` at `width × height`, refusing a shot the manifest
+    /// rendered no such picture for.
+    pub fn still(&self, kind: &str, shot: &str, width: u32, height: u32) -> Result<&ReferencePicture> {
+        self.pictures
+            .iter()
+            .find(|picture| {
+                picture.kind == kind
+                    && picture.shot == shot
+                    && picture.frame.is_none()
+                    && (picture.width, picture.height) == (width, height)
+            })
+            .with_context(|| {
+                format!("the manifest has no {kind} picture of the {shot} shot at {width}x{height}")
+            })
+    }
+
+    /// The moving-camera clip's frames of `kind` at `width × height`, in frame order.
+    pub fn moving_clip_frames(&self, kind: &str, width: u32, height: u32) -> Vec<&ReferencePicture> {
+        let mut frames: Vec<&ReferencePicture> = self
+            .pictures
+            .iter()
+            .filter(|picture| {
+                picture.kind == kind
+                    && picture.shot == MOVING_CLIP_SHOT
+                    && picture.frame.is_some()
+                    && (picture.width, picture.height) == (width, height)
+            })
+            .collect();
+        frames.sort_by_key(|picture| picture.frame);
+        frames
+    }
+}
+
+impl ReferencePicture {
+    /// The local copy of this picture under `cache_directory`, downloaded when it is missing or
+    /// its bytes do not hash to the manifest's SHA-256.
+    pub fn local_copy_in(&self, cache_directory: &Path) -> Result<PathBuf> {
+        let local_path = cache_directory.join(&self.file);
+        if local_path.is_file() && self.is_the_picture_at(&local_path)? {
+            return Ok(local_path);
+        }
+        std::fs::create_dir_all(cache_directory)
+            .with_context(|| format!("creating {}", cache_directory.display()))?;
+        let partial_path = cache_directory.join(format!("{}.partial", self.file));
+        let status = std::process::Command::new("curl")
+            .args(["--fail", "--silent", "--show-error", "--location", "--retry", "3", "--output"])
+            .arg(&partial_path)
+            .arg(&self.url)
+            .status()
+            .context("running curl")?;
+        anyhow::ensure!(status.success(), "curl could not download {} ({status})", self.url);
+        anyhow::ensure!(
+            self.is_the_picture_at(&partial_path)?,
+            "{} does not hash to the manifest's SHA-256 {}",
+            self.url,
+            self.sha256
+        );
+        std::fs::rename(&partial_path, &local_path)
+            .with_context(|| format!("moving the download to {}", local_path.display()))?;
+        Ok(local_path)
+    }
+
+    fn is_the_picture_at(&self, path: &Path) -> Result<bool> {
+        let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        Ok(sha256_hex(&bytes).eq_ignore_ascii_case(&self.sha256))
+    }
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
