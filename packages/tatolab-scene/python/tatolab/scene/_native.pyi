@@ -199,6 +199,10 @@ class DrawingTextures:
     @property
     def atlas_height(self) -> int: ...
     @property
+    def vertices_generation(self) -> int:
+        """A number no other vertices have, the same as the drawing before's when this drawing
+        kept its vertices, so a reader that uploaded those need not upload them again."""
+    @property
     def atlas_generation(self) -> int:
         """A number no other atlas has, the same as the drawing before's when this drawing kept
         its atlas, so a reader that uploaded that one need not upload it again."""

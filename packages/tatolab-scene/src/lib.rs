@@ -11,7 +11,6 @@ pub mod scene_stage;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use openusd::gf;
 use pyo3::exceptions::PyValueError;
@@ -19,7 +18,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::drawing_textures::{
-    DATA_TEXTURE_WIDTH, Deformations, DrawingTextures, DrawingView, PackedAtlas, ViewCamera,
+    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
 };
 
 use crate::scene_refusal::SceneRefusal;
@@ -35,12 +34,9 @@ impl From<SceneRefusal> for PyErr {
 #[pyclass(name = "SceneStage", module = "tatolab.scene._native", unsendable)]
 struct PySceneStage {
     stage: scene_stage::SceneStage,
-    /// The atlas of the last drawing handed over, kept for the next while it reads the same
-    /// textures.
-    last_atlas: RefCell<Option<Arc<PackedAtlas>>>,
-    /// The deformations of the last drawing handed over, kept for the next while it holds the
-    /// same blend shapes and skins.
-    last_deformations: RefCell<Option<Arc<Deformations>>>,
+    /// The atlas, deformations and vertices of the last drawing handed over, each kept for the
+    /// next while it holds what that one would lay out.
+    last_layout: RefCell<EarlierLayout>,
 }
 
 #[pymethods]
@@ -52,8 +48,7 @@ impl PySceneStage {
         let stage = scene_stage::SceneStage::open(&source, overrides_usda, &scratch_folder)?;
         Ok(Self {
             stage,
-            last_atlas: RefCell::default(),
-            last_deformations: RefCell::default(),
+            last_layout: RefCell::default(),
         })
     }
 
@@ -262,11 +257,8 @@ impl PySceneStage {
             drawing_textures::MOST_TRIANGLES,
             drawing_textures::LONGEST_DATA_TEXTURE,
         )?;
-        let earlier_atlas = self.last_atlas.borrow_mut().take();
-        let earlier_deformations = self.last_deformations.borrow_mut().take();
-        let textures = DrawingTextures::of(&drawing, earlier_atlas, earlier_deformations);
-        *self.last_atlas.borrow_mut() = Some(Arc::clone(&textures.atlas));
-        *self.last_deformations.borrow_mut() = Some(Arc::clone(&textures.deformations));
+        let textures = DrawingTextures::of(&drawing, self.last_layout.take());
+        self.last_layout.replace(textures.earlier_layout());
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
@@ -333,7 +325,14 @@ impl PyDrawingTextures {
     /// vertex buffer holds them.
     #[getter]
     fn vertices<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(python, &float_bytes(&self.textures.vertices))
+        PyBytes::new(python, &float_bytes(&self.textures.vertices.floats))
+    }
+
+    /// A number no other vertices have, the same as the drawing before's when this drawing kept
+    /// its vertices, so a reader that uploaded those need not upload them again.
+    #[getter]
+    fn vertices_generation(&self) -> u64 {
+        self.textures.vertices.generation
     }
 
     /// The prim path of every camera card, in the order the drawing numbers them from 1.
