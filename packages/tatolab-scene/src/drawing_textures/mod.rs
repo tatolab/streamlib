@@ -151,6 +151,13 @@ impl Deformations {
             Some(earlier) if earlier.texture == texture && earlier.drawn_order == drawn_order => {
                 earlier
             }
+            // The same texels in another order of meshes: no upload, but the new order kept.
+            Some(earlier) if earlier.texture == texture => Arc::new(Self {
+                texture,
+                generation: earlier.generation,
+                geometry_generation,
+                drawn_order,
+            }),
             _ => Arc::new(Self {
                 texture,
                 generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
@@ -179,9 +186,16 @@ fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
 /// those see-through after the rest, as a see-through surface is laid over what is drawn before
 /// it.
 fn meshes_in_drawn_order(drawing: &SceneDrawing) -> Vec<usize> {
-    let (see_through, opaque): (Vec<usize>, Vec<usize>) = (0..drawing.meshes.len())
-        .partition(|&index| is_see_through(drawing, &drawing.meshes[index]));
-    opaque.into_iter().chain(see_through).collect()
+    let (see_through, opaque): (Vec<_>, Vec<_>) = drawing
+        .meshes
+        .iter()
+        .enumerate()
+        .partition(|(_, mesh)| is_see_through(drawing, mesh));
+    opaque
+        .into_iter()
+        .chain(see_through)
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
@@ -604,9 +618,9 @@ impl DrawingTextures {
             drawing.backgrounds.iter().map(background_quad).collect();
         // Each camera background first, behind everything, as its number from 1 after the
         // cards'; each head occluder, before what it hides; each mesh, those see-through last,
-        // so what shows through them is drawn first; then each card as its
-        // number from 1 and its relief, then the shadow of each card that casts one as its
-        // negated number: last, so it falls on what is drawn before it.
+        // so what shows through them is drawn first; then each card as its number from 1 and
+        // its relief, then the shadow of each card that casts one as its negated number: last,
+        // so it falls on what is drawn before it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
         let drawn = background_quads
             .iter()

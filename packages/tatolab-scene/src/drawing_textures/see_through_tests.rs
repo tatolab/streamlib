@@ -4,6 +4,7 @@
 //! A mesh whose blended material is partly transparent is drawn after the rest, so the colour
 //! pass lays it over what shows through it.
 
+use super::tests::{a_read_of, texel};
 use super::*;
 use crate::scene_drawing::{DrawnMaterial, DrawnMesh};
 
@@ -38,17 +39,6 @@ fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) -> DrawnMater
     }
 }
 
-fn a_read() -> TextureRead {
-    TextureRead {
-        texture: 0,
-        channel: TextureChannel::R,
-        scale: [1.0; 4],
-        bias: [0.0; 4],
-        srgb: false,
-        wrap: [TextureWrap::Repeat; 2],
-    }
-}
-
 /// The lenses, a cut-out leaf, a textured veil and the frame, in that order on the stage.
 fn glasses() -> SceneDrawing {
     SceneDrawing {
@@ -61,7 +51,7 @@ fn glasses() -> SceneDrawing {
         materials: vec![
             a_material(MaterialInput::Value(0.3), 0.0),
             a_material(MaterialInput::Value(0.3), 0.5),
-            a_material(MaterialInput::Texture(a_read()), 0.0),
+            a_material(MaterialInput::Texture(a_read_of(0, TextureChannel::R)), 0.0),
             a_material(MaterialInput::Value(1.0), 0.0),
         ],
         ..SceneDrawing::default()
@@ -108,8 +98,4 @@ fn a_blended_mesh_driven_to_fully_opaque_is_drawn_in_stage_order_again() {
         textures.mesh_paths[..3],
         ["/World/Lenses", "/World/Leaf", "/World/Frame"]
     );
-}
-
-fn texel(texture: &FloatTexture, index: usize) -> [f32; 4] {
-    std::array::from_fn(|component| texture.texels[index * 4 + component])
 }

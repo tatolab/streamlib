@@ -12,7 +12,7 @@ pub(super) fn texel(texture: &FloatTexture, index: usize) -> [f32; 4] {
     std::array::from_fn(|component| texture.texels[index * 4 + component])
 }
 
-fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead {
+pub(super) fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead {
     TextureRead {
         texture,
         channel,
