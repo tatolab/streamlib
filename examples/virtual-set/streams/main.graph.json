@@ -91,6 +91,9 @@
     },
     {
       "id": "b25c34a4-0a07-4453-900c-3cd84c289496",
+      "input_values": {
+        "smallest_region_kept_share": 0.2
+      },
       "name": "segment_body_parts",
       "studio": {
         "contract": 1,

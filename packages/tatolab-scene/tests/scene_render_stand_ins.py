@@ -84,6 +84,8 @@ class TextureStandIn:
         self.writes = 0
         self.closed = False
         self.surface_id = f"{texture_format}-{width}x{height}"
+        # The surface last copied into it.
+        self.copied_from: "str | None" = None
 
     def lock(self, read_only: bool = True) -> None:
         self.locked, self.locked_for_writing = True, not read_only
@@ -125,6 +127,8 @@ class GpuStandIn:
         self.acquired: "list[TextureStandIn]" = []
         self.buffers: "list[GeometryBufferStandIn]" = []
         self.copies: "list[tuple[str, TextureStandIn]]" = []
+        # Each node output pool's size and format, its textures and how many it has handed out.
+        self.pools: "dict[str, tuple[tuple[int, int, str], list[TextureStandIn], list[int]]]" = {}
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
         # `"geometry"` for the next geometry buffer, or `"copy"` for the next copy.
         self.refusing: "str | None" = None
@@ -142,6 +146,7 @@ class GpuStandIn:
             self.refusing = None
             raise RuntimeError("the GPU refused a copy")
         self.copies.append((source_surface_id, destination))
+        destination.copied_from = source_surface_id
 
     def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
         if texture_format == self.refusing:
@@ -154,8 +159,15 @@ class GpuStandIn:
     def acquire_texture_from_node_output_pool(
         self, pool_key: str, depth: int, width: int, height: int, texture_format: str, usage: "list[str]"
     ) -> TextureStandIn:
-        del pool_key, depth
-        return TextureStandIn(width, height, texture_format, usage)
+        """The pool's textures in turn, oldest first, as the engine rotates through `depth` of
+        them; a new size or format replaces them."""
+        descriptor = (width, height, texture_format)
+        if pool_key not in self.pools or self.pools[pool_key][0] != descriptor:
+            self.pools[pool_key] = (descriptor, [TextureStandIn(width, height, texture_format, usage) for _ in range(depth)], [0])
+        _, textures, handed_out = self.pools[pool_key]
+        texture = textures[handed_out[0] % depth]
+        handed_out[0] += 1
+        return texture
 
 
 class RecordingKernel:
