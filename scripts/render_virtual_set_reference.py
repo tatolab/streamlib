@@ -69,10 +69,11 @@ CYCLES_SAMPLES = 1024
 CYCLES_DRAFT_SAMPLES = 128
 EEVEE_SAMPLES = 64
 
-#: Blender's equirectangular lookup puts an image's centre column at -X of its Z-up world;
-#: UsdLux puts it at -Z of the Y-up stage, which the import turns into +Y. A quarter turn
-#: about Z lines the two up.
-DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES = 90.0
+#: Blender's equirectangular lookup puts an image's centre column at -X of its Z-up world and
+#: its left quarter at -Y. UsdLux maps a dome's latlong image as OpenEXR does: the centre column
+#: at +Z of the Y-up stage and the left quarter at +X, which the import turns into -Y and +X.
+#: A quarter turn clockwise about Z lines the two up.
+DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES = -90.0
 
 
 def shot_overrides(pose):
