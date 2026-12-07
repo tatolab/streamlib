@@ -57,8 +57,9 @@ fn every_attached_point_but_the_head_centre_and_the_temples_stand_outside_the_de
         .chain(temples)
     {
         // The eyes come closest: the occluder's front passes a millimetre and a half behind them.
+        let margin = if token.ends_with("Eye") { 1.03 } else { 1.1 };
         assert!(
-            reach(point) > 1.0,
+            reach(point) > margin,
             "{token} is inside the occluder: {}",
             reach(point)
         );
