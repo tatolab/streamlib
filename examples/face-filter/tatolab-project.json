@@ -1,0 +1,6 @@
+{
+  "dependencies": [],
+  "description": "Your webcam with a pair of glasses on your face that turn with your head and tint rose when you smile: Face landmarks finds the face, its head transform carries the glasses, and its smile, remapped to at most 0.45, is the lenses' opacity.",
+  "name": "Face filter",
+  "project": "29a6c13b-a469-4c19-9f96-0b50cc36cd3c"
+}
