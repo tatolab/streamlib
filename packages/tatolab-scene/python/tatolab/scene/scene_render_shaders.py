@@ -327,13 +327,13 @@ float3 towards_the_key_light(float3 world) {
 [[vk::binding(THE_FACE_POINTS_BINDING, 0)]] StructuredBuffer<float> face_points;
 static const uint FACE_POINT_COUNT_SHIFT = THE_FACE_POINT_COUNT_SHIFT;
 
-// How far behind the face points a face's surface is drawn, in centimetres, so what rests on
-// the skin, such as glasses, stays in front of it.
-static const float FACE_SET_BACK = 0.3;
+// How far behind the face points a face's surface is drawn, in centimetres, beyond how far the
+// points' depths stray from the face's.
+static const float FACE_SET_BACK = 1.0;
 
 // How many of its cells from the nearest face point a face grid's cell is still drawn: past
 // that it is off the face.
-static const float FACE_REACH_IN_CELLS = 1.5;
+static const float FACE_REACH_IN_CELLS = 1.0;
 
 // How many cells a face's grid has along each side.
 static const float FACE_GRID_CELLS = THE_FACE_GRID_CELLS;
@@ -540,6 +540,17 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
                                    texel_of(records, record + 6).w);
         position = face_corner(corner.position_and_mesh.xy, corner.texture_coordinates,
                                projection, drawn);
+        // Never in front of the face's front plane, which its record holds as its colour and
+        // relief, so what is worn on the face always shows: pushed back along its ray to it.
+        float3 facing = texel_of(records, record + 8).xyz;
+        float front_plane = drawn_as.w;
+        if (drawn && dot(facing, position) > front_plane) {
+            float3 ray = normalize(position);
+            float toward = dot(facing, ray);
+            // A face turned away from the camera has no front plane along the ray.
+            drawn = toward < -1e-3;
+            position = drawn ? ray * (front_plane / toward) : position;
+        }
         if (!drawn) {
             output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
             return output;

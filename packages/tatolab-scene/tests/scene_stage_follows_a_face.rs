@@ -253,6 +253,14 @@ fn a_head_occluder_under_an_anchor_hands_on_its_live_face_where_the_head_is() {
         "{}",
         face.points_depth
     );
+    // The face looks along its +Z, turned 30 degrees about Y, and its front plane is 4 cm ahead
+    // of the head's middle that way.
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let [x, y, z, offset] = face.front_plane;
+    assert!((x - sin).abs() < 1e-9 && y.abs() < 1e-9 && (z - cos).abs() < 1e-9);
+    let plane_point = [1.0 + 4.0 * sin, 2.0, -45.0 + 4.0 * cos];
+    let expected_offset = x * plane_point[0] + y * plane_point[1] + z * plane_point[2];
+    assert!((offset - expected_offset).abs() < 1e-9, "{offset}");
     // Half a metre ahead of the camera, which stands 1 along X and 2 up in a stage in metres.
     let ahead = face.world.transform(gf::Vec3d::from([0.0, 0.0, -50.0]));
     assert!(

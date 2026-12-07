@@ -32,7 +32,7 @@ use openusd::gf::{Mat4d, Range3d, Vec3d};
 pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 pub use face_grid::FACE_GRID_CELLS;
-use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
+use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};
 
 use crate::scene_drawing::{
     DrawnBackground, DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput,
@@ -483,10 +483,23 @@ fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
 enum DrawnGridKind {
     Mesh,
     Occluder,
-    Face { projection: [f32; 3] },
-    Background { number: usize },
-    Card { number: usize, relief: f32 },
-    Shadow { number: usize, relief: f32 },
+    /// A face's record holds its projection's lens and depth after each row of its normal
+    /// transform, its front plane's offset as its relief, and which way the face looks as its
+    /// colour, none of which an occluder needs.
+    Face {
+        projection: FaceProjection,
+    },
+    Background {
+        number: usize,
+    },
+    Card {
+        number: usize,
+        relief: f32,
+    },
+    Shadow {
+        number: usize,
+        relief: f32,
+    },
 }
 
 /// The kind a mesh record names, in the fourth component of its display colour texel, of a
@@ -501,12 +514,13 @@ pub const GRID_KIND_OCCLUDER: usize = 2;
 pub const GRID_KIND_FACE: usize = 3;
 
 impl DrawnGridKind {
-    /// The card and relief its mesh record holds for the shaders: 0 for a mesh, an occluder or
-    /// a face, a card's or background's number from 1, and a card's number negated for its
-    /// shadow.
+    /// The card and relief its mesh record holds for the shaders: 0 for a mesh or an occluder, a
+    /// card's or background's number from 1, a card's number negated for its shadow, and no card
+    /// and the offset of its front plane for a face.
     fn card_and_relief(self) -> [f32; 2] {
         match self {
-            Self::Mesh | Self::Occluder | Self::Face { .. } => [0.0, 0.0],
+            Self::Mesh | Self::Occluder => [0.0, 0.0],
+            Self::Face { projection } => [0.0, projection.front_plane[3]],
             Self::Background { number } => [number as f32 + 1.0, 0.0],
             Self::Card { number, relief } => [number as f32 + 1.0, relief],
             Self::Shadow { number, relief } => [-(number as f32 + 1.0), relief],
@@ -525,11 +539,23 @@ impl DrawnGridKind {
     }
 
     /// What its mesh record holds for the shaders after each row of its normal transform: a
-    /// face's projection, as `face_grids` gives it, and 0 for any other grid.
-    fn face_projection(self) -> [f32; 3] {
+    /// face's lens and depth, and 0 for any other grid.
+    fn after_the_normal_rows(self) -> [f32; 3] {
         match self {
-            Self::Face { projection } => projection,
+            Self::Face { projection } => projection.lens_and_depth,
             _ => [0.0; 3],
+        }
+    }
+
+    /// The colour its mesh record holds for the shaders: `mesh`'s display colour, or which way a
+    /// face looks.
+    fn record_colour(self, mesh: &DrawnMesh) -> [f32; 3] {
+        match self {
+            Self::Face { projection } => {
+                let [x, y, z, _] = projection.front_plane;
+                [x, y, z]
+            }
+            _ => mesh.display_color,
         }
     }
 
@@ -804,7 +830,7 @@ impl DrawingTextures {
             }
             for (row, after) in normal_transform(&mesh.world)
                 .into_iter()
-                .zip(grid_kind.face_projection())
+                .zip(grid_kind.after_the_normal_rows())
             {
                 let [a, b, c] = row.map(|value| value as f32);
                 records.push([a, b, c, after]);
@@ -812,7 +838,7 @@ impl DrawingTextures {
             let material = mesh.material.map_or(-1.0, |index| index as f32);
             let [card, relief] = grid_kind.card_and_relief();
             records.push([material, flag(mesh.double_sided), card, relief]);
-            let [r, g, b] = mesh.display_color;
+            let [r, g, b] = grid_kind.record_colour(mesh);
             records.push([r, g, b, grid_kind.grid_kind_number()]);
             match &mesh.blend_shapes {
                 Some(shapes) => {

@@ -55,6 +55,12 @@ const HEAD_CENTER: [f64; 3] = [0.0, 0.7, -2.5];
 /// face points Face landmarks hands on are measured from: each frame's points' depths average 0.
 const FACE_POINTS_MIDDLE: [f64; 3] = [0.0, -0.676, 4.159];
 
+/// How far forward of the head's middle the plane a live face hides nothing in front of is, in
+/// the canonical face's centimetres: half a centimetre ahead of the eyes, so what is worn on the
+/// face, such as the frame of a pair of glasses, always shows, while what runs back past it, such
+/// as their arms, hides behind the face.
+const FRONT_PLANE_FORWARD: f64 = 4.0;
+
 /// Where a head occluder's ellipsoid is centred, in the canonical face's centimetres: a
 /// centimetre behind the head's centre, so its front stays behind the eyes.
 const OCCLUDER_CENTRE: [f64; 3] = [0.0, 0.7, -3.5];
@@ -92,6 +98,10 @@ pub struct DrawnFace {
     /// How far in front of the camera the middle of the face's points is, in centimetres, which
     /// the face points' depths are measured from.
     pub points_depth: f64,
+    /// The plane the face hides nothing in front of, in front of the camera in centimetres: which
+    /// way the face looks, then how far along that the plane is from the camera, so a point `p`
+    /// is in front of it where `facing · p` is more.
+    pub front_plane: [f64; 4],
 }
 
 /// How many stage units a centimetre is.
@@ -216,11 +226,15 @@ pub fn drawn_face(
     prim: &usd::Prim,
     anchor: &usd::Prim,
 ) -> Result<DrawnFace, SceneRefusal> {
-    let points_middle = head_transform_of(anchor).transform(FACE_POINTS_MIDDLE.into());
+    let head = head_transform_of(anchor);
+    let points_middle = head.transform(FACE_POINTS_MIDDLE.into());
+    let facing = head.transform_dir([0.0, 0.0, 1.0].into()).normalize();
+    let on_the_plane = head.transform([0.0, 0.0, FRONT_PLANE_FORWARD].into());
     Ok(DrawnFace {
         path: prim.path().to_string(),
         world: camera_centimetres_into_the_stage(stage)?,
         points_depth: -points_middle.z,
+        front_plane: [facing.x, facing.y, facing.z, facing.dot(on_the_plane)],
     })
 }
 

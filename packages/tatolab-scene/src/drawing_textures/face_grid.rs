@@ -14,6 +14,17 @@ pub const FACE_GRID_CELLS: usize = 24;
 /// How many corners a face's grid takes.
 pub(super) const CORNERS_PER_FACE: usize = corners_per_grid(FACE_GRID_CELLS);
 
+/// What the vertex stage takes a face's points to where the camera sees them with, which its
+/// mesh record holds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct FaceProjection {
+    /// The tangents of half the camera's angles of view across and up, then the depth of the
+    /// middle of the face's points in centimetres.
+    pub lens_and_depth: [f32; 3],
+    /// The plane the face hides nothing in front of, as `DrawnFace::front_plane` says.
+    pub front_plane: [f32; 4],
+}
+
 /// The camera the face points of `drawing` are seen through, which its face grids are laid out
 /// for: the stage's camera, when it is a perspective one.
 fn seen_through(drawing: &SceneDrawing) -> Option<&DrawnCamera> {
@@ -29,10 +40,8 @@ pub(super) fn face_grid_count(drawing: &SceneDrawing) -> usize {
     seen_through(drawing).map_or(0, |_| drawing.faces.len())
 }
 
-/// The grid of each face of `drawing`, as `face_grid_count` counts them, with its projection:
-/// the tangents of half the camera's angles of view across and up, then the depth of the middle
-/// of the face's points in centimetres, which take the face points to where the camera sees them.
-pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, [f32; 3])> {
+/// The grid of each face of `drawing`, as `face_grid_count` counts them, with its projection.
+pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, FaceProjection)> {
     let Some(camera) = seen_through(drawing) else {
         return Vec::new();
     };
@@ -41,7 +50,11 @@ pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, [f32; 3])> {
         .faces
         .iter()
         .map(|face| {
-            let projection = [half_width, half_height, face.points_depth].map(|value| value as f32);
+            let projection = FaceProjection {
+                lens_and_depth: [half_width, half_height, face.points_depth]
+                    .map(|value| value as f32),
+                front_plane: face.front_plane.map(|value| value as f32),
+            };
             (face_grid(face), projection)
         })
         .collect()

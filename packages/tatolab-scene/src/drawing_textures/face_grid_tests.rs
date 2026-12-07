@@ -44,6 +44,7 @@ fn a_face_filter_drawing(camera: Option<DrawnCamera>) -> SceneDrawing {
             path: "/World/Face/Head".to_owned(),
             world: Mat4d::scale([0.01; 3]) * Mat4d::translation([1.0, 2.0, 0.0]),
             points_depth: 52.5,
+            front_plane: [0.0, 0.6, 0.8, -40.0],
         }],
         camera,
         ..SceneDrawing::default()
@@ -75,8 +76,13 @@ fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetre
     assert_eq!(record_texel(&textures, 1, 8)[3], GRID_KIND_FACE as f32);
     assert_eq!(
         record_texel(&textures, 1, 7),
-        [-1.0, 1.0, 0.0, 0.0],
-        "no material, double-sided, no card"
+        [-1.0, 1.0, 0.0, -40.0],
+        "no material, double-sided, no card, and its front plane's offset"
+    );
+    assert_eq!(
+        record_texel(&textures, 1, 8),
+        [0.0, 0.6, 0.8, GRID_KIND_FACE as f32],
+        "which way the face looks, then its kind"
     );
     let world = drawing.faces[0].world;
     for row in 0..4 {
