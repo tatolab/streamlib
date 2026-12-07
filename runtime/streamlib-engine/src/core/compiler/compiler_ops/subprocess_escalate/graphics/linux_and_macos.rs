@@ -377,9 +377,13 @@ pub(super) fn bind_and_render_graphics_kernel(
     let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)?;
     // Resolved and checked before anything binds, and held across the render
     // so no buffer a draw reads is freed or refilled under it.
-    let _geometry_held_against_a_refill = registry.hold_the_geometry_buffers();
-    let geometry =
-        resolve_and_check_the_geometry_of_one_draw(registry, kernel.vertex_input(), req)?;
+    let mut geometry_held_with_index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
+    let geometry = resolve_and_check_the_geometry_of_one_draw(
+        registry,
+        &mut geometry_held_with_index_bytes_kept_on_the_host,
+        kernel.vertex_input(),
+        req,
+    )?;
 
     // Held across the render, not consumed by the bind loop: a registration is
     // a refcount on the texture the descriptor set now points at, and dropping

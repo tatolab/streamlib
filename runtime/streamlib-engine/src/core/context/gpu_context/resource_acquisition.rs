@@ -113,6 +113,24 @@ impl GpuContext {
         crate::core::rhi::Buffer::new_host_visible(&self.device.inner, byte_size, usages)
     }
 
+    /// Acquire a geometry buffer of `byte_size` bytes for `usages`: host
+    /// visible so the CPU fills it, placed in GPU memory where the device has
+    /// a host-visible type of it with room, and otherwise in system memory.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn acquire_geometry_buffer(
+        &self,
+        byte_size: u64,
+        usages: crate::core::rhi::BufferUsages,
+    ) -> Result<crate::core::rhi::Buffer> {
+        tracing::debug!(
+            rhi_op = "acquire_geometry_buffer",
+            byte_size,
+            %usages,
+            "GpuContext::acquire_geometry_buffer"
+        );
+        crate::core::rhi::Buffer::new_geometry(&self.device.inner, byte_size, usages)
+    }
+
     /// Pre-allocate a ring of `count` non-exportable DEVICE_LOCAL
     /// textures and register each in the same-process texture cache.
     /// Mirror of [`GpuContextFullAccess::create_texture_ring`] at the

@@ -4,12 +4,14 @@
 //! What the parent holds on a helper process's behalf, and the release every
 //! acquire owes — by explicit `release_handle` or at bridge teardown.
 
+mod index_bytes_kept_on_the_host;
 mod node_output_pool_slots_kept_until_unheld;
 mod node_output_pools_of_one_helper;
 mod one_off_acquisition_count_reservation;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
 pub(crate) use node_output_pools_of_one_helper::{
     NodeOutputFrameHandOff, NodeOutputFramePublished, NodeOutputFreshSlotHandOff,
     NodeOutputPoolsOfOneHelper, NodeOutputSlotDescriptor, NodeOutputTextureDescriptor,
@@ -136,6 +138,19 @@ impl RegisteredHandle {
         }
     }
 
+    /// Whether this is a geometry buffer made to be bound as indices, which
+    /// a host copy of is kept.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn is_index_buffer(&self) -> bool {
+        matches!(self, Self::Buffer { buffer } if buffer.usages().contains(crate::core::rhi::BufferUsages::INDEX))
+    }
+
+    /// No geometry buffer is made off Linux and macOS.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn is_index_buffer(&self) -> bool {
+        false
+    }
+
     /// Whether releasing this handle also owes the parent-wide buffer map an
     /// eviction.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -182,15 +197,17 @@ pub(crate) struct EscalateHandleRegistry {
     /// Held by a draw from the check of its geometry until its fence, and by
     /// a refill for its copy: a helper answers escalate requests on more than
     /// one worker, and a refill landing between a draw's index check and the
-    /// GPU's read would let the GPU read past a vertex buffer.
-    geometry_buffers_read_or_written: Mutex<()>,
+    /// GPU's read would let the GPU read past a vertex buffer. It guards the
+    /// host copy of each index buffer the check reads.
+    geometry_buffers_read_or_written: Mutex<IndexBytesKeptOnTheHost>,
 }
 
 impl EscalateHandleRegistry {
     /// Hold this helper's geometry buffers against every other draw and
-    /// refill of theirs until the guard drops. Recovers from poisoning: the
-    /// guard protects no data of its own.
-    pub(crate) fn hold_the_geometry_buffers(&self) -> MutexGuard<'_, ()> {
+    /// refill of theirs until the guard drops, with the host copies of their
+    /// index buffers. Recovers from poisoning: a copy is written whole by one
+    /// refill's copy, which cannot panic part way.
+    pub(crate) fn hold_the_geometry_buffers(&self) -> MutexGuard<'_, IndexBytesKeptOnTheHost> {
         self.geometry_buffers_read_or_written
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -354,16 +371,35 @@ impl EscalateHandleRegistry {
     /// the node. `None` when the id was unknown. Used by the escalate
     /// `release_handle` path.
     pub(crate) fn remove_handle(&self, handle_id: &str) -> Option<RegisteredHandle> {
-        self.locked_one_off_acquisitions_held_for_the_helper()
-            .release_held_acquisition(handle_id)
+        let removed = self
+            .locked_one_off_acquisitions_held_for_the_helper()
+            .release_held_acquisition(handle_id);
+        if removed
+            .as_ref()
+            .is_some_and(RegisteredHandle::is_index_buffer)
+        {
+            self.hold_the_geometry_buffers().forget(handle_id);
+        }
+        removed
     }
 
     /// Take every held handle, ids included, so a teardown path can run the
     /// same kind-specific cleanup the explicit release path does; every count
     /// they held goes back to the node.
     pub(crate) fn drain_handles(&self) -> Vec<(String, RegisteredHandle)> {
-        self.locked_one_off_acquisitions_held_for_the_helper()
-            .release_every_held_acquisition()
+        let drained = self
+            .locked_one_off_acquisitions_held_for_the_helper()
+            .release_every_held_acquisition();
+        if drained.iter().any(|(_, handle)| handle.is_index_buffer()) {
+            let mut index_bytes_kept_on_the_host = self.hold_the_geometry_buffers();
+            for (handle_id, _) in drained
+                .iter()
+                .filter(|(_, handle)| handle.is_index_buffer())
+            {
+                index_bytes_kept_on_the_host.forget(handle_id);
+            }
+        }
+        drained
     }
 
     /// Number of currently-held handles; visible for tests.

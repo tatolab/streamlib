@@ -117,6 +117,10 @@ enum HostVisibleAllocationIntent {
     /// Producer-write memory from the device's export pool: the CPU fills it
     /// once per frame and another process may import it.
     SequentialWriteExportable,
+    /// CPU-write memory the GPU reads on every draw, such as geometry: on a
+    /// DEVICE_LOCAL type wherever the device has a host-visible one, never
+    /// exported.
+    SequentialWriteDeviceLocalPrivate,
     /// CPU-read memory the GPU writes — private staging on a HOST_CACHED
     /// type wherever the device has one, never write-combined, never
     /// exported.
@@ -141,6 +145,10 @@ impl HostVisibleAllocationIntent {
                     | vma::AllocationCreateFlags::MAPPED
                     | vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE
             }
+            Self::SequentialWriteDeviceLocalPrivate => {
+                vma::AllocationCreateFlags::MAPPED
+                    | vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE
+            }
             #[cfg(target_os = "linux")]
             Self::RandomReadPrivate => {
                 vma::AllocationCreateFlags::MAPPED | vma::AllocationCreateFlags::HOST_ACCESS_RANDOM
@@ -151,6 +159,7 @@ impl HostVisibleAllocationIntent {
     fn vma_preferred_memory_property_flags(self) -> vk::MemoryPropertyFlags {
         match self {
             Self::SequentialWriteExportable => vk::MemoryPropertyFlags::empty(),
+            Self::SequentialWriteDeviceLocalPrivate => vk::MemoryPropertyFlags::DEVICE_LOCAL,
             #[cfg(target_os = "linux")]
             Self::RandomReadPrivate => vk::MemoryPropertyFlags::HOST_CACHED,
         }

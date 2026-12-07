@@ -124,6 +124,20 @@ impl Buffer {
         Ok(Self::from_arc_into_raw(Arc::new(inner)))
     }
 
+    /// Allocate a persistently mapped buffer of `byte_size` bytes for
+    /// `usages` that draws read geometry from: in GPU memory the CPU can write
+    /// wherever the device has some, else in host-visible memory, and never
+    /// exported.
+    pub fn new_geometry(
+        device: &Arc<crate::vulkan::rhi::HostVulkanDevice>,
+        byte_size: u64,
+        usages: BufferUsages,
+    ) -> Result<Self> {
+        let inner =
+            crate::vulkan::rhi::HostVulkanBuffer::new_geometry_for(device, byte_size, usages)?;
+        Ok(Self::from_arc_into_raw(Arc::new(inner)))
+    }
+
     /// Wrap an externally-allocated `Arc<HostVulkanBuffer>` as a `Buffer`;
     /// its usages are the ones it was created with.
     pub fn from_host_vulkan_buffer(inner: Arc<crate::vulkan::rhi::HostVulkanBuffer>) -> Self {
