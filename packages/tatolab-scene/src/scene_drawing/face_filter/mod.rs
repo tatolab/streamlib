@@ -74,6 +74,22 @@ pub struct DrawnBackground {
     pub path: String,
 }
 
+/// The live face a head occluder under a face anchor also hides what is behind with: Scene
+/// Render's vertex stage builds its surface from the face points wired into Scene Render's
+/// `face_points`, each point where the stage's camera sees it on the video, and draws nothing of
+/// it while none are wired.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnFace {
+    /// The head occluder prim's path.
+    pub path: String,
+    /// Takes a point in front of the stage's camera, in centimetres, the camera at the origin
+    /// looking down its -Z with +Y up, into the stage.
+    pub world: Mat4d,
+    /// How far in front of the camera the centre of the head is, in centimetres, which the face
+    /// points' depths are measured from.
+    pub head_depth: f64,
+}
+
 /// How many stage units a centimetre is.
 fn units_per_centimetre(stage: &usd::Stage) -> f64 {
     let metres_per_unit = stage
@@ -181,6 +197,22 @@ pub(crate) fn face_anchor_world(
         * head_transform_of(anchor)
         * Mat4d::scale([units; 3])
         * camera)
+}
+
+/// The live face the head occluder `prim` also hides what is behind with, where the head
+/// transform of the face anchor over it puts the head; `None` for one under no face anchor.
+pub fn drawn_face(stage: &usd::Stage, prim: &usd::Prim) -> Result<Option<DrawnFace>, SceneRefusal> {
+    let Some(anchor) = face_anchor_over(stage, prim.path())? else {
+        return Ok(None);
+    };
+    let units = units_per_centimetre(stage);
+    let camera = the_stage_cameras_world(stage)?.unwrap_or(Mat4d::IDENTITY);
+    let head_centre = head_transform_of(&anchor).transform(HEAD_CENTER.into());
+    Ok(Some(DrawnFace {
+        path: prim.path().to_string(),
+        world: Mat4d::scale([units; 3]) * camera,
+        head_depth: -head_centre.z,
+    }))
 }
 
 /// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under a face

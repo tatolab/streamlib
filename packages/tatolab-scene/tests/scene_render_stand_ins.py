@@ -60,6 +60,15 @@ class StatesArriving:
         return self.waiting.pop(0) if self.waiting else None
 
 
+class StorageBufferStandIn:
+    """A tensor storage buffer, as `acquire_storage_buffer` hands one over."""
+
+    def __init__(self, shape: "list[int]", dtype: str) -> None:
+        self.shape, self.dtype = list(shape), dtype
+        self.surface_id = f"storage-{dtype}{self.shape}"
+        self.closed = False
+
+
 class RecordingOutputPin:
     def __init__(self) -> None:
         self.writes: "list[Any]" = []
@@ -127,6 +136,7 @@ class GpuStandIn:
         self.acquired: "list[TextureStandIn]" = []
         self.buffers: "list[GeometryBufferStandIn]" = []
         self.copies: "list[tuple[str, TextureStandIn]]" = []
+        self.storage_buffers: "list[StorageBufferStandIn]" = []
         # Each node output pool's size and format, its textures and how many it has handed out.
         self.pools: "dict[str, tuple[tuple[int, int, str], list[TextureStandIn], list[int]]]" = {}
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
@@ -148,6 +158,11 @@ class GpuStandIn:
             raise RuntimeError("the GPU refused a copy")
         self.copies.append((source_surface_id, destination))
         destination.copied_from = source_surface_id
+
+    def acquire_storage_buffer(self, shape: "list[int]", dtype: str) -> StorageBufferStandIn:
+        buffer = StorageBufferStandIn(shape, dtype)
+        self.storage_buffers.append(buffer)
+        return buffer
 
     def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
         if texture_format == self.refusing:
@@ -235,6 +250,7 @@ def a_scene_render(
     width: "ValueInput | None" = None,
     editor: "EditorViewInputs | None" = None,
     cards: "ValueInput | None" = None,
+    face_points: "StatesArriving | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -250,6 +266,7 @@ def a_scene_render(
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         cards=cards or ValueInput([]),
+        face_points=face_points or StatesArriving(),
         render=render,
         depth=depth,
         editor_view=editor.editor_view,

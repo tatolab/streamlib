@@ -226,3 +226,37 @@ fn a_camera_background_is_handed_on_by_its_path() {
         .collect();
     assert_eq!(paths, ["/World/Video"]);
 }
+
+#[test]
+fn a_head_occluder_under_an_anchor_hands_on_its_live_face_where_the_head_is() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = opened(folder.path());
+    stage
+        .drive(
+            "/World/Face",
+            "headTransform",
+            a_head_transform(30.0, [1.0, 2.0, -45.0]),
+        )
+        .unwrap();
+
+    let drawing = stage.drawing().unwrap();
+
+    let [face] = drawing.faces.as_slice() else {
+        panic!("one face: {:?}", drawing.faces.len());
+    };
+    assert_eq!(face.path, "/World/Face/Head");
+    // The head's centre, 0.7 up and 2.5 back in the canonical face, turned 30 degrees about Y:
+    // 2.5 cos 30 further back from the 45 cm the head transform moves it ahead.
+    let expected_depth = 45.0 + 2.5 * 30f64.to_radians().cos();
+    assert!(
+        (face.head_depth - expected_depth).abs() < 1e-9,
+        "{}",
+        face.head_depth
+    );
+    // Half a metre ahead of the camera, which stands 1 along X and 2 up in a stage in metres.
+    let ahead = face.world.transform(gf::Vec3d::from([0.0, 0.0, -50.0]));
+    assert!(
+        (ahead - gf::Vec3d::from([1.0, 2.0, -0.5])).length() < 1e-9,
+        "{ahead:?}"
+    );
+}

@@ -1,0 +1,125 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Each live face is laid out as a grid the vertex stage lays over the face points, right after
+//! the head occluders, its corners holding the camera's lens and the head's depth.
+
+use super::face_grid::FACE_GRID_CELLS;
+use super::tests::texel;
+use super::*;
+use crate::scene_drawing::{DrawnCamera, DrawnFace, DrawnMesh};
+
+fn a_camera(orthographic: bool) -> DrawnCamera {
+    DrawnCamera {
+        path: "/World/Shot".to_owned(),
+        world: Mat4d::translation([1.0, 2.0, 0.0]),
+        orthographic,
+        focal_length: 20.0,
+        horizontal_aperture: 32.0,
+        vertical_aperture: 18.0,
+        clipping_range: [0.1, 100.0],
+    }
+}
+
+fn a_face_filter_drawing(camera: Option<DrawnCamera>) -> SceneDrawing {
+    let occluder = DrawnMesh {
+        path: "/World/Face/Head".to_owned(),
+        world: Mat4d::IDENTITY,
+        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        normals: vec![[0.0, 0.0, 1.0]; 3],
+        texture_coordinates: vec![[0.0; 2]; 3],
+        material: None,
+        display_color: [1.0; 3],
+        double_sided: true,
+        corner_points: Vec::new(),
+        blend_shapes: None,
+        skin: None,
+    };
+    SceneDrawing {
+        meshes: vec![DrawnMesh {
+            path: "/World/Face/Glasses".to_owned(),
+            ..occluder.clone()
+        }],
+        occluders: vec![occluder],
+        faces: vec![DrawnFace {
+            path: "/World/Face/Head".to_owned(),
+            world: Mat4d::scale([0.01; 3]) * Mat4d::translation([1.0, 2.0, 0.0]),
+            head_depth: 52.5,
+        }],
+        camera,
+        ..SceneDrawing::default()
+    }
+}
+
+fn record_texel(textures: &DrawingTextures, record: usize, within: usize) -> [f32; 4] {
+    texel(&textures.records, record * TEXELS_PER_MESH + within)
+}
+
+fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
+    &textures.vertices[index * FLOATS_PER_CORNER..(index + 1) * FLOATS_PER_CORNER]
+}
+
+#[test]
+fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetres_into_the_stage() {
+    let drawing = a_face_filter_drawing(Some(a_camera(false)));
+    let textures = DrawingTextures::of(&drawing, None, None);
+
+    assert_eq!(
+        textures.mesh_paths,
+        [
+            "/World/Face/Head",
+            "/World/Face/Head",
+            "/World/Face/Glasses"
+        ]
+    );
+    assert_eq!(record_texel(&textures, 0, 8)[3], GRID_KIND_OCCLUDER as f32);
+    assert_eq!(record_texel(&textures, 1, 8)[3], GRID_KIND_FACE as f32);
+    assert_eq!(
+        record_texel(&textures, 1, 7),
+        [-1.0, 1.0, 0.0, 0.0],
+        "no material, double-sided, no card"
+    );
+    let world = drawing.faces[0].world;
+    for row in 0..4 {
+        let expected: [f32; 4] = std::array::from_fn(|column| world[(row, column)] as f32);
+        assert_eq!(record_texel(&textures, 1, row), expected);
+    }
+    assert_eq!(textures.corner_count, 3 + CORNERS_PER_FACE + 3);
+    assert!(
+        textures.bounds.is_some_and(|bounds| bounds.max().x < 1.5),
+        "a face is not framed"
+    );
+}
+
+#[test]
+fn each_corner_of_a_face_grid_holds_its_place_its_cells_middle_and_the_lens_and_head_depth() {
+    let textures = DrawingTextures::of(&a_face_filter_drawing(Some(a_camera(false))), None, None);
+    let cells = FACE_GRID_CELLS as f32;
+
+    // The face grid's corners come after the occluder's triangle; its first cell's third corner
+    // is a cell across and down.
+    let third = corner(&textures, 3 + 2);
+    assert_eq!(third[0..4], [1.0 / cells, 1.0 / cells, 0.0, 1.0]);
+    assert_eq!(
+        third[4..7],
+        [0.8, 0.45, 52.5],
+        "tan of half of each angle, then the depth"
+    );
+    assert_eq!(third[7..9], [0.5 / cells, 0.5 / cells]);
+    let last = corner(&textures, 3 + CORNERS_PER_FACE - 1);
+    assert_eq!(last[0..2], [(cells - 1.0) / cells, 1.0]);
+    assert_eq!(last[7..9], [(cells - 0.5) / cells, (cells - 0.5) / cells]);
+}
+
+#[test]
+fn a_face_is_laid_out_only_through_a_perspective_camera() {
+    for camera in [None, Some(a_camera(true))] {
+        let textures = DrawingTextures::of(&a_face_filter_drawing(camera), None, None);
+
+        assert_eq!(
+            textures.mesh_paths,
+            ["/World/Face/Head", "/World/Face/Glasses"]
+        );
+        assert_eq!(textures.corner_count, 6);
+    }
+}

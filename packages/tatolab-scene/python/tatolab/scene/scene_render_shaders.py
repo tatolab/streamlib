@@ -26,6 +26,10 @@ SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FOR
 FLAG_ORTHOGRAPHIC = 1
 #: `flags`: the stage's up axis is Z.
 FLAG_Z_UP = 2
+#: `flags`: how many face points are bound in `face_points`, in the bits from this one up.
+FACE_POINT_COUNT_SHIFT = 8
+#: The most face points `flags` can count.
+MOST_FACE_POINTS = (1 << (32 - FACE_POINT_COUNT_SHIFT)) - 1
 
 #: How many camera cards' images one draw binds: each a video, a mask and a depth picture.
 CARD_IMAGE_SLOTS = 4
@@ -51,6 +55,8 @@ def pack_card_slots(slot_of_card: "dict[int, int]") -> "tuple[int, int]":
 
 #: The binding of the deformations texture: after the records, the atlas and every image slot's.
 DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
+#: The binding of the face points the vertex stage lays each live face's grid over.
+FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
 
 _CARD_BINDINGS_SLANG = "\n".join(
     f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
@@ -90,6 +96,7 @@ _LAYOUT_SLANG = "\n".join(
         "TEXELS_PER_JOINT",
         "GRID_KIND_BACKGROUND",
         "GRID_KIND_OCCLUDER",
+        "GRID_KIND_FACE",
     )
 )
 
@@ -152,7 +159,7 @@ struct VertexToFragment {
     // card's shadow; 0 for any other corner.
     nointerpolation int card : CARD;
     // The kind of grid the corner is of: 0 for what stands in the scene, or
-    // GRID_KIND_BACKGROUND or GRID_KIND_OCCLUDER.
+    // GRID_KIND_BACKGROUND or GRID_KIND_OCCLUDER, which a face's grid is drawn as.
     nointerpolation uint kind : KIND;
 };
 
@@ -313,6 +320,74 @@ float3 towards_the_key_light(float3 world) {
     return normalize(-view.forward + up * 0.6);
 }
 
+// The face points wired into Scene Render, three numbers to a point: across and down the video
+// from its top left, as shares of its width and height, and depth from the head's centre on the
+// scale of across. `flags` counts them.
+[[vk::binding(THE_FACE_POINTS_BINDING, 0)]] StructuredBuffer<float> face_points;
+static const uint FACE_POINT_COUNT_SHIFT = THE_FACE_POINT_COUNT_SHIFT;
+
+// How far behind the face points a face's surface is drawn, in centimetres, so what rests on
+// the skin, such as glasses, stays in front of it.
+static const float FACE_SET_BACK = 0.3;
+
+// How many of its cells from the nearest face point a face grid's cell is still drawn: past
+// that it is off the face.
+static const float FACE_REACH_IN_CELLS = 1.5;
+
+float3 face_point(uint index) {
+    return float3(face_points[index * 3u], face_points[index * 3u + 1u],
+                  face_points[index * 3u + 2u]);
+}
+
+// Where a corner of a face's grid is in front of the stage's camera, in centimetres, as the
+// camera sees the face points: its place across and down the box the points fill, at the depth
+// the nearest points have there, a little behind them. `lens` holds the tangents of half the
+// camera's angles of view across and up, then the depth of the head's centre. Whether its cell
+// is drawn comes back in `drawn`: not with fewer than three points, nor off the face.
+float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 lens,
+                   out bool drawn) {
+    uint count = view.flags >> FACE_POINT_COUNT_SHIFT;
+    drawn = false;
+    if (count < 3u) return float3(0.0, 0.0, 0.0);
+    // Down the video as far as across, at any depth.
+    float2 to_across = float2(1.0, lens.y / max(lens.x, 1e-6));
+    float2 lowest = float2(1e9, 1e9);
+    float2 highest = float2(-1e9, -1e9);
+    for (uint index = 0u; index < count; index++) {
+        float2 point = face_point(index).xy;
+        lowest = min(lowest, point);
+        highest = max(highest, point);
+    }
+    float2 span = highest - lowest;
+    float2 place = lowest + place_in_the_box * span;
+    float2 middle = lowest + middle_of_its_cell * span;
+    // A corner is half a cell from its cell's middle each way.
+    float2 cell = 2.0 * abs(place_in_the_box - middle_of_its_cell) * span * to_across;
+    float reach = FACE_REACH_IN_CELLS * max(cell.x, cell.y);
+    float nearest = 1e9;
+    float weights = 0.0;
+    float weighted_depth = 0.0;
+    for (uint index = 0u; index < count; index++) {
+        float3 point = face_point(index);
+        float2 from_middle = (point.xy - middle) * to_across;
+        nearest = min(nearest, dot(from_middle, from_middle));
+        // Weighed by the inverse fourth power of its distance, so the nearest points set the
+        // depth.
+        float2 from_place = (point.xy - place) * to_across;
+        float apart = dot(from_place, from_place) + 1e-12;
+        float weight = 1.0 / (apart * apart);
+        weights += weight;
+        weighted_depth += weight * point.z;
+    }
+    if (nearest > reach * reach) return float3(0.0, 0.0, 0.0);
+    drawn = true;
+    float head_depth = lens.z;
+    float frame_width_at_the_head = 2.0 * lens.x * head_depth;
+    float ahead = head_depth + (weighted_depth / weights) * frame_width_at_the_head + FACE_SET_BACK;
+    return float3((place.x * 2.0 - 1.0) * lens.x * ahead, (1.0 - place.y * 2.0) * lens.y * ahead,
+                  -ahead);
+}
+
 // One corner as the vertex buffer holds it, `VERTEX_INPUT` in `scene_render`.
 struct Corner {
     // Its position in its mesh's space, and its mesh's index.
@@ -435,6 +510,19 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         output.camera_depth = view.far;
         return output;
     }
+    if (output.kind == GRID_KIND_FACE) {
+        // The grid of a live face: laid over the face points, where the stage's camera sees
+        // them, and hiding what is behind it as a head occluder does.
+        bool drawn;
+        position = face_corner(corner.position_and_mesh.xy, corner.texture_coordinates,
+                               corner.normal, drawn);
+        if (!drawn) {
+            output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
+            return output;
+        }
+        normal = float3(0.0, 0.0, 1.0);
+        output.kind = GRID_KIND_OCCLUDER;
+    }
     if (drawn_as.z != 0.0) {
         // A camera card: as wide as its video for its height, pushed toward its front by its
         // depth picture, its nearest part `relief` ahead.
@@ -498,12 +586,16 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
 }
 """
 
-SCENE_RENDER_VERTEX_SLANG = SCENE_RENDER_VERTEX_SLANG.replace(
-    "THE_CARD_VIDEO_SIZES",
-    "\n".join(
-        f"    if (slot == {slot + 1}u) {card_binding_names(slot)[0]}.GetDimensions(width, height);"
-        for slot in range(CARD_IMAGE_SLOTS)
-    ),
+SCENE_RENDER_VERTEX_SLANG = (
+    SCENE_RENDER_VERTEX_SLANG.replace(
+        "THE_CARD_VIDEO_SIZES",
+        "\n".join(
+            f"    if (slot == {slot + 1}u) {card_binding_names(slot)[0]}.GetDimensions(width, height);"
+            for slot in range(CARD_IMAGE_SLOTS)
+        ),
+    )
+    .replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
+    .replace("THE_FACE_POINT_COUNT_SHIFT", f"{FACE_POINT_COUNT_SHIFT}u")
 )
 
 #: How dark a camera card's shadow is: the share of the light behind it it takes away.
