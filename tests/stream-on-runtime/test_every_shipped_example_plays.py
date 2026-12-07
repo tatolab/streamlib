@@ -57,6 +57,7 @@ RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, pytest.MarkDecorator | None] = {
     "camera-virtual-camera": NEEDS_A_CAMERA,
     "camera-webrtc-publish": NEEDS_A_CAMERA,
     "every-pin-kind": None,
+    "face-filter": NEEDS_A_CAMERA,
     "fisheye-object-detection": NEEDS_A_CAMERA,
     "gulf-stream-neon": None,
     "lower-third": NEEDS_A_CAMERA,

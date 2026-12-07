@@ -1,0 +1,540 @@
+{
+  "asset": "4f87f125-51d7-49f5-bfc6-c6f2434f68d3",
+  "links": [
+    {
+      "source": {
+        "node": "aaed5435-6d48-48a7-ab71-5face318e9dc",
+        "port": "video"
+      },
+      "target": {
+        "node": "635d8c7e-a35e-4c48-876e-b71604c71ac3",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "635d8c7e-a35e-4c48-876e-b71604c71ac3",
+        "port": "blendshapes"
+      },
+      "target": {
+        "node": "1c04c96e-27f8-4700-81d0-4f9941b1c954",
+        "port": "bundle"
+      }
+    },
+    {
+      "source": {
+        "node": "635d8c7e-a35e-4c48-876e-b71604c71ac3",
+        "port": "head_transform"
+      },
+      "target": {
+        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
+        "port": "prim_inputs.0.transform"
+      }
+    },
+    {
+      "source": {
+        "member": "mouth_smile_left",
+        "node": "1c04c96e-27f8-4700-81d0-4f9941b1c954",
+        "port": "members"
+      },
+      "target": {
+        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
+        "port": "prim_inputs.1.value"
+      }
+    },
+    {
+      "source": {
+        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
+        "port": "stage"
+      },
+      "target": {
+        "node": "e7413f5c-d7c0-431b-90a4-8fa7da1cb2bc",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "aaed5435-6d48-48a7-ab71-5face318e9dc",
+        "port": "video"
+      },
+      "target": {
+        "node": "e7413f5c-d7c0-431b-90a4-8fa7da1cb2bc",
+        "port": "cards.0.video"
+      }
+    },
+    {
+      "source": {
+        "node": "e7413f5c-d7c0-431b-90a4-8fa7da1cb2bc",
+        "port": "render"
+      },
+      "target": {
+        "node": "0e76913e-f577-45f9-91a2-3f975b335f77",
+        "port": "video"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "aaed5435-6d48-48a7-ab71-5face318e9dc",
+      "input_values": {
+        "max_height": 720,
+        "max_width": 1280
+      },
+      "name": "camera",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          150
+        ]
+      },
+      "type": "tatolab.camera.camera_source:CameraSource"
+    },
+    {
+      "id": "635d8c7e-a35e-4c48-876e-b71604c71ac3",
+      "name": "face_landmarks",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          0
+        ]
+      },
+      "type": "tatolab.ai.face_landmarks:FaceLandmarks"
+    },
+    {
+      "id": "1c04c96e-27f8-4700-81d0-4f9941b1c954",
+      "input_values": {
+        "bundle_type": {
+          "members": [
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "neutral"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "brow_down_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "brow_down_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "brow_inner_up"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "brow_outer_up_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "brow_outer_up_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "cheek_puff"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "cheek_squint_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "cheek_squint_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_blink_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_blink_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_down_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_down_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_in_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_in_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_out_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_out_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_up_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_look_up_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_squint_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_squint_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_wide_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "eye_wide_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "jaw_forward"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "jaw_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "jaw_open"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "jaw_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_close"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_dimple_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_dimple_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_frown_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_frown_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_funnel"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_lower_down_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_lower_down_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_press_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_press_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_pucker"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_roll_lower"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_roll_upper"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_shrug_lower"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_shrug_upper"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_smile_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_smile_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_stretch_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_stretch_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_upper_up_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "mouth_upper_up_right"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "nose_sneer_left"
+            },
+            {
+              "default_value": 0.0,
+              "member_type": {
+                "type": "float"
+              },
+              "name": "nose_sneer_right"
+            }
+          ],
+          "name": "Blendshapes",
+          "type": "bundle"
+        }
+      },
+      "name": "smile",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          0
+        ]
+      },
+      "type": "tatolab.stream:BreakBundle"
+    },
+    {
+      "id": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
+      "input_values": {
+        "prim_inputs.0.attribute": "headTransform",
+        "prim_inputs.0.prim": "/World/Face",
+        "prim_inputs.1.attribute": "inputs:opacity",
+        "prim_inputs.1.prim": "/World/Looks/Lens/Surface",
+        "scene": {
+          "asset": "1af6c1d1-4902-407c-9855-cc9c74fb3ab5"
+        }
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          750,
+          0
+        ]
+      },
+      "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "e7413f5c-d7c0-431b-90a4-8fa7da1cb2bc",
+      "input_values": {
+        "cards.0.prim": "/World/Video",
+        "height": 720,
+        "width": 1280
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1000,
+          150
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "0e76913e-f577-45f9-91a2-3f975b335f77",
+      "name": "preview",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1250,
+          150
+        ]
+      },
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
+    }
+  ]
+}
