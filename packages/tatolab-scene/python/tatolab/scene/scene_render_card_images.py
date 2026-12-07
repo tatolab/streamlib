@@ -27,8 +27,8 @@ CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
 CARD_IMAGE_KINDS = ("video", "mask", "depth")
 CARD_IMAGE_USAGE = ["texture_binding"]
 
-#: How many of a slot's newest video frames are kept for its mask to catch up with. On the
-#: rig a person mask arrives 1 to 3 frames after its video frame; the rest is margin.
+#: How many of a slot's newest video frames are kept for its mask to catch up with: a person
+#: mask arrives a frame or a few after its video frame, and a slower model only further behind.
 CARD_VIDEO_FRAMES_HELD = 8
 
 
@@ -45,22 +45,15 @@ class HeldVideoFrame:
 def video_frame_its_mask_was_found_in(
     held: "deque[HeldVideoFrame | None]", mask_timestamp_ns: "int | None"
 ) -> Any:
-    """The texture a slot shows out of the frames in `held`, oldest first, or None where it
-    holds none: the frame its newest mask was found in, or where Scene Render did not read that
-    frame, the newest one before it. Without a mask, the newest frame. A mask older than every
-    frame held, as when the model falls behind, shows the oldest, the frame nearest the one the
-    mask was found in."""
+    """The texture a slot shows out of the frames in `held`, or None where it holds none: the
+    frame its newest mask was found in, or where Scene Render did not read that frame, the one
+    nearest it in time, the earlier of two as near. Without a mask, the newest frame."""
     frames = [frame for frame in held if frame is not None]
     if not frames:
         return None
     if mask_timestamp_ns is None:
         return frames[-1].texture
-    found = frames[0].texture
-    for frame in frames:
-        if frame.timestamp_ns > mask_timestamp_ns:
-            break
-        found = frame.texture
-    return found
+    return min(frames, key=lambda frame: abs(frame.timestamp_ns - mask_timestamp_ns)).texture
 
 
 class CardImages:

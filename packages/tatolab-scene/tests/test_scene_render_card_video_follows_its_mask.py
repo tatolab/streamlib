@@ -34,8 +34,10 @@ def test_with_a_mask_the_frame_it_was_found_in_shows():
     assert video_frame_its_mask_was_found_in(held(10, 20, 30), 20) == "video-20"
 
 
-def test_a_mask_whose_frame_was_not_read_shows_the_newest_frame_before_it():
-    assert video_frame_its_mask_was_found_in(held(10, 20, 40), 30) == "video-20"
+def test_a_mask_whose_frame_was_not_read_shows_the_frame_nearest_it():
+    assert video_frame_its_mask_was_found_in(held(10, 20, 40), 35) == "video-40"
+    assert video_frame_its_mask_was_found_in(held(10, 20, 40), 25) == "video-20"
+    assert video_frame_its_mask_was_found_in(held(10, 20, 40), 30) == "video-20", "the earlier of two as near"
 
 
 def test_a_mask_older_than_every_frame_held_shows_the_oldest():
