@@ -26,7 +26,7 @@ pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
-pub use face_filter::{DrawnBackground, HEAD_TRANSFORM};
+pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, world_transform};
 pub(crate) use skinning::joint_poses_of;
@@ -109,6 +109,8 @@ pub struct SceneDrawing {
     pub backgrounds: Vec<DrawnBackground>,
     /// Every head occluder the stage shows, as the ellipsoid it hides what is behind with.
     pub occluders: Vec<DrawnMesh>,
+    /// The live face each head occluder under a face anchor also hides what is behind with.
+    pub faces: Vec<DrawnFace>,
     /// The first camera of the stage, in prim order, if it has one.
     pub camera: Option<DrawnCamera>,
     /// Which axis of the stage points up.
@@ -317,6 +319,15 @@ pub struct DrawnCamera {
     pub clipping_range: [f32; 2],
 }
 
+impl DrawnCamera {
+    /// How far a perspective lens's frame reaches across and up at a distance of one, half each
+    /// way: the tangents of half its angles of view.
+    pub fn tan_half_angles(&self) -> [f64; 2] {
+        [self.horizontal_aperture, self.vertical_aperture]
+            .map(|aperture| f64::from(aperture) / (2.0 * f64::from(self.focal_length)))
+    }
+}
+
 /// The axis `stage`'s `upAxis` names, Y for one that names none.
 fn up_axis_of(stage: &usd::Stage) -> UpAxis {
     let up_axis = stage
@@ -434,9 +445,19 @@ pub(crate) fn drawing_of_the_stage(
             "CameraBackground" => drawing.backgrounds.push(DrawnBackground {
                 path: path.to_string(),
             }),
-            "HeadOccluder" => drawing
-                .occluders
-                .push(face_filter::drawn_head_occluder(stage, &prim)?),
+            "HeadOccluder" => {
+                let anchor = face_filter::face_anchor_over(stage, &path)?;
+                drawing.occluders.push(face_filter::drawn_head_occluder(
+                    stage,
+                    &prim,
+                    anchor.as_ref(),
+                )?);
+                if let Some(anchor) = &anchor {
+                    drawing
+                        .faces
+                        .push(face_filter::drawn_face(stage, &prim, anchor)?);
+                }
+            }
             "Camera" if looked_through.as_ref() == Some(&path) => {
                 drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
             }

@@ -22,6 +22,7 @@
 
 mod atlas;
 mod drawing_view;
+mod face_grid;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,6 +31,8 @@ use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
+pub use face_grid::FACE_GRID_CELLS;
+use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};
 
 use crate::scene_drawing::{
     DrawnBackground, DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput,
@@ -351,7 +354,24 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 const CARD_GRID_CELLS: usize = 48;
 
 /// How many corners a camera card's grid takes, and its shadow's again.
-const CORNERS_PER_CARD: usize = CARD_GRID_CELLS * CARD_GRID_CELLS * 6;
+const CORNERS_PER_CARD: usize = corners_per_grid(CARD_GRID_CELLS);
+
+/// How many corners a square grid of `cells` cells along each side takes: two triangles a cell.
+const fn corners_per_grid(cells: usize) -> usize {
+    cells * cells * 6
+}
+
+/// Each corner of a square grid of `cells` cells along each side, as the column and row of its
+/// cell and its own, its cells row by row and each cell's two triangles counter-clockwise seen
+/// with columns running right and rows up.
+fn grid_corners(cells: usize) -> impl Iterator<Item = ([usize; 2], [usize; 2])> {
+    (0..cells).flat_map(move |row| {
+        (0..cells).flat_map(move |column| {
+            [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)]
+                .map(|(across, up)| ([column, row], [column + across, row + up]))
+        })
+    })
+}
 
 /// How many grids `drawing`'s camera cards draw: each card, and the shadow of each that casts
 /// one.
@@ -372,11 +392,12 @@ const BACKGROUND_CORNERS: [[f32; 2]; 6] = [
 /// How many corners a camera background's quad takes.
 const CORNERS_PER_BACKGROUND: usize = BACKGROUND_CORNERS.len();
 
-/// How many mesh records `drawing` lays out: one for each mesh, head occluder, camera
+/// How many mesh records `drawing` lays out: one for each mesh, head occluder, face grid, camera
 /// background and card grid.
 fn mesh_record_count(drawing: &SceneDrawing) -> usize {
     drawing.meshes.len()
         + drawing.occluders.len()
+        + face_grid_count(drawing)
         + drawing.backgrounds.len()
         + card_grid_count(drawing)
 }
@@ -392,8 +413,8 @@ fn faces_drawn(mesh: &DrawnMesh, see_through: bool) -> &'static [f32] {
     }
 }
 
-/// How many corners `drawing`'s meshes, head occluders, camera backgrounds and camera cards
-/// hold, three to a triangle.
+/// How many corners `drawing`'s meshes, head occluders, face grids, camera backgrounds and camera
+/// cards hold, three to a triangle.
 fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
@@ -406,6 +427,7 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
                 .map(|occluder| occluder.positions.len()),
         )
         .sum::<usize>()
+        + face_grid_count(drawing) * CORNERS_PER_FACE
         + drawing.backgrounds.len() * CORNERS_PER_BACKGROUND
         + card_grid_count(drawing) * CORNERS_PER_CARD
 }
@@ -454,16 +476,30 @@ fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
     })
 }
 
-/// What one drawn grid of triangles is: a mesh of the stage, a head occluder, a camera
-/// background or a camera card by its number from 0 among `card_paths`, or the shadow of a
-/// card.
+/// What one drawn grid of triangles is: a mesh of the stage, a head occluder, the grid of a live
+/// face, a camera background or a camera card by its number from 0 among `card_paths`, or the
+/// shadow of a card.
 #[derive(Debug, Clone, Copy)]
 enum DrawnGridKind {
     Mesh,
     Occluder,
-    Background { number: usize },
-    Card { number: usize, relief: f32 },
-    Shadow { number: usize, relief: f32 },
+    /// A face's record holds its projection's lens and depth after each row of its normal
+    /// transform, its front plane's offset as its relief, and which way the face looks as its
+    /// colour, none of which an occluder needs.
+    Face {
+        projection: FaceProjection,
+    },
+    Background {
+        number: usize,
+    },
+    Card {
+        number: usize,
+        relief: f32,
+    },
+    Shadow {
+        number: usize,
+        relief: f32,
+    },
 }
 
 /// The kind a mesh record names, in the fourth component of its display colour texel, of a
@@ -473,13 +509,18 @@ pub const GRID_KIND_SURFACE: usize = 0;
 pub const GRID_KIND_BACKGROUND: usize = 1;
 /// The kind of a head occluder, which hides what is behind it and draws no colour.
 pub const GRID_KIND_OCCLUDER: usize = 2;
+/// The kind of the grid of a live face, which the vertex stage lays over the face points wired
+/// into Scene Render and which then hides what is behind it as a head occluder does.
+pub const GRID_KIND_FACE: usize = 3;
 
 impl DrawnGridKind {
-    /// The card and relief its mesh record holds for the shaders: 0 for a mesh or an occluder,
-    /// a card's or background's number from 1, and a card's number negated for its shadow.
+    /// The card and relief its mesh record holds for the shaders: 0 for a mesh or an occluder, a
+    /// card's or background's number from 1, a card's number negated for its shadow, and no card
+    /// and the offset of its front plane for a face.
     fn card_and_relief(self) -> [f32; 2] {
         match self {
             Self::Mesh | Self::Occluder => [0.0, 0.0],
+            Self::Face { projection } => [0.0, projection.front_plane[3]],
             Self::Background { number } => [number as f32 + 1.0, 0.0],
             Self::Card { number, relief } => [number as f32 + 1.0, relief],
             Self::Shadow { number, relief } => [-(number as f32 + 1.0), relief],
@@ -491,13 +532,35 @@ impl DrawnGridKind {
         let kind = match self {
             Self::Background { .. } => GRID_KIND_BACKGROUND,
             Self::Occluder => GRID_KIND_OCCLUDER,
+            Self::Face { .. } => GRID_KIND_FACE,
             Self::Mesh | Self::Card { .. } | Self::Shadow { .. } => GRID_KIND_SURFACE,
         };
         kind as f32
     }
 
+    /// What its mesh record holds for the shaders after each row of its normal transform: a
+    /// face's lens and depth, and 0 for any other grid.
+    fn after_the_normal_rows(self) -> [f32; 3] {
+        match self {
+            Self::Face { projection } => projection.lens_and_depth,
+            _ => [0.0; 3],
+        }
+    }
+
+    /// The colour its mesh record holds for the shaders: `mesh`'s display colour, or which way a
+    /// face looks.
+    fn record_colour(self, mesh: &DrawnMesh) -> [f32; 3] {
+        match self {
+            Self::Face { projection } => {
+                let [x, y, z, _] = projection.front_plane;
+                [x, y, z]
+            }
+            _ => mesh.display_color,
+        }
+    }
+
     /// Whether its corners stand in the scene and are framed: a background is spread over the
-    /// picture, a shadow falls where the light lays it, and an occluder is never seen.
+    /// picture, a shadow falls where the light lays it, and an occluder or a face is never seen.
     fn is_framed(self) -> bool {
         matches!(self, Self::Mesh | Self::Card { .. })
     }
@@ -522,18 +585,10 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         UpAxis::Y => [0.0, 0.0, 1.0],
         UpAxis::Z => [0.0, -1.0, 0.0],
     };
-    let mut positions = Vec::with_capacity(CORNERS_PER_CARD);
-    let mut texture_coordinates = Vec::with_capacity(CORNERS_PER_CARD);
-    for row in 0..CARD_GRID_CELLS {
-        for column in 0..CARD_GRID_CELLS {
-            // Counter-clockwise seen from the front.
-            for (corner_column, corner_row) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
-                let (position, coordinates) = place(column + corner_column, row + corner_row);
-                positions.push(position);
-                texture_coordinates.push(coordinates);
-            }
-        }
-    }
+    // Counter-clockwise seen from the front.
+    let (positions, texture_coordinates): (Vec<_>, Vec<_>) = grid_corners(CARD_GRID_CELLS)
+        .map(|(_, [column, row])| place(column, row))
+        .unzip();
     DrawnMesh {
         path: card.path.clone(),
         world: card.world,
@@ -622,11 +677,12 @@ impl DrawingTextures {
             .collect();
         let background_quads: Vec<DrawnMesh> =
             drawing.backgrounds.iter().map(background_quad).collect();
+        let face_grids = face_grids(drawing);
         // Each camera background first, behind everything, as its number from 1 after the
-        // cards'; each head occluder, before what it hides; each mesh; then each card as its
-        // number from 1 and its relief, then the shadow of each card that casts one as its
-        // negated number, so it falls on what is drawn before it; and last each see-through
-        // mesh, laid over everything that shows through it.
+        // cards'; each head occluder and face grid, before what they hide; each mesh; then each
+        // card as its number from 1 and its relief, then the shadow of each card that casts one
+        // as its negated number, so it falls on what is drawn before it; and last each
+        // see-through mesh, laid over everything that shows through it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
         let in_stage_order: Vec<(&DrawnMesh, DrawnGridKind)> =
             background_quads
@@ -642,6 +698,14 @@ impl DrawingTextures {
                         .iter()
                         .map(|occluder| (occluder, DrawnGridKind::Occluder)),
                 )
+                .chain(face_grids.iter().map(|(grid, projection)| {
+                    (
+                        grid,
+                        DrawnGridKind::Face {
+                            projection: *projection,
+                        },
+                    )
+                }))
                 .chain(
                     drawing
                         .meshes
@@ -764,14 +828,17 @@ impl DrawingTextures {
                     mesh.world[(row, column)] as f32
                 }));
             }
-            for row in normal_transform(&mesh.world) {
+            for (row, after) in normal_transform(&mesh.world)
+                .into_iter()
+                .zip(grid_kind.after_the_normal_rows())
+            {
                 let [a, b, c] = row.map(|value| value as f32);
-                records.push([a, b, c, 0.0]);
+                records.push([a, b, c, after]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
             let [card, relief] = grid_kind.card_and_relief();
             records.push([material, flag(mesh.double_sided), card, relief]);
-            let [r, g, b] = mesh.display_color;
+            let [r, g, b] = grid_kind.record_colour(mesh);
             records.push([r, g, b, grid_kind.grid_kind_number()]);
             match &mesh.blend_shapes {
                 Some(shapes) => {
@@ -893,6 +960,8 @@ impl DrawingTextures {
     }
 }
 
+#[cfg(test)]
+mod face_grid_tests;
 #[cfg(test)]
 mod see_through_tests;
 #[cfg(test)]

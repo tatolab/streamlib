@@ -36,6 +36,7 @@ from tatolab.stream import (
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     StreamDelivery,
+    Tensor,
     Texture,
     TexturePixelFormats,
     TextureToWrite,
@@ -46,9 +47,11 @@ from tatolab.stream import (
 )
 
 from . import _native
+from .scene_render_face_points import FacePoints
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
 from .scene_render_shaders import (
     CARD_IMAGE_SLOTS,
+    FACE_POINT_COUNT_SHIFT,
     FLAG_ORTHOGRAPHIC,
     FLAG_Z_UP,
     SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
@@ -178,15 +181,24 @@ class _OpenedStage:
 
 
 def push_constants(
-    textures: Any, view: Any, exposure: float, card_slots: "tuple[int, int]" = (0, 0)
+    textures: Any,
+    view: Any,
+    exposure: float,
+    card_slots: "tuple[int, int]" = (0, 0),
+    face_point_count: int = 0,
 ) -> bytes:
     """The block both passes read for a picture of `textures` drawn through `view`, as
     `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands it back,
-    with `card_slots` mapping each camera card to the image slot it draws from."""
+    with `card_slots` mapping each camera card to the image slot it draws from and
+    `face_point_count` the face points bound."""
     clip_columns, eye, forward, near, far, orthographic = view
     # A 32-bit float holds the exposure the shaders scale by; a larger one is as bright as any.
     exposure = min(max(exposure, 0.0), FLOAT32_LARGEST)
-    flags = (FLAG_ORTHOGRAPHIC if orthographic else 0) | (FLAG_Z_UP if textures.z_up else 0)
+    flags = (
+        (FLAG_ORTHOGRAPHIC if orthographic else 0)
+        | (FLAG_Z_UP if textures.z_up else 0)
+        | (face_point_count << FACE_POINT_COUNT_SHIFT)
+    )
     return struct.pack(
         SCENE_RENDER_PUSH_CONSTANT_FORMAT,
         *clip_columns,
@@ -421,7 +433,10 @@ class CameraCardImages:
         "of glasses, and is not drawn itself: it sits just behind the head's centre, `radii` "
         "long (7.6, 11 and 7 cm unless set), just inside the temples and behind the eyes and "
         "the nose's bridge, so glasses arms resting on the temples hide on the far side; its own "
-        "transform moves it from there, turning about the anchor's point."
+        "transform moves it from there, turning about the anchor's point. With Face landmarks' "
+        "`face_points` wired into `face_points`, it also hides what is behind the face itself, "
+        "built on the GPU where the camera sees each point, so a turned head hides the far arm "
+        "behind its cheek and nose."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
@@ -493,6 +508,18 @@ def SceneRender(
         | None
     ] = Input(None),
     cards: PinGroup[CameraCardImages],
+    face_points: InputPin[
+        Annotated[
+            Tensor,
+            StreamDelivery("newest"),
+            Description(
+                "A face's points, as a Face landmarks node's `face_points` hand them on: each "
+                "head occluder under a face anchor also hides what is behind this face, its "
+                "surface built on the GPU from the points, where the camera sees them"
+            ),
+            Label("Face points"),
+        ]
+    ],
     render: OutputPin[
         Annotated[
             Texture,
@@ -535,7 +562,8 @@ def SceneRender(
 
     Each frame copies in the newest images wired into each of the first four elements of
     `cards`, and draws each camera card or background an element names from its images once it
-    has a video; an element naming neither of the stage is drawn nowhere, warning once.
+    has a video; an element naming neither of the stage is drawn nowhere, warning once. It
+    keeps the last points wired into `face_points` until new ones arrive.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -585,6 +613,7 @@ def SceneRender(
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
     card_slots: "tuple[int, int]" = (0, 0)
+    held_face_points = FacePoints()
     warned_cards: "set[str]" = set()
     depth_attachment: Any = None
     drawn_depth: Any = None
@@ -733,7 +762,9 @@ def SceneRender(
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
             *view_size, camera_numbers, field_of_view
         )
-        constants = push_constants(drawing_textures, view, exposure.get(), card_slots)
+        constants = push_constants(
+            drawing_textures, view, exposure.get(), card_slots, held_face_points.count
+        )
         draw_arguments = {
             **drawn_this_frame,
             "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
@@ -777,7 +808,8 @@ def SceneRender(
             reported = contents
 
     def take_up_the_cards(ctx: RuntimeContextLimitedAccess) -> None:
-        """Copy in the cards' newest images, and bind them for this frame's draws."""
+        """Copy in the cards' newest images and take up the newest face points, and bind them
+        for this frame's draws."""
         nonlocal drawn_this_frame, card_slots
         gpu = ctx.gpu_limited_access
         elements = list(cards.get())
@@ -808,9 +840,14 @@ def SceneRender(
                 warned_cards.add(warning)
                 log.warning(warning)
         card_slots = card_slots_of(card_paths, elements, card_images.has_video)
+        held_face_points.take_up(face_points.read())
         drawn_this_frame = {
             **drawn_from,
-            "bindings": {**drawn_from["bindings"], **card_images.bindings(gpu)},
+            "bindings": {
+                **drawn_from["bindings"],
+                **card_images.bindings(gpu),
+                "face_points": held_face_points.binding(gpu),
+            },
         }
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
@@ -872,7 +909,9 @@ def SceneRender(
             depth_attachment, drawn_depth = new_attachment, new_drawn_depth
         take_up_the_cards(ctx)
         view = drawing_textures.view(frame_width, frame_height, opened.framed)
-        constants = push_constants(drawing_textures, view, exposure.get(), card_slots)
+        constants = push_constants(
+            drawing_textures, view, exposure.get(), card_slots, held_face_points.count
+        )
         draw_arguments = {
             **drawn_this_frame,
             "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),

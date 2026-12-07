@@ -154,18 +154,17 @@ fn looked_through(
         }
         (LookingThrough::Stage { .. }, Some(camera)) => {
             let orthographic = camera.orthographic;
-            let half = |aperture: f32| {
-                if orthographic {
-                    f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0
-                } else {
-                    f64::from(aperture) / (2.0 * f64::from(camera.focal_length))
-                }
+            let [half_width, half_height] = if orthographic {
+                [camera.horizontal_aperture, camera.vertical_aperture]
+                    .map(|aperture| f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0)
+            } else {
+                camera.tan_half_angles()
             };
             let [near, far] = camera.clipping_range.map(f64::from);
             (
                 camera.world,
-                half(camera.horizontal_aperture),
-                half(camera.vertical_aperture),
+                half_width,
+                half_height,
                 orthographic,
                 (near, far),
             )

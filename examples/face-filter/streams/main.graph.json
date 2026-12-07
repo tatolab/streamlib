@@ -44,6 +44,16 @@
     },
     {
       "source": {
+        "node": "635d8c7e-a35e-4c48-876e-b71604c71ac3",
+        "port": "face_points"
+      },
+      "target": {
+        "node": "e7413f5c-d7c0-431b-90a4-8fa7da1cb2bc",
+        "port": "face_points"
+      }
+    },
+    {
+      "source": {
         "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
         "port": "stage"
       },

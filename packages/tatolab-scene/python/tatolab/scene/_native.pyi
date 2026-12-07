@@ -154,6 +154,11 @@ class DrawingTextures:
     everything."""
     GRID_KIND_OCCLUDER: ClassVar[int]
     """The kind a mesh record names for a head occluder, which hides what is behind it."""
+    GRID_KIND_FACE: ClassVar[int]
+    """The kind a mesh record names for the grid of a live face, which the vertex stage lays
+    over the face points wired into Scene Render and which hides what is behind it."""
+    FACE_GRID_CELLS: ClassVar[int]
+    """How many cells a face's grid has along each side."""
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]

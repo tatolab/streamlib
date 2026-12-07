@@ -70,7 +70,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
-        assert set(draw["bindings"]) == {"records", "atlas", "deformations"} | {
+        assert set(draw["bindings"]) == {"records", "atlas", "deformations", "face_points"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
         }
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])

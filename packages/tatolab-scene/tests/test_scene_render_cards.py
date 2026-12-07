@@ -288,5 +288,7 @@ def test_an_element_naming_a_camera_background_maps_it_to_the_slot_it_draws_its_
     (draw,) = ctx.gpu_full_access.kernels[0].draws
     assert card_slots_drawn(draw) == (1, 0), "the background, number 1 with no cards, draws from slot 0"
     assert draw["bindings"]["card_video_0"] is dict(ctx.gpu_limited_access.copies)["camera-video"]
-    assert draw["index_count"] == 6 + 16 * 24 * 6 + 3, "the background's quad, the occluder and the glasses"
+    assert draw["index_count"] == 6 + 16 * 24 * 6 + 24 * 24 * 6 + 3, (
+        "the background's quad, the occluder, the grid of its live face and the glasses"
+    )
     assert warnings == []

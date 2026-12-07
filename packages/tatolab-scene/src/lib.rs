@@ -305,11 +305,17 @@ impl PyDrawingTextures {
     #[classattr]
     const TEXELS_PER_MESH: usize = drawing_textures::TEXELS_PER_MESH;
     /// The kinds of grid a mesh record names: a camera background, spread over the picture
-    /// behind everything, and a head occluder, which hides what is behind it and is not seen.
+    /// behind everything, a head occluder, which hides what is behind it and is not seen, and the
+    /// grid of a live face, which the vertex stage lays over the face points and hides as one.
     #[classattr]
     const GRID_KIND_BACKGROUND: usize = drawing_textures::GRID_KIND_BACKGROUND;
     #[classattr]
     const GRID_KIND_OCCLUDER: usize = drawing_textures::GRID_KIND_OCCLUDER;
+    #[classattr]
+    const GRID_KIND_FACE: usize = drawing_textures::GRID_KIND_FACE;
+    /// How many cells a face's grid has along each side.
+    #[classattr]
+    const FACE_GRID_CELLS: usize = drawing_textures::FACE_GRID_CELLS;
     #[classattr]
     const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
     #[classattr]
