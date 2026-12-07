@@ -267,13 +267,13 @@ pub fn drawn_head_occluder(
     Ok(DrawnMesh {
         path: prim.path().to_string(),
         world: world_transform(stage, prim.path())?,
-        texture_coordinates: vec![[0.0; 2]; positions.len()].into(),
-        positions: positions.into(),
-        normals: normals.into(),
+        texture_coordinates: vec![[0.0; 2]; positions.len()],
+        positions,
+        normals,
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
-        corner_points: Vec::new().into(),
+        corner_points: Vec::new(),
         blend_shapes: None,
         skin: None,
     })
@@ -290,19 +290,14 @@ fn head_occluder_corners(centre: [f64; 3], radii: [f64; 3]) -> (Vec<[f32; 3]>, V
         let around = std::f64::consts::TAU * segment as f64 / OCCLUDER_SEGMENTS as f64;
         let (side, front) = (around.sin(), around.cos());
         let level_cut = [side, front].map(|axis| signed_power(axis, 2.0 / OCCLUDER_SQUARENESS));
-        let unit = [
-            polar.sin() * level_cut[0],
-            polar.cos(),
-            polar.sin() * level_cut[1],
-        ];
+        let on_the_ring =
+            |[side, front]: [f64; 2]| [polar.sin() * side, polar.cos(), polar.sin() * front];
+        let unit = on_the_ring(level_cut);
         let position: [f32; 3] =
             std::array::from_fn(|axis| (centre[axis] + unit[axis] * radii[axis]) as f32);
         // The body's surface gradient there, a radius stretching the gradient by its inverse.
-        let leaning = [
-            polar.sin() * signed_power(level_cut[0], OCCLUDER_SQUARENESS - 1.0),
-            polar.cos(),
-            polar.sin() * signed_power(level_cut[1], OCCLUDER_SQUARENESS - 1.0),
-        ];
+        let leaning =
+            on_the_ring(level_cut.map(|axis| signed_power(axis, OCCLUDER_SQUARENESS - 1.0)));
         let normal =
             gf::Vec3d::from(std::array::from_fn(|axis| leaning[axis] / radii[axis])).normalize();
         (

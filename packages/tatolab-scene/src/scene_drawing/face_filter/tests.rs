@@ -87,11 +87,10 @@ fn the_occluders_corners_lie_on_its_surface() {
 
 #[test]
 fn the_far_arm_hides_behind_the_head_from_the_temple_back_with_the_head_turned() {
-    let behind_the_temple: Vec<_> = the_right_arm().filter(|point| point[2] < 1.0).collect();
     for degrees in [45.0, 60.0] {
-        for point in &behind_the_temple {
+        for point in the_right_arm() {
             assert!(
-                hidden_from_a_camera_turned(*point, degrees),
+                hidden_from_a_camera_turned(point, degrees),
                 "{point:?} shows with the head turned {degrees}°"
             );
         }
