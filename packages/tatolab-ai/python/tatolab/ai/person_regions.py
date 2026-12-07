@@ -87,8 +87,8 @@ def body_part_masks_kept_at(
     side cut out. Where `background_shown`, `[side, side]` of 0 or 1 as
     `BackgroundSeen.background_shown_in` hands it back, shows the background, a pixel the
     segmenter is less than `BACKGROUND_TAKEN_BELOW` sure of is cut out first, and a region those
-    pixels leave apart is cut out only where it mostly shows the background, so a hand they cut
-    off stays."""
+    of them it took for the person leave apart is cut out only where it mostly shows the
+    background, so a hand they cut off stays."""
     import torch
     import torch.nn.functional as functional
 
@@ -100,9 +100,11 @@ def body_part_masks_kept_at(
     else:
         taken = background_shown * (person < BACKGROUND_TAKEN_BELOW).to(person.dtype)
         # Without the pixels taken back, what is left of a patch joined to the person only
-        # through them is a region apart.
+        # through them is a region apart. Only those it took for the person can have split a
+        # region off: wall it never did leaves a small patch beside it as apart as before.
+        split_by = taken * (person >= 0.5).to(person.dtype)
         cut_out = torch.maximum(
-            regions_cut_out_of(person * (1.0 - taken), smallest_kept_share, taken, background_shown),
+            regions_cut_out_of(person * (1.0 - taken), smallest_kept_share, split_by, background_shown),
             taken,
         )
     at_size = functional.interpolate(

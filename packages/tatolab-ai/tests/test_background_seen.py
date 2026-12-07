@@ -150,3 +150,17 @@ def test_a_hand_cut_off_by_a_band_taken_back_stays():
     assert masks.person[10:16, 41:46].gt(0.5).all(), "the hand stays"
     assert masks.person[12:14, 38:41].gt(0.5).all(), "and the forearm beyond the cuff"
     assert masks.person[12:14, 21:35].gt(0.5).all(), "and before it"
+
+
+def test_a_small_patch_beside_wall_taken_back_that_it_never_took_for_the_person_is_cut_out():
+    person = torch.zeros(32, 48)
+    person[4:28, 4:20] = PERSON_LIKELIHOOD  # the person
+    person[14:17, 34:37] = PERSON_LIKELIHOOD  # a speck the colour of nothing seen there
+    shown = torch.ones(32, 48)
+    shown[4:28, 4:20] = 0.0
+    shown[14:17, 34:37] = 0.0  # all around it, the wall remembered, which it is sure of
+
+    masks = body_part_masks_kept_at(likelihoods_of(person), 0.2, 32, 48, shown)
+
+    assert masks.person[14:17, 34:37].lt(0.5).all()
+    assert masks.person[6:26, 6:18].gt(0.5).all(), "the person stays"
