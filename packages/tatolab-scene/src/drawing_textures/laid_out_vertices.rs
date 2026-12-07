@@ -69,7 +69,7 @@ pub(super) struct GridCorners {
     pub(super) corners: Range<usize>,
     /// The box its corners fill in its own space, which its transform places to frame the
     /// scene and to order the see-through meshes.
-    pub(super) reach: Range3d,
+    pub(super) local_bounds: Range3d,
 }
 
 /// A drawing's vertices, with a number no other vertices have, the same as the drawing before's
@@ -115,7 +115,7 @@ impl Vertices {
         let mut grids = Vec::with_capacity(drawn.len());
         for (mesh_index, (mesh, _)) in drawn.iter().enumerate() {
             let first_corner = floats.len() / FLOATS_PER_CORNER;
-            let reach = lay_out_corners(
+            let local_bounds = lay_out_corners(
                 &mut floats,
                 mesh,
                 mesh_index,
@@ -123,7 +123,7 @@ impl Vertices {
             );
             grids.push(GridCorners {
                 corners: first_corner..floats.len() / FLOATS_PER_CORNER,
-                reach,
+                local_bounds,
             });
         }
         let generation = match earlier {
@@ -147,7 +147,7 @@ fn lay_out_corners(
     mesh_index: usize,
     see_through: bool,
 ) -> Range3d {
-    let mut reach = Range3d::EMPTY;
+    let mut local_bounds = Range3d::EMPTY;
     for (layout, &faces) in faces_drawn(mesh, see_through).iter().enumerate() {
         let mut corner_points = mesh.corner_points.iter();
         // Each triangle's corners wind counter-clockwise around its front in the mesh's own
@@ -171,10 +171,10 @@ fn lay_out_corners(
                 floats.push(faces);
                 floats.push(corner_points.next().copied().unwrap_or_default() as f32);
                 if layout == 0 {
-                    reach.extend_by(position.map(f64::from).into());
+                    local_bounds.extend_by(position.map(f64::from).into());
                 }
             }
         }
     }
-    reach
+    local_bounds
 }

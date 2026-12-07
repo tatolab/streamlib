@@ -263,24 +263,25 @@ class _UploadedDrawing:
         gpu: Any,
         name: str,
         byte_size: int,
-        holding: Any,
+        contents_key: Any,
         data: Callable[[], bytes],
         usage: str,
     ) -> Any:
-        """A geometry buffer of `byte_size` bytes holding what `holding` stands for, whose bytes
-        `data` makes only when they are written: the one held when it is the same size, written
-        only when it holds something else, or a new one that replaces it once the GPU made it."""
+        """A geometry buffer of `byte_size` bytes holding what `contents_key` stands for, whose
+        bytes `data` makes only when they are written: the one held when it is the same size,
+        written only when it holds something else, or a new one that replaces it once the GPU
+        made it."""
         held = self._held.get(name)
         if held is not None and held.byte_size == byte_size:
-            if self._written.get(name) != holding:
+            if self._written.get(name) != contents_key:
                 held.write(data())
-                self._written[name] = holding
+                self._written[name] = contents_key
             return held
         # Made before the one held is let go, so a refusal leaves it as it was; the engine frees
         # the one let go once no draw reads it.
         made = gpu.create_geometry_buffer(data(), [usage])
         self._held[name] = made
-        self._written[name] = holding
+        self._written[name] = contents_key
         return made
 
     def forget_what_was_written(self) -> None:

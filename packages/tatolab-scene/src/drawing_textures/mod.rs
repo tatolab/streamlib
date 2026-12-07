@@ -799,8 +799,11 @@ impl DrawingTextures {
             drawn.into_iter().zip(&vertices.grids).enumerate()
         {
             let see_through = mesh_index >= first_see_through;
-            let GridCorners { corners, reach } = grid_corners;
-            let placed = (!reach.is_empty()).then(|| reach.transformed(mesh.world));
+            let GridCorners {
+                corners,
+                local_bounds,
+            } = grid_corners;
+            let placed = (!local_bounds.is_empty()).then(|| local_bounds.transformed(mesh.world));
             if grid_kind.is_framed()
                 && let Some(placed) = placed
             {

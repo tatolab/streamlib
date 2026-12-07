@@ -86,6 +86,10 @@ fn a_moved_mesh_keeps_the_vertices_and_its_bounds_move_with_it() {
 
     assert!(Arc::ptr_eq(&first.vertices, &moved.vertices));
     assert_eq!(moved.corner_count, 6);
+    // The mesh record's first four texels are its transform's rows, the last its translation.
+    let translation_x = |textures: &DrawingTextures| textures.records.texels[12];
+    assert_eq!(translation_x(&first), 0.0);
+    assert_eq!(translation_x(&moved), 2.0, "the move lands in the records");
     let (first, moved) = (first.bounds.unwrap(), moved.bounds.unwrap());
     assert_eq!(moved.min(), first.min() + [2.0; 3].into());
     assert_eq!(moved.max(), first.max() + [2.0; 3].into());
