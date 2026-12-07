@@ -33,7 +33,7 @@ def regions_cut_out_of(
     region of pixels at 0.5 or more whose area is under `smallest_kept_share` of the largest
     region's, and on its soft edge, and 0 elsewhere. A region beside a pixel of `split_by`,
     `[height, width]` of 0 or 1, may have been cut off from a larger one by it, so it is cut out
-    only where at least half its pixels are in `mostly_in`, of the same shape. A region is pixels
+    only where at least half its pixels are in `mostly_in`, also of 0 or 1. A region is pixels
     joined through their eight neighbours. `smallest_kept_share` 0 cuts out nothing."""
     import torch
     import torch.nn.functional as functional
