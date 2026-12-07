@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Each live face is laid out as a grid the vertex stage lays over the face points, right after
-//! the head occluders, its record holding the camera's angles of view and the head's depth.
+//! the head occluders, its record holding the camera's angles of view and the face's depth.
 
 use super::tests::texel;
 use super::*;
@@ -43,7 +43,7 @@ fn a_face_filter_drawing(camera: Option<DrawnCamera>) -> SceneDrawing {
         faces: vec![DrawnFace {
             path: "/World/Face/Head".to_owned(),
             world: Mat4d::scale([0.01; 3]) * Mat4d::translation([1.0, 2.0, 0.0]),
-            head_depth: 52.5,
+            points_depth: 52.5,
         }],
         camera,
         ..SceneDrawing::default()
@@ -89,7 +89,7 @@ fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetre
     assert_eq!(
         projection,
         [0.8, 0.45, 52.5],
-        "after its normal rows: the tangent of half of each angle, then the head's depth"
+        "after its normal rows: the tangent of half of each angle, then the face's depth"
     );
     assert_eq!(
         record_texel(&textures, 0, 4)[3],

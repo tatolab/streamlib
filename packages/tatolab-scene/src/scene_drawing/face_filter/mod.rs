@@ -51,6 +51,10 @@ const ATTACHMENTS: [(&str, [f64; 3]); 8] = [
 /// halfway from the nose's tip to the back of the head.
 const HEAD_CENTER: [f64; 3] = [0.0, 0.7, -2.5];
 
+/// The middle of the canonical face's 468 points, in its centimetres, which the depths of the
+/// face points Face landmarks hands on are measured from: each frame's points' depths average 0.
+const FACE_POINTS_MIDDLE: [f64; 3] = [0.0, -0.676, 4.159];
+
 /// Where a head occluder's ellipsoid is centred, in the canonical face's centimetres: a
 /// centimetre behind the head's centre, so its front stays behind the eyes.
 const OCCLUDER_CENTRE: [f64; 3] = [0.0, 0.7, -3.5];
@@ -85,9 +89,9 @@ pub struct DrawnFace {
     /// Takes a point in front of the stage's camera, in centimetres, the camera at the origin
     /// looking down its -Z with +Y up, into the stage.
     pub world: Mat4d,
-    /// How far in front of the camera the centre of the head is, in centimetres, which the face
-    /// points' depths are measured from.
-    pub head_depth: f64,
+    /// How far in front of the camera the middle of the face's points is, in centimetres, which
+    /// the face points' depths are measured from.
+    pub points_depth: f64,
 }
 
 /// How many stage units a centimetre is.
@@ -212,11 +216,11 @@ pub fn drawn_face(
     prim: &usd::Prim,
     anchor: &usd::Prim,
 ) -> Result<DrawnFace, SceneRefusal> {
-    let head_centre = head_transform_of(anchor).transform(HEAD_CENTER.into());
+    let points_middle = head_transform_of(anchor).transform(FACE_POINTS_MIDDLE.into());
     Ok(DrawnFace {
         path: prim.path().to_string(),
         world: camera_centimetres_into_the_stage(stage)?,
-        head_depth: -head_centre.z,
+        points_depth: -points_middle.z,
     })
 }
 

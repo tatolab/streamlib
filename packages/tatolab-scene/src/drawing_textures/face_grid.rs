@@ -30,8 +30,8 @@ pub(super) fn face_grid_count(drawing: &SceneDrawing) -> usize {
 }
 
 /// The grid of each face of `drawing`, as `face_grid_count` counts them, with its projection:
-/// the tangents of half the camera's angles of view across and up, then the depth of the head's
-/// centre in centimetres, which take the face points to where the camera sees them.
+/// the tangents of half the camera's angles of view across and up, then the depth of the middle
+/// of the face's points in centimetres, which take the face points to where the camera sees them.
 pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, [f32; 3])> {
     let Some(camera) = seen_through(drawing) else {
         return Vec::new();
@@ -41,7 +41,7 @@ pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, [f32; 3])> {
         .faces
         .iter()
         .map(|face| {
-            let projection = [half_width, half_height, face.head_depth].map(|value| value as f32);
+            let projection = [half_width, half_height, face.points_depth].map(|value| value as f32);
             (face_grid(face), projection)
         })
         .collect()

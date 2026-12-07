@@ -322,8 +322,8 @@ float3 towards_the_key_light(float3 world) {
 }
 
 // The face points wired into Scene Render, three numbers to a point: across and down the video
-// from its top left, as shares of its width and height, and depth from the head's centre on the
-// scale of across. `flags` counts them.
+// from its top left, as shares of its width and height, and depth from the middle of the points
+// on the scale of across. `flags` counts them.
 [[vk::binding(THE_FACE_POINTS_BINDING, 0)]] StructuredBuffer<float> face_points;
 static const uint FACE_POINT_COUNT_SHIFT = THE_FACE_POINT_COUNT_SHIFT;
 
@@ -351,8 +351,8 @@ float3 face_point(uint index) {
 // Where a corner of a face's grid is in front of the stage's camera, in centimetres, as the
 // camera sees the face points: its place across and down the box the points fill, at the depth
 // the nearest points in front have there, a little behind them. `projection` holds the tangents
-// of half the camera's angles of view across and up, then the depth of the head's centre in
-// centimetres. Whether its cell is drawn comes back in `drawn`: not with fewer than three
+// of half the camera's angles of view across and up, then the depth of the middle of the points
+// in centimetres. Whether its cell is drawn comes back in `drawn`: not with fewer than three
 // points, nor off the face.
 float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 projection,
                    out bool drawn) {
@@ -361,8 +361,8 @@ float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 pr
     if (count < 3u) return float3(0.0, 0.0, 0.0);
     // Down the video as far as across, at any depth.
     float2 to_across = float2(1.0, projection.y / max(projection.x, 1e-6));
-    float head_depth = projection.z;
-    float frame_width_at_the_head = 2.0 * projection.x * head_depth;
+    float points_depth = projection.z;
+    float frame_width_there = 2.0 * projection.x * points_depth;
     float2 lowest = float2(1e9, 1e9);
     float2 highest = float2(-1e9, -1e9);
     for (uint index = 0u; index < count; index++) {
@@ -389,7 +389,7 @@ float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 pr
     if (nearest > reach * reach) return float3(0.0, 0.0, 0.0);
     drawn = true;
     // A corner with no point within reach takes its depth from all of them.
-    float deepest_taken = front < 1e8 ? front + FACE_FRONT_DEPTH / frame_width_at_the_head : 1e9;
+    float deepest_taken = front < 1e8 ? front + FACE_FRONT_DEPTH / frame_width_there : 1e9;
     float weights = 0.0;
     float weighted_depth = 0.0;
     for (uint index = 0u; index < count; index++) {
@@ -403,7 +403,7 @@ float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 pr
         weights += weight;
         weighted_depth += weight * point.z;
     }
-    float ahead = head_depth + (weighted_depth / weights) * frame_width_at_the_head + FACE_SET_BACK;
+    float ahead = points_depth + (weighted_depth / weights) * frame_width_there + FACE_SET_BACK;
     return float3((place.x * 2.0 - 1.0) * projection.x * ahead,
                   (1.0 - place.y * 2.0) * projection.y * ahead, -ahead);
 }

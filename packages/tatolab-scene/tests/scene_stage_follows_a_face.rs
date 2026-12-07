@@ -245,13 +245,13 @@ fn a_head_occluder_under_an_anchor_hands_on_its_live_face_where_the_head_is() {
         panic!("one face: {:?}", drawing.faces.len());
     };
     assert_eq!(face.path, "/World/Face/Head");
-    // The head's centre, 0.7 up and 2.5 back in the canonical face, turned 30 degrees about Y:
-    // 2.5 cos 30 further back from the 45 cm the head transform moves it ahead.
-    let expected_depth = 45.0 + 2.5 * 30f64.to_radians().cos();
+    // The middle of the face's points, 4.159 cm forward in the canonical face, turned 30 degrees
+    // about Y: 4.159 cos 30 nearer than the 45 cm the head transform moves it ahead.
+    let expected_depth = 45.0 - 4.159 * 30f64.to_radians().cos();
     assert!(
-        (face.head_depth - expected_depth).abs() < 1e-9,
+        (face.points_depth - expected_depth).abs() < 1e-9,
         "{}",
-        face.head_depth
+        face.points_depth
     );
     // Half a metre ahead of the camera, which stands 1 along X and 2 up in a stage in metres.
     let ahead = face.world.transform(gf::Vec3d::from([0.0, 0.0, -50.0]));
