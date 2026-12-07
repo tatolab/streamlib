@@ -30,8 +30,8 @@ def regions_cut_out_of(person: Any, smallest_kept_share: float, mostly_in: Any =
     """How much of each pixel of `person`, `[height, width]` from 0 to 1, is cut out: 1 on each
     region of pixels at 0.5 or more whose area is under `smallest_kept_share` of the largest
     region's, and at least half of whose pixels are in `mostly_in`, `[height, width]` of 0 or 1,
-    where it is given, and on its soft edge, and 0 elsewhere. A region is pixels joined through their eight neighbours.
-    `smallest_kept_share` 0 cuts out nothing."""
+    where it is given, and on its soft edge, and 0 elsewhere. A region is pixels joined through
+    their eight neighbours. `smallest_kept_share` 0 cuts out nothing."""
     import torch
     import torch.nn.functional as functional
 
