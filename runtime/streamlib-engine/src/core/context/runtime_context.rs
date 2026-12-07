@@ -340,6 +340,7 @@ impl RuntimeContext {
             node_display_name: self.node_display_name.clone(),
             node_uuid: self.node_uuid,
             node_state: self.node_state.clone(),
+            node_timings: self.node_timings.clone(),
             runtime_ops: Arc::clone(&self.runtime_ops),
             tokio_handle: self.tokio_handle.clone(),
             iceoryx2_node: self.iceoryx2_node.clone(),

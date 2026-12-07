@@ -9,7 +9,9 @@ use std::os::fd::OwnedFd;
 use parking_lot::RwLock;
 
 use crate::core::compiler::NodeThreadKind;
-use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::insert_loss_counts_on_graph_node_once;
+use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::{
+    insert_loss_counts_on_graph_node_once, node_timings_reported_in_this_process_on_graph_node,
+};
 use crate::core::compiler::scheduling::{SchedulingStrategy, scheduling_strategy_for_node};
 
 use crate::core::context::{GpuContext, IsolationTier, RuntimeContext, RuntimeContextFullAccess};

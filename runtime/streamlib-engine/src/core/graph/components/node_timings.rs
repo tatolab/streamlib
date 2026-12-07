@@ -64,23 +64,22 @@ impl NodeTimingsAveragedOverASecond {
                 "the node timing '{name}' is a time of zero or more milliseconds, not {spent_ms}"
             )));
         }
-        match self.timings.iter_mut().find(|timing| timing.name == name) {
-            Some(timing) => {
-                timing.sum_ms += spent_ms;
-                timing.reports += 1;
-            }
-            None if self.timings.len() >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS => {
-                return Err(Error::Configuration(format!(
-                    "a node reports at most {NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS} \
-                     named timings over its run; '{name}' would be one more"
-                )));
-            }
-            None => self.timings.push(NodeTimingBeingAveraged {
-                name: name.to_string(),
-                sum_ms: spent_ms,
-                reports: 1,
-            }),
+        if let Some(timing) = self.timings.iter_mut().find(|timing| timing.name == name) {
+            timing.sum_ms += spent_ms;
+            timing.reports += 1;
+            return Ok(());
         }
+        if self.timings.len() >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS {
+            return Err(Error::Configuration(format!(
+                "a node reports at most {NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS} \
+                 named timings over its run; '{name}' would be one more"
+            )));
+        }
+        self.timings.push(NodeTimingBeingAveraged {
+            name: name.to_string(),
+            sum_ms: spent_ms,
+            reports: 1,
+        });
         Ok(())
     }
 
