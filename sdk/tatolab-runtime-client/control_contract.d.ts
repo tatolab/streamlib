@@ -1202,7 +1202,7 @@ export interface HelperProcessRestartsOnTheWire {
 }
 
 /**
- * A node's counters, each by the link or the port it counts on.
+ * A node's counters, each by the link or the port it counts on, and the timings it reports.
  */
 export interface NodeMetricsOnTheWire {
   /**
@@ -1237,6 +1237,11 @@ export interface NodeMetricsOnTheWire {
    * absent on a node never moved.
    */
   promoted_out_of_its_readers_islands?: FunctionNodePromotionOnTheWire | null;
+  /**
+   * The timings the node reports, such as its frame and each pass of it, each averaged over
+   * the last second, in the order the node first reported each; absent when it reports none.
+   */
+  timings?: Array<NodeTimingOnTheWire>;
 }
 
 /**
@@ -1255,6 +1260,20 @@ export interface FunctionNodePromotionOnTheWire {
    * Why that helper was lost, as its death was reported.
    */
   reason: string;
+}
+
+/**
+ * One timing a node reports, averaged over the last second.
+ */
+export interface NodeTimingOnTheWire {
+  /**
+   * What the node timed, in its own words, such as `frame` or `shadow`.
+   */
+  name: string;
+  /**
+   * The average time it took over the last second, in milliseconds.
+   */
+  average_ms: number;
 }
 
 /**
@@ -6672,6 +6691,7 @@ export interface ControlContractComponents {
   HelperProcessRestartsOnTheWire: HelperProcessRestartsOnTheWire;
   NodeMetricsOnTheWire: NodeMetricsOnTheWire;
   FunctionNodePromotionOnTheWire: FunctionNodePromotionOnTheWire;
+  NodeTimingOnTheWire: NodeTimingOnTheWire;
   NodeReadyBarrierOnTheWire: NodeReadyBarrierOnTheWire;
   NodeShutdownChannelOnTheWire: NodeShutdownChannelOnTheWire;
   NodeThreadHandleOnTheWire: NodeThreadHandleOnTheWire;
@@ -7860,7 +7880,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 14;
+export declare const CONTROL_CONTRACT_REVISION: 15;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

@@ -86,6 +86,24 @@ const NOT_READY_PLACEHOLDER_IMAGE_HEIGHT_WHEN_THE_NODE_NAMES_NONE: u32 = 1080;
 /// context; `None` while it is.
 type NodeNotReadyReportShared = Arc<parking_lot::Mutex<Option<NodeNotReadyReport>>>;
 
+/// Note on the helper's loss-count board that the node spent `milliseconds` on what `name`
+/// names, for the parent to show in `graph`'s metrics averaged over a second. With no board
+/// open, as under a test harness, nothing reads it and nothing is noted.
+fn record_a_node_timing(
+    python: Python<'_>,
+    link_data_access: &Py<PythonNodeLinkDataAccess>,
+    name: &str,
+    milliseconds: f64,
+) -> PyResult<()> {
+    let link_data_access = link_data_access.bind(python).get();
+    let Some(board_writer) = link_data_access.loss_count_board_writer_of_this_helper() else {
+        return Ok(());
+    };
+    board_writer
+        .note_a_node_timing(name, milliseconds)
+        .map_err(|refusal| pyo3::exceptions::PyValueError::new_err(refusal.to_string()))
+}
+
 /// Keep the node's not-ready report, refusing an empty reason or a side of zero pixels.
 fn record_a_not_ready_report(
     not_ready_report: &NodeNotReadyReportShared,
@@ -328,6 +346,7 @@ pub(crate) fn limited_access_view_of_runtime_context_for_helper_process(
         store_scoped_to_this_node: full_access_context
             .store_scoped_to_this_node
             .clone_ref(python),
+        link_data_access: full_access_context.link_data_access.clone_ref(python),
         not_ready_report: Arc::clone(&full_access_context.not_ready_report),
         contents_report: Arc::clone(&full_access_context.contents_report),
         contents_editor: Arc::clone(&full_access_context.contents_editor),
@@ -501,6 +520,14 @@ impl PythonRuntimeContextFullAccess {
         *self.not_ready_report.lock() = None;
     }
 
+    /// Report that the node spent `milliseconds` on what `name` names, such as its frame or
+    /// one pass of it. The graph shows each name's average over the last second in the
+    /// node's metrics.
+    #[pyo3(signature = (name, milliseconds))]
+    fn report_timing(&self, python: Python<'_>, name: &str, milliseconds: f64) -> PyResult<()> {
+        record_a_node_timing(python, &self.link_data_access, name, milliseconds)
+    }
+
     /// Report what the node holds inside it, such as a scene's prims: a list of rows, each
     /// `{"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [1, 0, 0]}}`,
     /// parents before their children. The graph shows them on the node until the next report;
@@ -569,6 +596,9 @@ pub(crate) struct PythonRuntimeContextLimitedAccess {
     link_output_data_writer: Py<PythonLinkOutputDataWriter>,
     gpu_limited_access_context: Py<PythonGpuContextLimitedAccess>,
     store_scoped_to_this_node: Py<PythonStoreScopedToThisNode>,
+    /// The helper's link data access, shared with the full-access view this one was derived
+    /// from: where the node's timings are noted on its loss-count board.
+    link_data_access: Py<PythonNodeLinkDataAccess>,
     /// Shared with the full-access view this one was derived from.
     not_ready_report: NodeNotReadyReportShared,
     /// Shared with the full-access view this one was derived from.
@@ -663,6 +693,14 @@ impl PythonRuntimeContextLimitedAccess {
     /// Report the node ready again after `report_not_ready`.
     fn report_ready(&self) {
         *self.not_ready_report.lock() = None;
+    }
+
+    /// Report that the node spent `milliseconds` on what `name` names, such as its frame or
+    /// one pass of it. The graph shows each name's average over the last second in the
+    /// node's metrics.
+    #[pyo3(signature = (name, milliseconds))]
+    fn report_timing(&self, python: Python<'_>, name: &str, milliseconds: f64) -> PyResult<()> {
+        record_a_node_timing(python, &self.link_data_access, name, milliseconds)
     }
 
     /// Report what the node holds inside it, such as a scene's prims: a list of rows, each

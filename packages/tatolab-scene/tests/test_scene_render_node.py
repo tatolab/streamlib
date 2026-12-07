@@ -28,6 +28,7 @@ from scene_render_stand_ins import (
     uploaded,
 )
 from tatolab.scene import SceneRender, SceneState, _native
+from tatolab.scene.scene_render import SCENE_RENDER_TIMED_PARTS
 from tatolab.scene.scene_render_shaders import (
     CARD_IMAGE_SLOTS,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
@@ -99,6 +100,25 @@ def test_a_stage_with_nothing_to_draw_draws_three_corners_the_vertex_stage_puts_
     corner_count = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[-3]
     assert corner_count == 0, "the vertex stage draws no corner past the scene's"
     assert len(render.writes) == 1
+
+
+def test_each_frame_drawn_reports_its_time_and_each_parts_time(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    each_frame(ctx)
+    assert ctx.timings == [], "a frame with nothing to draw reports no timing"
+
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    first = [name for name, _ in ctx.timings]
+    assert first == ["scene update", "cards", "index buffer", "colour", "depth", "depth copy", "frame"]
+    assert set(first) - {"frame"} <= set(SCENE_RENDER_TIMED_PARTS)
+    assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
+
+    ctx.timings.clear()
+    each_frame(ctx)
+    assert [name for name, _ in ctx.timings] == [
+        "cards", "index buffer", "colour", "depth", "depth copy", "frame"
+    ], "the scene is taken up once, so later frames report no scene update"
 
 
 def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_storage_texture(tmp_path: Path):

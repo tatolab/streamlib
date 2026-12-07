@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use streamlib_ipc_types::HelperProcessStepProgressBoardEntry;
-use streamlib_runtime_client_contract::local_api_wire_contract::NodeMetricsOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    NodeMetricsOnTheWire, NodeTimingOnTheWire,
+};
 
 use super::{FunctionNodePromotionOutOfItsReadersIslands, GraphRenders};
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
@@ -88,6 +90,18 @@ impl NodeLossCounts {
         }
     }
 
+    /// The named timings the node last reported, each averaged over a second,
+    /// in the order it first reported each. Only a node its helper process
+    /// hosts reports timings.
+    pub fn node_timings(&self) -> Vec<(String, f64)> {
+        match self {
+            Self::CountedByPortsInThisProcess(_) => Vec::new(),
+            Self::CountedInItsHelperProcess(helper_placed) => {
+                helper_placed.node_timings_its_helper_wrote()
+            }
+        }
+    }
+
     /// Every inbound link's dropped bags summed.
     pub fn total_dropped_bag_count(&self) -> u64 {
         match self {
@@ -130,6 +144,12 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeMetrics {
                 .promotion_out_of_its_readers_islands
                 .as_ref()
                 .map(FunctionNodePromotionOutOfItsReadersIslands::rendered),
+            timings: self
+                .loss_counts
+                .node_timings()
+                .into_iter()
+                .map(|(name, average_ms)| NodeTimingOnTheWire { name, average_ms })
+                .collect(),
         });
     }
 }
@@ -316,6 +336,38 @@ mod tests {
                 .is_none(),
             "a node with no windowed link has no sample count to render; got \
              {with_no_windowed_link}"
+        );
+    }
+
+    /// Fail-without-fix: leave the timings off the rendering, and a helper's
+    /// node's frame and pass times never reach `graph`.
+    #[test]
+    fn a_helper_placed_nodes_metrics_render_its_timings_in_the_order_it_reported_them() {
+        let (board, writer, _helper_node) =
+            crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process(
+                &[],
+                &[],
+            );
+        let helper_placed = Arc::new(HelperPlacedNodeLossCounts::default());
+        helper_placed.hold_the_board_of_this_spawn(board);
+        writer.note_a_node_timing_at("frame", 8.5, 0).unwrap();
+        writer.note_a_node_timing_at("colour", 4.25, 0).unwrap();
+        writer
+            .note_a_node_timing_at("frame", 8.5, 1_000_000_000)
+            .unwrap();
+
+        let rendered = NodeMetrics {
+            loss_counts: NodeLossCounts::CountedInItsHelperProcess(helper_placed),
+            ..Default::default()
+        }
+        .rendered_as_graph_answers_it();
+
+        assert_eq!(
+            rendered["timings"],
+            serde_json::json!([
+                { "name": "frame", "average_ms": 8.5 },
+                { "name": "colour", "average_ms": 4.25 }
+            ]),
         );
     }
 

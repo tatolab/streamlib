@@ -5,7 +5,7 @@
     "version": "6",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 6,
-    "x-contract-revision": 14
+    "x-contract-revision": 15
   },
   "methods": [
     {
@@ -11242,6 +11242,13 @@
               }
             ],
             "description": "What moved this function node out of its readers' islands into a process of its own;\nabsent on a node never moved."
+          },
+          "timings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeTimingOnTheWire"
+            },
+            "description": "The timings the node reports, such as its frame and each pass of it, each averaged over\nthe last second, in the order the node first reported each; absent when it reports none."
           }
         },
         "required": [
@@ -11250,7 +11257,7 @@
           "refused_bags_by_output_port",
           "written_bags_by_output_port"
         ],
-        "description": "A node's counters, each by the link or the port it counts on."
+        "description": "A node's counters, each by the link or the port it counts on, and the timings it reports."
       },
       "FunctionNodePromotionOnTheWire": {
         "type": "object",
@@ -11276,6 +11283,25 @@
           "reason"
         ],
         "description": "What moved a function node out of its readers' islands into a process of its own."
+      },
+      "NodeTimingOnTheWire": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What the node timed, in its own words, such as `frame` or `shadow`."
+          },
+          "average_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "The average time it took over the last second, in milliseconds."
+          }
+        },
+        "required": [
+          "name",
+          "average_ms"
+        ],
+        "description": "One timing a node reports, averaged over the last second."
       },
       "NodeReadyBarrierOnTheWire": {
         "type": "object",

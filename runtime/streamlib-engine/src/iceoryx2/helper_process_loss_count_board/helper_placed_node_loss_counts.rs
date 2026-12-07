@@ -353,6 +353,17 @@ impl HelperPlacedNodeLossCounts {
             .map(HelperProcessLossCountBoard::step_progress_entry)
     }
 
+    /// The named timings the current spawn's helper last wrote for its node,
+    /// in the order the node first reported each; empty before any spawn's
+    /// board exists and before the node reports one.
+    pub fn node_timings_its_helper_wrote(&self) -> Vec<(String, f64)> {
+        self.board
+            .lock()
+            .as_ref()
+            .map(|board| board.node_timings_entry().timings_written())
+            .unwrap_or_default()
+    }
+
     /// What the current spawn's helper last wrote on its function-node overrun
     /// entry; `None` before any spawn's board exists.
     pub fn function_node_overrun_its_helper_wrote(

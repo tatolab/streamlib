@@ -566,6 +566,17 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         """Report the node ready again after `report_not_ready`."""
         ...
 
+    def report_timing(self, name: str, milliseconds: float) -> None:
+        """Report that the node spent `milliseconds` on what `name` names, such as its frame or
+        one pass of it.
+
+        The graph shows each name's average over the last second in the node's `metrics`, under
+        `timings`, in the order the node first reported each. Raises `ValueError` for an empty
+        name, a name over 32 bytes of UTF-8, a 17th name, or a time that is negative or not a
+        number.
+        """
+        ...
+
     def report_contents(self, rows: list[NodeContentsRow] | None) -> None:
         """Report what the node holds inside it, such as a scene's prims, one row each, parents
         before their children.

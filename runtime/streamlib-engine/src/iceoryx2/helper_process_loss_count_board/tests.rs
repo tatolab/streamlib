@@ -530,3 +530,69 @@ fn an_output_port_keeps_its_generation_while_it_has_a_link_and_takes_a_new_one_a
         "a reopened channel is a new wiring"
     );
 }
+
+/// Fail-without-fix: drop the node-timings entry from the board, or write
+/// each report as it comes, and the parent reads no timing or the last
+/// frame's rather than the second's average.
+#[test]
+fn the_parent_reads_each_named_timing_averaged_over_the_second_its_helper_wrote() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&["render"], &[]);
+    let counts = HelperPlacedNodeLossCounts::default();
+    counts.hold_the_board_of_this_spawn(board);
+    let second = 1_000_000_000;
+
+    writer.note_a_node_timing_at("frame", 10.0, 0).unwrap();
+    writer.note_a_node_timing_at("shadow", 2.0, 0).unwrap();
+    writer
+        .note_a_node_timing_at("frame", 14.0, second / 2)
+        .unwrap();
+    assert!(
+        counts.node_timings_its_helper_wrote().is_empty(),
+        "nothing is written before the first second ends"
+    );
+
+    writer.note_a_node_timing_at("shadow", 4.0, second).unwrap();
+    assert_eq!(
+        counts.node_timings_its_helper_wrote(),
+        vec![("frame".to_string(), 12.0), ("shadow".to_string(), 3.0)],
+        "each name's reports are averaged, in the order each was first reported"
+    );
+
+    writer
+        .note_a_node_timing_at("shadow", 1.0, second * 2)
+        .unwrap();
+    assert_eq!(
+        counts.node_timings_its_helper_wrote(),
+        vec![("shadow".to_string(), 1.0)],
+        "a name not reported in the last second is not shown with a stale average"
+    );
+}
+
+#[test]
+fn a_helper_refuses_a_node_timing_its_board_cannot_hold() {
+    let (_board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    assert!(writer.note_a_node_timing_at("", 1.0, 0).is_err());
+    assert!(
+        writer
+            .note_a_node_timing_at(&"n".repeat(33), 1.0, 0)
+            .is_err()
+    );
+    assert!(writer.note_a_node_timing_at("frame", -1.0, 0).is_err());
+    assert!(writer.note_a_node_timing_at("frame", f64::NAN, 0).is_err());
+    for pass in 0..16 {
+        writer
+            .note_a_node_timing_at(&format!("pass {pass}"), 1.0, 0)
+            .unwrap();
+    }
+    assert!(
+        writer
+            .note_a_node_timing_at("one too many", 1.0, 0)
+            .is_err(),
+        "a seventeenth name is refused"
+    );
+    writer
+        .note_a_node_timing_at("pass 3", 1.0, 0)
+        .expect("a name already reported is still taken");
+}

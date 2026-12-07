@@ -10,10 +10,12 @@ use iceoryx2::port::writer::{EntryHandleMut, Writer};
 use iceoryx2::prelude::*;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
+    BYTES_ONE_NODE_TIMING_NAME_HOLDS,
     FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
+    InboundLinkLossCountBoardSlot, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
     OutputPortBagCountBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
@@ -78,12 +80,37 @@ struct HelperProcessFunctionNodeStateBoardEntryBeingWritten {
     state_writes: u64,
 }
 
+/// How long the node's timings are averaged over before the entry is written.
+const NODE_TIMINGS_AVERAGED_OVER_NS: u64 = 1_000_000_000;
+
+/// One named timing's sum and count over the second under way.
+struct NodeTimingBeingAveraged {
+    name: String,
+    sum_ms: f64,
+    reports: u32,
+}
+
+/// The node-timings entry, the second its timings are being averaged over, and
+/// how many times the entry was written.
+struct HelperProcessNodeTimingsBoardEntryBeingWritten {
+    entry: EntryHandleMut<
+        ipc_threadsafe::Service,
+        HelperProcessLossCountBoardKey,
+        HelperProcessNodeTimingsBoardEntry,
+    >,
+    /// Every name reported, in the order it was first reported.
+    timings: Vec<NodeTimingBeingAveraged>,
+    second_started_at_monotonic_ns: Option<u64>,
+    timings_writes: u64,
+}
+
 /// The writer and its entry handles, dropped together.
 struct HelperProcessLossCountBoardWriteHandles {
     inbound_link_slots: Vec<Mutex<InboundLinkLossCountBoardSlotBeingWritten>>,
     output_ports: Vec<(String, Mutex<OutputPortBagCountBoardEntryBeingWritten>)>,
     step_progress: Mutex<HelperProcessStepProgressBoardEntryBeingWritten>,
     function_node_call_breadcrumb: Mutex<FunctionNodeCallsUnderWayInThisHelper>,
+    node_timings: Mutex<HelperProcessNodeTimingsBoardEntryBeingWritten>,
     function_node_states: Vec<(
         u32,
         Mutex<HelperProcessFunctionNodeStateBoardEntryBeingWritten>,
@@ -163,6 +190,17 @@ impl HelperProcessLossCountBoardWriter {
                 named_a_function_node: false,
             },
         });
+        let node_timings = writer
+            .entry(&HelperProcessLossCountBoardKey::NODE_TIMINGS)
+            .map(|entry| {
+                Mutex::new(HelperProcessNodeTimingsBoardEntryBeingWritten {
+                    entry,
+                    timings: Vec::new(),
+                    second_started_at_monotonic_ns: None,
+                    timings_writes: 0,
+                })
+            })
+            .map_err(unwritable_entry)?;
         let function_node_states = stateful_function_node_breadcrumb_numbers
             .iter()
             .map(|&breadcrumb_number| {
@@ -189,6 +227,7 @@ impl HelperProcessLossCountBoardWriter {
                 output_ports,
                 step_progress,
                 function_node_call_breadcrumb,
+                node_timings,
                 function_node_states,
                 _writer: writer,
                 _service: service,
@@ -373,6 +412,93 @@ impl HelperProcessLossCountBoardWriter {
             .function_node_states
             .iter()
             .any(|(breadcrumb_number, _)| *breadcrumb_number == function_node_breadcrumb_number)
+    }
+
+    /// Note that the node spent `spent_ms` milliseconds on what `name` names,
+    /// such as one pass of its frame. Each name's reports are averaged over a
+    /// second, and the averages are written on the node-timings entry as each
+    /// second ends. Refused for an empty name, a name past what an entry
+    /// holds, a new name past the names an entry holds, and a time that is
+    /// negative or not a number.
+    pub fn note_a_node_timing(&self, name: &str, spent_ms: f64) -> Result<()> {
+        self.note_a_node_timing_at(name, spent_ms, MediaClock::now().as_nanos() as u64)
+    }
+
+    /// [`Self::note_a_node_timing`] with the machine's monotonic time now
+    /// given as `now_monotonic_ns`.
+    pub fn note_a_node_timing_at(
+        &self,
+        name: &str,
+        spent_ms: f64,
+        now_monotonic_ns: u64,
+    ) -> Result<()> {
+        if name.is_empty() || name.len() > BYTES_ONE_NODE_TIMING_NAME_HOLDS {
+            return Err(Error::Configuration(format!(
+                "a node timing's name is 1 to {BYTES_ONE_NODE_TIMING_NAME_HOLDS} bytes of UTF-8; \
+                 '{name}' is {} bytes",
+                name.len()
+            )));
+        }
+        if !spent_ms.is_finite() || spent_ms < 0.0 {
+            return Err(Error::Configuration(format!(
+                "the node timing '{name}' is a time of zero or more milliseconds, not {spent_ms}"
+            )));
+        }
+        let mut node_timings = self.board_write_handles.node_timings.lock();
+        let node_timings = &mut *node_timings;
+        match node_timings
+            .timings
+            .iter_mut()
+            .find(|timing| timing.name == name)
+        {
+            Some(timing) => {
+                timing.sum_ms += spent_ms;
+                timing.reports += 1;
+            }
+            None if node_timings.timings.len()
+                >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS =>
+            {
+                return Err(Error::Configuration(format!(
+                    "a node reports at most {NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS} \
+                     named timings; '{name}' would be one more"
+                )));
+            }
+            None => node_timings.timings.push(NodeTimingBeingAveraged {
+                name: name.to_string(),
+                sum_ms: spent_ms,
+                reports: 1,
+            }),
+        }
+        let second_started_at = *node_timings
+            .second_started_at_monotonic_ns
+            .get_or_insert(now_monotonic_ns);
+        if now_monotonic_ns.saturating_sub(second_started_at) < NODE_TIMINGS_AVERAGED_OVER_NS {
+            return Ok(());
+        }
+        let averages: Vec<(&str, f64)> = node_timings
+            .timings
+            .iter()
+            .filter(|timing| timing.reports > 0)
+            .map(|timing| {
+                (
+                    timing.name.as_str(),
+                    timing.sum_ms / f64::from(timing.reports),
+                )
+            })
+            .collect();
+        let timings_writes = node_timings.timings_writes.wrapping_add(1).max(1);
+        if let Some(entry) =
+            HelperProcessNodeTimingsBoardEntry::holding(averages.into_iter(), timings_writes)
+        {
+            node_timings.entry.update_with_copy(entry);
+            node_timings.timings_writes = timings_writes;
+        }
+        for timing in &mut node_timings.timings {
+            timing.sum_ms = 0.0;
+            timing.reports = 0;
+        }
+        node_timings.second_started_at_monotonic_ns = Some(now_monotonic_ns);
+        Ok(())
     }
 
     /// Write the state the last call of the function node numbered
