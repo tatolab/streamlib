@@ -45,9 +45,14 @@ from .scene_state import SceneState
 
 __all__ = ["PrimInput", "Scene", "SceneRender", "SceneState"]
 
-#: How often a `Scene` looks at its inputs: to open a newly chosen file or override layer, to
-#: drive its prims with the numbers wired into `prim_inputs`, and to try again a file it could
-#: not open. It sends nothing between, as its output keeps its prims.
+#: How often a `Scene` drives its prims with the numbers wired into `prim_inputs` and sends its
+#: stage: once a frame at 60 frames a second, so a prop a wire moves, such as one a face moves,
+#: keeps up with the picture it is drawn over.
+SCENE_INTERVAL_BETWEEN_DRIVES_MS = 16
+
+#: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
+#: open, and hands on the prims, as its contents and `prims`, that wired numbers moved since. A
+#: newly chosen file or override layer opens at the next drive, without waiting for a look.
 SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
 
 #: How long after answering its last edit a `Scene` keeps the stage that edit changed while its
@@ -400,7 +405,7 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "Link `stage` to a Scene Render node to draw the scene."
     ),
 )
-@node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_LOOKS_MS)
+@node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
 def Scene(
     *,
     scene: Input[Annotated[Asset, AssetMedia("scene")] | None] = Input(None),
@@ -435,16 +440,17 @@ def Scene(
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Opens the scene its `scene` names under the override layer its `overrides` holds, again
-    whenever either changes, and hands on the stage's prims, and at every look the stage itself
+    whenever either changes, and hands on the stage's prims, and at every drive the stage itself
     as `stage`, for a Scene Render node to draw.
 
     Each opening reports the stage's prims as the node's contents, so a client lists them on
     the node, and a client's edit of a prim's pose or material is made on the open stage and answered
-    as the new `overrides`, which the runtime sets as the client's value set. Each look drives
-    the prim attributes `prim_inputs` names with the numbers wired into them, in the stage's
-    wired layer, and lets go of each no element drives any more. While no scene is chosen, or
-    the one chosen cannot be opened, the node reports itself not ready, saying why, holds no
-    contents, and tries again at each look until it opens.
+    as the new `overrides`, which the runtime sets as the client's value set. Each drive, once a
+    frame, drives the prim attributes `prim_inputs` names with the numbers wired into them, in
+    the stage's wired layer, and lets go of each no element drives any more; the prims they move
+    are handed on at the next look, as a client reads the contents at a person's pace. While no
+    scene is chosen, or the one chosen cannot be opened, the node reports itself not ready,
+    saying why, holds no contents, and tries again at each look until it opens.
     """
     opened_from: "_OpenedFrom | None" = None
     # The open stage, and its scratch folder until a newer opening replaces it.
@@ -470,6 +476,10 @@ def Scene(
     # The context of the last look, which an edit finding the stage behind the inputs opens
     # them through.
     context_of_the_last_look: "RuntimeContextLimitedAccess | None" = None
+    # When the node last looked, and at which inputs: inputs other than those open the stage
+    # again at once, without waiting for the next look.
+    last_looked_at = -math.inf
+    last_looked_for: "_OpenedFrom | None" = None
 
     def open_from(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, str]":
         """The stage `wanted` opens to and the scene file's path; raises `ValueError` or
@@ -490,7 +500,8 @@ def Scene(
         editing = opened
         if editing is None or wanted != opened_from:
             editing, _ = open_from(context_of_the_last_look, wanted)
-            opened = editing
+            # Opened from the inputs, so an edit refused below leaves the stage what they say.
+            opened, opened_from = editing, wanted
             driving.clear()
             overrides_on_their_way.clear()
         apply_the_edit(editing.stage, prim_edit)
@@ -584,8 +595,21 @@ def Scene(
         return lines
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        look(ctx)
-        # Sent at every look, so a node linked after the stage opened draws it at once.
+        nonlocal last_looked_at, last_looked_for, edited_since_the_prims_were_handed_on
+        now = time.monotonic()
+        chosen = scene.get()
+        wanted = None if chosen is None else _OpenedFrom(chosen, overrides.get())
+        if (
+            wanted != last_looked_for
+            or now - last_looked_at >= SCENE_INTERVAL_BETWEEN_LOOKS_MS / 1000
+        ):
+            last_looked_at, last_looked_for = now, wanted
+            look(ctx)
+        elif opened is not None and drive_the_wired_attributes(
+            opened.stage, the_attributes_the_wires_drive(prim_inputs.get())
+        ):
+            edited_since_the_prims_were_handed_on = True
+        # Sent at every drive, so a node linked after the stage opened draws it at once.
         if opened is not None and opened_from is not None:
             stage.write(
                 SceneState(
