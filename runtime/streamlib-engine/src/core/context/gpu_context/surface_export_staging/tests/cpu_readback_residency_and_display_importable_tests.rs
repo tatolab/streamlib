@@ -421,7 +421,7 @@ fn a_staging_registration_carries_a_timeline_edge_exactly_where_the_device_expor
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::HostVisible)
         .expect("the staging mints on any device");
-    let (shared_id, _) = gpu
+    let shared_id = gpu
         .share_surface_export_staging(&staging)
         .expect("the staging registers on any device");
     let registered = surface_share
@@ -512,6 +512,9 @@ fn read_display_importable_staging_into_host_bytes(
                 .expect("a non-zero staging"),
         )
         .expect("host-visible readback allocation");
+    let staged_extent = staging
+        .pixel_extent()
+        .expect("a display staging has a pixel shape");
     let mut recorder = gpu
         .create_command_recorder("display_importable_staging_test_readback")
         .expect("readback recorder");
@@ -522,7 +525,7 @@ fn read_display_importable_staging_into_host_bytes(
                 staging_image,
                 VulkanLayout::TRANSFER_SRC_OPTIMAL,
                 &host_readback,
-                ImageCopyRegion::tightly_packed(staging.surface_width, staging.surface_height),
+                ImageCopyRegion::tightly_packed(staged_extent.width, staged_extent.height),
             )
         })
         .expect("copy the staging image into the readback allocation");

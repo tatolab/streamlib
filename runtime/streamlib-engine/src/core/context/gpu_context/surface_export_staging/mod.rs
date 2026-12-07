@@ -145,6 +145,18 @@ enum SurfaceExportStagingMemory {
     DisplayImportableImage(Texture),
 }
 
+/// The pixel shape a staging was sized for: the buffer's own format, or the
+/// colour shape a texture source maps to, its own float width included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StagedPixelExtent {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// The pixel format the staged bytes are laid out in.
+    pub pixel_format: PixelFormat,
+}
+
 /// One surface's export staging: the memory a consumer one hop away
 /// imports, the timeline that orders refills, and the recorder that
 /// reuses one command pool across them.
@@ -170,12 +182,8 @@ pub struct SurfaceExportStaging {
     /// NVIDIA's OPAQUE_FD export cap after a swapchain causes.
     refill_submission: Mutex<RefillSubmission>,
     staging_byte_size: u64,
-    surface_width: u32,
-    surface_height: u32,
-    /// The pixel shape the staging was sized for — the buffer's own
-    /// format, or the color shape a texture source maps to (its own
-    /// float width included).
-    pixel_format: Option<PixelFormat>,
+    /// `None` for a tensor storage buffer's bytes, which have no pixel shape.
+    pixel_extent: Option<StagedPixelExtent>,
     /// Which backing kind the staging was minted over — what the
     /// write-back resolves its destination against, and what
     /// [`Self::writable`] derives from.
@@ -209,24 +217,23 @@ impl SurfaceExportStaging {
         self.staging_byte_size
     }
 
-    /// Width in pixels of the surface this staging was sized for.
-    pub fn surface_width(&self) -> u32 {
-        self.surface_width
+    /// The pixel shape this staging was sized for; `None` for a tensor
+    /// storage buffer's bytes.
+    pub fn pixel_extent(&self) -> Option<StagedPixelExtent> {
+        self.pixel_extent
     }
 
-    /// Height in pixels of the surface this staging was sized for.
-    pub fn surface_height(&self) -> u32 {
-        self.surface_height
+    /// Row pitch in bytes, derived from the staging's own geometry; `None`
+    /// where it holds no pixels.
+    pub fn bytes_per_row(&self) -> Option<u64> {
+        self.pixel_extent
+            .map(|extent| self.staging_byte_size / u64::from(extent.height.max(1)))
     }
 
-    /// Row pitch in bytes, derived from the staging's own geometry.
-    pub fn bytes_per_row(&self) -> u64 {
-        self.staging_byte_size / u64::from(self.surface_height.max(1))
-    }
-
-    /// The pixel format the source carries, when it is a pixel buffer.
+    /// The pixel format the staging was sized for; `None` where it holds no
+    /// pixels.
     pub fn pixel_format(&self) -> Option<PixelFormat> {
-        self.pixel_format
+        self.pixel_extent.map(|extent| extent.pixel_format)
     }
 
     /// Whether a consumer may write and copy back — derived from the
@@ -243,6 +250,7 @@ impl SurfaceExportStaging {
             SurfaceExportStagingBackingKindAtMint::PooledPixelBuffer {
                 pooled_allocation_was_the_only_backing_at_mint,
             } => pooled_allocation_was_the_only_backing_at_mint,
+            SurfaceExportStagingBackingKindAtMint::StorageBuffer => false,
         }
     }
 
@@ -304,6 +312,9 @@ enum SurfaceExportStagingBackingKindAtMint {
     PooledPixelBuffer {
         pooled_allocation_was_the_only_backing_at_mint: bool,
     },
+    /// A tensor storage buffer, whose bytes are read and never written back:
+    /// see [`ResolvedSurfaceBacking::StorageBuffer`].
+    StorageBuffer,
 }
 
 /// Which copy a texture-backed staging guard protects — it decides the
@@ -344,9 +355,7 @@ enum ResolvedWriteBackDestination {
 /// whichever backing answered for the surface.
 struct SurfaceExportStagingShape {
     staging_byte_size: u64,
-    surface_width: u32,
-    surface_height: u32,
-    pixel_format: PixelFormat,
+    pixel_extent: Option<StagedPixelExtent>,
     backing_kind_at_mint: SurfaceExportStagingBackingKindAtMint,
     /// The image format a display's staging of this source is allocated
     /// in, `None` where no single-plane colour format carries it.

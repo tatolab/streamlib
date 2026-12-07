@@ -7,6 +7,7 @@ use super::*;
 
 mod cpu_readback_residency_and_display_importable_tests;
 mod device_export_and_write_back_tests;
+mod storage_buffer_cpu_readback_tests;
 
 use crate::core::rhi::{PixelBuffer, TextureDescriptor, TextureUsages};
 use crate::host_rhi::{VulkanAccess, VulkanStage};

@@ -227,9 +227,10 @@ class HostedNode:
                 error=str(set_value_refused),
             )
 
-    def call_hook(self, hook_name: str, context: Any) -> "Optional[Exception]":
-        """Call `hook_name` if the node defined one, logging and answering what
-        it raised.
+    def call_hook(self, hook_name: str, context: Any) -> "Optional[str]":
+        """Call `hook_name` if the node defined one, logging what it raised and
+        answering the words the graph shows it in, `<hook>() raised <type>:
+        <message> (<file>, line <n>)`, or `None` when it did not raise.
 
         A hook raising here is not fatal to the helper — the node keeps
         being driven, exactly as it would in the parent. Nor is the
@@ -237,10 +238,14 @@ class HostedNode:
         that outran its budget: the bag in flight is lost and the rungs behind
         it still run.
 
-        The answered exception keeps where it was raised but none of the
-        hook's local variables: a frame it read stays claimed while anything
-        holds them, and the caller's own frame closes a reference cycle through
-        the traceback that only an old-generation collection would free.
+        It answers words and never the exception, and the exception keeps none
+        of the hook's local variables: a frame the hook read stays claimed while
+        anything holds them. A caller holding the exception would close a
+        reference cycle through the traceback, which runs through the caller's
+        own frame, and only an old-generation collection frees that cycle. A
+        generator's frame in the traceback keeps its locals, such as the
+        context manager a `with` raised out of before it took hold, so only
+        freeing the exception lets those go.
         """
         if hook_name not in self._declared_hooks:
             return None
@@ -257,8 +262,9 @@ class HostedNode:
                 error=str(hook_failure),
                 traceback=traceback.format_exc(),
             )
+            raising_because = f"{hook_name}() {the_words_a_raise_is_shown_in(hook_failure)}"
             _let_go_of_the_locals_each_frame_of_a_raise_held(hook_failure)
-            return hook_failure
+            return raising_because
         return None
 
     def call_hook_letting_failure_propagate(self, hook_name: str, context: Any) -> None:
@@ -412,12 +418,6 @@ def _let_go_of_the_locals_each_frame_of_a_raise_held(raised: BaseException) -> N
                     pass  # A frame still running, such as the hook caller's own, keeps its locals.
             held = held.tb_next
         pending.extend((exception.__cause__, exception.__context__))
-
-
-def the_words_a_process_raise_is_shown_in(raised: BaseException) -> str:
-    """`process() raised <type>: <message>`, then where in the node's own code it
-    was raised, as the graph shows a node whose `process()` keeps raising."""
-    return f"process() {the_words_a_raise_is_shown_in(raised)}"
 
 
 def the_words_a_raise_is_shown_in(raised: BaseException) -> str:

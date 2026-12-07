@@ -85,7 +85,7 @@ pub use context::{
     SurfaceBoundKernelBindingResource,
 };
 #[cfg(target_os = "linux")]
-pub use context::{SurfaceExportStaging, SurfaceExportStagingResidency};
+pub use context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
 pub use descriptors::{
     AUDIO_WINDOW_CHANNELS_FOLLOWING_THE_SOURCE, AUDIO_WINDOW_DTYPE_DECLARATION_VALUES,
     ArrayOutputPortResidency, AudioWindowContract, AudioWindowContractDeclaredValues,

@@ -138,6 +138,13 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
                     (width, height),
                 )?
             }
+            ResolvedSurfaceBacking::StorageBuffer(_) => {
+                return Err(
+                    ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
+                        &source_surface_id,
+                    ),
+                );
+            }
         }
 
         let rgba_texture_the_kernel_writes = texture_of_the_shape(
@@ -165,6 +172,13 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
                         allocate_a_scratch_texture,
                     )?,
                 }
+            }
+            ResolvedSurfaceBacking::StorageBuffer(_) => {
+                return Err(
+                    ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
+                        &source_surface_id,
+                    ),
+                );
             }
         };
         let source_texture = match &pixels_the_kernel_samples {
