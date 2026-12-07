@@ -57,8 +57,13 @@ from .scene_render_shaders import (
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
     SCENE_RENDER_VERTEX_SLANG,
     MOST_CARDS_MAPPED,
-    card_binding_names,
-    pack_card_slots,
+)
+from .scene_render_card_images import (
+    CARD_DEPTH_FORMAT,
+    CARD_MASK_FORMAT,
+    CARD_VIDEO_FORMAT,
+    CardImages,
+    card_slots_of,
 )
 from .scene_state import SceneState
 
@@ -98,14 +103,6 @@ DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 #: whose one pixel under the pick is read back.
 PICK_TEXTURE_FORMAT = "r32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
-
-#: A camera card's images, as the nodes that make them write them: its video, its mask and
-#: its depth picture.
-CARD_VIDEO_FORMAT = "rgba8_unorm"
-CARD_MASK_FORMAT = "r8_unorm"
-CARD_DEPTH_FORMAT = "r32_float"
-CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
-CARD_IMAGE_KINDS = ("video", "mask", "depth")
 
 #: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
 #: transparent, over what is drawn before it; everything else it draws is opaque.
@@ -333,7 +330,8 @@ class CameraCardImages:
             StreamDelivery("newest"),
             Description(
                 "What of the video shows: white where it shows and black where it is cut away, "
-                "as Segment body parts writes a person; all of it shows without one"
+                "as Segment body parts writes a person; all of it shows without one. The card "
+                "shows the video frame its newest mask was found in"
             ),
             Label("Mask"),
         ]
@@ -357,87 +355,6 @@ class CameraCardImages:
             "`/Set/Card`."
         ),
     ] = ""
-
-
-class _CardImages:
-    """The textures each image slot's newest frames are copied into, which the passes read,
-    and the stand-ins bound where a slot has none: an empty video, a mask that shows
-    everything and a depth picture that is all far."""
-
-    def __init__(self) -> None:
-        self._rings = [
-            [NodeOutputTextureRing(image_format, SAMPLED_USAGE, depth=1) for image_format in CARD_IMAGE_FORMATS]
-            for _ in range(CARD_IMAGE_SLOTS)
-        ]
-        self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
-        # The card prim each slot's frames were landed for, so a slot whose element names
-        # another card shows none of the frames landed for the one before.
-        self._landed_for: "list[str | None]" = [None] * CARD_IMAGE_SLOTS
-        self._stand_ins: "list[Any] | None" = None
-
-    def _stand_ins_for(self, gpu: Any) -> "list[Any]":
-        if self._stand_ins is None:
-            stand_ins = [gpu.acquire_texture(1, 1, image_format, SAMPLED_USAGE) for image_format in CARD_IMAGE_FORMATS]
-            # An empty video, a mask that shows everything and a depth picture that is all far.
-            for stand_in, fill in zip(stand_ins, (0, 255, 0.0)):
-                stand_in.lock(read_only=False)
-                try:
-                    stand_in.as_numpy()[...] = fill
-                finally:
-                    stand_in.unlock()
-            self._stand_ins = stand_ins
-        return self._stand_ins
-
-    def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
-        """Copy each slot's newest frames in, and forget the frames of a slot no element holds
-        or whose element names another card. Returns why each frame the GPU refused to copy in
-        was skipped; the slot keeps the frame before it."""
-        refused: "list[str]" = []
-        for slot in range(CARD_IMAGE_SLOTS):
-            element = elements[slot] if slot < len(elements) else None
-            prim = element.prim if element is not None else None
-            if prim != self._landed_for[slot]:
-                self._newest[slot] = [None] * 3
-                self._landed_for[slot] = prim
-            if element is None or not prim:
-                # No element, or one just added whose card is not named yet: it waits quietly.
-                continue
-            for index, pin in enumerate((element.video, element.mask, element.depth)):
-                frame = pin.read()
-                if frame is None:
-                    continue
-                try:
-                    landing = self._rings[slot][index].next_texture_for_this_frame(gpu, frame.width, frame.height)
-                    gpu.copy_surface_to_surface(frame.surface_id, landing)
-                except RuntimeError as refusal:
-                    refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
-                    continue
-                self._newest[slot][index] = landing
-        return refused
-
-    def has_video(self, slot: int) -> bool:
-        return self._newest[slot][0] is not None
-
-    def bindings(self, gpu: Any) -> "dict[str, Any]":
-        """Each slot's images as the passes bind them, a stand-in where a slot has none."""
-        stand_ins = self._stand_ins_for(gpu)
-        bound: "dict[str, Any]" = {}
-        for slot in range(CARD_IMAGE_SLOTS):
-            for index, name in enumerate(card_binding_names(slot)):
-                bound[name] = self._newest[slot][index] or stand_ins[index]
-        return bound
-
-
-def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Callable[[int], bool]") -> "tuple[int, int]":
-    """The push constants' `card_slots`: each camera card an element of `cards` names, among
-    the first `CARD_IMAGE_SLOTS` and holding a video, drawn from that element's slot."""
-    number_of = {path: number for number, path in enumerate(card_paths, start=1)}
-    slot_of_card: "dict[int, int]" = {}
-    for slot, element in enumerate(elements[:CARD_IMAGE_SLOTS]):
-        number = number_of.get(element.prim)
-        if number is not None and has_video(slot):
-            slot_of_card[number] = slot
-    return pack_card_slots(slot_of_card)
 
 
 @node.meta(
@@ -640,7 +557,7 @@ def SceneRender(
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
-    card_images = _CardImages()
+    card_images = CardImages()
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}

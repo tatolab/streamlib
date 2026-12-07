@@ -17,10 +17,12 @@ from typing import Annotated, Any
 from tatolab.stream import (
     ColorInfo,
     Description,
+    Input,
     InputPin,
     Label,
     ModelInputTensorKernel,
     NodeOutputTextureRing,
+    NumberRange,
     OutputPin,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
@@ -37,9 +39,9 @@ from .body_part_values import (
     BODY_PARTS_MODEL_INPUT_SIDE,
     BODY_PARTS_MODEL_PIXEL_MEAN,
     BODY_PARTS_MODEL_PIXEL_STD,
-    body_part_masks_of,
 )
 from .mediapipe_model_file import BODY_PARTS_SEGMENTER_MODEL, mediapipe_model_file
+from .person_regions import body_part_masks_kept_at
 from .tflite_graph_in_torch import TfliteGraphInTorch
 
 __all__ = ["SegmentBodyParts"]
@@ -94,7 +96,10 @@ def body_parts_model_input_kernel(
 @node.meta(
     category="Effects/AI",
     description="Find the person in each frame with MediaPipe's multi-class selfie segmenter, "
-    "as a mask each for the person, the hair, the skin and the clothes.",
+    "as a mask each for the person, the hair, the skin and the clothes. With "
+    "`smallest_region_kept_share` above 0, a region of the person much smaller than the largest "
+    "and apart from it, such as a patch of wall the person's shadow darkens, is cut out of every "
+    "mask.",
 )
 @node(execution="reactive")
 def SegmentBodyParts(
@@ -108,6 +113,19 @@ def SegmentBodyParts(
             Label("Video"),
         ]
     ],
+    smallest_region_kept_share: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0, maximum=1.0),
+            Description(
+                "The smallest share of the largest region of the person, by area, that a region "
+                "apart from it keeps: a smaller one, such as a patch of wall the person's shadow "
+                "darkens, is cut out of every mask. 0 keeps every region; 0.2 suits one person "
+                "in front of the camera."
+            ),
+            Label("Smallest region kept"),
+        ]
+    ] = Input(0.0),
     person: OutputPin[
         Annotated[
             Texture,
@@ -167,7 +185,6 @@ def SegmentBodyParts(
         if frame is None:
             return
         import torch
-        import torch.nn.functional as functional
 
         segmenter_now = segmenter.get()
         gpu = frame_ctx.gpu_limited_access
@@ -180,13 +197,9 @@ def SegmentBodyParts(
                 # The segmenter answers each class's score, NHWC; a softmax makes them how
                 # likely each pixel is to be each class.
                 likelihoods = torch.softmax(segmenter_now(pixels), dim=-1)
-            likelihoods_at_frame_size = functional.interpolate(
-                likelihoods.permute(0, 3, 1, 2),
-                size=(frame.height, frame.width),
-                mode="bilinear",
-                align_corners=False,
-            )[0]
-            masks = body_part_masks_of(likelihoods_at_frame_size)
+            masks = body_part_masks_kept_at(
+                likelihoods, smallest_region_kept_share.get(), frame.height, frame.width
+            )
             for mask_output, mask_texture_ring, mask in zip(
                 mask_outputs,
                 mask_texture_rings,
