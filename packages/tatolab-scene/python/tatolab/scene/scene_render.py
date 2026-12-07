@@ -46,6 +46,7 @@ from tatolab.stream import (
 )
 
 from . import _native
+from .scene_render_see_through import corners_in_order, see_through_farthest_first
 from .scene_render_shaders import (
     CARD_IMAGE_SLOTS,
     FLAG_ORTHOGRAPHIC,
@@ -84,7 +85,8 @@ VERTEX_INPUT = [
             {"location": 1, "format": "rgb32_float", "offset": 16},
             {"location": 2, "format": "rg32_float", "offset": 28},
             {"location": 3, "format": "rgb32_float", "offset": 36},
-            {"location": 4, "format": "r32_float", "offset": 48},
+            {"location": 4, "format": "r32_float", "offset": 52},
+            {"location": 5, "format": "r32_float", "offset": 48},
         ],
         "input_rate": "vertex",
     }
@@ -213,6 +215,11 @@ def write_texels_into(handle: Any, data: bytes, width: int, rows: int, dtype: An
         handle.unlock()
 
 
+#: The index buffers a drawing is drawn through: the render's, and the editor view's, which
+#: its pick pass draws through too.
+INDEX_BUFFERS = ("indices", "editor indices")
+
+
 class _UploadedDrawing:
     """The vertex and index buffers and the records and atlas textures one drawing is uploaded
     into, each kept while the next drawing's fits the same size, and written again only when
@@ -280,16 +287,33 @@ class _UploadedDrawing:
             self._written["deformations"] = textures.deformations_generation
         return held
 
+    def index_buffer_for(self, name: str, textures: Any, view: Any) -> Any:
+        """The index buffer `name` of `INDEX_BUFFERS`, as `upload` made it for `textures`,
+        written to draw its see-through meshes farthest from `view`'s eye first. It is written
+        only when that order changed, and never for a drawing with no see-through mesh."""
+        held = self._held[name]
+        if not textures.see_through:
+            return held
+        order = see_through_farthest_first(textures.see_through, view)
+        # The order stands for the bytes, so `upload` writes the drawing's own order again.
+        if self._written.get(name) != order:
+            held.write(corners_in_order(max(textures.corner_count, 3), order))
+            self._written[name] = order
+        return held
+
     def upload(self, gpu: Any, textures: Any) -> "dict[str, Any]":
-        """`textures` uploaded, as the arguments every draw of it takes."""
+        """`textures` uploaded, as the arguments every draw of it takes but the index buffer,
+        which each view takes from `index_buffer_for`; its index buffers are made in order."""
         # An empty scene draws three corners the vertex stage puts behind the camera, since a
         # draw of none is refused.
         corners = max(textures.corner_count, 3)
         floats_per_corner = _native.DrawingTextures.FLOATS_PER_CORNER
         vertices = textures.vertices.ljust(corners * floats_per_corner * 4, b"\0")
         vertex_buffer = self._buffer(gpu, "vertices", vertices, "vertex")
+        # Made here, so a refusal leaves the last drawing drawn; each view orders its own.
         indices = numpy.arange(corners, dtype="<u4").tobytes()
-        index_buffer = self._buffer(gpu, "indices", indices, "index")
+        for name in INDEX_BUFFERS:
+            self._buffer(gpu, name, indices, "index")
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
         width, height = textures.atlas_width, textures.atlas_height
         atlas = self._texture(gpu, "atlas", width, height, ATLAS_TEXTURE_FORMAT)
@@ -303,7 +327,6 @@ class _UploadedDrawing:
                 "deformations": self._deformations(gpu, textures),
             },
             "vertex_buffers": [vertex_buffer],
-            "index_buffer": index_buffer,
             "index_type": "uint32",
             "index_count": corners,
         }
@@ -629,10 +652,14 @@ def SceneRender(
             raise
 
     def mesh_drawn_at(
-        gpu: Any, view_size: "tuple[int, int]", constants: bytes, pick: Vector3
+        gpu: Any,
+        view_size: "tuple[int, int]",
+        constants: bytes,
+        pick: Vector3,
+        draw_arguments: "dict[str, Any]",
     ) -> "str | None":
-        """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, as the
-        colour pass draws it there; `None` where none is. Raises `RuntimeError` when the GPU
+        """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, drawn
+        with `draw_arguments` as the colour pass draws it there; `None` where none is. Raises `RuntimeError` when the GPU
         refuses the pick target."""
         nonlocal pick_target
         if pick_target is None or (pick_target.width, pick_target.height) != view_size:
@@ -641,7 +668,7 @@ def SceneRender(
                 pick_target.close()
             pick_target = target
         pick_kernel.draw(
-            **drawn_this_frame,
+            **draw_arguments,
             color_targets=[pick_target],
             extent=view_size,
             push_constants=constants,
@@ -707,9 +734,13 @@ def SceneRender(
             *view_size, camera_numbers, field_of_view
         )
         constants = push_constants(drawing_textures, view, exposure.get(), card_slots)
+        draw_arguments = {
+            **drawn_this_frame,
+            "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
+        }
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         colour_kernel.draw(
-            **drawn_this_frame,
+            **draw_arguments,
             color_targets=[target],
             extent=view_size,
             push_constants=constants,
@@ -719,7 +750,7 @@ def SceneRender(
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
-                path = mesh_drawn_at(gpu, view_size, constants, pick)
+                path = mesh_drawn_at(gpu, view_size, constants, pick, draw_arguments)
             except RuntimeError as refusal:
                 # Not taken, so the next frame picks again.
                 log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
@@ -840,17 +871,17 @@ def SceneRender(
                     replaced.close()
             depth_attachment, drawn_depth = new_attachment, new_drawn_depth
         take_up_the_cards(ctx)
-        constants = push_constants(
-            drawing_textures,
-            drawing_textures.view(frame_width, frame_height, opened.framed),
-            exposure.get(),
-            card_slots,
-        )
+        view = drawing_textures.view(frame_width, frame_height, opened.framed)
+        constants = push_constants(drawing_textures, view, exposure.get(), card_slots)
+        draw_arguments = {
+            **drawn_this_frame,
+            "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
+        }
         render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):
             kernel.draw(
-                **drawn_this_frame,
+                **draw_arguments,
                 color_targets=[target],
                 extent=(frame_width, frame_height),
                 push_constants=constants,
