@@ -50,16 +50,18 @@ def test_a_region_touching_the_person_at_a_corner_is_part_of_them():
     assert not regions_cut_out_of(person, 0.5).any()
 
 
-def test_a_region_longer_than_the_growth_steps_between_checks_is_labelled_whole():
-    side = PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS * 4
-    person = a_person_mask(8, side + 8)
+def test_a_long_winding_region_is_labelled_whole():
+    side = PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS * 16
+    person = a_person_mask(14, side + 8)
     person[2, 2 : side + 2] = 1.0  # a thin arm, one label from end to end
-    person[6, 2:4] = 1.0  # a speck, 2 pixels
+    person[2:6, side + 2] = 1.0  # bending back
+    person[6, 4 : side + 3] = 1.0
+    person[10, 2:4] = 1.0  # a speck, 2 pixels
 
-    cut = regions_cut_out_of(person, 0.1)
+    cut = regions_cut_out_of(person, 0.02)
 
-    assert cut[2, 2 : side + 2].eq(0.0).all()
-    assert cut[6, 2:4].eq(1.0).all()
+    assert cut[2, 2 : side + 2].eq(0.0).all() and cut[6, 4 : side + 3].eq(0.0).all()
+    assert cut[10, 2:4].eq(1.0).all()
 
 
 def test_nothing_is_cut_out_at_a_smallest_kept_of_0_or_from_an_empty_mask():

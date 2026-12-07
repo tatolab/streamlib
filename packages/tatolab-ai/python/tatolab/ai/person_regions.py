@@ -15,9 +15,9 @@ __all__ = [
     "regions_cut_out_of",
 ]
 
-#: How many one-pixel steps each region's label grows between the checks of whether every
-#: region is labelled whole; each check waits for the GPU.
-PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS = 16
+#: How many steps each region's label grows between the checks of whether every region is
+#: labelled whole; each check waits for the GPU.
+PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS = 4
 
 #: How many pixels of the segmenter's side a region's soft edge, its pixels under 0.5, reaches
 #: out at most; a cut region takes that many pixels around it with it.
@@ -36,26 +36,24 @@ def regions_cut_out_of(person: Any, smallest_kept_share: float) -> Any:
     inside = person >= 0.5
     if smallest_kept_share <= 0.0 or not bool(inside.any()):
         return torch.zeros_like(person)
-    # The regions are found at half the side, a quarter of the pixels to label; two regions
-    # closer than a pixel or two of the mask are one there.
-    coarse_inside = functional.max_pool2d(inside[None, None].float(), 2, ceil_mode=True)[0, 0] > 0
-    coarse_height, coarse_width = coarse_inside.shape
-    # Each pixel inside starts as a label of its own, 1 on; each step, each takes the largest
-    # label beside it, so each region ends up labelled by the largest label in it.
-    numbers = torch.arange(1, coarse_height * coarse_width + 1, device=person.device, dtype=torch.float32)
-    labels = torch.where(coarse_inside, numbers.reshape(coarse_height, coarse_width), 0.0)
+    # Each pixel inside starts as a label of its own, its index 1 on. Each step, each takes the
+    # largest label beside it, then the label of the pixel its label is the index of, which is
+    # in its region and holds as large a label or larger: a label crosses a region in a few
+    # steps, not one pixel a step. Each region ends up labelled by the largest label in it.
+    numbers = torch.arange(1, height * width + 1, device=person.device, dtype=torch.long)
+    labels = torch.where(inside.flatten(), numbers, 0)
     while True:
         before = labels
         for _ in range(PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS):
-            labels = functional.max_pool2d(labels[None, None], 3, stride=1, padding=1)[0, 0] * coarse_inside
+            grown = functional.max_pool2d(labels.reshape(1, 1, height, width).float(), 3, stride=1, padding=1)
+            labels = grown.flatten().long() * inside.flatten()
+            labels = torch.maximum(labels, labels[(labels - 1).clamp(min=0)] * inside.flatten())
         if torch.equal(labels, before):
             break
-    label_indices = labels.long().flatten()
-    areas = torch.bincount(label_indices, minlength=coarse_height * coarse_width + 1)
+    areas = torch.bincount(labels, minlength=height * width + 1)
     areas[0] = 0
     cut_label = (areas > 0) & (areas < smallest_kept_share * areas.max())
-    coarse_cut = cut_label[label_indices].reshape(coarse_height, coarse_width)
-    cut = coarse_cut.repeat_interleave(2, dim=0).repeat_interleave(2, dim=1)[:height, :width] & inside
+    cut = cut_label[labels].reshape(height, width)
     # The region's soft edge goes with it: the pixels under 0.5 around it, so none of it shows
     # once the cut is scaled to the frame's size. It stops at pixels of 0.5 or more, so a kept
     # region loses none of them.
