@@ -35,9 +35,16 @@ The links:
   top, 1.055 m up, so you stand behind the desk from the waist up. The depth
   wired into it pushes you out by up to its relief, so the key light gives you
   a shadow and shading.
-- The cyclorama, riser, screen, light strips, desk, plinths and globe are plain
-  meshes with materials under `/Set/Looks`.
-- Two distant lights and a dome light light the set.
+- The walls, slats, riser, screen, light strips, desk, plinth and truss are
+  simple meshes with materials under `/Set/Looks`; the chairs, table, vase,
+  plants and bust are Poly Haven models under `scenes/props/`. `CREDITS.md`
+  names every asset, its author and its source.
+- The lights are a broadcast studio's: a soft `Key` from above the camera on
+  the left and a dimmer `Fill` on the right light you and the desk, the middle
+  can on the truss (`Can2`) lights you from behind, the other cans light the
+  riser, four `Wash` spots light the back wall from above the frame, and the
+  dome light shows `studio_small_09` dimly all around. `Key` is the first
+  light, so your shadow falls from it.
 
 ## Run it
 
