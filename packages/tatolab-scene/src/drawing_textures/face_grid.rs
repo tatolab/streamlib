@@ -4,6 +4,7 @@
 //! The grid Scene Render's vertex stage lays a live face over: each corner a place on the box
 //! the face points fill in the video, which the vertex stage moves to the face's depth there.
 
+use super::{corners_per_grid, grid_corners};
 use crate::scene_drawing::{DrawnCamera, DrawnFace, DrawnMesh, SceneDrawing};
 
 /// How many cells a face's grid has along each side: about as many as the face points are
@@ -11,46 +12,60 @@ use crate::scene_drawing::{DrawnCamera, DrawnFace, DrawnMesh, SceneDrawing};
 pub(super) const FACE_GRID_CELLS: usize = 24;
 
 /// How many corners a face's grid takes.
-pub(super) const CORNERS_PER_FACE: usize = FACE_GRID_CELLS * FACE_GRID_CELLS * 6;
+pub(super) const CORNERS_PER_FACE: usize = corners_per_grid(FACE_GRID_CELLS);
 
-/// The faces `drawing` lays out a grid for: every face, when the stage's camera, which the face
-/// points are seen through, is a perspective one, and none otherwise.
-pub(super) fn laid_out_faces(drawing: &SceneDrawing) -> &[DrawnFace] {
-    match &drawing.camera {
-        Some(camera) if !camera.orthographic => &drawing.faces,
-        _ => &[],
-    }
+/// The camera the face points of `drawing` are seen through, which its face grids are laid out
+/// for: the stage's camera, when it is a perspective one.
+fn seen_through(drawing: &SceneDrawing) -> Option<&DrawnCamera> {
+    drawing
+        .camera
+        .as_ref()
+        .filter(|camera| !camera.orthographic)
+}
+
+/// How many face grids `drawing` lays out: one for each face, and none without a perspective
+/// camera to see the face points through.
+pub(super) fn face_grid_count(drawing: &SceneDrawing) -> usize {
+    seen_through(drawing).map_or(0, |_| drawing.faces.len())
+}
+
+/// The grid of each face of `drawing`, as `face_grid_count` counts them, with its lens: the
+/// tangents of half the camera's angles of view across and up, then the depth of the head's
+/// centre in centimetres, which take the face points to where the camera sees them.
+pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, [f32; 3])> {
+    let Some(camera) = seen_through(drawing) else {
+        return Vec::new();
+    };
+    let [half_width, half_height] = camera.tan_half_angles();
+    drawing
+        .faces
+        .iter()
+        .map(|face| {
+            let lens = [half_width, half_height, face.head_depth].map(|value| value as f32);
+            (face_grid(face), lens)
+        })
+        .collect()
 }
 
 /// `face`'s grid, as the vertex stage reads it: each corner's position its place across and down
-/// the box the face points fill, from 0 to 1; its texture coordinates the middle of its cell,
-/// which says whether any face point is near enough for the cell to be drawn; and its normal the
-/// tangents of half `camera`'s angles of view across and up, then the depth of the head's centre
-/// in centimetres, which take the face points to where the camera sees them.
-pub(super) fn face_grid(face: &DrawnFace, camera: &DrawnCamera) -> DrawnMesh {
+/// the box the face points fill, from 0 to 1, and its texture coordinates the middle of its cell,
+/// which says whether any face point is near enough for the cell to be drawn.
+fn face_grid(face: &DrawnFace) -> DrawnMesh {
     let cells = FACE_GRID_CELLS as f32;
-    let [half_width, half_height] = camera.tan_half_angles();
-    let lens = [half_width, half_height, face.head_depth].map(|value| value as f32);
-    let mut positions = Vec::with_capacity(CORNERS_PER_FACE);
-    let mut texture_coordinates = Vec::with_capacity(CORNERS_PER_FACE);
-    for row in 0..FACE_GRID_CELLS {
-        for column in 0..FACE_GRID_CELLS {
-            let middle = [(column as f32 + 0.5) / cells, (row as f32 + 0.5) / cells];
-            for (across, down) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
-                let place = [
-                    (column + across) as f32 / cells,
-                    (row + down) as f32 / cells,
-                    0.0,
-                ];
-                positions.push(place);
-                texture_coordinates.push(middle);
-            }
-        }
-    }
+    let (positions, texture_coordinates): (Vec<_>, Vec<_>) = grid_corners(FACE_GRID_CELLS)
+        .map(|([cell_column, cell_row], [column, row])| {
+            let place = [column as f32 / cells, row as f32 / cells, 0.0];
+            let middle = [
+                (cell_column as f32 + 0.5) / cells,
+                (cell_row as f32 + 0.5) / cells,
+            ];
+            (place, middle)
+        })
+        .unzip();
     DrawnMesh {
         path: face.path.clone(),
         world: face.world,
-        normals: vec![lens; positions.len()],
+        normals: vec![[0.0, 0.0, 1.0]; positions.len()],
         positions,
         texture_coordinates,
         material: None,

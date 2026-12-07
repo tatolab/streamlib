@@ -179,6 +179,14 @@ fn head_transform_of(anchor: &usd::Prim) -> Mat4d {
         .unwrap_or_else(|| Mat4d::translation(HEAD_TRANSFORM_UNSEEN))
 }
 
+/// The transform taking a point in front of the stage's camera, in centimetres, the camera at
+/// the origin looking down its -Z with +Y up, into the stage. A stage without a camera sees from
+/// the origin down -Z.
+fn camera_centimetres_into_the_stage(stage: &usd::Stage) -> Result<Mat4d, SceneRefusal> {
+    let camera = the_stage_cameras_world(stage)?.unwrap_or(Mat4d::IDENTITY);
+    Ok(Mat4d::scale([units_per_centimetre(stage); 3]) * camera)
+}
+
 /// The world transform of the face anchor `anchor`: its point of the head, where the stage's
 /// camera sees the head, in the stage's units. Its own transform and its parents' are not
 /// taken: the head moves it. A stage without a camera sees from the origin down -Z.
@@ -188,48 +196,46 @@ pub(crate) fn face_anchor_world(
 ) -> Result<Mat4d, SceneRefusal> {
     let units = units_per_centimetre(stage);
     let attached_at = attachment_point(attachment_of(anchor).as_ref().map(tf::Token::as_str));
-    let camera = the_stage_cameras_world(stage)?.unwrap_or(Mat4d::IDENTITY);
     // Row vectors: a point under the anchor, in stage units, is taken to centimetres, to the
     // attached point of the canonical face, through the head transform in front of the camera,
-    // back to stage units, and through the camera into the stage.
+    // and from there into the stage.
     Ok(Mat4d::scale([1.0 / units; 3])
         * Mat4d::translation(attached_at)
         * head_transform_of(anchor)
-        * Mat4d::scale([units; 3])
-        * camera)
+        * camera_centimetres_into_the_stage(stage)?)
 }
 
-/// The live face the head occluder `prim` also hides what is behind with, where the head
-/// transform of the face anchor over it puts the head; `None` for one under no face anchor.
-pub fn drawn_face(stage: &usd::Stage, prim: &usd::Prim) -> Result<Option<DrawnFace>, SceneRefusal> {
-    let Some(anchor) = face_anchor_over(stage, prim.path())? else {
-        return Ok(None);
-    };
-    let units = units_per_centimetre(stage);
-    let camera = the_stage_cameras_world(stage)?.unwrap_or(Mat4d::IDENTITY);
-    let head_centre = head_transform_of(&anchor).transform(HEAD_CENTER.into());
-    Ok(Some(DrawnFace {
+/// The live face the head occluder `prim` under the face anchor `anchor` also hides what is
+/// behind with, where the anchor's head transform puts the head.
+pub fn drawn_face(
+    stage: &usd::Stage,
+    prim: &usd::Prim,
+    anchor: &usd::Prim,
+) -> Result<DrawnFace, SceneRefusal> {
+    let head_centre = head_transform_of(anchor).transform(HEAD_CENTER.into());
+    Ok(DrawnFace {
         path: prim.path().to_string(),
-        world: Mat4d::scale([units; 3]) * camera,
+        world: camera_centimetres_into_the_stage(stage)?,
         head_depth: -head_centre.z,
-    }))
+    })
 }
 
-/// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under a face
-/// anchor, wherever on the face the anchor is attached; `radii` long along each axis, in the
+/// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under the face
+/// anchor `anchor`, wherever on the face the anchor is attached; `radii` long along each axis, in the
 /// stage's units. Its own transform moves it from there, rotating and scaling it about the
 /// point the anchor is attached to.
 pub fn drawn_head_occluder(
     stage: &usd::Stage,
     prim: &usd::Prim,
+    anchor: Option<&usd::Prim>,
 ) -> Result<DrawnMesh, SceneRefusal> {
     let units = units_per_centimetre(stage);
     let radii = triple_of(&prim.attribute("radii"))
         .unwrap_or(HEAD_RADII_DEFAULT.map(|centimetres| centimetres * units));
-    let centre = match face_anchor_over(stage, prim.path())? {
+    let centre = match anchor {
         Some(anchor) => {
             let attached_at =
-                attachment_point(attachment_of(&anchor).as_ref().map(tf::Token::as_str));
+                attachment_point(attachment_of(anchor).as_ref().map(tf::Token::as_str));
             std::array::from_fn(|axis| (OCCLUDER_CENTRE[axis] - attached_at[axis]) * units)
         }
         None => [0.0; 3],

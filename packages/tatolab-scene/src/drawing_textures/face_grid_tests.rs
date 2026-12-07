@@ -84,6 +84,19 @@ fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetre
         let expected: [f32; 4] = std::array::from_fn(|column| world[(row, column)] as f32);
         assert_eq!(record_texel(&textures, 1, row), expected);
     }
+    let lens: Vec<f32> = (4..7)
+        .map(|row| record_texel(&textures, 1, row)[3])
+        .collect();
+    assert_eq!(
+        lens,
+        [0.8, 0.45, 52.5],
+        "after its normal rows: the tangent of half of each angle, then the head's depth"
+    );
+    assert_eq!(
+        record_texel(&textures, 0, 4)[3],
+        0.0,
+        "an occluder holds no lens"
+    );
     assert_eq!(textures.corner_count, 3 + CORNERS_PER_FACE + 3);
     assert!(
         textures.bounds.is_some_and(|bounds| bounds.max().x < 1.5),
@@ -92,7 +105,7 @@ fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetre
 }
 
 #[test]
-fn each_corner_of_a_face_grid_holds_its_place_its_cells_middle_and_the_lens_and_head_depth() {
+fn each_corner_of_a_face_grid_holds_its_place_and_its_cells_middle() {
     let textures = DrawingTextures::of(&a_face_filter_drawing(Some(a_camera(false))), None, None);
     let cells = FACE_GRID_CELLS as f32;
 
@@ -100,11 +113,6 @@ fn each_corner_of_a_face_grid_holds_its_place_its_cells_middle_and_the_lens_and_
     // is a cell across and down.
     let third = corner(&textures, 3 + 2);
     assert_eq!(third[0..4], [1.0 / cells, 1.0 / cells, 0.0, 1.0]);
-    assert_eq!(
-        third[4..7],
-        [0.8, 0.45, 52.5],
-        "tan of half of each angle, then the depth"
-    );
     assert_eq!(third[7..9], [0.5 / cells, 0.5 / cells]);
     let last = corner(&textures, 3 + CORNERS_PER_FACE - 1);
     assert_eq!(last[0..2], [(cells - 1.0) / cells, 1.0]);

@@ -446,10 +446,17 @@ pub(crate) fn drawing_of_the_stage(
                 path: path.to_string(),
             }),
             "HeadOccluder" => {
-                drawing
-                    .occluders
-                    .push(face_filter::drawn_head_occluder(stage, &prim)?);
-                drawing.faces.extend(face_filter::drawn_face(stage, &prim)?);
+                let anchor = face_filter::face_anchor_over(stage, &path)?;
+                drawing.occluders.push(face_filter::drawn_head_occluder(
+                    stage,
+                    &prim,
+                    anchor.as_ref(),
+                )?);
+                if let Some(anchor) = &anchor {
+                    drawing
+                        .faces
+                        .push(face_filter::drawn_face(stage, &prim, anchor)?);
+                }
             }
             "Camera" if looked_through.as_ref() == Some(&path) => {
                 drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);

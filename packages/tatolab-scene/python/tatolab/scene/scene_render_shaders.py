@@ -514,8 +514,11 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         // The grid of a live face: laid over the face points, where the stage's camera sees
         // them, and hiding what is behind it as a head occluder does.
         bool drawn;
-        position = face_corner(corner.position_and_mesh.xy, corner.texture_coordinates,
-                               corner.normal, drawn);
+        // Its record holds the lens after each row of its normal transform.
+        float3 lens = float3(texel_of(records, record + 4).w, texel_of(records, record + 5).w,
+                             texel_of(records, record + 6).w);
+        position = face_corner(corner.position_and_mesh.xy, corner.texture_coordinates, lens,
+                               drawn);
         if (!drawn) {
             output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
             return output;

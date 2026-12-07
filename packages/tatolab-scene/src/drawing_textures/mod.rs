@@ -31,7 +31,7 @@ use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
-use face_grid::{CORNERS_PER_FACE, face_grid, laid_out_faces};
+use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
 
 use crate::scene_drawing::{
     DrawnBackground, DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput,
@@ -353,7 +353,24 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 const CARD_GRID_CELLS: usize = 48;
 
 /// How many corners a camera card's grid takes, and its shadow's again.
-const CORNERS_PER_CARD: usize = CARD_GRID_CELLS * CARD_GRID_CELLS * 6;
+const CORNERS_PER_CARD: usize = corners_per_grid(CARD_GRID_CELLS);
+
+/// How many corners a square grid of `cells` cells along each side takes: two triangles a cell.
+const fn corners_per_grid(cells: usize) -> usize {
+    cells * cells * 6
+}
+
+/// Each corner of a square grid of `cells` cells along each side, as the column and row of its
+/// cell and its own, its cells row by row and each cell's two triangles counter-clockwise seen
+/// with columns running right and rows up.
+fn grid_corners(cells: usize) -> impl Iterator<Item = ([usize; 2], [usize; 2])> {
+    (0..cells).flat_map(move |row| {
+        (0..cells).flat_map(move |column| {
+            [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)]
+                .map(|(across, up)| ([column, row], [column + across, row + up]))
+        })
+    })
+}
 
 /// How many grids `drawing`'s camera cards draw: each card, and the shadow of each that casts
 /// one.
@@ -379,7 +396,7 @@ const CORNERS_PER_BACKGROUND: usize = BACKGROUND_CORNERS.len();
 fn mesh_record_count(drawing: &SceneDrawing) -> usize {
     drawing.meshes.len()
         + drawing.occluders.len()
-        + laid_out_faces(drawing).len()
+        + face_grid_count(drawing)
         + drawing.backgrounds.len()
         + card_grid_count(drawing)
 }
@@ -409,7 +426,7 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
                 .map(|occluder| occluder.positions.len()),
         )
         .sum::<usize>()
-        + laid_out_faces(drawing).len() * CORNERS_PER_FACE
+        + face_grid_count(drawing) * CORNERS_PER_FACE
         + drawing.backgrounds.len() * CORNERS_PER_BACKGROUND
         + card_grid_count(drawing) * CORNERS_PER_CARD
 }
@@ -465,7 +482,7 @@ fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
 enum DrawnGridKind {
     Mesh,
     Occluder,
-    Face,
+    Face { lens: [f32; 3] },
     Background { number: usize },
     Card { number: usize, relief: f32 },
     Shadow { number: usize, relief: f32 },
@@ -483,12 +500,12 @@ pub const GRID_KIND_OCCLUDER: usize = 2;
 pub const GRID_KIND_FACE: usize = 3;
 
 impl DrawnGridKind {
-    /// The card and relief its mesh record holds for the shaders: 0 for a mesh, an occluder or a
-    /// face,
-    /// a card's or background's number from 1, and a card's number negated for its shadow.
+    /// The card and relief its mesh record holds for the shaders: 0 for a mesh, an occluder or
+    /// a face, a card's or background's number from 1, and a card's number negated for its
+    /// shadow.
     fn card_and_relief(self) -> [f32; 2] {
         match self {
-            Self::Mesh | Self::Occluder | Self::Face => [0.0, 0.0],
+            Self::Mesh | Self::Occluder | Self::Face { .. } => [0.0, 0.0],
             Self::Background { number } => [number as f32 + 1.0, 0.0],
             Self::Card { number, relief } => [number as f32 + 1.0, relief],
             Self::Shadow { number, relief } => [-(number as f32 + 1.0), relief],
@@ -500,10 +517,19 @@ impl DrawnGridKind {
         let kind = match self {
             Self::Background { .. } => GRID_KIND_BACKGROUND,
             Self::Occluder => GRID_KIND_OCCLUDER,
-            Self::Face => GRID_KIND_FACE,
+            Self::Face { .. } => GRID_KIND_FACE,
             Self::Mesh | Self::Card { .. } | Self::Shadow { .. } => GRID_KIND_SURFACE,
         };
         kind as f32
+    }
+
+    /// What its mesh record holds for the shaders after each row of its normal transform: a
+    /// face's lens, as `face_grids` gives it, and 0 for any other grid.
+    fn after_the_normal_rows(self) -> [f32; 3] {
+        match self {
+            Self::Face { lens } => lens,
+            _ => [0.0; 3],
+        }
     }
 
     /// Whether its corners stand in the scene and are framed: a background is spread over the
@@ -532,18 +558,10 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         UpAxis::Y => [0.0, 0.0, 1.0],
         UpAxis::Z => [0.0, -1.0, 0.0],
     };
-    let mut positions = Vec::with_capacity(CORNERS_PER_CARD);
-    let mut texture_coordinates = Vec::with_capacity(CORNERS_PER_CARD);
-    for row in 0..CARD_GRID_CELLS {
-        for column in 0..CARD_GRID_CELLS {
-            // Counter-clockwise seen from the front.
-            for (corner_column, corner_row) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
-                let (position, coordinates) = place(column + corner_column, row + corner_row);
-                positions.push(position);
-                texture_coordinates.push(coordinates);
-            }
-        }
-    }
+    // Counter-clockwise seen from the front.
+    let (positions, texture_coordinates): (Vec<_>, Vec<_>) = grid_corners(CARD_GRID_CELLS)
+        .map(|(_, [column, row])| place(column, row))
+        .unzip();
     DrawnMesh {
         path: card.path.clone(),
         world: card.world,
@@ -632,18 +650,12 @@ impl DrawingTextures {
             .collect();
         let background_quads: Vec<DrawnMesh> =
             drawing.backgrounds.iter().map(background_quad).collect();
-        let face_grids: Vec<DrawnMesh> = match &drawing.camera {
-            Some(camera) => laid_out_faces(drawing)
-                .iter()
-                .map(|face| face_grid(face, camera))
-                .collect(),
-            None => Vec::new(),
-        };
+        let face_grids = face_grids(drawing);
         // Each camera background first, behind everything, as its number from 1 after the
-        // cards'; each head occluder and face grid, before what they hide; each mesh; then each card as its
-        // number from 1 and its relief, then the shadow of each card that casts one as its
-        // negated number, so it falls on what is drawn before it; and last each see-through
-        // mesh, laid over everything that shows through it.
+        // cards'; each head occluder and face grid, before what they hide; each mesh; then each
+        // card as its number from 1 and its relief, then the shadow of each card that casts one
+        // as its negated number, so it falls on what is drawn before it; and last each
+        // see-through mesh, laid over everything that shows through it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
         let in_stage_order: Vec<(&DrawnMesh, DrawnGridKind)> =
             background_quads
@@ -659,7 +671,11 @@ impl DrawingTextures {
                         .iter()
                         .map(|occluder| (occluder, DrawnGridKind::Occluder)),
                 )
-                .chain(face_grids.iter().map(|grid| (grid, DrawnGridKind::Face)))
+                .chain(
+                    face_grids
+                        .iter()
+                        .map(|(grid, lens)| (grid, DrawnGridKind::Face { lens: *lens })),
+                )
                 .chain(
                     drawing
                         .meshes
@@ -782,9 +798,12 @@ impl DrawingTextures {
                     mesh.world[(row, column)] as f32
                 }));
             }
-            for row in normal_transform(&mesh.world) {
+            for (row, after) in normal_transform(&mesh.world)
+                .into_iter()
+                .zip(grid_kind.after_the_normal_rows())
+            {
                 let [a, b, c] = row.map(|value| value as f32);
-                records.push([a, b, c, 0.0]);
+                records.push([a, b, c, after]);
             }
             let material = mesh.material.map_or(-1.0, |index| index as f32);
             let [card, relief] = grid_kind.card_and_relief();
