@@ -137,6 +137,24 @@ impl GpuContext {
                 )?;
                 Ok(None)
             }
+            ResolvedSurfaceBacking::StorageBuffer(storage_buffer) => {
+                if storage_buffer.byte_size() != staging.staging_byte_size {
+                    return Err(Error::GpuError(format!(
+                        "surface {} now resolves to a {}-byte tensor; the cached staging is \
+                         sized for {} — resolve the surface again",
+                        staging.source_surface_key,
+                        storage_buffer.byte_size(),
+                        staging.staging_byte_size,
+                    )));
+                }
+                recorder.record_buffer_barrier_before_a_transfer_read(storage_buffer)?;
+                recorder.record_copy_buffer_to_buffer(
+                    storage_buffer,
+                    staging_buffer.as_ref(),
+                    staging.staging_byte_size,
+                )?;
+                Ok(None)
+            }
         }
     }
 
@@ -200,6 +218,13 @@ impl GpuContext {
                         )
                     },
                 )?
+            }
+            // A display's staging is never minted over a tensor, which has no
+            // image format; refused again rather than drawn as one.
+            ResolvedSurfaceBacking::StorageBuffer(_) => {
+                return Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
+                    &staging.source_surface_key,
+                ));
             }
         };
         recorder

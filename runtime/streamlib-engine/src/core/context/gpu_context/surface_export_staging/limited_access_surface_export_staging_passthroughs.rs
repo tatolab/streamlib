@@ -15,7 +15,7 @@ impl crate::core::context::GpuContextLimitedAccess {
     pub fn share_surface_export_staging(
         &self,
         staging: &SurfaceExportStaging,
-    ) -> Result<(String, PixelFormat)> {
+    ) -> Result<(String, Option<PixelFormat>)> {
         self.host_inner().share_surface_export_staging(staging)
     }
 

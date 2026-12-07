@@ -120,14 +120,18 @@ pub(super) fn handle_open_surface_export_staging(
     let opened = (|| -> crate::core::error::Result<EscalateResponseOk> {
         let staging = sandbox.surface_export_staging(surface_id, residency)?;
         let (shared_id, pixel_format) = sandbox.share_surface_export_staging(&staging)?;
+        // A tensor storage buffer's staging answers its byte size alone: it
+        // has no pixel geometry, and its reader lays the bytes out under the
+        // tensor's own shape and type.
+        let carries_pixels = pixel_format.is_some();
         Ok(EscalateResponseOk {
             request_id: request_id.clone(),
             handle_id: shared_id,
-            width: Some(staging.surface_width()),
-            height: Some(staging.surface_height()),
-            format: Some(pixel_format.wire_name().to_string()),
+            width: carries_pixels.then(|| staging.surface_width()),
+            height: carries_pixels.then(|| staging.surface_height()),
+            format: pixel_format.map(|pixel_format| pixel_format.wire_name().to_string()),
             staging_byte_size: Some(staging.staging_byte_size().to_string()),
-            bytes_per_row: Some(staging.bytes_per_row().to_string()),
+            bytes_per_row: carries_pixels.then(|| staging.bytes_per_row().to_string()),
             writable: Some(staging.writable()),
             exporting_device_uuid: Some(
                 streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(

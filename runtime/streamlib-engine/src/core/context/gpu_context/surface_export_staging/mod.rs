@@ -174,7 +174,7 @@ pub struct SurfaceExportStaging {
     surface_height: u32,
     /// The pixel shape the staging was sized for — the buffer's own
     /// format, or the color shape a texture source maps to (its own
-    /// float width included).
+    /// float width included); `None` for a tensor storage buffer's bytes.
     pixel_format: Option<PixelFormat>,
     /// Which backing kind the staging was minted over — what the
     /// write-back resolves its destination against, and what
@@ -243,6 +243,7 @@ impl SurfaceExportStaging {
             SurfaceExportStagingBackingKindAtMint::PooledPixelBuffer {
                 pooled_allocation_was_the_only_backing_at_mint,
             } => pooled_allocation_was_the_only_backing_at_mint,
+            SurfaceExportStagingBackingKindAtMint::StorageBuffer => false,
         }
     }
 
@@ -304,6 +305,9 @@ enum SurfaceExportStagingBackingKindAtMint {
     PooledPixelBuffer {
         pooled_allocation_was_the_only_backing_at_mint: bool,
     },
+    /// A tensor storage buffer, whose bytes are read and never written back:
+    /// see [`ResolvedSurfaceBacking::StorageBuffer`].
+    StorageBuffer,
 }
 
 /// Which copy a texture-backed staging guard protects — it decides the
@@ -346,7 +350,7 @@ struct SurfaceExportStagingShape {
     staging_byte_size: u64,
     surface_width: u32,
     surface_height: u32,
-    pixel_format: PixelFormat,
+    pixel_format: Option<PixelFormat>,
     backing_kind_at_mint: SurfaceExportStagingBackingKindAtMint,
     /// The image format a display's staging of this source is allocated
     /// in, `None` where no single-plane colour format carries it.

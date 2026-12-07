@@ -15,7 +15,7 @@ fn a_staging_registration_states_the_device_that_exported_it() {
         4096,
         32,
         32,
-        PixelFormat::Rgba32,
+        Some(PixelFormat::Rgba32),
         0,
         STAGING_EXPORTING_DEVICE_UUID,
         true,
@@ -39,7 +39,7 @@ fn a_staging_registration_states_the_exporters_memory_type_index() {
         64 * 64 * 4,
         64,
         64,
-        PixelFormat::Rgba32,
+        Some(PixelFormat::Rgba32),
         EXPORTER_MEMORY_TYPE_INDEX,
         STAGING_EXPORTING_DEVICE_UUID,
         refill_done_timeline_crosses,
@@ -71,7 +71,7 @@ fn a_staging_registration_states_memory_type_index_zero_rather_than_omitting_it(
         4096,
         32,
         32,
-        PixelFormat::Rgba32,
+        Some(PixelFormat::Rgba32),
         0,
         STAGING_EXPORTING_DEVICE_UUID,
         refill_done_timeline_crosses,
@@ -95,7 +95,7 @@ fn a_staging_registration_states_a_produce_done_edge_only_when_its_timeline_cros
             4096,
             32,
             32,
-            PixelFormat::Rgba32,
+            Some(PixelFormat::Rgba32),
             0,
             STAGING_EXPORTING_DEVICE_UUID,
             refill_done_timeline_crosses,
@@ -117,4 +117,24 @@ fn a_staging_registration_states_a_produce_done_edge_only_when_its_timeline_cros
             "a staging never carries a consumer-side drain edge"
         );
     }
+}
+
+/// A tensor storage buffer's staging holds bytes with no pixel shape, so its
+/// registration states none and the service records the format as unknown.
+#[test]
+fn a_staging_of_a_tensors_bytes_states_no_pixel_format() {
+    let payload = surface_export_staging_registration_payload(
+        "tensor-under-test-hostvisible",
+        "runtime-under-test",
+        478 * 3 * 4,
+        0,
+        0,
+        None,
+        0,
+        STAGING_EXPORTING_DEVICE_UUID,
+        true,
+    );
+
+    assert_eq!(payload.get("format"), Some(&serde_json::Value::Null));
+    assert_eq!(payload["plane_sizes"], serde_json::json!([478 * 3 * 4]));
 }

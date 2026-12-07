@@ -332,7 +332,7 @@ impl SurfaceStoreInner {
         staging_byte_size: u64,
         width: u32,
         height: u32,
-        format: PixelFormat,
+        format: Option<PixelFormat>,
         exporting_device_uuid: [u8; 16],
         refill_done: Option<&crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
     ) -> Result<()> {

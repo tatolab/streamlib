@@ -167,13 +167,35 @@ impl GpuSurfaceOwnedMemory {
                      the frame into"
                 ))
             })?;
+        let geometry = staged
+            .pixel_geometry(surface_id)
+            .map_err(PyRuntimeError::new_err)?;
         Ok(HostVisiblePixelPlaneView {
             base_address: staged.consumer_buffer.mapped_ptr(),
-            bytes_per_row: staged.bytes_per_row,
-            width: staged.width,
-            height: staged.height,
-            format: staged.format,
+            bytes_per_row: geometry.bytes_per_row,
+            width: geometry.width,
+            height: geometry.height,
+            format: geometry.format,
         })
+    }
+
+    /// Where a tensor storage buffer's numbers are on the host, and how many
+    /// bytes of them there are: its readback staging's mapping, which the CPU
+    /// door checked out and read this frame into on entry.
+    pub(crate) fn host_visible_tensor_bytes(&self) -> PyResult<(*mut u8, u64)> {
+        let surface_id = self.checked_out_surface.surface_id();
+        let staged = self
+            .checked_out_surface
+            .exchange_client()
+            .cpu_readback_export_already_open(surface_id)
+            .ok_or_else(|| {
+                PyRuntimeError::new_err(format!(
+                    "no CPU door is open on tensor surface {surface_id:?}: its numbers reach the \
+                     CPU through the engine's host-visible staging, which `cpu()` checks out \
+                     and reads the frame into"
+                ))
+            })?;
+        Ok((staged.consumer_buffer.mapped_ptr(), staged.staging_byte_size))
     }
 }
 

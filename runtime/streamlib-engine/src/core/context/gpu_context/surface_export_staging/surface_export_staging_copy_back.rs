@@ -182,6 +182,10 @@ impl GpuContext {
                     registration,
                 ))
             }
+            SurfaceExportStagingBackingKindAtMint::StorageBuffer => Err(Error::GpuError(format!(
+                "surface {surface_id}'s export is read-only: it is a tensor storage buffer, \
+                 whose reader's copy is never written back"
+            ))),
         }
     }
 

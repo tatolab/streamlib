@@ -45,7 +45,7 @@ impl GpuContext {
                         * u64::from(export_bytes_per_pixel),
                     surface_width,
                     surface_height,
-                    pixel_format,
+                    pixel_format: Some(pixel_format),
                     backing_kind_at_mint:
                         SurfaceExportStagingBackingKindAtMint::RegisteredTexture {
                             texture_takes_a_recorded_copy_in: source_takes_a_write_back,
@@ -66,7 +66,7 @@ impl GpuContext {
                     staging_byte_size,
                     surface_width: pixel_buffer.width,
                     surface_height: pixel_buffer.height,
-                    pixel_format,
+                    pixel_format: Some(pixel_format),
                     backing_kind_at_mint:
                         SurfaceExportStagingBackingKindAtMint::PooledPixelBuffer {
                             pooled_allocation_was_the_only_backing_at_mint:
@@ -74,6 +74,25 @@ impl GpuContext {
                         },
                     display_importable_image_format:
                         display_importable_image_format_of_pixel_format(pixel_format),
+                }
+            }
+            // Its bytes, as they are: a staging of the buffer's size with no
+            // pixel shape, which a CPU reader reads under the tensor's own
+            // shape and type.
+            ResolvedSurfaceBacking::StorageBuffer(storage_buffer) => {
+                let staging_byte_size = storage_buffer.byte_size();
+                if staging_byte_size == 0 {
+                    return Err(Error::GpuError(format!(
+                        "surface {surface_id} resolves to a zero-byte tensor; nothing to export"
+                    )));
+                }
+                SurfaceExportStagingShape {
+                    staging_byte_size,
+                    surface_width: 0,
+                    surface_height: 0,
+                    pixel_format: None,
+                    backing_kind_at_mint: SurfaceExportStagingBackingKindAtMint::StorageBuffer,
+                    display_importable_image_format: None,
                 }
             }
         };
@@ -140,7 +159,7 @@ impl GpuContext {
             staging_byte_size: shape.staging_byte_size,
             surface_width: shape.surface_width,
             surface_height: shape.surface_height,
-            pixel_format: Some(shape.pixel_format),
+            pixel_format: shape.pixel_format,
             backing_kind_at_mint: shape.backing_kind_at_mint,
             frame_last_read_into_this_staging: Mutex::new(None),
             #[cfg(target_os = "linux")]
@@ -170,11 +189,16 @@ impl GpuContext {
         shape: &SurfaceExportStagingShape,
     ) -> Result<Texture> {
         let image_format = shape.display_importable_image_format.ok_or_else(|| {
-            Error::GpuError(format!(
-                "surface {surface_id} is {:?}, which no single-plane colour image carries, so a \
-                 display cannot be handed a copy of it",
-                shape.pixel_format
-            ))
+            Error::GpuError(match shape.pixel_format {
+                Some(pixel_format) => format!(
+                    "surface {surface_id} is {pixel_format:?}, which no single-plane colour \
+                     image carries, so a display cannot be handed a copy of it"
+                ),
+                None => format!(
+                    "surface {surface_id} is a tensor storage buffer, which holds no pixels, so a \
+                     display cannot be handed a copy of it"
+                ),
+            })
         })?;
         let staging_image = self.acquire_render_target_dma_buf_image(
             shape.surface_width,
@@ -259,21 +283,15 @@ impl GpuContext {
     /// Registers at most once per staging; later calls answer with the
     /// same id.
     ///
-    /// Answers with the pixel shape it validated as well as the id, so a
-    /// caller building a consumer-side layout does not re-derive — and
-    /// cannot disagree about — what this already refused without.
+    /// Answers with the pixel shape the staging carries as well as the id,
+    /// `None` for a tensor storage buffer's bytes, which its reader lays out
+    /// under the tensor's own shape and type.
     #[cfg(target_os = "linux")]
     pub fn share_surface_export_staging(
         &self,
         staging: &SurfaceExportStaging,
-    ) -> Result<(String, PixelFormat)> {
-        let pixel_format = staging.pixel_format.ok_or_else(|| {
-            Error::GpuError(format!(
-                "the {} export staging for surface {} carries no pixel shape; a consumer would \
-                 have no layout to import it under",
-                staging.residency, staging.source_surface_key
-            ))
-        })?;
+    ) -> Result<(String, Option<PixelFormat>)> {
+        let pixel_format = staging.pixel_format;
         let mut registration_id = staging.surface_share_registration_id.lock();
         if let Some(already_registered) = registration_id.as_ref() {
             return Ok((already_registered.clone(), pixel_format));

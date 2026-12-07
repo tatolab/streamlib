@@ -242,6 +242,16 @@ pub(crate) fn host_visible_dlpack_capsule<'py>(
     exchange_shape: DlpackExchangeShape,
     read_only: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
+    #[cfg(target_os = "linux")]
+    if let Some(storage_buffer) = owned_memory.tensor_storage_buffer() {
+        return host_visible_tensor_dlpack_capsule(
+            python,
+            owned_memory,
+            &storage_buffer.tensor_layout,
+            exchange_shape,
+            read_only,
+        );
+    }
     // Non-null by construction on both arms: the coherent mapping answers
     // only when it has one, and the staged arm refuses at import without
     // a mapping to hand out.
@@ -257,6 +267,36 @@ pub(crate) fn host_visible_dlpack_capsule<'py>(
         python,
         plane_view.base_address as u64,
         layout,
+        HOST_VISIBLE_DLPACK_DEVICE,
+        exchange_shape,
+        read_only,
+        Box::new(Arc::clone(owned_memory)),
+    )
+}
+
+/// A DLPack capsule over a tensor storage buffer's numbers on the host: its
+/// readback staging's mapping, laid out under the tensor's own shape and type.
+#[cfg(target_os = "linux")]
+fn host_visible_tensor_dlpack_capsule<'py>(
+    python: Python<'py>,
+    owned_memory: &Arc<GpuSurfaceOwnedMemory>,
+    tensor_layout: &streamlib::sdk::rhi::TensorStorageBufferLayout,
+    exchange_shape: DlpackExchangeShape,
+    read_only: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (base_address, staged_byte_size) = owned_memory.host_visible_tensor_bytes()?;
+    if staged_byte_size < tensor_layout.byte_size() {
+        return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "tensor surface {:?} spans {} bytes, but its readback staging holds {}",
+            owned_memory.surface_id_for_a_refusal(),
+            tensor_layout.byte_size(),
+            staged_byte_size,
+        )));
+    }
+    dlpack_capsule_over(
+        python,
+        base_address as u64,
+        PixelExchangeTensorLayout::for_tensor_storage_buffer(tensor_layout)?,
         HOST_VISIBLE_DLPACK_DEVICE,
         exchange_shape,
         read_only,

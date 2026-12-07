@@ -24,22 +24,29 @@ use super::{
     response_field,
 };
 
-/// What the parent answered when asked to open a surface's device export.
+/// The pixel geometry a staging was sized for, as the parent answers it.
 ///
-/// A struct rather than eight positional arguments: `staging_byte_size`
-/// and `bytes_per_row` are both `u64` and `width`/`height` are both `u32`,
-/// so a transposition compiles clean and lands as a wrong-sized CUDA
-/// import or a wrong stride.
+/// A struct rather than positional values: `bytes_per_row` and the
+/// staging's byte size are both `u64` and `width`/`height` are both `u32`,
+/// so a transposition compiles clean and lands as a wrong stride.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StagedPixelGeometry {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: PixelFormat,
+    pub(crate) bytes_per_row: u64,
+}
+
+/// What the parent answered when asked to open a surface's device export.
 struct DeviceExportStagingDescription {
     /// The surface-share id the staging and its timeline are published
     /// under — what the check-out names, not the source surface's id.
     staging_share_id: String,
     staging_byte_size: u64,
     exporting_device_uuid: [u8; 16],
-    width: u32,
-    height: u32,
-    format: PixelFormat,
-    bytes_per_row: u64,
+    /// `None` for a tensor storage buffer's staging, which holds its bytes
+    /// with no pixel shape.
+    pixel_geometry: Option<StagedPixelGeometry>,
     writable: bool,
 }
 
@@ -91,11 +98,25 @@ pub(crate) struct HelperDeviceExport {
 pub(crate) struct HelperCpuReadbackExport {
     pub(crate) consumer_buffer: ConsumerVulkanBuffer,
     copy_done: Option<ConsumerVulkanTimelineSemaphore>,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) format: PixelFormat,
-    pub(crate) bytes_per_row: u64,
+    /// `None` for a tensor storage buffer's staging, read under the tensor's
+    /// own shape and type.
+    pixel_geometry: Option<StagedPixelGeometry>,
+    /// How many bytes of the staging the parent fills.
+    pub(crate) staging_byte_size: u64,
     pub(crate) writable: bool,
+}
+
+impl HelperCpuReadbackExport {
+    /// The pixel geometry the staging was sized for, or the refusal naming
+    /// `surface_id` when it holds a tensor's bytes, which have none.
+    pub(crate) fn pixel_geometry(&self, surface_id: &str) -> Result<StagedPixelGeometry, String> {
+        self.pixel_geometry.ok_or_else(|| {
+            format!(
+                "surface {surface_id:?} is a tensor storage buffer: its readback staging holds \
+                 numbers of the tensor's shape, not pixels"
+            )
+        })
+    }
 }
 
 /// Which way one CPU-readback staging copy runs.
@@ -446,6 +467,13 @@ impl HelperProcessGpuExchangeClient {
             described,
             HelperExportStagingResidency::DeviceLocal,
         )?;
+        let pixel_geometry = described.pixel_geometry.ok_or_else(|| {
+            crate::python_node_context::gpu_operation_error(format!(
+                "the device export staging {:?} holds a tensor's bytes with no pixel shape; a \
+                 tensor reaches CUDA as itself, never through a pixel staging",
+                described.staging_share_id
+            ))
+        })?;
         let cuda_import = crate::python_cuda_pixel_exchange::import_opaque_fd_into_cuda(
             checked_out.staging_fd,
             described.staging_byte_size,
@@ -457,10 +485,10 @@ impl HelperProcessGpuExchangeClient {
         Ok(HelperDeviceExport {
             cuda_import,
             refill_done: checked_out.copy_done,
-            width: described.width,
-            height: described.height,
-            format: described.format,
-            bytes_per_row: described.bytes_per_row,
+            width: pixel_geometry.width,
+            height: pixel_geometry.height,
+            format: pixel_geometry.format,
+            bytes_per_row: pixel_geometry.bytes_per_row,
             writable: described.writable,
         })
     }
@@ -508,10 +536,8 @@ impl HelperProcessGpuExchangeClient {
         Ok(HelperCpuReadbackExport {
             consumer_buffer,
             copy_done: checked_out.copy_done,
-            width: described.width,
-            height: described.height,
-            format: described.format,
-            bytes_per_row: described.bytes_per_row,
+            pixel_geometry: described.pixel_geometry,
+            staging_byte_size: described.staging_byte_size,
             writable: described.writable,
         })
     }
@@ -534,17 +560,30 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("surface_id", surface_id)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
-        let format_name: String = response_field(&response, "format")?.extract()?;
         let exporting_device_uuid: String =
             response_field(&response, "exporting_device_uuid")?.extract()?;
+        // A tensor storage buffer's staging answers no format, and with it no
+        // pixel geometry at all.
+        let format_name: Option<String> = response
+            .get_item("format")
+            .ok()
+            .filter(|format| !format.is_none())
+            .map(|format| format.extract())
+            .transpose()?;
+        let pixel_geometry = match format_name {
+            None => None,
+            Some(format_name) => Some(StagedPixelGeometry {
+                width: response_field(&response, "width")?.extract()?,
+                height: response_field(&response, "height")?.extract()?,
+                format: crate::python_node_context::parse_pixel_format_name(&format_name)?,
+                bytes_per_row: decimal_string_field(&response, "bytes_per_row")?,
+            }),
+        };
         let described = DeviceExportStagingDescription {
             staging_share_id: response_field(&response, "handle_id")?.extract()?,
             staging_byte_size: decimal_string_field(&response, "staging_byte_size")?,
             exporting_device_uuid: parse_device_uuid(&exporting_device_uuid)?,
-            width: response_field(&response, "width")?.extract()?,
-            height: response_field(&response, "height")?.extract()?,
-            format: crate::python_node_context::parse_pixel_format_name(&format_name)?,
-            bytes_per_row: decimal_string_field(&response, "bytes_per_row")?,
+            pixel_geometry,
             writable: response_field(&response, "writable")?.extract()?,
         };
         // Seeds the shared answer so a later `surface_can_take_write_back`
@@ -765,10 +804,12 @@ impl DeviceExportStagingDescription {
                      {exporting_device_uuid:?}, which is not 32 hex characters"
                 )
             })?,
-            width: u32_field("width")?,
-            height: u32_field("height")?,
-            format: PixelFormat::parse_wire_name(text_field("format")?)?,
-            bytes_per_row: decimal_field("bytes_per_row")?,
+            pixel_geometry: Some(StagedPixelGeometry {
+                width: u32_field("width")?,
+                height: u32_field("height")?,
+                format: PixelFormat::parse_wire_name(text_field("format")?)?,
+                bytes_per_row: decimal_field("bytes_per_row")?,
+            }),
             writable: answer
                 .get("writable")
                 .and_then(|value| value.as_bool())
