@@ -211,6 +211,24 @@ impl HostVulkanBuffer {
         )
     }
 
+    /// A persistently mapped buffer of `byte_size` bytes for `usages` that
+    /// draws read geometry from, placed in DEVICE_LOCAL memory wherever the
+    /// device has a host-visible type of it, and never exported.
+    pub fn new_geometry_for(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        byte_size: u64,
+        usages: BufferUsages,
+    ) -> Result<Self> {
+        Self::new_host_visible_with_usage(
+            vulkan_device,
+            byte_size,
+            vk_buffer_usage_flags_of(usages),
+            HostVisibleAllocationIntent::SequentialWriteDeviceLocalPrivate,
+            DeviceMemoryBudgetAdmission::EngineAllocationTheDeviceMemoryBudgetNeverRefuses,
+            "HostVulkanBuffer::new_geometry_for",
+        )
+    }
+
     /// Persistently mapped pointer for CPU access — plane 0 for
     /// multi-plane imports. `null` for DEVICE_LOCAL allocations. Use
     /// [`Self::plane_mapped_ptr`] for any plane index.

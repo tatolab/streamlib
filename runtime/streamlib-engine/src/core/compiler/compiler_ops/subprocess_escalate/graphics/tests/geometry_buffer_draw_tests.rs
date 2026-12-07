@@ -41,6 +41,13 @@ fn corner_bytes() -> Vec<u8> {
         .collect()
 }
 
+/// Panic naming `what` unless `response` is an `Ok`.
+fn expect_ok(response: EscalateResponse, what: &str) {
+    if !matches!(response, EscalateResponse::Ok(_)) {
+        panic!("{what} failed: {response:?}");
+    }
+}
+
 fn index_bytes(indices: &[u16]) -> Vec<u8> {
     indices
         .iter()
@@ -212,6 +219,67 @@ fn an_index_past_the_end_of_the_vertex_buffer_is_refused_before_submission() {
         message.contains("reads indices 0..7") && message.contains("index buffer holds 6"),
         "{message}"
     );
+}
+
+#[test]
+fn a_refill_after_a_passing_draw_has_its_new_indices_checked_by_the_next_draw() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_refill_after_a_passing_draw: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = register_position_attribute_kernel(&sandbox, &registry);
+    let vertex_buffer = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &corner_bytes(),
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let index_buffer = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &index_bytes(&LEFT_HALF_QUAD_INDICES),
+        vec![EscalateGeometryBufferUsage::Index],
+    );
+    let _target = registered_colour_target(&sandbox, "refilled-target");
+    let draw_the_quad = || {
+        draw(
+            &sandbox,
+            &registry,
+            indexed_quad_draw_req(
+                &kernel_id,
+                "refilled-target",
+                &vertex_buffer,
+                &index_buffer,
+                6,
+            ),
+        )
+    };
+
+    // Drawn twice, so the second draw meets a range that already passed.
+    for attempt in ["first", "second"] {
+        expect_ok(
+            draw_the_quad(),
+            &format!("the {attempt} draw of a good quad"),
+        );
+    }
+
+    // The last index now names a fifth vertex the quad does not have.
+    expect_ok(
+        refill_geometry_buffer(&sandbox, &registry, &index_buffer, 10, &index_bytes(&[4])),
+        "the refill naming a fifth vertex",
+    );
+    let message = refusal_message(draw_the_quad());
+    assert!(
+        message.contains("index 5 (value 4") && message.contains("hold 4 vertex(es)"),
+        "the draw after the refill checks the refilled index: {message}"
+    );
+
+    expect_ok(
+        refill_geometry_buffer(&sandbox, &registry, &index_buffer, 10, &index_bytes(&[3])),
+        "the refill back to the quad's own vertex",
+    );
+    expect_ok(draw_the_quad(), "the draw of the quad refilled good again");
 }
 
 #[test]

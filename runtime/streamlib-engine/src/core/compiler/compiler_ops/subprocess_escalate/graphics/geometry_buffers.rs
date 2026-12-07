@@ -10,11 +10,15 @@
 //! buffer it names among those the drawing helper holds and checks each
 //! against the kernel's vertex input before anything binds, so an index past
 //! the end of a vertex buffer is refused by name rather than read out of
-//! bounds on the GPU. A draw holds the helper's geometry buffers from that
-//! check until its fence, and a refill holds them for its copy, so no refill
-//! lands while a draw reads the buffer.
+//! bounds on the GPU. The check reads a host copy of each index buffer, which
+//! the refill writes too, and skips a range it already passed, so a draw
+//! never reads geometry back from GPU memory. A draw holds the helper's
+//! geometry buffers from that check until its fence, and a refill holds them
+//! for its copy, so no refill lands while a draw reads the buffer.
 
-use super::super::handle_lifecycle::{EscalateHandleRegistry, RegisteredHandle};
+use super::super::handle_lifecycle::{
+    EscalateHandleRegistry, IndexBytesKeptOnTheHost, IndexRangeChecked, RegisteredHandle,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
@@ -71,12 +75,12 @@ fn create_geometry_buffer(
         ));
     }
     let usages = buffer_usages_of_the_wire(&req.usage);
-    registry.acquire_a_one_off_for_the_helper_counted_under_its_shape(
+    let handle_id = registry.acquire_a_one_off_for_the_helper_counted_under_its_shape(
         sandbox,
         OneOffAcquisitionShape::Buffer { byte_size, usages },
         |full| {
             let host = full.host_inner();
-            let buffer = host.acquire_buffer(byte_size, usages)?;
+            let buffer = host.acquire_geometry_buffer(byte_size, usages)?;
             // Zeroed before anything can reach it, so a draw never reads what
             // the memory last held for somebody else.
             buffer.write_zeros()?;
@@ -84,7 +88,16 @@ fn create_geometry_buffer(
             host.register_buffer_in_the_parent_wide_map(&handle_id, buffer.clone());
             Ok((handle_id, RegisteredHandle::Buffer { buffer }))
         },
-    )
+    )?;
+    // Kept once the acquisition's lock is let go, since a draw takes the
+    // geometry hold before that lock; the helper learns the id only from this
+    // answer, so nothing refills or draws on the buffer before the copy exists.
+    if usages.contains(BufferUsages::INDEX) {
+        registry
+            .hold_the_geometry_buffers()
+            .keep_a_zeroed_copy(&handle_id, byte_size as usize);
+    }
+    Ok(handle_id)
 }
 
 /// Copy the bytes the helper wrote into a pixel buffer it holds into a
@@ -145,13 +158,35 @@ fn refill_geometry_buffer(
             destination.byte_size()
         )));
     }
-    let _held_against_a_draw = registry.hold_the_geometry_buffers();
+    let mut index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
     let landing = destination.mapped_range(byte_offset, byte_count)?;
-    // SAFETY: `source` maps at least `staging_size >= byte_count` bytes, and
-    // `landing` at least `byte_count`, both checked above. They are two
-    // allocations, and the copy is a raw one because the helper may still be
-    // writing the staging's pages: what it copies is whatever they hold.
-    unsafe { std::ptr::copy_nonoverlapping(source.cast_const(), landing, byte_count as usize) };
+    let byte_count = byte_count as usize;
+    // An index buffer's staging is read once, into its host copy, and the
+    // buffer is filled from the copy, so both hold the same bytes even while
+    // the helper still writes the staging's pages.
+    let filled_from = match index_bytes_kept_on_the_host
+        .host_copy_range_to_refill_forgetting_the_last_check(
+            &req.surface_id,
+            byte_offset as usize,
+            byte_count,
+        )? {
+        Some(copy) => {
+            // SAFETY: `source` maps at least `staging_size >= byte_count`
+            // bytes, checked above, and `copy` is `byte_count` bytes of a
+            // separate host allocation. The copy is a raw one because the
+            // helper may still be writing the staging's pages: what it copies
+            // is whatever they hold.
+            unsafe {
+                std::ptr::copy_nonoverlapping(source.cast_const(), copy.as_mut_ptr(), byte_count)
+            };
+            copy.as_ptr()
+        }
+        None => source.cast_const(),
+    };
+    // SAFETY: `filled_from` holds at least `byte_count` bytes (the staging or
+    // the host copy, as above) and `landing` maps `byte_count`, checked by
+    // `mapped_range`; the buffer's memory is a third allocation.
+    unsafe { std::ptr::copy_nonoverlapping(filled_from, landing, byte_count) };
     Ok(())
 }
 
@@ -203,7 +238,9 @@ pub(super) struct VertexBufferBoundForOneDraw {
 }
 
 /// The index buffer an indexed draw reads from.
-pub(super) struct IndexBufferBoundForOneDraw {
+pub(super) struct IndexBufferBoundForOneDraw<'draw> {
+    /// The surface id the helper holds it under, which names its host copy.
+    pub(super) surface_id: &'draw str,
     pub(super) buffer: Buffer,
     pub(super) offset: u64,
     pub(super) index_type: IndexType,
@@ -211,20 +248,21 @@ pub(super) struct IndexBufferBoundForOneDraw {
 
 /// Every geometry buffer one draw binds, resolved and checked against the
 /// kernel's vertex input. Holding it keeps each buffer alive across the render.
-pub(super) struct GeometryBoundForOneDraw {
+pub(super) struct GeometryBoundForOneDraw<'draw> {
     pub(super) vertex_buffers: Vec<VertexBufferBoundForOneDraw>,
-    pub(super) index_buffer: Option<IndexBufferBoundForOneDraw>,
+    pub(super) index_buffer: Option<IndexBufferBoundForOneDraw<'draw>>,
 }
 
 /// Resolve the draw's vertex and index buffers and check that every vertex
 /// and instance the draw reads lies inside them, before anything binds. The
 /// caller holds the helper's geometry buffers from here until the draw's
 /// fence.
-pub(super) fn resolve_and_check_the_geometry_of_one_draw(
+pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
     registry: &EscalateHandleRegistry,
+    index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     vertex_input: &VertexInputState,
-    req: &EscalateRequestRunGraphicsDraw,
-) -> Result<GeometryBoundForOneDraw> {
+    req: &'draw EscalateRequestRunGraphicsDraw,
+) -> Result<GeometryBoundForOneDraw<'draw>> {
     let (declared_bindings, declared_attributes): (&[VertexInputBinding], &[VertexInputAttribute]) =
         match vertex_input {
             VertexInputState::None => (&[], &[]),
@@ -315,6 +353,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw(
                 index_type.byte_size(),
             )?;
             Some(IndexBufferBoundForOneDraw {
+                surface_id: &supplied.surface_uuid,
                 buffer,
                 offset,
                 index_type,
@@ -341,6 +380,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw(
     };
     check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
         &geometry,
+        index_bytes_kept_on_the_host,
         declared_bindings,
         declared_attributes,
         req,
@@ -427,7 +467,8 @@ fn elements_readable_from_one_vertex_buffer(
 }
 
 fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
-    geometry: &GeometryBoundForOneDraw,
+    geometry: &GeometryBoundForOneDraw<'_>,
+    index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     declared_bindings: &[VertexInputBinding],
     declared_attributes: &[VertexInputAttribute],
     req: &EscalateRequestRunGraphicsDraw,
@@ -474,6 +515,7 @@ fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
         }
         Some(index_buffer) => check_every_index_names_a_vertex_the_buffers_hold(
             index_buffer,
+            index_bytes_kept_on_the_host,
             draw.first_index,
             draw.index_count,
             draw.vertex_offset,
@@ -483,11 +525,13 @@ fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
     Ok(())
 }
 
-/// Read the draw's indices out of the index buffer's host mapping and refuse
+/// Read the draw's indices out of the index buffer's host copy and refuse
 /// the first one that, offset by `vertex_offset`, names a vertex the vertex
-/// buffers do not hold.
+/// buffers do not hold. A range that passed since the buffer last changed,
+/// against the same vertices, is not read again.
 fn check_every_index_names_a_vertex_the_buffers_hold(
-    index_buffer: &IndexBufferBoundForOneDraw,
+    index_buffer: &IndexBufferBoundForOneDraw<'_>,
+    index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     first_index: u32,
     index_count: u32,
     vertex_offset: i32,
@@ -509,44 +553,37 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
             index_buffer.offset
         )));
     }
-    let mapped = index_buffer.buffer.mapped_ptr();
-    if mapped.is_null() {
-        return Err(Error::GpuError(
-            "the index buffer has no host mapping to check its indices through".to_string(),
-        ));
-    }
-    // SAFETY: a geometry buffer is a persistent HOST_VISIBLE | HOST_COHERENT
-    // mapping of `byte_size` bytes, written only by a refill, which the draw's
-    // hold on the helper's geometry buffers keeps out until its fence, and
-    // never by the GPU; `read_start..read_end` lies inside it, checked above.
-    let index_bytes = unsafe {
-        std::slice::from_raw_parts(
-            mapped.add(read_start as usize).cast_const(),
-            (read_end - read_start) as usize,
-        )
+    let range = IndexRangeChecked {
+        read_start,
+        read_end,
+        index_byte_size: index_size,
+        vertex_offset,
+        vertices_readable,
     };
-    let first_out_of_bounds = match index_buffer.index_type {
-        IndexType::Uint16 => first_index_naming_no_vertex(
-            index_bytes,
-            u16::from_le_bytes,
-            vertex_offset,
-            vertices_readable,
-        ),
-        IndexType::Uint32 => first_index_naming_no_vertex(
-            index_bytes,
-            u32::from_le_bytes,
-            vertex_offset,
-            vertices_readable,
-        ),
-    };
-    match first_out_of_bounds {
-        None => Ok(()),
-        Some((position, index, vertex)) => Err(Error::Configuration(format!(
-            "index {} (value {index}, vertex_offset {vertex_offset}) names vertex {vertex}, and \
-             the vertex buffers hold {vertices_readable} vertex(es)",
-            u64::from(first_index) + position as u64
-        ))),
-    }
+    index_bytes_kept_on_the_host.check_unless_already_passed(index_buffer.surface_id, range, |index_bytes_read| {
+        let first_out_of_bounds = match index_buffer.index_type {
+            IndexType::Uint16 => first_index_naming_no_vertex(
+                index_bytes_read,
+                u16::from_le_bytes,
+                vertex_offset,
+                vertices_readable,
+            ),
+            IndexType::Uint32 => first_index_naming_no_vertex(
+                index_bytes_read,
+                u32::from_le_bytes,
+                vertex_offset,
+                vertices_readable,
+            ),
+        };
+        match first_out_of_bounds {
+            None => Ok(()),
+            Some((position, index, vertex)) => Err(Error::Configuration(format!(
+                "index {} (value {index}, vertex_offset {vertex_offset}) names vertex {vertex}, \
+                 and the vertex buffers hold {vertices_readable} vertex(es)",
+                u64::from(first_index) + position as u64
+            ))),
+        }
+    })
 }
 
 /// The position, value and vertex of the first index in `index_bytes` that,
