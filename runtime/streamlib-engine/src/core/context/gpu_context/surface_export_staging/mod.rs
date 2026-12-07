@@ -145,18 +145,21 @@ enum SurfaceExportStagingMemory {
     DisplayImportableImage(Texture),
 }
 
-/// One surface's export staging: the memory a consumer one hop away
-/// imports, the timeline that orders refills, and the recorder that
-/// reuses one command pool across them.
 /// The pixel shape a staging was sized for: the buffer's own format, or the
 /// colour shape a texture source maps to, its own float width included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StagedPixelExtent {
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
+    /// The pixel format the staged bytes are laid out in.
     pub pixel_format: PixelFormat,
 }
 
+/// One surface's export staging: the memory a consumer one hop away
+/// imports, the timeline that orders refills, and the recorder that
+/// reuses one command pool across them.
 pub struct SurfaceExportStaging {
     /// The slot-normalized key of the surface this staging exports —
     /// stable across the frames a pool slot publishes, which is what lets

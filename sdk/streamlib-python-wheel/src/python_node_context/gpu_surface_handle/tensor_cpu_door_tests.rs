@@ -10,7 +10,7 @@ use std::os::unix::net::UnixStream;
 
 use pyo3::types::{PyDict, PyModule};
 use streamlib::sdk::engine::host_rhi::{HostVulkanBuffer, HostVulkanDevice};
-use streamlib_adapter_cuda::dlpack::{DataTypeCode, DeviceType, ManagedTensor};
+use streamlib_adapter_cuda::dlpack::{DataTypeCode, DeviceType, ManagedTensorVersioned};
 
 use super::*;
 use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
@@ -245,15 +245,18 @@ fn a_read_only_lock_reads_a_tensors_numbers_through_its_readback_staging() {
         host_request
             .set_item("dl_device", (DeviceType::Cpu as i32, 0))
             .unwrap();
+        // The versioned exchange numpy's `from_dlpack(device="cpu")` asks for.
+        host_request.set_item("max_version", (1, 0)).unwrap();
         let capsule = handle
             .call_method("__dlpack__", (), Some(&host_request))
             .expect("a locked tensor answers a host request");
 
-        // SAFETY: an unversioned DLPack capsule holds a ManagedTensor that
+        // SAFETY: a versioned DLPack capsule holds a ManagedTensorVersioned that
         // lives until the capsule is collected, after these reads.
         let read = unsafe {
-            let managed = pyo3::ffi::PyCapsule_GetPointer(capsule.as_ptr(), c"dltensor".as_ptr())
-                as *const ManagedTensor;
+            let managed =
+                pyo3::ffi::PyCapsule_GetPointer(capsule.as_ptr(), c"dltensor_versioned".as_ptr())
+                    as *const ManagedTensorVersioned;
             assert!(!managed.is_null(), "the capsule holds a DLPack tensor");
             let tensor = &(*managed).dl_tensor;
             assert_eq!(tensor.device.device_type, DeviceType::Cpu);

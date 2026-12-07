@@ -155,6 +155,7 @@ class SurfaceHandleStandIn:
     forwards the protocol to it."""
 
     shape: "list[int] | None" = None
+    dtype: "str | None" = None
 
     def __init__(self, surface_id: str) -> None:
         self.surface_id = surface_id
@@ -783,6 +784,44 @@ def test_a_frame_that_cannot_take_a_write_back_arrives_read_only(
         )
     assert len(reported) == 1, "the downgrade is reported once per process"
     assert "cannot take a write-back" in reported[0]
+
+
+def test_a_tensors_read_only_cpu_door_is_not_reported_as_a_pixel_downgrade(
+    offered, monkeypatch
+):
+    """A tensor's CPU door is read-only because a tensor is never written back
+    through it, not for the reasons the pixel report names, so the report stays
+    unsaid and is left for the first pixel surface that earns it."""
+
+    class TensorSurfaceStandIn(SurfaceHandleStandIn):
+        shape = [478, 3]
+        dtype = "float32"
+
+    class GpuLimitedAccessHandingOutTensors(GpuLimitedAccessStandIn):
+        def resolve_surface(self, surface_id: str) -> SurfaceHandleStandIn:
+            handle = TensorSurfaceStandIn(surface_id)
+            self.handed_out_handles.append(handle)
+            return handle
+
+    gpu_limited_access = offered(
+        GpuLimitedAccessHandingOutTensors(surfaces_take_write_backs=False)
+    )
+    monkeypatch.setattr(
+        composable_module, "_a_read_only_cpu_door_has_been_reported", False
+    )
+    reported: list[str] = []
+    monkeypatch.setattr(
+        composable_module,
+        "warn",
+        lambda message, **attributes: reported.append(message),
+    )
+
+    with DepthFrame(**FRAME_BAG).cpu():
+        pass
+
+    (handle,) = gpu_limited_access.handed_out_handles
+    assert handle.lock_state_when_the_host_array_was_taken is True
+    assert reported == []
 
 
 def test_a_failure_learning_the_write_back_answer_propagates(offered):
