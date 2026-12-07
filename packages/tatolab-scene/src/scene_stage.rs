@@ -17,7 +17,7 @@ use openusd::{gf, sdf, tf, usd, vt};
 use crate::gltf_scene_layer::{BLEND_SHAPE_WEIGHT_NAMESPACE, usda_of_the_gltf_scene};
 use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
-    BoundDeformations, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
+    BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
     JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER,
     blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage, joint_poses_of,
     texture_feeding, world_transform,
@@ -97,8 +97,9 @@ pub struct SceneStage {
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
     /// wire may change a mesh's points, blend shapes or skin.
     geometry_generation: Cell<u64>,
-    /// Each mesh's blend shapes and skin as its geometry at `geometry_generation` binds them.
-    bound_deformations: RefCell<BoundDeformations>,
+    /// Each mesh's triangles, blend shapes and skin as its geometry at `geometry_generation`
+    /// binds them.
+    bound_geometry: RefCell<BoundGeometry>,
 }
 
 /// How many geometry generations every stage has taken, which numbers the next.
@@ -240,7 +241,7 @@ impl SceneStage {
             override_layer_file,
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
-            bound_deformations: RefCell::default(),
+            bound_geometry: RefCell::default(),
         })
     }
 
@@ -274,7 +275,7 @@ impl SceneStage {
         drawing_of_the_stage(
             &self.stage,
             &mut self.decoded_textures.borrow_mut(),
-            &mut self.bound_deformations.borrow_mut(),
+            &mut self.bound_geometry.borrow_mut(),
             self.geometry_generation.get(),
         )
     }

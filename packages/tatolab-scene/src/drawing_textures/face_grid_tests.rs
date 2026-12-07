@@ -24,13 +24,13 @@ fn a_face_filter_drawing(camera: Option<DrawnCamera>) -> SceneDrawing {
     let occluder = DrawnMesh {
         path: "/World/Face/Head".to_owned(),
         world: Mat4d::IDENTITY,
-        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        normals: vec![[0.0, 0.0, 1.0]; 3],
-        texture_coordinates: vec![[0.0; 2]; 3],
+        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
+        normals: vec![[0.0, 0.0, 1.0]; 3].into(),
+        texture_coordinates: vec![[0.0; 2]; 3].into(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
-        corner_points: Vec::new(),
+        corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
     };
@@ -56,13 +56,13 @@ fn record_texel(textures: &DrawingTextures, record: usize, within: usize) -> [f3
 }
 
 fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
-    &textures.vertices[index * FLOATS_PER_CORNER..(index + 1) * FLOATS_PER_CORNER]
+    &textures.vertices.floats[index * FLOATS_PER_CORNER..(index + 1) * FLOATS_PER_CORNER]
 }
 
 #[test]
 fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetres_into_the_stage() {
     let drawing = a_face_filter_drawing(Some(a_camera(false)));
-    let textures = DrawingTextures::of(&drawing, None, None);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
     assert_eq!(
         textures.mesh_paths,
@@ -111,7 +111,10 @@ fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetre
 
 #[test]
 fn each_corner_of_a_face_grid_holds_its_place_and_its_cells_middle() {
-    let textures = DrawingTextures::of(&a_face_filter_drawing(Some(a_camera(false))), None, None);
+    let textures = DrawingTextures::of(
+        &a_face_filter_drawing(Some(a_camera(false))),
+        EarlierLayout::default(),
+    );
     let cells = FACE_GRID_CELLS as f32;
 
     // The face grid's corners come after the occluder's triangle; its first cell's third corner
@@ -127,7 +130,8 @@ fn each_corner_of_a_face_grid_holds_its_place_and_its_cells_middle() {
 #[test]
 fn a_face_is_laid_out_only_through_a_perspective_camera() {
     for camera in [None, Some(a_camera(true))] {
-        let textures = DrawingTextures::of(&a_face_filter_drawing(camera), None, None);
+        let textures =
+            DrawingTextures::of(&a_face_filter_drawing(camera), EarlierLayout::default());
 
         assert_eq!(
             textures.mesh_paths,

@@ -12,13 +12,13 @@ fn a_mesh(path: &str, material: usize) -> DrawnMesh {
     DrawnMesh {
         path: path.to_owned(),
         world: Mat4d::translation([0.0, 0.0, 0.0]),
-        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        normals: vec![[0.0, 0.0, 1.0]; 3],
-        texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
+        normals: vec![[0.0, 0.0, 1.0]; 3].into(),
+        texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
         material: Some(material),
         display_color: [0.5, 0.5, 0.5],
         double_sided: true,
-        corner_points: Vec::new(),
+        corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
     }
@@ -60,7 +60,7 @@ fn glasses() -> SceneDrawing {
 
 #[test]
 fn a_partly_transparent_blended_mesh_is_drawn_after_the_opaque_ones_in_stage_order() {
-    let textures = DrawingTextures::of(&glasses(), None, None);
+    let textures = DrawingTextures::of(&glasses(), EarlierLayout::default());
 
     assert_eq!(
         textures.mesh_paths,
@@ -75,9 +75,9 @@ fn a_partly_transparent_blended_mesh_is_drawn_after_the_opaque_ones_in_stage_ord
 
 #[test]
 fn each_corner_names_the_record_of_its_mesh_where_that_mesh_is_drawn() {
-    let textures = DrawingTextures::of(&glasses(), None, None);
+    let textures = DrawingTextures::of(&glasses(), EarlierLayout::default());
 
-    let mesh_of_corner = |corner: usize| textures.vertices[corner * FLOATS_PER_CORNER + 3];
+    let mesh_of_corner = |corner: usize| textures.vertices.floats[corner * FLOATS_PER_CORNER + 3];
     assert_eq!(mesh_of_corner(0), 0.0, "the leaf, first");
     assert_eq!(mesh_of_corner(6), 2.0, "the lenses, after the frame");
     let lenses_material = texel(&textures.records, 2 * TEXELS_PER_MESH + 7)[0];
@@ -92,7 +92,7 @@ fn a_blended_mesh_driven_to_fully_opaque_is_drawn_in_stage_order_again() {
     let mut drawing = glasses();
     drawing.materials[0].opacity = MaterialInput::Value(1.0);
 
-    let textures = DrawingTextures::of(&drawing, None, None);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
     assert_eq!(
         textures.mesh_paths[..3],
@@ -111,7 +111,7 @@ fn a_see_through_mesh_is_drawn_after_each_camera_card_and_its_shadow() {
         cast_shadow: true,
     }];
 
-    let textures = DrawingTextures::of(&drawing, None, None);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
     assert_eq!(
         textures.mesh_paths,
@@ -141,7 +141,7 @@ fn a_see_through_meshs_deformations_stay_where_the_stage_order_lays_them_out() {
     let drawing = glasses_with_blend_shapes();
     let lenses_texels = 7 * 3 * TEXELS_PER_BLEND_SHAPE_POINT;
 
-    let textures = DrawingTextures::of(&drawing, None, None);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
     let blend_shapes_at = |drawn: usize| texel(&textures.records, drawn * TEXELS_PER_MESH + 9)[0];
     assert_eq!(textures.mesh_paths[1], "/World/Frame");
@@ -157,10 +157,16 @@ fn a_see_through_meshs_deformations_stay_where_the_stage_order_lays_them_out() {
 #[test]
 fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out_before() {
     let mut drawing = glasses_with_blend_shapes();
-    let before = DrawingTextures::of(&drawing, None, None);
+    let before = DrawingTextures::of(&drawing, EarlierLayout::default());
     drawing.materials[0].opacity = MaterialInput::Value(1.0);
 
-    let after = DrawingTextures::of(&drawing, None, Some(before.deformations.clone()));
+    let after = DrawingTextures::of(
+        &drawing,
+        EarlierLayout {
+            deformations: Some(before.deformations.clone()),
+            ..EarlierLayout::default()
+        },
+    );
 
     assert!(Arc::ptr_eq(&before.deformations, &after.deformations));
     assert_eq!(after.mesh_paths[0], "/World/Lenses", "drawn first now");
@@ -174,13 +180,13 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out
 /// The faces drawn by each corner of `textures`.
 fn faces_of_each_corner(textures: &DrawingTextures) -> Vec<f32> {
     (0..textures.corner_count)
-        .map(|corner| textures.vertices[corner * FLOATS_PER_CORNER + FACES_OFFSET])
+        .map(|corner| textures.vertices.floats[corner * FLOATS_PER_CORNER + FACES_OFFSET])
         .collect()
 }
 
 #[test]
 fn a_double_sided_see_through_mesh_is_laid_out_twice_its_faces_turned_away_first() {
-    let textures = DrawingTextures::of(&glasses(), None, None);
+    let textures = DrawingTextures::of(&glasses(), EarlierLayout::default());
 
     // The leaf and the frame, then the lenses and the veil twice each.
     assert_eq!(textures.corner_count, 2 * 3 + 2 * 6);
@@ -188,7 +194,7 @@ fn a_double_sided_see_through_mesh_is_laid_out_twice_its_faces_turned_away_first
     assert_eq!(faces[..6], [FACES_OF_THE_MESH; 6]);
     assert_eq!(faces[6..9], [FACES_TURNED_AWAY; 3]);
     assert_eq!(faces[9..12], [FACES_TURNED_TOWARD; 3]);
-    let mesh_of_corner = |corner: usize| textures.vertices[corner * FLOATS_PER_CORNER + 3];
+    let mesh_of_corner = |corner: usize| textures.vertices.floats[corner * FLOATS_PER_CORNER + 3];
     assert_eq!(
         (6..12).map(mesh_of_corner).collect::<Vec<_>>(),
         [2.0; 6],
@@ -201,7 +207,7 @@ fn a_single_sided_see_through_mesh_is_laid_out_once() {
     let mut drawing = glasses();
     drawing.meshes[0].double_sided = false;
 
-    let textures = DrawingTextures::of(&drawing, None, None);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
     assert_eq!(textures.corner_count, 2 * 3 + 3 + 6);
     assert_eq!(
@@ -215,7 +221,7 @@ fn each_see_through_mesh_names_its_corners_and_where_it_stands() {
     let mut drawing = glasses();
     drawing.meshes[2].world = Mat4d::translation([0.0, 0.0, -5.0]);
 
-    let textures = DrawingTextures::of(&drawing, None, None);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
     assert_eq!(
         textures.see_through,
@@ -241,8 +247,27 @@ fn a_drawing_with_no_see_through_mesh_names_none() {
     drawing.materials[2].opacity = MaterialInput::Value(1.0);
 
     assert!(
-        DrawingTextures::of(&drawing, None, None)
+        DrawingTextures::of(&drawing, EarlierLayout::default())
             .see_through
             .is_empty()
+    );
+}
+
+#[test]
+fn a_drawing_whose_see_through_mesh_turns_opaque_lays_its_vertices_out_again() {
+    let mut drawing = glasses();
+    drawing.geometry_generation = Some(7);
+    let before = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let again = DrawingTextures::of(&drawing, before.earlier_layout());
+    drawing.materials[0].opacity = MaterialInput::Value(1.0);
+
+    let after = DrawingTextures::of(&drawing, again.earlier_layout());
+
+    assert!(Arc::ptr_eq(&before.vertices, &again.vertices));
+    assert_ne!(after.vertices.generation, before.vertices.generation);
+    assert_eq!(
+        after.corner_count,
+        before.corner_count - 3,
+        "the lenses' corners, laid out once now"
     );
 }

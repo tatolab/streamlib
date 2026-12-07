@@ -285,13 +285,13 @@ pub fn drawn_head_occluder(
     Ok(DrawnMesh {
         path: prim.path().to_string(),
         world: world_transform(stage, prim.path())?,
-        texture_coordinates: vec![[0.0; 2]; positions.len()],
-        positions,
-        normals,
+        texture_coordinates: vec![[0.0; 2]; positions.len()].into(),
+        positions: positions.into(),
+        normals: normals.into(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
-        corner_points: Vec::new(),
+        corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
     })
