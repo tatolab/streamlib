@@ -28,8 +28,9 @@ FLAG_ORTHOGRAPHIC = 1
 FLAG_Z_UP = 2
 #: `flags`: how many face points are bound in `face_points`, in the bits from this one up.
 FACE_POINT_COUNT_SHIFT = 8
-#: The most face points `flags` can count.
-MOST_FACE_POINTS = (1 << (32 - FACE_POINT_COUNT_SHIFT)) - 1
+#: The most face points the vertex stage takes: each corner of a face's grid reads every point,
+#: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
+MOST_FACE_POINTS = 1024
 
 #: How many camera cards' images one draw binds: each a video, a mask and a depth picture.
 CARD_IMAGE_SLOTS = 4
@@ -334,6 +335,14 @@ static const float FACE_SET_BACK = 0.3;
 // that it is off the face.
 static const float FACE_REACH_IN_CELLS = 1.5;
 
+// How many cells a face's grid has along each side.
+static const float FACE_GRID_CELLS = THE_FACE_GRID_CELLS;
+
+// How far behind the nearest face point near a corner, in centimetres, the points it takes its
+// depth from may be: a turned face's far cheek and eye, which the nose and brow hide, land on
+// them in the video, and the surface there is the near one.
+static const float FACE_FRONT_DEPTH = 1.5;
+
 float3 face_point(uint index) {
     return float3(face_points[index * 3u], face_points[index * 3u + 1u],
                   face_points[index * 3u + 2u]);
@@ -341,16 +350,19 @@ float3 face_point(uint index) {
 
 // Where a corner of a face's grid is in front of the stage's camera, in centimetres, as the
 // camera sees the face points: its place across and down the box the points fill, at the depth
-// the nearest points have there, a little behind them. `lens` holds the tangents of half the
-// camera's angles of view across and up, then the depth of the head's centre. Whether its cell
-// is drawn comes back in `drawn`: not with fewer than three points, nor off the face.
-float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 lens,
+// the nearest points in front have there, a little behind them. `projection` holds the tangents
+// of half the camera's angles of view across and up, then the depth of the head's centre in
+// centimetres. Whether its cell is drawn comes back in `drawn`: not with fewer than three
+// points, nor off the face.
+float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 projection,
                    out bool drawn) {
     uint count = view.flags >> FACE_POINT_COUNT_SHIFT;
     drawn = false;
     if (count < 3u) return float3(0.0, 0.0, 0.0);
     // Down the video as far as across, at any depth.
-    float2 to_across = float2(1.0, lens.y / max(lens.x, 1e-6));
+    float2 to_across = float2(1.0, projection.y / max(projection.x, 1e-6));
+    float head_depth = projection.z;
+    float frame_width_at_the_head = 2.0 * projection.x * head_depth;
     float2 lowest = float2(1e9, 1e9);
     float2 highest = float2(-1e9, -1e9);
     for (uint index = 0u; index < count; index++) {
@@ -361,16 +373,28 @@ float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 le
     float2 span = highest - lowest;
     float2 place = lowest + place_in_the_box * span;
     float2 middle = lowest + middle_of_its_cell * span;
-    // A corner is half a cell from its cell's middle each way.
-    float2 cell = 2.0 * abs(place_in_the_box - middle_of_its_cell) * span * to_across;
+    // The same for every corner of the cell, so all six agree whether it is drawn.
+    float2 cell = span * to_across / FACE_GRID_CELLS;
     float reach = FACE_REACH_IN_CELLS * max(cell.x, cell.y);
     float nearest = 1e9;
-    float weights = 0.0;
-    float weighted_depth = 0.0;
+    // The depth of the frontmost point within reach of the corner.
+    float front = 1e9;
     for (uint index = 0u; index < count; index++) {
         float3 point = face_point(index);
         float2 from_middle = (point.xy - middle) * to_across;
         nearest = min(nearest, dot(from_middle, from_middle));
+        float2 from_place = (point.xy - place) * to_across;
+        if (dot(from_place, from_place) <= reach * reach) front = min(front, point.z);
+    }
+    if (nearest > reach * reach) return float3(0.0, 0.0, 0.0);
+    drawn = true;
+    // A corner with no point within reach takes its depth from all of them.
+    float deepest_taken = front < 1e8 ? front + FACE_FRONT_DEPTH / frame_width_at_the_head : 1e9;
+    float weights = 0.0;
+    float weighted_depth = 0.0;
+    for (uint index = 0u; index < count; index++) {
+        float3 point = face_point(index);
+        if (point.z > deepest_taken) continue;
         // Weighed by the inverse fourth power of its distance, so the nearest points set the
         // depth.
         float2 from_place = (point.xy - place) * to_across;
@@ -379,13 +403,9 @@ float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 le
         weights += weight;
         weighted_depth += weight * point.z;
     }
-    if (nearest > reach * reach) return float3(0.0, 0.0, 0.0);
-    drawn = true;
-    float head_depth = lens.z;
-    float frame_width_at_the_head = 2.0 * lens.x * head_depth;
     float ahead = head_depth + (weighted_depth / weights) * frame_width_at_the_head + FACE_SET_BACK;
-    return float3((place.x * 2.0 - 1.0) * lens.x * ahead, (1.0 - place.y * 2.0) * lens.y * ahead,
-                  -ahead);
+    return float3((place.x * 2.0 - 1.0) * projection.x * ahead,
+                  (1.0 - place.y * 2.0) * projection.y * ahead, -ahead);
 }
 
 // One corner as the vertex buffer holds it, `VERTEX_INPUT` in `scene_render`.
@@ -514,11 +534,12 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         // The grid of a live face: laid over the face points, where the stage's camera sees
         // them, and hiding what is behind it as a head occluder does.
         bool drawn;
-        // Its record holds the lens after each row of its normal transform.
-        float3 lens = float3(texel_of(records, record + 4).w, texel_of(records, record + 5).w,
-                             texel_of(records, record + 6).w);
-        position = face_corner(corner.position_and_mesh.xy, corner.texture_coordinates, lens,
-                               drawn);
+        // Its record holds its projection after each row of its normal transform.
+        float3 projection = float3(texel_of(records, record + 4).w,
+                                   texel_of(records, record + 5).w,
+                                   texel_of(records, record + 6).w);
+        position = face_corner(corner.position_and_mesh.xy, corner.texture_coordinates,
+                               projection, drawn);
         if (!drawn) {
             output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
             return output;
@@ -599,6 +620,7 @@ SCENE_RENDER_VERTEX_SLANG = (
     )
     .replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
     .replace("THE_FACE_POINT_COUNT_SHIFT", f"{FACE_POINT_COUNT_SHIFT}u")
+    .replace("THE_FACE_GRID_CELLS", f"{_native.DrawingTextures.FACE_GRID_CELLS}.0")
 )
 
 #: How dark a camera card's shadow is: the share of the light behind it it takes away.

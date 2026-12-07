@@ -313,6 +313,9 @@ impl PyDrawingTextures {
     const GRID_KIND_OCCLUDER: usize = drawing_textures::GRID_KIND_OCCLUDER;
     #[classattr]
     const GRID_KIND_FACE: usize = drawing_textures::GRID_KIND_FACE;
+    /// How many cells a face's grid has along each side.
+    #[classattr]
+    const FACE_GRID_CELLS: usize = drawing_textures::FACE_GRID_CELLS;
     #[classattr]
     const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
     #[classattr]

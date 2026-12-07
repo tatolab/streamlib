@@ -9,7 +9,7 @@ use crate::scene_drawing::{DrawnCamera, DrawnFace, DrawnMesh, SceneDrawing};
 
 /// How many cells a face's grid has along each side: about as many as the face points are
 /// across a face, so a cell is about as wide as the points are apart.
-pub(super) const FACE_GRID_CELLS: usize = 24;
+pub const FACE_GRID_CELLS: usize = 24;
 
 /// How many corners a face's grid takes.
 pub(super) const CORNERS_PER_FACE: usize = corners_per_grid(FACE_GRID_CELLS);
@@ -29,8 +29,8 @@ pub(super) fn face_grid_count(drawing: &SceneDrawing) -> usize {
     seen_through(drawing).map_or(0, |_| drawing.faces.len())
 }
 
-/// The grid of each face of `drawing`, as `face_grid_count` counts them, with its lens: the
-/// tangents of half the camera's angles of view across and up, then the depth of the head's
+/// The grid of each face of `drawing`, as `face_grid_count` counts them, with its projection:
+/// the tangents of half the camera's angles of view across and up, then the depth of the head's
 /// centre in centimetres, which take the face points to where the camera sees them.
 pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, [f32; 3])> {
     let Some(camera) = seen_through(drawing) else {
@@ -41,8 +41,8 @@ pub(super) fn face_grids(drawing: &SceneDrawing) -> Vec<(DrawnMesh, [f32; 3])> {
         .faces
         .iter()
         .map(|face| {
-            let lens = [half_width, half_height, face.head_depth].map(|value| value as f32);
-            (face_grid(face), lens)
+            let projection = [half_width, half_height, face.head_depth].map(|value| value as f32);
+            (face_grid(face), projection)
         })
         .collect()
 }

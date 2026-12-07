@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Each live face is laid out as a grid the vertex stage lays over the face points, right after
-//! the head occluders, its corners holding the camera's lens and the head's depth.
+//! the head occluders, its record holding the camera's angles of view and the head's depth.
 
-use super::face_grid::FACE_GRID_CELLS;
 use super::tests::texel;
 use super::*;
 use crate::scene_drawing::{DrawnCamera, DrawnFace, DrawnMesh};
@@ -84,18 +83,18 @@ fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetre
         let expected: [f32; 4] = std::array::from_fn(|column| world[(row, column)] as f32);
         assert_eq!(record_texel(&textures, 1, row), expected);
     }
-    let lens: Vec<f32> = (4..7)
+    let projection: Vec<f32> = (4..7)
         .map(|row| record_texel(&textures, 1, row)[3])
         .collect();
     assert_eq!(
-        lens,
+        projection,
         [0.8, 0.45, 52.5],
         "after its normal rows: the tangent of half of each angle, then the head's depth"
     );
     assert_eq!(
         record_texel(&textures, 0, 4)[3],
         0.0,
-        "an occluder holds no lens"
+        "an occluder holds no projection"
     );
     assert_eq!(textures.corner_count, 3 + CORNERS_PER_FACE + 3);
     assert!(

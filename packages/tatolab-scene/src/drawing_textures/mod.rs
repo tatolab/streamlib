@@ -31,6 +31,7 @@ use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
+pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
 
 use crate::scene_drawing::{
@@ -482,7 +483,7 @@ fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
 enum DrawnGridKind {
     Mesh,
     Occluder,
-    Face { lens: [f32; 3] },
+    Face { projection: [f32; 3] },
     Background { number: usize },
     Card { number: usize, relief: f32 },
     Shadow { number: usize, relief: f32 },
@@ -524,10 +525,10 @@ impl DrawnGridKind {
     }
 
     /// What its mesh record holds for the shaders after each row of its normal transform: a
-    /// face's lens, as `face_grids` gives it, and 0 for any other grid.
-    fn after_the_normal_rows(self) -> [f32; 3] {
+    /// face's projection, as `face_grids` gives it, and 0 for any other grid.
+    fn face_projection(self) -> [f32; 3] {
         match self {
-            Self::Face { lens } => lens,
+            Self::Face { projection } => projection,
             _ => [0.0; 3],
         }
     }
@@ -671,11 +672,14 @@ impl DrawingTextures {
                         .iter()
                         .map(|occluder| (occluder, DrawnGridKind::Occluder)),
                 )
-                .chain(
-                    face_grids
-                        .iter()
-                        .map(|(grid, lens)| (grid, DrawnGridKind::Face { lens: *lens })),
-                )
+                .chain(face_grids.iter().map(|(grid, projection)| {
+                    (
+                        grid,
+                        DrawnGridKind::Face {
+                            projection: *projection,
+                        },
+                    )
+                }))
                 .chain(
                     drawing
                         .meshes
@@ -800,7 +804,7 @@ impl DrawingTextures {
             }
             for (row, after) in normal_transform(&mesh.world)
                 .into_iter()
-                .zip(grid_kind.after_the_normal_rows())
+                .zip(grid_kind.face_projection())
             {
                 let [a, b, c] = row.map(|value| value as f32);
                 records.push([a, b, c, after]);

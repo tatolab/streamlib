@@ -221,9 +221,9 @@ pub fn drawn_face(
 }
 
 /// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under the face
-/// anchor `anchor`, wherever on the face the anchor is attached; `radii` long along each axis, in the
-/// stage's units. Its own transform moves it from there, rotating and scaling it about the
-/// point the anchor is attached to.
+/// anchor `anchor`, wherever on the face the anchor is attached; `radii` long along each axis,
+/// in the stage's units. Its own transform moves it from there, rotating and scaling it about
+/// the point the anchor is attached to.
 pub fn drawn_head_occluder(
     stage: &usd::Stage,
     prim: &usd::Prim,

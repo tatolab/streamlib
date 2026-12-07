@@ -44,7 +44,7 @@ class FacePoints:
             return
         points = arrived[FACE_POINTS_ATTRIBUTE]
         self._held = points
-        self._count = min(points.shape[0], MOST_FACE_POINTS)
+        self._count = points.shape[0]
 
     @staticmethod
     def _refusal_of(arrived: Tensor) -> "str | None":
@@ -59,6 +59,8 @@ class FacePoints:
                 f"its `{FACE_POINTS_ATTRIBUTE}` are {points.dtype}{list(points.shape)}, not "
                 f"{FACE_POINTS_DTYPE}[n, 3]"
             )
+        if points.shape[0] > MOST_FACE_POINTS:
+            return f"it holds {points.shape[0]} points, more than the {MOST_FACE_POINTS} it draws a face from"
         return None
 
     @property

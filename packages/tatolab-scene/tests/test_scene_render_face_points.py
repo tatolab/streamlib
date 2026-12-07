@@ -97,6 +97,10 @@ def test_the_last_points_stay_bound_until_new_ones_arrive(tmp_path: Path):
         ({"points": CpuPoints()}, "its `points` are on the CPU, not the GPU"),
         ({"points": GpuPoints("flat", shape=(1434,))}, "its `points` are float32[1434], not float32[n, 3]"),
         ({"points": GpuPoints("halves", dtype="float16")}, "its `points` are float16[478, 3], not float32[n, 3]"),
+        (
+            {"points": GpuPoints("cloud", shape=(1025, 3))},
+            "it holds 1025 points, more than the 1024 it draws a face from",
+        ),
     ],
 )
 def test_points_the_vertex_stage_cannot_read_are_warned_of_once_and_leave_the_points_held(
