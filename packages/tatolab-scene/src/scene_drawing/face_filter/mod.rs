@@ -61,18 +61,25 @@ const FACE_POINTS_MIDDLE: [f64; 3] = [0.0, -0.676, 4.159];
 /// runs back past it, such as their arms, hides behind the face.
 const FRONT_PLANE_FORWARD: f64 = 4.0;
 
-/// Where a head occluder's ellipsoid is centred, in the canonical face's centimetres: a
-/// centimetre behind the head's centre, so its front stays behind the eyes.
+/// Where a head occluder is centred, in the canonical face's centimetres: a centimetre behind
+/// the head's centre, so its front stays behind the eyes.
 const OCCLUDER_CENTRE: [f64; 3] = [0.0, 0.7, -3.5];
 
 /// How far a head occluder reaches from its centre, in centimetres, where it authors no
-/// `radii`: out to just inside the canonical face's temples, 7.7 cm to each side, so the far
-/// arm of a pair of glasses resting on them hides behind the head while the near arm shows,
-/// and behind the eyes and the nose's bridge, so every point a face anchor attaches to but the
-/// head's centre stands in front of it.
-const HEAD_RADII_DEFAULT: [f64; 3] = [7.6, 11.0, 7.0];
+/// `radii`: out to inside the canonical face's temples, 7.7 cm to each side, so the near arm of
+/// a pair of glasses resting on them shows, and behind the eyes and the nose's bridge, so every
+/// point a face anchor attaches to but the head's centre stands in front of it.
+const HEAD_RADII_DEFAULT: [f64; 3] = [7.2, 11.0, 7.0];
 
-/// How many rings and segments a head occluder's ellipsoid is made of.
+/// How square a head occluder is seen from above: the exponent of the superellipse its level
+/// cuts are, 2 for an ellipse. A head is flat at its sides and back, so at 4 the occluder fills
+/// out beside the head from the temples back, where the far arm of a pair of glasses runs and an
+/// ellipse as wide at the temples curves away from it. The arm's first few centimetres behind
+/// its hinge, ahead of the temple, stay outside: seen from a turned head's far side they pass in
+/// front of the face, as on a real head, and the near arm's same stretch must not fall inside.
+const OCCLUDER_SQUARENESS: f64 = 4.0;
+
+/// How many rings and segments a head occluder is made of.
 const OCCLUDER_RINGS: usize = 16;
 const OCCLUDER_SEGMENTS: usize = 24;
 
@@ -238,10 +245,10 @@ pub fn drawn_face(
     })
 }
 
-/// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under the face
-/// anchor `anchor`, wherever on the face the anchor is attached; `radii` long along each axis,
-/// in the stage's units. Its own transform moves it from there, rotating and scaling it about
-/// the point the anchor is attached to.
+/// The head occluder `prim`, behind the head's centre when it is under the face anchor `anchor`,
+/// wherever on the face the anchor is attached; `radii` long along each axis, in the stage's
+/// units. Its own transform moves it from there, rotating and scaling it about the point the
+/// anchor is attached to.
 pub fn drawn_head_occluder(
     stage: &usd::Stage,
     prim: &usd::Prim,
@@ -258,30 +265,7 @@ pub fn drawn_head_occluder(
         }
         None => [0.0; 3],
     };
-    let point = |ring: usize, segment: usize| {
-        let polar = std::f64::consts::PI * ring as f64 / OCCLUDER_RINGS as f64;
-        let around = std::f64::consts::TAU * segment as f64 / OCCLUDER_SEGMENTS as f64;
-        let unit = [
-            polar.sin() * around.sin(),
-            polar.cos(),
-            polar.sin() * around.cos(),
-        ];
-        let position: [f32; 3] =
-            std::array::from_fn(|axis| (centre[axis] + unit[axis] * radii[axis]) as f32);
-        (position, unit.map(|component| component as f32))
-    };
-    let mut positions = Vec::new();
-    let mut normals = Vec::new();
-    for ring in 0..OCCLUDER_RINGS {
-        for segment in 0..OCCLUDER_SEGMENTS {
-            // Counter-clockwise seen from outside.
-            for (ring_step, segment_step) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
-                let (position, normal) = point(ring + ring_step, segment + segment_step);
-                positions.push(position);
-                normals.push(normal);
-            }
-        }
-    }
+    let (positions, normals) = head_occluder_corners(centre, radii);
     Ok(DrawnMesh {
         path: prim.path().to_string(),
         world: world_transform(stage, prim.path())?,
@@ -295,6 +279,47 @@ pub fn drawn_head_occluder(
         blend_shapes: None,
         skin: None,
     })
+}
+
+/// The corners of a head occluder centred at `centre` and `radii` long along each axis, three
+/// to a triangle, and the normal at each: a body whose level cuts are superellipses of
+/// `OCCLUDER_SQUARENESS` and whose upright cuts through its centre are ellipses.
+fn head_occluder_corners(centre: [f64; 3], radii: [f64; 3]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    // `value` raised to `power` with its sign kept.
+    let signed_power = |value: f64, power: f64| value.signum() * value.abs().powf(power);
+    let point = |ring: usize, segment: usize| {
+        let polar = std::f64::consts::PI * ring as f64 / OCCLUDER_RINGS as f64;
+        let around = std::f64::consts::TAU * segment as f64 / OCCLUDER_SEGMENTS as f64;
+        let (side, front) = (around.sin(), around.cos());
+        let level_cut = [side, front].map(|axis| signed_power(axis, 2.0 / OCCLUDER_SQUARENESS));
+        let on_the_ring =
+            |[side, front]: [f64; 2]| [polar.sin() * side, polar.cos(), polar.sin() * front];
+        let unit = on_the_ring(level_cut);
+        let position: [f32; 3] =
+            std::array::from_fn(|axis| (centre[axis] + unit[axis] * radii[axis]) as f32);
+        // The body's surface gradient there, a radius stretching the gradient by its inverse.
+        let leaning =
+            on_the_ring(level_cut.map(|axis| signed_power(axis, OCCLUDER_SQUARENESS - 1.0)));
+        let normal =
+            gf::Vec3d::from(std::array::from_fn(|axis| leaning[axis] / radii[axis])).normalize();
+        (
+            position,
+            <[f64; 3]>::from(normal).map(|component| component as f32),
+        )
+    };
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    for ring in 0..OCCLUDER_RINGS {
+        for segment in 0..OCCLUDER_SEGMENTS {
+            // Counter-clockwise seen from outside.
+            for (ring_step, segment_step) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
+                let (position, normal) = point(ring + ring_step, segment + segment_step);
+                positions.push(position);
+                normals.push(normal);
+            }
+        }
+    }
+    (positions, normals)
 }
 
 #[cfg(test)]
