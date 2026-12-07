@@ -66,6 +66,7 @@ RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, pytest.MarkDecorator | None] = {
     "pulse-stage": NEEDS_AN_AUDIO_DEVICE,
     "raytracing-showcase": None,
     "test-pattern-halftone-lens": None,
+    "virtual-set": NEEDS_A_CAMERA,
 }
 
 #: The variable from the runtime's environment an example needs and what it names, for an example
