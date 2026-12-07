@@ -125,6 +125,7 @@ class CardImages:
                 ):
                     # The ring replaces its textures with ones the new size.
                     held.clear()
+                    self._newest[slot][0] = None
                 try:
                     landing = self._rings[slot][index].next_texture_for_this_frame(gpu, frame.width, frame.height)
                 except RuntimeError as refusal:

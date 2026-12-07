@@ -140,3 +140,18 @@ def test_a_slot_whose_element_names_another_card_forgets_its_mask(tmp_path: Path
     each_frame(ctx)
 
     assert shown(ctx) == "video-3", "the Presenter has no mask yet: the newest frame"
+
+
+def test_a_video_of_another_size_whose_copy_is_refused_shows_no_frame_of_the_size_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", lambda _: None)
+    element = CardElement("/World/Guest", video=Frame("small-1", timestamp_ns=1))
+    each_frame, ctx = a_render_of(element, tmp_path)
+    each_frame(ctx)
+    element.video.waiting.append(Frame("large-2", 16, 8, timestamp_ns=2))
+    ctx.gpu_limited_access.refusing = "copy"
+    each_frame(ctx)
+
+    draw = ctx.gpu_full_access.kernels[0].draws[-1]
+    assert draw["bindings"]["card_video_0"].width == 1, "the stand-in, not the frame of the size before"
