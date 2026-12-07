@@ -827,7 +827,7 @@ fn order_tensor_device_writes_ahead_of_the_kernel(
     for bound_surface_handle in bound_surface_handles {
         bound_surface_handle
             .get()
-            .order_tensor_device_writes_ahead_of_a_kernel_read(python)?;
+            .order_tensor_device_writes_ahead_of_a_read(python)?;
     }
     Ok(())
 }

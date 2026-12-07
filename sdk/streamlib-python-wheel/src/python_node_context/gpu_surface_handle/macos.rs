@@ -43,7 +43,7 @@ impl PythonGpuSurfaceHandle {
             .a_writable_tensor_capsule_went_out
             .load(std::sync::atomic::Ordering::SeqCst)
         {
-            return self.order_tensor_device_writes_ahead_of_a_kernel_read(python);
+            return self.order_tensor_device_writes_ahead_of_a_read(python);
         }
         let metal_writes_retired = if self
             .a_writable_metal_capsule_went_out_this_lock_scope
