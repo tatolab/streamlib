@@ -196,6 +196,18 @@ def SegmentBodyParts(
         for _ in mask_outputs
     ]
     background_seen = BackgroundSeen()
+    # The model input's standard deviation and mean, made on its device once.
+    colour_scaling: dict[Any, tuple[Any, Any]] = {}
+
+    def model_input_scaling(device: Any) -> tuple[Any, Any]:
+        import torch
+
+        if device not in colour_scaling:
+            colour_scaling[device] = (
+                torch.tensor(BODY_PARTS_MODEL_PIXEL_STD, device=device),
+                torch.tensor(BODY_PARTS_MODEL_PIXEL_MEAN, device=device),
+            )
+        return colour_scaling[device]
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
@@ -214,15 +226,16 @@ def SegmentBodyParts(
                 # The segmenter answers each class's score, NHWC; a softmax makes them how
                 # likely each pixel is to be each class.
                 likelihoods = torch.softmax(segmenter_now(pixels), dim=-1)
-                # Each pixel's colour as the segmenter saw it, from 0 to 1.
-                colour = pixels[0] * pixels.new_tensor(BODY_PARTS_MODEL_PIXEL_STD) + pixels.new_tensor(
-                    BODY_PARTS_MODEL_PIXEL_MEAN
-                )
-            background_shown = background_seen.background_shown_in(
-                1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND],
-                colour,
-                background_colour_tolerance.get(),
-            )
+                tolerance = background_colour_tolerance.get()
+                # Off, it neither remembers nor takes anything back, so it costs nothing.
+                background_shown = None
+                if tolerance > 0.0:
+                    # Each pixel's colour as the segmenter saw it, from 0 to 1.
+                    std, mean = model_input_scaling(pixels.device)
+                    colour = pixels[0] * std + mean
+                    background_shown = background_seen.background_shown_in(
+                        1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND], colour, tolerance
+                    )
             masks = body_part_masks_kept_at(
                 likelihoods,
                 smallest_region_kept_share.get(),
