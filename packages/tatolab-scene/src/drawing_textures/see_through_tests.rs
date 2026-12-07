@@ -174,7 +174,7 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out
 /// The faces drawn by each corner of `textures`.
 fn faces_of_each_corner(textures: &DrawingTextures) -> Vec<f32> {
     (0..textures.corner_count)
-        .map(|corner| textures.vertices[corner * FLOATS_PER_CORNER + FLOATS_PER_CORNER - 2])
+        .map(|corner| textures.vertices[corner * FLOATS_PER_CORNER + FACES_OFFSET])
         .collect()
 }
 

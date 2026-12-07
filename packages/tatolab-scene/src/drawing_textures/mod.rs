@@ -44,6 +44,8 @@ pub const DATA_TEXTURE_WIDTH: usize = 4096;
 /// normal, its texture coordinates, its triangle's normal, the faces of its triangle that are
 /// drawn, and the index of its mesh's point it is at.
 pub const FLOATS_PER_CORNER: usize = 14;
+/// Where in a corner's floats the faces of its triangle that are drawn are.
+pub const FACES_OFFSET: usize = 12;
 
 /// A corner's faces drawn: those its mesh's sides say.
 pub const FACES_OF_THE_MESH: f32 = 0.0;
@@ -379,21 +381,31 @@ fn mesh_record_count(drawing: &SceneDrawing) -> usize {
         + card_grid_count(drawing)
 }
 
+/// The faces `mesh` is laid out to draw, once for each layout: a double-sided see-through mesh
+/// is laid out twice, its faces turned away from the eye first, so its faces turned toward the
+/// eye are laid over them.
+fn faces_drawn(mesh: &DrawnMesh, see_through: bool) -> &'static [f32] {
+    if see_through && mesh.double_sided {
+        &[FACES_TURNED_AWAY, FACES_TURNED_TOWARD]
+    } else {
+        &[FACES_OF_THE_MESH]
+    }
+}
+
 /// How many corners `drawing`'s meshes, head occluders, camera backgrounds and camera cards
 /// hold, three to a triangle.
 fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .chain(&drawing.occluders)
-        .map(|mesh| mesh.positions.len())
+        .map(|mesh| mesh.positions.len() * faces_drawn(mesh, is_see_through(drawing, mesh)).len())
+        .chain(
+            drawing
+                .occluders
+                .iter()
+                .map(|occluder| occluder.positions.len()),
+        )
         .sum::<usize>()
-        + drawing
-            .meshes
-            .iter()
-            .filter(|mesh| mesh.double_sided && is_see_through(drawing, mesh))
-            .map(|mesh| mesh.positions.len())
-            .sum::<usize>()
         + drawing.backgrounds.len() * CORNERS_PER_BACKGROUND
         + card_grid_count(drawing) * CORNERS_PER_CARD
 }
@@ -680,31 +692,25 @@ impl DrawingTextures {
             }
             deformations_at.push([blend_shapes_at, skin_at]);
         }
-        let see_through = |(mesh, grid_kind): &(&DrawnMesh, DrawnGridKind)| {
+        let is_drawn_see_through = |(mesh, grid_kind): &(&DrawnMesh, DrawnGridKind)| {
             matches!(grid_kind, DrawnGridKind::Mesh) && is_see_through(drawing, mesh)
         };
         let (last, first): (Vec<_>, Vec<_>) = in_stage_order
             .iter()
             .zip(deformations_at)
-            .partition(|(grid, _)| see_through(grid));
+            .partition(|(grid, _)| is_drawn_see_through(grid));
         let first_see_through = first.len();
         let drawn = first.into_iter().chain(last);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
-        let mut see_through = Vec::new();
+        let mut see_through_corners = Vec::new();
         for (mesh_index, (&(mesh, grid_kind), [blend_shapes_at, skin_at])) in drawn.enumerate() {
             let framed = grid_kind.is_framed();
+            let see_through = mesh_index >= first_see_through;
             let first_corner = vertices.len() / FLOATS_PER_CORNER;
-            // A double-sided see-through mesh is laid out twice, its faces turned away from
-            // the eye first, so its faces turned toward the eye are laid over them.
-            let faces_drawn: &[f32] = if mesh_index < first_see_through {
-                &[FACES_OF_THE_MESH]
-            } else if mesh.double_sided {
-                &[FACES_TURNED_AWAY, FACES_TURNED_TOWARD]
-            } else {
-                &[FACES_OF_THE_MESH]
-            };
             let mut reach = Range3d::EMPTY;
-            for &faces in faces_drawn {
+            for (layout, &faces) in faces_drawn(mesh, see_through).iter().enumerate() {
+                // Where the mesh stands is taken from its first layout alone.
+                let placed = layout == 0 && (framed || see_through);
                 let mut corner_points = mesh.corner_points.iter();
                 // Each triangle's corners wind counter-clockwise around its front in the mesh's
                 // own space, so the normal of that front is the same for all three.
@@ -728,21 +734,26 @@ impl DrawingTextures {
                         vertices.extend(front);
                         vertices.push(faces);
                         vertices.push(corner_points.next().copied().unwrap_or_default() as f32);
+                        if !placed {
+                            continue;
+                        }
                         let in_the_stage = mesh.world.transform(position.map(f64::from).into());
                         if framed {
                             bounds.extend_by(in_the_stage);
                         }
-                        reach.extend_by(in_the_stage);
+                        if see_through {
+                            reach.extend_by(in_the_stage);
+                        }
                     }
                 }
             }
-            if mesh_index >= first_see_through {
+            if see_through {
                 let middle = if reach.is_empty() {
                     Vec3d::from([0.0; 3])
                 } else {
                     reach.midpoint()
                 };
-                see_through.push(SeeThroughCorners {
+                see_through_corners.push(SeeThroughCorners {
                     first_corner,
                     corner_count: vertices.len() / FLOATS_PER_CORNER - first_corner,
                     middle: middle.into(),
@@ -877,7 +888,7 @@ impl DrawingTextures {
                         .map(|background| background.path.clone()),
                 )
                 .collect(),
-            see_through,
+            see_through: see_through_corners,
         }
     }
 }
