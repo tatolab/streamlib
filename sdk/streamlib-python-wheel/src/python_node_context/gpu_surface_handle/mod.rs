@@ -163,7 +163,7 @@ impl PythonGpuSurfaceHandle {
                 "surface {:?} is a tensor storage buffer, whose CPU door is read-only: lock it \
                  with read_only=True to read its numbers, or edit it on the device through \
                  `__dlpack__`",
-                self.minted_surface_id
+                self.minted_surface_id.as_deref().unwrap_or_default()
             )));
         }
         self.refuse_a_pixel_door_on_a_tensor_surface()
