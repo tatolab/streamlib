@@ -111,11 +111,16 @@ class SceneStage:
         for an input that is not edited, a value of the wrong shape, a prim bound to no Preview
         Surface, or an input a texture feeds."""
 
-    def drive(self, prim_path: str, attribute: str, value: float | Sequence[float]) -> None:
+    def drive(
+        self,
+        prim_path: str,
+        attribute: str,
+        value: float | Sequence[float] | Sequence[tuple[float, float, float]],
+    ) -> None:
         """Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
-        saved: a number, or a transform's 16 numbers, row by row, which drive a `matrix4d`.
-        Raises `ValueError` for a prim the stage does not hold or an attribute of a type the
-        value does not drive."""
+        saved: a number, a transform's 16 numbers, row by row, which drive a `matrix4d`, or
+        points, three numbers each, which drive a `float3[]`. Raises `ValueError` for a prim the
+        stage does not hold or an attribute of a type the value does not drive."""
 
     def stop_driving(self, prim_path: str, attribute: str) -> None:
         """Stop driving the prim at `prim_path`'s `attribute`, so it takes its own value again."""

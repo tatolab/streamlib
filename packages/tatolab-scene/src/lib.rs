@@ -193,12 +193,15 @@ impl PySceneStage {
     }
 
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
-    /// saved: a number, or a transform's 16 numbers, row by row, which drive a `matrix4d`.
-    /// Raises `ValueError` for a prim the stage does not hold or an attribute of a type the
-    /// value does not drive.
+    /// saved: a number, a transform's 16 numbers, row by row, which drive a `matrix4d`, or
+    /// points, three numbers each, which drive a `float3[]`. Raises `ValueError` for a prim the
+    /// stage does not hold or an attribute of a type the value does not drive.
     fn drive(&self, prim_path: &str, attribute: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let value = match value.extract::<f64>() {
             Ok(number) => scene_stage::WiredValue::Number(number),
+            Err(_) if value.extract::<Vec<[f64; 3]>>().is_ok() => {
+                scene_stage::WiredValue::Points(value.extract()?)
+            }
             Err(_) => {
                 let numbers: Vec<f64> = value.extract()?;
                 scene_stage::WiredValue::Transform(numbers.try_into().map_err(

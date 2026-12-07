@@ -19,6 +19,7 @@ from test_scene_node import (
     A_ROOM_USDA,
     PAINTED_ROOM_ASSET,
     ROOM_ASSET,
+    PointsPin,
     PrimInputs,
     ProjectContext,
     a_lens_scene,
@@ -44,8 +45,8 @@ def test_a_wire_into_a_pose_operation_marks_that_part_of_the_pose_with_its_eleme
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_ROOM_USDA, ROOM_ASSET)
     wired.elements = [
-        PrimInput(prim="/World/Chair", attribute="label", value=None),
-        PrimInput(prim="/World/Chair", attribute="xformOp:translate", value=2.0),
+        PrimInput(points=PointsPin(), prim="/World/Chair", attribute="label", value=None),
+        PrimInput(points=PointsPin(), prim="/World/Chair", attribute="xformOp:translate", value=2.0),
     ]
 
     each_frame(ctx)
@@ -59,7 +60,7 @@ def test_a_wire_into_a_pose_operation_the_prim_does_not_list_marks_no_part_of_it
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_ROOM_USDA, ROOM_ASSET)
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="xformOp:scale", value=2.0)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Chair", attribute="xformOp:scale", value=2.0)]
 
     each_frame(ctx)
 
@@ -73,8 +74,8 @@ def test_a_wired_attribute_shown_under_its_own_name_is_marked_with_the_element_t
 ):
     each_frame, ctx, _, _, wired = a_lens_scene(tmp_path)
     wired.elements = [
-        PrimInput(prim="/World/Lens", attribute="tint", value=0.2),
-        PrimInput(prim="/World/Lens", attribute="tint", value=0.4),
+        PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.2),
+        PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.4),
     ]
 
     each_frame(ctx)
@@ -88,10 +89,10 @@ def test_a_wire_on_a_material_inputs_name_is_warned_of_once_and_neither_shown_no
     tmp_path: Path, logged: "list[str]", warned: "list[str]"
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_PAINTED_ROOM_USDA, PAINTED_ROOM_ASSET)
-    wired.elements = [PrimInput(prim="/World/Wall", attribute="diffuseColor", value=0.9)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Wall", attribute="diffuseColor", value=0.9)]
 
     each_frame(ctx)
-    wired.elements = [PrimInput(prim="/World/Wall", attribute="diffuseColor", value=0.1)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Wall", attribute="diffuseColor", value=0.1)]
     each_frame(ctx)
 
     wall = next(row for row in ctx.contents_reports[-1] if row["path"] == "/World/Wall")
@@ -109,7 +110,7 @@ def test_a_wire_on_a_material_input_a_texture_feeds_is_warned_of_and_not_marked(
     tmp_path: Path, logged: "list[str]", warned: "list[str]"
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_PAINTED_ROOM_USDA, PAINTED_ROOM_ASSET)
-    wired.elements = [PrimInput(prim="/Looks/Painted/Surface", attribute="inputs:roughness", value=0.9)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/Looks/Painted/Surface", attribute="inputs:roughness", value=0.9)]
 
     each_frame(ctx)
     each_frame(ctx)
@@ -131,11 +132,11 @@ def test_an_element_put_ahead_of_a_driving_one_hands_the_rows_on_again_with_its_
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_ROOM_USDA, ROOM_ASSET)
-    driving = PrimInput(prim="/World/Chair", attribute="xformOp:translate", value=2.0)
+    driving = PrimInput(points=PointsPin(), prim="/World/Chair", attribute="xformOp:translate", value=2.0)
     wired.elements = [driving]
     each_frame(ctx)
 
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="label"), driving]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Chair", attribute="label"), driving]
     each_frame(ctx)
 
     assert ctx.contents_reports[-1][-1]["wired"] == {"translate": {"input": "prim_inputs", "element": 1}}
@@ -145,7 +146,7 @@ def test_a_wire_on_the_material_shaders_input_marks_that_input_on_every_prim_bou
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_PAINTED_ROOM_USDA, PAINTED_ROOM_ASSET)
-    wired.elements = [PrimInput(prim="/Looks/Painted/Surface", attribute="inputs:diffuseColor", value=0.9)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/Looks/Painted/Surface", attribute="inputs:diffuseColor", value=0.9)]
 
     each_frame(ctx)
 
@@ -195,7 +196,7 @@ def test_an_animations_row_shows_each_blend_shape_weight_and_marks_the_one_a_wir
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_CHARACTER_USDA, CHARACTER_ASSET)
-    wired.elements = [PrimInput(prim="/Character/Animation", attribute="blendShape:smile", value=0.2)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/Character/Animation", attribute="blendShape:smile", value=0.2)]
 
     each_frame(ctx)
 
@@ -216,7 +217,7 @@ def test_a_gltf_faces_row_shows_a_weight_for_each_arkit_blend_shape_and_marks_th
     ctx = ProjectContext({FACE_ASSET.asset: face})
     wired = PrimInputs()
     each_frame, _, _, _ = a_scene_node(FACE_ASSET, prim_inputs=wired)
-    wired.elements = [PrimInput(prim="/Scene/Face", attribute="blendShape:jawOpen", value=0.6)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/Scene/Face", attribute="blendShape:jawOpen", value=0.6)]
 
     each_frame(ctx)
 
@@ -250,7 +251,7 @@ def test_a_skeletons_row_shows_each_joints_pose_and_marks_the_one_a_transform_po
 ):
     each_frame, ctx, wired = a_room(tmp_path, A_LEG_USDA, LEG_ASSET)
     wired.elements = [
-        PrimInput(prim="/Character/Skeleton", attribute="joint:Hip:Knee", transform=Transform(A_BENT_KNEE))
+        PrimInput(points=PointsPin(), prim="/Character/Skeleton", attribute="joint:Hip:Knee", transform=Transform(A_BENT_KNEE))
     ]
 
     each_frame(ctx)

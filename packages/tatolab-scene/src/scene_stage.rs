@@ -17,10 +17,10 @@ use openusd::{gf, sdf, tf, usd, vt};
 use crate::gltf_scene_layer::{BLEND_SHAPE_WEIGHT_NAMESPACE, usda_of_the_gltf_scene};
 use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
-    BoundDeformations, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
-    JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER,
-    blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage, joint_poses_of,
-    texture_feeding, world_transform,
+    BoundDeformations, DecodedTextures, EDITABLE_INPUTS, EditableInput, FACE_POINTS,
+    HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing,
+    XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage,
+    joint_poses_of, texture_feeding, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -109,8 +109,9 @@ fn a_new_geometry_generation() -> u64 {
 }
 
 /// Whether a wire on `attribute` leaves every mesh's points, blend shapes and skin as they are:
-/// a blend shape's weight, a joint's pose, a transform operation, a material input or a face
-/// anchor's head transform, which a wire drives every frame. Any other may change them.
+/// a blend shape's weight, a joint's pose, a transform operation, a material input, or a face
+/// anchor's head transform or face points, which a wire drives every frame. Any other may change
+/// them.
 fn leaves_the_geometry_as_it_is(attribute: &str) -> bool {
     [
         BLEND_SHAPE_WEIGHT_NAMESPACE,
@@ -123,7 +124,7 @@ fn leaves_the_geometry_as_it_is(attribute: &str) -> bool {
         attribute
             .strip_prefix(namespace)
             .is_some_and(|rest| rest.starts_with(':'))
-    }) || attribute == HEAD_TRANSFORM
+    }) || [HEAD_TRANSFORM, FACE_POINTS].contains(&attribute)
 }
 
 /// What an edit sets of a prim's pose: each part it names, the others kept as they compose.
@@ -164,12 +165,15 @@ pub enum DrivenValue {
 }
 
 /// What a wire drives an attribute with.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum WiredValue {
     /// A number.
     Number(f64),
     /// A transform, as a Transform pin carries it: 16 numbers row by row, multiplying a column.
     Transform([f64; 16]),
+    /// Points, three numbers each, as a Tensor pin carries them, such as Face landmarks'
+    /// face points.
+    Points(Vec<[f64; 3]>),
 }
 
 impl From<f64> for WiredValue {
@@ -598,8 +602,8 @@ impl SceneStage {
     ///
     /// A number drives a scalar attribute, each component of a three-component one or of an
     /// array of them, and one the prim lacks, which is made a `double`, or a `double3` for its
-    /// translate so a later move still composes. A transform drives a `matrix4d`, made one where
-    /// the prim lacks it. Refuses an attribute of any other type.
+    /// translate so a later move still composes. A transform drives a `matrix4d`, and points a
+    /// `float3[]`, made one where the prim lacks it. Refuses an attribute of any other type.
     pub fn drive(
         &self,
         prim_path: &str,
@@ -622,7 +626,39 @@ impl SceneStage {
             WiredValue::Transform(numbers) => {
                 self.drive_transform(&prim, prim_path, attribute, declared, numbers)
             }
+            WiredValue::Points(points) => {
+                self.drive_points(&prim, prim_path, attribute, declared, &points)
+            }
         }
+    }
+
+    /// Drive `prim`'s `attribute`, declared `declared` or not at all, to `points`, as a
+    /// `float3[]`.
+    fn drive_points(
+        &self,
+        prim: &usd::Prim,
+        prim_path: &str,
+        attribute: &str,
+        declared: Option<String>,
+        points: &[[f64; 3]],
+    ) -> Result<(), SceneRefusal> {
+        if let Some(type_name) = declared.filter(|type_name| type_name != POINTS) {
+            return Err(SceneRefusal::NotDrivenByPoints {
+                path: prim_path.to_owned(),
+                attribute: attribute.to_owned(),
+                type_name,
+            });
+        }
+        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+        let points: Vec<gf::Vec3f> = points
+            .iter()
+            .map(|point| gf::Vec3f::from(point.map(|component| component as f32)))
+            .collect();
+        prim.create_attribute(attribute, POINTS)
+            .map_err(SceneRefusal::authoring)?
+            .set(points)
+            .map_err(SceneRefusal::authoring)?;
+        Ok(())
     }
 
     /// Drive `prim`'s `attribute`, declared `declared` or not at all, to the transform `numbers`
@@ -886,6 +922,9 @@ fn author_triple(prim: &usd::Prim, operation: &str, value: [f64; 3]) -> Result<(
 
 /// The type a transform drives.
 const MATRIX: &str = "matrix4d";
+
+/// The type points drive.
+const POINTS: &str = "float3[]";
 
 /// The attribute types a wired number drives, by how the number is written into each.
 #[derive(Debug, Clone, Copy)]

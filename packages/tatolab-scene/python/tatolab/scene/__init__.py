@@ -19,20 +19,26 @@ import shutil
 import tempfile
 import time
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from numbers import Real
+from collections.abc import Sequence
 from typing import Annotated, Any, Callable, Mapping, NamedTuple
+
+import numpy
 
 from tatolab.stream import (
     Asset,
     AssetMedia,
     Description,
     Input,
+    InputPin,
     NodeContentsRow,
     OutputPin,
     PinGroup,
     RuntimeContextLimitedAccess,
+    StreamDelivery,
+    Tensor,
     Transform,
     WiredProperty,
     log,
@@ -41,7 +47,7 @@ from tatolab.stream import (
 
 from . import _native
 from .scene_render import SceneRender
-from .scene_state import SceneState
+from .scene_state import Points, SceneState, WiredValue
 
 __all__ = ["PrimInput", "Scene", "SceneRender", "SceneState"]
 
@@ -93,33 +99,84 @@ class PrimInput:
             "prim lacks is made a matrix4d."
         ),
     ] = None
+    points: InputPin[
+        Annotated[
+            Tensor,
+            StreamDelivery("newest"),
+            Description(
+            "Points that drive a float3[] attribute, live, as a Face landmarks node's "
+            "`face_points` drive a face anchor's `facePoints`, so a head occluder under it hides "
+            "what is behind the face. The Tensor's `points` hold three numbers for each point. "
+            "One the prim lacks is made a float3[]. The last points it was handed drive it "
+            "until new ones come."
+            ),
+        ]
+    ] = field(kw_only=True)
 
 
 #: A prim attribute a wire drives, by the prim's path and the attribute's name.
 _DrivenAttribute = tuple[str, str]
 
+#: The attribute of a Tensor wired into an element's `points` that holds them, as Face
+#: landmarks' `face_points` names it.
+POINTS_TENSOR_NAME = "points"
 
-def the_attributes_the_wires_drive(elements: "tuple[PrimInput, ...]") -> "dict[_DrivenAttribute, float | tuple[float, ...]]":
-    """What each element of `prim_inputs` naming a prim, an attribute and a transform or a
-    number drives, its transform over its number, a later element winning over an earlier one
-    that drives the same attribute."""
-    wired: "dict[_DrivenAttribute, float | tuple[float, ...]]" = {}
-    for element in elements:
+
+def points_of(tensor: Tensor) -> "Points | None":
+    """The points `tensor`'s `points` hold, three numbers each, or None for a Tensor without them
+    or whose numbers are not a whole number of points."""
+    attribute = tensor.get(POINTS_TENSOR_NAME)
+    if attribute is None:
+        return None
+    # A GPU attribute is read through a copy on the CPU; a CPU one in place.
+    to_the_cpu = getattr(attribute, "cpu", None)
+    if to_the_cpu is None:
+        numbers = numpy.array(numpy.from_dlpack(attribute), dtype=numpy.float64).ravel()
+    else:
+        with to_the_cpu() as rows:
+            numbers = numpy.array(rows, dtype=numpy.float64).ravel()
+    if not numbers.size or numbers.size % 3:
+        return None
+    return tuple((x, y, z) for x, y, z in numbers.reshape(-1, 3).tolist())
+
+
+def numbers_of(value: WiredValue) -> "tuple[float, ...]":
+    """Every number a wired value holds."""
+    if isinstance(value, tuple):
+        return tuple(number for part in value for number in (part if isinstance(part, tuple) else (part,)))
+    return (value,)
+
+
+def the_attributes_the_wires_drive(
+    elements: "tuple[PrimInput, ...]", held_points: "Sequence[Points | None]" = ()
+) -> "dict[_DrivenAttribute, WiredValue]":
+    """What each element of `prim_inputs` naming a prim, an attribute and a transform, points
+    `held_points` holds for it, or a number drives, its transform over its points over its
+    number, a later element winning over an earlier one that drives the same attribute."""
+    wired: "dict[_DrivenAttribute, WiredValue]" = {}
+    for index, element in enumerate(elements):
         if not (element.prim and element.attribute):
             continue
+        points = held_points[index] if index < len(held_points) else None
         if element.transform is not None:
             wired[(element.prim, element.attribute)] = tuple(float(number) for number in element.transform.numbers)
+        elif points is not None:
+            wired[(element.prim, element.attribute)] = points
         elif element.value is not None:
             wired[(element.prim, element.attribute)] = float(element.value)
     return wired
 
 
-def the_elements_driving(elements: "tuple[PrimInput, ...]") -> "dict[_DrivenAttribute, int]":
+def the_elements_driving(
+    elements: "tuple[PrimInput, ...]", held_points: "Sequence[Points | None]" = ()
+) -> "dict[_DrivenAttribute, int]":
     """Which element of `prim_inputs` drives each attribute, by its index: the one whose
-    transform or number `the_attributes_the_wires_drive` takes."""
+    transform, points or number `the_attributes_the_wires_drive` takes."""
     driving: "dict[_DrivenAttribute, int]" = {}
     for index, element in enumerate(elements):
-        if element.prim and element.attribute and (element.transform is not None or element.value is not None):
+        points = held_points[index] if index < len(held_points) else None
+        wires_something = element.transform is not None or points is not None or element.value is not None
+        if element.prim and element.attribute and wires_something:
             driving[(element.prim, element.attribute)] = index
     return driving
 
@@ -394,7 +451,10 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "`overrides`. Take the element out and the prim keeps its own value. Wire a "
         "Transform into an element's `transform` instead, such as Face landmarks' "
         "`head_transform`, and it drives a `matrix4d`, such as a FaceAnchor's "
-        "`headTransform`, over the element's number.\n\n"
+        "`headTransform`, over the element's number. Wire a Tensor of points into its `points`, "
+        "such as Face landmarks' `face_points`, and they drive a `float3[]`, such as a "
+        "FaceAnchor's `facePoints`, which a HeadOccluder under it hides what is behind the "
+        "face with.\n\n"
         "A character's blend shapes are weighed by numbers wired into the "
         "`blendShape:<name>` attribute of its mesh, or of the node above it, such as "
         "`blendShape:jawOpen`, and its skeleton's joints are posed by Transforms wired into "
@@ -466,7 +526,8 @@ def Scene(
     on_their_way_until = 0.0
     editor_named = False
     # What the open stage's wired layer drives each attribute to.
-    driving: "dict[_DrivenAttribute, float | tuple[float, ...]]" = {}
+    driving: "dict[_DrivenAttribute, WiredValue]" = {}
+    held_points: "dict[int, Points]" = {}
     # Why each attribute a wire names is not driven, so each reason is logged once.
     not_driven: "dict[_DrivenAttribute, str]" = {}
     # Each driven attribute whose row shows another property by its name, logged once.
@@ -549,10 +610,23 @@ def Scene(
         unshown_wires.add((prim, attribute))
         log.warning(f"Scene's `prim_inputs` element {element} drives {attribute!r} of {prim}, which its contents do not show. {why}")
 
+    def the_elements_and_their_points() -> "tuple[tuple[PrimInput, ...], list[Points | None]]":
+        """The elements of `prim_inputs`, and the points each holds: the newest its `points`
+        handed it, or the last before them, which drive its attribute until new ones come."""
+        elements = prim_inputs.get()
+        for index, element in enumerate(elements):
+            frame = element.points.read()
+            points = None if frame is None else points_of(frame)
+            if points is not None:
+                held_points[index] = points
+        for index in [index for index in held_points if index >= len(elements)]:
+            del held_points[index]
+        return elements, [held_points.get(index) for index in range(len(elements))]
+
     def drive_the_wired_attributes(
-        stage: _native.SceneStage, wired: "dict[_DrivenAttribute, float | tuple[float, ...]]"
+        stage: _native.SceneStage, wired: "dict[_DrivenAttribute, WiredValue]"
     ) -> bool:
-        """Drive each attribute in `wired` to its number or transform on `stage`, and let go of
+        """Drive each attribute in `wired` to its number, transform or points on `stage`, and let go of
         each it drove that `wired` leaves out; whether anything it drives changed."""
         changed = False
         for attribute in [attribute for attribute in driving if attribute not in wired]:
@@ -566,7 +640,7 @@ def Scene(
             if driving.get(attribute) == value:
                 continue
             try:
-                numbers = value if isinstance(value, tuple) else (value,)
+                numbers = numbers_of(value)
                 if not all(math.isfinite(number) for number in numbers):
                     # No stage value, nor the state a Scene Render reads, holds one.
                     raise ValueError(f"a wired number must be finite, and this one is {value}")
@@ -606,7 +680,7 @@ def Scene(
             last_looked_at, last_looked_for = now, wanted
             look(ctx)
         elif opened is not None and drive_the_wired_attributes(
-            opened.stage, the_attributes_the_wires_drive(prim_inputs.get())
+            opened.stage, the_attributes_the_wires_drive(*the_elements_and_their_points())
         ):
             edited_since_the_prims_were_handed_on = True
         # Sent at every drive, so a node linked after the stage opened draws it at once.
@@ -627,9 +701,9 @@ def Scene(
             ctx.edit_contents_with(edit_the_contents)
             editor_named = True
         chosen = scene.get()
-        elements = prim_inputs.get()
-        wired = the_attributes_the_wires_drive(elements)
-        driving_elements = the_elements_driving(elements)
+        elements, points = the_elements_and_their_points()
+        wired = the_attributes_the_wires_drive(elements, points)
+        driving_elements = the_elements_driving(elements, points)
 
         def marks() -> "dict[_DrivenAttribute, int]":
             return {attribute: driving_elements[attribute] for attribute in driving if attribute in driving_elements}

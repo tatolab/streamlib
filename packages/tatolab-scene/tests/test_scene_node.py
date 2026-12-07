@@ -61,6 +61,17 @@ class ValueInput:
         return self.value
 
 
+class PointsPin:
+    """An element's `points` pin, handing on each Tensor wired into it once, then nothing until
+    the next comes."""
+
+    def __init__(self, *tensors: Any) -> None:
+        self.tensors = list(tensors)
+
+    def read(self) -> Any:
+        return self.tensors.pop(0) if self.tensors else None
+
+
 class PrimInputs:
     """A Scene's `prim_inputs`, its elements as a person or an agent sets and wires them."""
 
@@ -552,14 +563,15 @@ def a_lens_scene(tmp_path: Path) -> "tuple[Any, ProjectContext, ValueInput, Reco
     return each_frame, ctx, overrides, prims, wired
 
 
-def test_the_scene_declares_prim_inputs_whose_elements_name_a_prim_an_attribute_and_a_number_or_transform():
+def test_the_scene_declares_prim_inputs_whose_elements_name_a_prim_an_attribute_and_a_number_transform_or_points():
     (group,) = Scene.pin_groups
 
     assert group.name == "prim_inputs"
-    assert [member.port for member in group.members] == ["prim", "attribute", "value", "transform"]
+    assert [member.port for member in group.members] == ["prim", "attribute", "value", "transform", "points"]
     declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in group.members}
     assert declared["value"]["pin_type"]["pin_type"] == {"type": "float"}
     assert declared["transform"]["pin_type"]["pin_type"] == {"type": "transform"}
+    assert declared["points"]["pin_type"]["pin_type"] == {"type": "tensor"}
     assert all(slot_input["description"] for slot_input in group.declared["inputs"]), group.declared
 
 
@@ -569,9 +581,9 @@ def test_a_wired_number_drives_the_prims_attribute_live_and_saves_nothing(
     each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
     each_frame(ctx)
 
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.5)]
     each_frame(ctx)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.8)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.8)]
     each_frame(ctx)
     each_frame(ctx)
 
@@ -591,7 +603,7 @@ def test_wires_into_an_unbound_prims_attributes_named_as_material_inputs_are_in_
     each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
 
     wired.elements = [
-        PrimInput(prim="/World/Lens", attribute=name, value=0.5) for name in tatolab.scene.MATERIAL_PROPERTIES
+        PrimInput(points=PointsPin(), prim="/World/Lens", attribute=name, value=0.5) for name in tatolab.scene.MATERIAL_PROPERTIES
     ]
     each_frame(ctx)
 
@@ -602,12 +614,12 @@ def test_wires_into_an_unbound_prims_attributes_named_as_material_inputs_are_in_
 
 def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path, logged: "list[str]"):
     each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.5)]
     each_frame(ctx)
 
     wired.elements = []
     each_frame(ctx)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=None)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=None)]
     each_frame(ctx)
 
     assert [write[-1] for write in prims.writes] == [
@@ -621,7 +633,7 @@ def test_a_wire_survives_the_stage_opening_again_for_a_change_of_its_overrides(
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.25)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.25)]
     each_frame(ctx)
 
     overrides.value = '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        color3f tint = (0, 1, 0)\n    }\n}\n'
@@ -635,7 +647,7 @@ def test_an_edit_while_a_wire_drives_the_prim_answers_overrides_without_the_wire
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.75)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.75)]
     each_frame(ctx)
 
     answered = ctx.editor({"path": "/World/Lens", "properties": {"translate": [1, 2, 3]}})
@@ -651,8 +663,8 @@ def test_a_wire_into_an_attribute_no_number_drives_warns_once_and_leaves_the_nod
 ):
     each_frame, ctx, _, prims, wired = a_lens_scene(tmp_path)
     wired.elements = [
-        PrimInput(prim="/World/Lens", attribute="label", value=1.0),
-        PrimInput(prim="/World/Sofa", attribute="tint", value=1.0),
+        PrimInput(points=PointsPin(), prim="/World/Lens", attribute="label", value=1.0),
+        PrimInput(points=PointsPin(), prim="/World/Sofa", attribute="tint", value=1.0),
     ]
 
     each_frame(ctx)
@@ -669,7 +681,7 @@ def test_an_edit_that_opens_the_stage_again_keeps_the_wired_number_driving_it(
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.5)]
     each_frame(ctx)
 
     overrides.value = '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        color3f tint = (0, 1, 0)\n    }\n}\n'
@@ -689,7 +701,7 @@ def test_a_wire_into_an_attribute_named_translate_leaves_the_prims_place_as_it_i
     ctx = ProjectContext({ROOM_ASSET.asset: room})
     wired = PrimInputs()
     each_frame, _, _, _ = a_scene_node(ROOM_ASSET, prim_inputs=wired)
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="translate", value=9.0)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Chair", attribute="translate", value=9.0)]
 
     each_frame(ctx)
 
@@ -716,7 +728,7 @@ def test_a_scene_sends_its_stage_at_every_look_with_its_edits_and_wired_numbers(
     assert stage.writes == [SceneState(str(room)), SceneState(str(room))]
 
     ctx.editor(MOVE_THE_CHAIR)
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=2.0)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Chair", attribute="weight", value=2.0)]
     each_frame(ctx)
 
     sent = stage.writes[-1]
@@ -733,7 +745,7 @@ def test_a_wired_number_that_is_not_finite_warns_and_the_stage_is_still_sent(
     ctx = ProjectContext({ROOM_ASSET.asset: room})
     wired, stage = PrimInputs(), RecordingOutputPin()
     each_frame, _, _, _ = a_scene_node(ROOM_ASSET, prim_inputs=wired, stage=stage)
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=float("inf"))]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Chair", attribute="weight", value=float("inf"))]
     each_frame(ctx)
 
     assert any("must be finite" in warning for warning in warned), warned
@@ -892,7 +904,7 @@ def test_a_wired_transform_drives_a_face_anchors_head_transform_over_a_number_an
     each_frame(ctx)
 
     head = a_head_transform(40.0)
-    wired.elements = [PrimInput(prim="/World/Face", attribute="headTransform", value=0.5, transform=head)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Face", attribute="headTransform", value=0.5, transform=head)]
     each_frame(ctx)
 
     driven = stage.writes[-1].driven

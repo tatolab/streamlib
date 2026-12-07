@@ -66,7 +66,7 @@ from .scene_render_card_images import (
     CardImages,
     card_slots_of,
 )
-from .scene_state import SceneState
+from .scene_state import SceneState, WiredValue
 
 __all__ = ["SceneRender"]
 
@@ -166,7 +166,7 @@ class _OpenedStage:
             ]
         for prim, attribute in let_go:
             self.stage.stop_driving(prim, attribute)
-        driven: "list[tuple[str, str, float | tuple[float, ...]]]" = []
+        driven: "list[tuple[str, str, WiredValue]]" = []
         for (prim, attribute), value in wanted.items():
             try:
                 self.stage.drive(prim, attribute, value)
@@ -421,7 +421,11 @@ class CameraCardImages:
         "of glasses, and is not drawn itself: it sits just behind the head's centre, `radii` "
         "long (7.6, 11 and 7 cm unless set), just inside the temples and behind the eyes and "
         "the nose's bridge, so glasses arms resting on the temples hide on the far side; its own "
-        "transform moves it from there, turning about the anchor's point."
+        "transform moves it from there, turning about the anchor's point. Wire the Face "
+        "landmarks node's `face_points` into an element of `prim_inputs` as the `points` of the "
+        "anchor's `facePoints`, and the occluder takes the face's own surface too, 3 mm behind "
+        "the skin, so the brow, the eye sockets and the nose hide the front of a far glasses "
+        "arm while what rests on the face still shows."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)

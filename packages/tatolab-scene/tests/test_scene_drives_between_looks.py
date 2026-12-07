@@ -20,6 +20,7 @@ from tatolab.scene import PrimInput, Scene
 from test_scene_node import (
     A_ROOM_USDA,
     ROOM_ASSET,
+    PointsPin,
     PrimInputs,
     ProjectContext,
     RecordingOutputPin,
@@ -80,7 +81,7 @@ def test_a_wired_number_reaches_the_stage_sent_at_the_next_frame_and_its_prims_a
     each_frame(ctx)
     opened_reports, opened_writes = len(ctx.contents_reports), len(prims.writes)
 
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=3.0)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Chair", attribute="weight", value=3.0)]
     clock.seconds += 0.016
     each_frame(ctx)
 
@@ -89,7 +90,7 @@ def test_a_wired_number_reaches_the_stage_sent_at_the_next_frame_and_its_prims_a
         "the prims wait for the look"
     )
 
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=4.0)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Chair", attribute="weight", value=4.0)]
     clock.seconds += 0.016
     each_frame(ctx)
     assert stage.writes[-1].driven == (("/World/Chair", "weight", 4.0),)
@@ -158,12 +159,12 @@ def test_an_edit_between_looks_is_sent_with_the_newest_wired_number_and_handed_o
     tmp_path: Path, clock: SteppedClock, quiet: None
 ):
     each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+    wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=0.5)]
     each_frame(ctx)
     clock.seconds += 0.016
     answered = ctx.editor({"path": "/World/Lens", "properties": {"translate": [1, 2, 3]}})
     for tint in (0.6, 0.7):
-        wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=tint)]
+        wired.elements = [PrimInput(points=PointsPin(), prim="/World/Lens", attribute="tint", value=tint)]
         clock.seconds += 0.016
         each_frame(ctx)
     handed_on = len(prims.writes)
