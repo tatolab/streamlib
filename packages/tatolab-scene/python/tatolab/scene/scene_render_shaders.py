@@ -137,6 +137,9 @@ struct VertexToFragment {
     nointerpolation int material : MATERIAL;
     nointerpolation float3 display_color : DISPLAY_COLOR;
     nointerpolation float double_sided : DOUBLE_SIDED;
+    // Which of its mesh's faces the corner draws: FACES_OF_THE_MESH, or, for a double-sided
+    // see-through mesh laid out twice, FACES_TURNED_AWAY or FACES_TURNED_TOWARD the eye.
+    nointerpolation float faces : FACES;
     // The normal of the corner's triangle on its front, the side its corners wind
     // counter-clockwise around in the mesh's own space, in the stage's space.
     nointerpolation float3 face_normal : FACE_NORMAL;
@@ -248,7 +251,8 @@ float3 towards_the_eye(VertexToFragment fragment) {
 }
 
 // Drop a fragment of a camera card, its shadow or a camera background outside its mask, a fragment of a
-// single-sided mesh's triangle that faces away from the eye, as a viewer culls it, and one its
+// single-sided mesh's triangle that faces away from the eye, as a viewer culls it, one of the
+// faces a double-sided see-through mesh's other layout draws, and one its
 // material cuts away: below its opacity threshold, or, for a blended
 // material, where it is wholly transparent.
 void discard_what_is_not_drawn(VertexToFragment fragment) {
@@ -258,9 +262,12 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
         if (mask < 0.5) discard;
         return;
     }
-    if (fragment.double_sided < 0.5 && dot(fragment.face_normal, towards_the_eye(fragment)) < 0.0) {
-        discard;
-    }
+    bool turned_toward = dot(fragment.face_normal, towards_the_eye(fragment)) >= 0.0;
+    if (fragment.double_sided < 0.5 && !turned_toward) discard;
+    // A double-sided see-through mesh is laid out twice, so its faces turned away from the eye
+    // are drawn before, and seen through, those turned toward it.
+    if (fragment.faces > 1.5 && !turned_toward) discard;
+    if (fragment.faces > 0.5 && fragment.faces < 1.5 && turned_toward) discard;
     if (fragment.material < 0) return;
     uint record = material_record(fragment.material);
     float threshold = texel_of(records, record).x;
@@ -317,6 +324,8 @@ struct Corner {
     [[vk::location(3)]] float3 front : FRONT;
     // The index of its mesh's point it is at, which the mesh's blend shapes move.
     [[vk::location(4)]] float point : POINT;
+    // Which of its mesh's faces it draws, as `VertexToFragment.faces` says.
+    [[vk::location(5)]] float faces : FACES;
 };
 
 // Move `position` and turn `normal` by each blend shape of the mesh whose record is at
@@ -380,6 +389,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.material = -1;
     output.display_color = float3(1.0, 1.0, 1.0);
     output.double_sided = 1.0;
+    output.faces = corner.faces;
     output.face_normal = float3(0.0, 0.0, 1.0);
     output.camera_depth = 0.0;
     output.mesh = 0.0;

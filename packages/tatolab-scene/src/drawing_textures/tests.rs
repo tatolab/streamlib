@@ -90,7 +90,20 @@ fn each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_an
     assert_eq!(
         corner(&textures, 1),
         [
-            1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            FACES_OF_THE_MESH,
+            0.0
         ]
     );
     assert_eq!(corner(&textures, 2)[7..9], [0.0, 1.0]);

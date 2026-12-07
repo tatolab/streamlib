@@ -21,6 +21,7 @@ from scene_render_stand_ins import (
     THE_FLOOR_RAISED,
     EditorViewInputs,
     ValueInput,
+    a_camera_at,
     a_scene_render,
     geometry,
     the_room,
@@ -33,7 +34,7 @@ from tatolab.scene.scene_render_shaders import (
     SCENE_RENDER_VERTEX_SLANG,
     card_binding_names,
 )
-from tatolab.stream import Transform, Vector3
+from tatolab.stream import Vector3
 
 
 def test_the_scene_render_declares_a_scene_input_and_a_render_and_a_depth_picture():
@@ -484,19 +485,6 @@ def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(t
         ("drive", "/World/Floor", "glow"),
     ]
     assert opened.state == SceneState(room, THE_FLOOR_RAISED, driven)
-
-
-def a_camera_at(eye: "tuple[float, float, float]", target: "tuple[float, float, float]") -> Transform:
-    """The world transform of a camera at `eye` facing `target` with +Y up, as Studio's orbit
-    sets `view_camera`: a Transform multiplying a column, row by row."""
-    eye_at, target_at = numpy.array(eye, float), numpy.array(target, float)
-    back = (eye_at - target_at) / numpy.linalg.norm(eye_at - target_at)
-    right = numpy.cross([0.0, 1.0, 0.0], back)
-    right /= numpy.linalg.norm(right)
-    up = numpy.cross(back, right)
-    world = numpy.identity(4)
-    world[:3, 0], world[:3, 1], world[:3, 2], world[:3, 3] = right, up, back, eye_at
-    return Transform(tuple(world.flatten().tolist()))
 
 
 def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") -> "tuple[float, float]":

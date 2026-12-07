@@ -5,8 +5,8 @@
 //! so a whole scene draws in one draw call whatever it holds:
 //!
 //! - the vertices, `FLOATS_PER_CORNER` floats a corner: its position and the index of its mesh,
-//!   its normal, its texture coordinates, the normal of its triangle in its mesh's space, and
-//!   the index of the mesh's point it is at;
+//!   its normal, its texture coordinates, the normal of its triangle in its mesh's space, the
+//!   faces of its triangle that are drawn, and the index of the mesh's point it is at;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index,
 //!   camera card or background number, display colour and kind and where its blend shapes
 //!   and joints are, then each material's inputs, then each light, then each mesh's blend
@@ -41,9 +41,16 @@ use crate::scene_refusal::SceneRefusal;
 pub const DATA_TEXTURE_WIDTH: usize = 4096;
 
 /// How many floats a corner takes in the vertices: its position and its mesh's index, its
-/// normal, its texture coordinates, its triangle's normal, and the index of its mesh's point
-/// it is at.
-pub const FLOATS_PER_CORNER: usize = 13;
+/// normal, its texture coordinates, its triangle's normal, the faces of its triangle that are
+/// drawn, and the index of its mesh's point it is at.
+pub const FLOATS_PER_CORNER: usize = 14;
+
+/// A corner's faces drawn: those its mesh's sides say.
+pub const FACES_OF_THE_MESH: f32 = 0.0;
+/// A corner's faces drawn: only a face turned away from the eye.
+pub const FACES_TURNED_AWAY: f32 = 1.0;
+/// A corner's faces drawn: only a face turned toward the eye.
+pub const FACES_TURNED_TOWARD: f32 = 2.0;
 
 /// The most triangles a Scene Render draws, so its vertices stay under 300 MB.
 pub const MOST_TRIANGLES: usize = 2_000_000;
@@ -202,6 +209,18 @@ fn weight_and_joint_texel_count(drawing: &SceneDrawing) -> usize {
         .sum()
 }
 
+/// The corners of one see-through mesh, which the drawing lays out after everything else, and
+/// where it stands, so a view can draw the see-through meshes from the farthest to the nearest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeeThroughCorners {
+    pub first_corner: usize,
+    /// For a double-sided mesh, its faces turned away from the eye, then its faces turned
+    /// toward it, each triangle twice.
+    pub corner_count: usize,
+    /// The middle of the box its corners fill, in the stage's space.
+    pub middle: [f64; 3],
+}
+
 /// A stage's drawing as the vertices and textures the Scene Render node's shaders read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingTextures {
@@ -233,6 +252,8 @@ pub struct DrawingTextures {
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
+    /// The corners of each see-through mesh, in stage order, the last corners of the vertices.
+    pub see_through: Vec<SeeThroughCorners>,
 }
 
 /// A shader flag: 1 when `on`, 0 when not.
@@ -367,6 +388,12 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
         .chain(&drawing.occluders)
         .map(|mesh| mesh.positions.len())
         .sum::<usize>()
+        + drawing
+            .meshes
+            .iter()
+            .filter(|mesh| mesh.double_sided && is_see_through(drawing, mesh))
+            .map(|mesh| mesh.positions.len())
+            .sum::<usize>()
         + drawing.backgrounds.len() * CORNERS_PER_BACKGROUND
         + card_grid_count(drawing) * CORNERS_PER_CARD
 }
@@ -660,36 +687,66 @@ impl DrawingTextures {
             .iter()
             .zip(deformations_at)
             .partition(|(grid, _)| see_through(grid));
+        let first_see_through = first.len();
         let drawn = first.into_iter().chain(last);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
+        let mut see_through = Vec::new();
         for (mesh_index, (&(mesh, grid_kind), [blend_shapes_at, skin_at])) in drawn.enumerate() {
             let framed = grid_kind.is_framed();
-            let mut corner_points = mesh.corner_points.iter();
-            // Each triangle's corners wind counter-clockwise around its front in the mesh's
-            // own space, so the normal of that front is the same for all three.
-            for ((triangle, normals), coordinates) in mesh
-                .positions
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .zip(mesh.normals.as_chunks::<3>().0)
-                .zip(mesh.texture_coordinates.as_chunks::<3>().0)
-            {
-                let [a, b, c] = triangle.map(|corner| Vec3d::from(corner.map(f64::from)));
-                let front = <[f64; 3]>::from((b - a).cross(c - a)).map(|axis| axis as f32);
-                for ((position, normal), coordinates) in
-                    triangle.iter().zip(normals).zip(coordinates)
+            let first_corner = vertices.len() / FLOATS_PER_CORNER;
+            // A double-sided see-through mesh is laid out twice, its faces turned away from
+            // the eye first, so its faces turned toward the eye are laid over them.
+            let faces_drawn: &[f32] = if mesh_index < first_see_through {
+                &[FACES_OF_THE_MESH]
+            } else if mesh.double_sided {
+                &[FACES_TURNED_AWAY, FACES_TURNED_TOWARD]
+            } else {
+                &[FACES_OF_THE_MESH]
+            };
+            let mut reach = Range3d::EMPTY;
+            for &faces in faces_drawn {
+                let mut corner_points = mesh.corner_points.iter();
+                // Each triangle's corners wind counter-clockwise around its front in the mesh's
+                // own space, so the normal of that front is the same for all three.
+                for ((triangle, normals), coordinates) in mesh
+                    .positions
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .zip(mesh.normals.as_chunks::<3>().0)
+                    .zip(mesh.texture_coordinates.as_chunks::<3>().0)
                 {
-                    vertices.extend(position);
-                    vertices.push(mesh_index as f32);
-                    vertices.extend(normal);
-                    vertices.extend(coordinates);
-                    vertices.extend(front);
-                    vertices.push(corner_points.next().copied().unwrap_or_default() as f32);
-                    if framed {
-                        bounds.extend_by(mesh.world.transform(position.map(f64::from).into()));
+                    let [a, b, c] = triangle.map(|corner| Vec3d::from(corner.map(f64::from)));
+                    let front = <[f64; 3]>::from((b - a).cross(c - a)).map(|axis| axis as f32);
+                    for ((position, normal), coordinates) in
+                        triangle.iter().zip(normals).zip(coordinates)
+                    {
+                        vertices.extend(position);
+                        vertices.push(mesh_index as f32);
+                        vertices.extend(normal);
+                        vertices.extend(coordinates);
+                        vertices.extend(front);
+                        vertices.push(faces);
+                        vertices.push(corner_points.next().copied().unwrap_or_default() as f32);
+                        let in_the_stage = mesh.world.transform(position.map(f64::from).into());
+                        if framed {
+                            bounds.extend_by(in_the_stage);
+                        }
+                        reach.extend_by(in_the_stage);
                     }
                 }
+            }
+            if mesh_index >= first_see_through {
+                let middle = if reach.is_empty() {
+                    Vec3d::from([0.0; 3])
+                } else {
+                    reach.midpoint()
+                };
+                see_through.push(SeeThroughCorners {
+                    first_corner,
+                    corner_count: vertices.len() / FLOATS_PER_CORNER - first_corner,
+                    middle: middle.into(),
+                });
             }
             for row in 0..4 {
                 records.push(std::array::from_fn(|column| {
@@ -820,6 +877,7 @@ impl DrawingTextures {
                         .map(|background| background.path.clone()),
                 )
                 .collect(),
+            see_through,
         }
     }
 }

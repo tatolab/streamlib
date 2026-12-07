@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy
 from tatolab.scene import SceneRender
+from tatolab.stream import Transform
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -260,3 +261,16 @@ def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[Text
 
 def geometry(ctx: ContextStandIn, usage: str) -> "list[GeometryBufferStandIn]":
     return [buffer for buffer in ctx.gpu_limited_access.buffers if buffer.usage == [usage]]
+
+
+def a_camera_at(eye: "tuple[float, float, float]", target: "tuple[float, float, float]") -> Transform:
+    """The world transform of a camera at `eye` facing `target` with +Y up, as Studio's orbit
+    sets `view_camera`: a Transform multiplying a column, row by row."""
+    eye_at, target_at = numpy.array(eye, float), numpy.array(target, float)
+    back = (eye_at - target_at) / numpy.linalg.norm(eye_at - target_at)
+    right = numpy.cross([0.0, 1.0, 0.0], back)
+    right /= numpy.linalg.norm(right)
+    up = numpy.cross(back, right)
+    world = numpy.identity(4)
+    world[:3, 0], world[:3, 1], world[:3, 2], world[:3, 3] = right, up, back, eye_at
+    return Transform(tuple(world.flatten().tolist()))
