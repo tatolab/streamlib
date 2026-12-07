@@ -55,10 +55,10 @@ const HEAD_CENTER: [f64; 3] = [0.0, 0.7, -2.5];
 /// face points Face landmarks hands on are measured from: each frame's points' depths average 0.
 const FACE_POINTS_MIDDLE: [f64; 3] = [0.0, -0.676, 4.159];
 
-/// How far forward of the head's middle the plane a live face hides nothing in front of is, in
-/// the canonical face's centimetres: half a centimetre ahead of the eyes, so what is worn on the
-/// face, such as the frame of a pair of glasses, always shows, while what runs back past it, such
-/// as their arms, hides behind the face.
+/// How far forward of the canonical face's origin, which the head transform carries, the plane a
+/// live face hides nothing in front of is, in centimetres: half a centimetre ahead of the eyes,
+/// so what is worn on the face, such as the frame of a pair of glasses, always shows, while what
+/// runs back past it, such as their arms, hides behind the face.
 const FRONT_PLANE_FORWARD: f64 = 4.0;
 
 /// Where a head occluder's ellipsoid is centred, in the canonical face's centimetres: a
