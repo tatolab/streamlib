@@ -10,16 +10,16 @@ use iceoryx2::port::writer::{EntryHandleMut, Writer};
 use iceoryx2::prelude::*;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
-    BYTES_ONE_NODE_TIMING_NAME_HOLDS,
     FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
     HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
-    OutputPortBagCountBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
+    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry,
+    STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
+use crate::core::graph::NodeTimingsAveragedOverASecond;
 use crate::core::media_clock::MediaClock;
 
 use super::{
@@ -80,16 +80,6 @@ struct HelperProcessFunctionNodeStateBoardEntryBeingWritten {
     state_writes: u64,
 }
 
-/// How long the node's timings are averaged over before the entry is written.
-const NODE_TIMINGS_AVERAGED_OVER_NS: u64 = 1_000_000_000;
-
-/// One named timing's sum and count over the second under way.
-struct NodeTimingBeingAveraged {
-    name: String,
-    sum_ms: f64,
-    reports: u32,
-}
-
 /// The node-timings entry, the second its timings are being averaged over, and
 /// how many times the entry was written.
 struct HelperProcessNodeTimingsBoardEntryBeingWritten {
@@ -98,9 +88,7 @@ struct HelperProcessNodeTimingsBoardEntryBeingWritten {
         HelperProcessLossCountBoardKey,
         HelperProcessNodeTimingsBoardEntry,
     >,
-    /// Every name reported, in the order it was first reported.
-    timings: Vec<NodeTimingBeingAveraged>,
-    second_started_at_monotonic_ns: Option<u64>,
+    averaging: NodeTimingsAveragedOverASecond,
     timings_writes: u64,
 }
 
@@ -195,8 +183,7 @@ impl HelperProcessLossCountBoardWriter {
             .map(|entry| {
                 Mutex::new(HelperProcessNodeTimingsBoardEntryBeingWritten {
                     entry,
-                    timings: Vec::new(),
-                    second_started_at_monotonic_ns: None,
+                    averaging: NodeTimingsAveragedOverASecond::default(),
                     timings_writes: 0,
                 })
             })
@@ -432,72 +419,30 @@ impl HelperProcessLossCountBoardWriter {
         spent_ms: f64,
         now_monotonic_ns: u64,
     ) -> Result<()> {
-        if name.is_empty() || name.len() > BYTES_ONE_NODE_TIMING_NAME_HOLDS {
-            return Err(Error::Configuration(format!(
-                "a node timing's name is 1 to {BYTES_ONE_NODE_TIMING_NAME_HOLDS} bytes of UTF-8; \
-                 '{name}' is {} bytes",
-                name.len()
-            )));
-        }
-        if !spent_ms.is_finite() || spent_ms < 0.0 {
-            return Err(Error::Configuration(format!(
-                "the node timing '{name}' is a time of zero or more milliseconds, not {spent_ms}"
-            )));
-        }
         let mut node_timings = self.board_write_handles.node_timings.lock();
-        let node_timings = &mut *node_timings;
-        match node_timings
-            .timings
-            .iter_mut()
-            .find(|timing| timing.name == name)
-        {
-            Some(timing) => {
-                timing.sum_ms += spent_ms;
-                timing.reports += 1;
-            }
-            None if node_timings.timings.len()
-                >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS =>
-            {
-                return Err(Error::Configuration(format!(
-                    "a node reports at most {NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS} \
-                     named timings; '{name}' would be one more"
-                )));
-            }
-            None => node_timings.timings.push(NodeTimingBeingAveraged {
-                name: name.to_string(),
-                sum_ms: spent_ms,
-                reports: 1,
-            }),
-        }
-        let second_started_at = *node_timings
-            .second_started_at_monotonic_ns
-            .get_or_insert(now_monotonic_ns);
-        if now_monotonic_ns.saturating_sub(second_started_at) < NODE_TIMINGS_AVERAGED_OVER_NS {
+        node_timings.averaging.add_a_report(name, spent_ms)?;
+        let Some(averages) = node_timings
+            .averaging
+            .the_seconds_averages_if_it_ended(now_monotonic_ns)
+        else {
             return Ok(());
-        }
-        let averages: Vec<(&str, f64)> = node_timings
-            .timings
-            .iter()
-            .filter(|timing| timing.reports > 0)
-            .map(|timing| {
-                (
-                    timing.name.as_str(),
-                    timing.sum_ms / f64::from(timing.reports),
-                )
-            })
-            .collect();
+        };
         let timings_writes = node_timings.timings_writes.wrapping_add(1).max(1);
-        if let Some(entry) =
-            HelperProcessNodeTimingsBoardEntry::holding(averages.into_iter(), timings_writes)
-        {
-            node_timings.entry.update_with_copy(entry);
-            node_timings.timings_writes = timings_writes;
-        }
-        for timing in &mut node_timings.timings {
-            timing.sum_ms = 0.0;
-            timing.reports = 0;
-        }
-        node_timings.second_started_at_monotonic_ns = Some(now_monotonic_ns);
+        let entry = HelperProcessNodeTimingsBoardEntry::holding(
+            averages
+                .iter()
+                .map(|(name, average_ms)| (name.as_str(), *average_ms)),
+            now_monotonic_ns,
+            timings_writes,
+        )
+        .ok_or_else(|| {
+            Error::Runtime(format!(
+                "the loss-count board '{}' cannot hold the timings its node reported",
+                self.service_name
+            ))
+        })?;
+        node_timings.entry.update_with_copy(entry);
+        node_timings.timings_writes = timings_writes;
         Ok(())
     }
 

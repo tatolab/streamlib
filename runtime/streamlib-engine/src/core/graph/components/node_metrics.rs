@@ -8,7 +8,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     NodeMetricsOnTheWire, NodeTimingOnTheWire,
 };
 
-use super::{FunctionNodePromotionOutOfItsReadersIslands, GraphRenders};
+use super::{
+    FunctionNodePromotionOutOfItsReadersIslands, GraphRenders, NodeTimingsReportedInThisProcess,
+};
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
 use crate::iceoryx2::{
     BagCountsByOutputPort, DiscardedSampleCountsByInboundLink, DroppedBagCountsByInboundLink,
@@ -26,6 +28,12 @@ pub struct NodeMetrics {
     /// Total frames processed.
     pub frames_processed: u64,
     pub loss_counts: NodeLossCounts,
+    /// Whether a link or a helper spawn has noted `loss_counts`; until one
+    /// does they are the default, empty counts.
+    pub loss_counts_noted: bool,
+    /// The timings a node in this process reports onto; `None` for a node its
+    /// helper process hosts, whose timings are read off its helper's board.
+    pub timings_reported_in_this_process: Option<Arc<NodeTimingsReportedInThisProcess>>,
     /// What moved this function node out of its readers' islands into a
     /// process of its own; `None` for every node never moved.
     pub promotion_out_of_its_readers_islands: Option<FunctionNodePromotionOutOfItsReadersIslands>,
@@ -90,18 +98,6 @@ impl NodeLossCounts {
         }
     }
 
-    /// The named timings the node last reported, each averaged over a second,
-    /// in the order it first reported each. Only a node its helper process
-    /// hosts reports timings.
-    pub fn node_timings(&self) -> Vec<(String, f64)> {
-        match self {
-            Self::CountedByPortsInThisProcess(_) => Vec::new(),
-            Self::CountedInItsHelperProcess(helper_placed) => {
-                helper_placed.node_timings_its_helper_wrote()
-            }
-        }
-    }
-
     /// Every inbound link's dropped bags summed.
     pub fn total_dropped_bag_count(&self) -> u64 {
         match self {
@@ -118,6 +114,22 @@ impl NodeLossCounts {
 impl NodeMetrics {
     pub fn total_dropped_bag_count(&self) -> u64 {
         self.loss_counts.total_dropped_bag_count()
+    }
+
+    /// The named timings the node reported over the last second, each
+    /// averaged, in the order it first reported each; empty once it stops
+    /// reporting.
+    pub fn node_timings(&self) -> Vec<(String, f64)> {
+        match &self.loss_counts {
+            NodeLossCounts::CountedInItsHelperProcess(helper_placed) => {
+                helper_placed.node_timings_its_helper_wrote()
+            }
+            NodeLossCounts::CountedByPortsInThisProcess(_) => self
+                .timings_reported_in_this_process
+                .as_ref()
+                .map(|timings| timings.node_timings())
+                .unwrap_or_default(),
+        }
     }
 }
 
@@ -145,7 +157,6 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeMetrics {
                 .as_ref()
                 .map(FunctionNodePromotionOutOfItsReadersIslands::rendered),
             timings: self
-                .loss_counts
                 .node_timings()
                 .into_iter()
                 .map(|(name, average_ms)| NodeTimingOnTheWire { name, average_ms })
@@ -350,10 +361,15 @@ mod tests {
             );
         let helper_placed = Arc::new(HelperPlacedNodeLossCounts::default());
         helper_placed.hold_the_board_of_this_spawn(board);
-        writer.note_a_node_timing_at("frame", 8.5, 0).unwrap();
-        writer.note_a_node_timing_at("colour", 4.25, 0).unwrap();
+        let now = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
+        writer.note_a_node_timing_at("frame", 8.5, now).unwrap();
+        writer.note_a_node_timing_at("colour", 4.25, now).unwrap();
         writer
-            .note_a_node_timing_at("frame", 8.5, 1_000_000_000)
+            .note_a_node_timing_at(
+                "frame",
+                8.5,
+                now + super::super::NODE_TIMINGS_AVERAGED_OVER_NS,
+            )
             .unwrap();
 
         let rendered = NodeMetrics {
@@ -368,6 +384,33 @@ mod tests {
                 { "name": "frame", "average_ms": 8.5 },
                 { "name": "colour", "average_ms": 4.25 }
             ]),
+        );
+    }
+
+    /// Fail-without-fix: render only a helper's timings, and a node in this
+    /// process reports into nothing `graph` shows.
+    #[test]
+    fn a_node_in_this_process_renders_the_timings_it_reported() {
+        let timings = Arc::new(NodeTimingsReportedInThisProcess::default());
+        let now = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
+        timings.note_a_node_timing_at("frame", 2.0, now).unwrap();
+        timings
+            .note_a_node_timing_at(
+                "frame",
+                4.0,
+                now + super::super::NODE_TIMINGS_AVERAGED_OVER_NS,
+            )
+            .unwrap();
+
+        let rendered = NodeMetrics {
+            timings_reported_in_this_process: Some(timings),
+            ..Default::default()
+        }
+        .rendered_as_graph_answers_it();
+
+        assert_eq!(
+            rendered["timings"],
+            serde_json::json!([{ "name": "frame", "average_ms": 3.0 }]),
         );
     }
 

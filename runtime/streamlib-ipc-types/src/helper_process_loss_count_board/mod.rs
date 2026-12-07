@@ -263,6 +263,10 @@ pub struct HelperProcessNodeTimingsBoardEntry {
     /// How many times the helper wrote this entry; zero before its first
     /// write, when the entry holds no timings.
     pub timings_writes: u64,
+    /// The machine's monotonic time the averages were taken at, in
+    /// nanoseconds: what the parent reads to stop showing them once the node
+    /// stops reporting.
+    pub taken_at_monotonic_ns: u64,
     /// How many of `names` and `average_ms` hold a timing, in the order the
     /// node first reported each.
     pub timing_count: u32,
@@ -278,27 +282,34 @@ pub struct HelperProcessNodeTimingsBoardEntry {
 }
 
 impl HelperProcessNodeTimingsBoardEntry {
-    /// The entry holding `timings` as its `timings_writes`-th write; `None`
-    /// when there are more timings than an entry holds, or a name is empty or
-    /// longer than a name holds.
+    /// Whether `name` fits an entry: 1 to [`BYTES_ONE_NODE_TIMING_NAME_HOLDS`]
+    /// bytes of UTF-8 with no zero byte, which would end it early when read.
+    pub fn holds_the_name(name: &str) -> bool {
+        !name.is_empty() && name.len() <= BYTES_ONE_NODE_TIMING_NAME_HOLDS && !name.contains('\0')
+    }
+
+    /// The entry holding `timings`, taken at `taken_at_monotonic_ns`, as its
+    /// `timings_writes`-th write; `None` when there are more timings than an
+    /// entry holds, or a name it does not hold (see [`Self::holds_the_name`]).
     pub fn holding<'a>(
-        timings: impl ExactSizeIterator<Item = (&'a str, f64)>,
+        timings: impl IntoIterator<Item = (&'a str, f64)>,
+        taken_at_monotonic_ns: u64,
         timings_writes: u64,
     ) -> Option<Self> {
-        if timings.len() > NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS {
-            return None;
-        }
         let mut entry = Self {
             timings_writes,
-            timing_count: u32::try_from(timings.len()).ok()?,
+            taken_at_monotonic_ns,
             ..Self::default()
         };
-        for (index, (name, average_ms)) in timings.enumerate() {
-            if name.is_empty() || name.len() > BYTES_ONE_NODE_TIMING_NAME_HOLDS {
+        for (index, (name, average_ms)) in timings.into_iter().enumerate() {
+            if index >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS
+                || !Self::holds_the_name(name)
+            {
                 return None;
             }
             entry.names[index][..name.len()].copy_from_slice(name.as_bytes());
             entry.average_ms[index] = average_ms;
+            entry.timing_count = u32::try_from(index + 1).ok()?;
         }
         Some(entry)
     }

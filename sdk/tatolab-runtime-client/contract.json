@@ -10960,7 +10960,7 @@
                 "type": "null"
               }
             ],
-            "description": "The node's counters: the bags lost on its inbound links and refused and sent on its\noutput ports."
+            "description": "The node's counters: the bags lost on its inbound links and refused and sent on its\noutput ports, and the timings it reports."
           },
           "pending_deletion": {
             "type": [

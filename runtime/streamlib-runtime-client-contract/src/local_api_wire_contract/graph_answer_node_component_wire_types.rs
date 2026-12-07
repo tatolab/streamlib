@@ -53,7 +53,7 @@ pub struct GraphNodeComponentsOnTheWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_process_restarts: Option<HelperProcessRestartsOnTheWire>,
     /// The node's counters: the bags lost on its inbound links and refused and sent on its
-    /// output ports.
+    /// output ports, and the timings it reports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<NodeMetricsOnTheWire>,
     /// `true` on a node a removal is deleting.

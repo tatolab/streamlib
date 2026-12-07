@@ -23,8 +23,9 @@ use crate::core::graph::{
     Iceoryx2ServicesHeldOpenForLinkComponent, InputLinkPortRef, Link,
     LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkState, LinkStateComponent,
     LinkUniqueId, LossCountsOfPortsInThisProcess, NodeInstanceComponent, NodeLossCounts,
-    NodeMetrics, OutOfProcessLinkWireRepliesComponent, OutOfProcessLinkWiringComponent,
-    OutputLinkPortRef, ReadOfALinkByTheReaderOfAFunctionNodeIsland,
+    NodeMetrics, NodeTimingsReportedInThisProcess, OutOfProcessLinkWireRepliesComponent,
+    OutOfProcessLinkWiringComponent, OutputLinkPortRef,
+    ReadOfALinkByTheReaderOfAFunctionNodeIsland,
 };
 use crate::core::nodes::{NodeInstance, OutOfProcessLinkWireReply, OutOfProcessLinkWiringEnvelope};
 use crate::iceoryx2::{Iceoryx2Node, WhatTheMembersArePutInto};
@@ -511,8 +512,7 @@ fn publish_loss_counts_on_graph_node(graph: &mut Graph, proc_id: &NodeRunId, nod
     );
 }
 
-/// Insert `loss_counts` as `proc_id`'s node metrics, unless its first wired link
-/// already did.
+/// Note `loss_counts` as `proc_id`'s, unless its first wired link already did.
 pub(crate) fn insert_loss_counts_on_graph_node_once(
     graph: &mut Graph,
     proc_id: &NodeRunId,
@@ -521,13 +521,33 @@ pub(crate) fn insert_loss_counts_on_graph_node_once(
     let Some(node) = graph.traversal_mut().v(proc_id).first_mut() else {
         return;
     };
-    if node.has::<NodeMetrics>() {
-        return;
+    if !node.has::<NodeMetrics>() {
+        node.insert(NodeMetrics::default());
     }
-    node.insert(NodeMetrics {
-        loss_counts,
-        ..Default::default()
-    });
+    if let Some(metrics) = node.get_mut::<NodeMetrics>()
+        && !metrics.loss_counts_noted
+    {
+        metrics.loss_counts = loss_counts;
+        metrics.loss_counts_noted = true;
+    }
+}
+
+/// The timings `proc_id`, a node in this process, reports onto, held in its
+/// node metrics; `None` when the graph holds no such node.
+pub(crate) fn node_timings_reported_in_this_process_on_graph_node(
+    graph: &mut Graph,
+    proc_id: &NodeRunId,
+) -> Option<Arc<NodeTimingsReportedInThisProcess>> {
+    let node = graph.traversal_mut().v(proc_id).first_mut()?;
+    if !node.has::<NodeMetrics>() {
+        node.insert(NodeMetrics::default());
+    }
+    let metrics = node.get_mut::<NodeMetrics>()?;
+    Some(Arc::clone(
+        metrics
+            .timings_reported_in_this_process
+            .get_or_insert_with(Default::default),
+    ))
 }
 
 #[cfg(test)]

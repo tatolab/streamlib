@@ -87,6 +87,9 @@ pub struct RuntimeContext {
     /// context).
     node_uuid: Option<uuid::Uuid>,
     node_state: Option<Arc<crate::core::graph::ObservableNodeState>>,
+    /// The timings the node reports onto, which its metrics show; `None` for
+    /// the shared/global context.
+    node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
     /// Runtime operations interface for graph mutations.
     runtime_ops: Arc<dyn RuntimeOperations>,
     /// Shared tokio runtime handle for async operations.
@@ -143,6 +146,7 @@ impl RuntimeContext {
             node_display_name: None,
             node_uuid: None,
             node_state: None,
+            node_timings: None,
             runtime_ops,
             tokio_handle,
             iceoryx2_node,
@@ -369,6 +373,27 @@ impl RuntimeContext {
         }
     }
 
+    pub(crate) fn with_node_timings_reported_in_this_process(
+        &self,
+        node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
+    ) -> Self {
+        Self {
+            node_timings,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn report_a_timing_of_the_node(
+        &self,
+        name: &str,
+        milliseconds: f64,
+    ) -> crate::core::error::Result<()> {
+        match &self.node_timings {
+            Some(node_timings) => node_timings.note_a_node_timing(name, milliseconds),
+            None => Ok(()),
+        }
+    }
+
     pub(crate) fn report_why_the_node_is_not_ready(&self, not_ready_because: Option<String>) {
         if let Some(node_state) = &self.node_state {
             node_state.note_why_the_node_is_not_ready(not_ready_because);
@@ -547,6 +572,16 @@ impl<'a> RuntimeContextFullAccess<'a> {
             .report_the_contents_of_the_node(contents.map(Into::into));
     }
 
+    /// Report that the node spent `milliseconds` on what `name` names, such as its frame or
+    /// one pass of it: the graph shows each name's average over the last second in the node's
+    /// metrics, in the order the node first reported each. Refused for an empty name, a name
+    /// over 32 bytes of UTF-8 or holding a zero byte, a 17th name, and a time that is negative
+    /// or not a number.
+    pub fn report_timing(&self, name: &str, milliseconds: f64) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_a_timing_of_the_node(name, milliseconds)
+    }
+
     /// Host-owned audio clock. Borrow-scoped to the ctx; cannot outlive
     /// the lifecycle call.
     pub fn audio_clock(&self) -> &SharedAudioClock {
@@ -663,6 +698,12 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     pub fn report_contents(&self, contents: Option<Vec<NodeContentsRowOnTheWire>>) {
         self.host_base()
             .report_the_contents_of_the_node(contents.map(Into::into));
+    }
+
+    /// See [`RuntimeContextFullAccess::report_timing`].
+    pub fn report_timing(&self, name: &str, milliseconds: f64) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_a_timing_of_the_node(name, milliseconds)
     }
 
     /// Host-owned audio clock. See

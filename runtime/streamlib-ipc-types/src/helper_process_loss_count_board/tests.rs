@@ -285,28 +285,33 @@ fn a_breadcrumb_names_a_function_node_only_while_its_call_is_under_way() {
 }
 
 #[test]
-fn a_node_timings_entry_is_two_counts_then_its_names_then_its_averages_under_its_pinned_name() {
+fn a_node_timings_entry_is_its_counts_and_time_then_its_names_then_its_averages_under_its_pinned_name()
+ {
     let names_bytes =
         BYTES_ONE_NODE_TIMING_NAME_HOLDS * NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS;
     assert_eq!(
         std::mem::size_of::<HelperProcessNodeTimingsBoardEntry>(),
-        16 + names_bytes + 8 * NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS
+        24 + names_bytes + 8 * NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS
     );
     assert_eq!(
         std::mem::align_of::<HelperProcessNodeTimingsBoardEntry>(),
         8
     );
     assert_eq!(
-        std::mem::offset_of!(HelperProcessNodeTimingsBoardEntry, timing_count),
+        std::mem::offset_of!(HelperProcessNodeTimingsBoardEntry, taken_at_monotonic_ns),
         8
     );
     assert_eq!(
-        std::mem::offset_of!(HelperProcessNodeTimingsBoardEntry, names),
+        std::mem::offset_of!(HelperProcessNodeTimingsBoardEntry, timing_count),
         16
     );
     assert_eq!(
+        std::mem::offset_of!(HelperProcessNodeTimingsBoardEntry, names),
+        24
+    );
+    assert_eq!(
         std::mem::offset_of!(HelperProcessNodeTimingsBoardEntry, average_ms),
-        16 + names_bytes
+        24 + names_bytes
     );
     assert_ne!(
         HelperProcessLossCountBoardKey::NODE_TIMINGS,
@@ -323,7 +328,7 @@ fn a_node_timings_entry_is_two_counts_then_its_names_then_its_averages_under_its
 #[test]
 fn a_node_timings_entry_gives_back_the_timings_it_was_written_with_in_order() {
     let timings = [("frame", 6.5), ("shadow", 1.25), ("colour", 3.0)];
-    let entry = HelperProcessNodeTimingsBoardEntry::holding(timings.iter().copied(), 1)
+    let entry = HelperProcessNodeTimingsBoardEntry::holding(timings.iter().copied(), 0, 1)
         .expect("three short names fit");
     assert_eq!(
         entry.timings_written(),
@@ -345,16 +350,22 @@ fn a_node_timings_entry_gives_back_the_timings_it_was_written_with_in_order() {
 fn a_node_timings_entry_refuses_what_it_cannot_hold() {
     let long_name = "n".repeat(BYTES_ONE_NODE_TIMING_NAME_HOLDS + 1);
     assert!(
-        HelperProcessNodeTimingsBoardEntry::holding([(long_name.as_str(), 1.0)].into_iter(), 1)
+        HelperProcessNodeTimingsBoardEntry::holding([(long_name.as_str(), 1.0)].into_iter(), 0, 1)
             .is_none()
     );
-    assert!(HelperProcessNodeTimingsBoardEntry::holding([("", 1.0)].into_iter(), 1).is_none());
+    assert!(HelperProcessNodeTimingsBoardEntry::holding([("", 1.0)].into_iter(), 0, 1).is_none());
+    assert!(
+        HelperProcessNodeTimingsBoardEntry::holding([("frame\0x", 1.0)].into_iter(), 0, 1)
+            .is_none(),
+        "a zero byte would cut the name short when read"
+    );
     let names: Vec<String> = (0..=NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS)
         .map(|index| format!("pass {index}"))
         .collect();
     assert!(
         HelperProcessNodeTimingsBoardEntry::holding(
             names.iter().map(|name| (name.as_str(), 1.0)),
+            0,
             1
         )
         .is_none()

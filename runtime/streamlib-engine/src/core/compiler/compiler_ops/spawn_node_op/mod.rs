@@ -252,17 +252,24 @@ fn spawn_dedicated_thread(
                     node.out_of_process_link_wiring(),
                 )
             };
-            {
+            let node_timings_reported_in_this_process = {
                 let mut graph = graph_arc_clone.write();
-                if let Some(out_of_process_link_wiring) = out_of_process_link_wiring {
-                    insert_loss_counts_on_graph_node_once(
+                let node_timings_reported_in_this_process = match out_of_process_link_wiring {
+                    Some(out_of_process_link_wiring) => {
+                        insert_loss_counts_on_graph_node_once(
+                            &mut graph,
+                            &proc_id_clone,
+                            NodeLossCounts::CountedInItsHelperProcess(
+                                out_of_process_link_wiring.helper_placed_node_loss_counts(),
+                            ),
+                        );
+                        None
+                    }
+                    None => node_timings_reported_in_this_process_on_graph_node(
                         &mut graph,
                         &proc_id_clone,
-                        NodeLossCounts::CountedInItsHelperProcess(
-                            out_of_process_link_wiring.helper_placed_node_loss_counts(),
-                        ),
-                    );
-                }
+                    ),
+                };
                 if let Some(node) = graph.traversal_mut().v(&proc_id_clone).first_mut() {
                     if paced_by_real_time
                         && let Some(step_progress) = node.get::<StepProgressOfOneNodeComponent>()
@@ -271,7 +278,8 @@ fn spawn_dedicated_thread(
                     }
                     node_to_attach.attach_to(node);
                 }
-            }
+                node_timings_reported_in_this_process
+            };
             tracing::trace!("[{}] NodeInstanceComponent attached", proc_id_clone);
 
             // === PHASE 2: Signal ready, wait for wiring ===
@@ -414,7 +422,10 @@ fn spawn_dedicated_thread(
                         .with_node_run_id(proc_id_clone.clone())
                         .with_node_display_name(node_display_name)
                         .with_node_uuid(node_uuid)
-                        .with_node_state(Arc::clone(&state_arc));
+                        .with_node_state(Arc::clone(&state_arc))
+                        .with_node_timings_reported_in_this_process(
+                            node_timings_reported_in_this_process.clone(),
+                        );
                     let input_mailboxes = {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
                         let Some(full_access_grant) =

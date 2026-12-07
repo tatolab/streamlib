@@ -1121,7 +1121,7 @@ export interface GraphNodeComponentsOnTheWire {
   helper_process_restarts?: HelperProcessRestartsOnTheWire | null;
   /**
    * The node's counters: the bags lost on its inbound links and refused and sent on its
-   * output ports.
+   * output ports, and the timings it reports.
    */
   metrics?: NodeMetricsOnTheWire | null;
   /**
