@@ -342,6 +342,20 @@ impl PyDrawingTextures {
         self.textures.corner_count
     }
 
+    /// Each see-through mesh's corners and where it stands, in the order they are laid out:
+    /// `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first.
+    #[getter]
+    fn see_through(&self) -> Vec<(usize, usize, (f64, f64, f64))> {
+        self.textures
+            .see_through
+            .iter()
+            .map(|corners| {
+                let [x, y, z] = corners.middle;
+                (corners.first_corner, corners.corner_count, (x, y, z))
+            })
+            .collect()
+    }
+
     /// The records texture's texels, four little-endian floats each, row by row.
     #[getter]
     fn records<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {

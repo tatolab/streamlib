@@ -21,6 +21,7 @@ from scene_render_stand_ins import (
     THE_FLOOR_RAISED,
     EditorViewInputs,
     ValueInput,
+    a_camera_at,
     a_scene_render,
     geometry,
     the_room,
@@ -33,7 +34,7 @@ from tatolab.scene.scene_render_shaders import (
     SCENE_RENDER_VERTEX_SLANG,
     card_binding_names,
 )
-from tatolab.stream import Transform, Vector3
+from tatolab.stream import Vector3
 
 
 def test_the_scene_render_declares_a_scene_input_and_a_render_and_a_depth_picture():
@@ -60,7 +61,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     assert colour_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float"]
     (vertices,) = geometry(ctx, "vertex")
-    (indices,) = geometry(ctx, "index")
+    indices, editor_indices = geometry(ctx, "index")
     for kernel in (colour_kernel, depth_kernel):
         (stride,) = [binding["stride"] for binding in kernel.arguments["vertex_input"]]
         assert stride == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
@@ -78,6 +79,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     assert vertices.byte_size == 6 * stride
     assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
     assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == list(range(6))
+    assert bytes(editor_indices.data) == bytes(indices.data), "the editor view's, made with them"
     assert len(render.writes) == 1 and len(depth.writes) == 1
     assert ctx.ready_reports == 1
 
@@ -186,7 +188,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     each_frame(ctx)
 
     (vertices,) = geometry(ctx, "vertex")
-    (indices,) = geometry(ctx, "index")
+    indices, _ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)
     # The atlas is acquired as the stage opens, before the stand-in a card slot with no video
     # is bound to, which has the atlas's format too.
@@ -338,6 +340,25 @@ def test_a_geometry_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_th
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
 
+def test_an_index_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_the_buffers_it_holds(
+    tmp_path: Path,
+):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    held_indices, _ = geometry(ctx, "index")
+    ctx.gpu_limited_access.refusing = "index"
+    states.waiting.append(SceneState(room, a_crowd_of_triangles(4)))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "refused" in ctx.not_ready[-1]
+    assert len(render.writes) == 2, "the node keeps drawing"
+    draws = ctx.gpu_full_access.kernels[0].draws
+    assert draws[-1]["index_buffer"] is held_indices and draws[-1]["index_count"] == 6
+    assert numpy.frombuffer(bytes(held_indices.data), dtype="<u4").tolist() == list(range(6))
+
+
 class TallerRecords:
     """A drawing whose records texture is a row taller than its own."""
 
@@ -484,19 +505,6 @@ def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(t
         ("drive", "/World/Floor", "glow"),
     ]
     assert opened.state == SceneState(room, THE_FLOOR_RAISED, driven)
-
-
-def a_camera_at(eye: "tuple[float, float, float]", target: "tuple[float, float, float]") -> Transform:
-    """The world transform of a camera at `eye` facing `target` with +Y up, as Studio's orbit
-    sets `view_camera`: a Transform multiplying a column, row by row."""
-    eye_at, target_at = numpy.array(eye, float), numpy.array(target, float)
-    back = (eye_at - target_at) / numpy.linalg.norm(eye_at - target_at)
-    right = numpy.cross([0.0, 1.0, 0.0], back)
-    right /= numpy.linalg.norm(right)
-    up = numpy.cross(back, right)
-    world = numpy.identity(4)
-    world[:3, 0], world[:3, 1], world[:3, 2], world[:3, 3] = right, up, back, eye_at
-    return Transform(tuple(world.flatten().tolist()))
 
 
 def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") -> "tuple[float, float]":

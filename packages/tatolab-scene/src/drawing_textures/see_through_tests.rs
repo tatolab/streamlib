@@ -170,3 +170,79 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out
         "and its deformations are still first"
     );
 }
+
+/// The faces drawn by each corner of `textures`.
+fn faces_of_each_corner(textures: &DrawingTextures) -> Vec<f32> {
+    (0..textures.corner_count)
+        .map(|corner| textures.vertices[corner * FLOATS_PER_CORNER + FACES_OFFSET])
+        .collect()
+}
+
+#[test]
+fn a_double_sided_see_through_mesh_is_laid_out_twice_its_faces_turned_away_first() {
+    let textures = DrawingTextures::of(&glasses(), None, None);
+
+    // The leaf and the frame, then the lenses and the veil twice each.
+    assert_eq!(textures.corner_count, 2 * 3 + 2 * 6);
+    let faces = faces_of_each_corner(&textures);
+    assert_eq!(faces[..6], [FACES_OF_THE_MESH; 6]);
+    assert_eq!(faces[6..9], [FACES_TURNED_AWAY; 3]);
+    assert_eq!(faces[9..12], [FACES_TURNED_TOWARD; 3]);
+    let mesh_of_corner = |corner: usize| textures.vertices[corner * FLOATS_PER_CORNER + 3];
+    assert_eq!(
+        (6..12).map(mesh_of_corner).collect::<Vec<_>>(),
+        [2.0; 6],
+        "both of the lenses' layouts name their one record"
+    );
+}
+
+#[test]
+fn a_single_sided_see_through_mesh_is_laid_out_once() {
+    let mut drawing = glasses();
+    drawing.meshes[0].double_sided = false;
+
+    let textures = DrawingTextures::of(&drawing, None, None);
+
+    assert_eq!(textures.corner_count, 2 * 3 + 3 + 6);
+    assert_eq!(
+        faces_of_each_corner(&textures)[6..9],
+        [FACES_OF_THE_MESH; 3]
+    );
+}
+
+#[test]
+fn each_see_through_mesh_names_its_corners_and_where_it_stands() {
+    let mut drawing = glasses();
+    drawing.meshes[2].world = Mat4d::translation([0.0, 0.0, -5.0]);
+
+    let textures = DrawingTextures::of(&drawing, None, None);
+
+    assert_eq!(
+        textures.see_through,
+        [
+            SeeThroughCorners {
+                first_corner: 6,
+                corner_count: 6,
+                middle: [0.5, 0.5, 0.0],
+            },
+            SeeThroughCorners {
+                first_corner: 12,
+                corner_count: 6,
+                middle: [0.5, 0.5, -5.0],
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_drawing_with_no_see_through_mesh_names_none() {
+    let mut drawing = glasses();
+    drawing.materials[0].opacity = MaterialInput::Value(1.0);
+    drawing.materials[2].opacity = MaterialInput::Value(1.0);
+
+    assert!(
+        DrawingTextures::of(&drawing, None, None)
+            .see_through
+            .is_empty()
+    );
+}
