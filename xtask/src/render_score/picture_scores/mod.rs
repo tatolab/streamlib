@@ -49,7 +49,9 @@ impl ScoredPixels {
             pixel_height: presenter_mask.pixel_height,
             counted: presenter_mask
                 .rgba_bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|pixel| pixel[0] < 128)
                 .collect(),
         }
@@ -68,7 +70,9 @@ impl ScoredPixels {
         let (sum, count) = per_pixel
             .zip(&self.counted)
             .filter(|(_, counted)| **counted)
-            .fold((0.0, 0usize), |(sum, count), (value, _)| (sum + value, count + 1));
+            .fold((0.0, 0usize), |(sum, count), (value, _)| {
+                (sum + value, count + 1)
+            });
         sum / count as f64
     }
 }
@@ -127,7 +131,9 @@ impl PictureScores {
 fn rgb_bytes_of(picture: &Rgba8Image) -> Vec<u8> {
     picture
         .rgba_bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
         .collect()
 }
@@ -136,9 +142,13 @@ fn rgb_bytes_of(picture: &Rgba8Image) -> Vec<u8> {
 pub(crate) fn bt709_luma_of(picture: &Rgba8Image) -> Vec<f64> {
     picture
         .rgba_bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|pixel| {
-            0.2126 * f64::from(pixel[0]) + 0.7152 * f64::from(pixel[1]) + 0.0722 * f64::from(pixel[2])
+            0.2126 * f64::from(pixel[0])
+                + 0.7152 * f64::from(pixel[1])
+                + 0.0722 * f64::from(pixel[2])
         })
         .collect()
 }
@@ -149,7 +159,9 @@ fn error_map_with_left_out_pixels_grey(
 ) -> Result<Rgba8Image> {
     let coloured = flip_errors.apply_color_lut(&nv_flip::magma_lut()).to_vec();
     let rgba_bytes = coloured
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .enumerate()
         .flat_map(|(pixel_index, rgb)| {
             if scored.counts(pixel_index) {
@@ -199,7 +211,9 @@ fn gaussian_blurred(plane: &[f64], (pixel_width, pixel_height): (u32, u32)) -> V
     let tap_sum: f64 = taps.iter().sum();
     let weight = |tap: usize| taps[tap] / tap_sum;
     let clamped = |position: usize, tap: usize, length: usize| {
-        (position + tap).saturating_sub(SSIM_WINDOW_RADIUS).min(length - 1)
+        (position + tap)
+            .saturating_sub(SSIM_WINDOW_RADIUS)
+            .min(length - 1)
     };
 
     let mut along_rows = vec![0.0; plane.len()];

@@ -4,7 +4,10 @@
 use super::*;
 
 fn frame_of(pixels: &[[u8; 3]]) -> Rgba8Image {
-    let rgba_bytes = pixels.iter().flat_map(|[red, green, blue]| [*red, *green, *blue, 0xFF]).collect();
+    let rgba_bytes = pixels
+        .iter()
+        .flat_map(|[red, green, blue]| [*red, *green, *blue, 0xFF])
+        .collect();
     Rgba8Image::from_rgba_bytes(pixels.len() as u32, 1, rgba_bytes).unwrap()
 }
 
@@ -17,22 +20,39 @@ fn every_pixel_of(frame_count: usize, pixel_count: u32) -> Vec<ScoredPixels> {
 #[test]
 fn only_the_pixels_the_reference_holds_still_measure_the_captures_change() {
     // Pixel 0 holds still in the reference; pixel 1 moves.
-    let reference = [frame_of(&[[100, 100, 100], [0, 0, 0]]), frame_of(&[[100, 100, 100], [255, 255, 255]])];
+    let reference = [
+        frame_of(&[[100, 100, 100], [0, 0, 0]]),
+        frame_of(&[[100, 100, 100], [255, 255, 255]]),
+    ];
     // The capture shimmers by 51 on pixel 0 and follows the motion on pixel 1.
-    let capture = [frame_of(&[[100, 100, 100], [0, 0, 0]]), frame_of(&[[151, 151, 151], [255, 255, 255]])];
+    let capture = [
+        frame_of(&[[100, 100, 100], [0, 0, 0]]),
+        frame_of(&[[151, 151, 151], [255, 255, 255]]),
+    ];
 
     let change = StillRegionChange::between(&reference, &capture, &every_pixel_of(2, 2)).unwrap();
 
-    assert!((change.mean_luma_change - 0.2).abs() < 1e-9, "{}", change.mean_luma_change);
+    assert!(
+        (change.mean_luma_change - 0.2).abs() < 1e-9,
+        "{}",
+        change.mean_luma_change
+    );
     assert!((change.still_pixel_share - 0.5).abs() < 1e-9);
 }
 
 #[test]
 fn a_pixel_the_presenter_covers_in_either_frame_is_left_out() {
     let reference = vec![frame_of(&[[100, 100, 100], [100, 100, 100]]); 2];
-    let capture = [frame_of(&[[100, 100, 100], [100, 100, 100]]), frame_of(&[[100, 100, 100], [200, 200, 200]])];
-    let presenter_on_pixel_1_in_frame_0 = ScoredPixels::outside_the_presenter_mask(&frame_of(&[[0, 0, 0], [255, 255, 255]]));
-    let scored = [presenter_on_pixel_1_in_frame_0, ScoredPixels::every_pixel(2, 1)];
+    let capture = [
+        frame_of(&[[100, 100, 100], [100, 100, 100]]),
+        frame_of(&[[100, 100, 100], [200, 200, 200]]),
+    ];
+    let presenter_on_pixel_1_in_frame_0 =
+        ScoredPixels::outside_the_presenter_mask(&frame_of(&[[0, 0, 0], [255, 255, 255]]));
+    let scored = [
+        presenter_on_pixel_1_in_frame_0,
+        ScoredPixels::every_pixel(2, 1),
+    ];
 
     let change = StillRegionChange::between(&reference, &capture, &scored).unwrap();
 
@@ -44,7 +64,14 @@ fn clips_of_different_lengths_or_with_nothing_still_are_refused() {
     let frame = frame_of(&[[0, 0, 0]]);
     let flashing = [frame_of(&[[0, 0, 0]]), frame_of(&[[255, 255, 255]])];
 
-    assert!(StillRegionChange::between(&[frame.clone(), frame.clone()], &[frame.clone()], &every_pixel_of(2, 1)).is_err());
+    assert!(
+        StillRegionChange::between(
+            &[frame.clone(), frame.clone()],
+            std::slice::from_ref(&frame),
+            &every_pixel_of(2, 1)
+        )
+        .is_err()
+    );
     assert!(StillRegionChange::between(&flashing, &flashing, &every_pixel_of(2, 1)).is_err());
 }
 

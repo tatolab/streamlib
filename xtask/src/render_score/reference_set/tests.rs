@@ -20,14 +20,23 @@ fn manifest() -> ReferenceSetManifest {
 
 #[test]
 fn shots_keep_the_manifests_order() {
-    assert_eq!(manifest().still_shot_names().collect::<Vec<_>>(), ["default", "close"]);
+    assert_eq!(
+        manifest().still_shot_names().collect::<Vec<_>>(),
+        ["default", "close"]
+    );
 }
 
 #[test]
 fn a_still_is_found_by_kind_shot_and_extent() {
     let manifest = manifest();
 
-    assert_eq!(manifest.still(CYCLES_KIND, "default", 1920, 1080).unwrap().sha256, "bb");
+    assert_eq!(
+        manifest
+            .still(CYCLES_KIND, "default", 1920, 1080)
+            .unwrap()
+            .sha256,
+        "bb"
+    );
     assert!(manifest.still(EEVEE_KIND, "default", 1280, 720).is_err());
     assert!(manifest.still(CYCLES_KIND, "close", 1280, 720).is_err());
 }
@@ -58,10 +67,16 @@ fn a_cached_picture_with_the_manifests_hash_is_used_without_a_download() {
         frame: None,
     };
 
-    assert_eq!(picture.local_copy_in(cache.path()).unwrap(), cache.path().join("cached.png"));
+    assert_eq!(
+        picture.local_copy_in(cache.path()).unwrap(),
+        cache.path().join("cached.png")
+    );
 }
 
 #[test]
 fn the_sha256_is_lowercase_hex() {
-    assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(
+        sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
 }

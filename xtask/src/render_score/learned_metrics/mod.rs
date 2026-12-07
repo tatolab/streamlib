@@ -52,7 +52,11 @@ pub struct LearnedClipResult {
 
 impl LearnedMetricsJob {
     /// Run the script on this job from `repository_root`, keeping its files in `work_directory`.
-    pub fn run(&self, repository_root: &Path, work_directory: &Path) -> Result<LearnedMetricsResult> {
+    pub fn run(
+        &self,
+        repository_root: &Path,
+        work_directory: &Path,
+    ) -> Result<LearnedMetricsResult> {
         let job_path = work_directory.join("learned-metrics-job.json");
         let result_path = work_directory.join("learned-metrics-result.json");
         std::fs::write(&job_path, serde_json::to_vec_pretty(self)?)
@@ -64,7 +68,10 @@ impl LearnedMetricsJob {
             .arg(&result_path)
             .status()
             .context("running uv; install it, or pass --without-learned-metrics")?;
-        anyhow::ensure!(status.success(), "{LEARNED_METRICS_SCRIPT} failed ({status})");
+        anyhow::ensure!(
+            status.success(),
+            "{LEARNED_METRICS_SCRIPT} failed ({status})"
+        );
         LearnedMetricsResult::read(&result_path)
     }
 }

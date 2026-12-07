@@ -16,7 +16,12 @@ fn a_result_reads_each_stills_lpips_and_the_clips_jod() {
     let result = LearnedMetricsResult::read(&result_path).unwrap();
 
     assert_eq!(result.stills["default-cycles"], 0.31);
-    assert_eq!(result.clip, Some(LearnedClipResult { color_video_vdp_jod: 7.25 }));
+    assert_eq!(
+        result.clip,
+        Some(LearnedClipResult {
+            color_video_vdp_jod: 7.25
+        })
+    );
 }
 
 #[test]

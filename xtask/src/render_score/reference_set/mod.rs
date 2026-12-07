@@ -55,8 +55,12 @@ impl ReferenceSetManifest {
     pub fn read(manifest_path: &Path) -> Result<Self> {
         let manifest_text = std::fs::read_to_string(manifest_path)
             .with_context(|| format!("reading {}", manifest_path.display()))?;
-        serde_json::from_str(&manifest_text)
-            .with_context(|| format!("{} is not a reference-set manifest", manifest_path.display()))
+        serde_json::from_str(&manifest_text).with_context(|| {
+            format!(
+                "{} is not a reference-set manifest",
+                manifest_path.display()
+            )
+        })
     }
 
     /// The still shots, in the manifest's order.
@@ -66,7 +70,13 @@ impl ReferenceSetManifest {
 
     /// The still of `kind` for `shot` at `width × height`, refusing a shot the manifest
     /// rendered no such picture for.
-    pub fn still(&self, kind: &str, shot: &str, width: u32, height: u32) -> Result<&ReferencePicture> {
+    pub fn still(
+        &self,
+        kind: &str,
+        shot: &str,
+        width: u32,
+        height: u32,
+    ) -> Result<&ReferencePicture> {
         self.pictures
             .iter()
             .find(|picture| {
@@ -81,7 +91,12 @@ impl ReferenceSetManifest {
     }
 
     /// The moving-camera clip's frames of `kind` at `width × height`, in frame order.
-    pub fn moving_clip_frames(&self, kind: &str, width: u32, height: u32) -> Vec<&ReferencePicture> {
+    pub fn moving_clip_frames(
+        &self,
+        kind: &str,
+        width: u32,
+        height: u32,
+    ) -> Vec<&ReferencePicture> {
         let mut frames: Vec<&ReferencePicture> = self
             .pictures
             .iter()
@@ -109,12 +124,24 @@ impl ReferencePicture {
             .with_context(|| format!("creating {}", cache_directory.display()))?;
         let partial_path = cache_directory.join(format!("{}.partial", self.file));
         let status = std::process::Command::new("curl")
-            .args(["--fail", "--silent", "--show-error", "--location", "--retry", "3", "--output"])
+            .args([
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--retry",
+                "3",
+                "--output",
+            ])
             .arg(&partial_path)
             .arg(&self.url)
             .status()
             .context("running curl")?;
-        anyhow::ensure!(status.success(), "curl could not download {} ({status})", self.url);
+        anyhow::ensure!(
+            status.success(),
+            "curl could not download {} ({status})",
+            self.url
+        );
         anyhow::ensure!(
             self.is_the_picture_at(&partial_path)?,
             "{} does not hash to the manifest's SHA-256 {}",

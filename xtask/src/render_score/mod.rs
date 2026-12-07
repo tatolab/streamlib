@@ -133,7 +133,12 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
     std::fs::create_dir_all(&arguments.out)
         .with_context(|| format!("creating {}", arguments.out.display()))?;
 
-    let graded = grade_the_stills(&manifest, &arguments.captures, &reference_cache, &arguments.out)?;
+    let graded = grade_the_stills(
+        &manifest,
+        &arguments.captures,
+        &reference_cache,
+        &arguments.out,
+    )?;
     let moving_clip = arguments
         .clip
         .as_deref()
@@ -196,7 +201,10 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
 
     print!("{}", report_summary(&report));
     println!("scores: {}", scores_path.display());
-    println!("contact sheet (Cycles | EEVEE | capture | FLIP vs Cycles): {}", contact_sheet_path.display());
+    println!(
+        "contact sheet (Cycles | EEVEE | capture | FLIP vs Cycles): {}",
+        contact_sheet_path.display()
+    );
     Ok(())
 }
 
@@ -241,7 +249,9 @@ fn grade_the_stills(
         let mut references = Vec::new();
         let mut flip_error_map_against_cycles = None;
         for kind in GRADING_REFERENCE_KINDS {
-            let reference_path = manifest.still(kind, shot, width, height)?.local_copy_in(reference_cache)?;
+            let reference_path = manifest
+                .still(kind, shot, width, height)?
+                .local_copy_in(reference_cache)?;
             let reference = Rgba8Image::read_png(&reference_path)?;
             let scores = PictureScores::of(&reference, &capture, &scored)?;
             scores
@@ -270,7 +280,9 @@ fn grade_the_stills(
             .map_err(|_| anyhow::anyhow!("a shot is graded against exactly two references"))?;
         let flip_error_map = flip_error_map_against_cycles
             .ok_or_else(|| anyhow::anyhow!("the {shot} shot was not graded against Cycles"))?;
-        graded.contact_sheet_rows.push([cycles, eevee, capture, flip_error_map]);
+        graded
+            .contact_sheet_rows
+            .push([cycles, eevee, capture, flip_error_map]);
     }
     graded.extent = extent.ok_or_else(|| anyhow::anyhow!("the manifest lists no shot"))?;
     Ok(graded)
@@ -314,7 +326,12 @@ fn grade_the_moving_clip(
     let mask_frames = manifest.moving_clip_frames(PRESENTER_MASK_KIND, width, height);
     let capture_frame_paths = png_files_in_name_order(clip_directory)?;
 
-    let read_all = |paths: &[PathBuf]| paths.iter().map(|path| Rgba8Image::read_png(path)).collect::<Result<Vec<_>>>();
+    let read_all = |paths: &[PathBuf]| {
+        paths
+            .iter()
+            .map(|path| Rgba8Image::read_png(path))
+            .collect::<Result<Vec<_>>>()
+    };
     let scored_per_frame = if mask_frames.is_empty() {
         vec![ScoredPixels::every_pixel(width, height); reference_frames.len()]
     } else {
@@ -345,7 +362,9 @@ fn local_copies(pictures: &[&ReferencePicture], reference_cache: &Path) -> Resul
 
 fn png_files_in_name_order(directory: &Path) -> Result<Vec<PathBuf>> {
     let mut png_files = Vec::new();
-    for entry in std::fs::read_dir(directory).with_context(|| format!("reading {}", directory.display()))? {
+    for entry in
+        std::fs::read_dir(directory).with_context(|| format!("reading {}", directory.display()))?
+    {
         let path = entry?.path();
         if path.extension().is_some_and(|extension| extension == "png") {
             png_files.push(path);
@@ -359,19 +378,29 @@ fn still_name(shot: &str, against: &str) -> String {
     format!("{shot}-{against}")
 }
 
-fn with_lpips(still_scores: Vec<StillScore>, learned: Option<&LearnedMetricsResult>) -> Vec<StillScore> {
+fn with_lpips(
+    still_scores: Vec<StillScore>,
+    learned: Option<&LearnedMetricsResult>,
+) -> Vec<StillScore> {
     still_scores
         .into_iter()
         .map(|score| StillScore {
-            lpips: learned.and_then(|learned| learned.stills.get(&still_name(&score.shot, &score.against)).copied()),
+            lpips: learned.and_then(|learned| {
+                learned
+                    .stills
+                    .get(&still_name(&score.shot, &score.against))
+                    .copied()
+            }),
             ..score
         })
         .collect()
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("{} does not hold what was asked for", path.display()))
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    serde_json::from_str(&text)
+        .with_context(|| format!("{} does not hold what was asked for", path.display()))
 }
 
 /// The report as the lines a terminal shows.
@@ -407,7 +436,10 @@ fn report_summary(report: &RenderScoreReport) -> String {
         ));
     }
     for timing in &report.node_timings {
-        summary.push_str(&format!("  {:<22} {:.2} ms\n", timing.name, timing.average_ms));
+        summary.push_str(&format!(
+            "  {:<22} {:.2} ms\n",
+            timing.name, timing.average_ms
+        ));
     }
     summary
 }

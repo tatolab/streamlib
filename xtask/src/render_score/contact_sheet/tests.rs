@@ -4,7 +4,12 @@
 use super::*;
 
 fn solid(pixel_width: u32, pixel_height: u32, rgba: [u8; 4]) -> Rgba8Image {
-    let rgba_bytes = rgba.iter().copied().cycle().take((pixel_width * pixel_height * 4) as usize).collect();
+    let rgba_bytes = rgba
+        .iter()
+        .copied()
+        .cycle()
+        .take((pixel_width * pixel_height * 4) as usize)
+        .collect();
     Rgba8Image::from_rgba_bytes(pixel_width, pixel_height, rgba_bytes).unwrap()
 }
 
@@ -24,8 +29,14 @@ fn tiles_are_shrunk_and_laid_out_row_by_row_with_gaps() {
     assert_eq!(sheet.pixel_height as usize, TILE_GAP + 2 * (1 + TILE_GAP));
     assert_eq!(pixel_at(&sheet, 0, 0), BACKGROUND);
     assert_eq!(pixel_at(&sheet, TILE_GAP, TILE_GAP), [255, 0, 0, 255]);
-    assert_eq!(pixel_at(&sheet, TILE_GAP + 2 + TILE_GAP, TILE_GAP), [0, 0, 255, 255]);
-    assert_eq!(pixel_at(&sheet, TILE_GAP, TILE_GAP + 1 + TILE_GAP), [0, 0, 255, 255]);
+    assert_eq!(
+        pixel_at(&sheet, TILE_GAP + 2 + TILE_GAP, TILE_GAP),
+        [0, 0, 255, 255]
+    );
+    assert_eq!(
+        pixel_at(&sheet, TILE_GAP, TILE_GAP + 1 + TILE_GAP),
+        [0, 0, 255, 255]
+    );
 }
 
 #[test]

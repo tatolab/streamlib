@@ -17,7 +17,10 @@ const BACKGROUND: [u8; 4] = [24, 24, 24, 0xFF];
 /// Lay `rows` out as a grid, every tile shrunk by `shrink_factor` with a box filter. Every tile
 /// must have the same extent, and every row the same number of tiles.
 pub fn contact_sheet(rows: &[Vec<&Rgba8Image>], shrink_factor: u32) -> Result<Rgba8Image> {
-    anyhow::ensure!(shrink_factor > 0, "a contact sheet cannot shrink its tiles by 0");
+    anyhow::ensure!(
+        shrink_factor > 0,
+        "a contact sheet cannot shrink its tiles by 0"
+    );
     let first_tile = rows
         .first()
         .and_then(|row| row.first())

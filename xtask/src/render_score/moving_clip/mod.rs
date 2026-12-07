@@ -40,13 +40,23 @@ impl StillRegionChange {
             reference_frames.len(),
             scored_per_frame.len()
         );
-        anyhow::ensure!(reference_frames.len() >= 2, "a clip needs two frames to change");
-        let extent = (reference_frames[0].pixel_width, reference_frames[0].pixel_height);
+        anyhow::ensure!(
+            reference_frames.len() >= 2,
+            "a clip needs two frames to change"
+        );
+        let extent = (
+            reference_frames[0].pixel_width,
+            reference_frames[0].pixel_height,
+        );
         let extents = reference_frames
             .iter()
             .chain(capture_frames)
             .map(|frame| (frame.pixel_width, frame.pixel_height))
-            .chain(scored_per_frame.iter().map(|scored| (scored.pixel_width, scored.pixel_height)));
+            .chain(
+                scored_per_frame
+                    .iter()
+                    .map(|scored| (scored.pixel_width, scored.pixel_height)),
+            );
         for frame_extent in extents {
             anyhow::ensure!(
                 frame_extent == extent,
@@ -64,8 +74,10 @@ impl StillRegionChange {
             let (earlier, later) = (&reference_frames[pair - 1], &reference_frames[pair]);
             for (pixel_index, (earlier_pixel, later_pixel)) in earlier
                 .rgba_bytes
-                .chunks_exact(4)
-                .zip(later.rgba_bytes.chunks_exact(4))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(later.rgba_bytes.as_chunks::<4>().0)
                 .enumerate()
             {
                 if !(scored_per_frame[pair - 1].counts(pixel_index)
@@ -74,14 +86,18 @@ impl StillRegionChange {
                     continue;
                 }
                 scored_count += 1;
-                let reference_holds_still = earlier_pixel[..3]
-                    .iter()
-                    .zip(&later_pixel[..3])
-                    .all(|(earlier, later)| earlier.abs_diff(*later) <= STILL_REFERENCE_CHANGE_STEPS);
+                let reference_holds_still =
+                    earlier_pixel[..3]
+                        .iter()
+                        .zip(&later_pixel[..3])
+                        .all(|(earlier, later)| {
+                            earlier.abs_diff(*later) <= STILL_REFERENCE_CHANGE_STEPS
+                        });
                 if reference_holds_still {
                     still_count += 1;
-                    change_sum +=
-                        (capture_luma[pair][pixel_index] - capture_luma[pair - 1][pixel_index]).abs();
+                    change_sum += (capture_luma[pair][pixel_index]
+                        - capture_luma[pair - 1][pixel_index])
+                        .abs();
                 }
             }
         }
@@ -108,9 +124,14 @@ pub struct FrameTimeSpread {
 impl FrameTimeSpread {
     /// The spread of `frame_times_ms`, its percentiles by nearest rank.
     pub fn of(frame_times_ms: &[f64]) -> Result<Self> {
-        anyhow::ensure!(!frame_times_ms.is_empty(), "there are no frame times to spread");
         anyhow::ensure!(
-            frame_times_ms.iter().all(|time| time.is_finite() && *time >= 0.0),
+            !frame_times_ms.is_empty(),
+            "there are no frame times to spread"
+        );
+        anyhow::ensure!(
+            frame_times_ms
+                .iter()
+                .all(|time| time.is_finite() && *time >= 0.0),
             "every frame time must be a finite, non-negative number of milliseconds"
         );
         let mut sorted = frame_times_ms.to_vec();
