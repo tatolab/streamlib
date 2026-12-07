@@ -500,7 +500,8 @@ def Scene(
         editing = opened
         if editing is None or wanted != opened_from:
             editing, _ = open_from(context_of_the_last_look, wanted)
-            opened = editing
+            # Opened from the inputs, so an edit refused below leaves the stage what they say.
+            opened, opened_from = editing, wanted
             driving.clear()
             overrides_on_their_way.clear()
         apply_the_edit(editing.stage, prim_edit)

@@ -187,3 +187,25 @@ def test_an_edit_whose_value_set_never_comes_is_undone_at_the_first_look_past_it
     each_frame(ctx)
 
     assert "translate=(1, 2, 3)" not in prims.writes[-1][-1], prims.writes
+
+
+def test_an_edit_refused_after_one_whose_value_set_never_came_sends_the_stage_the_inputs_open(
+    tmp_path: Path, clock: SteppedClock, quiet: None
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    stage = RecordingOutputPin()
+    each_frame, _, _, _ = a_scene_node(ROOM_ASSET, stage=stage)
+    each_frame(ctx)
+    ctx.editor({"path": "/World/Chair", "properties": {"translate": [4, 5, 6]}})
+    clock.seconds += 0.016
+    each_frame(ctx)
+    assert "(4, 5, 6)" in stage.writes[-1].overrides
+
+    with pytest.raises(ValueError):
+        ctx.editor({"path": "/World/Nowhere", "properties": {"translate": [1, 1, 1]}})
+    clock.seconds += 0.016
+    each_frame(ctx)
+
+    assert stage.writes[-1].overrides == "", "the refused edits are gone from the stage it sends"
