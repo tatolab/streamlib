@@ -223,13 +223,7 @@ impl CapturedVideoFrameToPooledRgbaConversionStage {
             )
             .map_err(|e| Error::GpuError(format!("copy image to pixel buffer: {e}")))?;
         recorder
-            .record_buffer_barrier(
-                &pooled_pixel_buffer,
-                VulkanStage::ALL_TRANSFER,
-                VulkanStage::HOST,
-                VulkanAccess::TRANSFER_WRITE,
-                VulkanAccess::HOST_READ,
-            )
+            .record_buffer_barrier_before_a_host_read(&pooled_pixel_buffer)
             .map_err(|e| Error::GpuError(format!("pixel-buffer host-read barrier: {e}")))?;
 
         // A timeline value must never be signalled twice, and this one is in

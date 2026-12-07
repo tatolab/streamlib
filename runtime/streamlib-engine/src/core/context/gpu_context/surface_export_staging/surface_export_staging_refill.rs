@@ -92,7 +92,7 @@ impl GpuContext {
                 return Ok(None);
             }
         };
-        match source {
+        let settled_layout = match source {
             ResolvedSurfaceBacking::RegisteredTexture(registration) => {
                 let texture = registration.texture();
                 Self::refuse_a_texture_this_staging_cannot_copy_with(
@@ -114,10 +114,10 @@ impl GpuContext {
                         )
                     },
                 )?;
-                Ok(Some(TextureLayoutSettledByThisCopy {
+                Some(TextureLayoutSettledByThisCopy {
                     registration: registration.clone(),
                     settled_layout,
-                }))
+                })
             }
             ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {
                 if pixel_buffer.plane_size(0) != staging.staging_byte_size {
@@ -135,7 +135,7 @@ impl GpuContext {
                     staging_buffer.as_ref(),
                     staging.staging_byte_size,
                 )?;
-                Ok(None)
+                None
             }
             ResolvedSurfaceBacking::StorageBuffer(storage_buffer) => {
                 if storage_buffer.byte_size() != staging.staging_byte_size {
@@ -153,9 +153,13 @@ impl GpuContext {
                     staging_buffer.as_ref(),
                     staging.staging_byte_size,
                 )?;
-                Ok(None)
+                None
             }
-        }
+        };
+        // A host reader of the staging needs this: the wait on the timeline
+        // alone does not make the copy's writes visible to the host.
+        recorder.record_buffer_barrier_before_a_host_read(staging_buffer.as_ref())?;
+        Ok(settled_layout)
     }
 
     /// Record one surface→display-image copy and release the image to the

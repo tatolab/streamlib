@@ -161,3 +161,38 @@ fn a_tensors_staging_is_read_only_and_never_a_displays() {
         "the refusal names the tensor: {display}"
     );
 }
+
+/// A tensor whose buffer goes away takes its staging with it: a staging nothing can refill would
+/// hold its memory and its surface-share entry until the GPU context is destroyed.
+///
+/// Mental-revert: without the eviction on unregister, the staging stays cached and the second
+/// open hands the same one back.
+/// GPU-gated: skips when no device is present.
+#[test]
+fn a_tensor_unregistered_from_the_parent_takes_its_staging_with_it() {
+    let Some(gpu) = gpu_context_or_skip() else {
+        return;
+    };
+    let layout = face_points_layout();
+    let tensor = gpu
+        .acquire_storage_buffer(&layout)
+        .expect("acquire a tensor to stage");
+    let surface_id = a_registered_tensor(&gpu, &tensor);
+    let open = |gpu: &GpuContext| {
+        gpu.surface_export_staging(&surface_id, SurfaceExportStagingResidency::HostVisible)
+            .expect("a tensor's cpu-readback staging")
+    };
+    let first = open(&gpu);
+    assert!(
+        Arc::ptr_eq(&first, &open(&gpu)),
+        "kept while the tensor is registered"
+    );
+
+    gpu.unregister_buffer_from_the_parent_wide_map(&surface_id);
+    gpu.register_buffer_in_the_parent_wide_map(&surface_id, tensor.clone());
+
+    assert!(
+        !Arc::ptr_eq(&first, &open(&gpu)),
+        "the staging went with the unregistered tensor"
+    );
+}
