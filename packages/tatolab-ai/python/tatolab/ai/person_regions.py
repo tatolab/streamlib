@@ -76,10 +76,9 @@ def regions_cut_out_of(
 
 
 def _summed_by_label(labels: Any, values: Any) -> Any:
-    """`values` summed per label, indexed by label, with one entry for each label `labels`, one
-    per pixel numbered 1 on and 0 outside, can hold. A scatter rather than `torch.bincount`,
-    which on MPS takes hundreds of milliseconds in one GPU dispatch over these many labels, long
-    enough for macOS to kill the work of whatever else shares the GPU."""
+    """The sum of `values` for each label, indexed by label from 0 to `labels.numel()`. A scatter,
+    since `torch.bincount` over this many labels runs as one MPS dispatch of hundreds of
+    milliseconds, long enough for macOS to kill the other GPU work sharing the GPU."""
     import torch
 
     return torch.zeros(labels.numel() + 1, dtype=values.dtype, device=values.device).scatter_add_(

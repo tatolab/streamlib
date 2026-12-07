@@ -123,4 +123,22 @@ def test_summing_by_label_counts_and_weighs_as_bincount_does():
     weighed = _summed_by_label(labels, weights)
 
     assert torch.equal(areas, torch.bincount(labels, minlength=labels.numel() + 1))
-    assert torch.allclose(weighed, torch.bincount(labels, weights=weights, minlength=labels.numel() + 1).float())
+    assert torch.equal(weighed, torch.bincount(labels, weights=weights, minlength=labels.numel() + 1))
+
+
+def test_a_small_region_split_off_by_taken_back_pixels_is_cut_out_only_where_it_mostly_shows_the_background():
+    person = a_person_mask()
+    person[4:28, 4:20] = 1.0  # the person, 384 pixels
+    person[20:24, 21:25] = 1.0  # a hand, 16 pixels, cut off by a column taken back
+    person[4:8, 30:34] = 1.0  # a patch of wall, 16 pixels, cut off by a column taken back
+    split_by = torch.zeros_like(person)
+    split_by[20:24, 20] = 1.0
+    split_by[4:8, 29] = 1.0
+    mostly_in = torch.zeros_like(person)
+    mostly_in[4:8, 30:34] = 1.0  # only the wall shows the background seen there
+
+    cut = regions_cut_out_of(person, 0.2, split_by, mostly_in)
+
+    assert cut[4:8, 30:34].eq(1.0).all(), "the wall is cut out"
+    assert cut[20:24, 21:25].eq(0.0).all(), "the hand stays"
+    assert cut[4:28, 4:20].eq(0.0).all(), "the person stays"
