@@ -154,6 +154,20 @@ impl Deformations {
     }
 }
 
+/// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
+/// with no opacity threshold whose opacity is under 1 or read from a texture.
+fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
+    mesh.material
+        .and_then(|index| drawing.materials.get(index))
+        .is_some_and(|material| {
+            material.opacity_threshold <= 0.0
+                && match material.opacity {
+                    MaterialInput::Value(opacity) => opacity < 1.0,
+                    MaterialInput::Texture(_) => true,
+                }
+        })
+}
+
 /// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
 /// texture.
 fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
@@ -554,7 +568,6 @@ impl DrawingTextures {
             Some(_) => Vec::new(),
             None => Vec::with_capacity(deformation_texel_count(drawing)),
         };
-        let mut deformation_texels = 0;
         // Each mesh's blend shape weights and joint transforms, and the record texel that names
         // where they land once the lights are laid out.
         let mut weights_of_each_mesh: Vec<(usize, &[f32])> = Vec::new();
@@ -573,39 +586,83 @@ impl DrawingTextures {
         // Each camera background first, behind everything, as its number from 1 after the
         // cards'; each head occluder, before what it hides; each mesh; then each card as its
         // number from 1 and its relief, then the shadow of each card that casts one as its
-        // negated number: last, so it falls on what is drawn before it.
+        // negated number, so it falls on what is drawn before it; and last each see-through
+        // mesh, laid over everything that shows through it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
-        let drawn = background_quads
-            .iter()
-            .enumerate()
-            .map(|(index, quad)| {
-                let number = drawing.cards.len() + index;
-                (quad, DrawnGridKind::Background { number })
-            })
-            .chain(
-                drawing
-                    .occluders
-                    .iter()
-                    .map(|occluder| (occluder, DrawnGridKind::Occluder)),
-            )
-            .chain(
-                drawing
-                    .meshes
-                    .iter()
-                    .map(|mesh| (mesh, DrawnGridKind::Mesh)),
-            )
-            .chain(cards.clone().map(|(number, (card, grid))| {
-                let relief = card.relief;
-                (grid, DrawnGridKind::Card { number, relief })
-            }))
-            .chain(cards.filter(|(_, (card, _))| card.cast_shadow).map(
-                |(number, (card, grid))| {
+        let in_stage_order: Vec<(&DrawnMesh, DrawnGridKind)> =
+            background_quads
+                .iter()
+                .enumerate()
+                .map(|(index, quad)| {
+                    let number = drawing.cards.len() + index;
+                    (quad, DrawnGridKind::Background { number })
+                })
+                .chain(
+                    drawing
+                        .occluders
+                        .iter()
+                        .map(|occluder| (occluder, DrawnGridKind::Occluder)),
+                )
+                .chain(
+                    drawing
+                        .meshes
+                        .iter()
+                        .map(|mesh| (mesh, DrawnGridKind::Mesh)),
+                )
+                .chain(cards.clone().map(|(number, (card, grid))| {
                     let relief = card.relief;
-                    (grid, DrawnGridKind::Shadow { number, relief })
-                },
-            ));
+                    (grid, DrawnGridKind::Card { number, relief })
+                }))
+                .chain(cards.filter(|(_, (card, _))| card.cast_shadow).map(
+                    |(number, (card, grid))| {
+                        let relief = card.relief;
+                        (grid, DrawnGridKind::Shadow { number, relief })
+                    },
+                ))
+                .collect();
+        // Where each grid's blend shapes and skin start in the deformations texture, laid out
+        // in stage order, so a change of the order they are drawn in keeps the layout.
+        let mut deformations_at: Vec<[usize; 2]> = Vec::with_capacity(in_stage_order.len());
+        let mut deformation_texels = 0;
+        for (mesh, _) in &in_stage_order {
+            let blend_shapes_at = deformation_texels;
+            if let Some(shapes) = &mesh.blend_shapes {
+                deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;
+                if kept_deformations.is_none() {
+                    for (offset, normal_offset) in
+                        shapes.offsets.iter().zip(shapes.normal_offsets.iter())
+                    {
+                        let [x, y, z] = *offset;
+                        deformations.push([x, y, z, 0.0]);
+                        let [x, y, z] = *normal_offset;
+                        deformations.push([x, y, z, 0.0]);
+                    }
+                }
+            }
+            let skin_at = deformation_texels;
+            if let Some(skin) = &mesh.skin {
+                deformation_texels += skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT;
+                if kept_deformations.is_none() {
+                    for (joints, weights) in
+                        skin.joint_indices.iter().zip(skin.joint_weights.iter())
+                    {
+                        deformations.push(joints.map(|joint| joint as f32));
+                        deformations.push(*weights);
+                    }
+                }
+            }
+            deformations_at.push([blend_shapes_at, skin_at]);
+        }
+        let see_through = |(mesh, grid_kind): &(&DrawnMesh, DrawnGridKind)| {
+            matches!(grid_kind, DrawnGridKind::Mesh) && is_see_through(drawing, mesh)
+        };
+        let (last, first): (Vec<_>, Vec<_>) = in_stage_order
+            .iter()
+            .zip(deformations_at)
+            .partition(|(grid, _)| see_through(grid));
+        let drawn = first.into_iter().chain(last);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
-        for (mesh_index, (mesh, grid_kind)) in drawn.enumerate() {
+        for (mesh_index, (&(mesh, grid_kind), [blend_shapes_at, skin_at])) in drawn.enumerate() {
             let framed = grid_kind.is_framed();
             let mut corner_points = mesh.corner_points.iter();
             // Each triangle's corners wind counter-clockwise around its front in the mesh's
@@ -652,43 +709,18 @@ impl DrawingTextures {
                 Some(shapes) => {
                     weights_of_each_mesh.push((records.len(), &shapes.weights));
                     records.push([
-                        deformation_texels as f32,
+                        blend_shapes_at as f32,
                         shapes.point_count as f32,
                         shapes.weights.len() as f32,
                         0.0,
                     ]);
-                    deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;
-                    if kept_deformations.is_none() {
-                        for (offset, normal_offset) in
-                            shapes.offsets.iter().zip(shapes.normal_offsets.iter())
-                        {
-                            let [x, y, z] = *offset;
-                            deformations.push([x, y, z, 0.0]);
-                            let [x, y, z] = *normal_offset;
-                            deformations.push([x, y, z, 0.0]);
-                        }
-                    }
                 }
                 None => records.push([0.0; 4]),
             }
             match &mesh.skin {
                 Some(skin) => {
                     joints_of_each_mesh.push((records.len(), &skin.joint_transforms));
-                    records.push([
-                        deformation_texels as f32,
-                        skin.joint_transforms.len() as f32,
-                        0.0,
-                        0.0,
-                    ]);
-                    deformation_texels += skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT;
-                    if kept_deformations.is_none() {
-                        for (joints, weights) in
-                            skin.joint_indices.iter().zip(skin.joint_weights.iter())
-                        {
-                            deformations.push(joints.map(|joint| joint as f32));
-                            deformations.push(*weights);
-                        }
-                    }
+                    records.push([skin_at as f32, skin.joint_transforms.len() as f32, 0.0, 0.0]);
                 }
                 None => records.push([0.0; 4]),
             }
@@ -792,6 +824,8 @@ impl DrawingTextures {
     }
 }
 
+#[cfg(test)]
+mod see_through_tests;
 #[cfg(test)]
 mod skinning_tests;
 #[cfg(test)]
