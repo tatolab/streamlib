@@ -78,13 +78,13 @@ fn face_grid(face: &DrawnFace) -> DrawnMesh {
     DrawnMesh {
         path: face.path.clone(),
         world: face.world,
-        normals: vec![[0.0, 0.0, 1.0]; positions.len()],
-        positions,
-        texture_coordinates,
+        normals: vec![[0.0, 0.0, 1.0]; positions.len()].into(),
+        positions: positions.into(),
+        texture_coordinates: texture_coordinates.into(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
-        corner_points: Vec::new(),
+        corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
     }

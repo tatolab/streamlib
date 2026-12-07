@@ -258,20 +258,29 @@ class _UploadedDrawing:
         self._written.pop(name, None)
         return held
 
-    def _buffer(self, gpu: Any, name: str, data: bytes, usage: str) -> Any:
-        """A geometry buffer holding `data`: the one held when it is the same size, or a new one
-        that replaces it once the GPU made it."""
+    def _buffer(
+        self,
+        gpu: Any,
+        name: str,
+        byte_size: int,
+        holding: Any,
+        data: Callable[[], bytes],
+        usage: str,
+    ) -> Any:
+        """A geometry buffer of `byte_size` bytes holding what `holding` stands for, whose bytes
+        `data` makes only when they are written: the one held when it is the same size, written
+        only when it holds something else, or a new one that replaces it once the GPU made it."""
         held = self._held.get(name)
-        if held is not None and held.byte_size == len(data):
-            if self._written.get(name) != data:
-                held.write(data)
-                self._written[name] = data
+        if held is not None and held.byte_size == byte_size:
+            if self._written.get(name) != holding:
+                held.write(data())
+                self._written[name] = holding
             return held
         # Made before the one held is let go, so a refusal leaves it as it was; the engine frees
         # the one let go once no draw reads it.
-        made = gpu.create_geometry_buffer(data, [usage])
+        made = gpu.create_geometry_buffer(data(), [usage])
         self._held[name] = made
-        self._written[name] = data
+        self._written[name] = holding
         return made
 
     def forget_what_was_written(self) -> None:
@@ -319,13 +328,27 @@ class _UploadedDrawing:
         # An empty scene draws three corners the vertex stage puts behind the camera, since a
         # draw of none is refused.
         corners = max(textures.corner_count, 3)
-        floats_per_corner = _native.DrawingTextures.FLOATS_PER_CORNER
-        vertices = textures.vertices.ljust(corners * floats_per_corner * 4, b"\0")
-        vertex_buffer = self._buffer(gpu, "vertices", vertices, "vertex")
+        vertex_bytes = corners * _native.DrawingTextures.FLOATS_PER_CORNER * 4
+        # The vertices are read from the drawing only when they changed, as a drawing that only
+        # moves its meshes keeps them, and they can run to many megabytes.
+        vertex_buffer = self._buffer(
+            gpu,
+            "vertices",
+            vertex_bytes,
+            ("vertices", textures.vertices_generation),
+            lambda: textures.vertices.ljust(vertex_bytes, b"\0"),
+            "vertex",
+        )
         # Made here, so a refusal leaves the last drawing drawn; each view orders its own.
-        indices = numpy.arange(corners, dtype="<u4").tobytes()
         for name in INDEX_BUFFERS:
-            self._buffer(gpu, name, indices, "index")
+            self._buffer(
+                gpu,
+                name,
+                corners * 4,
+                ("in order", corners),
+                lambda: numpy.arange(corners, dtype="<u4").tobytes(),
+                "index",
+            )
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
         width, height = textures.atlas_width, textures.atlas_height
         atlas = self._texture(gpu, "atlas", width, height, ATLAS_TEXTURE_FORMAT)

@@ -7,7 +7,7 @@
 use openusd::{gf, sdf, tf, usd};
 
 use super::{
-    BoundDeformations, DrawnMesh, ancestors_and_self, blend_shapes, bool_of, skinning,
+    BoundGeometry, DrawnMesh, MeshTriangles, ancestors_and_self, blend_shapes, bool_of, skinning,
     world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
@@ -113,14 +113,75 @@ pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneR
 }
 
 /// The triangles of the mesh `prim`, with its texture coordinates from the primvar
-/// `texture_coordinates_primvar` names, or `None` for a mesh with no faces. Its blend shapes'
-/// and skin's geometry is taken from `bound`, read into it where it holds none for the mesh.
+/// `texture_coordinates_primvar` names, or `None` for a mesh with no faces. Its triangles and
+/// its blend shapes' and skin's geometry are taken from `bound`, read into it where it holds
+/// none for the mesh, so a drawing of the same geometry only places, weighs and poses them.
 pub fn drawn_mesh(
     stage: &usd::Stage,
     prim: &usd::Prim,
     texture_coordinates_primvar: &str,
-    bound: &mut BoundDeformations,
+    bound: &mut BoundGeometry,
 ) -> Result<Option<DrawnMesh>, SceneRefusal> {
+    let path = prim.path().to_string();
+    let triangles = match bound
+        .triangles
+        .get(&(path.clone(), texture_coordinates_primvar.to_owned()))
+    {
+        Some(held) => held.clone(),
+        None => {
+            let read = mesh_triangles(prim, texture_coordinates_primvar)?;
+            bound.triangles.insert(
+                (path.clone(), texture_coordinates_primvar.to_owned()),
+                read.clone(),
+            );
+            read
+        }
+    };
+    let Some(triangles) = triangles else {
+        return Ok(None);
+    };
+    let mut mesh = DrawnMesh {
+        world: world_transform(stage, prim.path())?,
+        positions: triangles.positions,
+        normals: triangles.normals,
+        texture_coordinates: triangles.texture_coordinates,
+        material: None,
+        display_color: triangles.display_color,
+        double_sided: triangles.double_sided,
+        corner_points: triangles.corner_points,
+        blend_shapes: None,
+        skin: None,
+        path,
+    };
+    let (blend_shapes, skin) = match bound.meshes.get(&mesh.path) {
+        Some(held) => held.clone(),
+        None => {
+            let read = (
+                blend_shapes::bound_blend_shapes(stage, prim, triangles.point_count)?,
+                skinning::bound_skin(prim, triangles.point_count)?,
+            );
+            bound.meshes.insert(mesh.path.clone(), read.clone());
+            read
+        }
+    };
+    if let Some(mut shapes) = blend_shapes {
+        blend_shapes::weigh_blend_shapes(stage, prim, &mut shapes)?;
+        mesh.blend_shapes = Some(shapes);
+    }
+    if let Some(mut skin) = skin {
+        mesh.world = skinning::pose_skin(stage, prim, &mut skin)?;
+        mesh.skin = Some(skin);
+    }
+    Ok(Some(mesh))
+}
+
+/// The triangles of the mesh `prim`, each polygon fanned from its first corner, with its
+/// texture coordinates from the primvar `texture_coordinates_primvar` names, or `None` for a
+/// mesh with no faces.
+fn mesh_triangles(
+    prim: &usd::Prim,
+    texture_coordinates_primvar: &str,
+) -> Result<Option<MeshTriangles>, SceneRefusal> {
     let points: Vec<gf::Vec3f> = prim
         .attribute("points")
         .get()
@@ -161,23 +222,14 @@ pub fn drawn_mesh(
         .is_some_and(|orientation| orientation.as_str() == "leftHanded");
     let double_sided = bool_of(&prim.attribute("doubleSided")).unwrap_or(false);
 
-    let mut mesh = DrawnMesh {
-        path: prim.path().to_string(),
-        world: world_transform(stage, prim.path())?,
-        positions: Vec::new(),
-        normals: Vec::new(),
-        texture_coordinates: Vec::new(),
-        material: None,
-        display_color,
-        double_sided,
-        corner_points: Vec::new(),
-        blend_shapes: None,
-        skin: None,
-    };
     let point_at = |index: i32| -> Option<[f32; 3]> {
         let point = points.get(usize::try_from(index).ok()?)?;
         Some([point.x, point.y, point.z])
     };
+    let mut positions = Vec::new();
+    let mut corner_normals = Vec::new();
+    let mut corner_coordinates = Vec::new();
+    let mut corner_points = Vec::new();
     let mut first_corner = 0usize;
     for (face, &count) in counts.iter().enumerate() {
         let Ok(count) = usize::try_from(count) else {
@@ -208,38 +260,26 @@ pub fn drawn_mesh(
                     .as_ref()
                     .and_then(|coordinates| coordinates.at(face, point, corner))
                     .map_or([0.0; 2], |coordinates| [coordinates.x, coordinates.y]);
-                mesh.positions.push(*position);
-                mesh.corner_points
-                    .push(u32::try_from(point).unwrap_or_default());
-                mesh.normals.push(normal);
-                mesh.texture_coordinates.push(coordinates);
+                positions.push(*position);
+                corner_points.push(u32::try_from(point).unwrap_or_default());
+                corner_normals.push(normal);
+                corner_coordinates.push(coordinates);
             }
         }
         first_corner += count;
     }
-    if mesh.positions.is_empty() {
+    if positions.is_empty() {
         return Ok(None);
     }
-    let (blend_shapes, skin) = match bound.meshes.get(&mesh.path) {
-        Some(held) => held.clone(),
-        None => {
-            let read = (
-                blend_shapes::bound_blend_shapes(stage, prim, points.len())?,
-                skinning::bound_skin(prim, points.len())?,
-            );
-            bound.meshes.insert(mesh.path.clone(), read.clone());
-            read
-        }
-    };
-    if let Some(mut shapes) = blend_shapes {
-        blend_shapes::weigh_blend_shapes(stage, prim, &mut shapes)?;
-        mesh.blend_shapes = Some(shapes);
-    }
-    if let Some(mut skin) = skin {
-        mesh.world = skinning::pose_skin(stage, prim, &mut skin)?;
-        mesh.skin = Some(skin);
-    }
-    Ok(Some(mesh))
+    Ok(Some(MeshTriangles {
+        positions: positions.into(),
+        normals: corner_normals.into(),
+        texture_coordinates: corner_coordinates.into(),
+        corner_points: corner_points.into(),
+        display_color,
+        double_sided,
+        point_count: points.len(),
+    }))
 }
 
 /// The unit normal of a counter-clockwise triangle, or +Z for one with no area.

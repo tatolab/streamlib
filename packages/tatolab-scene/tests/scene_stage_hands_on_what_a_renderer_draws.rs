@@ -187,13 +187,13 @@ fn a_gltf_hands_on_its_triangle_its_textured_material_its_light_and_its_camera()
     let mesh = the_only_mesh(&drawing);
     assert_eq!(mesh.path, "/Scene/Shard/Mesh_0");
     assert_eq!(
-        mesh.positions,
+        *mesh.positions,
         vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
     );
-    assert_eq!(mesh.normals, vec![[0.0, 0.0, 1.0]; 3]);
+    assert_eq!(*mesh.normals, vec![[0.0, 0.0, 1.0]; 3]);
     // glTF's coordinates start at the image's top, USD's at its bottom.
     assert_eq!(
-        mesh.texture_coordinates,
+        *mesh.texture_coordinates,
         vec![[0.0, 1.0], [1.0, 1.0], [0.0, 0.0]]
     );
     assert_eq!(origin_under(mesh.world), [2.0, 0.0, 0.0]);
@@ -250,7 +250,7 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
 
     let mesh = the_only_mesh(&drawing);
     assert_eq!(
-        mesh.positions,
+        *mesh.positions,
         vec![
             [0.0, 0.0, 0.0],
             [1.0, 0.0, 0.0],
@@ -261,12 +261,12 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
         ]
     );
     assert_eq!(
-        mesh.normals,
+        *mesh.normals,
         vec![[0.0, 0.0, 1.0]; 6],
         "a mesh without normals takes its triangles'"
     );
     assert_eq!(
-        mesh.texture_coordinates,
+        *mesh.texture_coordinates,
         vec![
             [0.0, 0.0],
             [1.0, 0.0],
@@ -382,12 +382,12 @@ fn a_left_handed_mesh_is_wound_counter_clockwise_and_keeps_its_indexed_normals()
 
     let mesh = the_only_mesh(&drawing);
     assert_eq!(
-        mesh.positions,
+        *mesh.positions,
         vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         "its second and third corners swap"
     );
     assert_eq!(
-        mesh.normals,
+        *mesh.normals,
         vec![[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]],
         "each corner keeps the normal its index picks"
     );

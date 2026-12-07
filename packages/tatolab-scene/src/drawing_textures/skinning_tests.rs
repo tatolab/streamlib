@@ -32,7 +32,7 @@ fn a_drawing_with_a_skin() -> SceneDrawing {
 #[test]
 fn a_skinned_mesh_record_names_its_points_joints_after_its_blend_shapes_and_its_joints_after_the_weights()
  {
-    let textures = DrawingTextures::of(&a_drawing_with_a_skin(), None, None);
+    let textures = DrawingTextures::of(&a_drawing_with_a_skin(), EarlierLayout::default());
 
     let weights_at = textures.first_light_texel + TEXELS_PER_LIGHT;
     // Seven blend shapes' weights take two texels; the joints follow them.
@@ -57,18 +57,24 @@ fn a_skinned_mesh_record_names_its_points_joints_after_its_blend_shapes_and_its_
 
 #[test]
 fn a_mesh_without_a_skin_has_none_in_its_record() {
-    let textures = DrawingTextures::of(&a_drawing_with_blend_shapes(), None, None);
+    let textures = DrawingTextures::of(&a_drawing_with_blend_shapes(), EarlierLayout::default());
 
     assert_eq!(texel(&textures.records, 10), [0.0; 4]);
 }
 
 #[test]
 fn a_drawing_of_the_same_skin_posed_anew_keeps_the_earlier_deformations() {
-    let first = DrawingTextures::of(&a_drawing_with_a_skin(), None, None);
+    let first = DrawingTextures::of(&a_drawing_with_a_skin(), EarlierLayout::default());
     let mut posed = a_drawing_with_a_skin();
     posed.meshes[0].skin.as_mut().unwrap().joint_transforms[1] = Mat4d::IDENTITY;
 
-    let again = DrawingTextures::of(&posed, None, Some(Arc::clone(&first.deformations)));
+    let again = DrawingTextures::of(
+        &posed,
+        EarlierLayout {
+            deformations: Some(Arc::clone(&first.deformations)),
+            ..EarlierLayout::default()
+        },
+    );
 
     assert!(Arc::ptr_eq(&first.deformations, &again.deformations));
     assert_ne!(first.records, again.records);
@@ -102,7 +108,7 @@ fn a_drawing_of_the_same_geometry_generation_keeps_the_earlier_deformations_with
  {
     let mut first_drawing = a_drawing_with_a_skin();
     first_drawing.geometry_generation = Some(7);
-    let first = DrawingTextures::of(&first_drawing, None, None);
+    let first = DrawingTextures::of(&first_drawing, EarlierLayout::default());
     // Offsets that differ would be laid out anew; the generation says they cannot.
     let mut same_generation = first_drawing.clone();
     same_generation.meshes[0]
@@ -115,13 +121,17 @@ fn a_drawing_of_the_same_geometry_generation_keeps_the_earlier_deformations_with
 
     let kept = DrawingTextures::of(
         &same_generation,
-        None,
-        Some(Arc::clone(&first.deformations)),
+        EarlierLayout {
+            deformations: Some(Arc::clone(&first.deformations)),
+            ..EarlierLayout::default()
+        },
     );
     let laid_out = DrawingTextures::of(
         &next_generation,
-        None,
-        Some(Arc::clone(&first.deformations)),
+        EarlierLayout {
+            deformations: Some(Arc::clone(&first.deformations)),
+            ..EarlierLayout::default()
+        },
     );
 
     assert!(Arc::ptr_eq(&first.deformations, &kept.deformations));

@@ -23,16 +23,19 @@
 mod atlas;
 mod drawing_view;
 mod face_grid;
+mod laid_out_vertices;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use openusd::gf::{Mat4d, Range3d, Vec3d};
+use openusd::gf::{Mat4d, Range3d};
 
 pub use atlas::PackedAtlas;
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};
+pub use laid_out_vertices::Vertices;
+use laid_out_vertices::{GridCorners, VertexLayout};
 
 use crate::scene_drawing::{
     DrawnBackground, DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput,
@@ -229,8 +232,9 @@ pub struct SeeThroughCorners {
 /// A stage's drawing as the vertices and textures the Scene Render node's shaders read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingTextures {
-    /// Every corner's floats, `FLOATS_PER_CORNER` to a corner, three corners to a triangle.
-    pub vertices: Vec<f32>,
+    /// Every corner's floats, shared with the drawing before it when that drew the same grids
+    /// of the same geometry.
+    pub vertices: Arc<Vertices>,
     /// How many corners the vertices hold.
     pub corner_count: usize,
     pub records: FloatTexture,
@@ -259,6 +263,26 @@ pub struct DrawingTextures {
     pub card_paths: Vec<String>,
     /// The corners of each see-through mesh, in stage order, the last corners of the vertices.
     pub see_through: Vec<SeeThroughCorners>,
+}
+
+/// What a drawing may keep of the one laid out before it: its atlas, deformations and
+/// vertices, each kept where it holds what the drawing would lay out.
+#[derive(Debug, Clone, Default)]
+pub struct EarlierLayout {
+    pub atlas: Option<Arc<PackedAtlas>>,
+    pub deformations: Option<Arc<Deformations>>,
+    pub vertices: Option<Arc<Vertices>>,
+}
+
+impl DrawingTextures {
+    /// What the drawing after this one may keep of it.
+    pub fn earlier_layout(&self) -> EarlierLayout {
+        EarlierLayout {
+            atlas: Some(Arc::clone(&self.atlas)),
+            deformations: Some(Arc::clone(&self.deformations)),
+            vertices: Some(Arc::clone(&self.vertices)),
+        }
+    }
 }
 
 /// A shader flag: 1 when `on`, 0 when not.
@@ -438,13 +462,13 @@ fn background_quad(background: &DrawnBackground) -> DrawnMesh {
     DrawnMesh {
         path: background.path.clone(),
         world: Mat4d::IDENTITY,
-        positions: BACKGROUND_CORNERS.map(|[u, v]| [u, v, 0.0]).to_vec(),
-        normals: vec![[0.0, 0.0, 1.0]; CORNERS_PER_BACKGROUND],
-        texture_coordinates: BACKGROUND_CORNERS.to_vec(),
+        positions: BACKGROUND_CORNERS.map(|[u, v]| [u, v, 0.0]).to_vec().into(),
+        normals: vec![[0.0, 0.0, 1.0]; CORNERS_PER_BACKGROUND].into(),
+        texture_coordinates: BACKGROUND_CORNERS.to_vec().into(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
-        corner_points: Vec::new(),
+        corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
     }
@@ -592,13 +616,13 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
     DrawnMesh {
         path: card.path.clone(),
         world: card.world,
-        normals: vec![normal; positions.len()],
-        positions,
-        texture_coordinates,
+        normals: vec![normal; positions.len()].into(),
+        positions: positions.into(),
+        texture_coordinates: texture_coordinates.into(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
-        corner_points: Vec::new(),
+        corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
     }
@@ -642,15 +666,18 @@ impl DrawingTextures {
         Ok(())
     }
 
-    /// `drawing` laid out as the textures the shaders read, keeping `earlier_atlas` when it
-    /// holds the textures `drawing` reads, and `earlier_deformations` when it holds its blend
-    /// shapes' offsets and skins' joints: without laying them out again when it was laid out
-    /// from the same geometry generation.
-    pub fn of(
-        drawing: &SceneDrawing,
-        earlier_atlas: Option<Arc<PackedAtlas>>,
-        earlier_deformations: Option<Arc<Deformations>>,
-    ) -> Self {
+    /// `drawing` laid out as the vertices and textures the shaders read, keeping `earlier`'s
+    /// atlas when it holds the textures `drawing` reads, its deformations when it holds its
+    /// blend shapes' offsets and skins' joints, and its vertices when they hold its corners:
+    /// the deformations without laying them out again when they were laid out from the same
+    /// geometry generation, and the vertices when they were laid out from the same geometry
+    /// generation drawing the same grids.
+    pub fn of(drawing: &SceneDrawing, earlier: EarlierLayout) -> Self {
+        let EarlierLayout {
+            atlas: earlier_atlas,
+            deformations: earlier_deformations,
+            vertices: earlier_vertices,
+        } = earlier;
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
         let kept_deformations = earlier_deformations.clone().filter(|earlier| {
             drawing.geometry_generation.is_some()
@@ -667,7 +694,6 @@ impl DrawingTextures {
         let mut weights_of_each_mesh: Vec<(usize, &[f32])> = Vec::new();
         let mut joints_of_each_mesh: Vec<(usize, &[Mat4d])> = Vec::new();
 
-        let mut vertices = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut records: Vec<Texel> = Vec::new();
         let mut bounds = Range3d::EMPTY;
         let card_grids: Vec<DrawnMesh> = drawing
@@ -764,63 +790,41 @@ impl DrawingTextures {
             .zip(deformations_at)
             .partition(|(grid, _)| is_drawn_see_through(grid));
         let first_see_through = first.len();
-        let drawn = first.into_iter().chain(last);
+        let drawn: Vec<_> = first.into_iter().chain(last).collect();
+        let grids: Vec<_> = drawn.iter().map(|(grid, _)| *grid).collect();
+        let vertices = Vertices::of_or_kept(
+            &grids,
+            first_see_through,
+            VertexLayout::of(drawing, &grids, first_see_through),
+            corner_count(drawing),
+            earlier_vertices,
+        );
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
-        for (mesh_index, (&(mesh, grid_kind), [blend_shapes_at, skin_at])) in drawn.enumerate() {
-            let framed = grid_kind.is_framed();
+        for (mesh_index, ((mesh, grid_kind), [blend_shapes_at, skin_at])) in
+            drawn.into_iter().enumerate()
+        {
+            let (mesh, grid_kind) = (*mesh, *grid_kind);
             let see_through = mesh_index >= first_see_through;
-            let first_corner = vertices.len() / FLOATS_PER_CORNER;
-            let mut reach = Range3d::EMPTY;
-            for (layout, &faces) in faces_drawn(mesh, see_through).iter().enumerate() {
-                // Where the mesh stands is taken from its first layout alone.
-                let placed = layout == 0 && (framed || see_through);
-                let mut corner_points = mesh.corner_points.iter();
-                // Each triangle's corners wind counter-clockwise around its front in the mesh's
-                // own space, so the normal of that front is the same for all three.
-                for ((triangle, normals), coordinates) in mesh
-                    .positions
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .zip(mesh.normals.as_chunks::<3>().0)
-                    .zip(mesh.texture_coordinates.as_chunks::<3>().0)
-                {
-                    let [a, b, c] = triangle.map(|corner| Vec3d::from(corner.map(f64::from)));
-                    let front = <[f64; 3]>::from((b - a).cross(c - a)).map(|axis| axis as f32);
-                    for ((position, normal), coordinates) in
-                        triangle.iter().zip(normals).zip(coordinates)
-                    {
-                        vertices.extend(position);
-                        vertices.push(mesh_index as f32);
-                        vertices.extend(normal);
-                        vertices.extend(coordinates);
-                        vertices.extend(front);
-                        vertices.push(faces);
-                        vertices.push(corner_points.next().copied().unwrap_or_default() as f32);
-                        if !placed {
-                            continue;
-                        }
-                        let in_the_stage = mesh.world.transform(position.map(f64::from).into());
-                        if framed {
-                            bounds.extend_by(in_the_stage);
-                        }
-                        if see_through {
-                            reach.extend_by(in_the_stage);
-                        }
-                    }
+            let GridCorners { corners, reach } = &vertices.grids[mesh_index];
+            // Where the grid stands: the box its corners fill in its own space, placed.
+            let placed = (!reach.is_empty()).then(|| {
+                let mut placed = Range3d::EMPTY;
+                for corner in reach.corners() {
+                    placed.extend_by(mesh.world.transform(corner));
                 }
+                placed
+            });
+            if grid_kind.is_framed()
+                && let Some(placed) = placed
+            {
+                bounds = bounds.union(placed);
             }
             if see_through {
-                let middle = if reach.is_empty() {
-                    Vec3d::from([0.0; 3])
-                } else {
-                    reach.midpoint()
-                };
                 see_through_corners.push(SeeThroughCorners {
-                    first_corner,
-                    corner_count: vertices.len() / FLOATS_PER_CORNER - first_corner,
-                    middle: middle.into(),
+                    first_corner: corners.start,
+                    corner_count: corners.len(),
+                    middle: placed.map_or([0.0; 3], |placed| placed.midpoint().into()),
                 });
             }
             for row in 0..4 {
@@ -926,7 +930,7 @@ impl DrawingTextures {
         }
 
         Self {
-            corner_count: vertices.len() / FLOATS_PER_CORNER,
+            corner_count: vertices.corner_count(),
             vertices,
             records: FloatTexture::of(&records),
             deformations: kept_deformations.unwrap_or_else(|| {
