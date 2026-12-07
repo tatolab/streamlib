@@ -86,7 +86,9 @@ pub(super) use pixel_buffer_pool_slot::{
     published_pixel_buffer_frame_id,
 };
 #[cfg(target_os = "linux")]
-pub use surface_export_staging::{SurfaceExportStaging, SurfaceExportStagingResidency};
+pub use surface_export_staging::{
+    StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
+};
 
 /// Read-once GPU capability snapshot returned by
 /// [`GpuContext::gpu_capabilities`] /

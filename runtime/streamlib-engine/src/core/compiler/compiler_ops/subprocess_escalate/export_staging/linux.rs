@@ -119,15 +119,18 @@ pub(super) fn handle_open_surface_export_staging(
 ) -> EscalateResponse {
     let opened = (|| -> crate::core::error::Result<EscalateResponseOk> {
         let staging = sandbox.surface_export_staging(surface_id, residency)?;
-        let (shared_id, pixel_format) = sandbox.share_surface_export_staging(&staging)?;
+        let shared_id = sandbox.share_surface_export_staging(&staging)?;
+        let pixel_extent = staging.pixel_extent();
         Ok(EscalateResponseOk {
             request_id: request_id.clone(),
             handle_id: shared_id,
-            width: Some(staging.surface_width()),
-            height: Some(staging.surface_height()),
-            format: Some(pixel_format.wire_name().to_string()),
+            width: pixel_extent.map(|extent| extent.width),
+            height: pixel_extent.map(|extent| extent.height),
+            format: pixel_extent.map(|extent| extent.pixel_format.wire_name().to_string()),
             staging_byte_size: Some(staging.staging_byte_size().to_string()),
-            bytes_per_row: Some(staging.bytes_per_row().to_string()),
+            bytes_per_row: staging
+                .bytes_per_row()
+                .map(|bytes_per_row| bytes_per_row.to_string()),
             writable: Some(staging.writable()),
             exporting_device_uuid: Some(
                 streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(

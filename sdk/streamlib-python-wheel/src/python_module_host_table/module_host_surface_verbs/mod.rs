@@ -501,6 +501,7 @@ impl SurfacesLentToNativeCode {
                  output pool, whose textures take one"
             ));
         }
+        let geometry = staging.pixel_geometry(&destination_surface_id)?;
         let staging_byte_size = staging.consumer_buffer.size() as usize;
         // SAFETY: the mapping spans the staging's whole allocation and lives
         // as long as the memoised import; the write lock above keeps every
@@ -511,10 +512,10 @@ impl SurfacesLentToNativeCode {
         };
         copy_four_byte_pixel_rows(
             &source,
-            staging.format,
-            staging.bytes_per_row,
-            staging.width,
-            staging.height,
+            geometry.format,
+            geometry.bytes_per_row,
+            geometry.width,
+            geometry.height,
             staging_bytes,
         )?;
         surface_share_client.run_cpu_readback_copy_from_native_code(
@@ -637,6 +638,7 @@ impl SurfacesLentToNativeCode {
             &source_surface_id,
             &staging,
         )?;
+        let geometry = staging.pixel_geometry(&source_surface_id)?;
         let staging_byte_size = staging.consumer_buffer.size() as usize;
         // SAFETY: the mapping spans the staging's whole allocation and lives
         // as long as the memoised import; the copy above has completed, and the
@@ -647,10 +649,10 @@ impl SurfacesLentToNativeCode {
         copy_four_byte_pixel_rows(
             &FourBytePixelRows {
                 bytes: staging_bytes,
-                format: staging.format,
-                width: staging.width,
-                height: staging.height,
-                row_stride_bytes: staging.bytes_per_row,
+                format: geometry.format,
+                width: geometry.width,
+                height: geometry.height,
+                row_stride_bytes: geometry.bytes_per_row,
             },
             destination_format,
             pixels_to_fill.row_stride_bytes,
