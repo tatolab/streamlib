@@ -38,8 +38,8 @@
         "port": "members"
       },
       "target": {
-        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
-        "port": "prim_inputs.1.value"
+        "node": "7e729ad3-5e65-4cf2-94ab-921fc200eb3d",
+        "port": "x"
       }
     },
     {
@@ -70,6 +70,16 @@
       "target": {
         "node": "0e76913e-f577-45f9-91a2-3f975b335f77",
         "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "7e729ad3-5e65-4cf2-94ab-921fc200eb3d",
+        "port": "result"
+      },
+      "target": {
+        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
+        "port": "prim_inputs.1.value"
       }
     }
   ],
@@ -485,6 +495,24 @@
         ]
       },
       "type": "tatolab.stream:BreakBundle"
+    },
+    {
+      "id": "7e729ad3-5e65-4cf2-94ab-921fc200eb3d",
+      "input_values": {
+        "from_high": 1.0,
+        "from_low": 0.0,
+        "to_high": 0.45,
+        "to_low": 0.0
+      },
+      "name": "lens_tint",
+      "studio": {
+        "contract": 1,
+        "position": [
+          625,
+          -100
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.math_nodes:Remap"
     },
     {
       "id": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
