@@ -11,6 +11,7 @@ from typing import Any
 
 __all__ = [
     "BACKGROUND_SEEN_BELOW",
+    "BACKGROUND_REGION_CUT_BELOW",
     "BACKGROUND_SEEN_BLEND",
     "BACKGROUND_TAKEN_BELOW",
     "BackgroundSeen",
@@ -24,9 +25,15 @@ BACKGROUND_SEEN_BELOW = 0.1
 #: so the memory follows light that changes slowly.
 BACKGROUND_SEEN_BLEND = 0.2
 
-#: How likely to be of the person a pixel is at most for it to be taken back as background; the
-#: segmenter is surer than this of nearly all of a person.
-BACKGROUND_TAKEN_BELOW = 0.995
+#: How likely to be of the person a pixel is at most for it to be taken back as background. The
+#: multi-class selfie segmenter is about 0.98 sure of all of a person but their edge, and less
+#: than this sure of most of a patch of wall it takes for clothes.
+BACKGROUND_TAKEN_BELOW = 0.95
+
+#: How likely to be of the person a region left apart by the pixels taken back is, on average,
+#: at most for it to be cut out with them: what is left of a patch of wall, and never a hand cut
+#: off by a band of wall-coloured sleeve, which the segmenter is about 0.98 sure of.
+BACKGROUND_REGION_CUT_BELOW = 0.97
 
 
 class BackgroundSeen:
