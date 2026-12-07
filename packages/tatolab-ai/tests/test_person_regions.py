@@ -6,7 +6,13 @@
 from __future__ import annotations
 
 import torch
-from tatolab.ai.person_regions import PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS, regions_cut_out_of
+from tatolab.ai.body_part_values import BodyPartClass
+from tatolab.ai.person_regions import (
+    PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS,
+    PERSON_REGION_SOFT_EDGE_WIDTH,
+    body_part_masks_kept_at,
+    regions_cut_out_of,
+)
 
 
 def a_person_mask(height: int = 32, width: int = 48) -> torch.Tensor:
@@ -63,3 +69,44 @@ def test_nothing_is_cut_out_at_a_smallest_kept_of_0_or_from_an_empty_mask():
 
     assert not regions_cut_out_of(person, 0.0).any()
     assert not regions_cut_out_of(a_person_mask(), 0.5).any()
+
+
+def test_a_cut_region_takes_its_whole_soft_edge_and_no_more():
+    person = a_person_mask()
+    person[4:28, 4:16] = 1.0
+    person[10:22, 28:44] = 0.4  # the shadow's soft edge, 4 pixels wide
+    person[14:18, 32:40] = 0.9  # the shadow
+
+    cut = regions_cut_out_of(person, 0.2)
+
+    assert cut[10:22, 28:44].eq(1.0).all()
+    assert cut[:, : 28 - PERSON_REGION_SOFT_EDGE_WIDTH].eq(0.0).all()
+
+
+def test_every_body_part_mask_loses_a_small_region_apart_from_the_person_and_keeps_the_person():
+    side = 32
+    likelihoods = torch.zeros(1, side, side, 6)
+    likelihoods[..., BodyPartClass.BACKGROUND] = 1.0
+    likelihoods[0, 4:28, 4:16] = torch.tensor([0.0, 0.2, 0.3, 0.0, 0.5, 0.0])  # the person
+    likelihoods[0, 20:24, 24:28] = torch.tensor([0.0, 0.25, 0.25, 0.25, 0.25, 0.0])  # a shadow
+
+    masks = body_part_masks_kept_at(likelihoods, 0.2, side * 2, side * 2)
+
+    for mask in (masks.person, masks.hair, masks.skin, masks.clothes):
+        assert mask.shape == (side * 2, side * 2)
+        assert mask[40:48, 48:56].eq(0.0).all(), "the shadow is cut out of every mask"
+    assert masks.person[12:52, 12:28].eq(1.0).all(), "the person stays"
+    assert masks.clothes[12:52, 12:28].allclose(torch.tensor(0.5))
+
+
+def test_no_region_is_cut_out_of_the_masks_at_a_share_of_0():
+    likelihoods = torch.zeros(1, 16, 16, 6)
+    likelihoods[..., BodyPartClass.BACKGROUND] = 1.0
+    likelihoods[0, 2:14, 2:8, BodyPartClass.BACKGROUND] = 0.0
+    likelihoods[0, 2:14, 2:8, BodyPartClass.CLOTHES] = 1.0
+    likelihoods[0, 12:14, 12:14, BodyPartClass.BACKGROUND] = 0.0
+    likelihoods[0, 12:14, 12:14, BodyPartClass.HAIR] = 1.0
+
+    masks = body_part_masks_kept_at(likelihoods, 0.0, 16, 16)
+
+    assert masks.hair[12:14, 12:14].eq(1.0).all()

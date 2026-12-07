@@ -39,11 +39,9 @@ from .body_part_values import (
     BODY_PARTS_MODEL_INPUT_SIDE,
     BODY_PARTS_MODEL_PIXEL_MEAN,
     BODY_PARTS_MODEL_PIXEL_STD,
-    BodyPartClass,
-    body_part_masks_of,
 )
 from .mediapipe_model_file import BODY_PARTS_SEGMENTER_MODEL, mediapipe_model_file
-from .person_regions import regions_cut_out_of
+from .person_regions import body_part_masks_kept_at
 from .tflite_graph_in_torch import TfliteGraphInTorch
 
 __all__ = ["SegmentBodyParts"]
@@ -98,9 +96,10 @@ def body_parts_model_input_kernel(
 @node.meta(
     category="Effects/AI",
     description="Find the person in each frame with MediaPipe's multi-class selfie segmenter, "
-    "as a mask each for the person, the hair, the skin and the clothes. A region of the person "
-    "much smaller than the largest and apart from it, such as a patch of wall the person's "
-    "shadow darkens, is cut out of every mask.",
+    "as a mask each for the person, the hair, the skin and the clothes. With "
+    "`smallest_region_kept_share` above 0, a region of the person much smaller than the largest "
+    "and apart from it, such as a patch of wall the person's shadow darkens, is cut out of every "
+    "mask.",
 )
 @node(execution="reactive")
 def SegmentBodyParts(
@@ -114,18 +113,19 @@ def SegmentBodyParts(
             Label("Video"),
         ]
     ],
-    smallest_person_kept: Input[
+    smallest_region_kept_share: Input[
         Annotated[
             float,
             NumberRange(minimum=0.0, maximum=1.0),
             Description(
-                "The smallest share of the largest region of the person that a region apart "
-                "from it keeps: a smaller one, such as a patch of wall the person's shadow "
-                "darkens, is cut out of every mask. 0 keeps every region."
+                "The smallest share of the largest region of the person, by area, that a region "
+                "apart from it keeps: a smaller one, such as a patch of wall the person's shadow "
+                "darkens, is cut out of every mask. 0 keeps every region; 0.2 suits one person "
+                "in front of the camera."
             ),
-            Label("Smallest person kept"),
+            Label("Smallest region kept"),
         ]
-    ] = Input(0.2),
+    ] = Input(0.0),
     person: OutputPin[
         Annotated[
             Texture,
@@ -185,7 +185,6 @@ def SegmentBodyParts(
         if frame is None:
             return
         import torch
-        import torch.nn.functional as functional
 
         segmenter_now = segmenter.get()
         gpu = frame_ctx.gpu_limited_access
@@ -198,19 +197,9 @@ def SegmentBodyParts(
                 # The segmenter answers each class's score, NHWC; a softmax makes them how
                 # likely each pixel is to be each class.
                 likelihoods = torch.softmax(segmenter_now(pixels), dim=-1)
-            # Found at the segmenter's side, then scaled with the likelihoods.
-            cut_out = regions_cut_out_of(
-                1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND],
-                smallest_person_kept.get(),
+            masks = body_part_masks_kept_at(
+                likelihoods, smallest_region_kept_share.get(), frame.height, frame.width
             )
-            at_frame_size = functional.interpolate(
-                torch.cat([likelihoods[0], cut_out[..., None]], dim=-1).permute(2, 0, 1)[None],
-                size=(frame.height, frame.width),
-                mode="bilinear",
-                align_corners=False,
-            )[0]
-            kept = 1.0 - at_frame_size[-1]
-            masks = body_part_masks_of(at_frame_size[:-1])
             for mask_output, mask_texture_ring, mask in zip(
                 mask_outputs,
                 mask_texture_rings,
@@ -223,7 +212,7 @@ def SegmentBodyParts(
                 with mask_texture.as_device_tensor() as mask_pixels:
                     mask_view = torch.from_dlpack(mask_pixels)
                     mask_view.copy_(
-                        ((mask * kept).clamp(0.0, 1.0) * 255.0)
+                        (mask.clamp(0.0, 1.0) * 255.0)
                         .round()
                         .to(torch.uint8)
                         .reshape(mask_view.shape)
