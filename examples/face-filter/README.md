@@ -52,9 +52,9 @@ tatolab dev
 On its first load the runtime makes the project's `.venv`. It installs
 `tatolab-stream`, `tatolab-camera`, `tatolab-ai` and `tatolab-scene` from
 Tatolab's package index, the modules of the runtime's own release. The core
-nodes come from the `core-nodes` import. `tatolab dev` follows the project's log and loads the project again whenever
-you save an edit. Ctrl-C ends it and leaves the stream running, and
-`tatolab close` stops the stream.
+nodes come from the `core-nodes` import. `tatolab dev` follows the project's
+log and loads the project again whenever you save an edit. Ctrl-C ends it and
+leaves the stream running, and `tatolab close` stops the stream.
 
 It needs a camera and a GPU, on Linux or macOS. Face landmarks downloads its
 model the first time it runs.
