@@ -74,7 +74,9 @@ const HEAD_RADII_DEFAULT: [f64; 3] = [7.2, 11.0, 7.0];
 /// How square a head occluder is seen from above: the exponent of the superellipse its level
 /// cuts are, 2 for an ellipse. A head is flat at its sides and back, so at 4 the occluder fills
 /// out beside the head from the temples back, where the far arm of a pair of glasses runs and an
-/// ellipse as wide at the temples curves away from it.
+/// ellipse as wide at the temples curves away from it. The arm's first few centimetres behind
+/// its hinge, ahead of the temple, stay outside: seen from a turned head's far side they pass in
+/// front of the face, as on a real head, and the near arm's same stretch must not fall inside.
 const OCCLUDER_SQUARENESS: f64 = 4.0;
 
 /// How many rings and segments a head occluder is made of.
