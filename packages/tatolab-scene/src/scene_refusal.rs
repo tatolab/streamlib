@@ -96,15 +96,6 @@ pub enum SceneRefusal {
         attribute: String,
         type_name: String,
     },
-    /// Wired points drive an attribute of a type other than a `float3[]`.
-    #[error(
-        "the attribute {attribute} of {path} is a {type_name}, and wired points drive a float3[]"
-    )]
-    NotDrivenByPoints {
-        path: String,
-        attribute: String,
-        type_name: String,
-    },
     /// The stage holds more triangles than a Scene Render draws.
     #[error("the scene has {triangles} triangles, more than the {most} the Scene Render draws")]
     TooLargeToDraw { triangles: usize, most: usize },

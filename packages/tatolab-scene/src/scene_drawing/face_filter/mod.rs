@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The prims of a face filter: a `FaceAnchor` that moves what is under it with the head a Face
-//! landmarks node sees, a `HeadOccluder` that hides what is behind that head and its face, and a
+//! landmarks node sees, a `HeadOccluder` that hides what is behind that head, and a
 //! `CameraBackground` that draws the live video behind the scene.
 //!
 //! Face landmarks' head transform takes MediaPipe's canonical face, in centimetres, to where
@@ -10,13 +10,10 @@
 //! as a USD camera looks. A face anchor composes that under the stage's camera, so what is
 //! under it sits on the face as the camera sees it.
 
-mod face_surface;
-
 use openusd::gf::{self, Mat4d};
 use openusd::{sdf, tf, usd};
 
 use super::drawn_meshes::is_invisible;
-use super::lights_and_camera::drawn_camera;
 use super::{DrawnMesh, ancestors_and_self, triple_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
@@ -25,10 +22,6 @@ pub(crate) const FACE_ANCHOR: &str = "FaceAnchor";
 
 /// The face anchor's attribute a wire drives with Face landmarks' head transform.
 pub const HEAD_TRANSFORM: &str = "headTransform";
-
-/// The face anchor's attribute a wire drives with Face landmarks' face points, which the head
-/// occluders under it hide what is behind the face with.
-pub const FACE_POINTS: &str = "facePoints";
 
 /// The face anchor's attribute naming the point of the face it is attached to.
 const ATTACHMENT: &str = "attachment";
@@ -121,25 +114,6 @@ pub(crate) fn first_camera_path(stage: &usd::Stage) -> Result<Option<sdf::Path>,
     Ok(None)
 }
 
-/// The lens of the camera Scene Render looks through, or `None` for a stage without one or whose
-/// camera is orthographic.
-fn the_stage_cameras_lens(stage: &usd::Stage) -> Result<Option<face_surface::Lens>, SceneRefusal> {
-    let Some(path) = first_camera_path(stage)? else {
-        return Ok(None);
-    };
-    let camera = drawn_camera(stage, &stage.prim(path).map_err(SceneRefusal::stage)?)?;
-    let half = |aperture: f32| f64::from(aperture) / (2.0 * f64::from(camera.focal_length));
-    let lens = face_surface::Lens {
-        half_width: half(camera.horizontal_aperture),
-        half_height: half(camera.vertical_aperture),
-    };
-    Ok((!camera.orthographic
-        && [lens.half_width, lens.half_height]
-            .iter()
-            .all(|half| half.is_finite() && *half > 0.0))
-    .then_some(lens))
-}
-
 /// The world transform of the camera Scene Render looks through, or `None` for a stage without
 /// one or whose camera is under a face anchor.
 fn the_stage_cameras_world(stage: &usd::Stage) -> Result<Option<Mat4d>, SceneRefusal> {
@@ -209,80 +183,10 @@ pub(crate) fn face_anchor_world(
         * camera)
 }
 
-/// The face `anchor`'s wire drives into its face points, as triangles in the stage's units from
-/// the point the anchor is attached to: the face as the stage's camera sees it, the camera shot
-/// to match the video Face landmarks sees. None for an anchor no face points are wired into, or
-/// a stage whose camera does not see them.
-fn face_surface_of(
-    stage: &usd::Stage,
-    anchor: &usd::Prim,
-    attached_at: [f64; 3],
-    units: f64,
-) -> Result<Option<Vec<[f32; 3]>>, SceneRefusal> {
-    let Some(points) = anchor
-        .attribute(FACE_POINTS)
-        .get::<Vec<gf::Vec3f>>()
-        .ok()
-        .flatten()
-    else {
-        return Ok(None);
-    };
-    let Some(lens) = the_stage_cameras_lens(stage)? else {
-        return Ok(None);
-    };
-    let points: Vec<[f64; 3]> = points
-        .iter()
-        .map(|point| [point.x, point.y, point.z].map(f64::from))
-        .collect();
-    Ok(
-        face_surface::face_surface(&points, lens, head_transform_of(anchor), HEAD_CENTER).map(
-            |triangles| {
-                triangles
-                    .iter()
-                    .map(|corner| {
-                        std::array::from_fn(|axis| {
-                            ((corner[axis] - attached_at[axis]) * units) as f32
-                        })
-                    })
-                    .collect()
-            },
-        ),
-    )
-}
-
-/// The normal of each corner of `triangles`, three corners each: its triangle's.
-fn flat_normals(triangles: &[[f32; 3]]) -> Vec<[f32; 3]> {
-    triangles
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .flat_map(|corners| {
-            let along = |to: usize| -> [f32; 3] {
-                std::array::from_fn(|axis| corners[to][axis] - corners[0][axis])
-            };
-            let ([ax, ay, az], [bx, by, bz]) = (along(1), along(2));
-            let normal = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
-            let length = normal
-                .iter()
-                .map(|component| component * component)
-                .sum::<f32>()
-                .sqrt();
-            let unit = if length > 0.0 {
-                normal.map(|component| component / length)
-            } else {
-                normal
-            };
-            [unit; 3]
-        })
-        .collect()
-}
-
 /// The head occluder `prim` as an ellipsoid, behind the head's centre when it is under a face
 /// anchor, wherever on the face the anchor is attached; `radii` long along each axis, in the
 /// stage's units. Its own transform moves it from there, rotating and scaling it about the
-/// point the anchor is attached to. Under an anchor face points are wired into, it holds the
-/// face's surface too, set back behind its skin, so the brow, the eye sockets and the nose hide
-/// what is behind them.
+/// point the anchor is attached to.
 pub fn drawn_head_occluder(
     stage: &usd::Stage,
     prim: &usd::Prim,
@@ -290,16 +194,13 @@ pub fn drawn_head_occluder(
     let units = units_per_centimetre(stage);
     let radii = triple_of(&prim.attribute("radii"))
         .unwrap_or(HEAD_RADII_DEFAULT.map(|centimetres| centimetres * units));
-    let (centre, face) = match face_anchor_over(stage, prim.path())? {
+    let centre = match face_anchor_over(stage, prim.path())? {
         Some(anchor) => {
             let attached_at =
                 attachment_point(attachment_of(&anchor).as_ref().map(tf::Token::as_str));
-            (
-                std::array::from_fn(|axis| (OCCLUDER_CENTRE[axis] - attached_at[axis]) * units),
-                face_surface_of(stage, &anchor, attached_at, units)?,
-            )
+            std::array::from_fn(|axis| (OCCLUDER_CENTRE[axis] - attached_at[axis]) * units)
         }
-        None => ([0.0; 3], None),
+        None => [0.0; 3],
     };
     let point = |ring: usize, segment: usize| {
         let polar = std::f64::consts::PI * ring as f64 / OCCLUDER_RINGS as f64;
@@ -324,10 +225,6 @@ pub fn drawn_head_occluder(
                 normals.push(normal);
             }
         }
-    }
-    if let Some(face) = face {
-        normals.extend(flat_normals(&face));
-        positions.extend(face);
     }
     Ok(DrawnMesh {
         path: prim.path().to_string(),

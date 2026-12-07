@@ -26,7 +26,7 @@ pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
-pub use face_filter::{DrawnBackground, FACE_POINTS, HEAD_TRANSFORM};
+pub use face_filter::{DrawnBackground, HEAD_TRANSFORM};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, world_transform};
 pub(crate) use skinning::joint_poses_of;

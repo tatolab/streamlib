@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Scene node's stage moves what is under a face anchor with the head transform a wire drives
-//! it with, under the stage's camera, holds a head occluder just behind the head's centre and, with
-//! face points wired, behind the face's own surface, and hands on a camera background for Scene
-//! Render to draw behind everything.
+//! it with, under the stage's camera, holds a head occluder just behind the head's centre, and hands on
+//! a camera background for Scene Render to draw behind everything.
 
 use std::path::Path;
 
@@ -152,9 +151,7 @@ fn a_wired_transform_is_read_back_as_it_was_driven_and_refused_by_an_attribute_o
     let stage = opened(folder.path());
     let head = a_head_transform(30.0, [1.0, 2.0, -45.0]);
 
-    stage
-        .drive("/World/Face", "headTransform", head.clone())
-        .unwrap();
+    stage.drive("/World/Face", "headTransform", head).unwrap();
     let WiredValue::Transform(numbers) = head else {
         unreachable!()
     };
@@ -228,113 +225,4 @@ fn a_camera_background_is_handed_on_by_its_path() {
         .map(|background| background.path.as_str())
         .collect();
     assert_eq!(paths, ["/World/Video"]);
-}
-
-/// The tangent of half the stage camera's view across and up: USD's default 20.955 and
-/// 15.2908 apertures over its 50 focal length.
-const HALF_WIDTH: f64 = 20.955 / 100.0;
-const HALF_HEIGHT: f64 = 15.2908 / 100.0;
-
-/// The corners of the default ellipsoid a head occluder is made of: 16 rings by 24 segments,
-/// six corners each.
-const ELLIPSOID_CORNERS: usize = 16 * 24 * 6;
-
-/// How far the head's centre is from the camera before a face is seen, in centimetres: half a
-/// metre to the canonical face's origin and 2.5 cm on, behind it.
-const HEAD_CENTRE_DEPTH: f64 = 52.5;
-
-/// Face points as Face landmarks writes them, around the middle of the frame: a ring of 32 as
-/// wide as a face half a metre away, 6 cm nearer the camera than the head's centre, and its
-/// middle, the nose, 2 cm nearer still, each depth in frame widths.
-fn face_points_round_the_middle() -> Vec<[f64; 3]> {
-    let frame_width = 2.0 * HALF_WIDTH * HEAD_CENTRE_DEPTH;
-    let ring_depth = 6.0 / frame_width;
-    let mut points: Vec<[f64; 3]> = (0..32)
-        .map(|step| {
-            let around = std::f64::consts::TAU * f64::from(step) / 32.0;
-            [
-                0.5 + 0.07 * around.cos(),
-                0.5 + 0.1 * around.sin(),
-                -ring_depth,
-            ]
-        })
-        .collect();
-    points.push([0.5, 0.5, -ring_depth - 2.0 / frame_width]);
-    points
-}
-
-#[test]
-fn wired_face_points_add_the_faces_surface_to_its_head_occluder_where_the_camera_sees_it() {
-    let folder = tempfile::tempdir().unwrap();
-    let stage = opened(folder.path());
-    let points = face_points_round_the_middle();
-
-    stage
-        .drive(
-            "/World/Face",
-            "facePoints",
-            WiredValue::Points(points.clone()),
-        )
-        .unwrap();
-    let drawing = stage.drawing().unwrap();
-
-    let [head] = drawing.occluders.as_slice() else {
-        panic!("one occluder: {:?}", drawing.occluders.len());
-    };
-    let face = &head.positions[ELLIPSOID_CORNERS..];
-    assert!(
-        face.len() > 300,
-        "the face's surface: {} corners",
-        face.len()
-    );
-    let mut nearest = f64::INFINITY;
-    let mut deepest = f64::NEG_INFINITY;
-    for position in face {
-        // Seen from the camera, 1 along X and 2 up, looking down -Z.
-        let seen = head
-            .world
-            .transform(gf::Vec3d::from(position.map(f64::from)))
-            - gf::Vec3d::from([1.0, 2.0, 0.0]);
-        let depth = -seen.z * 100.0;
-        let across = 0.5 + seen.x / -seen.z / HALF_WIDTH / 2.0;
-        let down = 0.5 - seen.y / -seen.z / HALF_HEIGHT / 2.0;
-        assert!(
-            (0.43 - 1e-6..=0.57 + 1e-6).contains(&across)
-                && (0.4 - 1e-6..=0.6 + 1e-6).contains(&down),
-            "{position:?} is seen at ({across}, {down}), off the face"
-        );
-        nearest = nearest.min(depth);
-        deepest = deepest.max(depth);
-    }
-    // Each set back 3 mm behind the skin.
-    assert!(
-        (nearest - (HEAD_CENTRE_DEPTH - 8.0 + 0.3)).abs() < 0.2,
-        "the nose: {nearest}"
-    );
-    assert!(
-        deepest <= HEAD_CENTRE_DEPTH - 6.0 + 0.3 + 1e-6,
-        "the ring: {deepest}"
-    );
-    assert_eq!(head.normals.len(), head.positions.len());
-}
-
-#[test]
-fn a_head_occluder_is_the_ellipsoid_alone_without_face_points_and_points_refuse_another_type() {
-    let folder = tempfile::tempdir().unwrap();
-    let stage = opened(folder.path());
-
-    let drawing = stage.drawing().unwrap();
-    assert_eq!(drawing.occluders[0].positions.len(), ELLIPSOID_CORNERS);
-
-    let refusal = stage
-        .drive(
-            "/World/Face",
-            "attachment",
-            WiredValue::Points(face_points_round_the_middle()),
-        )
-        .unwrap_err();
-    assert!(
-        matches!(refusal, SceneRefusal::NotDrivenByPoints { .. }),
-        "{refusal}"
-    );
 }

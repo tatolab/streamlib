@@ -33,16 +33,6 @@
     },
     {
       "source": {
-        "node": "635d8c7e-a35e-4c48-876e-b71604c71ac3",
-        "port": "face_points"
-      },
-      "target": {
-        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
-        "port": "prim_inputs.2.points"
-      }
-    },
-    {
-      "source": {
         "member": "mouth_smile_left",
         "node": "1c04c96e-27f8-4700-81d0-4f9941b1c954",
         "port": "members"
@@ -531,8 +521,6 @@
         "prim_inputs.0.prim": "/World/Face",
         "prim_inputs.1.attribute": "inputs:opacity",
         "prim_inputs.1.prim": "/World/Looks/Lens/Surface",
-        "prim_inputs.2.attribute": "facePoints",
-        "prim_inputs.2.prim": "/World/Face",
         "scene": {
           "asset": "1af6c1d1-4902-407c-9855-cc9c74fb3ab5"
         }
