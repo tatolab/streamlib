@@ -2,8 +2,8 @@
 
 Your webcam standing you inside a 3D broadcast set. Segment body parts cuts
 you out of your room, Estimate depth gives you relief, and a camera card in the
-scene stands you on a riser in front of a screen and a desk, lit by the set's
-lights and casting a shadow. Nothing leaves the GPU.
+scene stands you behind the anchor desk, in front of the screen, lit by the
+set's lights and casting a shadow. Nothing leaves the GPU.
 
 ## The stream
 
@@ -16,7 +16,7 @@ lights and casting a shadow. Nothing leaves the GPU.
 | `estimate_depth` | `EstimateDepth` (`tatolab-ai`) | How far each pixel is (`depth`), from the small model at 518. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/virtual_set.usda`. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the set at 1280×720, with you on the card at `/Set/Presenter`. |
-| `preview` | Preview | Shows `scene_render`'s `render`. |
+| `preview` | Preview (core nodes' audio and video preview view) | Shows `scene_render`'s `render`. |
 
 The links:
 
@@ -30,9 +30,11 @@ The links:
 `scenes/virtual_set.usda` is in metres with Y up.
 
 - `/Set/Shot` is the camera the set is drawn through.
-- `/Set/Presenter` is a `CameraCard` 0.72 m tall with a `relief` of 0.12 m. It
-  stands on the riser, and the depth wired into it pushes you out by up to that
-  much, so the key light gives you a shadow and shading.
+- `/Set/Presenter` is a `CameraCard` 0.72 m tall, sized for a webcam's
+  head-to-waist framing, with a `relief` of 0.12 m. Its foot is at the desk
+  top, 1.055 m up, so you stand behind the desk from the waist up. The depth
+  wired into it pushes you out by up to its relief, so the key light gives you
+  a shadow and shading.
 - The cyclorama, riser, screen, light strips, desk, plinths and globe are plain
   meshes with materials under `/Set/Looks`.
 - Two distant lights and a dome light light the set.
@@ -61,16 +63,34 @@ remembers is what lets it take back a wall it mistook for you.
 
 ## Editing it
 
-- **Move or resize yourself.** Select `/Set/Presenter` in Studio's Scene view
-  and move it, or change its `height`. Studio saves the edit to the project's
-  override layer.
-- **Flatten or deepen yourself.** Change the card's `relief`. At 0 you're a flat
+- **Move yourself.** Select `/Set/Presenter` in Studio's Scene view and move,
+  turn or scale it. Studio saves the edit to the `scene` node's `overrides`,
+  its override layer.
+- **Resize, flatten or deepen yourself.** Change the card's `height` (0.72) or
+  `relief` (0.12) in `scenes/virtual_set.usda`. At a relief of 0 you're a flat
   cut-out.
 - **Keep more of the mask.** Lower `smallest_region_kept_share` to keep small
   patches apart from you, such as a raised hand that the segmenter sees apart
   from your body. At 0 it cuts nothing.
 
+## Observing it
+
+From another terminal, in this folder:
+
+```bash
+tatolab streams                  # the streams this machine's runtime holds, `main` among them
+tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab logs -f                  # the project's records, Rust and Python alike
+```
+
+The nodes are `camera`, `segment_body_parts`, `estimate_depth`, `scene`,
+`scene_render` and `preview`.
+
 ## Knobs
+
+Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Studio's inspector, which records the edit in the project's history and applies it to the
+running stream.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

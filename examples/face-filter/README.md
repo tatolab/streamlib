@@ -13,17 +13,17 @@ the GPU.
 | --- | --- | --- |
 | `camera` | `CameraSource` (`tatolab-camera`) | Your webcam, capped at 1280×720. |
 | `face_landmarks` | `FaceLandmarks` (`tatolab-ai`) | Finds the face. Hands on where the head is (`head_transform`), how much each expression shows (`blendshapes`) and the face's 478 points (`face_points`). |
-| `smile` | `BreakBundle` | Splits `blendshapes` into one pin per expression. |
-| `lens_tint` | `Remap` (core nodes) | Turns the smile, 0 to 1, into a lens opacity of 0 to 0.45. |
+| `smile` | `BreakBundle` (`tatolab-stream`) | Splits `blendshapes` into one pin per expression. |
+| `lens_tint` | `Remap` (core nodes) | Turns `mouth_smile_left`, 0 to 1, into a lens opacity of 0 to 0.45. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/face_filter.usda`. Its two wired prim inputs move `/World/Face` to the head and set the lens material's `inputs:opacity`. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the scene at 1280×720 over the camera, which `/World/Video` shows as the background. |
-| `preview` | Preview | Shows `scene_render`'s `render`. |
+| `preview` | Preview (core nodes' audio and video preview view) | Shows `scene_render`'s `render`. |
 
 The links:
 
 - `camera.video` goes to `face_landmarks.video`, and to `scene_render.cards.0.video` as the background.
 - `face_landmarks.head_transform` goes to `scene.prim_inputs.0.transform`.
-- `face_landmarks.blendshapes` goes through `smile` and `lens_tint` to `scene.prim_inputs.1.value`.
+- `face_landmarks.blendshapes` goes to `smile.bundle`, `smile`'s `mouth_smile_left` member to `lens_tint.x`, and `lens_tint.result` to `scene.prim_inputs.1.value`.
 - `face_landmarks.face_points` goes to `scene_render.face_points`.
 - `scene.stage` goes to `scene_render.scene`, and `scene_render.render` to `preview.video`.
 
@@ -31,7 +31,7 @@ The links:
 
 `scenes/face_filter.usda` is in centimetres with Y up.
 
-- `/World/Shot` is the camera the scene is drawn through. Its lens matches a typical webcam's.
+- `/World/Shot` is the camera the scene is drawn through. Its 63-degree vertical field of view is the one Face landmarks sees through, so the glasses land on the face in the camera picture.
 - `/World/Video` is a `CameraBackground`: the camera feed fills the frame behind everything.
 - `/World/Face` is a `FaceAnchor` attached at the nose bridge. Its `headTransform`, driven by the wire, puts everything under it on your face.
 - `/World/Face/Glasses` holds the `Frame` and `Lenses` meshes. They're bound to the `Frame` and `Lens` materials under `/World/Looks`.
@@ -51,8 +51,8 @@ tatolab dev
 
 On its first load the runtime makes the project's `.venv`. It installs
 `tatolab-stream`, `tatolab-camera`, `tatolab-ai` and `tatolab-scene` from
-Tatolab's package index, the modules of the runtime's own release.
-`tatolab dev` follows the project's log and loads the project again whenever
+Tatolab's package index, the modules of the runtime's own release. The core
+nodes come from the `core-nodes` import. `tatolab dev` follows the project's log and loads the project again whenever
 you save an edit. Ctrl-C ends it and leaves the stream running, and
 `tatolab close` stops the stream.
 
@@ -66,11 +66,29 @@ model the first time it runs.
 - **Drive the tint with another expression.** Link a different `smile` member
   to `lens_tint.x`, such as `jaw_open` or `brow_inner_up`.
 - **Change the glasses.** Edit or replace the meshes under `/World/Face/Glasses`
-  in `scenes/face_filter.usda`, or select them in Studio's Scene view and edit
-  them there. Studio saves those edits to the project's override layer, not to
-  the scene file.
+  in `scenes/face_filter.usda`, or select them in Studio's Scene view to move,
+  turn or scale them, or change their material's colour, roughness, metallic,
+  opacity or emission. Studio saves those edits to the `scene` node's
+  `overrides`, its override layer, not to the scene file.
+
+## Observing it
+
+From another terminal, in this folder:
+
+```bash
+tatolab streams                  # the streams this machine's runtime holds, `main` among them
+tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab logs -f                  # the project's records, Rust and Python alike
+```
+
+The nodes are `camera`, `face_landmarks`, `smile`, `lens_tint`, `scene`,
+`scene_render` and `preview`.
 
 ## Knobs
+
+Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Studio's inspector, which records the edit in the project's history and applies it to the
+running stream.
 
 | Knob | Node | Effect |
 | --- | --- | --- |
