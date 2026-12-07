@@ -80,8 +80,8 @@ class CardImages:
         ]
         self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         # Each slot's video frames, one for each texture its video ring last handed out, oldest
-        # first, or None for one whose copy was refused: the ring hands out the oldest one's
-        # texture next.
+        # first, or None for one whose copy was refused. The ring never hands out a texture
+        # newer than the oldest one here, so each stays as it was copied while it is held.
         self._held_videos: "list[deque[HeldVideoFrame | None]]" = [
             deque(maxlen=CARD_VIDEO_FRAMES_HELD) for _ in range(CARD_IMAGE_SLOTS)
         ]
