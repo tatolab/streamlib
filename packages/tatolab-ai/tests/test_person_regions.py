@@ -10,7 +10,7 @@ from tatolab.ai.body_part_values import BodyPartClass
 from tatolab.ai.person_regions import (
     PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS,
     PERSON_REGION_SOFT_EDGE_WIDTH,
-    _summed_by_label,
+    _pixels_counted_by_label,
     body_part_masks_kept_at,
     regions_cut_out_of,
 )
@@ -115,15 +115,18 @@ def test_no_region_is_cut_out_of_the_masks_at_a_share_of_0():
     assert masks.hair[12:14, 12:14].eq(1.0).all()
 
 
-def test_summing_by_label_counts_and_weighs_as_bincount_does():
+def test_counting_pixels_by_label_counts_as_bincount_does():
     labels = torch.tensor([0, 3, 3, 1, 0, 3, 6, 6, 1])
-    weights = torch.tensor([0.5, 1.0, 0.0, 2.0, 1.0, 0.25, 1.0, 3.0, 0.5])
+    counted = torch.tensor([0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0])
 
-    areas = _summed_by_label(labels, torch.ones_like(labels))
-    weighed = _summed_by_label(labels, weights)
-
-    assert torch.equal(areas, torch.bincount(labels, minlength=labels.numel() + 1))
-    assert torch.equal(weighed, torch.bincount(labels, weights=weights, minlength=labels.numel() + 1))
+    assert torch.equal(
+        _pixels_counted_by_label(labels, torch.ones_like(labels)),
+        torch.bincount(labels, minlength=labels.numel() + 1),
+    )
+    assert torch.equal(
+        _pixels_counted_by_label(labels, counted),
+        torch.bincount(labels, weights=counted, minlength=labels.numel() + 1).long(),
+    )
 
 
 def test_a_small_region_split_off_by_taken_back_pixels_is_cut_out_only_where_it_mostly_shows_the_background():

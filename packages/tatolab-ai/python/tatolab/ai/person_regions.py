@@ -56,13 +56,13 @@ def regions_cut_out_of(
             labels = torch.maximum(labels, labels[(labels - 1).clamp(min=0)] * inside.flatten())
         if torch.equal(labels, before):
             break
-    areas = _summed_by_label(labels, torch.ones_like(labels))
+    areas = _pixels_counted_by_label(labels, torch.ones_like(labels))
     areas[0] = 0
     cut_label = (areas > 0) & (areas < smallest_kept_share * areas.max())
     if split_by is not None and mostly_in is not None:
         beside = functional.max_pool2d(split_by[None, None].to(person.dtype), 3, stride=1, padding=1).flatten()
-        split = _summed_by_label(labels, beside) > 0
-        within = _summed_by_label(labels, mostly_in.flatten().to(person.dtype))
+        split = _pixels_counted_by_label(labels, beside) > 0
+        within = _pixels_counted_by_label(labels, mostly_in.flatten())
         cut_label &= ~split | (2.0 * within >= areas)
     cut = cut_label[labels].reshape(height, width)
     # The region's soft edge goes with it: the pixels under 0.5 around it, so none of it shows
@@ -75,14 +75,15 @@ def regions_cut_out_of(
     return cut
 
 
-def _summed_by_label(labels: Any, values: Any) -> Any:
-    """The sum of `values` for each label, indexed by label from 0 to `labels.numel()`. A scatter,
-    since `torch.bincount` over this many labels runs as one MPS dispatch of hundreds of
-    milliseconds, long enough for macOS to kill the other GPU work sharing the GPU."""
+def _pixels_counted_by_label(labels: Any, counted: Any) -> Any:
+    """How many pixels of each label `counted`, 0 or 1 per pixel, holds, indexed by label from 0 to
+    `labels.numel()`. An integer scatter, since on MPS `torch.bincount` and a float scatter over
+    one label per pixel each run as one dispatch of hundreds of milliseconds, long enough for
+    macOS to kill the other GPU work sharing the GPU."""
     import torch
 
-    return torch.zeros(labels.numel() + 1, dtype=values.dtype, device=values.device).scatter_add_(
-        0, labels, values
+    return torch.zeros(labels.numel() + 1, dtype=labels.dtype, device=labels.device).scatter_add_(
+        0, labels, counted.to(labels.dtype)
     )
 
 
