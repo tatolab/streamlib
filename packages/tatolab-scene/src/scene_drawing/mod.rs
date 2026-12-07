@@ -133,13 +133,15 @@ pub struct DrawnMesh {
     /// The transform the mesh composes to through its parents, which takes its corners into
     /// the stage's space.
     pub world: Mat4d,
-    /// Each corner's position, three to a triangle, counter-clockwise seen from its front.
-    pub positions: Vec<[f32; 3]>,
+    /// Each corner's position, three to a triangle, counter-clockwise seen from its front: the
+    /// mesh's geometry, shared by every drawing of it, as are its normals, texture coordinates
+    /// and corner points.
+    pub positions: Arc<[[f32; 3]]>,
     /// Each corner's normal: the mesh's own, or its triangle's where it has none.
-    pub normals: Vec<[f32; 3]>,
+    pub normals: Arc<[[f32; 3]]>,
     /// Each corner's texture coordinates, `(0, 0)` at an image's bottom left; all zero where
     /// the mesh has none.
-    pub texture_coordinates: Vec<[f32; 2]>,
+    pub texture_coordinates: Arc<[[f32; 2]]>,
     /// The index in `SceneDrawing::materials` of the material the mesh is bound to, or `None`
     /// for one drawn in its display colour.
     pub material: Option<usize>,
@@ -148,7 +150,7 @@ pub struct DrawnMesh {
     /// Whether both faces of each triangle are drawn.
     pub double_sided: bool,
     /// The index of the mesh's point each corner is at, which its blend shapes move.
-    pub corner_points: Vec<u32>,
+    pub corner_points: Arc<[u32]>,
     /// The blend shapes the mesh binds, if it binds any.
     pub blend_shapes: Option<DrawnBlendShapes>,
     /// The skeleton's joints that move the mesh's points, if it is bound to one; its `world`
@@ -355,13 +357,29 @@ const DRAWN_TYPES: &[&str] = &[
     "DomeLight",
 ];
 
-/// The geometry of each mesh's blend shapes and skin, by the mesh's path, read once while the
-/// stage's geometry stays the same: a drawing then only weighs and poses them.
+/// Each mesh's geometry, read once while the stage's geometry stays the same: its triangles, by
+/// the mesh's path and the primvar its texture coordinates are read from, and its blend shapes'
+/// and skin's, by its path. A drawing then only places, weighs and poses them.
 #[derive(Debug, Default)]
-pub struct BoundDeformations {
+pub struct BoundGeometry {
     /// The stage's geometry generation the meshes' were read at.
     generation: u64,
+    /// Each mesh's triangles, `None` for one with no faces.
+    triangles: HashMap<(String, String), Option<MeshTriangles>>,
     meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
+}
+
+/// A mesh's triangles as `DrawnMesh` holds them, with what else of the mesh's own attributes a
+/// drawing takes: its display colour, whether it is double sided, and how many points it has.
+#[derive(Debug, Clone)]
+struct MeshTriangles {
+    positions: Arc<[[f32; 3]]>,
+    normals: Arc<[[f32; 3]]>,
+    texture_coordinates: Arc<[[f32; 2]]>,
+    corner_points: Arc<[u32]>,
+    display_color: [f32; 3],
+    double_sided: bool,
+    point_count: usize,
 }
 
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
@@ -373,11 +391,12 @@ pub struct BoundDeformations {
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
     decoded: &mut DecodedTextures,
-    bound: &mut BoundDeformations,
+    bound: &mut BoundGeometry,
     geometry_generation: u64,
 ) -> Result<SceneDrawing, SceneRefusal> {
     if bound.generation != geometry_generation {
         bound.generation = geometry_generation;
+        bound.triangles.clear();
         bound.meshes.clear();
     }
     let mut paths = Vec::new();

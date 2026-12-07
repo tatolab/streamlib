@@ -141,7 +141,7 @@ fn a_gltf_meshs_morph_targets_are_its_blend_shapes_weighed_by_its_node() {
     assert_eq!(shapes.normal_offsets[3..], [[0.0; 3]; 3]);
     assert_eq!(shapes.weights, [0.25, 0.0]);
     let mesh = &drawing.meshes[0];
-    assert_eq!(mesh.corner_points, [0, 1, 2]);
+    assert_eq!(*mesh.corner_points, [0, 1, 2]);
 }
 
 #[test]
