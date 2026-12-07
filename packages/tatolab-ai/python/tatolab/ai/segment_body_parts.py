@@ -218,7 +218,7 @@ def SegmentBodyParts(
                 colour = pixels[0] * pixels.new_tensor(BODY_PARTS_MODEL_PIXEL_STD) + pixels.new_tensor(
                     BODY_PARTS_MODEL_PIXEL_MEAN
                 )
-            taken_as_background = background_seen.taken_as_background(
+            background_shown = background_seen.background_shown_in(
                 1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND],
                 colour,
                 background_colour_tolerance.get(),
@@ -228,7 +228,7 @@ def SegmentBodyParts(
                 smallest_region_kept_share.get(),
                 frame.height,
                 frame.width,
-                taken_as_background,
+                background_shown,
             )
             for mask_output, mask_texture_ring, mask in zip(
                 mask_outputs,

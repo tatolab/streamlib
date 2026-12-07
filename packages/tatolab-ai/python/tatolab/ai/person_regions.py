@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .background_seen import BACKGROUND_REGION_CUT_BELOW
+from .background_seen import BACKGROUND_TAKEN_BELOW
 
 __all__ = [
     "PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS",
@@ -26,11 +26,11 @@ PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS = 4
 PERSON_REGION_SOFT_EDGE_WIDTH = 4
 
 
-def regions_cut_out_of(person: Any, smallest_kept_share: float, cut_below: "float | None" = None) -> Any:
+def regions_cut_out_of(person: Any, smallest_kept_share: float, mostly_in: Any = None) -> Any:
     """How much of each pixel of `person`, `[height, width]` from 0 to 1, is cut out: 1 on each
     region of pixels at 0.5 or more whose area is under `smallest_kept_share` of the largest
-    region's, and whose pixels average under `cut_below` where it is given, and on its soft
-    edge, and 0 elsewhere. A region is pixels joined through their eight neighbours.
+    region's, and at least half of whose pixels are in `mostly_in`, `[height, width]` of 0 or 1,
+    where it is given, and on its soft edge, and 0 elsewhere. A region is pixels joined through their eight neighbours.
     `smallest_kept_share` 0 cuts out nothing."""
     import torch
     import torch.nn.functional as functional
@@ -56,9 +56,9 @@ def regions_cut_out_of(person: Any, smallest_kept_share: float, cut_below: "floa
     areas = torch.bincount(labels, minlength=height * width + 1)
     areas[0] = 0
     cut_label = (areas > 0) & (areas < smallest_kept_share * areas.max())
-    if cut_below is not None:
-        sums = torch.bincount(labels, weights=person.flatten(), minlength=height * width + 1)
-        cut_label &= sums < cut_below * areas
+    if mostly_in is not None:
+        within = torch.bincount(labels, weights=mostly_in.flatten().to(person.dtype), minlength=height * width + 1)
+        cut_label &= 2.0 * within >= areas
     cut = cut_label[labels].reshape(height, width)
     # The region's soft edge goes with it: the pixels under 0.5 around it, so none of it shows
     # once the cut is scaled to the frame's size. It stops at pixels of 0.5 or more, so a kept
@@ -75,12 +75,14 @@ def body_part_masks_kept_at(
     smallest_kept_share: float,
     height: int,
     width: int,
-    taken_as_background: Any = None,
+    background_shown: Any = None,
 ) -> Any:
     """The body part masks at `height` by `width` out of the segmenter's `likelihoods`, `[1,
     side, side, classes]`, each with the regions `regions_cut_out_of` finds at the segmenter's
-    side cut out, and the pixels of `taken_as_background`, `[side, side]` from 0 to 1 as
-    `BackgroundSeen.taken_as_background` hands them back, with the regions they leave apart."""
+    side cut out. Where `background_shown`, `[side, side]` of 0 or 1 as
+    `BackgroundSeen.background_shown_in` hands it back, shows the background, a pixel the
+    segmenter is less than `BACKGROUND_TAKEN_BELOW` sure of is cut out too, and so is a region
+    those pixels leave apart that mostly shows the background, so a hand they cut off stays."""
     import torch
     import torch.nn.functional as functional
 
@@ -88,13 +90,13 @@ def body_part_masks_kept_at(
 
     person = 1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND]
     cut_out = regions_cut_out_of(person, smallest_kept_share)
-    if taken_as_background is not None and bool(taken_as_background.any()):
-        # Without the pixels taken back, what is left of a patch joined to the person only
-        # through them is a region apart, cut out where the segmenter is less than sure of it.
-        left = regions_cut_out_of(
-            person * (1.0 - taken_as_background), smallest_kept_share, BACKGROUND_REGION_CUT_BELOW
-        )
-        cut_out = torch.maximum(cut_out, torch.maximum(left, taken_as_background))
+    if background_shown is not None:
+        taken = background_shown * (person < BACKGROUND_TAKEN_BELOW).to(person.dtype)
+        if bool(taken.any()):
+            # Without the pixels taken back, what is left of a patch joined to the person only
+            # through them is a region apart.
+            left = regions_cut_out_of(person * (1.0 - taken), smallest_kept_share, background_shown)
+            cut_out = torch.maximum(cut_out, torch.maximum(left, taken))
     at_size = functional.interpolate(
         torch.cat([likelihoods[0], cut_out[..., None]], dim=-1).permute(2, 0, 1)[None],
         size=(height, width),
