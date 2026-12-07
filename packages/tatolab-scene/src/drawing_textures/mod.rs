@@ -129,9 +129,6 @@ pub struct Deformations {
     /// The geometry generation of the stage it was laid out from, which a drawing of the same
     /// generation keeps it for without laying it out again.
     geometry_generation: Option<u64>,
-    /// The order the meshes were drawn in, by their index in the drawing, which lays out their
-    /// deformations in the same order.
-    drawn_order: Vec<usize>,
 }
 
 /// How many deformations textures have been laid out, which numbers the next.
@@ -143,26 +140,15 @@ impl Deformations {
     fn of_or_kept(
         texels: &[Texel],
         geometry_generation: Option<u64>,
-        drawn_order: Vec<usize>,
         earlier: Option<Arc<Self>>,
     ) -> Arc<Self> {
         let texture = FloatTexture::of(texels);
         match earlier {
-            Some(earlier) if earlier.texture == texture && earlier.drawn_order == drawn_order => {
-                earlier
-            }
-            // The same texels in another order of meshes: no upload, but the new order kept.
-            Some(earlier) if earlier.texture == texture => Arc::new(Self {
-                texture,
-                generation: earlier.generation,
-                geometry_generation,
-                drawn_order,
-            }),
+            Some(earlier) if earlier.texture == texture => earlier,
             _ => Arc::new(Self {
                 texture,
                 generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
                 geometry_generation,
-                drawn_order,
             }),
         }
     }
@@ -180,22 +166,6 @@ fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
                     MaterialInput::Texture(_) => true,
                 }
         })
-}
-
-/// `drawing`'s meshes by their index, in the order they are drawn: as the stage holds them,
-/// those see-through after the rest, as a see-through surface is laid over what is drawn before
-/// it.
-fn meshes_in_drawn_order(drawing: &SceneDrawing) -> Vec<usize> {
-    let (see_through, opaque): (Vec<_>, Vec<_>) = drawing
-        .meshes
-        .iter()
-        .enumerate()
-        .partition(|(_, mesh)| is_see_through(drawing, mesh));
-    opaque
-        .into_iter()
-        .chain(see_through)
-        .map(|(index, _)| index)
-        .collect()
 }
 
 /// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
@@ -588,11 +558,9 @@ impl DrawingTextures {
         earlier_deformations: Option<Arc<Deformations>>,
     ) -> Self {
         let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
-        let drawn_order = meshes_in_drawn_order(drawing);
         let kept_deformations = earlier_deformations.clone().filter(|earlier| {
             drawing.geometry_generation.is_some()
                 && earlier.geometry_generation == drawing.geometry_generation
-                && earlier.drawn_order == drawn_order
         });
         // The deformations' texels, laid out only where the earlier ones are not kept, and how
         // many there are.
@@ -600,7 +568,6 @@ impl DrawingTextures {
             Some(_) => Vec::new(),
             None => Vec::with_capacity(deformation_texel_count(drawing)),
         };
-        let mut deformation_texels = 0;
         // Each mesh's blend shape weights and joint transforms, and the record texel that names
         // where they land once the lights are laid out.
         let mut weights_of_each_mesh: Vec<(usize, &[f32])> = Vec::new();
@@ -617,41 +584,85 @@ impl DrawingTextures {
         let background_quads: Vec<DrawnMesh> =
             drawing.backgrounds.iter().map(background_quad).collect();
         // Each camera background first, behind everything, as its number from 1 after the
-        // cards'; each head occluder, before what it hides; each mesh, those see-through last,
-        // so what shows through them is drawn first; then each card as its number from 1 and
-        // its relief, then the shadow of each card that casts one as its negated number: last,
-        // so it falls on what is drawn before it.
+        // cards'; each head occluder, before what it hides; each mesh; then each card as its
+        // number from 1 and its relief, then the shadow of each card that casts one as its
+        // negated number, so it falls on what is drawn before it; and last each see-through
+        // mesh, laid over everything that shows through it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
-        let drawn = background_quads
-            .iter()
-            .enumerate()
-            .map(|(index, quad)| {
-                let number = drawing.cards.len() + index;
-                (quad, DrawnGridKind::Background { number })
-            })
-            .chain(
-                drawing
-                    .occluders
-                    .iter()
-                    .map(|occluder| (occluder, DrawnGridKind::Occluder)),
-            )
-            .chain(
-                drawn_order
-                    .iter()
-                    .map(|&index| (&drawing.meshes[index], DrawnGridKind::Mesh)),
-            )
-            .chain(cards.clone().map(|(number, (card, grid))| {
-                let relief = card.relief;
-                (grid, DrawnGridKind::Card { number, relief })
-            }))
-            .chain(cards.filter(|(_, (card, _))| card.cast_shadow).map(
-                |(number, (card, grid))| {
+        let in_stage_order: Vec<(&DrawnMesh, DrawnGridKind)> =
+            background_quads
+                .iter()
+                .enumerate()
+                .map(|(index, quad)| {
+                    let number = drawing.cards.len() + index;
+                    (quad, DrawnGridKind::Background { number })
+                })
+                .chain(
+                    drawing
+                        .occluders
+                        .iter()
+                        .map(|occluder| (occluder, DrawnGridKind::Occluder)),
+                )
+                .chain(
+                    drawing
+                        .meshes
+                        .iter()
+                        .map(|mesh| (mesh, DrawnGridKind::Mesh)),
+                )
+                .chain(cards.clone().map(|(number, (card, grid))| {
                     let relief = card.relief;
-                    (grid, DrawnGridKind::Shadow { number, relief })
-                },
-            ));
+                    (grid, DrawnGridKind::Card { number, relief })
+                }))
+                .chain(cards.filter(|(_, (card, _))| card.cast_shadow).map(
+                    |(number, (card, grid))| {
+                        let relief = card.relief;
+                        (grid, DrawnGridKind::Shadow { number, relief })
+                    },
+                ))
+                .collect();
+        // Where each grid's blend shapes and skin start in the deformations texture, laid out
+        // in stage order, so a change of the order they are drawn in keeps the layout.
+        let mut deformations_at: Vec<[usize; 2]> = Vec::with_capacity(in_stage_order.len());
+        let mut deformation_texels = 0;
+        for (mesh, _) in &in_stage_order {
+            let blend_shapes_at = deformation_texels;
+            if let Some(shapes) = &mesh.blend_shapes {
+                deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;
+                if kept_deformations.is_none() {
+                    for (offset, normal_offset) in
+                        shapes.offsets.iter().zip(shapes.normal_offsets.iter())
+                    {
+                        let [x, y, z] = *offset;
+                        deformations.push([x, y, z, 0.0]);
+                        let [x, y, z] = *normal_offset;
+                        deformations.push([x, y, z, 0.0]);
+                    }
+                }
+            }
+            let skin_at = deformation_texels;
+            if let Some(skin) = &mesh.skin {
+                deformation_texels += skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT;
+                if kept_deformations.is_none() {
+                    for (joints, weights) in
+                        skin.joint_indices.iter().zip(skin.joint_weights.iter())
+                    {
+                        deformations.push(joints.map(|joint| joint as f32));
+                        deformations.push(*weights);
+                    }
+                }
+            }
+            deformations_at.push([blend_shapes_at, skin_at]);
+        }
+        let see_through = |(mesh, grid_kind): &(&DrawnMesh, DrawnGridKind)| {
+            matches!(grid_kind, DrawnGridKind::Mesh) && is_see_through(drawing, mesh)
+        };
+        let (last, first): (Vec<_>, Vec<_>) = in_stage_order
+            .iter()
+            .zip(deformations_at)
+            .partition(|(grid, _)| see_through(grid));
+        let drawn = first.into_iter().chain(last);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
-        for (mesh_index, (mesh, grid_kind)) in drawn.enumerate() {
+        for (mesh_index, (&(mesh, grid_kind), [blend_shapes_at, skin_at])) in drawn.enumerate() {
             let framed = grid_kind.is_framed();
             let mut corner_points = mesh.corner_points.iter();
             // Each triangle's corners wind counter-clockwise around its front in the mesh's
@@ -698,43 +709,18 @@ impl DrawingTextures {
                 Some(shapes) => {
                     weights_of_each_mesh.push((records.len(), &shapes.weights));
                     records.push([
-                        deformation_texels as f32,
+                        blend_shapes_at as f32,
                         shapes.point_count as f32,
                         shapes.weights.len() as f32,
                         0.0,
                     ]);
-                    deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;
-                    if kept_deformations.is_none() {
-                        for (offset, normal_offset) in
-                            shapes.offsets.iter().zip(shapes.normal_offsets.iter())
-                        {
-                            let [x, y, z] = *offset;
-                            deformations.push([x, y, z, 0.0]);
-                            let [x, y, z] = *normal_offset;
-                            deformations.push([x, y, z, 0.0]);
-                        }
-                    }
                 }
                 None => records.push([0.0; 4]),
             }
             match &mesh.skin {
                 Some(skin) => {
                     joints_of_each_mesh.push((records.len(), &skin.joint_transforms));
-                    records.push([
-                        deformation_texels as f32,
-                        skin.joint_transforms.len() as f32,
-                        0.0,
-                        0.0,
-                    ]);
-                    deformation_texels += skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT;
-                    if kept_deformations.is_none() {
-                        for (joints, weights) in
-                            skin.joint_indices.iter().zip(skin.joint_weights.iter())
-                        {
-                            deformations.push(joints.map(|joint| joint as f32));
-                            deformations.push(*weights);
-                        }
-                    }
+                    records.push([skin_at as f32, skin.joint_transforms.len() as f32, 0.0, 0.0]);
                 }
                 None => records.push([0.0; 4]),
             }
@@ -812,7 +798,6 @@ impl DrawingTextures {
                 Deformations::of_or_kept(
                     &deformations,
                     drawing.geometry_generation,
-                    drawn_order,
                     earlier_deformations,
                 )
             }),
