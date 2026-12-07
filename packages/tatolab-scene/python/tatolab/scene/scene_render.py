@@ -107,8 +107,8 @@ CARD_DEPTH_FORMAT = "r32_float"
 CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
 CARD_IMAGE_KINDS = ("video", "mask", "depth")
 
-#: The colour pass lays a camera card's shadow over what it falls on; everything else it draws
-#: is opaque.
+#: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
+#: transparent, over what is drawn before it; everything else it draws is opaque.
 COLOUR_BLEND = {
     "src_color_factor": "src_alpha",
     "dst_color_factor": "one_minus_src_alpha",
