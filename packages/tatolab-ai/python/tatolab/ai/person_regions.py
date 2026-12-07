@@ -56,13 +56,13 @@ def regions_cut_out_of(
             labels = torch.maximum(labels, labels[(labels - 1).clamp(min=0)] * inside.flatten())
         if torch.equal(labels, before):
             break
-    areas = torch.bincount(labels, minlength=height * width + 1)
+    areas = _summed_by_label(labels, torch.ones_like(labels))
     areas[0] = 0
     cut_label = (areas > 0) & (areas < smallest_kept_share * areas.max())
     if split_by is not None and mostly_in is not None:
         beside = functional.max_pool2d(split_by[None, None].to(person.dtype), 3, stride=1, padding=1).flatten()
-        split = torch.bincount(labels, weights=beside, minlength=height * width + 1) > 0
-        within = torch.bincount(labels, weights=mostly_in.flatten().to(person.dtype), minlength=height * width + 1)
+        split = _summed_by_label(labels, beside) > 0
+        within = _summed_by_label(labels, mostly_in.flatten().to(person.dtype))
         cut_label &= ~split | (2.0 * within >= areas)
     cut = cut_label[labels].reshape(height, width)
     # The region's soft edge goes with it: the pixels under 0.5 around it, so none of it shows
@@ -73,6 +73,18 @@ def regions_cut_out_of(
     for _ in range(PERSON_REGION_SOFT_EDGE_WIDTH):
         cut = torch.maximum(cut, functional.max_pool2d(cut[None, None], 3, stride=1, padding=1)[0, 0] * soft_edge)
     return cut
+
+
+def _summed_by_label(labels: Any, values: Any) -> Any:
+    """`values` summed per label, indexed by label, with one entry for each label `labels`, one
+    per pixel numbered 1 on and 0 outside, can hold. A scatter rather than `torch.bincount`,
+    which on MPS takes hundreds of milliseconds in one GPU dispatch over these many labels, long
+    enough for macOS to kill the work of whatever else shares the GPU."""
+    import torch
+
+    return torch.zeros(labels.numel() + 1, dtype=values.dtype, device=values.device).scatter_add_(
+        0, labels, values
+    )
 
 
 def body_part_masks_kept_at(
