@@ -6,7 +6,9 @@ nothing the node still uses."""
 
 import gc
 import time
+import weakref
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 
@@ -104,7 +106,57 @@ def test_letting_go_of_a_raise_leaves_a_generator_the_node_still_runs():
     node_instance = RaisesFromWhatItsGeneratorCaught()
     hosted = HostedNode(node_instance, None, None)  # type: ignore[arg-type]
 
-    raised = hosted.call_hook("process", None)
+    raising_because = hosted.call_hook("process", None)
 
-    assert isinstance(raised, RuntimeError)
+    assert raising_because is not None
+    assert raising_because.startswith(
+        "process() raised RuntimeError: raised from what the generator caught ("
+    )
     assert isinstance(next(node_instance.kept), ValueError)
+
+
+def test_a_raise_out_of_a_with_lets_go_of_what_its_context_manager_holds():
+    """A `with` whose context manager raises before it takes hold, as a GPU Tensor's `cpu()`
+    raises when the engine refuses the read, lets go of what that context manager holds as the
+    call ends, though the context manager's generator frame keeps its locals: the frame it holds
+    keeps its pool slot claimed, and once the producer's whole pool is held nothing allocates
+    enough for Python to ever collect it.
+
+    Fail-without-fix: the caller held the raise, whose traceback runs through the caller's own
+    frame, and that cycle kept the generator's frame and the frame it held.
+    """
+    from tatolab.runtime._hosted_node import HostedNode
+
+    class AFrameRead:
+        pass
+
+    held_by_the_context_manager: "list[weakref.ref[AFrameRead]]" = []
+
+    @contextmanager
+    def refused_on_the_cpu(frame_read: AFrameRead) -> Iterator[None]:
+        held_by_the_context_manager.append(weakref.ref(frame_read))
+        raise RuntimeError("the engine refused the read")
+        yield
+
+    class RaisesOutOfAWith:
+        def process(self, ctx: object) -> None:
+            with refused_on_the_cpu(AFrameRead()):
+                pass
+
+    hosted = HostedNode(RaisesOutOfAWith(), None, None)  # type: ignore[arg-type]
+
+    def the_scheduling_loop_calls_process() -> "str | None":
+        raising_because = hosted.call_hook("process", None)
+        return raising_because
+
+    collecting_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        raising_because = the_scheduling_loop_calls_process()
+        (frame_read,) = held_by_the_context_manager
+        assert frame_read() is None, "the frame the context manager held is still held"
+    finally:
+        if collecting_was_enabled:
+            gc.enable()
+    assert raising_because is not None
+    assert raising_because.startswith("process() raised RuntimeError: the engine refused the read (")

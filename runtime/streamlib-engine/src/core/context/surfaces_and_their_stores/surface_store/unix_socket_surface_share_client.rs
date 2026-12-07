@@ -7,6 +7,7 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     SURFACE_RESOURCE_TYPE_PIXEL_BUFFER, SURFACE_RESOURCE_TYPE_TEXTURE,
 };
 use crate::core::rhi::PixelBuffer;
+#[cfg(test)]
 use crate::core::rhi::PixelFormat;
 use crate::core::{Error, Result};
 use crate::host_rhi::HostTextureExt;
@@ -330,9 +331,7 @@ impl SurfaceStoreInner {
         surface_id: &str,
         staging_buffer: &crate::vulkan::rhi::HostVulkanBuffer,
         staging_byte_size: u64,
-        width: u32,
-        height: u32,
-        format: PixelFormat,
+        pixel_extent: Option<crate::core::context::StagedPixelExtent>,
         exporting_device_uuid: [u8; 16],
         refill_done: Option<&crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
     ) -> Result<()> {
@@ -365,9 +364,7 @@ impl SurfaceStoreInner {
             surface_id,
             &self.runtime_id,
             staging_byte_size,
-            width,
-            height,
-            format,
+            pixel_extent,
             memory_type_index,
             &streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(exporting_device_uuid),
             refill_done.is_some(),

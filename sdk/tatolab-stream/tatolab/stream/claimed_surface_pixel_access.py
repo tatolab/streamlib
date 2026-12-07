@@ -335,7 +335,9 @@ class PixelAccessToOneClaimedSurface:
                 surface_id
             )
             surface.lock(read_only=not frame_takes_the_edit)
-            if not frame_takes_the_edit:
+            # A tensor's CPU door is read-only by design, never for the
+            # reasons the report names, so it is not reported.
+            if not frame_takes_the_edit and surface.dtype is None:
                 _report_the_first_read_only_cpu_door(surface_id)
             yield surface.as_numpy()
 

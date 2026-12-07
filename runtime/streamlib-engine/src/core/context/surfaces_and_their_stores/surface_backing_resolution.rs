@@ -37,6 +37,9 @@ pub(crate) fn export_bytes_per_pixel_for_pixel_format(format: PixelFormat) -> Re
 pub(crate) enum ResolvedSurfaceBacking {
     RegisteredTexture(crate::core::context::TextureRegistration),
     PixelBuffer(crate::core::rhi::PixelBuffer),
+    /// A tensor storage buffer a helper names by surface id: bytes of a
+    /// declared shape, with no pixels, which only a read of its bytes takes.
+    StorageBuffer(crate::core::rhi::Buffer),
 }
 
 impl ResolvedSurfaceBacking {
@@ -52,6 +55,9 @@ impl ResolvedSurfaceBacking {
                 let texture = registration.texture();
                 (texture.width(), texture.height())
             }
+            Self::StorageBuffer(_) => {
+                return Err(Self::refusal_of_pixels_from_a_storage_buffer(surface_id));
+            }
         };
         if pixel_width == 0 || pixel_height == 0 {
             return Err(Error::NotSupported(format!(
@@ -65,16 +71,31 @@ impl ResolvedSurfaceBacking {
 
     /// The one-plane pixel format a host read of this backing presents, and
     /// its bytes per pixel.
-    pub(crate) fn one_plane_pixel_format_and_bytes_per_pixel(&self) -> Result<(PixelFormat, u32)> {
+    pub(crate) fn one_plane_pixel_format_and_bytes_per_pixel(
+        &self,
+        surface_id: &str,
+    ) -> Result<(PixelFormat, u32)> {
         let pixel_format = match self {
             Self::PixelBuffer(pixel_buffer) => pixel_buffer.format(),
             Self::RegisteredTexture(registration) => {
                 export_pixel_shape_for_texture(registration.texture().format())?
             }
+            Self::StorageBuffer(_) => {
+                return Err(Self::refusal_of_pixels_from_a_storage_buffer(surface_id));
+            }
         };
         Ok((
             pixel_format,
             export_bytes_per_pixel_for_pixel_format(pixel_format)?,
+        ))
+    }
+
+    /// The refusal of a pixel read, copy or draw from a tensor storage
+    /// buffer, which only a read of its bytes takes.
+    pub(crate) fn refusal_of_pixels_from_a_storage_buffer(surface_id: &str) -> Error {
+        Error::NotSupported(format!(
+            "surface '{surface_id}' is a tensor storage buffer: it holds numbers of a declared \
+             shape, not pixels, so it can be read as bytes but not copied or drawn as an image"
         ))
     }
 }
@@ -102,6 +123,10 @@ impl GpuContext {
             ResolvedSurfaceBacking::PixelBuffer(_) => self
                 .producer_registered_texture_for_surface_id(surface_id)
                 .is_none(),
+            // A reader's copy of a tensor is never written back: the buffer
+            // is the frame its producer handed on, and the acquirer that may
+            // write it does so on the GPU.
+            ResolvedSurfaceBacking::StorageBuffer(_) => false,
         }
     }
 
@@ -146,6 +171,15 @@ impl GpuContext {
         self.acquire_the_registered_texture_a_check_out_holder_released(surface_id)?;
         if let Some(same_process_backing) = self.same_process_backing_of_surface(surface_id) {
             return Ok(same_process_backing);
+        }
+        // Asked before the surface-share lookup below, which imports a pixel
+        // buffer and maps it: a tensor storage buffer a helper's node output
+        // pool lives in is device-local memory no mapping reaches.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        match self.resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id) {
+            Ok(storage_buffer) => return Ok(ResolvedSurfaceBacking::StorageBuffer(storage_buffer)),
+            Err(Error::NotFound(_)) => {}
+            Err(refused) => return Err(refused),
         }
         match self.resolve_pixel_buffer_by_surface_id(surface_id) {
             Ok(pixel_buffer) => Ok(ResolvedSurfaceBacking::PixelBuffer(pixel_buffer)),

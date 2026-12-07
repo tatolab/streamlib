@@ -50,7 +50,7 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
         gpu.refuse_a_retired_frame_id(surface_id)?;
         let backing = gpu.resolve_device_export_source(surface_id)?;
         let (pixel_format, bytes_per_pixel) = backing
-            .one_plane_pixel_format_and_bytes_per_pixel()
+            .one_plane_pixel_format_and_bytes_per_pixel(surface_id)
             .map_err(|refusal| {
                 Error::GpuError(format!("surface {surface_id} cannot be copied: {refusal}"))
             })?;
@@ -254,6 +254,15 @@ fn record_surface_to_surface_copy(
                 settled_layout,
             }))
         }
+        // `resolve` refuses a storage buffer by its pixel format before any
+        // copy is recorded; this names it again rather than copying bytes as
+        // an image.
+        (ResolvedSurfaceBacking::StorageBuffer(_), _) => {
+            Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(source.surface_id))
+        }
+        (_, ResolvedSurfaceBacking::StorageBuffer(_)) => Err(
+            ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(destination.surface_id),
+        ),
     }
 }
 

@@ -67,7 +67,6 @@ from tatolab.runtime._hosted_node import (
     HostedNode,
     construct_hosted_node,
     the_inputs_their_sources_write_as_they_set_up,
-    the_words_a_process_raise_is_shown_in,
     unwire_link_data_access,
     wire_link_data_access,
 )
@@ -600,29 +599,27 @@ class HelperProcessLifecycle:
         if self._hosted.fields is not None:
             self._take_each_new_value_a_wire_gives_a_field()
         self._send_transparent_frames_while_the_node_is_not_ready()
-        raised = self._hosted.call_hook("process", self._hosted.limited_access_context)
-        self._tell_the_parent_when_process_starts_or_stops_raising(raised)
+        raising_because = self._hosted.call_hook("process", self._hosted.limited_access_context)
+        self._tell_the_parent_when_process_starts_or_stops_raising(raising_because)
         self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
         self._tell_the_parent_whether_the_node_is_ready()
 
     def _tell_the_parent_when_process_starts_or_stops_raising(
-        self, raised: "Optional[Exception]"
+        self, raising_because: "Optional[str]"
     ) -> None:
         """Send the parent what `process()` raised when a run of raises begins,
         and `None` when a clean call ends one, so the graph shows the node
         raising while it keeps running; a call that ends as the last one did
         sends nothing. After a report the parent refused or did not answer,
         what it holds is unknown, so the next call sends its own outcome."""
-        process_is_raising = raised is not None
+        process_is_raising = raising_because is not None
         if process_is_raising == self._whether_the_parent_last_took_process_as_raising:
             return
         try:
             self._bridge.request_from_parent(
                 {
                     "op": "set_process_raising_because",
-                    "raising_because": (
-                        None if raised is None else the_words_a_process_raise_is_shown_in(raised)
-                    ),
+                    "raising_because": raising_because,
                 }
             )
         except EscalateRequestError as refusal:
