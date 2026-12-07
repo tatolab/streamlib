@@ -131,12 +131,21 @@ def TensorStorageBufferPublishingSource(
         ) as tensor_surface:
             surface_id = tensor_surface.surface_id
             written = torch.from_dlpack(tensor_surface)
-            written.copy_(
-                expected_tensor_values(
-                    torch, shape, dtype, frame_index
-                ).to(written.device)
-            )
+            expected = expected_tensor_values(torch, shape, dtype, frame_index)
+            written.copy_(expected.to(written.device))
             reread = torch.from_dlpack(tensor_surface)
+            cpu_read_matches_the_write = None
+            if sys.platform.startswith("linux"):
+                # No synchronize first: the read-only CPU door orders the
+                # writes the writable capsule took before it copies.
+                tensor_surface.lock(read_only=True)
+                try:
+                    cpu_read = torch.from_numpy(tensor_surface.as_numpy().copy())
+                finally:
+                    tensor_surface.unlock()
+                cpu_read_matches_the_write = bool(
+                    torch.equal(cpu_read, expected.to(cpu_read.dtype))
+                )
             _synchronize_the_torch_device(torch)
             with ctx.gpu_limited_access.resolve_surface(
                 surface_id
@@ -161,6 +170,7 @@ def TensorStorageBufferPublishingSource(
                     "write_visible_through_an_independent_import": (
                         write_visible_through_an_independent_import
                     ),
+                    "cpu_read_matches_the_write": cpu_read_matches_the_write,
                 }
             )
 

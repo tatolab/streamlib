@@ -87,6 +87,12 @@ def assert_written_through_torch_with_no_copy(producer_report: dict, shape) -> N
             f"a second import of {observation['surface_id']} did not see torch's "
             "write before the close: torch wrote a copy, not the engine's memory"
         )
+        assert observation["cpu_read_matches_the_write"] is (
+            True if sys.platform.startswith("linux") else None
+        ), (
+            f"a read-only CPU read of {observation['surface_id']} right after torch's "
+            "write, with no synchronize, missed the write"
+        )
 
 
 @pytest.mark.rig_only_capability(reason="CUDA")

@@ -266,6 +266,21 @@ impl RhiCommandRecorder {
         )
     }
 
+    /// Make a transfer write into `buffer` visible to the host, which reads
+    /// it through its mapping after waiting for the submission.
+    pub fn record_buffer_barrier_before_a_host_read(
+        &mut self,
+        buffer: &(impl VulkanBufferLike + ?Sized),
+    ) -> Result<()> {
+        self.record_buffer_barrier(
+            buffer,
+            VulkanStage::ALL_TRANSFER,
+            VulkanStage::HOST,
+            VulkanAccess::TRANSFER_WRITE,
+            VulkanAccess::HOST_READ,
+        )
+    }
+
     /// Make a transfer write into `buffer` visible to whoever reads next,
     /// on the GPU or, through a coherent mapping after the host wait, the CPU.
     pub fn record_buffer_barrier_publishing_a_transfer_write(

@@ -106,9 +106,9 @@ impl PythonGpuSurfaceHandle {
     }
 
     /// Order the CUDA or Metal writes a writable tensor capsule took ahead of
-    /// a kernel that reads this surface.
+    /// a kernel or a CPU copy that reads this surface.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn order_tensor_device_writes_ahead_of_a_kernel_read(
+    pub(super) fn order_tensor_device_writes_ahead_of_a_read(
         &self,
         python: Python<'_>,
     ) -> PyResult<()> {

@@ -540,8 +540,8 @@ pub(crate) fn release_surface_share_and_parent_caches_for_handle(
     // Texture and image acquires also entered the parent's same-process
     // texture cache; `unregister_texture` removes that entry and tears
     // down the surface's export stagings with it. Scoped to
-    // texture-backed handles so a buffer release keeps its staging
-    // lifetime unchanged.
+    // texture-backed handles so a pixel buffer release keeps its staging
+    // lifetime unchanged; a storage buffer's stagings go with it below.
     if removed_handle.is_texture_backed() {
         sandbox.unregister_texture(handle_id);
     }

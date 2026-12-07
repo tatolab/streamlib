@@ -46,6 +46,7 @@ impl PythonGpuSurfaceHandle {
         }
         let opened = (|| -> PyResult<()> {
             if self.cpu_access.is_read_only() {
+                self.order_tensor_device_writes_ahead_of_a_read(python)?;
                 read_the_frame_into_its_cpu_staging(python, owned_memory)?;
                 return Ok(());
             }

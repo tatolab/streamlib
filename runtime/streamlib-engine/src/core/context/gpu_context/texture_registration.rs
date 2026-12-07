@@ -68,12 +68,18 @@ impl GpuContext {
             .insert(pool_slot_key_of_surface_id(id).to_string(), buffer);
     }
 
-    /// Remove `id` from the parent-wide buffer map. Idempotent.
+    /// Remove `id` from the parent-wide buffer map, and tear down the export
+    /// stagings a CPU read of it made, which nothing can refill once the
+    /// buffer no longer resolves. Idempotent.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn unregister_buffer_from_the_parent_wide_map(&self, id: &str) {
+        // Scoped, as in `unregister_texture`, so the eviction below does not
+        // take the staging map and the surface-share socket under this lock.
         self.buffer_registrations
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
+        #[cfg(target_os = "linux")]
+        self.evict_surface_export_stagings(id);
     }
 
     /// The buffer the parent-wide map holds under
