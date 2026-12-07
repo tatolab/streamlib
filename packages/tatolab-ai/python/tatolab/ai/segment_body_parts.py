@@ -35,10 +35,12 @@ from tatolab.stream import (
     node,
 )
 
+from .background_seen import BackgroundSeen
 from .body_part_values import (
     BODY_PARTS_MODEL_INPUT_SIDE,
     BODY_PARTS_MODEL_PIXEL_MEAN,
     BODY_PARTS_MODEL_PIXEL_STD,
+    BodyPartClass,
 )
 from .mediapipe_model_file import BODY_PARTS_SEGMENTER_MODEL, mediapipe_model_file
 from .person_regions import body_part_masks_kept_at
@@ -99,7 +101,8 @@ def body_parts_model_input_kernel(
     "as a mask each for the person, the hair, the skin and the clothes. With "
     "`smallest_region_kept_share` above 0, a region of the person much smaller than the largest "
     "and apart from it, such as a patch of wall the person's shadow darkens, is cut out of every "
-    "mask.",
+    "mask. With `background_colour_tolerance` above 0, a pixel the segmenter is less than sure "
+    "of that shows the colour a still camera saw there as background is cut out too.",
 )
 @node(execution="reactive")
 def SegmentBodyParts(
@@ -124,6 +127,19 @@ def SegmentBodyParts(
                 "in front of the camera."
             ),
             Label("Smallest region kept"),
+        ]
+    ] = Input(0.0),
+    background_colour_tolerance: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0, maximum=1.0),
+            Description(
+                "How near, as a distance between RGB colours from 0 to 1, a pixel's colour must "
+                "be to the background a still camera saw there before for a pixel the segmenter "
+                "is less than sure of to be taken back as background, such as a patch of wall it "
+                "takes for clothes beside the person. 0 takes none; 0.06 suits a still camera."
+            ),
+            Label("Background colour tolerance"),
         ]
     ] = Input(0.0),
     person: OutputPin[
@@ -179,6 +195,7 @@ def SegmentBodyParts(
         )
         for _ in mask_outputs
     ]
+    background_seen = BackgroundSeen()
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
@@ -197,8 +214,21 @@ def SegmentBodyParts(
                 # The segmenter answers each class's score, NHWC; a softmax makes them how
                 # likely each pixel is to be each class.
                 likelihoods = torch.softmax(segmenter_now(pixels), dim=-1)
+                # Each pixel's colour as the segmenter saw it, from 0 to 1.
+                colour = pixels[0] * pixels.new_tensor(BODY_PARTS_MODEL_PIXEL_STD) + pixels.new_tensor(
+                    BODY_PARTS_MODEL_PIXEL_MEAN
+                )
+            taken_as_background = background_seen.taken_as_background(
+                1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND],
+                colour,
+                background_colour_tolerance.get(),
+            )
             masks = body_part_masks_kept_at(
-                likelihoods, smallest_region_kept_share.get(), frame.height, frame.width
+                likelihoods,
+                smallest_region_kept_share.get(),
+                frame.height,
+                frame.width,
+                taken_as_background,
             )
             for mask_output, mask_texture_ring, mask in zip(
                 mask_outputs,

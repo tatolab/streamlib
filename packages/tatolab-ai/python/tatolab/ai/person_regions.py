@@ -64,16 +64,28 @@ def regions_cut_out_of(person: Any, smallest_kept_share: float) -> Any:
     return cut
 
 
-def body_part_masks_kept_at(likelihoods: Any, smallest_kept_share: float, height: int, width: int) -> Any:
+def body_part_masks_kept_at(
+    likelihoods: Any,
+    smallest_kept_share: float,
+    height: int,
+    width: int,
+    taken_as_background: Any = None,
+) -> Any:
     """The body part masks at `height` by `width` out of the segmenter's `likelihoods`, `[1,
-    side, side, classes]`, each with the regions `regions_cut_out_of` finds at the segmenter's
-    side cut out."""
+    side, side, classes]`, each with the pixels of `taken_as_background`, `[side, side]` from 0
+    to 1 as `BackgroundSeen.taken_as_background` hands them back, cut out, and then the regions
+    `regions_cut_out_of` finds in what is left at the segmenter's side."""
     import torch
     import torch.nn.functional as functional
 
     from .body_part_values import BodyPartClass, BodyPartMasks, body_part_masks_of
 
-    cut_out = regions_cut_out_of(1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND], smallest_kept_share)
+    person = 1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND]
+    if taken_as_background is None:
+        taken_as_background = torch.zeros_like(person)
+    # Cut first, so a patch joined to the person only through pixels taken back is a region apart.
+    person = person * (1.0 - taken_as_background)
+    cut_out = torch.maximum(regions_cut_out_of(person, smallest_kept_share), taken_as_background)
     at_size = functional.interpolate(
         torch.cat([likelihoods[0], cut_out[..., None]], dim=-1).permute(2, 0, 1)[None],
         size=(height, width),
