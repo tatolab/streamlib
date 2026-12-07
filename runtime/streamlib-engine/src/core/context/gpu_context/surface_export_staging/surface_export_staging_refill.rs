@@ -156,8 +156,8 @@ impl GpuContext {
                 None
             }
         };
-        // The host reads the staging after its wait on the timeline, which
-        // alone does not make the copy's writes visible to it.
+        // A host reader of the staging needs this: the wait on the timeline
+        // alone does not make the copy's writes visible to the host.
         recorder.record_buffer_barrier_before_a_host_read(staging_buffer.as_ref())?;
         Ok(settled_layout)
     }
