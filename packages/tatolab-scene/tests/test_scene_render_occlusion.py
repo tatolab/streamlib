@@ -22,7 +22,7 @@ from scene_render_stand_ins import (
     kernel_labelled,
     the_room,
 )
-from tatolab.scene import SceneState, scene_render_occlusion
+from tatolab.scene import SceneState, _native, scene_render_occlusion
 from tatolab.scene.scene_render_occlusion import (
     AMBIENT_OCCLUSION_BINDING,
     OCCLUSION_FORMAT,
@@ -49,7 +49,7 @@ def a_perspective_view(eye: "numpy.ndarray", aspect: float = 16 / 9) -> tuple:
             [0.0, 0.0, -1.0, 0.0],
         ]
     ) @ numpy.vstack([numpy.hstack([numpy.eye(3), -eye.reshape(3, 1)]), [0.0, 0.0, 0.0, 1.0]])
-    return (list(clip.T.reshape(-1)), tuple(eye), (0.0, 0.0, -1.0), NEAR, FAR, False)
+    return (list(clip.reshape(-1)), tuple(eye), (0.0, 0.0, -1.0), NEAR, FAR, False)
 
 
 def an_orthographic_view(eye: "numpy.ndarray") -> tuple:
@@ -62,12 +62,12 @@ def an_orthographic_view(eye: "numpy.ndarray") -> tuple:
             [0.0, 0.0, 0.0, 1.0],
         ]
     ) @ numpy.vstack([numpy.hstack([numpy.eye(3), -eye.reshape(3, 1)]), [0.0, 0.0, 0.0, 1.0]])
-    return (list(clip.T.reshape(-1)), tuple(eye), (0.0, 0.0, -1.0), NEAR, FAR, True)
+    return (list(clip.reshape(-1)), tuple(eye), (0.0, 0.0, -1.0), NEAR, FAR, True)
 
 
 def placed(view: tuple, point: "numpy.ndarray") -> "tuple[float, float, float]":
     """Where `point` lands on the picture, from -1 to 1, and its depth as the passes measure it."""
-    clip = numpy.array(view[0]).reshape(4, 4).T @ numpy.append(point, 1.0)
+    clip = numpy.array(view[0]).reshape(4, 4) @ numpy.append(point, 1.0)
     depth = NEAR + clip[2] * (FAR - NEAR) if view[5] else clip[3]
     return clip[0] / clip[3], clip[1] / clip[3], float(depth)
 
@@ -82,6 +82,17 @@ def test_a_pixels_ray_at_its_depth_finds_the_point_drawn_there(view_of):
         origin = origins[0] + x * origins[1] + y * origins[2]
         direction = directions[0] + x * directions[1] + y * directions[2]
         assert numpy.allclose(origin + depth * direction, point, atol=1e-9)
+
+
+def test_the_rays_of_a_view_the_drawing_hands_back_start_at_its_eye_and_run_along_its_forward(tmp_path: Path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    view = _native.SceneStage(the_room(tmp_path), "", scratch).drawing_textures().view(1920, 1080)
+    _, eye, forward, _, _, _ = view
+    origins, directions = rays_of(view)
+
+    assert numpy.allclose(origins[0], eye, atol=1e-4)
+    assert numpy.allclose(origins[0] + 3.0 * directions[0], numpy.array(eye) + 3.0 * numpy.array(forward), atol=1e-4)
 
 
 def test_the_occlusion_passes_read_in_one_block_of_push_constants():

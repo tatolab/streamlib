@@ -75,7 +75,8 @@ def rays_of(view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
     is the one the scene's passes measure: a perspective view's clip w, and an orthographic
     view's clip z from near to far."""
     clip_columns, _, _, near, far, orthographic = view
-    clip = numpy.array(clip_columns, numpy.float64).reshape(4, 4).T
+    # Each column is the row of the matrix that takes a point, as a column, to one clip number.
+    clip = numpy.array(clip_columns, numpy.float64).reshape(4, 4)
     unclip = numpy.linalg.inv(clip)
 
     def depth_of(point: "numpy.ndarray") -> float:
