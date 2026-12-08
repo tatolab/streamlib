@@ -248,7 +248,7 @@ fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
 #[test]
 fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
-    let view = drawing_view(&textures, 1280, 720, None);
+    let view = drawing_view(&textures, 1280, 720, None, None);
     let centre = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(
         centre[0].abs() < 1e-4 && centre[1].abs() < 1e-4,
@@ -271,9 +271,9 @@ fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
     let first = textures.bounds.unwrap();
     let one = Vec3d::from([1.0; 3]);
     let moved = Range3d::new(first.min() + one, first.max() + one);
-    let kept = drawing_view(&textures, 1280, 720, Some(first));
-    let reframed = drawing_view(&textures, 1280, 720, Some(moved));
-    assert_eq!(kept, drawing_view(&textures, 1280, 720, None));
+    let kept = drawing_view(&textures, 1280, 720, Some(first), None);
+    let reframed = drawing_view(&textures, 1280, 720, Some(moved), None);
+    assert_eq!(kept, drawing_view(&textures, 1280, 720, None, None));
     for axis in 0..3 {
         assert!(
             (reframed.eye[axis] - kept.eye[axis] - 1.0).abs() < 1e-4,
@@ -299,7 +299,7 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
         clipping_range: [0.1, 1000.0],
     });
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    let view = drawing_view(&textures, 600, 400, None);
+    let view = drawing_view(&textures, 600, 400, None, None);
     assert_eq!(view.forward, [0.0, 0.0, -1.0]);
     let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(ahead[0].abs() < 1e-5 && ahead[1].abs() < 1e-5, "{ahead:?}");
@@ -374,7 +374,7 @@ fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -
 fn a_camera_frame_wider_than_the_picture_is_fitted_across_it() {
     // Four units across and two down, in a square picture: the width fits, as a viewer fits it.
     let textures = through_an_orthographic_camera(4.0, 2.0, [0.1, 100.0]);
-    let view = drawing_view(&textures, 400, 400, None);
+    let view = drawing_view(&textures, 400, 400, None, None);
     let edge = device_coordinates(&view, [2.5 + 2.0, 0.5, 0.0]);
     assert!((edge[0] - 1.0).abs() < 1e-5, "{edge:?}");
     let top = device_coordinates(&view, [2.5, 0.5 + 2.0, 0.0]);
@@ -385,7 +385,7 @@ fn a_camera_frame_wider_than_the_picture_is_fitted_across_it() {
 fn a_scene_outside_the_camera_clip_range_stays_clipped() {
     // The scene sits ten units ahead; the camera draws from one to five.
     let textures = through_an_orthographic_camera(4.0, 4.0, [1.0, 5.0]);
-    let view = drawing_view(&textures, 400, 400, None);
+    let view = drawing_view(&textures, 400, 400, None, None);
     assert_eq!((view.near, view.far), (1.0, 5.0));
     assert!(
         device_coordinates(&view, [2.5, 0.5, 0.0])[2] > 1.0,
@@ -412,6 +412,7 @@ fn geometry_behind_the_camera_leaves_its_own_near_plane() {
         &DrawingTextures::of(&drawing, EarlierLayout::default()),
         600,
         400,
+        None,
         None,
     );
     assert_eq!(view.near, 0.1);
@@ -442,7 +443,7 @@ fn the_depth_the_shader_reads_is_the_distance_ahead_of_either_camera() {
         camera.orthographic = false;
     }
     for textures in [orthographic, perspective] {
-        let view = drawing_view(&textures, 400, 400, None);
+        let view = drawing_view(&textures, 400, 400, None, None);
         let ahead = camera_depth_the_shader_reads(&view, [2.5, 0.5, 7.0]);
         assert!((ahead - 3.0).abs() < 1e-4, "{ahead} for {view:?}");
     }
@@ -469,7 +470,7 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
         clipping_range: [0.1, 1000.0],
     });
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    let stage_view = drawing_view(&textures, 600, 400, None);
+    let stage_view = drawing_view(&textures, 600, 400, None, None);
     let camera = a_view_camera_at([8.0, 0.5, 0.0], [2.5, 0.5, 0.0]);
     let editor_view = editor_drawing_view(&textures, 600, 400, &camera);
 
@@ -484,7 +485,7 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
     let rise = 5.5 * 20f64.to_radians().tan();
     let top = device_coordinates(&editor_view, [2.5, 0.5 + rise as f32, 0.0]);
     assert!((top[1] + 1.0).abs() < 1e-4, "{top:?}");
-    assert_eq!(drawing_view(&textures, 600, 400, None), stage_view);
+    assert_eq!(drawing_view(&textures, 600, 400, None, None), stage_view);
     assert_eq!(stage_view.forward, [0.0, 0.0, -1.0]);
 }
 
@@ -839,5 +840,38 @@ fn the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds
             }
         ),
         "{refusal}"
+    );
+}
+
+/// A camera placed elsewhere, as at another time code, keeps the stage camera's lens and looks
+/// from where it was placed; a stage without a camera frames itself whatever is passed.
+#[test]
+fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
+    let camera_at = |world: Mat4d| DrawnCamera {
+        path: "/World/Camera".to_owned(),
+        world,
+        orthographic: false,
+        focal_length: 50.0,
+        horizontal_aperture: 36.0,
+        vertical_aperture: 24.0,
+        clipping_range: [0.1, 1000.0],
+    };
+    let placed = Mat4d::translation([1.0, 2.0, 30.0]);
+    let mut drawing = a_drawing();
+    drawing.camera = Some(camera_at(Mat4d::translation([2.5, 0.5, 0.5])));
+    let found_elsewhere = DrawingTextures::of(&drawing, EarlierLayout::default());
+    drawing.camera = Some(camera_at(placed));
+    let found_there = DrawingTextures::of(&drawing, EarlierLayout::default());
+    assert_eq!(
+        drawing_view(&found_elsewhere, 600, 400, None, Some(placed)),
+        drawing_view(&found_there, 600, 400, None, None)
+    );
+
+    let mut no_camera = a_drawing();
+    no_camera.camera = None;
+    let framed = DrawingTextures::of(&no_camera, EarlierLayout::default());
+    assert_eq!(
+        drawing_view(&framed, 600, 400, None, Some(placed)),
+        drawing_view(&framed, 600, 400, None, None)
     );
 }

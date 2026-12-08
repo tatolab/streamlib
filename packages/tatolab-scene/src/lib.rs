@@ -68,6 +68,21 @@ impl PySceneStage {
         Ok(self.stage.overridden_prims_the_scene_lacks()?)
     }
 
+    /// The transform the prim at `prim_path` composes to through its parents at `time_code`,
+    /// each transform operation resolved from its time samples there, as a Transform's sixteen
+    /// numbers row by row, multiplying a column.
+    fn world_transform_at(&self, prim_path: &str, time_code: f64) -> PyResult<Vec<f64>> {
+        let world = self.stage.world_transform_of_at(prim_path, time_code)?;
+        Ok(world.transpose().0.to_vec())
+    }
+
+    /// The first and last time code the transform of the prim at `prim_path` holds a time
+    /// sample at, through its own transform operations and its parents', or `None` where its
+    /// transform is not time-sampled.
+    fn transform_time_span_of(&self, prim_path: &str) -> PyResult<Option<(f64, f64)>> {
+        Ok(self.stage.transform_time_span_of(prim_path)?)
+    }
+
     /// The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
     /// degrees about X, then Y, then Z, or `None` for a prim with no transform of its own.
     fn pose_of(&self, prim_path: &str) -> PyResult<Option<PyPose>> {
@@ -460,20 +475,42 @@ impl PyDrawingTextures {
     /// point to Vulkan's clip space, where the camera is, which way it looks, the depths it
     /// draws between and whether it is orthographic. A stage without a camera is framed around
     /// `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
-    #[pyo3(signature = (width, height, framed=None))]
-    fn view(&self, width: u32, height: u32, framed: Option<PyBounds>) -> PyDrawingView {
+    ///
+    /// `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
+    /// there in place of where the drawing found it, with the same lens: the stage's camera at
+    /// another time code. A stage without a camera ignores it.
+    #[pyo3(signature = (width, height, framed=None, camera_world=None))]
+    fn view(
+        &self,
+        width: u32,
+        height: u32,
+        framed: Option<PyBounds>,
+        camera_world: Option<[f64; 16]>,
+    ) -> PyDrawingView {
         let framed = framed.map(|(lowest, highest)| {
             gf::Range3d::new(
                 <[f64; 3]>::from(lowest).into(),
                 <[f64; 3]>::from(highest).into(),
             )
         });
+        // A Transform multiplies a column; a `Mat4d` takes a row vector on its left.
+        let camera_world = camera_world.map(|numbers| gf::Mat4d(numbers).transpose());
         py_drawing_view(&drawing_textures::drawing_view(
             &self.textures,
             width,
             height,
             framed,
+            camera_world,
         ))
+    }
+
+    /// The path of the camera the drawing looks through, or `None` for a stage without one.
+    #[getter]
+    fn camera_path(&self) -> Option<String> {
+        self.textures
+            .camera
+            .as_ref()
+            .map(|camera| camera.path.clone())
     }
 
     /// What an editor view `width` by `height` pixels looks through: the view camera whose world

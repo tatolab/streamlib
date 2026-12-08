@@ -93,13 +93,26 @@ pub(super) fn looking_at(eye: Vec3d, target: Vec3d, up: Vec3d) -> Mat4d {
 /// The view `textures` is drawn through into a picture `width` by `height` pixels. A stage
 /// without a camera is framed around `framed`, or around its own bounds when that is `None`,
 /// so the framing can stay where an earlier drawing put it while the stage's prims move.
+///
+/// `camera_world` places the stage's camera there instead of where the drawing found it,
+/// keeping its lens, as the camera stands at another time code of its time samples. A stage
+/// without a camera ignores it.
 pub fn drawing_view(
     textures: &DrawingTextures,
     width: u32,
     height: u32,
     framed: Option<Range3d>,
+    camera_world: Option<Mat4d>,
 ) -> DrawingView {
-    looked_through(textures, width, height, LookingThrough::Stage { framed })
+    looked_through(
+        textures,
+        width,
+        height,
+        LookingThrough::Stage {
+            framed,
+            camera_world,
+        },
+    )
 }
 
 /// The view of `textures` an editor steers through `camera`, into a picture `width` by `height`
@@ -115,8 +128,12 @@ pub fn editor_drawing_view(
 
 /// Which camera a view looks through.
 enum LookingThrough<'a> {
-    /// The stage's camera, or the one framing `framed` where the stage has none.
-    Stage { framed: Option<Range3d> },
+    /// The stage's camera, at `camera_world` where that is set, or the one framing `framed`
+    /// where the stage has none.
+    Stage {
+        framed: Option<Range3d>,
+        camera_world: Option<Mat4d>,
+    },
     /// A view camera an editor steers.
     Editor(&'a ViewCamera),
 }
@@ -152,7 +169,7 @@ fn looked_through(
                 (0.0, f64::INFINITY),
             )
         }
-        (LookingThrough::Stage { .. }, Some(camera)) => {
+        (LookingThrough::Stage { camera_world, .. }, Some(camera)) => {
             let orthographic = camera.orthographic;
             let [half_width, half_height] = if orthographic {
                 [camera.horizontal_aperture, camera.vertical_aperture]
@@ -162,14 +179,14 @@ fn looked_through(
             };
             let [near, far] = camera.clipping_range.map(f64::from);
             (
-                camera.world,
+                camera_world.unwrap_or(camera.world),
                 half_width,
                 half_height,
                 orthographic,
                 (near, far),
             )
         }
-        (LookingThrough::Stage { framed }, None) => {
+        (LookingThrough::Stage { framed, .. }, None) => {
             let framed = framed.unwrap_or(bounds);
             let framed_radius = radius_of(&framed);
             let (direction, up) = match textures.up_axis {

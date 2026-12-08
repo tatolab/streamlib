@@ -1,0 +1,100 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A Scene Render playing its camera's time samples moves the camera one time code a frame
+drawn, from its first sample to its last and again, and stands it at its default values while
+it does not play."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import tatolab.scene.scene_render_time_samples
+from scene_render_stand_ins import A_ROOM_WITH_A_FLOOR_USDA, ValueInput, a_scene_render
+from tatolab.scene import SceneState
+
+A_CAMERA_PANNING_OVER_THREE_TIME_CODES = """
+def Camera "Shot"
+{
+    double3 xformOp:translate = (0, 3, 4)
+    double3 xformOp:translate.timeSamples = {
+        0: (-1, 1, 4),
+        2: (1, 1, 4),
+    }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"""
+
+
+def a_room_seen_through(tmp_path: Path, camera: str) -> Path:
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_WITH_A_FLOOR_USDA + camera)
+    return room
+
+
+def push_constants_of_each_colour_draw(ctx: Any) -> "list[bytes]":
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    return [draw["push_constants"] for draw in colour_kernel.draws]
+
+
+@pytest.fixture
+def frames_logged(monkeypatch: pytest.MonkeyPatch) -> "list[dict[str, Any]]":
+    logged: "list[dict[str, Any]]" = []
+    monkeypatch.setattr(
+        tatolab.scene.scene_render_time_samples.log,
+        "debug",
+        lambda message, **attrs: logged.append(attrs),
+    )
+    return logged
+
+
+def test_a_playing_camera_moves_one_time_code_a_frame_and_starts_again_after_its_last(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]"
+):
+    each_frame, ctx, states, _, _ = a_scene_render(play_camera_time_samples=ValueInput(True))
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, A_CAMERA_PANNING_OVER_THREE_TIME_CODES))))
+    for _ in range(4):
+        each_frame(ctx)
+
+    at_0, at_1, at_2, at_0_again = push_constants_of_each_colour_draw(ctx)
+    assert len({at_0, at_1, at_2}) == 3, "each time code stands the camera somewhere else"
+    assert at_0_again == at_0, "after its last time code it plays from the first again"
+    assert [record["time_code"] for record in frames_logged] == [0.0, 1.0, 2.0, 0.0]
+    assert all(record["whole_frame_ms"] >= 0.0 for record in frames_logged)
+
+
+def test_a_camera_that_does_not_play_stands_at_its_default_values_and_logs_no_frame(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]"
+):
+    playing = ValueInput(False)
+    each_frame, ctx, states, _, _ = a_scene_render(play_camera_time_samples=playing)
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, A_CAMERA_PANNING_OVER_THREE_TIME_CODES))))
+    each_frame(ctx)
+    playing.value = True
+    each_frame(ctx)
+    each_frame(ctx)
+    playing.value = False
+    each_frame(ctx)
+    playing.value = True
+    each_frame(ctx)
+
+    standing, at_0, at_1, standing_again, at_0_once_more = push_constants_of_each_colour_draw(ctx)
+    assert standing_again == standing and standing not in (at_0, at_1)
+    assert at_0_once_more == at_0, "playing again starts from the first time code"
+    assert [record["time_code"] for record in frames_logged] == [0.0, 1.0, 0.0]
+
+
+def test_a_camera_without_time_samples_stands_still_while_playing(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]"
+):
+    still = 'def Camera "Shot"\n{\n    double3 xformOp:translate = (0, 1, 4)\n    uniform token[] xformOpOrder = ["xformOp:translate"]\n}\n'
+    each_frame, ctx, states, _, _ = a_scene_render(play_camera_time_samples=ValueInput(True))
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, still))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    first, second = push_constants_of_each_colour_draw(ctx)
+    assert first == second
+    assert frames_logged == []

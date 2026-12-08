@@ -20,7 +20,7 @@ use crate::scene_drawing::{
     BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
     JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER,
     blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage, joint_poses_of,
-    texture_feeding, world_transform,
+    texture_feeding, transform_time_span, world_transform, world_transform_at,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -289,6 +289,32 @@ impl SceneStage {
     pub fn world_transform_of(&self, prim_path: &str) -> Result<gf::Mat4d, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
         world_transform(&self.stage, prim.path())
+    }
+
+    /// [`Self::world_transform_of`] at `time_code`, each transform operation's value there
+    /// resolved from its time samples.
+    pub fn world_transform_of_at(
+        &self,
+        prim_path: &str,
+        time_code: f64,
+    ) -> Result<gf::Mat4d, SceneRefusal> {
+        let prim = self.defined_prim(prim_path)?;
+        world_transform_at(
+            &self.stage,
+            prim.path(),
+            Some(usd::TimeCode::new(time_code)),
+        )
+    }
+
+    /// The first and last time code the transform of the prim at `prim_path` holds a time
+    /// sample at, through its own transform operations and its parents', or `None` where its
+    /// transform is not time-sampled.
+    pub fn transform_time_span_of(
+        &self,
+        prim_path: &str,
+    ) -> Result<Option<(f64, f64)>, SceneRefusal> {
+        let prim = self.defined_prim(prim_path)?;
+        transform_time_span(&self.stage, prim.path())
     }
 
     /// Every prim the stage defines, parents before their children; a prim that only an `over`

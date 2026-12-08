@@ -10,7 +10,7 @@ use openusd::gf::Mat4d;
 use openusd::{gf, sdf, tf, usd};
 
 use super::face_filter::{face_anchor_world, is_face_anchor};
-use super::{ancestors_and_self, number_of, triple_of};
+use super::{ancestors_and_self, number_at, triple_at, triple_of};
 use crate::scene_refusal::SceneRefusal;
 
 mod pivot_and_axes;
@@ -37,9 +37,14 @@ fn rotation_about(axis: char, degrees: f64) -> Mat4d {
     }
 }
 
-/// The matrix of the transform operation `name` on `prim`, or `None` for an operation the prim
-/// has no value for, which USD treats as the identity.
-fn operation_matrix(prim: &usd::Prim, name: &str) -> Result<Option<Mat4d>, SceneRefusal> {
+/// The matrix of the transform operation `name` on `prim` at `time`, its default value where
+/// `time` is `None`, or `None` for an operation the prim has no value for, which USD treats as
+/// the identity.
+fn operation_matrix(
+    prim: &usd::Prim,
+    name: &str,
+    time: Option<usd::TimeCode>,
+) -> Result<Option<Mat4d>, SceneRefusal> {
     let attribute = prim.attribute(name);
     // `xformOp:<kind>` or `xformOp:<kind>:<suffix>`.
     let kind = name
@@ -47,14 +52,14 @@ fn operation_matrix(prim: &usd::Prim, name: &str) -> Result<Option<Mat4d>, Scene
         .and_then(|rest| rest.split(':').next())
         .unwrap_or_default();
     Ok(match kind {
-        "translate" => triple_of(&attribute).map(Mat4d::translation),
-        "scale" => triple_of(&attribute).map(Mat4d::scale),
+        "translate" => triple_at(&attribute, time).map(Mat4d::translation),
+        "scale" => triple_at(&attribute, time).map(Mat4d::scale),
         "rotateX" | "rotateY" | "rotateZ" => {
             let axis = kind.chars().last().unwrap_or('Z');
-            number_of(&attribute).map(|degrees| rotation_about(axis, degrees))
+            number_at(&attribute, time).map(|degrees| rotation_about(axis, degrees))
         }
         "rotateXYZ" | "rotateXZY" | "rotateYXZ" | "rotateYZX" | "rotateZXY" | "rotateZYX" => {
-            triple_of(&attribute).map(|[x, y, z]| {
+            triple_at(&attribute, time).map(|[x, y, z]| {
                 // The letters name the order the rotations apply in, the first applying first.
                 kind["rotate".len()..]
                     .chars()
@@ -68,14 +73,14 @@ fn operation_matrix(prim: &usd::Prim, name: &str) -> Result<Option<Mat4d>, Scene
                     })
             })
         }
-        "orient" => match attribute.get::<gf::Quatd>() {
+        "orient" => match attribute.get_at::<gf::Quatd>(time) {
             Ok(Some(double)) => Some(Mat4d::from_quat(double)),
             _ => attribute
-                .get::<gf::Quatf>()
+                .get_at::<gf::Quatf>(time)
                 .map_err(SceneRefusal::stage)?
                 .map(Mat4d::from_quat),
         },
-        "transform" => attribute.get().map_err(SceneRefusal::stage)?,
+        "transform" => attribute.get_at(time).map_err(SceneRefusal::stage)?,
         _ => None,
     })
 }
@@ -89,16 +94,21 @@ pub(crate) fn order_of(prim: &usd::Prim) -> Result<Vec<tf::Token>, SceneRefusal>
         .unwrap_or_default())
 }
 
-/// `prim`'s own transform, and whether its `xformOpOrder` drops its parents' transforms.
-fn local_transform(prim: &usd::Prim) -> Result<(Mat4d, bool), SceneRefusal> {
-    local_transform_in_order(prim, &order_of(prim)?)
+/// `prim`'s own transform at `time`, and whether its `xformOpOrder` drops its parents'
+/// transforms.
+fn local_transform(
+    prim: &usd::Prim,
+    time: Option<usd::TimeCode>,
+) -> Result<(Mat4d, bool), SceneRefusal> {
+    local_transform_in_order(prim, &order_of(prim)?, time)
 }
 
-/// `prim`'s own transform from the operations `order` lists, and whether it drops its
-/// parents' transforms.
+/// `prim`'s own transform at `time` from the operations `order` lists, and whether it drops its
+/// parents' transforms. `time` is `None` for its default values.
 fn local_transform_in_order(
     prim: &usd::Prim,
     order: &[tf::Token],
+    time: Option<usd::TimeCode>,
 ) -> Result<(Mat4d, bool), SceneRefusal> {
     let mut resets = false;
     let mut local = Mat4d::IDENTITY;
@@ -114,7 +124,7 @@ fn local_transform_in_order(
             Some(name) => (name, true),
             None => (entry, false),
         };
-        let Some(matrix) = operation_matrix(prim, name)? else {
+        let Some(matrix) = operation_matrix(prim, name, time)? else {
             continue;
         };
         let matrix = if invert {
@@ -130,6 +140,16 @@ fn local_transform_in_order(
 /// The matrix the prim at `path` composes to through every ancestor, up to a face anchor, whose
 /// own matrix is where the head it follows puts it.
 pub(crate) fn world_transform(stage: &usd::Stage, path: &sdf::Path) -> Result<Mat4d, SceneRefusal> {
+    world_transform_at(stage, path, None)
+}
+
+/// [`world_transform`] at `time`: each transform operation's value there, resolved from its
+/// time samples, or its default value where `time` is `None`.
+pub(crate) fn world_transform_at(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+    time: Option<usd::TimeCode>,
+) -> Result<Mat4d, SceneRefusal> {
     let mut world = Mat4d::IDENTITY;
     // Nearest first, so each ancestor's transform goes on the right of what is below it, until
     // one drops the transforms above it.
@@ -138,13 +158,49 @@ pub(crate) fn world_transform(stage: &usd::Stage, path: &sdf::Path) -> Result<Ma
         if is_face_anchor(&prim)? {
             return Ok(world * face_anchor_world(stage, &prim)?);
         }
-        let (local, resets) = local_transform(&prim)?;
+        let (local, resets) = local_transform(&prim, time)?;
         world = world * local;
         if resets {
             break;
         }
     }
     Ok(world)
+}
+
+/// The first and last time a transform operation of the prim at `path` or of an ancestor its
+/// transform composes through holds a time sample at, or `None` where none of them is sampled.
+pub(crate) fn transform_time_span(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+) -> Result<Option<(f64, f64)>, SceneRefusal> {
+    let mut span: Option<(f64, f64)> = None;
+    for at in ancestors_and_self(path) {
+        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
+        let order = order_of(&prim)?;
+        for entry in order.iter().map(tf::Token::as_str) {
+            if entry == RESET_XFORM_STACK {
+                continue;
+            }
+            let name = entry.strip_prefix(INVERTED_OPERATION).unwrap_or(entry);
+            let times = prim
+                .attribute(name)
+                .time_sample_times()
+                .map_err(SceneRefusal::stage)?;
+            if let (Some(&first), Some(&last)) = (times.first(), times.last()) {
+                span = Some(match span {
+                    Some((earliest, latest)) => (earliest.min(first), latest.max(last)),
+                    None => (first, last),
+                });
+            }
+        }
+        if order
+            .iter()
+            .any(|entry| entry.as_str() == RESET_XFORM_STACK)
+        {
+            break;
+        }
+    }
+    Ok(span)
 }
 
 #[cfg(test)]

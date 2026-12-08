@@ -168,7 +168,7 @@ pub(crate) fn is_transformable(prim: &usd::Prim, ops: &OpOrder) -> Result<bool, 
 /// `ops`.
 pub(crate) fn pose_of(prim: &usd::Prim, ops: &OpOrder) -> Result<PrimPose, SceneRefusal> {
     let Some(common) = &ops.common else {
-        let (local, _) = local_transform_in_order(prim, &ops.order)?;
+        let (local, _) = local_transform_in_order(prim, &ops.order, None)?;
         return Ok(pose_of_the_matrix(local));
     };
     let mut pose = PrimPose::IDENTITY;

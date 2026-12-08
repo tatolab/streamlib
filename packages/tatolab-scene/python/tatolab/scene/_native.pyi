@@ -44,6 +44,14 @@ class SceneStage:
         """The paths of the topmost prims the override layer edits that the stage does not
         define, in the stage's order."""
 
+    def world_transform_at(self, prim_path: str, time_code: float) -> list[float]:
+        """The transform the prim at `prim_path` composes to through its parents at
+        `time_code`, each transform operation resolved from its time samples there, as a
+        Transform's sixteen numbers row by row."""
+    def transform_time_span_of(self, prim_path: str) -> tuple[float, float] | None:
+        """The first and last time code the prim at `prim_path`'s transform holds a time
+        sample at, through its own transform operations and its parents', or `None` where it
+        is not time-sampled."""
     def pose_of(
         self, prim_path: str
     ) -> (
@@ -223,6 +231,7 @@ class DrawingTextures:
         width: int,
         height: int,
         framed: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
+        camera_world: Sequence[float] | None = None,
     ) -> tuple[
         list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
     ]:
@@ -230,7 +239,15 @@ class DrawingTextures:
         forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
         point to Vulkan's clip space, where the camera is, which way it looks, the depths it
         draws between and whether it is orthographic. A stage without a camera is framed around
-        `framed`, a `bounds` of an earlier drawing, or around its own bounds without one."""
+        `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
+
+        `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
+        there with the same lens, as it stands at another time code; a stage without a camera
+        ignores it."""
+    @property
+    def camera_path(self) -> str | None:
+        """The path of the camera the drawing looks through, or `None` for a stage without
+        one."""
     def editor_view(
         self, width: int, height: int, camera: Sequence[float], field_of_view: float
     ) -> tuple[
