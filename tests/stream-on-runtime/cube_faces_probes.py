@@ -94,6 +94,9 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 """
 
 
+FACE_COLOUR_PUSH_CONSTANT_SIZE = struct.calcsize("<4f")
+
+
 def _face_colour_push_constants(face: int) -> bytes:
     return struct.pack("<4f", *(channel / 255.0 for channel in FACE_COLOURS[face]))
 
@@ -125,6 +128,7 @@ def CubeAxesFrameProducer(
             color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
             fragment_source=FACE_COLOUR_FRAGMENT_SLANG,
+            push_constant_size=FACE_COLOUR_PUSH_CONSTANT_SIZE,
             label="python-cube-face-colour",
         )
         for face in range(len(FACE_COLOURS)):
@@ -222,6 +226,7 @@ def CubeRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
             color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
             fragment_source=FACE_COLOUR_FRAGMENT_SLANG,
+            push_constant_size=FACE_COLOUR_PUSH_CONSTANT_SIZE,
             label="python-cube-refusals",
         )
 
