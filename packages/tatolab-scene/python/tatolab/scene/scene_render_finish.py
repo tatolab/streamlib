@@ -236,8 +236,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 def bloom_down_slang(level: int) -> str:
     """A level of the bloom chain going down: thirteen bilinear reads of the level above,
     weighted as Jimenez weighs them. The first level takes the light brighter than the threshold
-    after exposure, each of its five blocks of reads averaged by brightness. Each level's
-    kernel is its own, since a batch draws a kernel once."""
+    after exposure, each of its five blocks of reads averaged by brightness. Each level reads
+    through a binding number of its own, so its kernel compiles apart from the others': the
+    engine shares one kernel between identical shaders, and a batch draws a kernel once."""
     return f"""
 static const uint LEVEL = {level}u;
 
@@ -247,7 +248,7 @@ struct BloomSettings {{
 }};
 [[vk::push_constant]] ConstantBuffer<BloomSettings> bloom;
 
-[[vk::binding(0, 0)]] Sampler2D {BLOOM_SOURCE_BINDING};
+[[vk::binding({level}, 0)]] Sampler2D {BLOOM_SOURCE_BINDING};
 
 float3 read(float2 uv) {{
     float3 light = {BLOOM_SOURCE_BINDING}.SampleLevel(uv, 0).rgb;
@@ -295,12 +296,10 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 
 def bloom_up_slang(level: int) -> str:
     """A level of the bloom chain going up: the level below, read through a 3x3 tent, added to
-    this level as it went down."""
+    this level as it went down, each level through binding numbers of its own as going down."""
     return f"""
-static const uint LEVEL = {level}u;
-
-[[vk::binding(0, 0)]] Sampler2D {BLOOM_LOWER_BINDING};
-[[vk::binding(1, 0)]] Sampler2D {BLOOM_HERE_BINDING};
+[[vk::binding({2 * level}, 0)]] Sampler2D {BLOOM_LOWER_BINDING};
+[[vk::binding({2 * level + 1}, 0)]] Sampler2D {BLOOM_HERE_BINDING};
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     uint width, height;

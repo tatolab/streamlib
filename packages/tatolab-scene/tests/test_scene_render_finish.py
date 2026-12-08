@@ -9,6 +9,7 @@ the threshold down and adds it back up for the tone map to add; each can be turn
 from __future__ import annotations
 
 import math
+import re
 import struct
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,9 @@ from tatolab.scene.scene_render_finish import (
     FINISH_SHOWN_BINDING,
     JITTER_PHASES,
     anti_aliasing_push_constants,
+    bloom_down_slang,
     bloom_sizes,
+    bloom_up_slang,
     jitter_of,
     jittered,
 )
@@ -229,3 +232,16 @@ def test_the_jitter_runs_through_distinct_fractions_of_a_pixel():
     clip, clip_moved = (numpy.array(columns).reshape(4, 4) @ point for columns in (view[0], moved[0]))
     shift = clip_moved[:2] / clip_moved[3] - clip[:2] / clip[3]
     assert numpy.allclose(shift, [2 * 0.5 / 200, 2 * -0.25 / 100])
+
+
+def test_each_bloom_level_reads_through_binding_numbers_of_its_own():
+    # The engine shares one kernel between shaders that compile alike, and a batch draws a
+    # kernel once, so no two levels may compile alike.
+    numbers = [
+        re.findall(r"vk::binding\((\d+), 0\)", source)
+        for source in [*(bloom_down_slang(level) for level in range(BLOOM_LEVELS)),
+                       *(bloom_up_slang(level) for level in range(BLOOM_LEVELS - 1))]
+    ]
+    downs, ups = numbers[:BLOOM_LEVELS], numbers[BLOOM_LEVELS:]
+    assert len({tuple(each) for each in downs}) == BLOOM_LEVELS
+    assert len({tuple(each) for each in ups}) == BLOOM_LEVELS - 1
