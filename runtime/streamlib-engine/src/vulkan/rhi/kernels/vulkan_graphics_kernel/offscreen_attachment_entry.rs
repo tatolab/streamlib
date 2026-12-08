@@ -83,6 +83,14 @@ impl VulkanGraphicsKernelInner {
                 )));
             }
             let host_texture = target.texture.vulkan_inner();
+            let layer_count = host_texture.array_layer_count();
+            if target.array_layer >= layer_count {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': {site} names array layer {}, and its texture has \
+                     {layer_count} layer(s)",
+                    self.label, target.array_layer
+                )));
+            }
             let level_count = host_texture.mip_level_count();
             if target.mip_level >= level_count {
                 return Err(Error::GpuError(format!(
@@ -112,7 +120,8 @@ impl VulkanGraphicsKernelInner {
             })?;
             resolved.push(ResolvedColorAttachment {
                 image,
-                view: host_texture.image_view_of_level(target.mip_level)?,
+                view: host_texture
+                    .image_view_of_layer_and_level(target.array_layer, target.mip_level)?,
                 start: target.start,
             });
         }
@@ -190,21 +199,33 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// Refuse [`OffscreenAttachmentStart::ClearTo`] on a texture with a mip
-    /// chain: it enters from UNDEFINED, and the entry barrier covers every
-    /// level, so the levels the pass does not draw would be discarded.
+    /// chain or a cube's faces: it enters from UNDEFINED, and the entry
+    /// barrier covers every level of every face, so the levels and faces the
+    /// pass does not draw would be discarded.
     fn refuse_a_start_that_discards_the_other_levels<V>(
         &self,
         texture: &Texture,
         start: &OffscreenAttachmentStart<V>,
         site: &str,
     ) -> Result<()> {
-        if matches!(start, OffscreenAttachmentStart::ClearTo(_)) && texture.mip_level_count() > 1 {
+        if !matches!(start, OffscreenAttachmentStart::ClearTo(_)) {
+            return Ok(());
+        }
+        if texture.mip_level_count() > 1 {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': {site} has {} mip levels, and a ClearTo start enters \
                  every level from UNDEFINED, discarding the levels the pass does not draw; \
                  start it with ClearLevelTo, naming the layout its levels are in now",
                 self.label,
                 texture.mip_level_count()
+            )));
+        }
+        if texture.shape() == crate::core::rhi::TextureShape::Cube {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': {site} is a cube, and a ClearTo start enters every face \
+                 from UNDEFINED, discarding the faces the pass does not draw; start it with \
+                 ClearLevelTo, naming the layout its faces are in now",
+                self.label
             )));
         }
         Ok(())
@@ -256,7 +277,7 @@ pub(super) fn attachment_entry_barrier(
                 .base_mip_level(0)
                 .level_count(vk::REMAINING_MIP_LEVELS)
                 .base_array_layer(0)
-                .layer_count(1)
+                .layer_count(vk::REMAINING_ARRAY_LAYERS)
                 .build(),
         )
         .build()

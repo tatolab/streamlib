@@ -473,6 +473,7 @@ fn resolve_one_graphics_draw(
         color_targets.push(BatchedGraphicsKernelDrawTarget {
             registration: resolve_attachment_target(surface_id, &format!("colour target {index}"))?,
             mip_level: req.color_target_mip_levels.get(index).copied().unwrap_or(0),
+            array_layer: 0,
             keeps_what_it_holds: *keeps_what_it_holds,
         });
     }
@@ -484,6 +485,7 @@ fn resolve_one_graphics_draw(
                 BatchedGraphicsKernelDrawTarget {
                     registration,
                     mip_level: 0,
+                    array_layer: 0,
                     keeps_what_it_holds: req.keep_depth_target,
                 }
             })

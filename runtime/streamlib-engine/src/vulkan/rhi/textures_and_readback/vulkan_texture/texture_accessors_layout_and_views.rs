@@ -86,6 +86,16 @@ impl HostVulkanTexture {
         self.mip_level_count
     }
 
+    /// Whether the image is flat or a cube of six faces.
+    pub fn shape(&self) -> crate::core::rhi::TextureShape {
+        self.shape
+    }
+
+    /// How many array layers the image has: 1 flat, 6 for a cube.
+    pub fn array_layer_count(&self) -> u32 {
+        self.shape.array_layer_count()
+    }
+
     /// The width and height of mip level `level`: each level halves the one
     /// before, rounding down, and never below 1.
     pub fn mip_level_extent(&self, level: u32) -> (u32, u32) {
@@ -95,38 +105,75 @@ impl HostVulkanTexture {
         )
     }
 
-    /// Lazy-cached image view for this texture, over every mip level.
+    /// Lazy-cached image view for this texture, over every mip level and
+    /// every face.
     ///
     /// Creates the image view on first call, returns the cached handle on
     /// subsequent calls. The view uses the texture's own format and full
     /// subresource range, so a sampler filters across the whole chain and a
-    /// shader's `SampleLevel` reads any level through it.
+    /// shader's `SampleLevel` reads any level through it; a cube's is a cube
+    /// view, which a shader samples by direction.
     pub fn image_view(&self) -> Result<vk::ImageView> {
         if let Some(&view) = self.cached_image_view.get() {
             return Ok(view);
         }
-        let view = self.create_image_view_over_levels(0, self.mip_level_count)?;
+        let view_type = match self.shape {
+            crate::core::rhi::TextureShape::Flat => vk::ImageViewType::_2D,
+            crate::core::rhi::TextureShape::Cube => vk::ImageViewType::CUBE,
+        };
+        let view = self.create_image_view(
+            view_type,
+            0,
+            self.mip_level_count,
+            0,
+            self.array_layer_count(),
+        )?;
         Ok(self.keep_the_first_view_made(&self.cached_image_view, view))
     }
 
-    /// Lazy-cached view of mip level `level` alone: the view a pass renders
-    /// into that level through, or a compute kernel storage-writes it
-    /// through. A one-level texture's level 0 view is [`Self::image_view`].
-    /// Refused for a level past the chain.
+    /// Lazy-cached view of mip level `level` alone of a flat texture: the
+    /// view a pass renders into that level through, or a compute kernel
+    /// storage-writes it through. A one-level texture's level 0 view is
+    /// [`Self::image_view`]. Refused for a level past the chain, and for a
+    /// cube, whose level names no face: see
+    /// [`Self::image_view_of_layer_and_level`].
     pub fn image_view_of_level(&self, level: u32) -> Result<vk::ImageView> {
+        if self.shape == crate::core::rhi::TextureShape::Cube {
+            return Err(Error::GpuError(format!(
+                "Cannot create a view of mip level {level} of a cube without naming one of its \
+                 six faces"
+            )));
+        }
+        self.image_view_of_layer_and_level(0, level)
+    }
+
+    /// Lazy-cached 2D view of mip level `level` of array layer `layer` alone,
+    /// a cube's face in the order +X, -X, +Y, -Y, +Z, -Z: the view a pass
+    /// renders into that face's level through. A flat one-level texture's is
+    /// [`Self::image_view`]. Refused for a level past the chain or a layer
+    /// past the image's.
+    pub fn image_view_of_layer_and_level(&self, layer: u32, level: u32) -> Result<vk::ImageView> {
         if level >= self.mip_level_count {
             return Err(Error::GpuError(format!(
                 "Cannot create a view of mip level {level}: the texture has {} level(s)",
                 self.mip_level_count
             )));
         }
-        let Some(slot) = self.cached_level_views.get(level as usize) else {
+        let layer_count = self.array_layer_count();
+        if layer >= layer_count {
+            return Err(Error::GpuError(format!(
+                "Cannot create a view of array layer {layer}: the texture has {layer_count} \
+                 layer(s)"
+            )));
+        }
+        let slot_index = (layer * self.mip_level_count + level) as usize;
+        let Some(slot) = self.cached_level_views.get(slot_index) else {
             return self.image_view();
         };
         if let Some(&view) = slot.get() {
             return Ok(view);
         }
-        let view = self.create_image_view_over_levels(level, 1)?;
+        let view = self.create_image_view(vk::ImageViewType::_2D, level, 1, layer, 1)?;
         Ok(self.keep_the_first_view_made(slot, view))
     }
 
@@ -146,11 +193,15 @@ impl HostVulkanTexture {
         kept
     }
 
-    /// A fresh 2D view over `level_count` mip levels from `base_level`.
-    fn create_image_view_over_levels(
+    /// A fresh view of `view_type` over `level_count` mip levels from
+    /// `base_level` of `layer_count` array layers from `base_layer`.
+    fn create_image_view(
         &self,
+        view_type: vk::ImageViewType,
         base_level: u32,
         level_count: u32,
+        base_layer: u32,
+        layer_count: u32,
     ) -> Result<vk::ImageView> {
         let vk_dev = self.vulkan_device.as_ref().ok_or_else(|| {
             Error::GpuError("Cannot create image view: no HostVulkanDevice stored".into())
@@ -162,15 +213,15 @@ impl HostVulkanTexture {
         let vk_format = texture_format_to_vk(self.format);
         let view_info = vk::ImageViewCreateInfo::builder()
             .image(image)
-            .view_type(vk::ImageViewType::_2D)
+            .view_type(view_type)
             .format(vk_format)
             .subresource_range(
                 vk::ImageSubresourceRange::builder()
                     .aspect_mask(texture_aspect_to_vk(self.format))
                     .base_mip_level(base_level)
                     .level_count(level_count)
-                    .base_array_layer(0)
-                    .layer_count(1)
+                    .base_array_layer(base_layer)
+                    .layer_count(layer_count)
                     .build(),
             )
             .build();
@@ -179,7 +230,7 @@ impl HostVulkanTexture {
             .map_err(|e| Error::GpuError(format!("Failed to create image view: {e}")))
     }
 
-    /// Move every mip level of `image`, created by this process and holding
+    /// Move every mip level and layer of `image`, created by this process and holding
     /// nothing yet, from UNDEFINED into GENERAL, and wait for it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn transition_to_general(
@@ -229,7 +280,7 @@ impl HostVulkanTexture {
                 base_mip_level: 0,
                 level_count: vk::REMAINING_MIP_LEVELS,
                 base_array_layer: 0,
-                layer_count: 1,
+                layer_count: vk::REMAINING_ARRAY_LAYERS,
             })
             .build();
         let barriers = [barrier];

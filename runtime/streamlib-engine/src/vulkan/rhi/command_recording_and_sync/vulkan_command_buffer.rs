@@ -41,16 +41,22 @@ impl VulkanCommandBuffer {
     }
 
     /// Copy one texture's first level to another, the source entering from
-    /// UNDEFINED as this path knows no layout. A texture with a mip chain is
-    /// left alone: that undefined entry would discard the levels it does not
-    /// copy, so a chain is copied by `RhiCommandRecorder`'s whole-image copy,
-    /// which takes each texture's layout and carries every level.
+    /// UNDEFINED as this path knows no layout. A texture with a mip chain or
+    /// a cube's faces is left alone: that undefined entry would discard the
+    /// levels and faces it does not copy, so a chain or a cube is copied by
+    /// `RhiCommandRecorder`'s whole-image copy, which takes each texture's
+    /// layout and carries every level of every face.
     pub fn copy_texture(&mut self, src: &HostVulkanTexture, dst: &HostVulkanTexture) {
-        // Skip if either texture doesn't have a valid image, or has a chain.
+        // Skip if either texture doesn't have a valid image, has a chain or
+        // is a cube.
         let (Some(src_image), Some(dst_image)) = (src.image(), dst.image()) else {
             return;
         };
-        if src.mip_level_count() > 1 || dst.mip_level_count() > 1 {
+        if src.mip_level_count() > 1
+            || dst.mip_level_count() > 1
+            || src.array_layer_count() > 1
+            || dst.array_layer_count() > 1
+        {
             return;
         }
 

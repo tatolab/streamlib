@@ -140,7 +140,10 @@ pub use pixel_buffer_ref::PixelBufferRef;
 // rather than depending on `streamlib-consumer-rhi` directly.
 pub use streamlib_consumer_rhi::{PixelFormat, TextureFormat, TextureUsages, VulkanLayout};
 pub(crate) use texture::texture_usages_to_wire;
-pub use texture::{NativeTextureHandle, Texture, TextureDescriptor, full_mip_chain_level_count};
+pub use texture::{
+    CUBE_FACE_COUNT, NativeTextureHandle, Texture, TextureDescriptor, TextureShape,
+    full_mip_chain_level_count,
+};
 pub use texture_readback::{
     ReadbackTicket, TextureReadback, TextureReadbackDescriptor, TextureReadbackError,
     TextureSourceLayout,

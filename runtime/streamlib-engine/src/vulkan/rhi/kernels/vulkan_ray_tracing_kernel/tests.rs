@@ -410,6 +410,7 @@ fn trace_rays_produces_hit_and_miss_pixels() {
             format: TextureFormat::Rgba8Unorm,
             usage: TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC,
             mip_level_count: 1,
+            shape: crate::core::rhi::TextureShape::Flat,
         },
     )
     .expect("texture creation");

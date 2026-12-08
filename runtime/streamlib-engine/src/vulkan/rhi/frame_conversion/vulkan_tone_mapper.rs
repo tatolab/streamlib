@@ -300,6 +300,7 @@ mod tests {
                 | TextureUsages::STORAGE_BINDING,
             label: Some("tone-mapper-test-input"),
             mip_level_count: 1,
+            shape: crate::core::rhi::TextureShape::Flat,
         };
         let host_tex = HostVulkanTexture::new(device, &desc).expect("texture");
         let texture = <Texture as crate::host_rhi::HostTextureExt>::from_vulkan(host_tex);
@@ -449,6 +450,7 @@ mod tests {
             usage,
             label: Some(label),
             mip_level_count: 1,
+            shape: crate::core::rhi::TextureShape::Flat,
         };
         let host_tex = HostVulkanTexture::new(device, &desc).expect("texture");
         <Texture as crate::host_rhi::HostTextureExt>::from_vulkan(host_tex)

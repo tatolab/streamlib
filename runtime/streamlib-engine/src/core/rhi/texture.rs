@@ -56,7 +56,35 @@ pub struct TextureDescriptor<'a> {
     /// How many mip levels the texture has: 1 for a single image, up to
     /// [`full_mip_chain_level_count`] for a chain halving down to 1x1.
     pub mip_level_count: u32,
+    /// Whether the texture is one flat image or the six faces of a cube.
+    pub shape: TextureShape,
 }
+
+/// What a texture's image is: one flat image, or the six square faces of a
+/// cube a shader samples by direction.
+///
+/// A cube's faces are its array layers in the order +X, -X, +Y, -Y, +Z, -Z,
+/// each with the texture's mip chain, and a pass renders into one face of one
+/// level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextureShape {
+    #[default]
+    Flat,
+    Cube,
+}
+
+impl TextureShape {
+    /// How many array layers an image of this shape has: 1 flat, 6 for a cube.
+    pub fn array_layer_count(self) -> u32 {
+        match self {
+            Self::Flat => 1,
+            Self::Cube => CUBE_FACE_COUNT,
+        }
+    }
+}
+
+/// The faces of a cube texture, each one array layer.
+pub const CUBE_FACE_COUNT: u32 = 6;
 
 /// The number of mip levels in a full chain for a `width` x `height`
 /// texture: each level halves the one before, rounding down, until a level
@@ -80,7 +108,15 @@ impl<'a> TextureDescriptor<'a> {
             format,
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
             mip_level_count: 1,
+            shape: TextureShape::Flat,
         }
+    }
+
+    /// Make the texture a cube of six `width` x `height` faces, which must be
+    /// square.
+    pub fn with_cube_faces(mut self) -> Self {
+        self.shape = TextureShape::Cube;
+        self
     }
 
     /// Set how many mip levels the texture has.
@@ -95,10 +131,11 @@ impl<'a> TextureDescriptor<'a> {
         self.with_mip_level_count(mip_level_count)
     }
 
-    /// Refuse a mip level count this texture cannot have: none at all, more
-    /// levels than the full chain halving down to 1x1, or a chain on a
-    /// multi-planar format, whose planes have no mip levels of their own.
-    pub(crate) fn refuse_a_mip_level_count_the_texture_cannot_have(
+    /// Refuse a mip level count or a shape this texture cannot have: no
+    /// level at all, more levels than the full chain halving down to 1x1, a
+    /// chain or a cube on a multi-planar format, whose planes have neither
+    /// levels nor faces of their own, and a cube whose faces are not square.
+    pub(crate) fn refuse_a_mip_level_count_or_shape_the_texture_cannot_have(
         &self,
     ) -> crate::core::Result<()> {
         let full_chain = full_mip_chain_level_count(self.width, self.height);
@@ -119,6 +156,24 @@ impl<'a> TextureDescriptor<'a> {
                 self.mip_level_count
             )));
         }
+        if self.shape == TextureShape::Cube && self.width != self.height {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: a cube's faces are square, and this descriptor asks for {}x{} \
+                 faces",
+                self.label.unwrap_or("(unlabelled)"),
+                self.width,
+                self.height
+            )));
+        }
+        if self.shape == TextureShape::Cube && self.format.plane_count() != 1 {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: {} is multi-planar ({} planes), and a cube's faces are \
+                 single-plane images",
+                self.label.unwrap_or("(unlabelled)"),
+                self.format.wire_name(),
+                self.format.plane_count()
+            )));
+        }
         if self.mip_level_count > 1 && self.format.plane_count() != 1 {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: {} is multi-planar ({} planes), and a multi-planar texture has \
@@ -132,13 +187,21 @@ impl<'a> TextureDescriptor<'a> {
         Ok(())
     }
 
-    /// Refuse more than one mip level for a texture shared across processes
-    /// or APIs, naming the path that shares it: an importer sees one image,
-    /// so a texture shared that way has one level.
-    pub(crate) fn refuse_a_mip_chain_on_a_shared_texture(
+    /// Refuse more than one mip level, or a cube, for a texture shared across
+    /// processes or APIs, naming the path that shares it: an importer sees
+    /// one flat image, so a texture shared that way has one level and one
+    /// layer.
+    pub(crate) fn refuse_a_mip_chain_or_cube_on_a_shared_texture(
         &self,
         sharing_path: &str,
     ) -> crate::core::Result<()> {
+        if self.shape == TextureShape::Cube {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: is a cube, and a texture shared across processes or APIs \
+                 ({sharing_path}) is one flat image; cubes are device-local textures",
+                self.label.unwrap_or("(unlabelled)")
+            )));
+        }
         if self.mip_level_count > 1 {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: asks for {} mip levels, and a texture shared across processes or \
@@ -197,6 +260,14 @@ impl TextureInner {
         return self.inner.mip_level_count();
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         1
+    }
+
+    /// Whether the texture is flat or a cube of six faces.
+    pub(crate) fn shape(&self) -> TextureShape {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        return self.inner.shape();
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        TextureShape::Flat
     }
 
     /// Whether a recorded copy may read this texture (Vulkan:
@@ -323,6 +394,13 @@ impl Texture {
     /// the host's `TextureInner` directly, which panics for a cdylib caller.
     pub fn mip_level_count(&self) -> u32 {
         self.host_inner().mip_level_count()
+    }
+
+    /// Whether the texture is one flat image or a cube of six faces, each
+    /// with the texture's mip chain. Engine-internal: reads the host's
+    /// `TextureInner` directly, which panics for a cdylib caller.
+    pub fn shape(&self) -> TextureShape {
+        self.host_inner().shape()
     }
 
     /// Whether a recorded copy may read this texture (Vulkan:

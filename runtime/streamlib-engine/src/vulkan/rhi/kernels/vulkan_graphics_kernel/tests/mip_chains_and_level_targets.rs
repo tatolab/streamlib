@@ -61,7 +61,7 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 ";
 
 /// Every pixel one colour, from the push constants.
-const FILL_FRAGMENT_SLANG: &str = "\
+pub(super) const FILL_FRAGMENT_SLANG: &str = "\
 struct Fill {
     float4 colour;
 };
@@ -100,7 +100,7 @@ pub(super) fn compiled(
 
 /// A kernel drawing `fragment_source` over a full-screen triangle into one
 /// RGBA8 target, sampling binding 0 through `sampler` when there is one.
-fn full_screen_kernel(
+pub(super) fn full_screen_kernel(
     device: &Arc<HostVulkanDevice>,
     label: &'static str,
     fragment_source: &str,
@@ -153,7 +153,7 @@ fn full_screen_kernel(
     .unwrap_or_else(|refusal| panic!("the {label} kernel builds: {refusal}"))
 }
 
-fn full_screen_triangle() -> OffscreenDraw {
+pub(super) fn full_screen_triangle() -> OffscreenDraw {
     OffscreenDraw::Draw(DrawCall {
         vertex_count: 3,
         instance_count: 1,
@@ -267,6 +267,7 @@ fn grazing_floor_drawn_through(
             &[OffscreenColorTarget {
                 texture: &target,
                 mip_level: 0,
+                array_layer: 0,
                 start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
             }],
             None,
@@ -282,7 +283,7 @@ fn grazing_floor_drawn_through(
     )
 }
 
-fn read_back(
+pub(super) fn read_back(
     device: &Arc<HostVulkanDevice>,
     texture: &Texture,
     side: u32,
@@ -363,6 +364,7 @@ pub(super) fn sampled_at_level(
             &[OffscreenColorTarget {
                 texture: &target,
                 mip_level: 0,
+                array_layer: 0,
                 start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
             }],
             None,
@@ -597,6 +599,7 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
                 &[OffscreenColorTarget {
                     texture: &texture,
                     mip_level: level,
+                    array_layer: 0,
                     start,
                 }],
                 None,
@@ -685,6 +688,7 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
             &[OffscreenColorTarget {
                 texture: &texture,
                 mip_level: level_count,
+                array_layer: 0,
                 start: OffscreenAttachmentStart::Keep {
                     layout_now: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
                 },

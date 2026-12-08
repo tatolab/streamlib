@@ -284,6 +284,11 @@ impl VulkanTextureReadback {
                 label: self.label.clone(),
             }
         })?;
+        if host_texture.shape() == crate::core::rhi::TextureShape::Cube {
+            return Err(TextureReadbackError::CubeIsNotOneImage {
+                label: self.label.clone(),
+            });
+        }
 
         // ---- Single-in-flight check + counter allocation ----
         let counter = {
@@ -513,7 +518,7 @@ impl VulkanTextureReadback {
                     vk::ImageSubresourceRange::builder()
                         .aspect_mask(vk::ImageAspectFlags::COLOR)
                         .level_count(vk::REMAINING_MIP_LEVELS)
-                        .layer_count(1)
+                        .layer_count(vk::REMAINING_ARRAY_LAYERS)
                         .build(),
                 )
                 .build();
@@ -568,7 +573,7 @@ impl VulkanTextureReadback {
                     vk::ImageSubresourceRange::builder()
                         .aspect_mask(vk::ImageAspectFlags::COLOR)
                         .level_count(vk::REMAINING_MIP_LEVELS)
-                        .layer_count(1)
+                        .layer_count(vk::REMAINING_ARRAY_LAYERS)
                         .build(),
                 )
                 .build();
