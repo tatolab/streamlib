@@ -892,7 +892,8 @@ Drawn main(VertexToFragment fragment) {
         float4 kind_intensity_cone_size = texel_of(records, at);
         float4 colour_from_the_image = texel_of(records, at + 1);
         float3 radiance = colour_from_the_image.rgb * kind_intensity_cone_size.y;
-        float3 position = texel_of(records, at + 2).xyz;
+        float4 position_and_softness = texel_of(records, at + 2);
+        float3 position = position_and_softness.xyz;
         float3 facing = texel_of(records, at + 3).xyz;
         if (kind_intensity_cone_size.x > 3.5) {
             colour += dome_reflected(n, v, radiance, colour_from_the_image.w > 0.5, diffuse, f0,
@@ -908,8 +909,9 @@ Drawn main(VertexToFragment fragment) {
             l = to_light * rsqrt(distance_squared);
             if (!area) radiance /= distance_squared;
             if (kind_intensity_cone_size.z > -1.5) {
-                float spread = 1.0 - kind_intensity_cone_size.z;
-                radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + spread * 0.1, dot(-l, facing));
+                // Faded in over its softness's share of the cone, as Cycles fades a spot's blend.
+                float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
+                radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade, dot(-l, facing));
             }
         }
         // A shadow is read only where the light lands, as reading one costs the most here: a

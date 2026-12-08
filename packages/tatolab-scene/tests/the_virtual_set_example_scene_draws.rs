@@ -82,6 +82,10 @@ fn the_virtual_set_draws_its_studio_with_the_key_light_first() {
             "{spot:?}"
         );
         assert!(spot.cone_angle_degrees.is_some(), "{spot:?}");
+        assert!(
+            spot.cone_softness > 0.3 && spot.cone_softness <= 1.0,
+            "{spot:?}"
+        );
     }
 }
 

@@ -370,6 +370,9 @@ pub struct DrawnLight {
     pub intensity: f32,
     /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
     pub cone_angle_degrees: Option<f32>,
+    /// How far in from its cone's edge a spot light fades in, as a share of the cone: 0 for a
+    /// hard edge.
+    pub cone_softness: f32,
     /// The index in `textures` of the image a rect light shows across its face, if it names one
     /// that can be read.
     pub texture: Option<usize>,

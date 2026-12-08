@@ -92,6 +92,9 @@ pub fn drawn_light(
         intensity,
         cone_angle_degrees: number(prim, "inputs:shaping:cone:angle")
             .filter(|angle| *angle < 180.0),
+        cone_softness: number(prim, "inputs:shaping:cone:softness")
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0),
         texture: None,
     }))
 }

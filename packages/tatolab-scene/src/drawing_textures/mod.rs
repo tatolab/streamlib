@@ -105,7 +105,8 @@ pub const MATERIAL_INPUTS: usize = 7;
 pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL_INPUT;
 
 /// How many texels a light takes in the records texture: its kind and size, its colour and
-/// whether it is lit from the environment's image, where it is, which way it faces, the two
+/// whether it is lit from the environment's image, where it is and its cone's softness, which way
+/// it faces, the two
 /// half sides of a rect or disk light's face with whether its image is sRGB, and where that
 /// image sits in the atlas.
 pub const TEXELS_PER_LIGHT: usize = 7;
@@ -902,7 +903,8 @@ impl DrawingTextures {
             let lit_from_the_image = environment.as_ref().is_some_and(|lit| lit.light == index);
             records.push([r, g, b, flag(lit_from_the_image)]);
             let at = light.world.transform([0.0; 3].into());
-            records.push([at.x as f32, at.y as f32, at.z as f32, 0.0]);
+            // Beside where it is, how softly its cone's edge fades in.
+            records.push([at.x as f32, at.y as f32, at.z as f32, light.cone_softness]);
             // A light faces its -Z.
             let facing = light
                 .world
