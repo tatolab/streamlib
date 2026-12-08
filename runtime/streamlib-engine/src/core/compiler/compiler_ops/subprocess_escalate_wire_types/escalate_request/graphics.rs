@@ -801,6 +801,13 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) color_target_mip_levels: Vec<u32>,
 
+    /// The array layer each entry of `color_target_uuids` is drawn into, in
+    /// its order: a cube's face, 0 to 5 in the order +X, -X, +Y, -Y, +Z, -Z.
+    /// Empty draws every target's layer 0, the only layer a flat image has.
+    /// A cube's other faces keep what they hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) color_target_array_layers: Vec<u32>,
+
     /// Draw call. `kind = "draw"` is non-indexed and `vertex_count`-driven;
     /// `kind = "draw_indexed"` reads `index_count` indices from `index_buffer`
     /// starting at `first_index`, each offset by `vertex_offset`. Fields the

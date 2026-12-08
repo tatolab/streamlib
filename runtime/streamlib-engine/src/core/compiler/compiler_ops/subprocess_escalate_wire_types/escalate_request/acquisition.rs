@@ -86,6 +86,13 @@ pub(crate) struct EscalateRequestAcquireTexture {
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
+    /// Whether the texture is one flat image or a cube's six square faces;
+    /// absent means flat. A cube stays in the parent, like a chain: kernels
+    /// render into its faces and sample it by direction, and it never comes
+    /// from a node output pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) texture_shape: Option<EscalateRequestAcquireTextureShape>,
+
     /// Usage flags the texture must support. Non-empty array of lowercase
     /// snake-case tokens drawn from: copy_src, copy_dst, texture_binding,
     /// storage_binding, render_attachment. Host validates — unknown tokens
@@ -94,6 +101,17 @@ pub(crate) struct EscalateRequestAcquireTexture {
 
     /// Pixel width of the texture.
     pub(crate) width: u32,
+}
+
+/// What an acquired texture's image is: one flat image, or the six square
+/// faces of a cube, in the order +X, -X, +Y, -Y, +Z, -Z.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) enum EscalateRequestAcquireTextureShape {
+    #[serde(rename = "flat")]
+    Flat,
+
+    #[serde(rename = "cube")]
+    Cube,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -79,3 +79,31 @@ fn a_texture_resolved_as_its_slot_is_released_is_never_handed_to_another_acquire
     );
     drop(resolved);
 }
+
+/// A released flat chain and a cube of the same extent, format, usage and
+/// level count are different textures: the cube acquire gets a slot of its
+/// own shape, never the flat one back.
+#[test]
+fn a_cube_acquire_is_never_handed_a_released_flat_slot_of_the_same_extent() {
+    let Some(gpu) = gpu_context_or_skip() else {
+        return;
+    };
+    let pool = gpu.texture_pool();
+    let flat = TexturePoolDescriptor::new(16, 16, TextureFormat::Rgba8Unorm)
+        .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING)
+        .with_mip_level_count(5);
+    let flat_handle = pool.acquire(&flat, None).expect("a flat chain");
+    let flat_slot_id = flat_handle.slot_id();
+    drop(flat_handle);
+
+    let cube = flat.clone().with_shape(TextureShape::Cube);
+    let cube_handle = pool.acquire(&cube, None).expect("a cube");
+    assert_ne!(
+        cube_handle.slot_id(),
+        flat_slot_id,
+        "a cube acquire was handed the released flat slot"
+    );
+    assert_eq!(cube_handle.texture().shape(), TextureShape::Cube);
+    assert_eq!(pool.slot_count_of_the_shape_of(&flat), 1);
+    assert_eq!(pool.slot_count_of_the_shape_of(&cube), 1);
+}

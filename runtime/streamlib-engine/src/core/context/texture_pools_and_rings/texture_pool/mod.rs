@@ -18,7 +18,8 @@ use crate::core::context::texture_pools_and_rings::shared_pool_entry_freeing::{
     SharedPoolEntryIdleWindow, SharedPoolEntryObservationCursor, SharedPoolEntryTakenOutOfItsPool,
 };
 use crate::core::rhi::{
-    GpuDevice, NativeTextureHandle, Texture, TextureDescriptor, TextureFormat, TextureUsages,
+    GpuDevice, NativeTextureHandle, Texture, TextureDescriptor, TextureFormat, TextureShape,
+    TextureUsages, texture_never_crosses_a_process,
 };
 use crate::core::runtime::LoadedStreamTag;
 use crate::core::{Error, Result};
@@ -64,6 +65,9 @@ pub struct TexturePoolDescriptor {
     /// How many mip levels each texture has; 1 for a single image. A chain
     /// lives in device-local memory and never crosses a process.
     pub mip_level_count: u32,
+    /// Whether each texture is one flat image or a cube's six faces. A cube
+    /// lives in device-local memory and never crosses a process.
+    pub shape: TextureShape,
 }
 
 impl TexturePoolDescriptor {
@@ -78,6 +82,7 @@ impl TexturePoolDescriptor {
             label: None,
             cross_process_importability: TextureCrossProcessImportability::default(),
             mip_level_count: 1,
+            shape: TextureShape::Flat,
         }
     }
 
@@ -111,6 +116,13 @@ impl TexturePoolDescriptor {
         self.mip_level_count = mip_level_count;
         self
     }
+
+    /// Set whether each texture is one flat image or a cube's six faces.
+    #[must_use]
+    pub fn with_shape(mut self, shape: TextureShape) -> Self {
+        self.shape = shape;
+        self
+    }
 }
 
 /// Unique identifier for a pool slot.
@@ -118,7 +130,7 @@ impl TexturePoolDescriptor {
 pub struct PoolSlotId(u64);
 
 /// Key for texture bucket lookup (dimension + format + usage + importability
-/// + mip level count).
+/// + mip level count + shape).
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
 pub struct TexturePoolKey {
     pub width: u32,
@@ -127,6 +139,7 @@ pub struct TexturePoolKey {
     pub usage: TextureUsages,
     pub cross_process_importability: TextureCrossProcessImportability,
     pub mip_level_count: u32,
+    pub shape: TextureShape,
 }
 
 impl TexturePoolKey {
@@ -138,6 +151,7 @@ impl TexturePoolKey {
             usage: desc.usage,
             cross_process_importability: desc.cross_process_importability,
             mip_level_count: desc.mip_level_count,
+            shape: desc.shape,
         }
     }
 }
@@ -746,16 +760,20 @@ impl TexturePool {
         desc: &TexturePoolDescriptor,
         acquiring_stream: Option<LoadedStreamTag>,
     ) -> Result<Arc<PoolSlot>> {
-        let texture_desc = TextureDescriptor::new(desc.width, desc.height, desc.format)
+        let mut texture_desc = TextureDescriptor::new(desc.width, desc.height, desc.format)
             .with_usage(desc.usage)
             .with_mip_level_count(desc.mip_level_count);
+        if desc.shape == TextureShape::Cube {
+            texture_desc = texture_desc.with_cube_faces();
+        }
 
         let texture = match desc.cross_process_importability {
-            // A depth texture is one pass's own attachment, and a mip chain is
-            // something only this process's kernels read; neither leaves the
-            // process, so neither takes exportable memory.
             TextureCrossProcessImportability::NotImportable
-                if desc.format.is_depth() || desc.mip_level_count > 1 =>
+                if texture_never_crosses_a_process(
+                    desc.format,
+                    desc.mip_level_count,
+                    desc.shape,
+                ) =>
             {
                 self.inner.device.create_texture_local(&texture_desc)?
             }

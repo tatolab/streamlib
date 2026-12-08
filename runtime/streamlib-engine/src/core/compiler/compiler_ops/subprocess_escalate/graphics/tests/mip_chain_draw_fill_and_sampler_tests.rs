@@ -84,6 +84,7 @@ fn acquired_with_levels(
             height: side,
             format: "rgba8_unorm".to_string(),
             mip_level_count: Some(mip_level_count),
+            texture_shape: None,
             node_output_pool: None,
             usage: vec![
                 "texture_binding".to_string(),
@@ -460,6 +461,7 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
                 height: 64,
                 format: "rgba8_unorm".to_string(),
                 mip_level_count: Some(mip_level_count),
+                texture_shape: None,
                 node_output_pool: from_a_pool.then(|| {
                     crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestNodeOutputPool {
                         pool_key: "chained-pool".to_string(),

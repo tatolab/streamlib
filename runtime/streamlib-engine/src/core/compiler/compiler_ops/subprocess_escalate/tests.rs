@@ -274,6 +274,7 @@ fn handle_escalate_op_end_to_end() {
         height: 128,
         format: "rgba8_unorm".to_string(),
         node_output_pool: None,
+        texture_shape: None,
         usage: vec!["texture_binding".to_string(), "copy_src".to_string()],
     });
     let response = handle_escalate_op(

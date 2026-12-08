@@ -395,6 +395,7 @@ impl HelperProcessGpuExchangeClient {
         wire_format_name: &str,
         usage: &[String],
         mip_level_count: u32,
+        cube: bool,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperAcquiredTexture> {
         let op = PyDict::new(python);
@@ -406,6 +407,10 @@ impl HelperProcessGpuExchangeClient {
         // The wire reads an absent mip_level_count as one level.
         if mip_level_count != 1 {
             op.set_item("mip_level_count", mip_level_count)?;
+        }
+        // The wire reads an absent texture_shape as one flat image.
+        if cube {
+            op.set_item("texture_shape", "cube")?;
         }
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
         let response =

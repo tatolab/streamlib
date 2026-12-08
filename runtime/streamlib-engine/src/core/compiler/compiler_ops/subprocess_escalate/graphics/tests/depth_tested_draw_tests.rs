@@ -455,6 +455,7 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
         &WhatAHelperPlacedNodeReaches::default(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             mip_level_count: None,
+            texture_shape: None,
             request_id: "req-op-depth".to_string(),
             width: 64,
             height: 64,

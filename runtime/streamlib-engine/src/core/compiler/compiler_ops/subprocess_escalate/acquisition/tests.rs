@@ -7,11 +7,13 @@ use super::linux::{
 };
 use super::{
     parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
-    refuse_a_mip_chain_the_acquire_cannot_take,
+    refuse_a_mip_chain_or_cube_the_acquire_cannot_take,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::TextureCrossProcessImportability;
-use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages, texture_usages_to_wire};
+use crate::core::rhi::{
+    PixelFormat, TextureFormat, TextureShape, TextureUsages, texture_usages_to_wire,
+};
 
 #[test]
 fn parse_pixel_format_accepts_common_aliases() {
@@ -145,7 +147,8 @@ fn the_implied_copy_bits_leave_every_flavour_derivation_where_it_was() {
             TextureFormat::Rgba8Unorm,
             implied,
             1,
-            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+            TextureShape::Flat,
+            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
         ),
         TextureCrossProcessImportability::OpaqueFd,
     );
@@ -157,7 +160,8 @@ fn the_implied_copy_bits_leave_every_flavour_derivation_where_it_was() {
             TextureFormat::Rgba8Unorm,
             implied_render_attachment,
             1,
-            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+            TextureShape::Flat,
+            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
         ),
         TextureCrossProcessImportability::RenderTargetDmaBuf,
     );
@@ -172,7 +176,8 @@ fn a_render_attachment_request_takes_the_modifier_flavor_when_the_probe_has_one(
             TextureFormat::Rgba8Unorm,
             usage,
             1,
-            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+            TextureShape::Flat,
+            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
         ),
         TextureCrossProcessImportability::RenderTargetDmaBuf,
     );
@@ -187,7 +192,8 @@ fn a_render_attachment_request_without_a_modifier_stays_not_importable() {
             TextureFormat::Rgba8Unorm,
             usage,
             1,
-            A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER,
+            TextureShape::Flat,
+            A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
         ),
         TextureCrossProcessImportability::NotImportable,
     );
@@ -202,7 +208,8 @@ fn a_multi_plane_format_never_takes_the_modifier_flavor() {
             TextureFormat::Nv12,
             usage,
             1,
-            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+            TextureShape::Flat,
+            A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
         ),
         TextureCrossProcessImportability::NotImportable,
     );
@@ -227,7 +234,8 @@ fn a_device_without_the_opaque_fd_pool_falls_back_to_not_importable() {
                 TextureFormat::Rgba8Unorm,
                 usage,
                 1,
-                device_without_the_pool,
+                TextureShape::Flat,
+                device_without_the_pool
             ),
             TextureCrossProcessImportability::NotImportable,
         );
@@ -270,7 +278,8 @@ fn a_request_the_device_cannot_export_as_opaque_fd_is_not_importable() {
                 TextureFormat::Rgba8Unorm,
                 usage,
                 1,
-                device_that_cannot_export_the_request,
+                TextureShape::Flat,
+                device_that_cannot_export_the_request
             ),
             TextureCrossProcessImportability::NotImportable,
             "{usage:?} on {device_that_cannot_export_the_request:?}",
@@ -295,7 +304,8 @@ fn a_cuda_mappable_format_within_the_fixed_usage_set_takes_opaque_fd() {
                 format,
                 usage,
                 1,
-                A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER,
+                TextureShape::Flat,
+                A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
             ),
             TextureCrossProcessImportability::OpaqueFd,
         );
@@ -316,7 +326,8 @@ fn a_format_cuda_cannot_map_stays_not_importable_without_render_attachment_where
                 format,
                 TextureUsages::TEXTURE_BINDING,
                 1,
-                A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+                TextureShape::Flat,
+                A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
             ),
             TextureCrossProcessImportability::NotImportable,
         );
@@ -342,7 +353,13 @@ fn on_a_device_without_dma_buf_every_single_plane_request_takes_opaque_fd() {
     ] {
         for usage in [render_target_usage, sampled_usage] {
             assert_eq!(
-                derive_texture_cross_process_importability(format, usage, 1, THE_SOFTWARE_DEVICE),
+                derive_texture_cross_process_importability(
+                    format,
+                    usage,
+                    1,
+                    TextureShape::Flat,
+                    THE_SOFTWARE_DEVICE
+                ),
                 TextureCrossProcessImportability::OpaqueFd,
                 "{format:?} with {usage:?} on a device without DMA-BUF",
             );
@@ -354,7 +371,8 @@ fn on_a_device_without_dma_buf_every_single_plane_request_takes_opaque_fd() {
                 TextureFormat::Nv12,
                 usage,
                 1,
-                THE_SOFTWARE_DEVICE,
+                TextureShape::Flat,
+                THE_SOFTWARE_DEVICE
             ),
             TextureCrossProcessImportability::NotImportable,
         );
@@ -452,6 +470,7 @@ fn a_depth_texture_is_not_importable_on_any_device() {
                 TextureFormat::Depth32Float,
                 usage,
                 1,
+                TextureShape::Flat,
                 device
             ),
             TextureCrossProcessImportability::NotImportable,
@@ -469,7 +488,13 @@ fn a_mip_chained_texture_is_not_importable_on_any_device() {
         THE_SOFTWARE_DEVICE,
     ] {
         assert_eq!(
-            derive_texture_cross_process_importability(TextureFormat::Rgba8Unorm, usage, 9, device),
+            derive_texture_cross_process_importability(
+                TextureFormat::Rgba8Unorm,
+                usage,
+                9,
+                TextureShape::Flat,
+                device
+            ),
             TextureCrossProcessImportability::NotImportable,
         );
     }
@@ -482,6 +507,7 @@ fn a_mip_chained_texture_is_no_iosurface_even_where_metal_interop_serves_one() {
         super::macos::derive_texture_cross_process_importability(
             TextureFormat::Rgba8Unorm,
             1,
+            TextureShape::Flat,
             true
         ),
         TextureCrossProcessImportability::IOSurface,
@@ -490,6 +516,7 @@ fn a_mip_chained_texture_is_no_iosurface_even_where_metal_interop_serves_one() {
         super::macos::derive_texture_cross_process_importability(
             TextureFormat::Rgba8Unorm,
             9,
+            TextureShape::Flat,
             true
         ),
         TextureCrossProcessImportability::NotImportable,
@@ -499,15 +526,15 @@ fn a_mip_chained_texture_is_no_iosurface_even_where_metal_interop_serves_one() {
 #[test]
 fn an_acquire_naming_no_mip_level_count_takes_one_level() {
     assert_eq!(
-        refuse_a_mip_chain_the_acquire_cannot_take(None, false),
+        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(None, TextureShape::Flat, false),
         Ok(1)
     );
     assert_eq!(
-        refuse_a_mip_chain_the_acquire_cannot_take(None, true),
+        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(None, TextureShape::Flat, true),
         Ok(1)
     );
     assert_eq!(
-        refuse_a_mip_chain_the_acquire_cannot_take(Some(7), false),
+        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(7), TextureShape::Flat, false),
         Ok(7)
     );
 }
@@ -515,15 +542,70 @@ fn an_acquire_naming_no_mip_level_count_takes_one_level() {
 #[test]
 fn an_acquire_of_no_mip_levels_or_of_a_chain_from_a_node_output_pool_is_refused() {
     let none_at_all =
-        refuse_a_mip_chain_the_acquire_cannot_take(Some(0), false).expect_err("no levels at all");
+        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(0), TextureShape::Flat, false)
+            .expect_err("no levels at all");
     assert!(
         none_at_all.contains("mip_level_count is 0"),
         "{none_at_all}"
     );
-    let from_a_pool = refuse_a_mip_chain_the_acquire_cannot_take(Some(4), true)
-        .expect_err("a chain from a node output pool");
+    let from_a_pool =
+        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(4), TextureShape::Flat, true)
+            .expect_err("a chain from a node output pool");
     assert!(
         from_a_pool.contains("not a node output pool"),
         "{from_a_pool}"
+    );
+}
+
+#[test]
+fn a_cube_comes_from_acquire_texture_and_never_from_a_node_output_pool() {
+    assert_eq!(
+        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(7), TextureShape::Cube, false),
+        Ok(7)
+    );
+    let from_a_pool =
+        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(None, TextureShape::Cube, true)
+            .expect_err("a cube from a node output pool");
+    assert!(
+        from_a_pool.contains("cube") && from_a_pool.contains("not a node output pool"),
+        "{from_a_pool}"
+    );
+}
+
+/// A cube never crosses: only the parent's kernels render into its faces
+/// and sample it, so no device takes it as an exportable flavour.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cube_stays_not_importable_on_every_device() {
+    let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    for device in [
+        A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+        A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER,
+        THE_SOFTWARE_DEVICE,
+    ] {
+        assert_eq!(
+            derive_texture_cross_process_importability(
+                TextureFormat::Rgba16Float,
+                usage,
+                1,
+                TextureShape::Cube,
+                device
+            ),
+            TextureCrossProcessImportability::NotImportable,
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_cube_is_no_iosurface_even_where_metal_interop_serves_one() {
+    assert_eq!(
+        super::macos::derive_texture_cross_process_importability(
+            TextureFormat::Rgba16Float,
+            1,
+            TextureShape::Cube,
+            true
+        ),
+        TextureCrossProcessImportability::NotImportable,
     );
 }

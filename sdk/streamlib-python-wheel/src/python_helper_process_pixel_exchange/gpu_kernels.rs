@@ -64,6 +64,9 @@ pub(crate) struct HelperProcessGraphicsDraw<'a, 'py> {
     /// One per colour target, in order: the mip level the draw renders into.
     /// Empty when every target is drawn at level 0.
     pub(crate) color_target_mip_levels: &'a [u32],
+    /// One per colour target, in order: the array layer the draw renders
+    /// into, a cube's face. Empty when every target is drawn at layer 0.
+    pub(crate) color_target_array_layers: &'a [u32],
     /// The depth target a depth-tested kernel draws against; `None` for a
     /// kernel with no depth attachment.
     pub(crate) depth_target_surface_id: Option<&'a str>,
@@ -173,6 +176,9 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
     entry.set_item("color_target_uuids", draw.color_target_surface_ids)?;
     if !draw.color_target_mip_levels.is_empty() {
         entry.set_item("color_target_mip_levels", draw.color_target_mip_levels)?;
+    }
+    if !draw.color_target_array_layers.is_empty() {
+        entry.set_item("color_target_array_layers", draw.color_target_array_layers)?;
     }
     if let Some(depth_target_surface_id) = draw.depth_target_surface_id {
         entry.set_item("depth_target_uuid", depth_target_surface_id)?;

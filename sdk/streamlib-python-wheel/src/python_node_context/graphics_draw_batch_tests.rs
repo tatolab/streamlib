@@ -288,3 +288,37 @@ else:
 "#,
     );
 }
+
+#[test]
+fn a_draw_into_chosen_faces_sends_one_face_per_colour_target() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    frame.draw(
+        first,
+        bindings={"source_image": "source"},
+        color_targets=["colour", "normals"],
+        extent=(8, 8),
+        vertex_count=3,
+        color_target_array_layers=[4, 0],
+    )
+    draw_into(frame, second, "target")
+first_draw, second_draw = sent[0]["draws"]
+assert first_draw["color_target_array_layers"] == [4, 0], first_draw
+assert "color_target_array_layers" not in second_draw, second_draw
+
+try:
+    first.draw(
+        bindings={"source_image": "source"},
+        color_targets=["colour", "normals"],
+        extent=(8, 8),
+        vertex_count=3,
+        color_target_array_layers=[4],
+    )
+except ValueError as refusal:
+    assert "names 1 faces for 2 colour targets" in str(refusal), refusal
+else:
+    raise AssertionError("a draw sent fewer faces than colour targets")
+"#,
+    );
+}

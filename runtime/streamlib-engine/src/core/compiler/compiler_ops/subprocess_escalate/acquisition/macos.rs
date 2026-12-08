@@ -14,7 +14,9 @@ use crate::core::context::{
     GpuContextFullAccess, GpuContextLimitedAccess, PooledTextureHandle,
     TextureCrossProcessImportability, TexturePoolDescriptor,
 };
-use crate::core::rhi::{TextureFormat, TextureUsages};
+use crate::core::rhi::{
+    TextureFormat, TextureShape, TextureUsages, texture_never_crosses_a_process,
+};
 
 /// Allocate one texture and register it for a helper — with the
 /// surface-share service and the parent's texture cache — answering the id it
@@ -26,14 +28,17 @@ pub(super) fn allocate_registered_texture_for_helper(
     parsed_format: TextureFormat,
     parsed_usage: TextureUsages,
     mip_level_count: u32,
+    shape: TextureShape,
 ) -> crate::core::error::Result<(String, RegisteredHandle)> {
     let desc = TexturePoolDescriptor::new(width, height, parsed_format)
         .with_usage(parsed_usage)
         .with_mip_level_count(mip_level_count)
+        .with_shape(shape)
         .with_cross_process_importability(match full.host_vulkan_device_arc() {
             Ok(device) => derive_texture_cross_process_importability(
                 parsed_format,
                 mip_level_count,
+                shape,
                 device.supports_metal_objects_interop(),
             ),
             Err(_) => TextureCrossProcessImportability::NotImportable,
@@ -98,18 +103,18 @@ pub(super) fn assign_texture_handle_id(
 /// take on macOS — an image over a private IOSurface, for any single-plane
 /// format, when the device can create one. A depth texture never crosses, as
 /// only the draw that attaches it reads it, and no IOSurface holds depth. A
-/// mip chain never crosses either: only the parent's kernels sample and fill
-/// it, and an IOSurface holds one level. Everything else keeps the
+/// mip chain or a cube never crosses either: only the parent's kernels
+/// sample and fill it, and an IOSurface holds one level of one flat image. Everything else keeps the
 /// non-importable allocation, and a helper's later resolve refuses.
 pub(super) fn derive_texture_cross_process_importability(
     format: TextureFormat,
     mip_level_count: u32,
+    shape: TextureShape,
     device_supports_metal_objects_interop: bool,
 ) -> TextureCrossProcessImportability {
     if device_supports_metal_objects_interop
         && format.plane_count() == 1
-        && !format.is_depth()
-        && mip_level_count == 1
+        && !texture_never_crosses_a_process(format, mip_level_count, shape)
     {
         TextureCrossProcessImportability::IOSurface
     } else {

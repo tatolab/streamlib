@@ -246,6 +246,7 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
             vertex_buffers: Vec::new(),
             color_target_uuids: vec![surface_uuid.to_string()],
             color_target_mip_levels: Vec::new(),
+            color_target_array_layers: Vec::new(),
             keep_color_targets: vec![false],
             keep_depth_target: false,
             extent_width: 320,

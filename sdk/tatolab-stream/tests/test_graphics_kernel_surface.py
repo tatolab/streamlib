@@ -60,6 +60,16 @@ def test_a_mip_chain_is_acquired_filled_sampled_and_drawn_into_by_level():
     assert draw["color_target_mip_levels"].default is None
 
 
+def test_a_cube_is_acquired_and_drawn_into_by_face():
+    """A cube comes from `acquire_texture`, and a draw into one face from
+    `color_target_array_layers`."""
+    for access in (GpuContextFullAccess, GpuContextLimitedAccess):
+        acquire = inspect.signature(access.acquire_texture).parameters
+        assert acquire["cube"].default is False, access
+    draw = inspect.signature(GraphicsKernel.draw).parameters
+    assert draw["color_target_array_layers"].default is None
+
+
 def test_a_graphics_kernel_declares_vertex_input_and_depth_but_no_multisample_state():
     """The pipeline the wire builds takes a vertex input and an optional depth
     test, and is single-sampled."""

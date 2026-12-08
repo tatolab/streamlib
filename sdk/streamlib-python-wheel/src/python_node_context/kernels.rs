@@ -509,6 +509,12 @@ impl PythonGraphicsKernel {
     /// of a chained target the draw renders into, with `extent` that level's
     /// size; without it every target is drawn at level 0. The draw leaves the
     /// chain's other levels as they were.
+    ///
+    /// `color_target_array_layers` names, one per colour target, the face of
+    /// a cube target the draw renders into, 0 to 5 in the order +X, -X, +Y,
+    /// -Y, +Z, -Z; without it every target is drawn at layer 0. A target
+    /// not in `keep` has only that face cleared, and the draw leaves the
+    /// cube's other faces as they were.
     #[pyo3(signature = (
         bindings,
         color_targets,
@@ -527,6 +533,7 @@ impl PythonGraphicsKernel {
         depth_target = None,
         keep = None,
         color_target_mip_levels = None,
+        color_target_array_layers = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -552,6 +559,7 @@ impl PythonGraphicsKernel {
         depth_target: Option<&Bound<'_, PyAny>>,
         keep: Option<&Bound<'_, PyAny>>,
         color_target_mip_levels: Option<Vec<u32>>,
+        color_target_array_layers: Option<Vec<u32>>,
     ) -> PyResult<()> {
         let call = GraphicsDrawCall {
             bindings,
@@ -571,6 +579,7 @@ impl PythonGraphicsKernel {
             depth_target,
             keep,
             color_target_mip_levels,
+            color_target_array_layers,
         };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {

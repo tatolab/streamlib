@@ -302,6 +302,7 @@ impl HelperProcessGpuExchangeClient {
         wire_format_name: &str,
         usage: &[String],
         mip_level_count: u32,
+        cube: bool,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperCheckedOutSurface> {
         let op = PyDict::new(python);
@@ -313,6 +314,10 @@ impl HelperProcessGpuExchangeClient {
         // The wire reads an absent mip_level_count as one level.
         if mip_level_count != 1 {
             op.set_item("mip_level_count", mip_level_count)?;
+        }
+        // The wire reads an absent texture_shape as one flat image.
+        if cube {
+            op.set_item("texture_shape", "cube")?;
         }
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
         let response =
@@ -328,10 +333,11 @@ impl HelperProcessGpuExchangeClient {
         self.note_the_pooled_frame_an_acquire_answered(&handle_id, &response)?;
         let release_to_parent =
             self.release_debt_unless_pooled(python, node_output_pool, &handle_id);
-        // A depth texture and a mip chain never cross: the engine allocates
-        // neither over an IOSurface, so there is nothing to check out.
+        // A depth texture, a mip chain and a cube never cross: the engine
+        // allocates none of them over an IOSurface, so there is nothing to
+        // check out.
         if let Some(format) = TextureFormat::from_wire_name(wire_format_name)
-            .filter(|format| format.is_depth() || mip_level_count > 1)
+            .filter(|format| format.is_depth() || mip_level_count > 1 || cube)
         {
             return Ok(HelperCheckedOutSurface::ParentOnlyTexture(
                 HelperParentOnlyTexture {
