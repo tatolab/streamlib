@@ -168,6 +168,7 @@ fn allocate_storage_target_in_general(
         format: TextureFormat::Rgba8Unorm,
         usage: TextureUsages::COPY_SRC | TextureUsages::COPY_DST | TextureUsages::STORAGE_BINDING,
         label: Some("color-converter-test-output"),
+        mip_level_count: 1,
     };
     let host_tex = HostVulkanTexture::new(device, &desc).expect("host texture");
     let texture = <Texture as crate::host_rhi::HostTextureExt>::from_vulkan(host_tex);
@@ -568,6 +569,7 @@ fn a_bgra_texture_converts_into_an_rgba_texture_in_rgba_order() {
             format: TextureFormat::Bgra8Unorm,
             usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
             label: Some("color-converter-test-bgra-source"),
+            mip_level_count: 1,
         },
     )
     .expect("bgra source texture");

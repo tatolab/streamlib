@@ -63,6 +63,18 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
             .stage_storage_image(&mut self.staged, binding, texture)
     }
 
+    /// Bind mip level `mip_level` of `texture` as the storage image at
+    /// `binding`, so the dispatch writes that level.
+    pub fn set_storage_image_of_level(
+        &mut self,
+        binding: u32,
+        texture: &Texture,
+        mip_level: u32,
+    ) -> Result<()> {
+        self.kernel
+            .stage_storage_image_of_level(&mut self.staged, binding, texture, mip_level)
+    }
+
     /// Bind a raw `vk::ImageView` to a sampled-image slot, in `layout` at
     /// dispatch time.
     pub fn set_sampled_image_view(

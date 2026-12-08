@@ -100,9 +100,10 @@ impl VulkanRayTracingKernelInner {
 
     pub(crate) fn set_storage_image(&self, binding: u32, texture: &Texture) -> Result<()> {
         self.expect_kind(binding, RayTracingBindingKind::StorageImage)?;
+        // A storage image is one level, so level 0 of a texture with a chain.
         let view = {
             use crate::host_rhi::HostTextureExt;
-            texture.vulkan_inner().image_view()?
+            texture.vulkan_inner().image_view_of_level(0)?
         };
         self.pending
             .lock()

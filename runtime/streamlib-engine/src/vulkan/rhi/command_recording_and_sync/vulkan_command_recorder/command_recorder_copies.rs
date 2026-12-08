@@ -163,6 +163,14 @@ impl RhiCommandRecorderInner {
                 destination.height()
             )));
         }
+        if source.mip_level_count() != destination.mip_level_count() {
+            return Err(refusal(format!(
+                "source has {} mip levels and destination has {}; a whole-image copy copies \
+                 every level onto its twin",
+                source.mip_level_count(),
+                destination.mip_level_count()
+            )));
+        }
         if source_known_layout == VulkanLayout::UNDEFINED {
             return Err(refusal(
                 "the source's known layout is UNDEFINED, so it holds no contents to copy".into(),
@@ -181,7 +189,7 @@ impl RhiCommandRecorderInner {
         Ok(())
     }
 
-    /// Record a whole-image `vkCmdCopyImage` from `source`, already in
+    /// Record a whole-image `vkCmdCopyImage`, every mip level, from `source`, already in
     /// `TRANSFER_SRC_OPTIMAL`, into `destination`, already in
     /// `TRANSFER_DST_OPTIMAL`; the caller has run
     /// [`Self::refuse_an_image_to_image_copy_it_cannot_record`].
@@ -204,23 +212,31 @@ impl RhiCommandRecorderInner {
                 self.label
             )));
         };
-        let whole_color_layer = vk::ImageSubresourceLayers::builder()
-            .aspect_mask(vk::ImageAspectFlags::COLOR)
-            .mip_level(0)
-            .base_array_layer(0)
-            .layer_count(1)
-            .build();
-        let region = vk::ImageCopy::builder()
-            .src_subresource(whole_color_layer)
-            .src_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-            .dst_subresource(whole_color_layer)
-            .dst_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-            .extent(vk::Extent3D {
-                width: source.width(),
-                height: source.height(),
-                depth: 1,
+        // One region per mip level, each level onto its twin, so a chain is
+        // copied whole.
+        let source_texture = source.vulkan_inner();
+        let regions: Vec<vk::ImageCopy> = (0..source_texture.mip_level_count())
+            .map(|level| {
+                let (width, height) = source_texture.mip_level_extent(level);
+                let color_layer_of_the_level = vk::ImageSubresourceLayers::builder()
+                    .aspect_mask(vk::ImageAspectFlags::COLOR)
+                    .mip_level(level)
+                    .base_array_layer(0)
+                    .layer_count(1)
+                    .build();
+                vk::ImageCopy::builder()
+                    .src_subresource(color_layer_of_the_level)
+                    .src_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+                    .dst_subresource(color_layer_of_the_level)
+                    .dst_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+                    .extent(vk::Extent3D {
+                        width,
+                        height,
+                        depth: 1,
+                    })
+                    .build()
             })
-            .build();
+            .collect();
         unsafe {
             self.device.cmd_copy_image(
                 self.command_buffer,
@@ -228,7 +244,7 @@ impl RhiCommandRecorderInner {
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                 destination_image,
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                &[region],
+                &regions,
             );
         }
         Ok(())

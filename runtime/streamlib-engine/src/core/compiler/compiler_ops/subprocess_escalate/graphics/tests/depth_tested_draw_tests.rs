@@ -322,6 +322,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                         0,
                         &[OffscreenColorTarget {
                             texture: colour.texture(),
+                            mip_level: 0,
                             start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
                         }],
                         Some(OffscreenDepthTarget {
@@ -365,6 +366,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                     0,
                     &[OffscreenColorTarget {
                         texture: colour.texture(),
+                        mip_level: 0,
                         start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
                     }],
                     Some(OffscreenDepthTarget {
@@ -378,6 +380,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                     0,
                     &[OffscreenColorTarget {
                         texture: colour.texture(),
+                        mip_level: 0,
                         start: OffscreenAttachmentStart::Keep {
                             layout_now: streamlib_consumer_rhi::VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
                         },

@@ -36,7 +36,7 @@ impl RhiCommandRecorderInner {
         let subresource = vk::ImageSubresourceRange::builder()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .base_mip_level(0)
-            .level_count(1)
+            .level_count(vk::REMAINING_MIP_LEVELS)
             .base_array_layer(0)
             .layer_count(1)
             .build();
@@ -96,7 +96,7 @@ impl RhiCommandRecorderInner {
                 vk::ImageSubresourceRange::builder()
                     .aspect_mask(vk::ImageAspectFlags::COLOR)
                     .base_mip_level(0)
-                    .level_count(1)
+                    .level_count(vk::REMAINING_MIP_LEVELS)
                     .base_array_layer(0)
                     .layer_count(1)
                     .build(),

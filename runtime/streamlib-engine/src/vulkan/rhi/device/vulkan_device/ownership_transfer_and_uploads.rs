@@ -20,6 +20,12 @@ impl HostVulkanDevice {
     /// usage-legal terminal layout, which it returns for the caller to
     /// publish.
     ///
+    /// The buffer is written into mip level 0. The transitions cover every
+    /// level, so on a texture with a chain the other levels lose their
+    /// contents and end in the same terminal layout as level 0, ready for
+    /// [`crate::vulkan::rhi::RhiCommandRecorder::record_mip_chain_from_its_first_level`]
+    /// to fill them from it.
+    ///
     /// Creates and destroys a transient command pool + command buffer + fence
     /// per call — fine for one-shot uses (texture init from a fixture), wrong
     /// for the per-frame hot path. Hot-path callers should use
@@ -175,7 +181,7 @@ impl HostVulkanDevice {
             .subresource_range(vk::ImageSubresourceRange {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 base_mip_level: 0,
-                level_count: 1,
+                level_count: vk::REMAINING_MIP_LEVELS,
                 base_array_layer: 0,
                 layer_count: 1,
             });
@@ -229,7 +235,7 @@ impl HostVulkanDevice {
             .subresource_range(vk::ImageSubresourceRange {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 base_mip_level: 0,
-                level_count: 1,
+                level_count: vk::REMAINING_MIP_LEVELS,
                 base_array_layer: 0,
                 layer_count: 1,
             });

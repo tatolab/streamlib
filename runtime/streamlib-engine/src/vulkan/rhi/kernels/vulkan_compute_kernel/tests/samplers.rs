@@ -40,6 +40,7 @@ fn two_texel_texture(device: &Arc<HostVulkanDevice>) -> Texture {
             format: crate::core::rhi::TextureFormat::Rgba8Unorm,
             usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
             label: Some("two-texel-sampler-source"),
+            mip_level_count: 1,
         },
     )
     .expect("source texture");

@@ -135,7 +135,7 @@ mod pipeline_creation;
 mod spirv_validation;
 
 pub use one_dispatch::ComputeKernelDispatch;
-use pipeline_creation::vk_image_view_for;
+use pipeline_creation::{vk_image_view_for, vk_image_view_of_level_for};
 
 impl VulkanComputeKernelInner {
     /// Bind the part of a storage buffer from `byte_offset` to its end at
@@ -237,16 +237,30 @@ impl VulkanComputeKernelInner {
         Ok(())
     }
 
-    /// Bind a storage image at `binding`. Caller is responsible for ensuring
-    /// the texture's `STORAGE_BINDING` usage was set when it was created.
+    /// Bind a storage image at `binding`: level 0 of `texture`. Caller is
+    /// responsible for ensuring the texture's `STORAGE_BINDING` usage was set
+    /// when it was created.
     fn stage_storage_image(
         &self,
         staged: &mut PendingState,
         binding: u32,
         texture: &Texture,
     ) -> Result<()> {
+        self.stage_storage_image_of_level(staged, binding, texture, 0)
+    }
+
+    /// Bind mip level `mip_level` of `texture` as the storage image at
+    /// `binding`, through a view of that level alone. The texture's levels
+    /// share one layout, GENERAL at dispatch time.
+    fn stage_storage_image_of_level(
+        &self,
+        staged: &mut PendingState,
+        binding: u32,
+        texture: &Texture,
+        mip_level: u32,
+    ) -> Result<()> {
         self.expect_kind(binding, ComputeBindingKind::StorageImage)?;
-        let view = vk_image_view_for(texture)?;
+        let view = vk_image_view_of_level_for(texture, mip_level)?;
         staged
             .bindings
             .insert(binding, BindingResource::StorageImage { view });
@@ -529,6 +543,20 @@ impl VulkanComputeKernel {
     pub fn set_storage_image(&self, binding: u32, texture: &Texture) -> Result<()> {
         self.stage_on_the_kernel(|kernel, staged| {
             kernel.stage_storage_image(staged, binding, texture)
+        })
+    }
+
+    /// Bind mip level `mip_level` of `texture` as the storage image at
+    /// `binding`, so the dispatch writes that level. See
+    /// [`VulkanComputeKernelInner::stage_storage_image_of_level`].
+    pub fn set_storage_image_of_level(
+        &self,
+        binding: u32,
+        texture: &Texture,
+        mip_level: u32,
+    ) -> Result<()> {
+        self.stage_on_the_kernel(|kernel, staged| {
+            kernel.stage_storage_image_of_level(staged, binding, texture, mip_level)
         })
     }
 

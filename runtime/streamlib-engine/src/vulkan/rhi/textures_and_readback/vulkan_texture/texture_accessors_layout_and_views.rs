@@ -80,16 +80,78 @@ impl HostVulkanTexture {
             .contains(vk::ImageUsageFlags::TRANSFER_DST)
     }
 
-    /// Lazy-cached image view for this texture.
+    /// How many mip levels the image has: 1 for a single image, more for a
+    /// device-local texture created with a chain.
+    pub fn mip_level_count(&self) -> u32 {
+        self.mip_level_count
+    }
+
+    /// The width and height of mip level `level`: each level halves the one
+    /// before, rounding down, and never below 1.
+    pub fn mip_level_extent(&self, level: u32) -> (u32, u32) {
+        (
+            (self.width >> level.min(31)).max(1),
+            (self.height >> level.min(31)).max(1),
+        )
+    }
+
+    /// Lazy-cached image view for this texture, over every mip level.
     ///
     /// Creates the image view on first call, returns the cached handle on
     /// subsequent calls. The view uses the texture's own format and full
-    /// subresource range.
+    /// subresource range, so a sampler filters across the whole chain and a
+    /// shader's `SampleLevel` reads any level through it.
     pub fn image_view(&self) -> Result<vk::ImageView> {
         if let Some(&view) = self.cached_image_view.get() {
             return Ok(view);
         }
+        let view = self.create_image_view_over_levels(0, self.mip_level_count)?;
+        Ok(self.keep_the_first_view_made(&self.cached_image_view, view))
+    }
 
+    /// Lazy-cached view of mip level `level` alone: the view a pass renders
+    /// into that level through, or a compute kernel storage-writes it
+    /// through. A one-level texture's level 0 view is [`Self::image_view`].
+    /// Refused for a level past the chain.
+    pub fn image_view_of_level(&self, level: u32) -> Result<vk::ImageView> {
+        if level >= self.mip_level_count {
+            return Err(Error::GpuError(format!(
+                "Cannot create a view of mip level {level}: the texture has {} level(s)",
+                self.mip_level_count
+            )));
+        }
+        let Some(slot) = self.cached_level_views.get(level as usize) else {
+            return self.image_view();
+        };
+        if let Some(&view) = slot.get() {
+            return Ok(view);
+        }
+        let view = self.create_image_view_over_levels(level, 1)?;
+        Ok(self.keep_the_first_view_made(slot, view))
+    }
+
+    /// Cache `view` in `slot`, or, when another thread cached its own view
+    /// first, destroy `view` and answer the cached one, so no view leaks.
+    fn keep_the_first_view_made(
+        &self,
+        slot: &std::sync::OnceLock<vk::ImageView>,
+        view: vk::ImageView,
+    ) -> vk::ImageView {
+        let kept = *slot.get_or_init(|| view);
+        if kept != view
+            && let Some(vk_dev) = &self.vulkan_device
+        {
+            unsafe { vk_dev.device().destroy_image_view(view, None) };
+        }
+        kept
+    }
+
+    /// A fresh 2D view over `level_count` mip levels from `base_level`.
+    fn create_image_view_over_levels(
+        &self,
+        base_level: u32,
+        level_count: u32,
+    ) -> Result<vk::ImageView> {
         let vk_dev = self.vulkan_device.as_ref().ok_or_else(|| {
             Error::GpuError("Cannot create image view: no HostVulkanDevice stored".into())
         })?;
@@ -105,20 +167,20 @@ impl HostVulkanTexture {
             .subresource_range(
                 vk::ImageSubresourceRange::builder()
                     .aspect_mask(texture_aspect_to_vk(self.format))
-                    .base_mip_level(0)
-                    .level_count(1)
+                    .base_mip_level(base_level)
+                    .level_count(level_count)
                     .base_array_layer(0)
                     .layer_count(1)
                     .build(),
             )
             .build();
 
-        let view = unsafe { vk_dev.device().create_image_view(&view_info, None) }
-            .map_err(|e| Error::GpuError(format!("Failed to create image view: {e}")))?;
-
-        Ok(*self.cached_image_view.get_or_init(|| view))
+        unsafe { vk_dev.device().create_image_view(&view_info, None) }
+            .map_err(|e| Error::GpuError(format!("Failed to create image view: {e}")))
     }
 
+    /// Move every mip level of `image`, created by this process and holding
+    /// nothing yet, from UNDEFINED into GENERAL, and wait for it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn transition_to_general(
         vulkan_device: &Arc<HostVulkanDevice>,
@@ -165,7 +227,7 @@ impl HostVulkanTexture {
             .subresource_range(vk::ImageSubresourceRange {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 base_mip_level: 0,
-                level_count: 1,
+                level_count: vk::REMAINING_MIP_LEVELS,
                 base_array_layer: 0,
                 layer_count: 1,
             })

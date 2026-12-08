@@ -16,7 +16,10 @@ use crate::vulkan::rhi::HostVulkanDevice;
 use crate::vulkan::rhi::device::vulkan_device::VmaFrameAllocationSource;
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::DeviceMemoryBudgetAdmission;
 
-use super::{HostVkImageMeta, HostVulkanTexture, texture_format_to_vk, texture_usages_to_vk};
+use super::{
+    HostVkImageMeta, HostVulkanTexture, level_view_slots_for, texture_format_to_vk,
+    texture_usages_to_vk,
+};
 
 impl HostVulkanTexture {
     /// Create a Vulkan texture — DMA-BUF exportable through the device's
@@ -42,6 +45,10 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
+        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
+        desc.refuse_a_mip_chain_on_a_shared_texture(
+            "the default DMA-BUF exportable allocation; create it device-local instead",
+        )?;
         let vk_format = texture_format_to_vk(desc.format);
         let usage_flags = texture_usages_to_vk(desc.usage);
 
@@ -108,6 +115,8 @@ impl HostVulkanTexture {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
+            cached_level_views: Box::new([]),
+            mip_level_count: 1,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             #[cfg(target_os = "linux")]
@@ -129,10 +138,15 @@ impl HostVulkanTexture {
     /// Unlike [`new`] which uses the DMA-BUF export pool, this uses the default
     /// VMA allocator with no external memory info. For same-process textures that
     /// don't need cross-process sharing.
+    ///
+    /// The one constructor that makes a mip chain: the image has the
+    /// descriptor's `mip_level_count` levels, refused when that is 0 or more
+    /// than the full chain.
     pub fn new_device_local(
         vulkan_device: &Arc<HostVulkanDevice>,
         desc: &TextureDescriptor,
     ) -> Result<Self> {
+        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
         let vk_format = texture_format_to_vk(desc.format);
         let usage_flags = texture_usages_to_vk(desc.usage);
 
@@ -144,7 +158,7 @@ impl HostVulkanTexture {
                 height: desc.height,
                 depth: 1,
             })
-            .mip_levels(1)
+            .mip_levels(desc.mip_level_count)
             .array_layers(1)
             .samples(vk::SampleCountFlags::_1)
             .tiling(vk::ImageTiling::OPTIMAL)
@@ -176,6 +190,8 @@ impl HostVulkanTexture {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
+            cached_level_views: level_view_slots_for(desc.mip_level_count),
+            mip_level_count: desc.mip_level_count,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             #[cfg(target_os = "linux")]

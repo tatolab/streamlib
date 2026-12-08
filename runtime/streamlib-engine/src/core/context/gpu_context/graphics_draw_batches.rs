@@ -408,6 +408,7 @@ impl GpuContext {
             .iter()
             .map(|target| OffscreenColorTarget {
                 texture: target.registration.texture(),
+                mip_level: 0,
                 start: target.start(layout_during_recording, [0.0, 0.0, 0.0, 0.0]),
             })
             .collect();

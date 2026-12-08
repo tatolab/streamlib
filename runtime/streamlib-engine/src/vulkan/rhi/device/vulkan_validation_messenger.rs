@@ -649,6 +649,7 @@ mod hardware_tests {
                     format: TextureFormat::Bgra8Unorm,
                     usage: TextureUsages::COPY_SRC | TextureUsages::COPY_DST,
                     label: Some("validation-clean-round-trip"),
+                    mip_level_count: 1,
                 },
             )
             .expect("texture"),

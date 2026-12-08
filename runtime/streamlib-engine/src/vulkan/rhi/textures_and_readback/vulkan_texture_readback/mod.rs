@@ -512,7 +512,7 @@ impl VulkanTextureReadback {
                 .subresource_range(
                     vk::ImageSubresourceRange::builder()
                         .aspect_mask(vk::ImageAspectFlags::COLOR)
-                        .level_count(1)
+                        .level_count(vk::REMAINING_MIP_LEVELS)
                         .layer_count(1)
                         .build(),
                 )
@@ -567,7 +567,7 @@ impl VulkanTextureReadback {
                 .subresource_range(
                     vk::ImageSubresourceRange::builder()
                         .aspect_mask(vk::ImageAspectFlags::COLOR)
-                        .level_count(1)
+                        .level_count(vk::REMAINING_MIP_LEVELS)
                         .layer_count(1)
                         .build(),
                 )

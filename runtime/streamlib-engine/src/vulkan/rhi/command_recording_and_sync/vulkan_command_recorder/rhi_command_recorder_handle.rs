@@ -251,6 +251,23 @@ impl RhiCommandRecorder {
         Ok(resting_layout)
     }
 
+    /// Fill every mip level of `texture` below level 0 from level 0 on the
+    /// GPU, each a linear-filtered blit of the one before. Every level is in
+    /// `layout_now` when this is recorded and leaves in `layout_at_rest`. See
+    /// [`RhiCommandRecorderInner::record_mip_chain_from_its_first_level`].
+    pub fn record_mip_chain_from_its_first_level(
+        &mut self,
+        texture: &Texture,
+        layout_now: VulkanLayout,
+        layout_at_rest: VulkanLayout,
+    ) -> Result<()> {
+        self.host_inner_mut().record_mip_chain_from_its_first_level(
+            texture,
+            layout_now,
+            layout_at_rest,
+        )
+    }
+
     /// Make every earlier submission's writes to `buffer` visible to a
     /// transfer read of it — submission order alone does not.
     pub fn record_buffer_barrier_before_a_transfer_read(
