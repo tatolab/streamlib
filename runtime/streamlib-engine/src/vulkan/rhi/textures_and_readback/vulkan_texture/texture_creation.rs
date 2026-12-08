@@ -45,7 +45,7 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
-        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
         desc.refuse_a_mip_chain_on_a_shared_texture(
             "the default DMA-BUF exportable allocation; create it device-local instead",
         )?;
@@ -146,7 +146,7 @@ impl HostVulkanTexture {
         vulkan_device: &Arc<HostVulkanDevice>,
         desc: &TextureDescriptor,
     ) -> Result<Self> {
-        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
         let vk_format = texture_format_to_vk(desc.format);
         let usage_flags = texture_usages_to_vk(desc.usage);
 

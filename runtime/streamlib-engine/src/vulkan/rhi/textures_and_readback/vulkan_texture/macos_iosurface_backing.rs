@@ -33,7 +33,7 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
     ) -> Result<Self> {
         const OPERATION: &str = "HostVulkanTexture::new_iosurface_backed";
-        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
         desc.refuse_a_mip_chain_on_a_shared_texture("an IOSurface-backed image")?;
         if desc.format.plane_count() != 1 {
             return Err(Error::NotSupported(format!(

@@ -7,9 +7,10 @@ use super::*;
 
 impl RhiCommandRecorderInner {
     /// Refuse a mip fill of `texture` that cannot be recorded legally, naming
-    /// why: no image, a usage without both transfer directions, a format
-    /// whose optimal tiling cannot be blitted with linear filtering, level 0
-    /// holding nothing, or a resting layout no barrier may end in.
+    /// why: no image, a depth format, a usage without both transfer
+    /// directions, a format whose optimal tiling cannot be blitted with
+    /// linear filtering, level 0 holding nothing, or a resting layout no
+    /// barrier may end in.
     fn refuse_a_mip_fill_it_cannot_record(
         &self,
         texture: &Texture,
@@ -37,6 +38,13 @@ impl RhiCommandRecorderInner {
         }
         if texture.mip_level_count() <= 1 {
             return Ok(image);
+        }
+        if texture.format().is_depth() {
+            return Err(refusal(format!(
+                "{} is a depth format; the fill blits the colour aspect with linear \
+                 filtering, which a depth image does not take",
+                texture.format().wire_name()
+            )));
         }
         if layout_now == VulkanLayout::UNDEFINED {
             return Err(refusal(

@@ -87,17 +87,13 @@ impl BatchedGraphicsKernelDrawTarget {
     ///
     /// A kept target still UNDEFINED there holds nothing any write left, so
     /// it is cleared rather than drawn over undefined pixels.
-    ///
-    /// A cleared target with a mip chain clears only the level drawn, from
-    /// the layout its levels are in, so its other levels keep what they hold.
     fn start<V>(
         &self,
         layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
         clear_value: V,
     ) -> crate::vulkan::rhi::OffscreenAttachmentStart<V> {
         use crate::vulkan::rhi::OffscreenAttachmentStart;
-        let has_a_mip_chain = self.registration.texture().mip_level_count() > 1;
-        if !self.keeps_what_it_holds && !has_a_mip_chain {
+        if !self.keeps_what_it_holds {
             return OffscreenAttachmentStart::ClearTo(clear_value);
         }
         let layout_now = match self.registration.texture().vulkan_inner().image() {
@@ -106,13 +102,7 @@ impl BatchedGraphicsKernelDrawTarget {
                 .or_insert_with(|| self.registration.layout_a_reader_barriers_from()),
             None => self.registration.layout_a_reader_barriers_from(),
         };
-        if !self.keeps_what_it_holds || layout_now == VulkanLayout::UNDEFINED {
-            if has_a_mip_chain {
-                return OffscreenAttachmentStart::ClearLevelTo {
-                    value: clear_value,
-                    layout_now,
-                };
-            }
+        if layout_now == VulkanLayout::UNDEFINED {
             return OffscreenAttachmentStart::ClearTo(clear_value);
         }
         OffscreenAttachmentStart::Keep { layout_now }

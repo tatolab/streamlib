@@ -78,10 +78,21 @@ const WHITE: [u8; 4] = [255, 255, 255, 255];
 /// The floor rows far enough away that every pixel's footprint covers many
 /// checks: rows 66 through 96, from just below the horizon at row 64.
 const FAR_FLOOR_ROWS: std::ops::RangeInclusive<u32> = 66..=96;
+/// Mid-distance floor rows, where a pixel's footprint is four to six times
+/// longer than it is wide.
+const MID_FLOOR_ROWS: std::ops::RangeInclusive<u32> = 86..=94;
+/// The middle columns of the floor target, within a tenth of its half-width
+/// of the centre, where a footprint's long side runs straight away from the
+/// camera.
+const MIDDLE_COLUMNS: std::ops::Range<u32> = 115..141;
 /// The side of the target a chosen-level sample is drawn into.
 const SAMPLE_TARGET_SIDE: u32 = 4;
 
-fn compiled(source: &str, stage: ShaderCompilationTargetStage, label: &str) -> Arc<[u8]> {
+pub(super) fn compiled(
+    source: &str,
+    stage: ShaderCompilationTargetStage,
+    label: &str,
+) -> Arc<[u8]> {
     SlangShaderSourceCompiler::new()
         .compile_or_reuse(source, stage, "main", label)
         .unwrap_or_else(|refusal| panic!("{label} compiles: {refusal}"))
@@ -156,7 +167,7 @@ fn full_screen_triangle() -> OffscreenDraw {
 /// A device-local RGBA8 texture of `side` x `side` with a full mip chain,
 /// level 0 holding `texel(x, y)`, every level in SHADER_READ_ONLY_OPTIMAL
 /// and the levels below 0 not yet filled.
-fn chained_texture_with_level_zero(
+pub(super) fn chained_texture_with_level_zero(
     device: &Arc<HostVulkanDevice>,
     side: u32,
     usage: TextureUsages,
@@ -199,7 +210,7 @@ fn chained_texture_with_level_zero(
 
 /// Fill `texture`'s chain from level 0 on the GPU, every level resting in
 /// SHADER_READ_ONLY_OPTIMAL before and after.
-fn fill_the_chain(device: &Arc<HostVulkanDevice>, texture: &Texture) {
+pub(super) fn fill_the_chain(device: &Arc<HostVulkanDevice>, texture: &Texture) {
     let mut recorder = RhiCommandRecorder::new(device, "mip-chain-fill").expect("a recorder");
     recorder.begin().expect("the recording begins");
     recorder
@@ -221,7 +232,7 @@ fn checkerboard_texel(x: u32, y: u32) -> [u8; 4] {
     }
 }
 
-fn sampled_usage() -> TextureUsages {
+pub(super) fn sampled_usage() -> TextureUsages {
     TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC | TextureUsages::COPY_DST
 }
 
@@ -299,7 +310,18 @@ fn read_back(
 /// The mean and standard deviation of the red channel along `row` of an
 /// RGBA8 image `side` pixels wide.
 fn red_mean_and_deviation_of_row(pixels: &[u8], side: u32, row: u32) -> (f64, f64) {
-    let reds: Vec<f64> = (0..side)
+    red_mean_and_deviation_of_row_across(pixels, side, row, 0..side)
+}
+
+/// [`red_mean_and_deviation_of_row`] over the pixels of `row` in `columns`
+/// alone.
+fn red_mean_and_deviation_of_row_across(
+    pixels: &[u8],
+    side: u32,
+    row: u32,
+    columns: std::ops::Range<u32>,
+) -> (f64, f64) {
+    let reds: Vec<f64> = columns
         .map(|x| f64::from(pixels[((row * side + x) * 4) as usize]))
         .collect();
     let mean = reds.iter().sum::<f64>() / reds.len() as f64;
@@ -310,7 +332,7 @@ fn red_mean_and_deviation_of_row(pixels: &[u8], side: u32, row: u32) -> (f64, f6
 /// Level `level` of `texture` at `uv`, sampled through a kernel that reads
 /// that level alone, drawn into a small target and read back as one RGBA8
 /// pixel.
-fn sampled_at_level(
+pub(super) fn sampled_at_level(
     device: &Arc<HostVulkanDevice>,
     kernel: &VulkanGraphicsKernel,
     texture: &Texture,
@@ -358,7 +380,7 @@ fn sampled_at_level(
 }
 
 /// A kernel sampling one chosen level of a chain, exactly that level.
-fn chosen_level_kernel(device: &Arc<HostVulkanDevice>) -> VulkanGraphicsKernel {
+pub(super) fn chosen_level_kernel(device: &Arc<HostVulkanDevice>) -> VulkanGraphicsKernel {
     full_screen_kernel(
         device,
         "sample-a-chosen-level",
@@ -371,7 +393,7 @@ fn chosen_level_kernel(device: &Arc<HostVulkanDevice>) -> VulkanGraphicsKernel {
     )
 }
 
-fn assert_close(actual: [u8; 4], expected: [u8; 4], tolerance: u8, what: &str) {
+pub(super) fn assert_close(actual: [u8; 4], expected: [u8; 4], tolerance: u8, what: &str) {
     for channel in 0..4 {
         assert!(
             actual[channel].abs_diff(expected[channel]) <= tolerance,
@@ -445,6 +467,51 @@ fn a_fine_checkerboard_floor_at_a_grazing_angle_comes_out_an_even_grey_far_away(
          deviates by {aliased_deviation:.2} on average (through the chain: \
          {filtered_deviation:.2})"
     );
+
+    // Mid-distance, stripes 16 texels wide running away from the camera: a
+    // pixel's footprint there is about five times longer than it is wide.
+    // Isotropic trilinear sizes the level to the long side, where the
+    // stripes have averaged to grey; anisotropic filtering sizes it to the
+    // short side and keeps them. Only the middle columns are measured,
+    // where the footprint's long side runs along the stripes.
+    let stripes =
+        chained_texture_with_level_zero(&device, CHECKERBOARD_SIDE, sampled_usage(), stripe_texel);
+    fill_the_chain(&device, &stripes);
+    let isotropic = SamplerDescriptor {
+        anisotropy: crate::core::rhi::SamplerAnisotropy::Off,
+        ..trilinear_anisotropic
+    };
+    let mean_middle_deviation_of = |pixels: &[u8]| {
+        MID_FLOOR_ROWS
+            .map(|row| {
+                red_mean_and_deviation_of_row_across(pixels, FLOOR_SIDE, row, MIDDLE_COLUMNS).1
+            })
+            .sum::<f64>()
+            / MID_FLOOR_ROWS.clone().count() as f64
+    };
+    let anisotropic_contrast = mean_middle_deviation_of(&grazing_floor_drawn_through(
+        &device,
+        &stripes,
+        trilinear_anisotropic,
+    ));
+    let isotropic_contrast =
+        mean_middle_deviation_of(&grazing_floor_drawn_through(&device, &stripes, isotropic));
+    assert!(
+        anisotropic_contrast > 25.0 && anisotropic_contrast > 3.0 * isotropic_contrast.max(1.0),
+        "mid-distance stripes must keep their contrast through the anisotropic sampler and \
+         lose it through the isotropic one, but the red channel deviates by \
+         {anisotropic_contrast:.2} anisotropic and {isotropic_contrast:.2} isotropic"
+    );
+}
+
+/// Stripes 16 texels wide, black and white, running along the texture's
+/// rows, so a floor tiled with it has stripes running away from the camera.
+fn stripe_texel(x: u32, _y: u32) -> [u8; 4] {
+    if (x / 16).is_multiple_of(2) {
+        BLACK
+    } else {
+        WHITE
+    }
 }
 
 #[cfg_attr(

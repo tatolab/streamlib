@@ -95,9 +95,12 @@ impl<'a> TextureDescriptor<'a> {
         self.with_mip_level_count(mip_level_count)
     }
 
-    /// Refuse a mip level count a texture of this extent cannot have: none
-    /// at all, or more levels than the full chain halving down to 1x1.
-    pub fn check_the_mip_level_count(&self) -> crate::core::Result<()> {
+    /// Refuse a mip level count this texture cannot have: none at all, more
+    /// levels than the full chain halving down to 1x1, or a chain on a
+    /// multi-planar format, whose planes have no mip levels of their own.
+    pub(crate) fn refuse_a_mip_level_count_the_texture_cannot_have(
+        &self,
+    ) -> crate::core::Result<()> {
         let full_chain = full_mip_chain_level_count(self.width, self.height);
         if self.mip_level_count == 0 {
             return Err(crate::core::Error::GpuError(format!(
@@ -113,6 +116,16 @@ impl<'a> TextureDescriptor<'a> {
                 self.label.unwrap_or("(unlabelled)"),
                 self.width,
                 self.height,
+                self.mip_level_count
+            )));
+        }
+        if self.mip_level_count > 1 && self.format.plane_count() != 1 {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: {} is multi-planar ({} planes), and a multi-planar texture has \
+                 one mip level; this descriptor asks for {}",
+                self.label.unwrap_or("(unlabelled)"),
+                self.format.wire_name(),
+                self.format.plane_count(),
                 self.mip_level_count
             )));
         }

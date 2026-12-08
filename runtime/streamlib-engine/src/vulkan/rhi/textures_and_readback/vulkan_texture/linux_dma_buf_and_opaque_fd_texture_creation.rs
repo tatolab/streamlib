@@ -71,7 +71,7 @@ impl HostVulkanTexture {
         modifier_candidates: &[u64],
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
-        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
         desc.refuse_a_mip_chain_on_a_shared_texture("a DMA-BUF render target")?;
         if modifier_candidates.is_empty() {
             return Err(Error::GpuError(
@@ -258,7 +258,7 @@ impl HostVulkanTexture {
         vulkan_device: &Arc<HostVulkanDevice>,
         desc: &TextureDescriptor,
     ) -> Result<Self> {
-        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
         desc.refuse_a_mip_chain_on_a_shared_texture("an OPAQUE_FD export")?;
         if desc.format.plane_count() != 1 {
             return Err(Error::Configuration(format!(
