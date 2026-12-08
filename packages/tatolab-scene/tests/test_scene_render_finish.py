@@ -123,6 +123,8 @@ def test_anti_aliasing_takes_nothing_from_before_the_first_frame_then_blends_the
     draws = kernel_labelled(ctx, "scene-render-anti-aliasing").draws
     kept = [struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, draw["push_constants"])[26] for draw in draws]
     assert kept[0] == 0.0
+    jitters = [struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, draw["push_constants"])[28:30] for draw in draws]
+    assert all(numpy.allclose(jitter, jitter_of(frame)) for frame, jitter in enumerate(jitters)), "the jitter the colour pass drew with"
     assert all(math.isclose(share, 1.0 - CURRENT_SHARE, rel_tol=1e-6) for share in kept[1:])
     drawn = [draw["color_targets"][0] for draw in draws]
     read = [draw["bindings"][FINISH_HISTORY_BINDING] for draw in draws]
@@ -210,9 +212,9 @@ def test_each_finishing_pass_reports_its_time_the_bloom_chain_as_one(tmp_path: P
 def test_each_point_lands_where_the_view_before_saw_it():
     view = a_perspective_view(numpy.array([0.0, 1.0, 5.0]))
     before = a_perspective_view(numpy.array([0.3, 1.2, 5.5]))
-    numbers = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, anti_aliasing_push_constants(view, before, 0.9, 2.0))
+    numbers = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, anti_aliasing_push_constants(view, before, 0.9, 2.0, (0.25, -0.125)))
     at, at_x, at_y, along, along_x, along_y = (numpy.array(numbers[4 * row : 4 * row + 4]) for row in range(6))
-    assert numpy.allclose(numbers[24:], (view[3], view[4], 0.9, 2.0))
+    assert numpy.allclose(numbers[24:], (view[3], view[4], 0.9, 2.0, 0.25, -0.125, 0.0, 0.0))
     origins, directions = rays_of(view)
     clip_before = numpy.array(before[0]).reshape(4, 4)
     for x, y, depth in ((0.0, 0.0, 3.0), (0.6, -0.4, 7.5), (-0.9, 0.8, 1.2)):

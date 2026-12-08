@@ -15,7 +15,7 @@ Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's
 A camera card's or background's video takes nothing from the frames before, since it is live and
 the camera's motion says nothing of how it moves.
 
-Bloom halves the light the camera sees down six times and adds each level back up the chain,
+Bloom halves the light the camera sees down five times and adds each level back up the chain,
 blurring each with a tent as it goes up, as Jimenez lays out ("Next Generation Post Processing in
 Call of Duty: Advanced Warfare", 2014) and Filament draws it. Only the light brighter than the
 threshold, after exposure, goes down the chain, its first level averaged by brightness so a
@@ -58,7 +58,7 @@ BLOOM_LOWER_BINDING = "bloom_lower"
 BLOOM_HERE_BINDING = "bloom_here"
 
 #: How many times bloom halves the picture.
-BLOOM_LEVELS = 6
+BLOOM_LEVELS = 5
 #: How many frames the jitter runs through before it repeats.
 JITTER_PHASES = 8
 #: The share of this frame's light in each anti-aliased pixel, where the frames before are kept.
@@ -71,11 +71,12 @@ HISTORY_TARGETS = {
     "history 1": (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE),
 }
 
-#: `float4 at, at_x, at_y, along, along_x, along_y, settings;`: where the point drawn at a pixel
-#: lands in the frame before's clip space, `at + depth * along`, each affine in the pixel's place
-#: on the picture from -1 to 1, with the near and far depths, the share kept from the frames
-#: before (0 to take none) and the exposure in `settings`.
-ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<28f"
+#: `float4 at, at_x, at_y, along, along_x, along_y, settings, jitter;`: where the point drawn at a
+#: pixel lands in the frame before's clip space, `at + depth * along`, each affine in the pixel's
+#: place on the picture from -1 to 1, with the near and far depths, the share kept from the frames
+#: before (0 to take none) and the exposure in `settings`, and this frame's jitter in pixels in
+#: the first two numbers of `jitter`.
+ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<32f"
 #: `float exposure; float threshold;`.
 BLOOM_PUSH_CONSTANT_FORMAT = "<2f"
 
@@ -108,10 +109,10 @@ def jittered(view: Any, extent: "tuple[int, int]", jitter: "tuple[float, float]"
 
 
 def anti_aliasing_push_constants(
-    view: Any, before: Any, kept_share: float, exposure: float
+    view: Any, before: Any, kept_share: float, exposure: float, jitter: "tuple[float, float]"
 ) -> bytes:
-    """The block the anti-aliasing reads for a picture drawn through `view` after one drawn
-    through `before`, keeping `kept_share` of the frames before."""
+    """The block the anti-aliasing reads for a picture drawn through `view`, moved by `jitter`,
+    after one drawn through `before`, keeping `kept_share` of the frames before."""
     origins, directions = rays_of(view)
     clip_before = numpy.array(before[0], numpy.float64).reshape(4, 4)
 
@@ -121,7 +122,7 @@ def anti_aliasing_push_constants(
     _, _, _, near, far, _ = view
     numbers = landed(origins[0], 1.0) + landed(origins[1], 0.0) + landed(origins[2], 0.0)
     numbers += landed(directions[0], 0.0) + landed(directions[1], 0.0) + landed(directions[2], 0.0)
-    numbers += [near, far, kept_share, exposure]
+    numbers += [near, far, kept_share, exposure, jitter[0], jitter[1], 0.0, 0.0]
     return struct.pack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, *numbers)
 
 
@@ -135,6 +136,7 @@ struct Reprojection {{
     float4 along_x;
     float4 along_y;
     float4 settings;
+    float4 jitter;
 }};
 [[vk::push_constant]] ConstantBuffer<Reprojection> before;
 
@@ -188,9 +190,15 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float4 current = {FINISH_LIGHT_BINDING}.Load(int3(pixel, 0));
     float kept_share = before.settings.z;
     if (kept_share <= 0.0) return current;
-    // The spread of the colours around the pixel this frame, the history is clipped to.
+    float exposure = before.settings.w;
+    // The spread of the colours around the pixel this frame, the history is clipped to; and this
+    // frame's light at the pixel's own centre, its neighbours each weighed by how near the point
+    // it drew, moved by the jitter, lies to that centre, as a Blackman-Harris filter fitted by a
+    // Gaussian weighs it, and by its brightness, so a bright edge is smoothed as it is seen.
     float4 sum = 0.0;
     float4 squares = 0.0;
+    float4 filtered = 0.0;
+    float filtered_weight = 0.0;
     for (int y = -1; y <= 1; y++) {{
         for (int x = -1; x <= 1; x++) {{
             int2 at = clamp(pixel + int2(x, y), int2(0, 0), int2(width, height) - 1);
@@ -198,8 +206,13 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
             float4 seen = float4(to_ycocg(there.rgb), there.a);
             sum += seen;
             squares += seen * seen;
+            float2 apart_here = float2(float(x), float(y)) - before.jitter.xy;
+            float weight = exp(-2.29 * dot(apart_here, apart_here)) / (1.0 + brightness(there.rgb) * exposure);
+            filtered += there * weight;
+            filtered_weight += weight;
         }}
     }}
+    current = filtered / max(filtered_weight, 1e-6);
     float4 mean = sum / 9.0;
     float4 spread = sqrt(max(squares / 9.0 - mean * mean, 0.0));
     // Where the point drawn here was the frame before: the far depth for the sky.
@@ -225,7 +238,6 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     // A camera card's video, live, takes none of the frames before.
     float shown = saturate({FINISH_SHOWN_BINDING}.Load(int3(pixel, 0)).r);
     float current_share = lerp(1.0 - kept_share, 1.0, shown);
-    float exposure = before.settings.w;
     float current_weight = current_share / (1.0 + brightness(current.rgb) * exposure);
     float kept_weight = (1.0 - current_share) / (1.0 + brightness(kept.rgb) * exposure);
     return (current * current_weight + kept * kept_weight) / max(current_weight + kept_weight, 1e-6);
@@ -414,9 +426,11 @@ class PictureFinish:
         self._drawn_last = 1 - self._drawn_last
         drawing = self.history[f"history {self._drawn_last}"]
         if before is None:
-            constants = anti_aliasing_push_constants(view, view, 0.0, exposure)
+            constants = anti_aliasing_push_constants(view, view, 0.0, exposure, jitter_of(self._frame))
         else:
-            constants = anti_aliasing_push_constants(view, before, 1.0 - CURRENT_SHARE, exposure)
+            constants = anti_aliasing_push_constants(
+                view, before, 1.0 - CURRENT_SHARE, exposure, jitter_of(self._frame)
+            )
         self._viewed_before = view
         self._frame += 1
         return [

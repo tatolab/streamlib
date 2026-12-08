@@ -356,7 +356,7 @@ def SceneRender(
     ] = Input(True),
     bloom_strength: Input[
         Annotated[float, NumberRange(minimum=0.0), Description("How strongly bright light glows."), Label("Bloom strength")]
-    ] = Input(0.3),
+    ] = Input(0.1),
     bloom_threshold: Input[
         Annotated[
             float,
