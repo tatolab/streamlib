@@ -742,6 +742,7 @@ fn a_slot_allocated_across_the_helpers_teardown_is_handed_back_for_release() {
         &WhatAHelperPlacedNodeReaches::default(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             mip_level_count: None,
+            texture_shape: None,
             request_id: "req-fresh-slot".to_string(),
             width: descriptor.width,
             height: descriptor.height,
