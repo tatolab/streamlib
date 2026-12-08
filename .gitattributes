@@ -13,3 +13,6 @@ runtime/streamlib-media-builtins/tests/golden_graphs/*.json -text
 
 # Raw RGBA pixels the test pattern bakes into the binary, read byte for byte.
 runtime/streamlib-media-builtins/src/test_pattern_assets/*.rgba binary
+
+# The area lights' fitted table, 16-bit floats read byte for byte.
+packages/tatolab-scene/python/tatolab/scene/area_light_table.f16 binary

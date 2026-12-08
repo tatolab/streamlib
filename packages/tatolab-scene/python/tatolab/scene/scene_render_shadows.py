@@ -97,13 +97,14 @@ class ShadowedLight:
 
     @property
     def power(self) -> float:
-        """How much light it gives, up to a constant: its intensity times the area it shines
-        from. A distant light outshines every other."""
+        """How brightly it shines along its axis, up to a constant: a sphere light's record holds
+        that, and a rect or disk light's radiance times the area it shines from. A distant light
+        outshines every other."""
         radius = max(self.size, 0.01)
         if self.kind == DISTANT:
             return math.inf
         if self.kind == SPHERE:
-            return self.intensity * 4.0 * math.pi * radius * radius
+            return self.intensity
         if self.kind == RECT:
             # The record holds half the square root of its area.
             return self.intensity * 4.0 * radius * radius

@@ -334,7 +334,13 @@ impl InputReader<'_> {
             .filter(|resolved| !resolved.is_empty())
             .unwrap_or_else(|| file.asset_path())
             .to_owned();
-        let Some(texture) = self.texture_index(&resolved)? else {
+        let Some(texture) = texture_index(
+            &resolved,
+            self.textures,
+            self.textures_by_path,
+            self.decoded,
+            self.unreadable_textures,
+        ) else {
             return Ok(None);
         };
         if self.texture_coordinates_primvar.is_none() {
@@ -384,39 +390,44 @@ impl InputReader<'_> {
             wrap: [wrap("inputs:wrapS"), wrap("inputs:wrapT")],
         }))
     }
+}
 
-    /// The index of the texture at `resolved`, decoding it the first time the stage reads it,
-    /// or `None` for one that cannot be read or decoded.
-    fn texture_index(&mut self, resolved: &str) -> Result<Option<usize>, SceneRefusal> {
-        if let Some(&index) = self.textures_by_path.get(resolved) {
-            return Ok(Some(index));
-        }
-        let decoded = self
-            .decoded
-            .by_path
-            .entry(resolved.to_owned())
-            .or_insert_with(|| super::decoded_textures::decoded_texture(resolved));
-        let texture = match decoded {
-            Ok(texture) => texture.clone(),
-            Err(reason) => {
-                if !self
-                    .unreadable_textures
-                    .iter()
-                    .any(|unreadable| unreadable.path == resolved)
-                {
-                    self.unreadable_textures.push(UnreadableTexture {
-                        path: resolved.to_owned(),
-                        reason: reason.clone(),
-                    });
-                }
-                return Ok(None);
-            }
-        };
-        self.textures.push(texture);
-        let index = self.textures.len() - 1;
-        self.textures_by_path.insert(resolved.to_owned(), index);
-        Ok(Some(index))
+/// The index in `textures` of the texture at `resolved`, decoding it the first time the stage
+/// reads it, or `None` for one that cannot be read or decoded, which is recorded in
+/// `unreadable_textures` with why.
+pub fn texture_index(
+    resolved: &str,
+    textures: &mut Vec<DrawnTexture>,
+    textures_by_path: &mut HashMap<String, usize>,
+    decoded: &mut DecodedTextures,
+    unreadable_textures: &mut Vec<UnreadableTexture>,
+) -> Option<usize> {
+    if let Some(&index) = textures_by_path.get(resolved) {
+        return Some(index);
     }
+    let decoded = decoded
+        .by_path
+        .entry(resolved.to_owned())
+        .or_insert_with(|| super::decoded_textures::decoded_texture(resolved));
+    let texture = match decoded {
+        Ok(texture) => texture.clone(),
+        Err(reason) => {
+            if !unreadable_textures
+                .iter()
+                .any(|unreadable| unreadable.path == resolved)
+            {
+                unreadable_textures.push(UnreadableTexture {
+                    path: resolved.to_owned(),
+                    reason: reason.clone(),
+                });
+            }
+            return None;
+        }
+    };
+    textures.push(texture);
+    let index = textures.len() - 1;
+    textures_by_path.insert(resolved.to_owned(), index);
+    Some(index)
 }
 
 /// The name of the primvar the texture read `texture_prim` takes its coordinates from, through

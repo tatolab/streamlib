@@ -67,8 +67,23 @@ pub fn drawn_light(
         .ok()
         .flatten()
         .map_or([1.0; 3], |color| [color.x, color.y, color.z]);
-    let intensity = number(prim, "inputs:intensity").unwrap_or(1.0)
+    let radiance = number(prim, "inputs:intensity").unwrap_or(1.0)
         * 2f32.powf(number(prim, "inputs:exposure").unwrap_or(0.0));
+    // A light that normalizes its power gives the same power whatever its size.
+    let normalized = bool_of(&prim.attribute("inputs:normalize")).unwrap_or(false);
+    let intensity = match kind {
+        DrawnLightKind::Rect { width, height } if normalized && width * height > 0.0 => {
+            radiance / (width * height)
+        }
+        DrawnLightKind::Disk { radius } if normalized && radius > 0.0 => {
+            radiance / (std::f32::consts::PI * radius * radius)
+        }
+        // A sphere shines in each direction its radiance times the disk it shows, which over its
+        // surface's area is a quarter of its intensity; a point has no area, and shines as that.
+        DrawnLightKind::Sphere { radius } if normalized || radius <= 0.0 => radiance / 4.0,
+        DrawnLightKind::Sphere { radius } => radiance * std::f32::consts::PI * radius * radius,
+        _ => radiance,
+    };
     Ok(Some(DrawnLight {
         path: prim.path().to_string(),
         kind,
@@ -77,7 +92,26 @@ pub fn drawn_light(
         intensity,
         cone_angle_degrees: number(prim, "inputs:shaping:cone:angle")
             .filter(|angle| *angle < 180.0),
+        cone_softness: number(prim, "inputs:shaping:cone:softness")
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0),
+        texture: None,
     }))
+}
+
+/// The path of the image the rect light `prim` shows across its face, as resolved, if it names
+/// one.
+pub fn rect_light_image(prim: &usd::Prim) -> Option<String> {
+    let file = prim
+        .attribute("inputs:texture:file")
+        .get::<openusd::sdf::AssetPath>()
+        .ok()
+        .flatten()?;
+    let resolved = file
+        .resolved_path()
+        .filter(|resolved| !resolved.is_empty())
+        .unwrap_or_else(|| file.asset_path());
+    (!resolved.is_empty()).then(|| resolved.to_owned())
 }
 
 fn token(prim: &usd::Prim, name: &str) -> Option<String> {

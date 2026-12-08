@@ -1,0 +1,175 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A rect or disk light's record holds the face it shines from, as the halves of its sides
+//! along the light's +X and +Y in the stage's space; one that normalizes its power holds its
+//! intensity over its area; and a rect light's image is read into the atlas, its record naming
+//! where, or named with why where it cannot be read. A sphere light's record holds how much it
+//! shines in each direction, as USD and Cycles light it.
+
+use std::io::Cursor;
+use std::path::Path;
+
+use _native::drawing_textures::{DrawingTextures, EarlierLayout, TEXELS_PER_LIGHT};
+use _native::scene_drawing::{DrawnLightKind, SceneDrawing};
+use _native::scene_stage::SceneStage;
+
+/// A 2x2 image, its left column red and its right one blue: two rows, since the atlas names a
+/// texture from the centre of its first texel to the centre of its last, which one row leaves
+/// no height between.
+fn a_red_and_blue_png() -> Vec<u8> {
+    let red_then_blue = [255, 0, 0, 255, 0, 0, 255, 255];
+    let image = image::RgbaImage::from_raw(2, 2, red_then_blue.repeat(2)).unwrap();
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+/// The drawing of a stage holding `lights`, with `screen.png` written beside it.
+fn drawing_of(folder: &Path, lights: &str) -> SceneDrawing {
+    std::fs::write(folder.join("screen.png"), a_red_and_blue_png()).unwrap();
+    let layer = folder.join("lit.usda");
+    std::fs::write(
+        &layer,
+        format!(
+            "#usda 1.0\n(\n    defaultPrim = \"World\"\n    upAxis = \"Y\"\n)\n\n\
+             def Xform \"World\"\n{{\n{lights}\n}}\n"
+        ),
+    )
+    .unwrap();
+    SceneStage::open(&layer, "", &folder.join("scratch"))
+        .unwrap()
+        .drawing()
+        .unwrap()
+}
+
+/// The texels of light `light`'s record.
+fn record_of(textures: &DrawingTextures, light: usize) -> Vec<[f32; 4]> {
+    let first = textures.first_light_texel + light * TEXELS_PER_LIGHT;
+    (first..first + TEXELS_PER_LIGHT)
+        .map(|texel| {
+            std::array::from_fn(|component| textures.records.texels[texel * 4 + component])
+        })
+        .collect()
+}
+
+fn rounded(texel: [f32; 4]) -> [f32; 4] {
+    texel.map(|value| (value * 1e4).round() / 1e4 + 0.0)
+}
+
+#[test]
+fn a_rect_light_holds_its_face_turned_and_scaled_as_it_stands() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = drawing_of(
+        folder.path(),
+        "    def RectLight \"Strip\"\n    {\n        float inputs:width = 2\n        \
+         float inputs:height = 0.5\n        float inputs:intensity = 3\n        \
+         double3 xformOp:translate = (1, 2, 3)\n        \
+         float3 xformOp:rotateXYZ = (0, 90, 0)\n        \
+         float3 xformOp:scale = (1, 2, 1)\n        \
+         uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:rotateXYZ\", \"xformOp:scale\"]\n    }\n",
+    );
+    assert_eq!(drawing.lights.len(), 1);
+    assert_eq!(drawing.lights[0].texture, None);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = record_of(&textures, 0);
+    assert_eq!(
+        record[0][..2],
+        [2.0, 3.0],
+        "a rect light that does not normalize keeps its intensity"
+    );
+    assert_eq!(rounded(record[2]), [1.0, 2.0, 3.0, 0.0]);
+    // A quarter turn about Y takes its +X to -Z and its -Z, which it faces, to -X.
+    assert_eq!(rounded(record[3]), [-1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(rounded(record[4]), [0.0, 0.0, -1.0, 0.0]);
+    // Its height doubled by its scale along its own +Y.
+    assert_eq!(rounded(record[5]), [0.0, 0.5, 0.0, 0.0]);
+    assert_eq!(record[6], [0.0; 4], "it shows no image");
+}
+
+#[test]
+fn a_light_that_normalizes_its_power_holds_its_intensity_over_its_area() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = drawing_of(
+        folder.path(),
+        "    def RectLight \"Panel\"\n    {\n        float inputs:width = 2\n        \
+         float inputs:height = 0.5\n        float inputs:intensity = 3\n        \
+         bool inputs:normalize = 1\n    }\n    \
+         def DiskLight \"Can\"\n    {\n        float inputs:radius = 0.5\n        \
+         float inputs:intensity = 3\n        bool inputs:normalize = 1\n    }\n",
+    );
+    let panel = &drawing.lights[0];
+    assert_eq!(panel.intensity, 3.0);
+    let can = &drawing.lights[1];
+    assert!(matches!(can.kind, DrawnLightKind::Disk { radius } if radius == 0.5));
+    assert!(
+        (can.intensity - 3.0 / (std::f32::consts::PI * 0.25)).abs() < 1e-5,
+        "{can:?}"
+    );
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = record_of(&textures, 1);
+    // A disk's half sides are its radius each way.
+    assert_eq!(rounded(record[4]), [0.5, 0.0, 0.0, 0.0]);
+    assert_eq!(rounded(record[5]), [0.0, 0.5, 0.0, 0.0]);
+}
+
+#[test]
+fn a_rect_light_s_image_is_read_into_the_atlas_and_its_record_says_where() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = drawing_of(
+        folder.path(),
+        "    def RectLight \"Screen\"\n    {\n        \
+         asset inputs:texture:file = @./screen.png@\n    }\n",
+    );
+    assert!(
+        drawing.unreadable_textures.is_empty(),
+        "{:?}",
+        drawing.unreadable_textures
+    );
+    let texture = drawing.lights[0]
+        .texture
+        .expect("the screen's image is read");
+    assert!(drawing.textures[texture].path.ends_with("screen.png"));
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = record_of(&textures, 0);
+    assert_eq!(record[4][3], 1.0, "an eight-bit image is sRGB");
+    assert_eq!(record[6], textures.atlas.rectangles[texture]);
+    assert!(record[6][2] > 0.0 && record[6][3] > 0.0, "{:?}", record[6]);
+}
+
+#[test]
+fn a_rect_light_s_image_that_cannot_be_read_is_named_and_the_light_shines_plain() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = drawing_of(
+        folder.path(),
+        "    def RectLight \"Screen\"\n    {\n        \
+         asset inputs:texture:file = @./missing.png@\n    }\n",
+    );
+    assert_eq!(drawing.lights[0].texture, None);
+    assert_eq!(drawing.unreadable_textures.len(), 1);
+    assert!(drawing.unreadable_textures[0].path.ends_with("missing.png"));
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    assert_eq!(record_of(&textures, 0)[6], [0.0; 4]);
+}
+
+#[test]
+fn a_sphere_light_shines_its_radiance_times_its_disk_or_a_quarter_of_its_intensity_normalized() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = drawing_of(
+        folder.path(),
+        "    def SphereLight \"Bulb\"\n    {\n        float inputs:radius = 0.1\n        \
+         float inputs:intensity = 30\n    }\n    \
+         def SphereLight \"Normalized\"\n    {\n        float inputs:radius = 0.1\n        \
+         float inputs:intensity = 30\n        bool inputs:normalize = 1\n    }\n    \
+         def SphereLight \"Point\"\n    {\n        bool treatAsPoint = 1\n        \
+         float inputs:intensity = 30\n    }\n",
+    );
+    let intensities: Vec<f32> = drawing.lights.iter().map(|light| light.intensity).collect();
+    assert!(
+        (intensities[0] - 30.0 * std::f32::consts::PI * 0.01).abs() < 1e-5,
+        "{intensities:?}"
+    );
+    assert_eq!(intensities[1..], [7.5, 7.5]);
+}

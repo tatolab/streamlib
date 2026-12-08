@@ -115,7 +115,7 @@ pub struct SceneDrawing {
     pub meshes: Vec<DrawnMesh>,
     /// Every material a mesh is bound to; a mesh names one by its index here.
     pub materials: Vec<DrawnMaterial>,
-    /// Every texture a material reads; a material names one by its index here.
+    /// Every texture a material or a rect light reads; each names one by its index here.
     pub textures: Vec<DrawnTexture>,
     /// Every light the stage shows.
     pub lights: Vec<DrawnLight>,
@@ -363,10 +363,19 @@ pub struct DrawnLight {
     /// The transform the light composes to; it faces its -Z.
     pub world: Mat4d,
     pub color: [f32; 3],
-    /// Its intensity scaled by two to the power of its exposure.
+    /// How bright it is: its intensity scaled by two to the power of its exposure, as the
+    /// radiance a rect or disk light sends from its face, divided by its area where it normalizes
+    /// its power, and as how much a sphere light shines in each direction, the radiance times
+    /// the disk it shows, which is a quarter of its intensity where it normalizes or is a point.
     pub intensity: f32,
     /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
     pub cone_angle_degrees: Option<f32>,
+    /// How far in from its cone's edge a spot light fades in, as a share of the cone: 0 for a
+    /// hard edge.
+    pub cone_softness: f32,
+    /// The index in `textures` of the image a rect light shows across its face, if it names one
+    /// that can be read.
+    pub texture: Option<usize>,
 }
 
 /// The camera a renderer looks through: where it is, which way it looks (its -Z) and its lens.
@@ -544,7 +553,18 @@ pub(crate) fn drawing_of_the_stage(
                 drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
             }
             light_type => {
-                if let Some(light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
+                if let Some(mut light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
+                    if matches!(light.kind, DrawnLightKind::Rect { .. })
+                        && let Some(resolved) = lights_and_camera::rect_light_image(&prim)
+                    {
+                        light.texture = drawn_materials::texture_index(
+                            &resolved,
+                            &mut drawing.textures,
+                            &mut textures_by_path,
+                            decoded,
+                            &mut drawing.unreadable_textures,
+                        );
+                    }
                     if drawing.environment.is_none()
                         && matches!(light.kind, DrawnLightKind::Dome { .. })
                     {

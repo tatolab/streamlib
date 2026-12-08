@@ -1,0 +1,80 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The texels each light takes in the records texture.
+
+use super::{LaidOutEnvironment, Texel, flag};
+use crate::scene_drawing::{DrawnLightKind, SceneDrawing};
+
+/// How many texels a light takes in the records texture: its kind and size, its colour and
+/// whether it is lit from the environment's image, where it is and its cone's softness, which way
+/// it faces, the two half sides of a rect or disk light's face with whether its image is sRGB,
+/// and where that image sits in the atlas.
+pub const TEXELS_PER_LIGHT: usize = 7;
+
+/// The kind number a light record starts with, and the size it holds beside it.
+fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
+    match kind {
+        DrawnLightKind::Distant => (0.0, 0.0),
+        DrawnLightKind::Sphere { radius } => (1.0, radius),
+        DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0),
+        DrawnLightKind::Disk { radius } => (3.0, radius),
+        DrawnLightKind::Dome { .. } => (4.0, 0.0),
+    }
+}
+
+/// Pushes each of the drawing's lights' texels onto `records`, the dome light `environment` is
+/// laid out from lit from its image, and a light's image found by where `rectangles` places it
+/// in the atlas.
+pub(super) fn push_light_records(
+    records: &mut Vec<Texel>,
+    drawing: &SceneDrawing,
+    environment: Option<&LaidOutEnvironment>,
+    rectangles: &[[f32; 4]],
+) {
+    for (index, light) in drawing.lights.iter().enumerate() {
+        let (kind, size) = light_kind_and_size(light.kind);
+        let cone = light
+            .cone_angle_degrees
+            .map_or(-2.0, |degrees| degrees.to_radians().cos());
+        records.push([kind, light.intensity, cone, size]);
+        let [r, g, b] = light.color;
+        // The dome light the environment's image is of is lit from it.
+        let lit_from_the_image = environment.is_some_and(|lit| lit.light == index);
+        records.push([r, g, b, flag(lit_from_the_image)]);
+        let at = light.world.transform([0.0; 3].into());
+        // Beside where it is, how softly its cone's edge fades in.
+        records.push([at.x as f32, at.y as f32, at.z as f32, light.cone_softness]);
+        // A light faces its -Z.
+        let facing = light
+            .world
+            .transform_dir([0.0, 0.0, -1.0].into())
+            .normalize();
+        records.push([facing.x as f32, facing.y as f32, facing.z as f32, 0.0]);
+        // The face a rect or disk light shines from, by the halves of its sides along the
+        // light's +X and +Y: a disk's are its radius.
+        let half_sides = match light.kind {
+            DrawnLightKind::Rect { width, height } => [width / 2.0, height / 2.0],
+            DrawnLightKind::Disk { radius } => [radius, radius],
+            _ => [0.0, 0.0],
+        };
+        let image = light
+            .texture
+            .and_then(|texture| Some((drawing.textures.get(texture)?, *rectangles.get(texture)?)));
+        let srgb = image.is_some_and(|(texture, _)| !texture.texels.is_float());
+        let across = light
+            .world
+            .transform_dir([f64::from(half_sides[0]), 0.0, 0.0].into());
+        records.push([
+            across.x as f32,
+            across.y as f32,
+            across.z as f32,
+            flag(srgb),
+        ]);
+        let up = light
+            .world
+            .transform_dir([0.0, f64::from(half_sides[1]), 0.0].into());
+        records.push([up.x as f32, up.y as f32, up.z as f32, 0.0]);
+        records.push(image.map_or([0.0; 4], |(_, rectangle)| rectangle));
+    }
+}

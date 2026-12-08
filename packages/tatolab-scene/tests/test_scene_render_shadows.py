@@ -82,7 +82,7 @@ def the_lit_room(tmp_path: Path) -> str:
 def test_the_most_powerful_lights_cast_a_shadow_while_their_tiles_fit_in_the_atlas():
     # Three bulbs take six tiles each: the third does not fit beside the first two.
     bulbs = [a_light(index, SPHERE, intensity) for index, intensity in enumerate((1.0, 30.0, 20.0))]
-    spot = a_light(3, SPHERE, 0.5, cone_cosine=math.cos(math.radians(35.0)))
+    spot = a_light(3, SPHERE, 0.05, cone_cosine=math.cos(math.radians(35.0)))
     panel = a_light(4, RECT, 0.1, size=0.5)
 
     chosen = shadowed([*bulbs, spot, panel])
