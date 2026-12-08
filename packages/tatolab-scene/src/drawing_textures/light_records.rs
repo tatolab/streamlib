@@ -3,8 +3,7 @@
 
 //! The texels each light takes in the records texture.
 
-use super::environment::laid_out_environment;
-use super::{Texel, flag};
+use super::{LaidOutEnvironment, Texel, flag};
 use crate::scene_drawing::{DrawnLightKind, SceneDrawing};
 
 /// How many texels a light takes in the records texture: its kind and size, its colour and
@@ -24,14 +23,15 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
     }
 }
 
-/// Pushes each of the drawing's lights' texels onto `records`, its image found by where
-/// `rectangles` places it in the atlas.
+/// Pushes each of the drawing's lights' texels onto `records`, the dome light `environment` is
+/// laid out from lit from its image, and a light's image found by where `rectangles` places it
+/// in the atlas.
 pub(super) fn push_light_records(
     records: &mut Vec<Texel>,
     drawing: &SceneDrawing,
+    environment: Option<&LaidOutEnvironment>,
     rectangles: &[[f32; 4]],
 ) {
-    let environment = laid_out_environment(drawing);
     for (index, light) in drawing.lights.iter().enumerate() {
         let (kind, size) = light_kind_and_size(light.kind);
         let cone = light
@@ -40,7 +40,7 @@ pub(super) fn push_light_records(
         records.push([kind, light.intensity, cone, size]);
         let [r, g, b] = light.color;
         // The dome light the environment's image is of is lit from it.
-        let lit_from_the_image = environment.as_ref().is_some_and(|lit| lit.light == index);
+        let lit_from_the_image = environment.is_some_and(|lit| lit.light == index);
         records.push([r, g, b, flag(lit_from_the_image)]);
         let at = light.world.transform([0.0; 3].into());
         // Beside where it is, how softly its cone's edge fades in.

@@ -35,6 +35,7 @@ use openusd::gf::{Mat4d, Range3d};
 pub use atlas::{ATLAS_GUTTER, ATLAS_MIP_LEVELS, AtlasTexels, PackedAtlas};
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 pub use environment::LaidOutEnvironment;
+use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};
 use laid_out_vertices::GridCorners;
@@ -874,7 +875,8 @@ impl DrawingTextures {
         }
 
         let first_light_texel = records.len();
-        light_records::push_light_records(&mut records, drawing, rectangles);
+        let environment = laid_out_environment(drawing);
+        light_records::push_light_records(&mut records, drawing, environment.as_ref(), rectangles);
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
