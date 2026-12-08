@@ -108,7 +108,7 @@ def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names
     states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     (draw,) = colour_kernel.draws
     copied = dict(ctx.gpu_limited_access.copies)
     assert draw["bindings"]["card_video_0"] is copied["guest-video"]
@@ -158,7 +158,7 @@ def test_an_element_past_the_image_slots_is_warned_of_and_not_drawn(
 
 def test_the_colour_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do_not_blend():
     _, ctx, _, _, _ = a_scene_render()
-    colour_kernel, depth_kernel, pick_kernel = ctx.gpu_full_access.kernels
+    colour_kernel, depth_kernel, pick_kernel = ctx.gpu_full_access.kernels[:3]
 
     assert colour_kernel.arguments["color_blend"] == {
         "src_color_factor": "src_alpha",

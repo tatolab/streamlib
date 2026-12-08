@@ -5,7 +5,10 @@
 
 use openusd::{gf, usd};
 
-use super::{DrawnCamera, DrawnLight, DrawnLightKind, bool_of, number_of, world_transform};
+use super::{
+    DecodedTextures, DrawnCamera, DrawnLight, DrawnLightKind, DrawnTexture, UnreadableTexture,
+    UpAxis, bool_of, number_of, up_axis_of, world_transform,
+};
 use crate::scene_refusal::SceneRefusal;
 
 /// A camera's focal length where it has none authored, as USD's schema defaults it.
@@ -49,7 +52,13 @@ pub fn drawn_light(
         "DiskLight" => DrawnLightKind::Disk {
             radius: number(prim, "inputs:radius").unwrap_or(0.5),
         },
-        "DomeLight" => DrawnLightKind::Dome,
+        "DomeLight" => DrawnLightKind::Dome {
+            pole_is_z: match token(prim, "poleAxis").as_deref() {
+                Some("Z") => true,
+                Some("Y") => false,
+                _ => up_axis_of(stage) == UpAxis::Z,
+            },
+        },
         _ => return Ok(None),
     };
     let color = prim
@@ -69,6 +78,60 @@ pub fn drawn_light(
         cone_angle_degrees: number(prim, "inputs:shaping:cone:angle")
             .filter(|angle| *angle < 180.0),
     }))
+}
+
+fn token(prim: &usd::Prim, name: &str) -> Option<String> {
+    prim.attribute(name)
+        .get::<openusd::tf::Token>()
+        .ok()
+        .flatten()
+        .map(|token| token.as_str().to_owned())
+}
+
+/// The latitude-longitude image the dome light `prim` names, decoded the first time the stage
+/// reads it, or `None` for a dome with no image or one that cannot be read, which is recorded
+/// in `unreadable_textures` with why.
+pub fn dome_image(
+    prim: &usd::Prim,
+    decoded: &mut DecodedTextures,
+    unreadable_textures: &mut Vec<UnreadableTexture>,
+) -> Option<DrawnTexture> {
+    let file = prim
+        .attribute("inputs:texture:file")
+        .get::<openusd::sdf::AssetPath>()
+        .ok()
+        .flatten()?;
+    let resolved = file
+        .resolved_path()
+        .filter(|resolved| !resolved.is_empty())
+        .unwrap_or_else(|| file.asset_path())
+        .to_owned();
+    let read = match token(prim, "inputs:texture:format").as_deref() {
+        None | Some("automatic" | "latlong") => decoded
+            .by_path
+            .entry(resolved.clone())
+            .or_insert_with(|| super::decoded_textures::decoded_texture(&resolved))
+            .clone(),
+        Some(format) => Err(format!(
+            "its dome light lays it out as {format}, and a dome light is drawn from a latlong \
+             image"
+        )),
+    };
+    match read {
+        Ok(texture) => Some(texture),
+        Err(reason) => {
+            if !unreadable_textures
+                .iter()
+                .any(|unreadable| unreadable.path == resolved)
+            {
+                unreadable_textures.push(UnreadableTexture {
+                    path: resolved,
+                    reason,
+                });
+            }
+            None
+        }
+    }
 }
 
 /// The camera `prim`, with USD's defaults for what it leaves unauthored.

@@ -15,6 +15,12 @@ from __future__ import annotations
 import struct
 
 from . import _native
+from .scene_render_environment import (
+    DFG_BINDING,
+    IRRADIANCE_BINDING,
+    SPECULAR_BINDING,
+    SPECULAR_LEVELS,
+)
 
 #: `float4 clip_column_0..3; float3 eye; uint light_count; float3 forward; uint
 #: first_material_texel; uint first_light_texel; float near; float far; uint flags; float
@@ -58,6 +64,8 @@ def pack_card_slots(slot_of_card: "dict[int, int]") -> "tuple[int, int]":
 DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
 #: The binding of the face points the vertex stage lays each live face's grid over.
 FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
+#: The bindings of the cubes and table the colour pass lights a dome light's image with.
+ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
 
 _CARD_BINDINGS_SLANG = "\n".join(
     f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
@@ -132,6 +140,11 @@ THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
 static const uint FLAG_Z_UP = 2u;
 static const float PI = 3.14159265358979;
+
+// How the texture coordinates change from one pixel to the next across and down: `ddx` then
+// `ddy`, taken at the top of each fragment stage, where every pixel of a quad runs, so a
+// material's texture read picks its mip level from them wherever it is read.
+static float4 st_slopes;
 
 float4 texel_of(Sampler2D data, uint index) {
     return data.Load(int3(int(index % DATA_TEXTURE_WIDTH), int(index / DATA_TEXTURE_WIDTH), 0));
@@ -222,7 +235,10 @@ float4 material_input(uint at, float2 st) {
     if (!black_across && !black_down) {
         // USD's coordinates start at an image's bottom, the atlas's rows at its top.
         float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
-        texel = atlas.SampleLevel(rectangle.xy + within * rectangle.zw, 0.0);
+        // Read through the mip level the coordinates' slopes call for, which the gutter round
+        // each texture in the atlas keeps from blending in its neighbour.
+        texel = atlas.SampleGrad(rectangle.xy + within * rectangle.zw, st_slopes.xy * rectangle.zw,
+                                 st_slopes.zw * rectangle.zw);
     }
     if (read_mode.y > 0.5) {
         texel.rgb = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));
@@ -655,6 +671,35 @@ float3 fresnel_schlick(float cosine, float3 f0) {
     return f0 + (1.0 - f0) * pow(1.0 - saturate(cosine), 5.0);
 }
 
+[[vk::binding(THE_SPECULAR_BINDING_NUMBER, 0)]] SamplerCube THE_SPECULAR_BINDING;
+[[vk::binding(THE_IRRADIANCE_BINDING_NUMBER, 0)]] SamplerCube THE_IRRADIANCE_BINDING;
+[[vk::binding(THE_DFG_BINDING_NUMBER, 0)]] Sampler2D THE_DFG_BINDING;
+static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
+
+// The light a dome reflects towards the eye and scatters off the surface, by the split sum
+// Filament lights an image with: the light around the reflected direction, prefiltered for the
+// surface's roughness, scaled and biased by the table of F0's share, and the light over the
+// hemisphere for the diffuse part. A dome lit from its image reads it from the cubes in the
+// stage's space; one without an image, or the soft light a scene without lights is lit by,
+// sends `radiance` from every direction.
+float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, float3 diffuse,
+                      float3 f0, float roughness) {
+    float n_dot_v = saturate(dot(n, v));
+    float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
+    float3 reflected_light = radiance;
+    float3 scattered_light = radiance;
+    if (from_the_image) {
+        float3 r = reflect(-v, n);
+        float level = (SPECULAR_LEVELS - 1.0) * roughness * (2.0 - roughness);
+        reflected_light *= THE_SPECULAR_BINDING.SampleLevel(r, level).rgb;
+        scattered_light *= THE_IRRADIANCE_BINDING.SampleLevel(n, 0.0).rgb;
+    }
+    // The light the single-scattering lobe loses comes back as Filament's multiple-scattering
+    // compensation does.
+    float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
+    return diffuse * scattered_light + reflected_light * (f0 * dfg.x + dfg.y) * compensation;
+}
+
 // The light reflected towards the eye from one light arriving along `l` with `radiance`.
 float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, float3 f0, float alpha) {
     float n_dot_l = dot(n, l);
@@ -668,6 +713,7 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
 }
 
 float4 main(VertexToFragment fragment) : SV_Target0 {
+    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     if (fragment.kind == GRID_KIND_OCCLUDER) {
         // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
@@ -724,24 +770,26 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
     float alpha = max(roughness * roughness, 0.002);
     float3 f0 = lerp(float3(0.04, 0.04, 0.04), base, metallic);
     float3 diffuse = base * (1.0 - metallic);
-    float3 ambient = float3(0.0, 0.0, 0.0);
     float3 colour = float3(0.0, 0.0, 0.0);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
         // a key light from above the camera.
         float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
-        ambient = float3(0.6, 0.6, 0.6);
+        colour += dome_reflected(n, v, float3(0.6, 0.6, 0.6), false, diffuse, f0, roughness)
+                * occlusion;
         colour += reflected(n, v, normalize(-view.forward + up * 0.6), float3(2.4, 2.4, 2.4),
                             diffuse, f0, alpha);
     }
     for (uint light = 0u; light < view.light_count; light++) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
         float4 kind_intensity_cone_size = texel_of(records, at);
-        float3 radiance = texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
+        float4 colour_from_the_image = texel_of(records, at + 1);
+        float3 radiance = colour_from_the_image.rgb * kind_intensity_cone_size.y;
         float3 position = texel_of(records, at + 2).xyz;
         float3 facing = texel_of(records, at + 3).xyz;
         if (kind_intensity_cone_size.x > 3.5) {
-            ambient += radiance;
+            colour += dome_reflected(n, v, radiance, colour_from_the_image.w > 0.5, diffuse, f0,
+                                     roughness) * occlusion;
             continue;
         }
         float3 l = -facing;
@@ -757,18 +805,23 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
         }
         colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
     }
-    float3 ambient_specular = fresnel_schlick(max(dot(n, v), 0.0), f0) * (1.0 - roughness * 0.7);
-    colour += ambient * (diffuse + ambient_specular * 0.5) * occlusion;
     colour = colour * view.exposure + emissive;
     colour = saturate(colour);
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     return float4(linear_to_srgb(colour.r), linear_to_srgb(colour.g), linear_to_srgb(colour.b),
                   blended_opacity(fragment));
 }
-""".replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY))
+""".replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY)).replace(
+    "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)
+).replace("THE_IRRADIANCE_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING + 1)).replace(
+    "THE_DFG_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING + 2)
+).replace("THE_SPECULAR_BINDING", SPECULAR_BINDING).replace(
+    "THE_IRRADIANCE_BINDING", IRRADIANCE_BINDING
+).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0")
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
 float main(VertexToFragment fragment) : SV_Target0 {
+    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     // A card's shadow is how light falls, a background is behind everything, and an occluder
     // is not seen: none is something drawn at a depth.
@@ -786,6 +839,7 @@ SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
 // Which mesh is drawn at each pixel, as the colour pass draws it: its index in the drawing plus
 // one, and 0 where none is.
 float main(VertexToFragment fragment) : SV_Target0 {
+    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     if (!stands_in_the_scene(fragment)) discard;
     return fragment.mesh;

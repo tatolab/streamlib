@@ -52,6 +52,13 @@ from tatolab.stream import (
 )
 
 from . import _native
+from .scene_render_atlas import AtlasKernels
+from .scene_render_environment import (
+    SPECULAR_BINDING,
+    TRILINEAR,
+    EnvironmentKernels,
+    EnvironmentLight,
+)
 from .scene_render_face_points import FacePoints
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_time_samples import CameraTimeSamplesPlayed
@@ -111,6 +118,10 @@ DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 #: whose one pixel under the pick is read back.
 PICK_TEXTURE_FORMAT = "r32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
+
+#: How far a texture seen at a grazing angle is filtered along its slope: the most a GPU the
+#: runtime draws on takes.
+ATLAS_ANISOTROPY = 16
 
 #: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
 #: transparent, over what is drawn before it; everything else it draws is opaque.
@@ -457,13 +468,17 @@ def SceneRender(
         "vertex_input": VERTEX_INPUT,
         "depth_test": "less",
         "cull_mode": "none",
+        "samplers": {"atlas": {**TRILINEAR, "anisotropy": ATLAS_ANISOTROPY}},
     }
     colour_kernel = ctx.gpu_full_access.create_graphics_kernel(
         color_attachment_formats=[RENDER_TEXTURE_FORMAT],
         fragment_source=SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
         color_blend=COLOUR_BLEND,
         label="scene-render-colour",
-        **kernel_arguments,
+        **{
+            **kernel_arguments,
+            "samplers": {**kernel_arguments["samplers"], SPECULAR_BINDING: TRILINEAR},
+        },
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
         color_attachment_formats=[DEPTH_TEXTURE_FORMAT],
@@ -477,6 +492,8 @@ def SceneRender(
         label="scene-render-pick",
         **kernel_arguments,
     )
+    atlas_kernels = AtlasKernels(ctx.gpu_full_access)
+    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
@@ -489,7 +506,7 @@ def SceneRender(
     picked: "tuple[float, str | None] | None" = None
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
-    uploaded = UploadedDrawing()
+    uploaded = UploadedDrawing(atlas_kernels)
     opened: "_OpenedStage | None" = None
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
@@ -498,6 +515,8 @@ def SceneRender(
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
+    # What the colour pass binds beside them: the light of the scene's dome light.
+    lit_by: "dict[str, Any]" = {}
     card_slots: "tuple[int, int]" = (0, 0)
     held_face_points = FacePoints()
     played_camera = CameraTimeSamplesPlayed()
@@ -517,7 +536,7 @@ def SceneRender(
 
     def take_up(ctx: RuntimeContextLimitedAccess, state: SceneState) -> None:
         """Draw `state` from now on, or raise and keep drawing what was drawn before."""
-        nonlocal opened, drawing_textures, drawn_from
+        nonlocal opened, drawing_textures, drawn_from, lit_by
         if opened is None or opened.state.source != state.source:
             following = _OpenedStage(state)
         else:
@@ -547,6 +566,7 @@ def SceneRender(
             raise
         # Everything is in hand: the stage, its drawing and what it is drawn from change together.
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
+        lit_by = environment_light.bindings(ctx.gpu_limited_access, textures)
         opened.framed = framed
         for texture, reason in textures.unreadable_textures:
             if texture not in warned_unreadable:
@@ -660,7 +680,7 @@ def SceneRender(
         }
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         colour_kernel.draw(
-            **draw_arguments,
+            **lit(draw_arguments),
             color_targets=[target],
             extent=view_size,
             push_constants=constants,
@@ -689,6 +709,10 @@ def SceneRender(
         if shown_path is not None:
             properties["shown"] = placement_of(shown_path)
         return [{"path": EDITOR_VIEW_ROW_PATH, "kind": EDITOR_VIEW_ROW_KIND, "properties": properties}]
+
+    def lit(draw_arguments: "dict[str, Any]") -> "dict[str, Any]":
+        """`draw_arguments` as the colour pass draws with them: the dome light's light bound."""
+        return {**draw_arguments, "bindings": {**draw_arguments["bindings"], **lit_by}}
 
     def report(ctx: RuntimeContextLimitedAccess, contents: "list[dict[str, Any]] | None") -> None:
         nonlocal reported
@@ -821,10 +845,13 @@ def SceneRender(
             depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         # Both passes are recorded into one submission the engine waits on once.
         with timed(ctx, "colour and depth draw"), gpu.graphics_draw_batch() as frame:
-            for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):
+            for kernel, target, arguments in (
+                (colour_kernel, render_texture, lit(draw_arguments)),
+                (depth_kernel, drawn_depth, draw_arguments),
+            ):
                 frame.draw(
                     kernel,
-                    **draw_arguments,
+                    **arguments,
                     color_targets=[target],
                     extent=(frame_width, frame_height),
                     push_constants=constants,

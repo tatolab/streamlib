@@ -22,6 +22,7 @@
 
 mod atlas;
 mod drawing_view;
+mod environment;
 mod face_grid;
 mod laid_out_vertices;
 
@@ -30,8 +31,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Mat4d, Range3d};
 
-pub use atlas::{AtlasTexels, PackedAtlas};
+pub use atlas::{ATLAS_GUTTER, ATLAS_MIP_LEVELS, AtlasTexels, PackedAtlas};
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
+pub use environment::LaidOutEnvironment;
+use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};
 use laid_out_vertices::GridCorners;
@@ -101,8 +104,8 @@ pub const MATERIAL_INPUTS: usize = 7;
 /// input.
 pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL_INPUT;
 
-/// How many texels a light takes in the records texture: its kind and size, its colour, where
-/// it is and which way it faces.
+/// How many texels a light takes in the records texture: its kind and size, its colour and
+/// whether it is lit from the environment's image, where it is and which way it faces.
 pub const TEXELS_PER_LIGHT: usize = 4;
 
 /// The most rows a float texture may have: the longest side every GPU the runtime draws on
@@ -263,6 +266,8 @@ pub struct DrawingTextures {
     pub card_paths: Vec<String>,
     /// The corners of each see-through mesh, in stage order, the last corners of the vertices.
     pub see_through: Vec<SeeThroughCorners>,
+    /// The image a dome light lights the scene from, if one has a readable image.
+    pub environment: Option<LaidOutEnvironment>,
 }
 
 /// What a drawing may keep of the one laid out before it: its atlas, deformations and
@@ -369,7 +374,7 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
         DrawnLightKind::Sphere { radius } => (1.0, radius),
         DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0),
         DrawnLightKind::Disk { radius } => (3.0, radius),
-        DrawnLightKind::Dome => (4.0, 0.0),
+        DrawnLightKind::Dome { .. } => (4.0, 0.0),
     }
 }
 
@@ -883,14 +888,17 @@ impl DrawingTextures {
         }
 
         let first_light_texel = records.len();
-        for light in &drawing.lights {
+        let environment = laid_out_environment(drawing);
+        for (index, light) in drawing.lights.iter().enumerate() {
             let (kind, size) = light_kind_and_size(light.kind);
             let cone = light
                 .cone_angle_degrees
                 .map_or(-2.0, |degrees| degrees.to_radians().cos());
             records.push([kind, light.intensity, cone, size]);
             let [r, g, b] = light.color;
-            records.push([r, g, b, 0.0]);
+            // The dome light the environment's image is of is lit from it.
+            let lit_from_the_image = environment.as_ref().is_some_and(|lit| lit.light == index);
+            records.push([r, g, b, flag(lit_from_the_image)]);
             let at = light.world.transform([0.0; 3].into());
             records.push([at.x as f32, at.y as f32, at.z as f32, 0.0]);
             // A light faces its -Z.
@@ -949,6 +957,7 @@ impl DrawingTextures {
                 )
                 .collect(),
             see_through: see_through_corners,
+            environment,
         }
     }
 }

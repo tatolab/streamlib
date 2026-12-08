@@ -173,6 +173,11 @@ class DrawingTextures:
     TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]
     TEXELS_PER_SKINNED_POINT: ClassVar[int]
     TEXELS_PER_JOINT: ClassVar[int]
+    #: How many mip levels the atlas is read through: its gutters keep each texture apart down
+    #: to the last.
+    ATLAS_MIP_LEVELS: ClassVar[int]
+    #: How many texels wide the gutter round each texture in the atlas is.
+    ATLAS_GUTTER: ClassVar[int]
 
     @property
     def vertices(self) -> bytes:
@@ -219,6 +224,17 @@ class DrawingTextures:
     def atlas_generation(self) -> int:
         """A number no other atlas has, the same as the drawing before's when this drawing kept
         its atlas, so a reader that uploaded that one need not upload it again."""
+    @property
+    def environment(self) -> "tuple[str, int, int, str, list[float]] | None":
+        """The latitude-longitude image a dome light lights the scene from, or `None` for a
+        stage with none: `(path, width, height, format, into_the_image)`, its format
+        `rgba8_unorm`, sRGB-encoded, or `rgba16_float`, and `into_the_image` the nine numbers,
+        row by row, of the matrix taking a direction in the stage's space into the image's
+        frame, OpenEXR's: +Y its top row, +Z the middle of its image and +X a quarter of the way
+        across."""
+    def environment_texels(self) -> bytes:
+        """The environment's texels, row by row from the top, in the format `environment`
+        names, a float's little-endian; empty for a stage with none."""
     @property
     def z_up(self) -> bool:
         """Whether the stage's up axis is Z rather than Y."""
