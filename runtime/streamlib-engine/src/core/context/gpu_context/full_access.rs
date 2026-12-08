@@ -645,8 +645,9 @@ impl GpuContextFullAccess {
         )
     }
 
-    /// [`GpuContext::graphics_kernel_by_id`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// [`GpuContext::graphics_kernel_by_id`], for tests that compare what the
+    /// cache handed back.
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn graphics_kernel_by_id(
         &self,
         kernel_id: &str,
