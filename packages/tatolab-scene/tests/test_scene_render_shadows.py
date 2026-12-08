@@ -225,3 +225,20 @@ def test_a_gpu_refusing_the_atlas_lights_the_scene_without_shadows_warning_once(
     assert warned == ["Scene Render lights its scene without shadows: the GPU refused a r32_float texture"]
     views = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING]
     assert views.pixels.reshape(-1, 4)[0, 0] == -1.0, "the bulb casts no shadow"
+
+
+def test_a_perspective_tile_keeps_bounds_off_its_axis_past_its_near_depth():
+    # A bulb's -Z face, with the bounds off to one side: their nearest point along the view is
+    # nearer than their distance from the light.
+    bounds = (numpy.array([3.0, 0.0, -4.0]), 0.15)
+    tile = perspective_tile(numpy.zeros(3), numpy.array([0.0, 0.0, -1.0]), 90.0, bounds)
+
+    nearest = projected(tile, (3.0, 0.0, -3.9))
+    farthest = projected(tile, (3.0, 0.0, -4.1))
+    assert 0.0 <= nearest[2] < farthest[2] <= 1.0
+
+
+def test_a_spot_whose_cone_closes_to_nothing_still_has_a_view():
+    (tile,) = tiles_of(a_light(0, SPHERE, 1.0, cone_cosine=1.0), (numpy.zeros(3), 1.0))
+
+    assert numpy.all(numpy.isfinite(numpy.array(tile)))

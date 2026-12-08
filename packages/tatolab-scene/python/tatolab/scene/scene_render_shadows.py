@@ -77,6 +77,8 @@ FACING_LIGHT_FIELD_OF_VIEW_DEGREES = 120.0
 CUBE_FACE_FIELD_OF_VIEW_DEGREES = math.degrees(2.0 * math.atan(1.1))
 #: The widest a spot light's view is; a cone wider than this lights past it without a shadow.
 WIDEST_SPOT_FIELD_OF_VIEW_DEGREES = 150.0
+#: The narrowest, which a spot whose cone closes to nothing is seen through.
+NARROWEST_SPOT_FIELD_OF_VIEW_DEGREES = 1.0
 #: The nearest a perspective view draws, in the scene's units.
 NEAREST_SHADOW_DEPTH = 0.01
 
@@ -183,9 +185,11 @@ def perspective_tile(
     right, up = _axes_facing(forward)
     focal = 1.0 / math.tan(math.radians(field_of_view_degrees) / 2.0)
     centre, radius = bounds
-    distance = float(numpy.linalg.norm(centre - position))
-    far = max(distance + radius, NEAREST_SHADOW_DEPTH * 2.0)
-    near = max(distance - radius, NEAREST_SHADOW_DEPTH)
+    # The bounds' depths along the view, which a point off its axis lies nearer at than its
+    # distance.
+    ahead = float(forward @ (centre - position))
+    far = max(ahead + radius, NEAREST_SHADOW_DEPTH * 2.0)
+    near = max(ahead - radius, NEAREST_SHADOW_DEPTH)
     if near >= far:
         near = NEAREST_SHADOW_DEPTH
     depth = _row(forward, position)
@@ -234,7 +238,7 @@ def tiles_of(light: ShadowedLight, bounds: "tuple[numpy.ndarray, float]") -> "li
         return [perspective_tile(light.position, face, CUBE_FACE_FIELD_OF_VIEW_DEGREES, bounds) for face in CUBE_FACES]
     if light.kind == SPHERE:
         cone = math.degrees(math.acos(min(max(light.cone_cosine, -1.0), 1.0)))
-        wide = min(2.0 * cone * 1.1, WIDEST_SPOT_FIELD_OF_VIEW_DEGREES)
+        wide = min(max(2.0 * cone * 1.1, NARROWEST_SPOT_FIELD_OF_VIEW_DEGREES), WIDEST_SPOT_FIELD_OF_VIEW_DEGREES)
         return [perspective_tile(light.position, light.facing, wide, bounds)]
     return [perspective_tile(light.position, light.facing, FACING_LIGHT_FIELD_OF_VIEW_DEGREES, bounds)]
 

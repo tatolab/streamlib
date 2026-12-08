@@ -596,6 +596,9 @@ def SceneRender(
             framed = following.framed if following.framed is not None else textures.bounds
             try:
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
+                # Its views are written only once their texture is in hand, so a refusal leaves
+                # the last drawing's in place.
+                shadowed_by = shadows.take_up(ctx.gpu_limited_access, textures)
             except Exception:
                 # The upload may have written part of the new drawing over what the last one
                 # reads, so that is written again from the last one.
@@ -614,7 +617,7 @@ def SceneRender(
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
         lit_by = {
             **environment_light.bindings(ctx.gpu_limited_access, textures),
-            **shadows.take_up(ctx.gpu_limited_access, textures),
+            **shadowed_by,
         }
         opened.framed = framed
         for texture, reason in textures.unreadable_textures:
