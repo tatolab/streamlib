@@ -392,7 +392,19 @@ fn create_one_dispatch_slot(
     })
 }
 
+/// The view a sampled binding reads `texture` through: every mip level, so a
+/// sampler filters across the chain.
 pub(super) fn vk_image_view_for(texture: &Texture) -> Result<vk::ImageView> {
     use crate::host_rhi::HostTextureExt;
     texture.vulkan_inner().image_view()
+}
+
+/// The view a storage binding writes mip level `mip_level` of `texture`
+/// through: that level alone, since a storage image is one level.
+pub(super) fn vk_image_view_of_level_for(
+    texture: &Texture,
+    mip_level: u32,
+) -> Result<vk::ImageView> {
+    use crate::host_rhi::HostTextureExt;
+    texture.vulkan_inner().image_view_of_level(mip_level)
 }

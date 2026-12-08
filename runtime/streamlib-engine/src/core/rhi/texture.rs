@@ -53,6 +53,21 @@ pub struct TextureDescriptor<'a> {
     pub height: u32,
     pub format: TextureFormat,
     pub usage: TextureUsages,
+    /// How many mip levels the texture has: 1 for a single image, up to
+    /// [`full_mip_chain_level_count`] for a chain halving down to 1x1.
+    pub mip_level_count: u32,
+}
+
+/// The number of mip levels in a full chain for a `width` x `height`
+/// texture: each level halves the one before, rounding down, until a level
+/// is 1x1. That is floor(log2(max(width, height))) + 1, and 1 for a zero
+/// extent.
+pub fn full_mip_chain_level_count(width: u32, height: u32) -> u32 {
+    let largest_side = width.max(height);
+    if largest_side == 0 {
+        return 1;
+    }
+    u32::BITS - largest_side.leading_zeros()
 }
 
 impl<'a> TextureDescriptor<'a> {
@@ -64,7 +79,62 @@ impl<'a> TextureDescriptor<'a> {
             height,
             format,
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
+            mip_level_count: 1,
         }
+    }
+
+    /// Set how many mip levels the texture has.
+    pub fn with_mip_level_count(mut self, mip_level_count: u32) -> Self {
+        self.mip_level_count = mip_level_count;
+        self
+    }
+
+    /// Give the texture a full mip chain, halving down to 1x1.
+    pub fn with_full_mip_chain(self) -> Self {
+        let mip_level_count = full_mip_chain_level_count(self.width, self.height);
+        self.with_mip_level_count(mip_level_count)
+    }
+
+    /// Refuse a mip level count a texture of this extent cannot have: none
+    /// at all, or more levels than the full chain halving down to 1x1.
+    pub fn check_the_mip_level_count(&self) -> crate::core::Result<()> {
+        let full_chain = full_mip_chain_level_count(self.width, self.height);
+        if self.mip_level_count == 0 {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: a texture has at least one mip level, and this descriptor asks \
+                 for 0",
+                self.label.unwrap_or("(unlabelled)")
+            )));
+        }
+        if self.mip_level_count > full_chain {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: a {}x{} texture has at most {full_chain} mip levels, the full \
+                 chain halving down to 1x1, and this descriptor asks for {}",
+                self.label.unwrap_or("(unlabelled)"),
+                self.width,
+                self.height,
+                self.mip_level_count
+            )));
+        }
+        Ok(())
+    }
+
+    /// Refuse more than one mip level for a texture shared across processes
+    /// or APIs, naming the path that shares it: an importer sees one image,
+    /// so a texture shared that way has one level.
+    pub(crate) fn refuse_a_mip_chain_on_a_shared_texture(
+        &self,
+        sharing_path: &str,
+    ) -> crate::core::Result<()> {
+        if self.mip_level_count > 1 {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: asks for {} mip levels, and a texture shared across processes or \
+                 APIs ({sharing_path}) has one level; mip chains are on device-local textures",
+                self.label.unwrap_or("(unlabelled)"),
+                self.mip_level_count
+            )));
+        }
+        Ok(())
     }
 
     /// Set the label for debugging.
@@ -106,6 +176,14 @@ impl TextureInner {
     /// Texture format.
     pub(crate) fn format(&self) -> TextureFormat {
         self.inner.format()
+    }
+
+    /// How many mip levels the texture has.
+    pub(crate) fn mip_level_count(&self) -> u32 {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        return self.inner.mip_level_count();
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        1
     }
 
     /// Whether a recorded copy may read this texture (Vulkan:
@@ -225,6 +303,13 @@ impl Texture {
     /// no plugin ABI dispatch.
     pub fn format(&self) -> TextureFormat {
         TextureFormat::from_cached_repr_value(self.format_raw)
+    }
+
+    /// How many mip levels the texture has: 1 for a single image, more for
+    /// a device-local texture created with a chain. Engine-internal: reads
+    /// the host's `TextureInner` directly, which panics for a cdylib caller.
+    pub fn mip_level_count(&self) -> u32 {
+        self.host_inner().mip_level_count()
     }
 
     /// Whether a recorded copy may read this texture (Vulkan:

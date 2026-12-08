@@ -71,6 +71,8 @@ impl HostVulkanTexture {
         modifier_candidates: &[u64],
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
+        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_chain_on_a_shared_texture("a DMA-BUF render target")?;
         if modifier_candidates.is_empty() {
             return Err(Error::GpuError(
                 "new_render_target_dma_buf: empty modifier list — EGL did not advertise an external_only=FALSE modifier for this format. Linear DMA-BUF is sampler-only on NVIDIA; refusing to allocate.".into(),
@@ -171,6 +173,8 @@ impl HostVulkanTexture {
             imported_memory: None,
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
+            cached_level_views: Box::new([]),
+            mip_level_count: 1,
             is_opaque_fd_export: false,
             chosen_drm_format_modifier: chosen,
             width: desc.width,
@@ -254,6 +258,8 @@ impl HostVulkanTexture {
         vulkan_device: &Arc<HostVulkanDevice>,
         desc: &TextureDescriptor,
     ) -> Result<Self> {
+        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_chain_on_a_shared_texture("an OPAQUE_FD export")?;
         if desc.format.plane_count() != 1 {
             return Err(Error::Configuration(format!(
                 "HostVulkanTexture::new_opaque_fd_export: format {:?} is multi-plane; an \
@@ -345,6 +351,8 @@ impl HostVulkanTexture {
             imported_memory: None,
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
+            cached_level_views: Box::new([]),
+            mip_level_count: 1,
             is_opaque_fd_export: true,
             chosen_drm_format_modifier: 0,
             width: desc.width,

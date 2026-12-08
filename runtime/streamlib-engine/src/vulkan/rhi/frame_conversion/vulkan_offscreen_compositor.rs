@@ -222,6 +222,7 @@ impl VulkanOffscreenCompositor {
             OFFSCREEN_COMPOSITOR_DESCRIPTOR_SET_SLOT,
             &[OffscreenColorTarget {
                 texture: destination,
+                mip_level: 0,
                 start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
             }],
             None,
@@ -396,6 +397,7 @@ mod tests {
                 | TextureUsages::TEXTURE_BINDING
                 | TextureUsages::RENDER_ATTACHMENT,
             label: Some("offscreen-compositor-test-texture"),
+            mip_level_count: 1,
         };
         let host_texture = HostVulkanTexture::new(device, &descriptor).expect("texture");
         let texture = <Texture as HostTextureExt>::from_vulkan(host_texture);

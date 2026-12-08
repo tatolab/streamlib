@@ -22,6 +22,7 @@ mod command_recorder_barriers_and_layout_transitions;
 mod command_recorder_copies;
 mod command_recorder_dispatch_and_submission;
 mod command_recorder_gpu_timing;
+mod command_recorder_mip_chain;
 mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
@@ -115,7 +116,8 @@ enum RecorderState {
 /// Per-frame use:
 /// 1. `begin()` — waits for the prior submission, resets the buffer.
 /// 2. `record_image_barrier` / `record_buffer_barrier` /
-///    `record_copy_*` / `record_dispatch` — append work.
+///    `record_copy_*` / `record_mip_chain_from_its_first_level` /
+///    `record_dispatch` — append work.
 /// 3. `submit_signaling_timeline(...)` or `submit_and_wait()` —
 ///    closes the recording, submits, optionally signals an
 ///    external timeline semaphore at a target value.

@@ -118,11 +118,16 @@ struct OffscreenScaffold {
     fence: vk::Fence,
 }
 
-/// One color attachment for [`VulkanGraphicsKernel::offscreen_render`]: a
-/// texture of the colour format the pipeline declares at its position, at
-/// least the pass's extent.
+/// One color attachment for [`VulkanGraphicsKernel::offscreen_render`]: one
+/// mip level of a texture of the colour format the pipeline declares at its
+/// position, that level at least the pass's extent.
 pub struct OffscreenColorTarget<'a> {
     pub texture: &'a Texture,
+    /// The mip level the pass draws into: 0 for the full-size image, or a
+    /// smaller level of a texture with a chain. Every level of the texture
+    /// moves layout together; see
+    /// [`VulkanGraphicsKernelInner::record_offscreen_pass`].
+    pub mip_level: u32,
     /// What the attachment holds when the pass starts drawing.
     pub start: OffscreenAttachmentStart<[f32; 4]>,
 }
@@ -142,12 +147,20 @@ pub struct OffscreenDepthTarget<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OffscreenAttachmentStart<V> {
     /// Every pixel starts at this value; what the attachment held is
-    /// discarded.
+    /// discarded. The image enters from UNDEFINED, which would discard every
+    /// level of a texture with a mip chain, so a multi-level target is
+    /// refused this start and takes [`Self::ClearLevelTo`] instead.
     ClearTo(V),
     /// The pixels the attachment holds are drawn over. `layout_now` is the
     /// layout its image is in when the pass is recorded, which the pass's
     /// entry barrier leaves without discarding the contents.
     Keep { layout_now: VulkanLayout },
+    /// Every pixel of the drawn level starts at `value`, and the image's
+    /// other mip levels keep what they hold. `layout_now` is the layout every
+    /// level is in when the pass is recorded, which the entry barrier leaves
+    /// without discarding any level; UNDEFINED when the texture holds nothing
+    /// yet.
+    ClearLevelTo { value: V, layout_now: VulkanLayout },
 }
 
 /// Draw variant for [`VulkanGraphicsKernel::offscreen_render`].
@@ -158,6 +171,7 @@ pub enum OffscreenDraw {
 }
 
 mod kernel_construction;
+mod offscreen_attachment_entry;
 mod offscreen_drawing;
 mod pipeline_creation;
 mod pipeline_state_conversions;
@@ -250,7 +264,8 @@ impl VulkanGraphicsKernelInner {
         })
     }
 
-    /// Bind a storage image at `(frame_index, binding)`.
+    /// Bind a storage image at `(frame_index, binding)`: level 0 of
+    /// `texture`, through a view of that level alone.
     pub(crate) fn set_storage_image(
         &self,
         frame_index: u32,
@@ -259,7 +274,7 @@ impl VulkanGraphicsKernelInner {
     ) -> Result<()> {
         self.expect_kind(binding, GraphicsBindingKind::StorageImage)?;
         use crate::host_rhi::HostTextureExt;
-        let view = texture.vulkan_inner().image_view()?;
+        let view = texture.vulkan_inner().image_view_of_level(0)?;
         self.with_slot(frame_index, |slot| {
             slot.bindings
                 .insert(binding, BindingResource::StorageImage { view });

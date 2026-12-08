@@ -33,6 +33,8 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
     ) -> Result<Self> {
         const OPERATION: &str = "HostVulkanTexture::new_iosurface_backed";
+        desc.check_the_mip_level_count()?;
+        desc.refuse_a_mip_chain_on_a_shared_texture("an IOSurface-backed image")?;
         if desc.format.plane_count() != 1 {
             return Err(Error::NotSupported(format!(
                 "{OPERATION}: {:?} is planar; an IOSurface-backed image carries one plane",
@@ -151,6 +153,8 @@ impl HostVulkanTexture {
             imported_memory: Some(memory),
             imported_memory_size: memory_requirements.size,
             cached_image_view: OnceLock::new(),
+            cached_level_views: Box::new([]),
+            mip_level_count: 1,
             backing_iosurface: Some(
                 crate::apple::iosurface::RetainedIOSurfaceSharedAcrossThreads::new(iosurface),
             ),

@@ -141,8 +141,15 @@ pub struct HostVulkanTexture {
     /// `GrVkAlloc.fSize`.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_memory_size: vk::DeviceSize,
-    /// Lazy-cached image view for this texture.
+    /// Lazy-cached image view for this texture, over every mip level.
     cached_image_view: OnceLock<vk::ImageView>,
+    /// Lazy-cached single-level views, one slot per mip level, for rendering
+    /// into or storage-writing one level. Empty for a one-level texture,
+    /// whose whole-image view is already its level-0 view.
+    cached_level_views: Box<[OnceLock<vk::ImageView>]>,
+    /// How many mip levels the image has; 1 for every texture but a
+    /// device-local one created with a chain.
+    mip_level_count: u32,
     /// The private IOSurface this image's storage is, when it was allocated
     /// to cross to a helper process.
     #[cfg(target_os = "macos")]
@@ -184,6 +191,8 @@ impl Clone for HostVulkanTexture {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
+            cached_level_views: Box::new([]),
+            mip_level_count: self.mip_level_count,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             #[cfg(target_os = "linux")]
@@ -200,11 +209,16 @@ impl Clone for HostVulkanTexture {
 
 impl Drop for HostVulkanTexture {
     fn drop(&mut self) {
-        // Destroy cached image view before the image it references
-        if let Some(&view) = self.cached_image_view.get()
-            && let Some(vk_dev) = &self.vulkan_device
-        {
-            unsafe { vk_dev.device().destroy_image_view(view, None) };
+        // Destroy the cached image views before the image they reference.
+        if let Some(vk_dev) = &self.vulkan_device {
+            if let Some(&view) = self.cached_image_view.get() {
+                unsafe { vk_dev.device().destroy_image_view(view, None) };
+            }
+            for level_view in self.cached_level_views.iter() {
+                if let Some(&view) = level_view.get() {
+                    unsafe { vk_dev.device().destroy_image_view(view, None) };
+                }
+            }
         }
 
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -232,6 +246,15 @@ impl Drop for HostVulkanTexture {
 // HostVulkanTexture is Send + Sync because Vulkan handles are thread-safe
 unsafe impl Send for HostVulkanTexture {}
 unsafe impl Sync for HostVulkanTexture {}
+
+/// The empty single-level view cache a texture of `mip_level_count` levels
+/// starts with: one slot per level for a chain, none for one level.
+fn level_view_slots_for(mip_level_count: u32) -> Box<[OnceLock<vk::ImageView>]> {
+    if mip_level_count <= 1 {
+        return Box::new([]);
+    }
+    (0..mip_level_count).map(|_| OnceLock::new()).collect()
+}
 
 impl HostVulkanTexture {
     /// Memory binding tuple `(memory, offset, size)` resolved against

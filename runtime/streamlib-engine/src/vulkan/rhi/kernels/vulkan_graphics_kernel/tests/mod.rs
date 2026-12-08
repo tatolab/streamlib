@@ -75,3 +75,4 @@ fn offscreen_blit_descriptor<'a>(
 
 mod binding_validation_against_the_shaders;
 mod kernel_construction_and_draws;
+mod mip_chains_and_level_targets;

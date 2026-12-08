@@ -60,6 +60,7 @@ fn make_filled_texture(
             | crate::core::rhi::TextureUsages::COPY_DST
             | crate::core::rhi::TextureUsages::STORAGE_BINDING,
         label: Some("readback-test-texture"),
+        mip_level_count: 1,
     };
     let host_tex = crate::vulkan::rhi::HostVulkanTexture::new(device, &desc).expect("texture");
     let texture = <Texture as crate::host_rhi::HostTextureExt>::from_vulkan(host_tex);
