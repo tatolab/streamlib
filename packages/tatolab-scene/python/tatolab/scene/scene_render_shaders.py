@@ -15,6 +15,12 @@ from __future__ import annotations
 import struct
 
 from . import _native
+from .scene_render_card_slots import (
+    CARD_BINDINGS_SLANG,
+    CARD_IMAGE_SLOTS,
+    CARD_READS_SLANG,
+    card_binding_names,
+)
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
@@ -48,28 +54,6 @@ FACE_POINT_COUNT_SHIFT = 8
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
 
-#: How many camera cards' images one draw binds: each a video, a mask and a depth picture.
-CARD_IMAGE_SLOTS = 4
-#: How many camera cards, by the number the drawing gives them, the push constants map to an
-#: image slot: a byte each in `card_slots_0` and `card_slots_1`.
-MOST_CARDS_MAPPED = 8
-
-
-def card_binding_names(slot: int) -> "tuple[str, str, str]":
-    """The bindings of image slot `slot`: its video, its mask and its depth picture."""
-    return (f"card_video_{slot}", f"card_mask_{slot}", f"card_depth_{slot}")
-
-
-def pack_card_slots(slot_of_card: "dict[int, int]") -> "tuple[int, int]":
-    """`card_slots_0` and `card_slots_1`: for each card number from 1 to `MOST_CARDS_MAPPED`,
-    a byte holding the image slot it draws from plus one, or 0 for a card not drawn."""
-    packed = 0
-    for number, slot in slot_of_card.items():
-        if 1 <= number <= MOST_CARDS_MAPPED and 0 <= slot < CARD_IMAGE_SLOTS:
-            packed |= (slot + 1) << (8 * (number - 1))
-    return packed & 0xFFFFFFFF, packed >> 32
-
-
 #: The binding of the deformations texture: after the records, the atlas and every image slot's.
 DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
 #: The binding of the face points the vertex stage lays each live face's grid over.
@@ -83,30 +67,6 @@ SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
 AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
 #: The binding of the table the colour pass lights a rect or disk light's face with.
 AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
-
-_CARD_BINDINGS_SLANG = "\n".join(
-    f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
-    for slot in range(CARD_IMAGE_SLOTS)
-    for index, name in enumerate(card_binding_names(slot))
-)
-
-
-def _card_read_slang(function: str, returns: str, binding: int, read: str) -> str:
-    """A Slang function reading image slot `slot`'s binding of index `binding` with `read`."""
-    branches = "\n".join(
-        f"    if (slot == {slot + 1}u) return {card_binding_names(slot)[binding]}{read};"
-        for slot in range(CARD_IMAGE_SLOTS)
-    )
-    return f"{returns} {function}(uint slot, float2 st) {{\n{branches}\n    return {returns}(0);\n}}"
-
-
-_CARD_READS_SLANG = "\n\n".join(
-    (
-        _card_read_slang("card_video", "float4", 0, ".SampleLevel(st, 0.0)"),
-        _card_read_slang("card_mask", "float", 1, ".SampleLevel(st, 0.0).r"),
-        _card_read_slang("card_depth", "float", 2, ".SampleLevel(st, 0.0).r"),
-    )
-)
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -332,8 +292,8 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     }
 }
 """.replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG).replace(
-    "THE_CARD_BINDINGS", _CARD_BINDINGS_SLANG
-).replace("THE_CARD_READS", _CARD_READS_SLANG).replace(
+    "THE_CARD_BINDINGS", CARD_BINDINGS_SLANG
+).replace("THE_CARD_READS", CARD_READS_SLANG).replace(
     "THE_DEFORMATIONS_BINDING", str(DEFORMATIONS_BINDING)
 )
 

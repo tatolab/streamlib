@@ -18,12 +18,8 @@ from scene_render_stand_ins import (
     a_scene_render,
 )
 from tatolab.scene import SceneRender, SceneState
-from tatolab.scene.scene_render_shaders import (
-    CARD_IMAGE_SLOTS,
-    SCENE_RENDER_PUSH_CONSTANT_FORMAT,
-    card_binding_names,
-    pack_card_slots,
-)
+from tatolab.scene.scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
+from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
 
 A_ROOM_WITH_TWO_CAMERA_CARDS_USDA = """#usda 1.0
 (

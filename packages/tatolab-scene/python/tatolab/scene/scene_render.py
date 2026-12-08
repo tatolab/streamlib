@@ -87,8 +87,8 @@ from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
+from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED
 from .scene_render_shaders import (
-    CARD_IMAGE_SLOTS,
     FACE_POINT_COUNT_SHIFT,
     FLAG_ORTHOGRAPHIC,
     FLAG_Z_UP,
@@ -100,7 +100,6 @@ from .scene_render_shaders import (
     SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
     SCENE_RENDER_SHADOW_VERTEX_SLANG,
     SCENE_RENDER_VERTEX_SLANG,
-    MOST_CARDS_MAPPED,
 )
 from .scene_render_card_images import (
     CARD_DEPTH_FORMAT,
