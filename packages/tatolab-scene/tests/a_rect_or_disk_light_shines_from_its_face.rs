@@ -13,9 +13,12 @@ use _native::drawing_textures::{DrawingTextures, EarlierLayout, TEXELS_PER_LIGHT
 use _native::scene_drawing::{DrawnLightKind, SceneDrawing};
 use _native::scene_stage::SceneStage;
 
-/// A 2x1 image: a red pixel then a blue one.
+/// A 2x2 image, its left column red and its right one blue: two rows, since the atlas names a
+/// texture from the centre of its first texel to the centre of its last, which one row leaves
+/// no height between.
 fn a_red_and_blue_png() -> Vec<u8> {
-    let image = image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+    let red_then_blue = [255, 0, 0, 255, 0, 0, 255, 255];
+    let image = image::RgbaImage::from_raw(2, 2, red_then_blue.repeat(2)).unwrap();
     let mut png = Vec::new();
     image
         .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
@@ -45,7 +48,9 @@ fn drawing_of(folder: &Path, lights: &str) -> SceneDrawing {
 fn record_of(textures: &DrawingTextures, light: usize) -> Vec<[f32; 4]> {
     let first = textures.first_light_texel + light * TEXELS_PER_LIGHT;
     (first..first + TEXELS_PER_LIGHT)
-        .map(|texel| std::array::from_fn(|component| textures.records.texels[texel * 4 + component]))
+        .map(|texel| {
+            std::array::from_fn(|component| textures.records.texels[texel * 4 + component])
+        })
         .collect()
 }
 
@@ -69,7 +74,11 @@ fn a_rect_light_holds_its_face_turned_and_scaled_as_it_stands() {
     assert_eq!(drawing.lights[0].texture, None);
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let record = record_of(&textures, 0);
-    assert_eq!(record[0][..2], [2.0, 3.0], "a rect light that does not normalize keeps its intensity");
+    assert_eq!(
+        record[0][..2],
+        [2.0, 3.0],
+        "a rect light that does not normalize keeps its intensity"
+    );
     assert_eq!(rounded(record[2]), [1.0, 2.0, 3.0, 0.0]);
     // A quarter turn about Y takes its +X to -Z and its -Z, which it faces, to -X.
     assert_eq!(rounded(record[3]), [-1.0, 0.0, 0.0, 0.0]);
@@ -94,7 +103,10 @@ fn a_light_that_normalizes_its_power_holds_its_intensity_over_its_area() {
     assert_eq!(panel.intensity, 3.0);
     let can = &drawing.lights[1];
     assert!(matches!(can.kind, DrawnLightKind::Disk { radius } if radius == 0.5));
-    assert!((can.intensity - 3.0 / (std::f32::consts::PI * 0.25)).abs() < 1e-5, "{can:?}");
+    assert!(
+        (can.intensity - 3.0 / (std::f32::consts::PI * 0.25)).abs() < 1e-5,
+        "{can:?}"
+    );
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let record = record_of(&textures, 1);
     // A disk's half sides are its radius each way.
@@ -110,8 +122,14 @@ fn a_rect_light_s_image_is_read_into_the_atlas_and_its_record_says_where() {
         "    def RectLight \"Screen\"\n    {\n        \
          asset inputs:texture:file = @./screen.png@\n    }\n",
     );
-    assert!(drawing.unreadable_textures.is_empty(), "{:?}", drawing.unreadable_textures);
-    let texture = drawing.lights[0].texture.expect("the screen's image is read");
+    assert!(
+        drawing.unreadable_textures.is_empty(),
+        "{:?}",
+        drawing.unreadable_textures
+    );
+    let texture = drawing.lights[0]
+        .texture
+        .expect("the screen's image is read");
     assert!(drawing.textures[texture].path.ends_with("screen.png"));
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let record = record_of(&textures, 0);

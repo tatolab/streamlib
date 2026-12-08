@@ -390,7 +390,6 @@ impl InputReader<'_> {
             wrap: [wrap("inputs:wrapS"), wrap("inputs:wrapT")],
         }))
     }
-
 }
 
 /// The index in `textures` of the texture at `resolved`, decoding it the first time the stage

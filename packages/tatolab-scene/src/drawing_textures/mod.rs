@@ -923,7 +923,12 @@ impl DrawingTextures {
             let across = light
                 .world
                 .transform_dir([f64::from(half_sides[0]), 0.0, 0.0].into());
-            records.push([across.x as f32, across.y as f32, across.z as f32, flag(srgb)]);
+            records.push([
+                across.x as f32,
+                across.y as f32,
+                across.z as f32,
+                flag(srgb),
+            ]);
             let up = light
                 .world
                 .transform_dir([0.0, f64::from(half_sides[1]), 0.0].into());

@@ -95,9 +95,14 @@ fn the_virtual_set_s_strips_and_screen_light_it_as_rect_lights_that_normalize_th
         .lights
         .iter()
         .filter(|light| {
-            ["/Set/SlatLed", "/Set/ScreenLight", "/Set/DeskLed", "/Set/RiserLed"]
-                .iter()
-                .any(|name| light.path.starts_with(name))
+            [
+                "/Set/SlatLed",
+                "/Set/ScreenLight",
+                "/Set/DeskLed",
+                "/Set/RiserLed",
+            ]
+            .iter()
+            .any(|name| light.path.starts_with(name))
         })
         .collect();
     assert_eq!(fixtures.len(), 25, "{fixtures:?}");
@@ -108,6 +113,9 @@ fn the_virtual_set_s_strips_and_screen_light_it_as_rect_lights_that_normalize_th
         // Each sends its strip's own glow: a radiance of at most 4, its colour's brightest channel.
         let brightest = fixture.color.iter().copied().fold(0.0_f32, f32::max);
         assert!(width * height > 0.0 && brightest == 1.0, "{fixture:?}");
-        assert!(fixture.intensity > 0.5 && fixture.intensity <= 4.0 + 1e-3, "{fixture:?}");
+        assert!(
+            fixture.intensity > 0.5 && fixture.intensity <= 4.0 + 1e-3,
+            "{fixture:?}"
+        );
     }
 }
