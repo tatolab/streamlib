@@ -196,20 +196,20 @@ fn register_from_slang(
 /// under. Dereferences to the draw, so a test changes its fields in place.
 struct DrawRequest {
     request_id: String,
-    draw: EscalateRequestRunGraphicsDraw,
+    wire_draw: EscalateRequestRunGraphicsDraw,
 }
 
 impl std::ops::Deref for DrawRequest {
     type Target = EscalateRequestRunGraphicsDraw;
 
     fn deref(&self) -> &Self::Target {
-        &self.draw
+        &self.wire_draw
     }
 }
 
 impl std::ops::DerefMut for DrawRequest {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.draw
+        &mut self.wire_draw
     }
 }
 
@@ -218,7 +218,7 @@ impl std::ops::DerefMut for DrawRequest {
 fn batch_of_one(run: DrawRequest) -> EscalateRequest {
     EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
         request_id: run.request_id,
-        draws: vec![run.draw],
+        draws: vec![run.wire_draw],
     })
 }
 
@@ -226,7 +226,7 @@ fn batch_of_one(run: DrawRequest) -> EscalateRequest {
 fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
     EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
         request_id: request_id.to_string(),
-        draws: draws.into_iter().map(|run| run.draw).collect(),
+        draws: draws.into_iter().map(|run| run.wire_draw).collect(),
     })
 }
 
@@ -236,7 +236,7 @@ fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
 fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRequest {
     DrawRequest {
         request_id: request_id.to_string(),
-        draw: EscalateRequestRunGraphicsDraw {
+        wire_draw: EscalateRequestRunGraphicsDraw {
             kernel_id: kernel_id.to_string(),
             frame_index: 0,
             bindings: Vec::new(),
