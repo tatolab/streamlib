@@ -38,6 +38,10 @@ pub(crate) fn gpu_operation_error(failure: impl std::fmt::Display) -> PyErr {
     not(any(target_os = "linux", target_os = "macos")),
     allow(unused_variables, reason = "only the Linux and macOS builds read it")
 )]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is one field of the acquire the wire carries"
+)]
 fn acquire_texture_through_the_helper_process_exchange(
     helper_process_exchange_client: Option<&Arc<HelperProcessGpuExchangeClient>>,
     python: Python<'_>,
@@ -45,6 +49,7 @@ fn acquire_texture_through_the_helper_process_exchange(
     height: u32,
     format: &str,
     usage: &[String],
+    mip_level_count: u32,
     node_output_pool: Option<NodeOutputPoolRequest<'_>>,
 ) -> PyResult<PythonGpuSurfaceHandle> {
     let texture_format = parse_texture_format_name(format)?;
@@ -56,6 +61,7 @@ fn acquire_texture_through_the_helper_process_exchange(
             height,
             texture_format,
             usage,
+            mip_level_count,
             node_output_pool,
         )?;
         return Ok(PythonGpuSurfaceHandle::from_helper_acquired_texture(
@@ -70,6 +76,7 @@ fn acquire_texture_through_the_helper_process_exchange(
             height,
             texture_format,
             usage,
+            mip_level_count,
             node_output_pool,
         )?;
         return Ok(PythonGpuSurfaceHandle::from_helper_checked_out_surface(

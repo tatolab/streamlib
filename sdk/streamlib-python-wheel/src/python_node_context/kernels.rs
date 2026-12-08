@@ -504,6 +504,11 @@ impl PythonGraphicsKernel {
     /// distinct depths, the shape the test keeps at each pixel wins whatever
     /// order the shapes are drawn in. A kernel created without one takes no
     /// `depth_target`.
+    ///
+    /// `color_target_mip_levels` names, one per colour target, the mip level
+    /// of a chained target the draw renders into, with `extent` that level's
+    /// size; without it every target is drawn at level 0. The draw leaves the
+    /// chain's other levels as they were.
     #[pyo3(signature = (
         bindings,
         color_targets,
@@ -521,6 +526,7 @@ impl PythonGraphicsKernel {
         vertex_offset = 0,
         depth_target = None,
         keep = None,
+        color_target_mip_levels = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -545,6 +551,7 @@ impl PythonGraphicsKernel {
         vertex_offset: i32,
         depth_target: Option<&Bound<'_, PyAny>>,
         keep: Option<&Bound<'_, PyAny>>,
+        color_target_mip_levels: Option<Vec<u32>>,
     ) -> PyResult<()> {
         let call = GraphicsDrawCall {
             bindings,
@@ -563,6 +570,7 @@ impl PythonGraphicsKernel {
             vertex_offset,
             depth_target,
             keep,
+            color_target_mip_levels,
         };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {

@@ -45,6 +45,8 @@ pub(crate) struct HelperProcessGraphicsKernelRegistration<'a, 'py> {
     pub(crate) fragment_entry_point: &'a str,
     pub(crate) push_constant_size: u32,
     pub(crate) declared_bindings: &'a Bound<'py, PyList>,
+    /// The sampler each named sampled-texture binding reads through.
+    pub(crate) samplers: &'a Bound<'py, PyList>,
     pub(crate) pipeline_state: &'a Bound<'py, PyDict>,
 }
 
@@ -59,6 +61,9 @@ pub(crate) struct HelperProcessGraphicsDraw<'a, 'py> {
     /// One per colour target, in order: whether the draw keeps the pixels the
     /// target holds rather than clearing it.
     pub(crate) keep_color_targets: &'a [bool],
+    /// One per colour target, in order: the mip level the draw renders into.
+    /// Empty when every target is drawn at level 0.
+    pub(crate) color_target_mip_levels: &'a [u32],
     /// The depth target a depth-tested kernel draws against; `None` for a
     /// kernel with no depth attachment.
     pub(crate) depth_target_surface_id: Option<&'a str>,
@@ -166,6 +171,9 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
     entry.set_item("kernel_id", draw.kernel_id)?;
     entry.set_item("bindings", draw.bindings)?;
     entry.set_item("color_target_uuids", draw.color_target_surface_ids)?;
+    if !draw.color_target_mip_levels.is_empty() {
+        entry.set_item("color_target_mip_levels", draw.color_target_mip_levels)?;
+    }
     if let Some(depth_target_surface_id) = draw.depth_target_surface_id {
         entry.set_item("depth_target_uuid", depth_target_surface_id)?;
     }
@@ -194,6 +202,10 @@ impl HelperProcessGpuExchangeClient {
     /// The shape comes back because dispatch resolves by name and only the
     /// shader knows which kind each name is — without it this side would have
     /// to guess a kind for every binding it supplies.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one field of the registration the wire carries"
+    )]
     pub(crate) fn register_compute_kernel(
         &self,
         python: Python<'_>,
@@ -202,6 +214,7 @@ impl HelperProcessGpuExchangeClient {
         entry_point: &str,
         push_constant_size: u32,
         declared_bindings: &Bound<'_, PyAny>,
+        samplers: &Bound<'_, PyList>,
     ) -> PyResult<(String, Vec<ReflectedKernelBinding>)> {
         let op = PyDict::new(python);
         op.set_item("op", "register_compute_kernel")?;
@@ -211,6 +224,7 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("spv_hex", spv_hex)?;
         op.set_item("push_constant_size", push_constant_size)?;
         op.set_item("bindings", declared_bindings)?;
+        op.set_item("samplers", samplers)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         let kernel_id: String = response_field(&response, "handle_id")?.extract()?;
@@ -294,6 +308,7 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("fragment_spv_hex", registration.fragment_spirv_hex)?;
         op.set_item("fragment_entry_point", registration.fragment_entry_point)?;
         op.set_item("bindings", registration.declared_bindings)?;
+        op.set_item("samplers", registration.samplers)?;
         op.set_item("pipeline_state", registration.pipeline_state)?;
         op.set_item("push_constant_size", registration.push_constant_size)?;
         // An empty stage mask asserts nothing and the host adopts what the

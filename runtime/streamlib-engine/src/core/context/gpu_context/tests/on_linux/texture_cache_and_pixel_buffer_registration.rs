@@ -11,8 +11,36 @@ use super::*;
 fn the_kernel_id_tells_two_entry_points_over_one_module_apart() {
     let spv = b"not really spir-v, and this key never parses it";
     assert_ne!(
-        compute_kernel_cache_key(spv, 0, "main"),
-        compute_kernel_cache_key(spv, 0, "sharpen"),
+        compute_kernel_cache_key(spv, 0, "main", &[]),
+        compute_kernel_cache_key(spv, 0, "sharpen", &[]),
+    );
+}
+
+/// A sampler is baked into a kernel's descriptor layout, so one module bound
+/// through two samplers is two pipelines.
+#[test]
+fn the_kernel_id_tells_two_sampler_choices_over_one_module_apart() {
+    use crate::core::rhi::{KernelBindingSamplerChoice, SamplerDescriptor};
+    let spv = b"not really spir-v, and this key never parses it";
+    let sampling_through = |sampler| {
+        vec![KernelBindingSamplerChoice {
+            binding_name: "floor_texture".to_string(),
+            sampler,
+        }]
+    };
+    assert_ne!(
+        compute_kernel_cache_key(
+            spv,
+            0,
+            "main",
+            &sampling_through(SamplerDescriptor::LINEAR_CLAMP)
+        ),
+        compute_kernel_cache_key(
+            spv,
+            0,
+            "main",
+            &sampling_through(SamplerDescriptor::NEAREST_CLAMP)
+        ),
     );
 }
 

@@ -74,6 +74,13 @@ impl PythonGpuContextFullAccess {
     }
 
     /// Acquire a pooled device texture through the privileged path.
+    ///
+    /// `mip_level_count` above 1 gives it a mip chain, up to the full chain
+    /// halving down to 1x1. A chained texture stays in the engine: a draw
+    /// renders into one of its levels, `fill_mip_chain` fills the levels below
+    /// 0 from level 0, and a kernel samples it, but it has no pixels this node
+    /// can read and is never published.
+    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1))]
     fn acquire_texture(
         &self,
         python: Python<'_>,
@@ -81,6 +88,7 @@ impl PythonGpuContextFullAccess {
         height: u32,
         format: &str,
         usage: Vec<String>,
+        mip_level_count: u32,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         acquire_texture_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -89,6 +97,7 @@ impl PythonGpuContextFullAccess {
             height,
             format,
             &usage,
+            mip_level_count,
             None,
         )
     }
@@ -122,6 +131,7 @@ impl PythonGpuContextFullAccess {
             height,
             format,
             &usage,
+            1,
             Some(NodeOutputPoolRequest {
                 pool_key,
                 rotation_depth,
@@ -197,6 +207,21 @@ impl PythonGpuContextFullAccess {
             );
         }
         let _ = (python, source_surface_id, destination_surface, color_info);
+        Err(gpu_unreachable_from_a_helper_process_error())
+    }
+
+    /// Fill every level of `texture`'s mip chain below 0 from its level 0,
+    /// returning once the chain's next sampler would see them.
+    ///
+    /// Each level is the linearly filtered half of the one above it. A texture of
+    /// one level, one never written, and a retired frame each raise naming
+    /// the reason.
+    fn fill_mip_chain(&self, python: Python<'_>, texture: &PythonGpuSurfaceHandle) -> PyResult<()> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(exchange_client) = &self.helper_process_exchange_client {
+            return exchange_client.fill_mip_chain(python, &texture.surface_id()?);
+        }
+        let _ = (python, texture);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 

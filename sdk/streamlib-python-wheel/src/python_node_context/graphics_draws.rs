@@ -53,6 +53,7 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
     pub(super) vertex_offset: i32,
     pub(super) depth_target: Option<&'call Bound<'py, PyAny>>,
     pub(super) keep: Option<&'call Bound<'py, PyAny>>,
+    pub(super) color_target_mip_levels: Option<Vec<u32>>,
 }
 
 /// The index type a draw's signature defaults to; a draw with no index buffer
@@ -134,6 +135,17 @@ impl PythonGraphicsKernel {
                 &target?,
             )?);
         }
+        let color_target_mip_levels = call.color_target_mip_levels.as_deref().unwrap_or_default();
+        if !color_target_mip_levels.is_empty()
+            && color_target_mip_levels.len() != color_target_surface_ids.len()
+        {
+            return Err(PyValueError::new_err(format!(
+                "color_target_mip_levels names {} levels for {} colour targets; it names one \
+                 per target, in order",
+                color_target_mip_levels.len(),
+                color_target_surface_ids.len()
+            )));
+        }
         let depth_target_surface_id = call
             .depth_target
             .map(|target| bound_surface_id("depth target", target))
@@ -176,6 +188,7 @@ impl PythonGraphicsKernel {
                 bindings: &wire_bindings,
                 color_target_surface_ids: &target_surface_ids,
                 keep_color_targets: &keep_color_targets,
+                color_target_mip_levels,
                 depth_target_surface_id: depth_target_surface_id.as_deref(),
                 keep_depth_target,
                 push_constants_hex: &encode_lowercase_hex(push_constants),
@@ -378,6 +391,7 @@ impl PythonGraphicsDrawBatch {
         vertex_offset = 0,
         depth_target = None,
         keep = None,
+        color_target_mip_levels = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -403,6 +417,7 @@ impl PythonGraphicsDrawBatch {
         vertex_offset: i32,
         depth_target: Option<&Bound<'_, PyAny>>,
         keep: Option<&Bound<'_, PyAny>>,
+        color_target_mip_levels: Option<Vec<u32>>,
     ) -> PyResult<()> {
         // Taken into a list once, so the targets validated are the targets
         // held, even when the caller passed an iterator.
@@ -439,6 +454,7 @@ impl PythonGraphicsDrawBatch {
             vertex_offset,
             depth_target,
             keep,
+            color_target_mip_levels,
         };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {

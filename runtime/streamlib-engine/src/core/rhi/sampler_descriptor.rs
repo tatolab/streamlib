@@ -110,3 +110,59 @@ impl Default for SamplerDescriptor {
         Self::LINEAR_CLAMP
     }
 }
+
+/// The sampler one sampled-texture binding of a kernel reads through, chosen
+/// by a caller that knows the binding only by the name its shader gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KernelBindingSamplerChoice {
+    pub binding_name: String,
+    pub sampler: SamplerDescriptor,
+}
+
+/// Give each binding a choice names the sampler chosen for it, refusing a
+/// choice that names no binding of the kernel, names one twice, or names a
+/// binding that reads through no sampler.
+///
+/// `kernel_kind_label` names the kernel kind in a refusal; the three
+/// accessors read a binding's shader name, whether it samples through a
+/// sampler, and set the one it samples through.
+pub(crate) fn apply_kernel_binding_sampler_choices<Spec>(
+    kernel_kind_label: &str,
+    bindings: &mut [Spec],
+    choices: &[KernelBindingSamplerChoice],
+    name_of: impl Fn(&Spec) -> Option<&str>,
+    samples_through_a_sampler: impl Fn(&Spec) -> bool,
+    mut sample_through: impl FnMut(&mut Spec, SamplerDescriptor),
+) -> crate::core::Result<()> {
+    for (index, choice) in choices.iter().enumerate() {
+        if choices[..index]
+            .iter()
+            .any(|earlier| earlier.binding_name == choice.binding_name)
+        {
+            return Err(crate::core::Error::GpuError(format!(
+                "{kernel_kind_label} kernel chooses a sampler for binding `{}` twice; a binding \
+                 reads through one sampler",
+                choice.binding_name
+            )));
+        }
+        let binding = bindings
+            .iter_mut()
+            .find(|binding| name_of(binding) == Some(choice.binding_name.as_str()))
+            .ok_or_else(|| {
+                crate::core::Error::GpuError(format!(
+                    "{kernel_kind_label} kernel chooses a sampler for binding `{}`, which its \
+                     shaders do not declare",
+                    choice.binding_name
+                ))
+            })?;
+        if !samples_through_a_sampler(binding) {
+            return Err(crate::core::Error::GpuError(format!(
+                "{kernel_kind_label} kernel chooses a sampler for binding `{}`, which reads no \
+                 texture through a sampler; only a Sampler2D binding takes one",
+                choice.binding_name
+            )));
+        }
+        sample_through(binding, choice.sampler);
+    }
+    Ok(())
+}

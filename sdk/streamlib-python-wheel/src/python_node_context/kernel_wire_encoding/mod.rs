@@ -650,8 +650,10 @@ fn bound_acceleration_structure_id(name: &str, bound_to: &Bound<'_, PyAny>) -> P
 /// nothing here reaches the exchange client.
 #[cfg(test)]
 mod kernel_argument_tests;
+mod kernel_samplers;
 mod ray_tracing_arguments;
 
+pub(super) use kernel_samplers::kernel_samplers_to_wire;
 #[cfg(test)]
 use ray_tracing_arguments::IDENTITY_TLAS_INSTANCE_TRANSFORM;
 pub(super) use ray_tracing_arguments::{

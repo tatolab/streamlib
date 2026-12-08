@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::hex_encoded_wire_bytes::decode_hex;
+use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
     BoundSurfaceUnderKindClashCheck, TexturesResolvedOnce,
@@ -141,6 +142,15 @@ pub(in super::super) fn handle_register_compute_kernel(
             kind: compute_binding_kind_from_wire(wire.kind),
         })
         .collect();
+    let sampler_choices = match kernel_sampler_choices_from_wire(&req.samplers) {
+        Ok(sampler_choices) => sampler_choices,
+        Err(e) => {
+            return EscalateResponse::Err(EscalateResponseErr {
+                request_id: rid,
+                message: format!("register_compute_kernel: {e}"),
+            });
+        }
+    };
 
     // Answered from inside the escalate, so a trailing device-idle wait that
     // fails after the kernel was registered still hands the helper the id its
@@ -152,6 +162,7 @@ pub(in super::super) fn handle_register_compute_kernel(
             req.push_constant_size,
             &declared,
             shader_source.entry_point(),
+            &sampler_choices,
         )?;
         // The caller dispatches by name and only the shader knows which kind
         // each name is, so the shape goes back with the id.

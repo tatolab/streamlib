@@ -161,6 +161,7 @@ fn an_acquisition_at_the_budget_refuses_at_once_and_never_waits() {
         (
             "a pooled texture of a shape nobody holds",
             EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+                mip_level_count: None,
                 request_id: "req-pooled-at-the-budget".to_string(),
                 width: 96,
                 height: 48,
@@ -622,6 +623,7 @@ fn a_one_off_64x32_rgba8_unorm_texture_request()
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestAcquireTexture;
 
     EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+        mip_level_count: None,
         request_id: "req-one-off-64x32".to_string(),
         width: 64,
         height: 32,

@@ -550,6 +550,7 @@ impl ShaderNodeNativeEvaluator {
                 &crate::core::rhi::derive_bindings_from_spirv(&spirv)?.0,
             ),
             &entry_point,
+            &[],
         )?;
         self.kernels_by_slang_source
             .insert(slang_source, Arc::clone(&compiled));

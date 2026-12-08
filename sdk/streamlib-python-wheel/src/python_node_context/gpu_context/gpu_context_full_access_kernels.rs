@@ -22,8 +22,8 @@ use crate::python_node_context::kernel_wire_encoding::{
     GraphicsPipelineStateArguments, RAY_TRACING_BINDING_KIND_WIRE_NAMES,
     RAY_TRACING_SHADER_STAGE_WIRE_BITS, declared_staged_kernel_bindings_to_wire,
     encode_little_endian_f32_hex, encode_little_endian_u32_hex, encode_lowercase_hex,
-    graphics_pipeline_state_to_wire, ray_tracing_shader_groups_to_wire, ray_tracing_stages_to_wire,
-    tlas_instances_to_wire,
+    graphics_pipeline_state_to_wire, kernel_samplers_to_wire, ray_tracing_shader_groups_to_wire,
+    ray_tracing_stages_to_wire, tlas_instances_to_wire,
 };
 use crate::python_node_context::kernels::{
     PythonAccelerationStructureHandle, PythonGraphicsKernel, PythonRayTracingKernel,
@@ -58,6 +58,11 @@ impl PythonGpuContextFullAccess {
     /// `depth_target` acquired as `depth32_float` with `depth_attachment`
     /// usage. A fragment that passes writes its depth unless `depth_write` is
     /// false. Without `depth_test` the kernel draws with no depth target.
+    ///
+    /// `samplers` chooses, by binding name, how a `sampled_texture` binding
+    /// filters: `{"albedo": {"filter": "linear", "mipmap": "linear",
+    /// "address": "repeat", "anisotropy": 16}}`, each key optional. A binding
+    /// it leaves out samples bilinearly from level 0, clamped to the edge.
     #[pyo3(signature = (
         color_attachment_formats,
         vertex_source = None,
@@ -80,6 +85,7 @@ impl PythonGpuContextFullAccess {
         vertex_input = None,
         depth_test = None,
         depth_write = None,
+        samplers = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -109,6 +115,7 @@ impl PythonGpuContextFullAccess {
         vertex_input: Option<&Bound<'_, PyAny>>,
         depth_test: Option<&str>,
         depth_write: Option<bool>,
+        samplers: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PythonGraphicsKernel> {
         raised_while_a_frame_runs(
             CallTooSlowForAFrame::CreatesAKernel,
@@ -124,6 +131,7 @@ impl PythonGpuContextFullAccess {
                 "graphics stage",
                 GRAPHICS_SHADER_STAGE_WIRE_BITS,
             )?;
+            let wire_samplers = kernel_samplers_to_wire(python, samplers)?;
             let pipeline_state = graphics_pipeline_state_to_wire(
                 python,
                 &GraphicsPipelineStateArguments {
@@ -158,6 +166,7 @@ impl PythonGpuContextFullAccess {
                     fragment_entry_point,
                     push_constant_size,
                     declared_bindings: &declared,
+                    samplers: &wire_samplers,
                     pipeline_state: &pipeline_state,
                 },
             )?;
@@ -191,6 +200,7 @@ impl PythonGpuContextFullAccess {
             vertex_input,
             depth_test,
             depth_write,
+            samplers,
         );
         Err(gpu_unreachable_from_a_helper_process_error())
     }

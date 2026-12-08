@@ -13,6 +13,8 @@ pub(crate) mod surface_check_out_lease_registry;
 pub(super) mod surface_claimed_against_producer_reuse;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod surface_color_conversion;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) mod surface_mip_chain_fill;
 pub(crate) mod surface_share_wire_verbs;
 pub(crate) mod surface_store;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

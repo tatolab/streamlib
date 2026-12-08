@@ -44,6 +44,8 @@ pub struct BatchedGraphicsKernelDraw {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub struct BatchedGraphicsKernelDrawTarget {
     pub registration: TextureRegistration,
+    /// The mip level drawn into; a depth target has one, level 0.
+    pub mip_level: u32,
     /// `true` draws over the pixels the target holds when its pass starts,
     /// whatever an earlier draw of the batch or an earlier batch left there;
     /// `false` clears it first, discarding them.
@@ -86,23 +88,38 @@ impl BatchedGraphicsKernelDrawTarget {
     /// CPU lock filled keeps what it holds.
     ///
     /// A kept target still UNDEFINED there holds nothing any write left, so
-    /// it is cleared rather than drawn over undefined pixels.
+    /// it is cleared rather than drawn over undefined pixels. A target with a
+    /// mip chain clears only the level drawn: a whole clear enters from
+    /// UNDEFINED, which would discard every level.
     fn start<V>(
         &self,
         layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
         clear_value: V,
     ) -> crate::vulkan::rhi::OffscreenAttachmentStart<V> {
         use crate::vulkan::rhi::OffscreenAttachmentStart;
-        if !self.keeps_what_it_holds {
-            return OffscreenAttachmentStart::ClearTo(clear_value);
-        }
+        // A chain is never an IOSurface, so the reader's view of an UNDEFINED
+        // macOS surface as GENERAL would name a layout its image is not in.
+        let chained = self.registration.texture().mip_level_count() > 1;
+        let layout_at_the_start = || {
+            if chained {
+                self.registration.current_layout()
+            } else {
+                self.registration.layout_a_reader_barriers_from()
+            }
+        };
         let layout_now = match self.registration.texture().vulkan_inner().image() {
             Some(image) => *layout_during_recording
                 .entry(image)
-                .or_insert_with(|| self.registration.layout_a_reader_barriers_from()),
-            None => self.registration.layout_a_reader_barriers_from(),
+                .or_insert_with(layout_at_the_start),
+            None => layout_at_the_start(),
         };
-        if layout_now == VulkanLayout::UNDEFINED {
+        if !self.keeps_what_it_holds || layout_now == VulkanLayout::UNDEFINED {
+            if chained {
+                return OffscreenAttachmentStart::ClearLevelTo {
+                    value: clear_value,
+                    layout_now,
+                };
+            }
             return OffscreenAttachmentStart::ClearTo(clear_value);
         }
         OffscreenAttachmentStart::Keep { layout_now }
@@ -408,7 +425,7 @@ impl GpuContext {
             .iter()
             .map(|target| OffscreenColorTarget {
                 texture: target.registration.texture(),
-                mip_level: 0,
+                mip_level: target.mip_level,
                 start: target.start(layout_during_recording, [0.0, 0.0, 0.0, 0.0]),
             })
             .collect();

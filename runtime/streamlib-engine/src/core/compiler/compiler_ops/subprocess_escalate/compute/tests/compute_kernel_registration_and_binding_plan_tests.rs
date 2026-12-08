@@ -388,6 +388,7 @@ fn register_with_invalid_spv_hex_is_refused_without_escalating() {
         &EscalateHandleRegistry::default(),
         "rid-1".to_string(),
         EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
             entry_point: "".to_string(),
             source: "".to_string(),
             stage: "".to_string(),
@@ -506,6 +507,7 @@ fn a_wrong_declaration_is_refused_even_when_the_kernel_is_cached() {
         &EscalateHandleRegistry::default(),
         "reg-wrong".to_string(),
         EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
             entry_point: "".to_string(),
             source: "".to_string(),
             stage: "".to_string(),
@@ -526,4 +528,46 @@ fn a_wrong_declaration_is_refused_even_when_the_kernel_is_cached() {
         ),
         other => panic!("a wrong declaration must refuse on a cache hit, got {other:?}"),
     }
+}
+
+/// A compute kernel's `Sampler2D` binding takes the sampler a registration
+/// chooses for it by name; a choice for a storage image or for a binding the
+/// shader lacks is refused, naming the binding.
+#[test]
+fn a_compute_registration_chooses_a_sampler_only_for_a_sampled_binding_it_declares() {
+    use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+        EscalateRequestKernelSampler, EscalateRequestKernelSamplerAddress,
+        EscalateRequestKernelSamplerFilter, EscalateRequestKernelSamplerMipmap,
+    };
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("compute sampler choice: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::default();
+    let registered_sampling = |binding_name: &str| {
+        let mut req = register_from_slang(READ_ONE_WRITE_ANOTHER_SLANG, "compute");
+        req.samplers = vec![EscalateRequestKernelSampler {
+            name: binding_name.to_string(),
+            filter: EscalateRequestKernelSamplerFilter::Nearest,
+            mipmap: EscalateRequestKernelSamplerMipmap::Nearest,
+            address: EscalateRequestKernelSamplerAddress::Repeat,
+            anisotropy: 1,
+        }];
+        handle_register_compute_kernel(&sandbox, &registry, "rid-sampler".to_string(), req)
+    };
+    let accepted = registered_sampling("source_image");
+    assert!(
+        matches!(accepted, EscalateResponse::Ok(_)),
+        "a sampler for the shader's Sampler2D must register, got {accepted:?}"
+    );
+    let refusal = refusal_message(registered_sampling("output_image"));
+    assert!(
+        refusal.contains("`output_image`") && refusal.contains("only a Sampler2D binding"),
+        "{refusal}"
+    );
+    let refusal = refusal_message(registered_sampling("wall_texture"));
+    assert!(
+        refusal.contains("`wall_texture`") && refusal.contains("do not declare"),
+        "{refusal}"
+    );
 }

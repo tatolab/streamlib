@@ -615,6 +615,13 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
+    /// The sampler each named sampled-texture binding reads through. A
+    /// binding no entry names samples bilinearly from level 0, clamped to the
+    /// edge; naming a binding the shaders lack, one that reads through no
+    /// sampler, or one binding twice is an `err` response.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) samplers: Vec<super::EscalateRequestKernelSampler>,
+
     /// Entry-point name for the vertex stage. Empty string is normalized to
     /// `"main"` host-side.
     pub(crate) vertex_entry_point: String,
@@ -787,6 +794,12 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// resolve to a host-side `Texture` registered as a render target, and no
     /// texture may be named twice among a draw's targets.
     pub(crate) color_target_uuids: Vec<String>,
+
+    /// The mip level each entry of `color_target_uuids` is drawn into, in its
+    /// order; empty draws every target's level 0. The render area must be the
+    /// drawn level's extent, and a target's other levels keep what they hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) color_target_mip_levels: Vec<u32>,
 
     /// Draw call. `kind = "draw"` is non-indexed and `vertex_count`-driven;
     /// `kind = "draw_indexed"` reads `index_count` indices from `index_buffer`

@@ -115,6 +115,7 @@ pub(super) fn handle_acquire_texture(
         width,
         height,
         format,
+        mip_level_count,
         node_output_pool,
         usage,
     } = request;
@@ -144,6 +145,18 @@ pub(super) fn handle_acquire_texture(
             message,
         });
     }
+    let mip_level_count = match refuse_a_mip_chain_the_acquire_cannot_take(
+        mip_level_count,
+        node_output_pool.is_some(),
+    ) {
+        Ok(mip_level_count) => mip_level_count,
+        Err(message) => {
+            return EscalateResponse::Err(EscalateResponseErr {
+                request_id: rid,
+                message,
+            });
+        }
+    };
     let acquired = match node_output_pool {
         None => registry
             .acquire_a_one_off_for_the_helper_counted_under_its_shape(
@@ -161,6 +174,7 @@ pub(super) fn handle_acquire_texture(
                         height,
                         parsed_format,
                         parsed_usage,
+                        mip_level_count,
                     )
                 },
             )
@@ -294,6 +308,8 @@ fn allocate_registered_node_output_slot(
                 texture_descriptor.height,
                 texture_descriptor.format,
                 texture_descriptor.usage,
+                // A node output pool refuses a chain, so its slots have one level.
+                1,
             )
         }
         NodeOutputSlotDescriptor::StorageBuffer(tensor_layout) => {
@@ -459,6 +475,34 @@ pub(super) fn refuse_a_depth_mismatch(
         ));
     }
     Ok(())
+}
+
+/// The mip level count an `acquire_texture` asks for, 1 when it names none;
+/// refuses none at all, and a chain asked of a node output pool.
+///
+/// A chain is sampled and filled only by the parent's kernels, so it is never
+/// published downstream and comes from `acquire_texture` alone. Whether the
+/// extent and format can carry the count is the texture's own refusal, raised
+/// where it is created.
+pub(super) fn refuse_a_mip_chain_the_acquire_cannot_take(
+    mip_level_count: Option<u32>,
+    from_a_node_output_pool: bool,
+) -> std::result::Result<u32, String> {
+    let mip_level_count = mip_level_count.unwrap_or(1);
+    if mip_level_count == 0 {
+        return Err(
+            "mip_level_count is 0; a texture has at least one level, its full-size image"
+                .to_string(),
+        );
+    }
+    if mip_level_count > 1 && from_a_node_output_pool {
+        return Err(format!(
+            "a texture with {mip_level_count} mip levels stays in the parent, where kernels \
+             sample it, and is never published, so it comes from acquire_texture, not a node \
+             output pool"
+        ));
+    }
+    Ok(mip_level_count)
 }
 
 /// Parse an array of usage tokens into a combined [`TextureUsages`] bitmask,

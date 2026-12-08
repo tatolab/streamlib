@@ -383,6 +383,10 @@ impl Drop for HelperCheckedOutTextureSurface {
 }
 
 impl HelperProcessGpuExchangeClient {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one field of the acquire the wire carries"
+    )]
     pub(crate) fn acquire_texture(
         self: &Arc<Self>,
         python: Python<'_>,
@@ -390,6 +394,7 @@ impl HelperProcessGpuExchangeClient {
         height: u32,
         wire_format_name: &str,
         usage: &[String],
+        mip_level_count: u32,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperAcquiredTexture> {
         let op = PyDict::new(python);
@@ -398,6 +403,10 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("height", height)?;
         op.set_item("format", wire_format_name)?;
         op.set_item("usage", usage)?;
+        // The wire reads an absent mip_level_count as one level.
+        if mip_level_count != 1 {
+            op.set_item("mip_level_count", mip_level_count)?;
+        }
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;

@@ -14,6 +14,8 @@ mod external_handle;
 mod graphics_kernel;
 mod host_timeline_semaphore;
 mod kernel_binding_names;
+#[cfg(test)]
+mod kernel_binding_sampler_choice_tests;
 pub(crate) mod leaked_arc_strong_count;
 mod pixel_buffer;
 mod pixel_buffer_pool;
@@ -100,9 +102,10 @@ pub use ray_tracing_kernel::{
     derive_ray_tracing_bindings_from_spirv_multistage, ray_tracing_stages_covered_by,
     validate_shader_groups,
 };
+pub(crate) use sampler_descriptor::apply_kernel_binding_sampler_choices;
 pub use sampler_descriptor::{
-    SamplerAddressMode, SamplerAnisotropy, SamplerBorderColor, SamplerDescriptor, SamplerFilter,
-    SamplerMipmapMode,
+    KernelBindingSamplerChoice, SamplerAddressMode, SamplerAnisotropy, SamplerBorderColor,
+    SamplerDescriptor, SamplerFilter, SamplerMipmapMode,
 };
 pub use shader_specialization_constants::{
     ShaderSpecializationConstant, ShaderSpecializationValue,

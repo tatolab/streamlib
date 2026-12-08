@@ -68,6 +68,13 @@ pub(crate) struct EscalateRequestRegisterComputeKernel {
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
+    /// The sampler each named sampled-texture binding reads through. A
+    /// binding no entry names samples bilinearly from level 0, clamped to the
+    /// edge; naming a binding the shader lacks, one that reads through no
+    /// sampler, or one binding twice is an `err` response.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) samplers: Vec<super::EscalateRequestKernelSampler>,
+
     /// Slang source for the compute shader; the engine compiles it. Mutually
     /// exclusive with `spv_hex` — exactly one of the two, absent as `""`.
     #[serde(default)]

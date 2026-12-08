@@ -61,6 +61,9 @@ pub struct TexturePoolDescriptor {
     pub usage: TextureUsages,
     pub label: Option<&'static str>,
     pub cross_process_importability: TextureCrossProcessImportability,
+    /// How many mip levels each texture has; 1 for a single image. A chain
+    /// lives in device-local memory and never crosses a process.
+    pub mip_level_count: u32,
 }
 
 impl TexturePoolDescriptor {
@@ -74,6 +77,7 @@ impl TexturePoolDescriptor {
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
             label: None,
             cross_process_importability: TextureCrossProcessImportability::default(),
+            mip_level_count: 1,
         }
     }
 
@@ -100,13 +104,21 @@ impl TexturePoolDescriptor {
         self.cross_process_importability = cross_process_importability;
         self
     }
+
+    /// Set how many mip levels each texture has.
+    #[must_use]
+    pub fn with_mip_level_count(mut self, mip_level_count: u32) -> Self {
+        self.mip_level_count = mip_level_count;
+        self
+    }
 }
 
 /// Unique identifier for a pool slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PoolSlotId(u64);
 
-/// Key for texture bucket lookup (dimension + format + usage + importability).
+/// Key for texture bucket lookup (dimension + format + usage + importability
+/// + mip level count).
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
 pub struct TexturePoolKey {
     pub width: u32,
@@ -114,6 +126,7 @@ pub struct TexturePoolKey {
     pub format: TextureFormat,
     pub usage: TextureUsages,
     pub cross_process_importability: TextureCrossProcessImportability,
+    pub mip_level_count: u32,
 }
 
 impl TexturePoolKey {
@@ -124,6 +137,7 @@ impl TexturePoolKey {
             format: desc.format,
             usage: desc.usage,
             cross_process_importability: desc.cross_process_importability,
+            mip_level_count: desc.mip_level_count,
         }
     }
 }
@@ -732,13 +746,17 @@ impl TexturePool {
         desc: &TexturePoolDescriptor,
         acquiring_stream: Option<LoadedStreamTag>,
     ) -> Result<Arc<PoolSlot>> {
-        let texture_desc =
-            TextureDescriptor::new(desc.width, desc.height, desc.format).with_usage(desc.usage);
+        let texture_desc = TextureDescriptor::new(desc.width, desc.height, desc.format)
+            .with_usage(desc.usage)
+            .with_mip_level_count(desc.mip_level_count);
 
         let texture = match desc.cross_process_importability {
-            // A depth texture is one pass's own attachment and never leaves the
-            // process, so it takes no exportable memory.
-            TextureCrossProcessImportability::NotImportable if desc.format.is_depth() => {
+            // A depth texture is one pass's own attachment, and a mip chain is
+            // something only this process's kernels read; neither leaves the
+            // process, so neither takes exportable memory.
+            TextureCrossProcessImportability::NotImportable
+                if desc.format.is_depth() || desc.mip_level_count > 1 =>
+            {
                 self.inner.device.create_texture_local(&texture_desc)?
             }
             TextureCrossProcessImportability::NotImportable => {

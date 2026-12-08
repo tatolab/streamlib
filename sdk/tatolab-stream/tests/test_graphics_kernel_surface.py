@@ -38,7 +38,26 @@ def test_a_draw_names_the_targets_it_keeps_and_clears_the_rest():
     nothing paints the whole frame it publishes."""
     parameters = inspect.signature(GraphicsKernel.draw).parameters
     assert parameters["keep"].default is None
-    assert list(parameters)[-1] == "keep", "keep comes after the targets it names"
+    names = list(parameters)
+    assert names.index("keep") > max(names.index("color_targets"), names.index("depth_target")), (
+        "keep comes after the targets it names"
+    )
+
+
+def test_a_mip_chain_is_acquired_filled_sampled_and_drawn_into_by_level():
+    """A chained texture comes from `acquire_texture`, its levels below 0 from
+    `fill_mip_chain`, its filtering from the kernel's `samplers`, and a draw
+    into one level from `color_target_mip_levels`."""
+    for access in (GpuContextFullAccess, GpuContextLimitedAccess):
+        acquire = inspect.signature(access.acquire_texture).parameters
+        assert acquire["mip_level_count"].default == 1, access
+        assert list(inspect.signature(access.fill_mip_chain).parameters) == ["self", "texture"]
+    compute = inspect.signature(GpuContextLimitedAccess.create_compute_kernel).parameters
+    assert compute["samplers"].default is None
+    kernel = inspect.signature(GpuContextFullAccess.create_graphics_kernel).parameters
+    assert kernel["samplers"].default is None
+    draw = inspect.signature(GraphicsKernel.draw).parameters
+    assert draw["color_target_mip_levels"].default is None
 
 
 def test_a_graphics_kernel_declares_vertex_input_and_depth_but_no_multisample_state():

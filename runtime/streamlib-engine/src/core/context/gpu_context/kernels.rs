@@ -14,6 +14,7 @@ pub(super) fn compute_kernel_cache_key(
     spv: &[u8],
     push_constant_size: u32,
     entry_point: &str,
+    sampler_choices: &[crate::core::rhi::KernelBindingSamplerChoice],
 ) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -25,6 +26,9 @@ pub(super) fn compute_kernel_cache_key(
     // it yet, but a field appended below would merge with it silently.
     hasher.update((entry_point.len() as u64).to_le_bytes());
     hasher.update(entry_point.as_bytes());
+    // The samplers are baked into the kernel's descriptor set layout, so two
+    // kernels sampling one texture differently are different kernels.
+    digest_length_prefixed(&mut hasher, format!("{sampler_choices:?}").as_bytes());
     format!("{:x}", hasher.finalize())
 }
 
@@ -62,6 +66,7 @@ pub(super) fn graphics_kernel_cache_key(
     push_constants: crate::core::rhi::GraphicsPushConstants,
     pipeline_state: &crate::core::rhi::GraphicsPipelineState,
     descriptor_sets_in_flight: u32,
+    sampler_choices: &[crate::core::rhi::KernelBindingSamplerChoice],
 ) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -75,6 +80,7 @@ pub(super) fn graphics_kernel_cache_key(
     hasher.update(push_constants.stages.bits().to_le_bytes());
     hasher.update(descriptor_sets_in_flight.to_le_bytes());
     digest_length_prefixed(&mut hasher, format!("{pipeline_state:?}").as_bytes());
+    digest_length_prefixed(&mut hasher, format!("{sampler_choices:?}").as_bytes());
     format!("{:x}", hasher.finalize())
 }
 
@@ -402,8 +408,10 @@ impl GpuContext {
         push_constant_size: u32,
         declared_bindings: &[crate::core::rhi::ComputeBindingDeclaration],
         entry_point: &str,
+        sampler_choices: &[crate::core::rhi::KernelBindingSamplerChoice],
     ) -> Result<(String, Arc<crate::vulkan::rhi::VulkanComputeKernel>)> {
-        let kernel_id = compute_kernel_cache_key(spv, push_constant_size, entry_point);
+        let kernel_id =
+            compute_kernel_cache_key(spv, push_constant_size, entry_point, sampler_choices);
         let cached_kernel = self
             .compute_kernel_cache
             .lock()
@@ -429,8 +437,17 @@ impl GpuContext {
 
         // Reflection is the source of truth for the binding shape; a caller's
         // declaration is checked against it rather than replacing it.
-        let (reflected, reflected_push_size) = crate::core::rhi::derive_bindings_from_spirv(spv)?;
+        let (mut reflected, reflected_push_size) =
+            crate::core::rhi::derive_bindings_from_spirv(spv)?;
         crate::core::rhi::reconcile_compute_binding_declarations(declared_bindings, &reflected)?;
+        crate::core::rhi::apply_kernel_binding_sampler_choices(
+            "compute",
+            &mut reflected,
+            sampler_choices,
+            |spec| spec.name.as_deref(),
+            |spec| spec.kind == crate::core::rhi::ComputeBindingKind::SampledTexture,
+            |spec, sampler| spec.sampler = Some(sampler),
+        )?;
         if reflected_push_size != push_constant_size {
             return Err(Error::GpuError(format!(
                 "compute kernel declares {push_constant_size} push-constant bytes but its \
@@ -537,6 +554,7 @@ impl GpuContext {
         pipeline_state: &crate::core::rhi::GraphicsPipelineState,
         descriptor_sets_in_flight: u32,
         declared_bindings: &[crate::core::rhi::GraphicsBindingDeclaration],
+        sampler_choices: &[crate::core::rhi::KernelBindingSamplerChoice],
     ) -> Result<(String, Arc<crate::vulkan::rhi::VulkanGraphicsKernel>)> {
         use crate::core::rhi::GraphicsShaderStageFlags;
 
@@ -548,6 +566,7 @@ impl GpuContext {
             declared_push_constants,
             pipeline_state,
             descriptor_sets_in_flight,
+            sampler_choices,
         );
         let cached_kernel = self
             .graphics_kernel_cache
@@ -572,12 +591,20 @@ impl GpuContext {
             return Ok((kernel_id, Arc::clone(&cached)));
         }
 
-        let (reflected, reflected_push_constants) =
+        let (mut reflected, reflected_push_constants) =
             crate::core::rhi::derive_bindings_from_spirv_multistage(stages)?;
         crate::core::rhi::reconcile_graphics_binding_declarations(
             declared_bindings,
             &reflected,
             stages_the_kernel_was_built_from,
+        )?;
+        crate::core::rhi::apply_kernel_binding_sampler_choices(
+            "graphics",
+            &mut reflected,
+            sampler_choices,
+            |spec| spec.name.as_deref(),
+            |spec| spec.kind == crate::core::rhi::GraphicsBindingKind::SampledTexture,
+            |spec, sampler| spec.sampler = Some(sampler),
         )?;
         let push_constants = crate::core::rhi::GraphicsPushConstants {
             size: reflected_push_constants.size,
