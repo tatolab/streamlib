@@ -167,6 +167,9 @@ fn a_sphere_light_shines_its_radiance_times_its_disk_or_a_quarter_of_its_intensi
          float inputs:intensity = 30\n    }\n",
     );
     let intensities: Vec<f32> = drawing.lights.iter().map(|light| light.intensity).collect();
-    assert!((intensities[0] - 30.0 * std::f32::consts::PI * 0.01).abs() < 1e-5, "{intensities:?}");
+    assert!(
+        (intensities[0] - 30.0 * std::f32::consts::PI * 0.01).abs() < 1e-5,
+        "{intensities:?}"
+    );
     assert_eq!(intensities[1..], [7.5, 7.5]);
 }

@@ -112,10 +112,7 @@ impl UsdaLayer {
             } else {
                 light.intensity()
             };
-            layer.line(
-                inner,
-                format_args!("float inputs:intensity = {intensity}"),
-            );
+            layer.line(inner, format_args!("float inputs:intensity = {intensity}"));
             if type_name == "SphereLight" {
                 layer.line(inner, "float inputs:radius = 0");
                 layer.line(inner, "bool treatAsPoint = 1");
