@@ -63,6 +63,9 @@ BLOOM_LEVELS = 5
 JITTER_PHASES = 8
 #: The share of this frame's light in each anti-aliased pixel, where the frames before are kept.
 CURRENT_SHARE = 0.1
+#: How many times wider than the spread of the colours around a pixel the frames before may
+#: stray from them where the point drawn there has not moved.
+STILL_WIDENING = 2.0
 
 #: The names the anti-aliasing's `PassTargets` hold its two pictures under: one is drawn into
 #: each frame while the other, drawn the frame before, is read.
@@ -139,6 +142,8 @@ struct Reprojection {{
     float4 jitter;
 }};
 [[vk::push_constant]] ConstantBuffer<Reprojection> before;
+
+static const float STILL_WIDENING = {STILL_WIDENING};
 
 [[vk::binding(0, 0)]] Sampler2D {FINISH_LIGHT_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {FINISH_HISTORY_BINDING};
@@ -231,7 +236,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float4 kept = history_at(uv, size);
     float4 seen_kept = float4(to_ycocg(kept.rgb), kept.a);
     float4 apart = seen_kept - mean;
-    float4 units = abs(apart / max(spread, 1e-5));
+    // The box is widened where the point barely moved, so a gap thinner than a pixel, which the
+    // jitter hits in some frames and misses in others, settles instead of flickering; it is at
+    // its tightest from two pixels of motion.
+    float moved = length(uv * size - (float2(pixel) + 0.5));
+    float widening = lerp(STILL_WIDENING, 1.0, saturate(moved / 2.0));
+    float4 units = abs(apart / max(spread * widening, 1e-5));
     float most = max(max(units.x, units.y), max(units.z, units.w));
     if (most > 1.0) seen_kept = mean + apart / most;
     kept = float4(from_ycocg(seen_kept.xyz), seen_kept.w);

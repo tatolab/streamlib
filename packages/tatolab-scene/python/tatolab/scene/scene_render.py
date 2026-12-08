@@ -361,10 +361,13 @@ def SceneRender(
         Annotated[
             float,
             NumberRange(minimum=0.0),
-            Description("How bright light must be, after `exposure`, to glow; 1 is white."),
+            Description(
+                "How bright light must be, after `exposure`, to glow, 1 being white; 3 unless "
+                "set, so the light sources glow and what they light does not."
+            ),
             Label("Bloom threshold"),
         ]
-    ] = Input(1.0),
+    ] = Input(3.0),
     view_camera: Input[
         Annotated[
             Transform,
