@@ -328,9 +328,8 @@ fn a_wrong_declaration_is_refused_even_when_the_kernel_is_cached() {
     );
 }
 
-/// A draw whose binding and colour target are one texture is refused:
-/// the pass discards a colour target's contents on entry, so the
-/// binding would read pixels the draw has already thrown away.
+/// A draw whose binding and colour target are one texture is refused: a
+/// pass cannot sample a texture it is drawing into.
 #[test]
 fn a_draw_binding_its_own_colour_target_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -373,7 +372,7 @@ fn a_draw_binding_its_own_colour_target_is_refused() {
         .expect("must produce a response"),
     );
     assert!(
-        message.contains("already thrown away"),
+        message.contains("a pass cannot sample a texture it is drawing into"),
         "must say why the alias is refused, got: {message}"
     );
     drop(held);

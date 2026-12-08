@@ -103,7 +103,7 @@ def test_a_python_node_draws_through_a_graphics_kernel(start_tatolabd_running_st
     assert observed["drew"] is True
     assert observed["surfaces_are_distinct"], (
         "the sampled input and the colour target must be different surfaces — "
-        "the pass discards its target's contents on entry"
+        "a pass cannot sample a texture it is drawing into"
     )
     assert observed["binding_names"] == [SOURCE_BINDING], (
         "the kernel reports the shaders' own binding names, which is what a "
