@@ -16,14 +16,13 @@ SCENE_RENDER_TIMED_PARTS = (
     "take_up",
     "cards",
     "view and index buffer",
-    "colour draw",
-    "depth draw",
+    "colour and depth draw",
     "depth copy",
     "editor view",
 )
 """The parts of a frame Scene Render reports a timing for, beside `whole frame`, by the names the
 render spike timed them under: taking up a changed scene, taking up the cards' pictures, laying
-out the view and its index buffer and taking this frame's targets, each pass it draws, copying
+out the view and its index buffer and taking this frame's targets, drawing the colour and depth passes in one submission, copying
 the depth picture out, and drawing the editor view."""
 
 

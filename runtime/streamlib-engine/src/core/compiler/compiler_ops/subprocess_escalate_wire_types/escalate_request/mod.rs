@@ -141,8 +141,8 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "run_cpu_readback_copy")]
     RunCpuReadbackCopy(EscalateRequestRunCpuReadbackCopy),
 
-    #[serde(rename = "run_graphics_draw")]
-    RunGraphicsDraw(EscalateRequestRunGraphicsDraw),
+    #[serde(rename = "run_graphics_draw_batch")]
+    RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch),
 
     #[serde(rename = "run_ray_tracing_kernel")]
     RunRayTracingKernel(EscalateRequestRunRayTracingKernel),

@@ -33,10 +33,11 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat,
     EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding,
     EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate,
-    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawBinding,
-    EscalateRequestRunGraphicsDrawDraw, EscalateRequestRunGraphicsDrawDrawKind,
-    EscalateRequestRunGraphicsDrawIndexBuffer, EscalateRequestRunGraphicsDrawIndexBufferIndexType,
-    EscalateRequestRunGraphicsDrawScissor, EscalateRequestRunGraphicsDrawVertexBuffer,
+    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawBatch,
+    EscalateRequestRunGraphicsDrawBinding, EscalateRequestRunGraphicsDrawDraw,
+    EscalateRequestRunGraphicsDrawDrawKind, EscalateRequestRunGraphicsDrawIndexBuffer,
+    EscalateRequestRunGraphicsDrawIndexBufferIndexType, EscalateRequestRunGraphicsDrawScissor,
+    EscalateRequestRunGraphicsDrawVertexBuffer,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseOk;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::{
@@ -52,6 +53,7 @@ mod binding_planner_tests;
 mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
 mod geometry_buffer_draw_tests;
+mod graphics_draw_batch_tests;
 mod graphics_draw_rendering_and_synchronisation_tests;
 mod graphics_kernel_registration_and_refusal_tests;
 mod wire_pipeline_state_to_rhi_tests;
@@ -190,52 +192,88 @@ fn register_from_slang(
     req
 }
 
-/// Baseline `run_graphics_draw` request — vertex-fabricating (no vertex
-/// buffers, no index buffer), one colour target, a simple Draw of the
-/// full-screen triangle's three vertices.
-fn make_run_req(
-    request_id: &str,
-    kernel_id: &str,
-    surface_uuid: &str,
-) -> EscalateRequestRunGraphicsDraw {
-    EscalateRequestRunGraphicsDraw {
-        request_id: request_id.to_string(),
-        kernel_id: kernel_id.to_string(),
-        frame_index: 0,
-        bindings: Vec::new(),
-        vertex_buffers: Vec::new(),
-        color_target_uuids: vec![surface_uuid.to_string()],
-        extent_width: 320,
-        extent_height: 240,
-        push_constants_hex: String::new(),
-        draw: EscalateRequestRunGraphicsDrawDraw {
-            kind: EscalateRequestRunGraphicsDrawDrawKind::Draw,
-            vertex_count: 3,
-            index_count: 0,
-            instance_count: 1,
-            first_vertex: 0,
-            first_instance: 0,
-            first_index: 0,
-            vertex_offset: 0,
-        },
-        index_buffer: None,
-        depth_target_uuid: None,
-        viewport: None,
-        scissor: None,
+/// One draw a test sends, and the request id its batch of one answers
+/// under. Dereferences to the draw, so a test changes its fields in place.
+struct DrawRequest {
+    request_id: String,
+    draw: EscalateRequestRunGraphicsDraw,
+}
+
+impl std::ops::Deref for DrawRequest {
+    type Target = EscalateRequestRunGraphicsDraw;
+
+    fn deref(&self) -> &Self::Target {
+        &self.draw
     }
 }
 
-/// One `run_graphics_draw` through the op handler, answered.
+impl std::ops::DerefMut for DrawRequest {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.draw
+    }
+}
+
+/// `run` as the `run_graphics_draw_batch` op of it alone, the way a helper's
+/// `kernel.draw()` sends it.
+fn batch_of_one(run: DrawRequest) -> EscalateRequest {
+    EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
+        request_id: run.request_id,
+        draws: vec![run.draw],
+    })
+}
+
+/// Several draws as one `run_graphics_draw_batch` op under `request_id`.
+fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
+    EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
+        request_id: request_id.to_string(),
+        draws: draws.into_iter().map(|run| run.draw).collect(),
+    })
+}
+
+/// Baseline draw — vertex-fabricating (no vertex buffers, no index buffer),
+/// one colour target, a simple Draw of the full-screen triangle's three
+/// vertices.
+fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRequest {
+    DrawRequest {
+        request_id: request_id.to_string(),
+        draw: EscalateRequestRunGraphicsDraw {
+            kernel_id: kernel_id.to_string(),
+            frame_index: 0,
+            bindings: Vec::new(),
+            vertex_buffers: Vec::new(),
+            color_target_uuids: vec![surface_uuid.to_string()],
+            extent_width: 320,
+            extent_height: 240,
+            push_constants_hex: String::new(),
+            draw: EscalateRequestRunGraphicsDrawDraw {
+                kind: EscalateRequestRunGraphicsDrawDrawKind::Draw,
+                vertex_count: 3,
+                index_count: 0,
+                instance_count: 1,
+                first_vertex: 0,
+                first_instance: 0,
+                first_index: 0,
+                vertex_offset: 0,
+            },
+            index_buffer: None,
+            depth_target_uuid: None,
+            viewport: None,
+            scissor: None,
+        },
+    }
+}
+
+/// One draw through the op handler as a batch of one, answered.
 fn draw(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-    run: EscalateRequestRunGraphicsDraw,
+    run: DrawRequest,
 ) -> EscalateResponse {
     handle_escalate_op(
         sandbox,
         registry,
         &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::RunGraphicsDraw(run),
+        batch_of_one(run),
     )
     .expect("must produce a response")
 }

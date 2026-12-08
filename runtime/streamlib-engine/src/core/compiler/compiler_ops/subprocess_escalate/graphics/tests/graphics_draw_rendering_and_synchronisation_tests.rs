@@ -100,19 +100,15 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
         &sandbox,
         &registry,
         &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::RunGraphicsDraw(run),
+        batch_of_one(run),
     )
     .expect("must produce a response");
     match response {
         EscalateResponse::Ok(ok) => {
             assert_eq!(ok.request_id, "run-draw");
-            assert_eq!(
-                ok.handle_id, kernel_id,
-                "the run response echoes the kernel_id"
-            );
             assert!(
                 ok.timeline_value.is_none(),
-                "run_graphics_draw responses carry no timeline"
+                "run_graphics_draw_batch responses carry no timeline"
             );
         }
         other => panic!("the draw failed: {other:?}"),
@@ -253,7 +249,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
         &sandbox,
         &registry,
         &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::RunGraphicsDraw(run),
+        batch_of_one(run),
     )
     .expect("must produce a response")
     {
@@ -297,7 +293,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
 /// A 64×64 sampled source and colour target registered under the given ids.
 /// Returned held: dropping a pooled handle hands its slot back, and the
 /// registration would then name a recycled texture.
-fn registered_draw_source_and_target(
+pub(super) fn registered_draw_source_and_target(
     sandbox: &GpuContextLimitedAccess,
     source_surface_id: &str,
     target_surface_id: &str,
@@ -324,12 +320,12 @@ fn registered_draw_source_and_target(
 
 /// One 64×64 draw of the inverting kernel from `source_surface_id` into
 /// `target_surface_id`.
-fn inverting_draw_req(
+pub(super) fn inverting_draw_req(
     request_id: &str,
     kernel_id: &str,
     source_surface_id: &str,
     target_surface_id: &str,
-) -> EscalateRequestRunGraphicsDraw {
+) -> DrawRequest {
     let mut run = make_run_req(request_id, kernel_id, target_surface_id);
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
         kind: EscalateGraphicsBindingKind::SampledTexture,
@@ -370,16 +366,16 @@ fn a_draw_every_frame_never_enters_the_escalate_gate() {
             &sandbox,
             &registry,
             &WhatAHelperPlacedNodeReaches::default(),
-            EscalateRequest::RunGraphicsDraw(run),
+            batch_of_one(run),
         )
         .expect("must produce a response")
     });
     drop(held);
 }
 
-/// With the escalate gate gone from a draw, the held kernel is what keeps a
-/// second draw off a cached kernel whose bindings another holder is staging:
-/// the draw waits until that holder lets go, then runs.
+/// With the escalate gate gone from a draw, the context's draw recorder is
+/// what keeps a second batch off a cached kernel whose bindings another holder
+/// is staging: the draw waits until that holder lets go, then runs.
 #[test]
 fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -396,10 +392,7 @@ fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
     let held_textures =
         registered_draw_source_and_target(&sandbox, "held-draw-source", "held-draw-target");
 
-    let held_kernel = sandbox
-        .host_inner()
-        .graphics_kernel_by_id_held_for_one_draw(&kernel_id)
-        .expect("the registered kernel is cached");
+    let held_kernel = sandbox.host_inner().hold_every_graphics_draw();
     super::super::super::assert_a_per_frame_op_waits_for_its_held_kernel_then_succeeds(
         "draw",
         held_kernel,
@@ -414,7 +407,7 @@ fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
                 &sandbox,
                 &registry,
                 &WhatAHelperPlacedNodeReaches::default(),
-                EscalateRequest::RunGraphicsDraw(run),
+                batch_of_one(run),
             )
             .expect("must produce a response")
         },

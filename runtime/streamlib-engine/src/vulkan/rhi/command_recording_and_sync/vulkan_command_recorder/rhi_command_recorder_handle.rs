@@ -327,6 +327,29 @@ impl RhiCommandRecorder {
         )
     }
 
+    /// Record one offscreen pass of `kernel`, whose bindings, buffers and
+    /// push constants are staged on slot `frame_index`: its attachments'
+    /// entry barriers, its rendering scope and its draw. A refused pass
+    /// records nothing.
+    pub(crate) fn record_offscreen_graphics_pass(
+        &mut self,
+        kernel: &crate::vulkan::rhi::VulkanGraphicsKernel,
+        frame_index: u32,
+        color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
+        depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
+        extent: (u32, u32),
+        draw: crate::vulkan::rhi::OffscreenDraw,
+    ) -> Result<()> {
+        self.host_inner_mut().record_offscreen_graphics_pass(
+            kernel,
+            frame_index,
+            color_targets,
+            depth_target,
+            extent,
+            draw,
+        )
+    }
+
     /// Submit signaling a timeline semaphore.
     pub fn submit_signaling_timeline(
         &mut self,

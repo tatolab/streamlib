@@ -15,18 +15,14 @@ use pyo3::types::PyDict;
 use pyo3::types::PyList;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::python_helper_process_pixel_exchange::{
-    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices,
-};
 
 use super::geometry_buffer::PythonGeometryBuffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
+use super::graphics_draws::GraphicsDrawCall;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
-    encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
-    supplied_kernel_bindings_to_wire,
+    encode_lowercase_hex, require_declared_push_constant_size, supplied_kernel_bindings_to_wire,
 };
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
@@ -544,129 +540,37 @@ impl PythonGraphicsKernel {
         vertex_offset: i32,
         depth_target: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
+        let call = GraphicsDrawCall {
+            bindings,
+            color_targets,
+            extent,
+            vertex_count,
+            instance_count,
+            first_vertex,
+            first_instance,
+            push_constants,
+            vertex_buffers,
+            index_buffer,
+            index_type,
+            index_count,
+            first_index,
+            vertex_offset,
+            depth_target,
+        };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
-            let vertex_buffer_surface_ids: Vec<String> = vertex_buffers
-                .iter()
-                .map(|vertex_buffer| vertex_buffer.surface_id.clone())
-                .collect();
-            let (vertex_count, indices) = match &index_buffer {
-                Some(index_buffer) => {
-                    if vertex_count.is_some() || first_vertex != 0 {
-                        return Err(PyValueError::new_err(
-                            "an indexed draw reads `index_count` indices from `first_index`, each \
-                             offset by `vertex_offset`; `vertex_count` and `first_vertex` are for a \
-                             draw with no index_buffer",
-                        ));
-                    }
-                    let (index_type, index_size) = index_type_to_wire(index_type)?;
-                    let index_count = match index_count {
-                        Some(index_count) => index_count,
-                        None => indices_held_past(
-                            index_buffer.byte_size / index_size,
-                            first_index,
-                            index_type,
-                        )?,
-                    };
-                    (
-                        0,
-                        Some(HelperProcessGraphicsDrawIndices {
-                            index_buffer_surface_id: &index_buffer.surface_id,
-                            index_type,
-                            index_count,
-                            first_index,
-                            vertex_offset,
-                        }),
-                    )
-                }
-                None => {
-                    if index_count.is_some()
-                        || first_index != 0
-                        || vertex_offset != 0
-                        || index_type != DEFAULT_INDEX_TYPE
-                    {
-                        return Err(PyValueError::new_err(
-                            "index_type, index_count, first_index and vertex_offset describe the \
-                             indices of an indexed draw, and this draw names no index_buffer",
-                        ));
-                    }
-                    let vertex_count = vertex_count.ok_or_else(|| {
-                        PyValueError::new_err(
-                            "a draw with no index_buffer reads `vertex_count` vertices; pass it",
-                        )
-                    })?;
-                    (vertex_count, None)
-                }
-            };
-            let push_constants = push_constants.unwrap_or_default();
-            require_declared_push_constant_size(self.push_constant_size, push_constants)?;
-            let target_surface_ids = PyList::empty(python);
-            for (index, target) in color_targets.try_iter()?.enumerate() {
-                target_surface_ids.append(bound_surface_id(
-                    &format!("colour target {index}"),
-                    &target?,
-                )?)?;
-            }
-            let depth_target_surface_id = depth_target
-                .map(|target| bound_surface_id("depth target", target))
-                .transpose()?;
-            if target_surface_ids.len() != 1 {
-                return Err(PyValueError::new_err(format!(
-                    "this draw names {} colour targets; the pipeline is built for exactly one \
-                     colour attachment",
-                    target_surface_ids.len()
-                )));
-            }
-            let wire_bindings = supplied_kernel_bindings_to_wire(
-                python,
-                &self.reflected_binding_kinds,
-                bindings,
-                "surface_uuid",
-            )?;
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            let wire_entry = self.validated_wire_draw(python, &call)?;
             order_tensor_device_writes_ahead_of_the_kernel(
                 python,
                 &bound_surface_handles(bindings),
             )?;
-            self.helper_process_exchange_client.run_graphics_draw(
-                python,
-                &HelperProcessGraphicsDraw {
-                    kernel_id: &self.kernel_id,
-                    bindings: &wire_bindings,
-                    color_target_surface_ids: &target_surface_ids,
-                    depth_target_surface_id: depth_target_surface_id.as_deref(),
-                    push_constants_hex: &encode_lowercase_hex(push_constants),
-                    vertex_count,
-                    instance_count,
-                    first_vertex,
-                    first_instance,
-                    extent_width: extent.0,
-                    extent_height: extent.1,
-                    vertex_buffer_surface_ids: &vertex_buffer_surface_ids,
-                    indices,
-                },
-            )
+            let draws = PyList::new(python, [wire_entry])?;
+            self.helper_process_exchange_client
+                .run_graphics_draw_batch(python, draws.as_any())
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
-            let _ = (
-                python,
-                bindings,
-                color_targets,
-                extent,
-                vertex_count,
-                instance_count,
-                first_vertex,
-                first_instance,
-                push_constants,
-                vertex_buffers,
-                index_buffer,
-                index_type,
-                index_count,
-                first_index,
-                vertex_offset,
-                depth_target,
-            );
+            let _ = (python, call);
             Err(gpu_unreachable_from_a_helper_process_error())
         }
     }
@@ -808,7 +712,9 @@ impl PythonAccelerationStructureHandle {
 /// The surface handles a binding dict binds; an id string or an acceleration
 /// structure is not one.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn bound_surface_handles(bindings: &Bound<'_, PyDict>) -> Vec<Py<PythonGpuSurfaceHandle>> {
+pub(super) fn bound_surface_handles(
+    bindings: &Bound<'_, PyDict>,
+) -> Vec<Py<PythonGpuSurfaceHandle>> {
     bindings
         .values()
         .iter()
@@ -820,7 +726,7 @@ fn bound_surface_handles(bindings: &Bound<'_, PyDict>) -> Vec<Py<PythonGpuSurfac
 /// ahead of the kernel's Vulkan read — no fence connects torch's queue to the
 /// engine.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn order_tensor_device_writes_ahead_of_the_kernel(
+pub(super) fn order_tensor_device_writes_ahead_of_the_kernel(
     python: Python<'_>,
     bound_surface_handles: &[Py<PythonGpuSurfaceHandle>],
 ) -> PyResult<()> {
@@ -841,31 +747,6 @@ pub(super) fn bound_surface_id(name: &str, bound_to: &Bound<'_, PyAny>) -> PyRes
     bound_to.extract::<String>().map_err(|_| {
         PyTypeError::new_err(format!(
             "binding {name:?} must be a GpuSurfaceHandle or a surface id string"
-        ))
-    })
-}
-
-/// The index type a draw's signature defaults to; a draw with no index buffer
-/// refuses any other, since it would name indices it never reads.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-const DEFAULT_INDEX_TYPE: &str = "uint32";
-
-/// How many indices an indexed draw reads when it names no `index_count`:
-/// every one the buffer holds from `first_index` on.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn indices_held_past(indices_held: u64, first_index: u32, index_type: &str) -> PyResult<u32> {
-    let remaining = indices_held
-        .checked_sub(u64::from(first_index))
-        .ok_or_else(|| {
-            PyValueError::new_err(format!(
-                "first_index {first_index} is past the {indices_held} {index_type} indices the \
-                 index buffer holds"
-            ))
-        })?;
-    u32::try_from(remaining).map_err(|_| {
-        PyValueError::new_err(format!(
-            "the index buffer holds {remaining} indices past first_index, more than one draw \
-             reads; pass index_count"
         ))
     })
 }

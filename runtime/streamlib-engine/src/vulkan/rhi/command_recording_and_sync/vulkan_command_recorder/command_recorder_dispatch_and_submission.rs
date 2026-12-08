@@ -47,6 +47,29 @@ impl RhiCommandRecorderInner {
         )
     }
 
+    /// Record one offscreen pass of a graphics kernel into the recorder's
+    /// command buffer. See
+    /// [`crate::vulkan::rhi::VulkanGraphicsKernel::record_offscreen_pass`].
+    pub(crate) fn record_offscreen_graphics_pass(
+        &mut self,
+        kernel: &crate::vulkan::rhi::VulkanGraphicsKernel,
+        frame_index: u32,
+        color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
+        depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
+        extent: (u32, u32),
+        draw: crate::vulkan::rhi::OffscreenDraw,
+    ) -> Result<()> {
+        self.expect_recording("record_offscreen_graphics_pass")?;
+        kernel.host_inner().record_offscreen_pass(
+            self.command_buffer,
+            frame_index,
+            color_targets,
+            depth_target,
+            extent,
+            draw,
+        )
+    }
+
     /// Submit with the given semaphore waits and signals. Mirrors
     /// [`Self::submit_inner`]'s recorder-state and fence bookkeeping so the
     /// next [`Self::begin`] waits correctly.

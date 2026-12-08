@@ -55,3 +55,14 @@ def test_a_geometry_buffer_is_made_on_either_access_from_bytes_or_a_size_and_wri
         assert parameters["byte_size"].default is None
     assert {"byte_size", "usage", "write"} <= set(dir(GeometryBuffer))
     assert list(inspect.signature(GeometryBuffer.write).parameters) == ["self", "data", "offset"]
+
+
+def test_a_batched_draw_takes_the_kernel_then_what_a_draw_takes():
+    """A frame's draws are recorded into `graphics_draw_batch()` with the
+    arguments `kernel.draw()` takes, the kernel named first."""
+    from tatolab.stream import GraphicsDrawBatch
+
+    batched = list(inspect.signature(GraphicsDrawBatch.draw).parameters)
+    alone = list(inspect.signature(GraphicsKernel.draw).parameters)
+    assert batched == ["self", "kernel", *alone[1:]], batched
+    assert hasattr(GpuContextLimitedAccess, "graphics_draw_batch")

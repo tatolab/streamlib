@@ -83,7 +83,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::RunComputeKernel(p) => Some(&p.request_id),
         EscalateRequest::RunComputeKernelBatch(p) => Some(&p.request_id),
         EscalateRequest::RegisterGraphicsKernel(p) => Some(&p.request_id),
-        EscalateRequest::RunGraphicsDraw(p) => Some(&p.request_id),
+        EscalateRequest::RunGraphicsDrawBatch(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureBlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureTlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterRayTracingKernel(p) => Some(&p.request_id),
@@ -254,9 +254,9 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RegisterGraphicsKernel(req) => {
             Some(graphics::handle_register_graphics_kernel(sandbox, rid, req))
         }
-        EscalateRequest::RunGraphicsDraw(req) => Some(graphics::handle_run_graphics_draw(
-            sandbox, registry, rid, req,
-        )),
+        EscalateRequest::RunGraphicsDrawBatch(req) => Some(
+            graphics::handle_run_graphics_draw_batch(sandbox, registry, rid, req),
+        ),
         EscalateRequest::CreateGeometryBuffer(req) => Some(
             graphics::handle_create_geometry_buffer(sandbox, registry, rid, req),
         ),

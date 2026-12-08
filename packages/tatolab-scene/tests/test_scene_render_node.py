@@ -114,7 +114,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     each_frame(ctx)
     first = [name for name, _ in ctx.timings]
     assert first == [
-        "take_up", "cards", "view and index buffer", "colour draw", "depth draw", "depth copy",
+        "take_up", "cards", "view and index buffer", "colour and depth draw", "depth copy",
         "whole frame",
     ]
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
@@ -123,8 +123,20 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     ctx.timings.clear()
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
-        "cards", "view and index buffer", "colour draw", "depth draw", "depth copy", "whole frame"
+        "cards", "view and index buffer", "colour and depth draw", "depth copy", "whole frame"
     ], "the scene is taken up once, so later frames report no take_up"
+
+
+def test_each_frame_draws_its_colour_and_depth_passes_in_one_batch(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
+    assert ctx.gpu_limited_access.batches == [[colour_kernel, depth_kernel]] * 2, (
+        "each frame hands the engine its colour then its depth pass as one batch"
+    )
 
 
 def test_a_frame_with_a_view_camera_reports_its_editor_view_time(tmp_path: Path):

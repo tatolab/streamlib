@@ -249,6 +249,17 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         """
         ...
 
+    def graphics_draw_batch(self) -> GraphicsDrawBatch:
+        """Open a scope that records a frame's draws and runs them as one.
+
+        `kernel.draw()` sends one pass; `frame.draw(kernel, ...)` inside
+        `with gpu.graphics_draw_batch() as frame:` records one, and leaving the
+        scope sends them all as a single request: one round trip, one
+        submission and one stall for the frame, returning with every target's
+        pixels written. A later draw reads what an earlier one rendered.
+        """
+        ...
+
     def escalate(
         self, privileged_callback: Callable[[GpuContextFullAccess], _EscalateResult]
     ) -> _EscalateResult:
@@ -754,5 +765,56 @@ class KernelDispatchBatch(Protocol):
         One kernel may appear only once per batch: a recording binds a kernel
         through one descriptor set, so dispatching it again would give its
         earlier dispatch these bindings.
+        """
+        ...
+
+
+@runtime_backed_protocol
+class GraphicsDrawBatch(Protocol):
+    """A frame's draws recorded as one: one request, one submission, one stall.
+
+    A frame of four passes drawn one by one pays the round trip, the submission
+    and the fence wait four times; inside this scope it pays each once. Leaving
+    the scope normally runs the batch; leaving it by a raise runs nothing,
+    because half a frame is not what the author wrote.
+
+    Nothing about the synchronous contract changes: the scope returns when the
+    GPU work has retired and every target's pixels are written.
+    """
+
+    def __enter__(self) -> GraphicsDrawBatch: ...
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None = None,
+        exception: BaseException | None = None,
+        traceback: TracebackType | None = None,
+    ) -> Literal[False]: ...
+    def draw(
+        self,
+        kernel: GraphicsKernel,
+        bindings: dict[str, GpuSurfaceHandle | str],
+        color_targets: Sequence[GpuSurfaceHandle | str],
+        extent: tuple[int, int],
+        vertex_count: int | None = None,
+        instance_count: int = 1,
+        first_vertex: int = 0,
+        first_instance: int = 0,
+        push_constants: bytes | None = None,
+        vertex_buffers: Sequence[GeometryBuffer] = (),
+        index_buffer: GeometryBuffer | None = None,
+        index_type: str = "uint32",
+        index_count: int | None = None,
+        first_index: int = 0,
+        vertex_offset: int = 0,
+        depth_target: GpuSurfaceHandle | str | None = None,
+    ) -> None:
+        """Add a draw of `kernel` to this batch, taking what `kernel.draw()`
+        takes. It is checked here, so a mistake raises at this line rather
+        than when the scope closes.
+
+        One kernel may appear only once per batch: a kernel binds through one
+        descriptor set, so drawing it again would give its earlier draw these
+        bindings. A batch with any draw the engine refuses is refused whole,
+        before anything is submitted.
         """
         ...

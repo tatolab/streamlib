@@ -131,6 +131,29 @@ class GeometryBufferStandIn:
         return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()
 
 
+class GraphicsDrawBatchStandIn:
+    """A batch that runs its draws, in order, when its `with` block ends without raising, and
+    records the kernels it drew."""
+
+    def __init__(self, batches: "list[list[Any]]") -> None:
+        self.batches = batches
+        self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
+
+    def __enter__(self) -> "GraphicsDrawBatchStandIn":
+        return self
+
+    def draw(self, kernel: Any, **arguments: Any) -> None:
+        assert all(kernel is not drawn for drawn, _ in self.recorded), "one kernel twice in a batch"
+        self.recorded.append((kernel, arguments))
+
+    def __exit__(self, exception_type: Any, *rest: Any) -> None:
+        if exception_type is not None:
+            return
+        for kernel, arguments in self.recorded:
+            kernel.draw(**arguments)
+        self.batches.append([kernel for kernel, _ in self.recorded])
+
+
 class GpuStandIn:
     def __init__(self) -> None:
         self.acquired: "list[TextureStandIn]" = []
@@ -143,6 +166,11 @@ class GpuStandIn:
         # `"geometry"` for the next geometry buffer, `"index"` for the next index buffer, or
         # `"copy"` for the next copy.
         self.refusing: "str | None" = None
+        # Each batch of draws submitted, as the kernels it drew in order.
+        self.batches: "list[list[Any]]" = []
+
+    def graphics_draw_batch(self) -> "GraphicsDrawBatchStandIn":
+        return GraphicsDrawBatchStandIn(self.batches)
 
     def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:

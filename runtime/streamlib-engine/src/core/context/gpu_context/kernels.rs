@@ -147,35 +147,6 @@ pub(super) fn reconciled_push_constant_stages<Stages: KernelShaderStageMask>(
     Ok(declared_stages)
 }
 
-/// A cached graphics kernel with the context's draw recorder locked: its staged
-/// bindings are this holder's until it drops.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub struct GraphicsKernelHeldForOneDraw<'context> {
-    kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
-    input_transition_recorder_slot:
-        parking_lot::MutexGuard<'context, Option<crate::vulkan::rhi::RhiCommandRecorder>>,
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl GraphicsKernelHeldForOneDraw<'_> {
-    /// The kernel whose bindings this draw stages, borrowed no longer than
-    /// the lock is held.
-    pub fn kernel(&self) -> &crate::vulkan::rhi::VulkanGraphicsKernel {
-        &self.kernel
-    }
-
-    /// The kernel, with the draw family's input-transition recorder — `None`
-    /// until first built — borrowed alongside it.
-    pub(crate) fn kernel_and_input_transition_recorder_slot(
-        &mut self,
-    ) -> (
-        &crate::vulkan::rhi::VulkanGraphicsKernel,
-        &mut Option<crate::vulkan::rhi::RhiCommandRecorder>,
-    ) {
-        (&self.kernel, &mut self.input_transition_recorder_slot)
-    }
-}
-
 /// A cached ray-tracing kernel with the context's trace recorder locked: its
 /// staged bindings are this holder's until it drops.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -642,22 +613,17 @@ impl GpuContext {
     }
 
     /// Look up a graphics kernel a prior `create_or_reuse_graphics_kernel`
-    /// returned, holding the draw recorder for as long as the caller keeps it.
+    /// returned. Drawing it goes through [`Self::draw_graphics_kernel_batch`],
+    /// which keeps two draws of one kernel apart.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn graphics_kernel_by_id_held_for_one_draw(
+    pub fn graphics_kernel_by_id(
         &self,
         kernel_id: &str,
-    ) -> Option<GraphicsKernelHeldForOneDraw<'_>> {
-        let input_transition_recorder_slot = self.graphics_draw_input_transition_recorder.lock();
-        let kernel = self
-            .graphics_kernel_cache
+    ) -> Option<Arc<crate::vulkan::rhi::VulkanGraphicsKernel>> {
+        self.graphics_kernel_cache
             .lock()
             .get(kernel_id)
-            .map(Arc::clone)?;
-        Some(GraphicsKernelHeldForOneDraw {
-            kernel,
-            input_transition_recorder_slot,
-        })
+            .map(Arc::clone)
     }
 
     /// Build a ray-tracing kernel for the `register_ray_tracing_kernel`
