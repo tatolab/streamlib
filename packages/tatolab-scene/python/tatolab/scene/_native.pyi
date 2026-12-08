@@ -12,11 +12,19 @@ from os import PathLike
 from typing import ClassVar, final
 
 # pyo3 builds this from what the module registers, so the stub carries it too.
-__all__ = ["DrawingTextures", "SceneStage", "editable_material_inputs"]
+__all__ = [
+    "BLEND_SHAPE_WEIGHT_NAMESPACE",
+    "JOINT_POSE_NAMESPACE",
+    "DrawingTextures",
+    "SceneStage",
+    "editable_material_inputs",
+]
 
 #: The namespace of the attribute a blend shape's weight is read from and a wire drives:
 #: `blendShape:jawOpen`.
 BLEND_SHAPE_WEIGHT_NAMESPACE: str
+#: The namespace of the attribute of a skeleton that poses one of its joints, and a wire drives:
+#: `joint:Armature:Hips` for the joint `Armature/Hips`.
 JOINT_POSE_NAMESPACE: str
 
 def editable_material_inputs() -> list[tuple[str, int]]:
@@ -198,6 +206,18 @@ class DrawingTextures:
         """The records texture's texels, four little-endian floats each, row by row."""
     @property
     def record_rows(self) -> int: ...
+    @property
+    def deformations(self) -> bytes:
+        """The deformations texture's texels, four little-endian floats each, row by row: every
+        blend shape's offset of each point and of its normal, then every skinned point's joints and
+        their weights."""
+    @property
+    def deformation_rows(self) -> int: ...
+    @property
+    def deformations_generation(self) -> int:
+        """A number no other deformations texture has, the same as the drawing before's when this
+        drawing kept its blend shapes and skins, so a reader that uploaded that one need not upload
+        it again."""
     @property
     def first_material_texel(self) -> int: ...
     @property
