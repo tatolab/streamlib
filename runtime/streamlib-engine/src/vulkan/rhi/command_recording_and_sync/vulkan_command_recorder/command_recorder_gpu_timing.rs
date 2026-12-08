@@ -145,14 +145,18 @@ impl RhiCommandRecorderInner {
         {
             return None;
         }
-        let mut ticks = [0u8; 16];
+        // Read as u64s, so the results land 8-byte aligned as `_64` requires.
+        let mut ticks = [0u64; 2];
         let outcome = unsafe {
             self.device.get_query_pool_results(
                 timestamps.query_pool,
                 STARTED,
                 2,
-                &mut ticks,
-                8,
+                std::slice::from_raw_parts_mut(
+                    ticks.as_mut_ptr().cast::<u8>(),
+                    std::mem::size_of_val(&ticks),
+                ),
+                std::mem::size_of::<u64>() as vk::DeviceSize,
                 vk::QueryResultFlags::_64,
             )
         }
@@ -160,9 +164,7 @@ impl RhiCommandRecorderInner {
         if outcome == vk::SuccessCode::NOT_READY {
             return None;
         }
-        let (started, finished) = ticks.split_at(8);
-        let started = u64::from_le_bytes(started.try_into().ok()?) & timestamps.valid_bits_mask;
-        let finished = u64::from_le_bytes(finished.try_into().ok()?) & timestamps.valid_bits_mask;
+        let [started, finished] = ticks.map(|tick| tick & timestamps.valid_bits_mask);
         let elapsed_ticks = finished.wrapping_sub(started) & timestamps.valid_bits_mask;
         Some(Duration::from_secs_f64(
             elapsed_ticks as f64 * timestamps.nanoseconds_per_tick / 1e9,
