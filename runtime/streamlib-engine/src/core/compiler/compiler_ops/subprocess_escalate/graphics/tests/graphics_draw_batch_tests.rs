@@ -238,7 +238,7 @@ fn a_batch_naming_one_kernel_twice_is_refused_and_draws_nothing() {
     drop((held, intermediate));
 }
 
-/// A batch whose second draw names a binding the shaders do not declare is
+/// A batch whose second draw adds a binding the shaders do not declare is
 /// refused naming that draw, before the first draw records: its target keeps
 /// the layout it arrived in.
 #[test]
@@ -265,7 +265,9 @@ fn a_batch_with_one_bad_draw_is_refused_whole_naming_the_draw() {
     let intermediate_layout_before = published_layout(&sandbox, "bad-intermediate");
 
     let mut bad = sampled_pass_draw_req("", &halving, "bad-intermediate", "bad-target");
-    bad.bindings[0].name = "not_a_declared_binding".to_string();
+    let mut undeclared = bad.bindings[0].clone();
+    undeclared.name = "not_a_declared_binding".to_string();
+    bad.bindings.push(undeclared);
     let response = handle_escalate_op(
         &sandbox,
         &registry,
