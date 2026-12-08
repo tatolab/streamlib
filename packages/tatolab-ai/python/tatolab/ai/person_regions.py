@@ -33,7 +33,7 @@ def regions_cut_out_of(
     region of pixels at 0.5 or more whose area is under `smallest_kept_share` of the largest
     region's, and on its soft edge, and 0 elsewhere. A region beside a pixel of `split_by`,
     `[height, width]` of 0 or 1, may have been cut off from a larger one by it, so it is cut out
-    only where at least half its pixels are in `mostly_in`, of the same shape. A region is pixels
+    only where at least half its pixels are in `mostly_in`, also of 0 or 1. A region is pixels
     joined through their eight neighbours. `smallest_kept_share` 0 cuts out nothing."""
     import torch
     import torch.nn.functional as functional
@@ -56,13 +56,13 @@ def regions_cut_out_of(
             labels = torch.maximum(labels, labels[(labels - 1).clamp(min=0)] * inside.flatten())
         if torch.equal(labels, before):
             break
-    areas = torch.bincount(labels, minlength=height * width + 1)
+    areas = _pixels_counted_by_label(labels, torch.ones_like(labels))
     areas[0] = 0
     cut_label = (areas > 0) & (areas < smallest_kept_share * areas.max())
     if split_by is not None and mostly_in is not None:
         beside = functional.max_pool2d(split_by[None, None].to(person.dtype), 3, stride=1, padding=1).flatten()
-        split = torch.bincount(labels, weights=beside, minlength=height * width + 1) > 0
-        within = torch.bincount(labels, weights=mostly_in.flatten().to(person.dtype), minlength=height * width + 1)
+        split = _pixels_counted_by_label(labels, beside) > 0
+        within = _pixels_counted_by_label(labels, mostly_in.flatten())
         cut_label &= ~split | (2.0 * within >= areas)
     cut = cut_label[labels].reshape(height, width)
     # The region's soft edge goes with it: the pixels under 0.5 around it, so none of it shows
@@ -73,6 +73,18 @@ def regions_cut_out_of(
     for _ in range(PERSON_REGION_SOFT_EDGE_WIDTH):
         cut = torch.maximum(cut, functional.max_pool2d(cut[None, None], 3, stride=1, padding=1)[0, 0] * soft_edge)
     return cut
+
+
+def _pixels_counted_by_label(labels: Any, counted: Any) -> Any:
+    """How many pixels of each label `counted`, 0 or 1 per pixel, holds, indexed by label from 0 to
+    `labels.numel()`. An integer scatter, since on MPS `torch.bincount` and a float scatter over
+    one label per pixel each run as one dispatch of hundreds of milliseconds, long enough for
+    macOS to kill the other GPU work sharing the GPU."""
+    import torch
+
+    return torch.zeros(labels.numel() + 1, dtype=labels.dtype, device=labels.device).scatter_add_(
+        0, labels, counted.to(labels.dtype)
+    )
 
 
 def body_part_masks_kept_at(

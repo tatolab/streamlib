@@ -201,6 +201,11 @@ impl SceneStage {
         }
         std::fs::create_dir_all(scratch_folder)
             .map_err(|failure| SceneRefusal::scratch_folder(scratch_folder, failure))?;
+        // The stage names a sublayer by its path with every link resolved, so the override
+        // layer is looked up under that path too: a macOS temporary folder is under `/var`, a
+        // link to `/private/var`.
+        let scratch_folder = &std::fs::canonicalize(scratch_folder)
+            .map_err(|failure| SceneRefusal::scratch_folder(scratch_folder, failure))?;
         let root_layer = match kind {
             SceneFileKind::Usd => source.to_path_buf(),
             SceneFileKind::Gltf => {

@@ -10,6 +10,7 @@ from tatolab.ai.body_part_values import BodyPartClass
 from tatolab.ai.person_regions import (
     PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS,
     PERSON_REGION_SOFT_EDGE_WIDTH,
+    _pixels_counted_by_label,
     body_part_masks_kept_at,
     regions_cut_out_of,
 )
@@ -112,3 +113,35 @@ def test_no_region_is_cut_out_of_the_masks_at_a_share_of_0():
     masks = body_part_masks_kept_at(likelihoods, 0.0, 16, 16)
 
     assert masks.hair[12:14, 12:14].eq(1.0).all()
+
+
+def test_counting_pixels_by_label_counts_as_bincount_does():
+    labels = torch.tensor([0, 3, 3, 1, 0, 3, 6, 6, 1])
+    counted = torch.tensor([0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0])
+
+    assert torch.equal(
+        _pixels_counted_by_label(labels, torch.ones_like(labels)),
+        torch.bincount(labels, minlength=labels.numel() + 1),
+    )
+    assert torch.equal(
+        _pixels_counted_by_label(labels, counted),
+        torch.bincount(labels, weights=counted, minlength=labels.numel() + 1).long(),
+    )
+
+
+def test_a_small_region_split_off_by_taken_back_pixels_is_cut_out_only_where_it_mostly_shows_the_background():
+    person = a_person_mask()
+    person[4:28, 4:20] = 1.0  # the person, 384 pixels
+    person[20:24, 21:25] = 1.0  # a hand, 16 pixels, cut off by a column taken back
+    person[4:8, 30:34] = 1.0  # a patch of wall, 16 pixels, cut off by a column taken back
+    split_by = torch.zeros_like(person)
+    split_by[20:24, 20] = 1.0
+    split_by[4:8, 29] = 1.0
+    mostly_in = torch.zeros_like(person)
+    mostly_in[4:8, 30:34] = 1.0  # only the wall shows the background seen there
+
+    cut = regions_cut_out_of(person, 0.2, split_by, mostly_in)
+
+    assert cut[4:8, 30:34].eq(1.0).all(), "the wall is cut out"
+    assert cut[20:24, 21:25].eq(0.0).all(), "the hand stays"
+    assert cut[4:28, 4:20].eq(0.0).all(), "the person stays"
