@@ -281,6 +281,14 @@ float blended_opacity(VertexToFragment fragment) {
     return saturate(material_input(input_texel(record, 1), fragment.texture_coordinates).x);
 }
 
+// Whether `fragment`'s opacity fades all of its light, as a Preview Surface's `presence` mode
+// does; otherwise it fades the diffuse light only, and the reflection and the light the surface
+// gives off stay whole, as clear glass still reflects.
+bool fades_all_of_its_light(VertexToFragment fragment) {
+    if (fragment.card != 0 || fragment.material < 0) return true;
+    return texel_of(records, material_record(fragment.material)).y > 0.5;
+}
+
 // Which way the eye sees `fragment` from, unit length.
 float3 towards_the_eye(VertexToFragment fragment) {
     return (view.flags & FLAG_ORTHOGRAPHIC) != 0u
@@ -292,7 +300,7 @@ float3 towards_the_eye(VertexToFragment fragment) {
 // single-sided mesh's triangle that faces away from the eye, as a viewer culls it, one of the
 // faces a double-sided see-through mesh's other layout draws, and one its
 // material cuts away: below its opacity threshold, or, for a blended
-// material, where it is wholly transparent.
+// material whose opacity fades all of its light, where it is wholly transparent.
 void discard_what_is_not_drawn(VertexToFragment fragment) {
     if (fragment.card != 0) {
         // A camera card and its shadow are cut out by the card's mask, as a background is.
@@ -310,15 +318,16 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
 }
 
 // Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
-// material, where it is wholly transparent.
+// material whose opacity fades all of its light, where it is wholly transparent. Clear glass is
+// kept, since it still reflects.
 void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     if (fragment.material < 0) return;
     uint record = material_record(fragment.material);
-    float threshold = texel_of(records, record).x;
+    float4 cut_and_fade = texel_of(records, record);
     float opacity = material_input(input_texel(record, 1), fragment.texture_coordinates).x;
-    if (threshold > 0.0) {
-        if (opacity < threshold) discard;
-    } else if (opacity <= 0.0) {
+    if (cut_and_fade.x > 0.0) {
+        if (opacity < cut_and_fade.x) discard;
+    } else if (opacity <= 0.0 && cut_and_fade.y > 0.5) {
         discard;
     }
 }
@@ -801,17 +810,25 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
 }
 
 // What the colour pass draws: the light reaching the eye, linear and unscaled by exposure, and
-// how much of it is video shown as it arrives, each with the coverage the blend lays it over by.
+// how much of it is video shown as it arrives, each premultiplied by the coverage the blend
+// lays it over by, which hides that share of what is behind.
 struct Drawn {
     float4 light : SV_Target0;
     float4 shown_as_it_arrives : SV_Target1;
 };
 
-Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
+// `light` already scaled by what of it shows, which may be more than `coverage`: clear glass
+// covers nothing and still reflects.
+Drawn drawn_over(float3 light, float shown_as_it_arrives, float coverage) {
     Drawn result;
     result.light = float4(min(light, THE_HDR_BRIGHTEST), coverage);
-    result.shown_as_it_arrives = float4(shown_as_it_arrives, 0.0, 0.0, coverage);
+    result.shown_as_it_arrives = float4(shown_as_it_arrives * coverage, 0.0, 0.0, coverage);
     return result;
+}
+
+// `light` faded with the share of the pixel it covers.
+Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
+    return drawn_over(min(light, THE_HDR_BRIGHTEST) * coverage, shown_as_it_arrives, coverage);
 }
 
 Drawn main(VertexToFragment fragment) {
@@ -877,6 +894,10 @@ Drawn main(VertexToFragment fragment) {
     float3 diffuse = base * (1.0 - metallic);
     occlusion *= ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth,
                                             dot(diffuse, float3(0.2126, 0.7152, 0.0722)));
+    float opacity = blended_opacity(fragment);
+    bool fades_all = fades_all_of_its_light(fragment);
+    // A see-through surface that keeps its reflection scatters light only where it is opaque.
+    if (!fades_all) diffuse *= opacity;
     float3 colour = float3(0.0, 0.0, 0.0);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
@@ -927,7 +948,8 @@ Drawn main(VertexToFragment fragment) {
         }
     }
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
-    return drawn(colour + emissive, 0.0, blended_opacity(fragment));
+    if (fades_all) return drawn(colour + emissive, 0.0, opacity);
+    return drawn_over(colour + emissive, 0.0, opacity);
 }
 """.replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY)).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)

@@ -4,7 +4,7 @@
 use super::*;
 use crate::scene_drawing::{
     DrawnBackground, DrawnBlendShapes, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind,
-    DrawnMaterial, DrawnMesh, DrawnTexture, TextureTexels,
+    DrawnMaterial, DrawnMesh, DrawnTexture, OpacityMode, TextureTexels,
 };
 use openusd::gf::Vec3d;
 
@@ -45,6 +45,7 @@ fn a_drawing() -> SceneDrawing {
             base_color: MaterialInput::Texture(a_read_of(1, TextureChannel::Rgb)),
             opacity: MaterialInput::Value(1.0),
             opacity_threshold: 0.5,
+            opacity_mode: OpacityMode::Transparent,
             metallic: MaterialInput::Value(0.25),
             roughness: MaterialInput::Value(0.75),
             emissive: MaterialInput::Value([0.0, 0.1, 0.0]),

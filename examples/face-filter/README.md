@@ -36,7 +36,8 @@ The links:
 - `/World/Face` is a `FaceAnchor` attached at the nose bridge. Its `headTransform`, driven by the wire, puts everything under it on your face.
 - `/World/Face/Glasses` holds the `Frame` and `Lenses` meshes. They're bound to the `Frame` and `Lens` materials under `/World/Looks`.
 - `/World/Face/Head` is a `HeadOccluder`. Scene Render draws it into depth only, so the head hides what is behind it. With `face_points` wired, the live face's own surface does that job across the face, and the occluder covers the rest of the head.
-- A dome light and a key light shade the glasses.
+- `/World/Room` is a dome light that shows `scenes/textures/lebombo_1k.hdr`, a living room with bright windows, all around. The glasses are lit by it and reflect it, so their highlights move as your head turns. `Key`, a distant light, adds a highlight from above. `CREDITS.md` lists where the picture comes from and its licence.
+- The `Frame` material is a smooth grey metal. The `Lens` material is clear glass: at opacity 0 it lets the face through and still reflects the room, as its `opacityMode` of `transparent` says, and the smile's tint adds rose on top.
 
 ## Run it
 

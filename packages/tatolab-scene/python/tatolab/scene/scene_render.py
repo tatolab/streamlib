@@ -150,9 +150,10 @@ DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 ATLAS_ANISOTROPY = 16
 
 #: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
-#: transparent, over what is drawn before it; everything else it draws is opaque.
+#: transparent, over what is drawn before it; everything else it draws is opaque. What it draws
+#: is premultiplied by its coverage, so clear glass that covers nothing still adds its reflection.
 COLOUR_BLEND = {
-    "src_color_factor": "src_alpha",
+    "src_color_factor": "one",
     "dst_color_factor": "one_minus_src_alpha",
     "src_alpha_factor": "one",
     "dst_alpha_factor": "one_minus_src_alpha",

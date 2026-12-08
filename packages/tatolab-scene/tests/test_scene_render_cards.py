@@ -161,7 +161,7 @@ def test_the_colour_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do
     colour_kernel, depth_kernel, pick_kernel = ctx.gpu_full_access.kernels[:3]
 
     assert colour_kernel.arguments["color_blend"] == {
-        "src_color_factor": "src_alpha",
+        "src_color_factor": "one",
         "dst_color_factor": "one_minus_src_alpha",
         "src_alpha_factor": "one",
         "dst_alpha_factor": "one_minus_src_alpha",

@@ -43,7 +43,7 @@ pub use laid_out_vertices::Vertices;
 pub use light_records::TEXELS_PER_LIGHT;
 
 use crate::scene_drawing::{
-    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, MaterialInput, SceneDrawing,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, MaterialInput, OpacityMode, SceneDrawing,
     TextureChannel, TextureRead, TextureWrap, UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
@@ -856,7 +856,9 @@ impl DrawingTextures {
         let first_material_texel = records.len();
         let rectangles = &packed_atlas.rectangles;
         for material in &drawing.materials {
-            records.push([material.opacity_threshold, 0.0, 0.0, 0.0]);
+            // The threshold, and 1 where the opacity fades all of the surface's light.
+            let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
+            records.push([material.opacity_threshold, presence, 0.0, 0.0]);
             let rgb = |value: [f32; 3]| value;
             let number = |value: f32| [value, value, value];
             let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [
