@@ -124,8 +124,10 @@ fn a_glb_image_is_read_back_from_the_scratch_folder_and_each_factor_maps_as_gltf
 
     assert_eq!(drawing.textures.len(), 1, "{:?}", drawing.textures);
     let texture = &drawing.textures[0];
+    // The stage reads its layers from the scratch folder with every link resolved, as macOS's
+    // temporary folder under `/var`, a link to `/private/var`, has.
     assert!(
-        Path::new(&texture.path).starts_with(&scratch),
+        Path::new(&texture.path).starts_with(scratch.canonicalize().unwrap()),
         "{} is not under the scratch folder",
         texture.path
     );
