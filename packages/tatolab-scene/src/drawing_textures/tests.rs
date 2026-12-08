@@ -914,3 +914,26 @@ fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
         drawing_view(&framed, 600, 400, None, None)
     );
 }
+
+#[test]
+fn a_float_texture_shrunk_to_fit_keeps_its_values_above_one() {
+    let half = |value: f32| half::f16::from_f32(value).to_bits();
+    let bright = DrawnTexture {
+        path: "bright.exr".to_owned(),
+        width: 4096,
+        height: 16,
+        texels: TextureTexels::Rgba16Float(
+            [6.5, 0.25, 40.0, 1.0].map(half).repeat(4096 * 16).into(),
+        ),
+    };
+    let packed = atlas::packed(std::slice::from_ref(&bright));
+    let AtlasTexels::Rgba16Float(halves) = &packed.texels else {
+        panic!("a float atlas")
+    };
+    assert_eq!((packed.width, packed.height), (2048, 8));
+    let texel: Vec<f32> = halves[..4]
+        .iter()
+        .map(|&bits| half::f16::from_bits(bits).to_f32())
+        .collect();
+    assert_eq!(texel, [6.5, 0.25, 40.0, 1.0]);
+}

@@ -296,11 +296,42 @@ fn rgba32f_at_size(texture: &DrawnTexture, width: u32, height: u32) -> Vec<f32> 
     if source.dimensions() == (width, height) {
         return source.into_raw();
     }
-    image::imageops::resize(
-        &source,
-        width,
-        height,
-        image::imageops::FilterType::Triangle,
-    )
-    .into_raw()
+    box_filtered(&source, width, height)
+}
+
+/// `source` at `width` x `height`, each texel the mean of the source texels it covers. Unlike
+/// `image`'s resize, which clamps a float channel to 1, it keeps a float texture's values above
+/// 1.
+fn box_filtered(
+    source: &image::ImageBuffer<image::Rgba<f32>, Vec<f32>>,
+    width: u32,
+    height: u32,
+) -> Vec<f32> {
+    let (source_width, source_height) = source.dimensions();
+    // The source texels `index` of `length` target texels covers along a side of `source_length`.
+    let covered = |index: u32, length: u32, source_length: u32| {
+        let scale = |at: u32| (u64::from(at) * u64::from(source_length) / u64::from(length)) as u32;
+        let first = scale(index);
+        let past = scale(index + 1).max(first + 1).min(source_length);
+        first..past
+    };
+    let mut filtered = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        let rows = covered(y, height, source_height);
+        for x in 0..width {
+            let columns = covered(x, width, source_width);
+            let mut sum = [0.0f32; 4];
+            for row in rows.clone() {
+                for column in columns.clone() {
+                    let texel = source.get_pixel(column, row).0;
+                    for (total, channel) in sum.iter_mut().zip(texel) {
+                        *total += channel;
+                    }
+                }
+            }
+            let count = (rows.len() * columns.len()) as f32;
+            filtered.extend(sum.map(|total| total / count));
+        }
+    }
+    filtered
 }
