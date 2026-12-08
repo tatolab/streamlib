@@ -20,10 +20,12 @@ from graphics_kernel_probes import (
     GraphicsPassShapeRefusalProbe,
     GraphicsStageMismatchProbe,
     IndexedQuadsFrameProducer,
-    KeptTargetsFrameProducer,
     RefilledIndexedQuadsFrameProducer,
     RenderedFrameCpuReader,
     RenderedTextureFrameProducer,
+)
+from kept_and_several_target_probes import (
+    KeptTargetsFrameProducer,
     TwoColourTargetsFrameProducer,
 )
 
