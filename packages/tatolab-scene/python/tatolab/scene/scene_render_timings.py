@@ -19,6 +19,8 @@ SCENE_RENDER_TIMED_PARTS = (
     "frame passes",
     "shadows",
     "depth and normals",
+    "occlusion",
+    "occlusion smoothing",
     "colour",
     "tone map",
     "depth copy",

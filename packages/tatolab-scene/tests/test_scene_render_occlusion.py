@@ -1,0 +1,129 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render finds each pixel's ambient occlusion after its depth and normals pass, in two
+passes the same every frame, and the colour pass dims the dome's light by it; turned off, or in
+the editor view, the dome's light is left whole."""
+
+from __future__ import annotations
+
+import math
+import struct
+from pathlib import Path
+
+import numpy
+import pytest
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labelled, the_room
+from tatolab.scene import SceneState
+from tatolab.scene.scene_render_occlusion import (
+    AMBIENT_OCCLUSION_BINDING,
+    NEARNESS_BINDING,
+    NORMALS_BINDING,
+    OCCLUSION_PUSH_CONSTANT_FORMAT,
+    SCANNED_BINDING,
+    occlusion_push_constants,
+    rays_of,
+)
+
+NEAR, FAR = 0.5, 40.0
+
+
+def a_perspective_view(eye: "numpy.ndarray", aspect: float = 16 / 9) -> tuple:
+    """A view from `eye` looking along -Z, 60 degrees tall, as `DrawingTextures.view` hands it
+    back: its clip matrix by columns, its depth the clip w."""
+    focal = 1.0 / math.tan(math.radians(30.0))
+    clip = numpy.array(
+        [
+            [focal / aspect, 0.0, 0.0, 0.0],
+            [0.0, focal, 0.0, 0.0],
+            [0.0, 0.0, FAR / (NEAR - FAR), NEAR * FAR / (NEAR - FAR)],
+            [0.0, 0.0, -1.0, 0.0],
+        ]
+    ) @ numpy.vstack([numpy.hstack([numpy.eye(3), -eye.reshape(3, 1)]), [0.0, 0.0, 0.0, 1.0]])
+    return (list(clip.T.reshape(-1)), tuple(eye), (0.0, 0.0, -1.0), NEAR, FAR, False)
+
+
+def an_orthographic_view(eye: "numpy.ndarray") -> tuple:
+    """A view from `eye` along -Z, 4 wide and 3 tall, its clip z running 0 at near to 1 at far."""
+    clip = numpy.array(
+        [
+            [0.5, 0.0, 0.0, 0.0],
+            [0.0, 1.0 / 1.5, 0.0, 0.0],
+            [0.0, 0.0, -1.0 / (FAR - NEAR), -NEAR / (FAR - NEAR)],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    ) @ numpy.vstack([numpy.hstack([numpy.eye(3), -eye.reshape(3, 1)]), [0.0, 0.0, 0.0, 1.0]])
+    return (list(clip.T.reshape(-1)), tuple(eye), (0.0, 0.0, -1.0), NEAR, FAR, True)
+
+
+def placed(view: tuple, point: "numpy.ndarray") -> "tuple[float, float, float]":
+    """Where `point` lands on the picture, from -1 to 1, and its depth as the passes measure it."""
+    clip = numpy.array(view[0]).reshape(4, 4).T @ numpy.append(point, 1.0)
+    depth = NEAR + clip[2] * (FAR - NEAR) if view[5] else clip[3]
+    return clip[0] / clip[3], clip[1] / clip[3], float(depth)
+
+
+@pytest.mark.parametrize("view_of", [a_perspective_view, an_orthographic_view])
+def test_a_pixels_ray_at_its_depth_finds_the_point_drawn_there(view_of):
+    view = view_of(numpy.array([1.0, 2.0, 5.0]))
+    origins, directions = rays_of(view)
+
+    for point in ([0.0, 0.0, 0.0], [1.5, 2.5, -3.0], [0.3, 1.2, 2.0]):
+        x, y, depth = placed(view, numpy.array(point))
+        origin = origins[0] + x * origins[1] + y * origins[2]
+        direction = directions[0] + x * directions[1] + y * directions[2]
+        assert numpy.allclose(origin + depth * direction, point, atol=1e-9)
+
+
+def test_the_occlusion_passes_read_in_one_block_of_push_constants():
+    constants = occlusion_push_constants(a_perspective_view(numpy.zeros(3)), (1920, 1080))
+
+    assert len(constants) == struct.calcsize(OCCLUSION_PUSH_CONSTANT_FORMAT) <= 128
+    numbers = struct.unpack(OCCLUSION_PUSH_CONSTANT_FORMAT, constants)
+    assert numbers[-4:-2] == (1920.0, 1080.0)
+    assert numbers[15] == 1.0, "a perspective view"
+
+
+def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_colour_pass_reads_it(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
+    smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
+
+    nearness, normals = depth_kernel.draws[-1]["color_targets"]
+    scan = scan_kernel.draws[-1]
+    assert scan["bindings"] == {NEARNESS_BINDING: nearness, NORMALS_BINDING: normals}
+    assert scan["vertex_count"] == 3 and scan["extent"] == (64, 32)
+    (scanned,) = scan["color_targets"]
+    smoothing = smoothing_kernel.draws[-1]
+    assert smoothing["bindings"] == {SCANNED_BINDING: scanned}
+    assert smoothing["push_constants"] == scan["push_constants"]
+    (occlusion,) = smoothing["color_targets"]
+    assert colour_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING] is occlusion
+    assert scan_kernel.draws[0]["push_constants"] == scan["push_constants"], "a still view scans the same"
+
+
+def test_turned_off_the_occlusion_is_not_drawn_and_the_dome_is_left_whole(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(ambient_occlusion=False)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    assert kernel_labelled(ctx, "scene-render-occlusion-scan").draws == []
+    assert kernel_labelled(ctx, "scene-render-occlusion-smoothing").draws == []
+    stand_in = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
+    assert (stand_in.width, stand_in.height) == (1, 1)
+
+
+def test_the_editor_view_leaves_the_dome_whole(tmp_path: Path):
+    editor = EditorViewInputs()
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    editor.camera.value = a_camera_at((0.0, 2.0, 4.0), (0.0, 0.0, 0.0))
+    each_frame(ctx)
+
+    frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    assert frame_draw["bindings"][AMBIENT_OCCLUSION_BINDING].width == 64
+    assert editor_draw["bindings"][AMBIENT_OCCLUSION_BINDING].width == 1

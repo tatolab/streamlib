@@ -336,6 +336,7 @@ def a_scene_render(
     cards: "ValueInput | None" = None,
     face_points: "StatesArriving | None" = None,
     play_camera_time_samples: "ValueInput | None" = None,
+    ambient_occlusion: bool = True,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -345,6 +346,7 @@ def a_scene_render(
         height=ValueInput(32),
         exposure=ValueInput(exposure),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
+        ambient_occlusion=ValueInput(ambient_occlusion),
         view_camera=editor.camera,
         view_field_of_view=editor.field_of_view,
         view_width=editor.width,
@@ -365,6 +367,12 @@ def the_room(tmp_path: Path) -> Path:
     room = tmp_path / "room.usda"
     room.write_text(A_ROOM_WITH_A_FLOOR_USDA)
     return room
+
+
+def kernel_labelled(ctx: ContextStandIn, label: str) -> RecordingKernel:
+    """The kernel the node made under `label`."""
+    (kernel,) = [kernel for kernel in ctx.gpu_full_access.kernels if kernel.arguments.get("label") == label]
+    return kernel
 
 
 def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":

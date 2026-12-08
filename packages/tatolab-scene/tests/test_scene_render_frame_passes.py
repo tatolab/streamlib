@@ -12,6 +12,7 @@ import struct
 from pathlib import Path
 
 from scene_render_stand_ins import (
+    kernel_labelled,
     ContextStandIn,
     EditorViewInputs,
     GraphicsDrawBatchStandIn,
@@ -97,8 +98,10 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
     each_frame(ctx)
 
     colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
+    smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, colour_kernel, tone_map_kernel],
+        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel],
         [colour_kernel, tone_map_kernel],
     ]
     editor_light, _ = colour_kernel.draws[-1]["color_targets"]

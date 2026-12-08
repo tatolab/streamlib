@@ -1,0 +1,350 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render's ambient occlusion: how much of the sky each pixel's surface sees past the
+scene around it, which dims the light a dome or the soft all-around light sends and no other.
+
+Two passes after the depth and normals pass find it. The first scans the horizon around each
+pixel along two slices of the hemisphere, as ground-truth ambient occlusion does (Jimenez et al.,
+"Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016, as XeGTAO lays it out),
+from the surface the depth and normals pass drew. Its slices turn by a fixed 4x4 pattern of the
+pixel's place on the picture, never by the frame, so a still scene draws the same occlusion every
+frame. The second averages each 4x4 block of pixels that lie at about the same depth, so every
+pixel has all thirty-two slices and the pattern does not show. The colour pass reads the result
+at its pixel, with the multiple bounce of light Jimenez fits by the surface's colour.
+"""
+
+from __future__ import annotations
+
+import struct
+from typing import Any
+
+import numpy
+
+from .scene_render_atlas import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_frame_passes import (
+    DRAWN_AND_READ_USAGE,
+    NEARNESS,
+    NORMALS,
+    FramePass,
+    PassTargets,
+)
+
+#: Each pixel's occlusion in red, 1 where it sees the whole sky, and the depth along the view
+#: it was found at in green.
+OCCLUSION_FORMAT = "rgba16_float"
+#: The names the frame's `PassTargets` hold the occlusion under: as the horizon scan finds it,
+#: and averaged over each block.
+OCCLUSION_SCANNED = "occlusion scanned"
+OCCLUSION = "occlusion"
+OCCLUSION_TARGETS = {
+    OCCLUSION_SCANNED: (OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE),
+    OCCLUSION: (OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE),
+}
+
+#: The binding the colour pass reads the occlusion through.
+AMBIENT_OCCLUSION_BINDING = "ambient_occlusion"
+#: The bindings the passes read the depth and normals pass's targets and the scanned occlusion
+#: through.
+NEARNESS_BINDING = "nearness"
+NORMALS_BINDING = "normals"
+SCANNED_BINDING = "occlusion_scanned"
+
+#: How far, in the scene's units, a surface's horizon is looked for.
+OCCLUSION_RADIUS = 0.5
+#: The most pixels across the picture's height the scan reaches, as a share of it, so a surface
+#: close to the camera does not read the whole picture.
+WIDEST_OCCLUSION_SHARE = 0.08
+#: How many slices of the hemisphere one pixel scans, and how many steps along each side.
+OCCLUSION_SLICES = 2
+OCCLUSION_STEPS = 6
+
+#: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y, extent;`: where each
+#: pixel's ray starts and which way it runs, each affine in the pixel's place on the picture
+#: from -1 to 1, so the point at depth `d` along the view is `origin + d * direction`; with the
+#: radius, the near and far depths, whether the view is a perspective one, the widest scan in
+#: pixels in their fourth numbers, and the picture's width and height.
+OCCLUSION_PUSH_CONSTANT_FORMAT = "<28f"
+
+
+def rays_of(view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
+    """The `origin` and `direction` rows, each three vectors, at the picture's centre and for a
+    step of 1 along x and along y, of a view as `DrawingTextures.view` hands it back. The depth
+    is the one the scene's passes measure: a perspective view's clip w, and an orthographic
+    view's clip z from near to far."""
+    clip_columns, _, _, near, far, orthographic = view
+    clip = numpy.array(clip_columns, numpy.float64).reshape(4, 4).T
+    unclip = numpy.linalg.inv(clip)
+
+    def depth_of(point: "numpy.ndarray") -> float:
+        clipped = clip @ numpy.append(point, 1.0)
+        return float(near + clipped[2] * (far - near)) if orthographic else float(clipped[3])
+
+    def ray(x: float, y: float) -> "tuple[numpy.ndarray, numpy.ndarray]":
+        points = []
+        for z in (0.25, 0.75):
+            point = unclip @ numpy.array([x, y, z, 1.0])
+            points.append(point[:3] / point[3])
+        first, second = points
+        direction = (second - first) / (depth_of(second) - depth_of(first))
+        return first - depth_of(first) * direction, direction
+
+    centre, along_x, along_y = ray(0.0, 0.0), ray(1.0, 0.0), ray(0.0, 1.0)
+    origins = numpy.array([centre[0], along_x[0] - centre[0], along_y[0] - centre[0]])
+    directions = numpy.array([centre[1], along_x[1] - centre[1], along_y[1] - centre[1]])
+    return origins, directions
+
+
+def occlusion_push_constants(view: Any, extent: "tuple[int, int]") -> bytes:
+    """The block both occlusion passes read for a picture `extent` pixels drawn through `view`."""
+    origins, directions = rays_of(view)
+    _, _, _, near, far, orthographic = view
+    fourths = (
+        (OCCLUSION_RADIUS, near, far),
+        (0.0 if orthographic else 1.0, WIDEST_OCCLUSION_SHARE * extent[1], 0.0),
+    )
+    numbers: "list[float]" = []
+    for row, fourth in zip(origins, fourths[0]):
+        numbers += [*row, fourth]
+    for row, fourth in zip(directions, fourths[1]):
+        numbers += [*row, fourth]
+    numbers += [float(extent[0]), float(extent[1]), 0.0, 0.0]
+    return struct.pack(OCCLUSION_PUSH_CONSTANT_FORMAT, *numbers)
+
+
+_OCCLUSION_SHARED_SLANG = f"""
+struct OcclusionView {{
+    float4 origin;
+    float4 origin_x;
+    float4 origin_y;
+    float4 direction;
+    float4 direction_x;
+    float4 direction_y;
+    float4 extent;
+}};
+[[vk::push_constant]] ConstantBuffer<OcclusionView> seen;
+
+// The depth along the view a nearness stands for, as the depth and normals pass wrote it.
+float depth_of(float nearness) {{
+    float near = seen.origin_x.w;
+    float far = seen.origin_y.w;
+    return 1.0 / (nearness * (1.0 / near - 1.0 / far) + 1.0 / far);
+}}
+"""
+
+#: The horizon scan, finding each pixel's occlusion from its slices of the hemisphere.
+OCCLUSION_SCAN_FRAGMENT_SLANG = (
+    _OCCLUSION_SHARED_SLANG
+    + f"""
+[[vk::binding(0, 0)]] Sampler2D {NEARNESS_BINDING};
+[[vk::binding(1, 0)]] Sampler2D {NORMALS_BINDING};
+
+static const float PI = 3.14159265;
+static const float HALF_PI = 1.57079633;
+static const uint SLICES = {OCCLUSION_SLICES}u;
+static const uint STEPS = {OCCLUSION_STEPS}u;
+// The order a 4x4 block of pixels takes its slices' turn in, so neighbours differ the most.
+static const uint BLOCK_ORDER[16] = {{0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u}};
+
+// The picture's place of a pixel's centre, from -1 to 1.
+float2 place_of(float2 pixel) {{
+    return (pixel + 0.5) / seen.extent.xy * 2.0 - 1.0;
+}}
+
+// The point of the scene drawn at `pixel`, at depth `depth` along the view.
+float3 point_at(float2 pixel, float depth) {{
+    float2 at = place_of(pixel);
+    float3 origin = seen.origin.xyz + at.x * seen.origin_x.xyz + at.y * seen.origin_y.xyz;
+    float3 direction = seen.direction.xyz + at.x * seen.direction_x.xyz + at.y * seen.direction_y.xyz;
+    return origin + depth * direction;
+}}
+
+float acos_fast(float x) {{
+    float y = abs(x);
+    float r = (-0.156583 * y + HALF_PI) * sqrt(1.0 - y);
+    return x >= 0.0 ? r : PI - r;
+}}
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    int2 pixel = int2(position.xy);
+    float nearness = {NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    if (nearness <= 0.0) return float4(1.0, 0.0, 0.0, 1.0);
+    float depth = depth_of(nearness);
+    float3 p = point_at(float2(pixel), depth);
+    float3 n = normalize({NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
+    bool perspective = seen.direction.w > 0.5;
+    float3 v = perspective ? normalize(seen.origin.xyz - p) : -normalize(seen.direction.xyz);
+    // How far the scene moves for a pixel's step across the picture, here.
+    float3 step_x = (seen.origin_x.xyz + depth * seen.direction_x.xyz) * (2.0 / seen.extent.x);
+    float3 step_y = (seen.origin_y.xyz + depth * seen.direction_y.xyz) * (2.0 / seen.extent.y);
+    float radius = seen.origin.w;
+    float reach = min(radius / max(length(step_x), 1e-8), seen.direction_x.w);
+    if (reach < 1.0) return float4(1.0, depth, 0.0, 1.0);
+    // The horizon fades out from 40% short of the radius to the radius, so a distant wall is
+    // no horizon.
+    float falloff_range = 0.615 * radius;
+    float falloff_multiply = -1.0 / falloff_range;
+    float falloff_add = (radius - falloff_range) / falloff_range + 1.0;
+    uint order = BLOCK_ORDER[(uint(pixel.y) & 3u) * 4u + (uint(pixel.x) & 3u)];
+    float shift = float((order * 7u) & 15u) / 16.0 + 1.0 / 32.0;
+    float visible = 0.0;
+    for (uint slice = 0u; slice < SLICES; slice++) {{
+        float angle = (float(order) + 16.0 * float(slice)) / (16.0 * float(SLICES)) * PI;
+        float2 across = float2(cos(angle), sin(angle));
+        float3 t = across.x * step_x + across.y * step_y;
+        float3 along = normalize(t - dot(t, v) * v);
+        float3 axis = normalize(cross(along, v));
+        float3 projected = n - axis * dot(n, axis);
+        float projected_length = length(projected);
+        if (projected_length < 1e-4) {{
+            visible += 1.0;
+            continue;
+        }}
+        float cos_n = saturate(dot(projected, v) / projected_length);
+        float n_angle = (dot(along, projected) >= 0.0 ? 1.0 : -1.0) * acos_fast(cos_n);
+        float lowest_ahead = cos(n_angle + HALF_PI);
+        float lowest_behind = cos(n_angle - HALF_PI);
+        float horizon_ahead = lowest_ahead;
+        float horizon_behind = lowest_behind;
+        for (uint index = 0u; index < STEPS; index++) {{
+            float s = (float(index) + shift) / float(STEPS);
+            float2 offset = round(across * max(s * s * reach, float(index) + 1.0));
+            for (uint side = 0u; side < 2u; side++) {{
+                float2 at = float2(pixel) + (side == 0u ? offset : -offset);
+                if (any(at < 0.0) || any(at >= seen.extent.xy)) continue;
+                float there = {NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
+                if (there <= 0.0) continue;
+                float3 towards = point_at(at, depth_of(there)) - p;
+                float apart = length(towards);
+                if (apart < 1e-6) continue;
+                float weight = saturate(apart * falloff_multiply + falloff_add);
+                float cosine = dot(towards / apart, v);
+                if (side == 0u) {{
+                    horizon_ahead = max(horizon_ahead, lerp(lowest_ahead, cosine, weight));
+                }} else {{
+                    horizon_behind = max(horizon_behind, lerp(lowest_behind, cosine, weight));
+                }}
+            }}
+        }}
+        float h_behind = n_angle + clamp(-acos_fast(horizon_behind) - n_angle, -HALF_PI, HALF_PI);
+        float h_ahead = n_angle + clamp(acos_fast(horizon_ahead) - n_angle, -HALF_PI, HALF_PI);
+        float sin_n = sin(n_angle);
+        float arc_behind = (cos_n + 2.0 * h_behind * sin_n - cos(2.0 * h_behind - n_angle)) / 4.0;
+        float arc_ahead = (cos_n + 2.0 * h_ahead * sin_n - cos(2.0 * h_ahead - n_angle)) / 4.0;
+        visible += projected_length * (arc_behind + arc_ahead);
+    }}
+    return float4(saturate(visible / float(SLICES)), depth, 0.0, 1.0);
+}}
+"""
+)
+
+#: The average over each 4x4 block, of the pixels at about the depth of the one drawn.
+OCCLUSION_SMOOTHING_FRAGMENT_SLANG = (
+    _OCCLUSION_SHARED_SLANG
+    + f"""
+[[vk::binding(0, 0)]] Sampler2D {SCANNED_BINDING};
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    int2 pixel = int2(position.xy);
+    float2 here = {SCANNED_BINDING}.Load(int3(pixel, 0)).xy;
+    if (here.y <= 0.0) return float4(1.0, 0.0, 0.0, 1.0);
+    float sum = 0.0;
+    float weights = 0.0;
+    int2 size = int2(seen.extent.xy);
+    for (int y = -2; y < 2; y++) {{
+        for (int x = -2; x < 2; x++) {{
+            int2 at = clamp(pixel + int2(x, y), int2(0, 0), size - 1);
+            float2 there = {SCANNED_BINDING}.Load(int3(at, 0)).xy;
+            float weight = there.y > 0.0 ? saturate(1.0 - abs(there.y - here.y) / (0.03 * here.y)) : 0.0;
+            sum += there.x * weight;
+            weights += weight;
+        }}
+    }}
+    return float4(weights > 0.0 ? sum / weights : here.x, here.y, 0.0, 1.0);
+}}
+"""
+)
+
+#: The colour pass's reading of the occlusion at its pixel, inserted with its binding's number in
+#: place of `THE_AMBIENT_OCCLUSION_BINDING_NUMBER`.
+AMBIENT_OCCLUSION_READ_SLANG = f"""
+[[vk::binding(THE_AMBIENT_OCCLUSION_BINDING_NUMBER, 0)]] Sampler2D {AMBIENT_OCCLUSION_BINDING};
+
+// How much of the dome's light reaches a surface at `position` of the picture, `depth` ahead
+// along the view, of `albedo`: 1 where the occlusion was not found for the picture or for this
+// surface, as one seen through a see-through surface in front of it.
+float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
+    uint width, height;
+    {AMBIENT_OCCLUSION_BINDING}.GetDimensions(width, height);
+    if (width <= 1u) return 1.0;
+    float2 found = {AMBIENT_OCCLUSION_BINDING}.Load(int3(int2(position.xy), 0)).xy;
+    if (abs(found.y - depth) > 0.02 * depth + 1e-3) return 1.0;
+    float visible = found.x;
+    // The light the occluded surfaces around it scatter back, by Jimenez's fit to its colour.
+    float a = 2.0404 * albedo - 0.3324;
+    float b = -4.7951 * albedo + 0.6417;
+    float c = 2.7552 * albedo + 0.6903;
+    return max(visible, ((visible * a + b) * visible + c) * visible);
+}}
+"""
+
+
+class AmbientOcclusion:
+    """The occlusion passes' kernels, and the one-texel stand-in a picture without occlusion
+    binds in its place."""
+
+    def __init__(self, gpu: Any) -> None:
+        push_constant_size = struct.calcsize(OCCLUSION_PUSH_CONSTANT_FORMAT)
+        self.scan_kernel = gpu.create_graphics_kernel(
+            color_attachment_formats=[OCCLUSION_FORMAT],
+            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+            fragment_source=OCCLUSION_SCAN_FRAGMENT_SLANG,
+            push_constant_size=push_constant_size,
+            label="scene-render-occlusion-scan",
+        )
+        self.smoothing_kernel = gpu.create_graphics_kernel(
+            color_attachment_formats=[OCCLUSION_FORMAT],
+            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+            fragment_source=OCCLUSION_SMOOTHING_FRAGMENT_SLANG,
+            push_constant_size=push_constant_size,
+            label="scene-render-occlusion-smoothing",
+        )
+        self._nothing_occluded: Any = None
+
+    def passes(self, targets: PassTargets, extent: "tuple[int, int]", view: Any) -> "list[FramePass]":
+        """The scan and the smoothing for a picture drawn through `view` into `targets`, after
+        its depth and normals pass."""
+        constants = occlusion_push_constants(view, extent)
+        return [
+            FramePass(
+                "occlusion",
+                self.scan_kernel,
+                {
+                    "bindings": {NEARNESS_BINDING: targets[NEARNESS], NORMALS_BINDING: targets[NORMALS]},
+                    "color_targets": [targets[OCCLUSION_SCANNED]],
+                    "extent": extent,
+                    "vertex_count": 3,
+                    "push_constants": constants,
+                },
+            ),
+            FramePass(
+                "occlusion smoothing",
+                self.smoothing_kernel,
+                {
+                    "bindings": {SCANNED_BINDING: targets[OCCLUSION_SCANNED]},
+                    "color_targets": [targets[OCCLUSION]],
+                    "extent": extent,
+                    "vertex_count": 3,
+                    "push_constants": constants,
+                },
+            ),
+        ]
+
+    def binding(self, gpu: Any, targets: "PassTargets | None") -> "dict[str, Any]":
+        """What the colour pass binds for the occlusion of `targets`; for none, the stand-in
+        that leaves the dome's light whole."""
+        if targets is not None:
+            return {AMBIENT_OCCLUSION_BINDING: targets[OCCLUSION]}
+        if self._nothing_occluded is None:
+            self._nothing_occluded = gpu.acquire_texture(1, 1, OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE)
+        return {AMBIENT_OCCLUSION_BINDING: self._nothing_occluded}
