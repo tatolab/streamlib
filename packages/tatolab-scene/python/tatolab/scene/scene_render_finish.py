@@ -36,6 +36,7 @@ from tatolab.stream import log
 from .scene_render_atlas import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
+    FLOAT32_LARGEST,
     HDR_COLOUR,
     HDR_COLOUR_FORMAT,
     NEARNESS,
@@ -84,6 +85,11 @@ ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<32f"
 BLOOM_PUSH_CONSTANT_FORMAT = "<2f"
 
 
+def within_float32(number: float) -> float:
+    """`number`, at least 0 and at most the largest 32-bit float, as a push constant holds it."""
+    return min(max(number, 0.0), FLOAT32_LARGEST)
+
+
 def halton(index: int, base: int) -> float:
     """The `index`th number, from 1, of the Halton sequence in `base`, between 0 and 1."""
     result, fraction = 0.0, 1.0
@@ -125,7 +131,7 @@ def anti_aliasing_push_constants(
     _, _, _, near, far, _ = view
     numbers = landed(origins[0], 1.0) + landed(origins[1], 0.0) + landed(origins[2], 0.0)
     numbers += landed(directions[0], 0.0) + landed(directions[1], 0.0) + landed(directions[2], 0.0)
-    numbers += [near, far, kept_share, exposure, jitter[0], jitter[1], 0.0, 0.0]
+    numbers += [near, far, kept_share, within_float32(exposure), jitter[0], jitter[1], 0.0, 0.0]
     return struct.pack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, *numbers)
 
 
@@ -400,17 +406,19 @@ class PictureFinish:
         self._drawn_last = 0
         self._viewed_before: Any = None
         self._frame = 0
+        # The jitter the anti-aliasing this frame blends for, which the colour pass draws with;
+        # `None` while this frame is not anti-aliased.
+        self._jitter: "tuple[float, float] | None" = None
         self.bloom_down: "list[Any]" = []
         self.bloom_up: "list[Any]" = []
-        self._no_bloom: Any = None
         self._refused: "set[tuple[str, tuple[int, int]]]" = set()
 
-    def colour_view(self, view: Any, extent: "tuple[int, int]", anti_aliased: bool) -> Any:
-        """The view the colour pass draws through: `view` moved by this frame's jitter while the
-        picture is anti-aliased."""
-        if not anti_aliased:
+    def colour_view(self, view: Any, extent: "tuple[int, int]") -> Any:
+        """The view the colour pass draws through: `view` moved by the jitter of this frame's
+        `anti_aliasing_passes`, unmoved where it has none."""
+        if self._jitter is None:
             return view
-        return jittered(view, extent, jitter_of(self._frame))
+        return jittered(view, extent, self._jitter)
 
     def _held(self, what: str, extent: "tuple[int, int]", fit: Any) -> bool:
         """Whether `fit` acquired what `what` draws into at `extent`; warning once for the size
@@ -428,9 +436,10 @@ class PictureFinish:
     def anti_aliasing_passes(
         self, gpu: Any, drawn: PassTargets, extent: "tuple[int, int]", view: Any, exposure: float
     ) -> "tuple[list[FramePass], Any]":
-        """The anti-aliasing of the light the colour pass drew into `drawn` through
+        """The anti-aliasing of the light the colour pass draws into `drawn` through
         `colour_view(view, …)`, and the picture of light it leaves for the passes after; none,
         and the colour pass's light, where the GPU refuses its pictures."""
+        self._jitter = None
         held_at = self.history.size
         if not self._held("anti-aliasing", extent, lambda: self.history.fit(gpu, *extent)):
             self.turned_off_anti_aliasing()
@@ -439,15 +448,14 @@ class PictureFinish:
             # Pictures acquired afresh hold nothing of the frames before.
             self._viewed_before = None
         before = self._viewed_before
+        self._jitter = jitter_of(self._frame)
         reading = self.history[f"history {self._drawn_last}"]
         self._drawn_last = 1 - self._drawn_last
         drawing = self.history[f"history {self._drawn_last}"]
         if before is None:
-            constants = anti_aliasing_push_constants(view, view, 0.0, exposure, jitter_of(self._frame))
+            constants = anti_aliasing_push_constants(view, view, 0.0, exposure, self._jitter)
         else:
-            constants = anti_aliasing_push_constants(
-                view, before, 1.0 - CURRENT_SHARE, exposure, jitter_of(self._frame)
-            )
+            constants = anti_aliasing_push_constants(view, before, 1.0 - CURRENT_SHARE, exposure, self._jitter)
         self._viewed_before = view
         self._frame += 1
         return [
@@ -472,13 +480,19 @@ class PictureFinish:
     def turned_off_anti_aliasing(self) -> None:
         """Let go of the anti-aliasing's pictures, so it starts afresh when it is next drawn."""
         self.history.close()
+        self.forget_the_frames_before()
+        self._jitter = None
+
+    def forget_the_frames_before(self) -> None:
+        """Take nothing from the frames before in the next frame, as after one that was planned
+        but not drawn, whose history picture holds nothing of it."""
         self._viewed_before = None
 
     def bloom_passes(
         self, gpu: Any, light: Any, extent: "tuple[int, int]", exposure: float, threshold: float
     ) -> "tuple[list[FramePass], Any]":
         """The bloom chain under `light`, and the top of the chain the tone map adds; none, and
-        `no_bloom`, where the GPU refuses its levels."""
+        `light` itself for the tone map to add nothing from, where the GPU refuses its levels."""
         sizes = bloom_sizes(extent)
 
         def fit() -> None:
@@ -498,8 +512,8 @@ class PictureFinish:
             self.bloom_down, self.bloom_up = acquired[:BLOOM_LEVELS], acquired[BLOOM_LEVELS:]
 
         if not self._held("bloom", extent, fit):
-            return [], self.no_bloom(gpu)
-        settings = struct.pack(BLOOM_PUSH_CONSTANT_FORMAT, exposure, threshold)
+            return [], light
+        settings = struct.pack(BLOOM_PUSH_CONSTANT_FORMAT, within_float32(exposure), within_float32(threshold))
         passes = []
         source = light
         for level, (kernel, target) in enumerate(zip(self.down_kernels, self.bloom_down)):
@@ -539,9 +553,3 @@ class PictureFinish:
         for texture in self.bloom_down + self.bloom_up:
             texture.close()
         self.bloom_down, self.bloom_up = [], []
-
-    def no_bloom(self, gpu: Any) -> Any:
-        """The one black texel a picture without bloom has the tone map add."""
-        if self._no_bloom is None:
-            self._no_bloom = gpu.acquire_texture(1, 1, HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE)
-        return self._no_bloom

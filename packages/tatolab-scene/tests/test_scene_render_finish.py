@@ -46,6 +46,7 @@ from tatolab.scene.scene_render_finish import (
 )
 from tatolab.scene.scene_render_frame_passes import (
     BLOOM_BINDING,
+    FLOAT32_LARGEST,
     HDR_COLOUR_BINDING,
     TONE_MAP_PUSH_CONSTANT_FORMAT,
 )
@@ -158,7 +159,7 @@ def test_turned_off_the_tone_map_reads_the_colour_pass_unmoved_and_without_glow(
     (tone_map,) = tone_map_kernel.draws
     light, _ = colour_kernel.draws[0]["color_targets"]
     assert tone_map["bindings"][HDR_COLOUR_BINDING] is light
-    assert tone_map["bindings"][BLOOM_BINDING].width == 1
+    assert tone_map["bindings"][BLOOM_BINDING] is light
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[1] == 0.0
 
 
@@ -247,3 +248,53 @@ def test_each_bloom_level_reads_through_binding_numbers_of_its_own():
     downs, ups = numbers[:BLOOM_LEVELS], numbers[BLOOM_LEVELS:]
     assert len({tuple(each) for each in downs}) == BLOOM_LEVELS
     assert len({tuple(each) for each in ups}) == BLOOM_LEVELS - 1
+
+
+def test_an_exposure_past_what_a_float_holds_finishes_as_the_brightest(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render(
+        exposure=1e40, anti_aliasing=ValueInput(True), bloom=ValueInput(True)
+    )
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    assert len(render.writes) == 1
+    (resolved,) = kernel_labelled(ctx, "scene-render-anti-aliasing").draws
+    exposure = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, resolved["push_constants"])[27]
+    assert math.isclose(exposure, FLOAT32_LARGEST, rel_tol=1e-6)
+    (first,) = kernel_labelled(ctx, "scene-render-bloom-down-0").draws
+    assert math.isclose(struct.unpack(BLOOM_PUSH_CONSTANT_FORMAT, first["push_constants"])[0], FLOAT32_LARGEST, rel_tol=1e-6)
+
+
+def test_a_gpu_refusing_the_anti_aliasing_leaves_the_colour_pass_unmoved(tmp_path: Path, monkeypatch: Any):
+    monkeypatch.setattr(scene_render_finish.log, "warning", lambda message, **attrs: None)
+    anti_aliasing = ValueInput(False)
+    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    anti_aliasing.value = True
+    ctx.gpu_limited_access.refusing = "rgba16_float"
+    each_frame(ctx)
+
+    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    assert clip_columns_of(colour_kernel.draws[-1]) == clip_columns_of(depth_kernel.draws[-1])
+
+
+def test_a_frame_that_is_not_drawn_leaves_the_next_taking_nothing_from_before(tmp_path: Path, monkeypatch: Any):
+    each_frame, ctx = finished_render(tmp_path, bloom=False)
+    each_frame(ctx)
+    each_frame(ctx)
+    batch = ctx.gpu_limited_access.graphics_draw_batch
+
+    def refused_once() -> Any:
+        monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", batch)
+        raise RuntimeError("the GPU refused the batch")
+
+    monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", refused_once)
+    try:
+        each_frame(ctx)
+    except RuntimeError:
+        pass
+    each_frame(ctx)
+
+    last = kernel_labelled(ctx, "scene-render-anti-aliasing").draws[-1]
+    assert struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, last["push_constants"])[26] == 0.0

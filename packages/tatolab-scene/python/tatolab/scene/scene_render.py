@@ -722,7 +722,7 @@ def SceneRender(
                     target,
                     view_size,
                     exposure.get(),
-                    (editor_targets[HDR_COLOUR], finish.no_bloom(gpu), 0.0),
+                    (editor_targets[HDR_COLOUR], editor_targets[HDR_COLOUR], 0.0),
                 ),
             ],
         )
@@ -887,15 +887,6 @@ def SceneRender(
             )
             view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world)
             constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
-            anti_aliased = anti_aliasing.get()
-            if not anti_aliased:
-                finish.turned_off_anti_aliasing()
-            colour_constants = push_constants(
-                drawing_textures,
-                finish.colour_view(view, (frame_width, frame_height), anti_aliased),
-                card_slots,
-                held_face_points.count,
-            )
             draw_arguments = {
                 **drawn_this_frame,
                 "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
@@ -908,11 +899,17 @@ def SceneRender(
         # pass clears the depth attachment the depth and normals pass drew, since a surface
         # partly see-through is drawn there and hides nothing behind it.
         occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view) if occluded else []
-        # The finish after the colour pass: its light anti-aliased, then bloom's chain from that.
-        anti_aliasing_passes, finished_light = (
-            finish.anti_aliasing_passes(gpu, frame_targets, extent, view, exposure.get())
-            if anti_aliased
-            else ([], frame_targets[HDR_COLOUR])
+        # The finish after the colour pass: its light anti-aliased, the colour pass drawing with
+        # the anti-aliasing's jitter, then bloom's chain from that.
+        if anti_aliasing.get():
+            anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(
+                gpu, frame_targets, extent, view, exposure.get()
+            )
+        else:
+            finish.turned_off_anti_aliasing()
+            anti_aliasing_passes, finished_light = [], frame_targets[HDR_COLOUR]
+        colour_constants = push_constants(
+            drawing_textures, finish.colour_view(view, extent), card_slots, held_face_points.count
         )
         if bloom.get():
             bloom_passes, glow = finish.bloom_passes(
@@ -920,7 +917,7 @@ def SceneRender(
             )
         else:
             finish.turned_off_bloom()
-            bloom_passes, glow = [], finish.no_bloom(gpu)
+            bloom_passes, glow = [], finished_light
         passes = [
             *shadows.pass_if_stale(draw_arguments, constants),
             FramePass(
@@ -954,7 +951,11 @@ def SceneRender(
             ),
         ]
         with timed(ctx, "frame passes"):
-            timed_passes = draw_the_passes(gpu, passes)
+            try:
+                timed_passes = draw_the_passes(gpu, passes)
+            except BaseException:
+                finish.forget_the_frames_before()
+                raise
         shadows.drawn()
         report_the_passes(ctx, timed_passes)
         with timed(ctx, "depth copy"):

@@ -87,18 +87,26 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int3 at = int3(int2(position.xy), 0);
     float4 light = {HDR_COLOUR_BINDING}.Load(at);
     float coverage = light.a;
-    if (coverage <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    // Bloom's glow, already exposed, premultiplied as the light is; none at a strength of 0.
+    float3 glow = float3(0.0, 0.0, 0.0);
+    if (tone_map.bloom_strength > 0.0) {{
+        uint picture_width, picture_height;
+        {HDR_COLOUR_BINDING}.GetDimensions(picture_width, picture_height);
+        float2 uv = position.xy / float2(float(picture_width), float(picture_height));
+        glow = min(max({BLOOM_BINDING}.SampleLevel(uv, 0).rgb, 0.0) * tone_map.bloom_strength, {HDR_BRIGHTEST});
+    }}
+    if (coverage <= 0.0) {{
+        // Over transparent black, a glow is drawn as much as it shows, as light over nothing.
+        float3 alone = pbr_neutral(glow);
+        float shows = saturate(max(alone.r, max(alone.g, alone.b)));
+        if (shows <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+        alone /= shows;
+        return float4(linear_to_srgb(alone.r) * shows, linear_to_srgb(alone.g) * shows,
+                      linear_to_srgb(alone.b) * shows, shows);
+    }}
+    glow /= coverage;
     float3 straight = light.rgb / coverage;
     float shown_as_it_arrives = saturate({SHOWN_AS_IT_ARRIVES_BINDING}.Load(at).r / coverage);
-    // Bloom's glow, already exposed: none from the one-texel stand-in a picture without it binds.
-    float3 glow = float3(0.0, 0.0, 0.0);
-    uint picture_width, picture_height, bloom_width, bloom_height;
-    {HDR_COLOUR_BINDING}.GetDimensions(picture_width, picture_height);
-    {BLOOM_BINDING}.GetDimensions(bloom_width, bloom_height);
-    if (bloom_width > 1u) {{
-        float2 uv = position.xy / float2(float(picture_width), float(picture_height));
-        glow = max({BLOOM_BINDING}.SampleLevel(uv, 0).rgb, 0.0) * tone_map.bloom_strength / coverage;
-    }}
     float3 exposed = min(max(straight * tone_map.exposure + glow, 0.0), {HDR_BRIGHTEST});
     float3 mapped = lerp(pbr_neutral(exposed), straight + glow, shown_as_it_arrives);
     return float4(linear_to_srgb(mapped.r) * coverage, linear_to_srgb(mapped.g) * coverage,

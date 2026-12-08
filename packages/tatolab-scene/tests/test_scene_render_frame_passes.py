@@ -58,13 +58,11 @@ def test_the_colour_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_pat
     light, shown_as_it_arrives = colour["color_targets"]
     assert (light.format, shown_as_it_arrives.format) == ("rgba16_float", "rgba8_unorm")
     assert prepass["depth_target"] is colour["depth_target"], "one depth attachment, cleared by each"
-    no_bloom = tone_map["bindings"][BLOOM_BINDING]
     assert tone_map["bindings"] == {
         HDR_COLOUR_BINDING: light,
         SHOWN_AS_IT_ARRIVES_BINDING: shown_as_it_arrives,
-        BLOOM_BINDING: no_bloom,
-    }
-    assert (no_bloom.width, no_bloom.height) == (1, 1), "the stand-in the tone map adds nothing from"
+        BLOOM_BINDING: light,
+    }, "without bloom the tone map binds a texture it holds and adds nothing, at a strength of 0"
     (picture,) = tone_map["color_targets"]
     assert picture.format == "rgba8_unorm" and handed_on(ctx, picture)
     assert len(render.writes) == 1
