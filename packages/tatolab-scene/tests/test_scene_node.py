@@ -14,6 +14,7 @@ import pytest
 from tatolab.stream import Asset, Transform
 
 import tatolab.scene
+import tatolab.scene.scene_render_opened_stage
 from tatolab.scene import PrimInput, Scene, SceneState
 
 #: The pose properties of a prim that is not moved, turned or scaled.
@@ -898,7 +899,7 @@ def test_a_wired_transform_drives_a_face_anchors_head_transform_over_a_number_an
     driven = stage.writes[-1].driven
     assert driven == (("/World/Face", "headTransform", tuple(head.numbers)),)
     assert "headTransform=(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -40, 0, 0, 0, 1)" in prims.writes[-1][1]
-    opened = tatolab.scene.scene_render._OpenedStage(stage.writes[-1])
+    opened = tatolab.scene.scene_render_opened_stage.OpenedStage(stage.writes[-1])
     opened.follow(stage.writes[-1])
     assert opened.stage.driven_value_of("/World/Face", "headTransform") == list(head.numbers)
     assert not [line for line in logged if "drives no" in line], logged

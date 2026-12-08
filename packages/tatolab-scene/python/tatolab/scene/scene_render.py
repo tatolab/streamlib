@@ -14,7 +14,9 @@ the whole scene in one draw for each pass of a picture, its passes submitted tog
 an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
 a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
 `scene_render_occlusion` finds after the depth and normals pass. A rect or disk light lights
-from its whole face, through the table `scene_render_area_lights` holds.
+from its whole face, through the table `scene_render_area_lights` holds. The stage camera's
+picture is anti-aliased and blooms between its colour pass and its tone map, as
+`scene_render_finish` draws it.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -23,11 +25,8 @@ node's metrics averaged over the last second.
 
 from __future__ import annotations
 
-import shutil
 import struct
-import tempfile
 import time
-import weakref
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable
 
@@ -64,6 +63,7 @@ from .scene_render_environment import (
     EnvironmentLight,
 )
 from .scene_render_face_points import FacePoints
+from .scene_render_finish import BLOOM_LEVELS, PictureFinish
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
     DRAWN_AND_READ_USAGE,
@@ -81,6 +81,7 @@ from .scene_render_frame_passes import (
     report_the_passes,
     tone_map_pass,
 )
+from .scene_render_opened_stage import OpenedStage
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
@@ -167,53 +168,6 @@ SCENE_RENDER_INTERVAL_MS = 16
 #: gizmo over that view with.
 EDITOR_VIEW_ROW_PATH = "/EditorView"
 EDITOR_VIEW_ROW_KIND = "EditorView"
-
-
-class _OpenedStage:
-    """A stage the node opened from a `SceneState`, and the scratch folder it reads its layers
-    from, removed once the stage is dropped."""
-
-    def __init__(self, state: SceneState) -> None:
-        folder = tempfile.mkdtemp(prefix="tatolab-scene-render-")
-        self._remove_the_folder = weakref.finalize(self, shutil.rmtree, folder, True)
-        try:
-            self.stage = _native.SceneStage(state.source, state.overrides, folder)
-        except BaseException:
-            self._remove_the_folder()
-            raise
-        self.state = SceneState(state.source, state.overrides)
-        # The box a stage without a camera is framed around: its first drawing's, kept while
-        # the stage is open so a moved prim shows moved instead of the camera following it.
-        self.framed: Any = None
-
-    def follow(self, state: SceneState) -> None:
-        """Make the open stage what `state` says: its override layer replaced and each attribute
-        driven, or let go of, as `state` drives it. Raises `ValueError` for an override layer
-        that does not open, keeping the one it had.
-
-        A new override layer lets go of every driven value first, so each is driven again over
-        what the new layer holds, as the Scene node drives it over a stage it opens again."""
-        wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
-        if state.overrides != self.state.overrides:
-            self.stage.replace_overrides(state.overrides)
-            let_go = [(prim, attribute) for prim, attribute, _ in self.state.driven]
-        else:
-            let_go = [
-                (prim, attribute)
-                for prim, attribute, _ in self.state.driven
-                if (prim, attribute) not in wanted
-            ]
-        for prim, attribute in let_go:
-            self.stage.stop_driving(prim, attribute)
-        driven: "list[tuple[str, str, float | tuple[float, ...]]]" = []
-        for (prim, attribute), value in wanted.items():
-            try:
-                self.stage.drive(prim, attribute, value)
-            except ValueError:
-                # The Scene node warns about an attribute no number drives.
-                continue
-            driven.append((prim, attribute, value))
-        self.state = SceneState(state.source, state.overrides, tuple(driven))
 
 
 def push_constants(
@@ -387,6 +341,30 @@ def SceneRender(
             Label("Ambient occlusion"),
         ]
     ] = Input(True),
+    anti_aliasing: Input[
+        Annotated[
+            bool,
+            Description(
+                "Smooth edges and thin shapes by blending each frame, drawn a fraction of a "
+                "pixel apart, into the frames before."
+            ),
+            Label("Anti-aliasing"),
+        ]
+    ] = Input(True),
+    bloom: Input[
+        Annotated[bool, Description("Let light brighter than `bloom_threshold` glow around itself."), Label("Bloom")]
+    ] = Input(True),
+    bloom_strength: Input[
+        Annotated[float, NumberRange(minimum=0.0), Description("How strongly bright light glows."), Label("Bloom strength")]
+    ] = Input(0.3),
+    bloom_threshold: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0),
+            Description("How bright light must be, after `exposure`, to glow; 1 is white."),
+            Label("Bloom threshold"),
+        ]
+    ] = Input(1.0),
     view_camera: Input[
         Annotated[
             Transform,
@@ -482,7 +460,10 @@ def SceneRender(
 
     Each picture is drawn into a 16-bit float target and tone mapped into the 8-bit sRGB one
     handed on, by `exposure` and the Khronos PBR Neutral curve, so light brighter than white rolls
-    off instead of clipping; a camera card's video is shown as it arrives.
+    off instead of clipping; a camera card's video is shown as it arrives. The stage camera's
+    picture is anti-aliased over the frames and glows where it is brighter than
+    `bloom_threshold` before the tone map, as `scene_render_finish` draws it; a GPU that refuses
+    either's pictures draws without it, warning once for the size.
 
     While `view_camera` is set it also draws `editor_view` and reports the `EditorView` row; a
     GPU that refuses the editor view's targets skips that view alone, warning once. A new
@@ -540,6 +521,7 @@ def SceneRender(
     atlas_kernels = AtlasKernels(ctx.gpu_full_access)
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access)
+    finish = PictureFinish(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
@@ -572,7 +554,7 @@ def SceneRender(
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
     uploaded = UploadedDrawing(atlas_kernels)
-    opened: "_OpenedStage | None" = None
+    opened: "OpenedStage | None" = None
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
@@ -601,7 +583,7 @@ def SceneRender(
         """Draw `state` from now on, or raise and keep drawing what was drawn before."""
         nonlocal opened, drawing_textures, drawn_from, lit_by
         if opened is None or opened.state.source != state.source:
-            following = _OpenedStage(state)
+            following = OpenedStage(state)
         else:
             following = opened
         # The state the open stage held, followed again should the new one not be drawn, so the
@@ -731,7 +713,14 @@ def SceneRender(
             gpu,
             [
                 colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, False)),
-                tone_map_pass(tone_map_kernel, editor_targets, target, view_size, exposure.get()),
+                tone_map_pass(
+                    tone_map_kernel,
+                    editor_targets,
+                    target,
+                    view_size,
+                    exposure.get(),
+                    (editor_targets[HDR_COLOUR], finish.no_bloom(gpu), 0.0),
+                ),
             ],
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
@@ -895,6 +884,15 @@ def SceneRender(
             )
             view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world)
             constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
+            anti_aliased = anti_aliasing.get()
+            if not anti_aliased:
+                finish.turned_off_anti_aliasing()
+            colour_constants = push_constants(
+                drawing_textures,
+                finish.colour_view(view, (frame_width, frame_height), anti_aliased),
+                card_slots,
+                held_face_points.count,
+            )
             draw_arguments = {
                 **drawn_this_frame,
                 "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
@@ -907,6 +905,19 @@ def SceneRender(
         # pass clears the depth attachment the depth and normals pass drew, since a surface
         # partly see-through is drawn there and hides nothing behind it.
         occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view) if occluded else []
+        # The finish after the colour pass: its light anti-aliased, then bloom's chain from that.
+        anti_aliasing_passes, finished_light = (
+            finish.anti_aliasing_passes(gpu, frame_targets, extent, view, exposure.get())
+            if anti_aliased
+            else ([], frame_targets[HDR_COLOUR])
+        )
+        if bloom.get():
+            bloom_passes, glow = finish.bloom_passes(
+                gpu, finished_light, extent, exposure.get(), bloom_threshold.get()
+            )
+        else:
+            finish.turned_off_bloom()
+            bloom_passes, glow = [], finish.no_bloom(gpu)
         passes = [
             *shadows.pass_if_stale(draw_arguments, constants),
             FramePass(
@@ -924,11 +935,20 @@ def SceneRender(
             colour_pass(
                 frame_targets,
                 extent,
-                constants,
+                colour_constants,
                 draw_arguments,
                 occlusion.binding(gpu, bool(occlusion_passes)),
             ),
-            tone_map_pass(tone_map_kernel, frame_targets, render_texture, extent, exposure.get()),
+            *anti_aliasing_passes,
+            *bloom_passes,
+            tone_map_pass(
+                tone_map_kernel,
+                frame_targets,
+                render_texture,
+                extent,
+                exposure.get(),
+                (finished_light, glow, bloom_strength.get() / BLOOM_LEVELS if bloom_passes else 0.0),
+            ),
         ]
         with timed(ctx, "frame passes"):
             timed_passes = draw_the_passes(gpu, passes)

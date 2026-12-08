@@ -1,0 +1,62 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The stage a Scene Render opens from the `SceneState` a Scene node sends, and follows as that
+state changes."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import weakref
+from typing import Any
+
+from . import _native
+from .scene_state import SceneState
+
+
+class OpenedStage:
+    """A stage the node opened from a `SceneState`, and the scratch folder it reads its layers
+    from, removed once the stage is dropped."""
+
+    def __init__(self, state: SceneState) -> None:
+        folder = tempfile.mkdtemp(prefix="tatolab-scene-render-")
+        self._remove_the_folder = weakref.finalize(self, shutil.rmtree, folder, True)
+        try:
+            self.stage = _native.SceneStage(state.source, state.overrides, folder)
+        except BaseException:
+            self._remove_the_folder()
+            raise
+        self.state = SceneState(state.source, state.overrides)
+        # The box a stage without a camera is framed around: its first drawing's, kept while
+        # the stage is open so a moved prim shows moved instead of the camera following it.
+        self.framed: Any = None
+
+    def follow(self, state: SceneState) -> None:
+        """Make the open stage what `state` says: its override layer replaced and each attribute
+        driven, or let go of, as `state` drives it. Raises `ValueError` for an override layer
+        that does not open, keeping the one it had.
+
+        A new override layer lets go of every driven value first, so each is driven again over
+        what the new layer holds, as the Scene node drives it over a stage it opens again."""
+        wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
+        if state.overrides != self.state.overrides:
+            self.stage.replace_overrides(state.overrides)
+            let_go = [(prim, attribute) for prim, attribute, _ in self.state.driven]
+        else:
+            let_go = [
+                (prim, attribute)
+                for prim, attribute, _ in self.state.driven
+                if (prim, attribute) not in wanted
+            ]
+        for prim, attribute in let_go:
+            self.stage.stop_driving(prim, attribute)
+        driven: "list[tuple[str, str, float | tuple[float, ...]]]" = []
+        for (prim, attribute), value in wanted.items():
+            try:
+                self.stage.drive(prim, attribute, value)
+            except ValueError:
+                # The Scene node warns about an attribute no number drives.
+                continue
+            driven.append((prim, attribute, value))
+        self.state = SceneState(state.source, state.overrides, tuple(driven))

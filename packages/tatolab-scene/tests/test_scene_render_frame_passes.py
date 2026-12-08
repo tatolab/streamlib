@@ -23,6 +23,7 @@ from scene_render_stand_ins import (
 )
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_frame_passes import (
+    BLOOM_BINDING,
     FLOAT32_LARGEST,
     HDR_COLOUR_BINDING,
     SHOWN_AS_IT_ARRIVES_BINDING,
@@ -57,15 +58,18 @@ def test_the_colour_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_pat
     light, shown_as_it_arrives = colour["color_targets"]
     assert (light.format, shown_as_it_arrives.format) == ("rgba16_float", "rgba8_unorm")
     assert prepass["depth_target"] is colour["depth_target"], "one depth attachment, cleared by each"
+    no_bloom = tone_map["bindings"][BLOOM_BINDING]
     assert tone_map["bindings"] == {
         HDR_COLOUR_BINDING: light,
         SHOWN_AS_IT_ARRIVES_BINDING: shown_as_it_arrives,
+        BLOOM_BINDING: no_bloom,
     }
+    assert (no_bloom.width, no_bloom.height) == (1, 1), "the stand-in the tone map adds nothing from"
     (picture,) = tone_map["color_targets"]
     assert picture.format == "rgba8_unorm" and handed_on(ctx, picture)
     assert len(render.writes) == 1
     assert tone_map["vertex_count"] == 3 and tone_map["extent"] == (64, 32)
-    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"]) == (2.0,)
+    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"]) == (2.0, 0.0)
     assert ctx.gpu_limited_access.copies[-1][0] == nearness.surface_id, "depth is the prepass's"
     assert len(depth.writes) == 1
 
@@ -76,7 +80,7 @@ def test_an_exposure_past_what_a_float_holds_tone_maps_as_the_brightest(tmp_path
     each_frame(ctx)
 
     (tone_map,) = ctx.gpu_full_access.kernels[3].draws
-    (exposure,) = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])
+    exposure, _ = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])
     assert math.isclose(exposure, FLOAT32_LARGEST, rel_tol=1e-6)
 
 
