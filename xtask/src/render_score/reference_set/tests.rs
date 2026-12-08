@@ -5,7 +5,13 @@ use super::*;
 
 const MANIFEST: &str = r#"{
   "shots": {"default": {}, "close": {}},
-  "clip": {"frames_per_second": 60},
+  "camera": {"prim": "/Set/Shot"},
+  "clip": {
+    "frames_per_second": 2,
+    "seconds": 2,
+    "start": {"translate": [0.0, 1.0, 4.0], "rotateXYZ": [-9.0, -4.0, 0.0]},
+    "end": {"translate": [1.0, 1.0, 4.0], "rotateXYZ": [-9.0, 4.0, 0.0]}
+  },
   "pictures": [
     {"file": "cycles-default-1280x720.png", "kind": "cycles", "shot": "default", "width": 1280, "height": 720, "sha256": "aa", "url": "https://example.invalid/a"},
     {"file": "cycles-default-1920x1080.png", "kind": "cycles", "shot": "default", "width": 1920, "height": 1080, "sha256": "bb", "url": "https://example.invalid/b"},
@@ -79,4 +85,19 @@ fn the_sha256_is_lowercase_hex() {
         sha256_hex(b"abc"),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
+}
+
+#[test]
+fn the_clips_camera_eases_from_its_start_to_its_end_pose() {
+    let manifest = manifest();
+    let clip = manifest.clip.as_ref().unwrap();
+
+    assert_eq!(clip.frame_count(), 5);
+    assert_eq!(clip.pose_at(0), clip.start);
+    assert_eq!(clip.pose_at(4), clip.end);
+    // t = 1/4 eases to 1/16 * (3 - 1/2) = 0.15625.
+    let quarter = clip.pose_at(1);
+    assert!((quarter.translate[0] - 0.15625).abs() < 1e-12);
+    assert!((quarter.rotate_xyz_degrees[1] - (-4.0 + 8.0 * 0.15625)).abs() < 1e-12);
+    assert_eq!(clip.pose_at(2).translate, [0.5, 1.0, 4.0]);
 }

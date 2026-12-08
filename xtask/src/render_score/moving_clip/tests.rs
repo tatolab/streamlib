@@ -94,3 +94,35 @@ fn no_frame_times_or_a_negative_one_is_refused() {
     assert!(FrameTimeSpread::of(&[16.0, -1.0]).is_err());
     assert!(FrameTimeSpread::of(&[16.0, f64::NAN]).is_err());
 }
+
+#[test]
+fn a_thumbnail_averages_the_luma_of_each_block() {
+    let frame = frame_of(&[[0, 0, 0], [255, 255, 255], [100, 100, 100]]);
+
+    let thumbnail = luma_thumbnail(&frame, 2);
+
+    assert_eq!(thumbnail.len(), 2);
+    assert!((thumbnail[0] - 127.5).abs() < 1e-9);
+    assert!((thumbnail[1] - 100.0).abs() < 1e-9);
+}
+
+/// Fail-without-fix: grade a looping capture from its first frame and every frame is compared
+/// with a reference frame from elsewhere on the camera's path.
+#[test]
+fn the_capture_run_that_matches_the_reference_clip_is_found_mid_loop() {
+    let reference: Vec<Vec<f64>> = (0..4).map(|frame| vec![f64::from(frame) * 10.0]).collect();
+    // The loop was captured from its third frame: 20, 30, then 0, 10, 20, 30.
+    let capture: Vec<Vec<f64>> = [20.0, 30.0, 0.0, 10.0, 21.0, 30.0]
+        .into_iter()
+        .map(|luma| vec![luma])
+        .collect();
+
+    assert_eq!(best_aligned_capture_start(&reference, &capture).unwrap(), 2);
+}
+
+#[test]
+fn a_capture_shorter_than_the_reference_clip_is_refused() {
+    let reference = vec![vec![0.0]; 3];
+
+    assert!(best_aligned_capture_start(&reference, &vec![vec![0.0]; 2]).is_err());
+}

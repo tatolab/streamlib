@@ -112,6 +112,68 @@ impl StillRegionChange {
     }
 }
 
+/// The run of `reference_thumbnails.len()` consecutive capture frames that best matches the
+/// reference clip: the start whose frames' mean squared luma difference from the reference's,
+/// summed over the clip, is least. A live run plays the clip in a loop from wherever its capture
+/// began, so this finds where one whole pass of it starts.
+pub fn best_aligned_capture_start(
+    reference_thumbnails: &[Vec<f64>],
+    capture_thumbnails: &[Vec<f64>],
+) -> Result<usize> {
+    anyhow::ensure!(
+        !reference_thumbnails.is_empty() && capture_thumbnails.len() >= reference_thumbnails.len(),
+        "the capture has {} frames, fewer than the reference clip's {}",
+        capture_thumbnails.len(),
+        reference_thumbnails.len()
+    );
+    let thumbnail_length = reference_thumbnails[0].len();
+    anyhow::ensure!(
+        reference_thumbnails
+            .iter()
+            .chain(capture_thumbnails)
+            .all(|thumbnail| thumbnail.len() == thumbnail_length),
+        "every clip frame must have the same extent"
+    );
+    let difference = |start: usize| -> f64 {
+        reference_thumbnails
+            .iter()
+            .zip(&capture_thumbnails[start..])
+            .map(|(reference, capture)| {
+                reference
+                    .iter()
+                    .zip(capture)
+                    .map(|(reference, capture)| (reference - capture).powi(2))
+                    .sum::<f64>()
+            })
+            .sum()
+    };
+    let starts = 0..=capture_thumbnails.len() - reference_thumbnails.len();
+    Ok(starts
+        .map(|start| (start, difference(start)))
+        .min_by(|(_, earlier), (_, later)| earlier.total_cmp(later))
+        .map(|(start, _)| start)
+        .unwrap_or(0))
+}
+
+/// The mean BT.709 luma of each `shrink_factor`-square block of `frame`, on the 0–255 scale: a
+/// frame small enough to compare many of, which still shows where the camera stood.
+pub fn luma_thumbnail(frame: &Rgba8Image, shrink_factor: u32) -> Vec<f64> {
+    let (width, height) = (frame.pixel_width as usize, frame.pixel_height as usize);
+    let block = shrink_factor.max(1) as usize;
+    let (columns, rows) = (width.div_ceil(block), height.div_ceil(block));
+    let luma = bt709_luma_of(frame);
+    let mut sums = vec![(0.0, 0u32); columns * rows];
+    for (pixel_index, value) in luma.iter().enumerate() {
+        let (x, y) = (pixel_index % width, pixel_index / width);
+        let cell = &mut sums[(y / block) * columns + x / block];
+        cell.0 += value;
+        cell.1 += 1;
+    }
+    sums.into_iter()
+        .map(|(sum, count)| sum / f64::from(count))
+        .collect()
+}
+
 /// How a run's frame times spread, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct FrameTimeSpread {
