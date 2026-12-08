@@ -284,7 +284,11 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
 /// batch leaves the published layouts as they arrived.
 ///
 /// The helper's geometry buffers are held from the first draw's check until
-/// the batch's wait, so no refill lands while a draw reads one.
+/// the batch's wait, so no refill lands while a draw reads one. They are taken
+/// before the context's draw recorder, so a refill of this helper's geometry
+/// can also wait out another helper's batch ahead of this one; a refill is a
+/// change of geometry, not per-frame work, and nothing takes the recorder
+/// before a geometry hold, so the order cannot deadlock.
 fn draw_the_graphics_batch(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,

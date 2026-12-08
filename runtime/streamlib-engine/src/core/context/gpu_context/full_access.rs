@@ -647,7 +647,7 @@ impl GpuContextFullAccess {
 
     /// [`GpuContext::graphics_kernel_by_id`].
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn graphics_kernel_by_id(
+    pub(crate) fn graphics_kernel_by_id(
         &self,
         kernel_id: &str,
     ) -> Option<Arc<crate::vulkan::rhi::VulkanGraphicsKernel>> {

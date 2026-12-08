@@ -139,7 +139,7 @@ impl VulkanGraphicsKernelInner {
     ) -> Result<()> {
         if color_targets.is_empty() {
             return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': offscreen_render called with no color targets",
+                "Graphics kernel '{}': a pass needs at least one colour target",
                 self.label
             )));
         }

@@ -614,9 +614,11 @@ impl GpuContext {
 
     /// Look up a graphics kernel a prior `create_or_reuse_graphics_kernel`
     /// returned. Drawing it goes through [`Self::draw_graphics_kernel_batch`],
-    /// which keeps two draws of one kernel apart.
+    /// which stages its bindings under the draw recorder; the cache shares one
+    /// kernel across helpers, so staging on it anywhere else would race every
+    /// batch that draws it, and the lookup stays inside the crate.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn graphics_kernel_by_id(
+    pub(crate) fn graphics_kernel_by_id(
         &self,
         kernel_id: &str,
     ) -> Option<Arc<crate::vulkan::rhi::VulkanGraphicsKernel>> {

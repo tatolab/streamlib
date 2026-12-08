@@ -318,9 +318,9 @@ pub(super) fn registered_draw_source_and_target(
         .expect("a source and a colour target")
 }
 
-/// One 64×64 draw of the inverting kernel from `source_surface_id` into
-/// `target_surface_id`.
-pub(super) fn inverting_draw_req(
+/// One 64×64 draw of `kernel_id`, sampling `source_surface_id` as its
+/// `source_image` and rendering into `target_surface_id`.
+pub(super) fn sampled_pass_draw_req(
     request_id: &str,
     kernel_id: &str,
     source_surface_id: &str,
@@ -356,7 +356,7 @@ fn a_draw_every_frame_never_enters_the_escalate_gate() {
         registered_draw_source_and_target(&sandbox, "gateless-draw-source", "gateless-draw-target");
 
     super::super::super::run_frames_with_the_escalate_gate_held(&sandbox, "draw", |frame_index| {
-        let run = inverting_draw_req(
+        let run = sampled_pass_draw_req(
             &format!("frame-{frame_index}"),
             &kernel_id,
             "gateless-draw-source",
@@ -373,9 +373,9 @@ fn a_draw_every_frame_never_enters_the_escalate_gate() {
     drop(held);
 }
 
-/// With the escalate gate gone from a draw, the context's draw recorder is
-/// what keeps a second batch off a cached kernel whose bindings another holder
-/// is staging: the draw waits until that holder lets go, then runs.
+/// The context's draw recorder keeps a second batch off a cached kernel whose
+/// bindings another holder is staging: the draw waits until that holder lets
+/// go, then runs.
 #[test]
 fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -397,7 +397,7 @@ fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
         "draw",
         held_kernel,
         || {
-            let run = inverting_draw_req(
+            let run = sampled_pass_draw_req(
                 "held-draw",
                 &kernel_id,
                 "held-draw-source",

@@ -121,8 +121,7 @@ impl GpuContext {
                 return Err(Error::GpuError(format!(
                     "draw {index} of this batch names the kernel draw {earlier} already names; a \
                      kernel binds through one descriptor set, so drawing it twice would give \
-                     draw {earlier} this draw's bindings. Build a second kernel, or draw them as \
-                     separate batches"
+                     draw {earlier} this draw's bindings. Draw them as separate batches"
                 )));
             }
         }
@@ -174,168 +173,180 @@ impl GpuContext {
 
     /// The recording half of [`Self::draw_graphics_kernel_batch`], split out
     /// so every failure funnels through one `abort_recording`. Returns the
-    /// layout each texture's image ends the recording in.
+    /// layout each texture's image ends the recording in. A refusal in a batch
+    /// of several names the draw it came from.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn record_graphics_kernel_batch(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         batch: &[BatchedGraphicsKernelDraw],
     ) -> Result<HashMap<vulkanalia::vk::Image, VulkanLayout>> {
+        let mut layout_during_recording: HashMap<vulkanalia::vk::Image, VulkanLayout> =
+            HashMap::new();
+        for (draw_index, draw) in batch.iter().enumerate() {
+            Self::record_one_graphics_draw(recorder, draw, &mut layout_during_recording).map_err(
+                |refusal| {
+                    if batch.len() == 1 {
+                        refusal
+                    } else {
+                        Error::GpuError(format!("draw {draw_index} of this batch: {refusal}"))
+                    }
+                },
+            )?;
+        }
+        Ok(layout_during_recording)
+    }
+
+    /// Record `draw`'s input barriers, its staged state and its pass, with
+    /// `layout_during_recording` holding the layout each image is in so far.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn record_one_graphics_draw(
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        draw: &BatchedGraphicsKernelDraw,
+        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
+    ) -> Result<()> {
         use crate::vulkan::rhi::{
             OffscreenColorTarget, OffscreenDepthTarget, VulkanAccess, VulkanStage,
         };
 
-        let mut layout_during_recording: HashMap<vulkanalia::vk::Image, VulkanLayout> =
-            HashMap::new();
-        for (draw_index, draw) in batch.iter().enumerate() {
-            let location = |what: &str| {
-                if batch.len() == 1 {
-                    what.to_string()
-                } else {
-                    format!("draw {draw_index} of this batch: {what}")
-                }
-            };
-
-            // Whatever wrote a bound surface before this draw — an earlier
-            // draw of the batch, a transfer upload, a camera, another node —
-            // is not this draw's to know, so the source scope is the wide one.
-            let mut images_barriered_for_this_draw = Vec::new();
-            for binding in &draw.bindings {
-                if let Some(buffer) = binding.surface_bound_resource.storage_buffer() {
-                    // A buffer has no layout to compare, so it is barriered on
-                    // every draw: the barrier is the memory dependency itself.
-                    recorder.record_buffer_barrier(
-                        buffer,
-                        VulkanStage::ALL_COMMANDS,
-                        VulkanStage::ALL_GRAPHICS,
-                        VulkanAccess::MEMORY_WRITE,
-                        VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
-                    )?;
-                    continue;
-                }
-                let Some((registration, required_layout)) =
-                    binding.surface_bound_resource.texture_and_required_layout()
-                else {
-                    continue;
-                };
-                let image = registration.texture().vulkan_inner().image().ok_or_else(|| {
-                    Error::GpuError(location(&format!(
-                        "binding {} names a texture with no image, which a descriptor cannot be \
-                         written from",
-                        binding.binding
-                    )))
-                })?;
-                // One texture bound at two slots is one image and one barrier.
-                if images_barriered_for_this_draw.contains(&image) {
-                    continue;
-                }
-                images_barriered_for_this_draw.push(image);
-                let layout_so_far = *layout_during_recording
-                    .entry(image)
-                    .or_insert_with(|| registration.current_layout());
-                // A storage image is written by the draw, so its barrier is
-                // what orders that write after the image's earlier readers,
-                // even with no layout to change.
-                let written_by_the_draw = matches!(
-                    binding.surface_bound_resource,
-                    SurfaceBoundKernelBindingResource::StorageImage(_)
-                );
-                if layout_so_far == required_layout && !written_by_the_draw {
-                    continue;
-                }
-                recorder.record_image_barrier(
-                    registration.texture(),
-                    layout_so_far,
-                    required_layout,
+        // Whatever wrote a bound surface before this draw — an earlier
+        // draw of the batch, a transfer upload, a camera, another node —
+        // is not this draw's to know, so the source scope is the wide one.
+        let mut images_barriered_for_this_draw = Vec::new();
+        for binding in &draw.bindings {
+            if let Some(buffer) = binding.surface_bound_resource.storage_buffer() {
+                // A buffer has no layout to compare, so it is barriered on
+                // every draw: the barrier is the memory dependency itself.
+                recorder.record_buffer_barrier(
+                    buffer,
                     VulkanStage::ALL_COMMANDS,
                     VulkanStage::ALL_GRAPHICS,
                     VulkanAccess::MEMORY_WRITE,
                     VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
                 )?;
-                layout_during_recording.insert(image, required_layout);
+                continue;
             }
-
-            let kernel = &draw.kernel;
-            for binding in &draw.bindings {
-                match &binding.surface_bound_resource {
-                    SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel
-                        .set_sampled_texture(
-                            draw.frame_index,
-                            binding.binding,
-                            registration.texture(),
-                        )?,
-                    SurfaceBoundKernelBindingResource::StorageImage(registration) => kernel
-                        .set_storage_image(
-                            draw.frame_index,
-                            binding.binding,
-                            registration.texture(),
-                        )?,
-                    SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                        kernel.set_storage_buffer(draw.frame_index, binding.binding, buffer)?
-                    }
-                }
+            let Some((registration, required_layout)) =
+                binding.surface_bound_resource.texture_and_required_layout()
+            else {
+                continue;
+            };
+            let image = registration
+                .texture()
+                .vulkan_inner()
+                .image()
+                .ok_or_else(|| {
+                    Error::GpuError(format!(
+                        "binding {} names a texture with no image, which a descriptor cannot be \
+                     written from",
+                        binding.binding
+                    ))
+                })?;
+            // One texture bound at two slots is one image and one barrier.
+            if images_barriered_for_this_draw.contains(&image) {
+                continue;
             }
-            for vertex_buffer in &draw.vertex_buffers {
-                kernel.set_vertex_buffer(
-                    draw.frame_index,
-                    vertex_buffer.binding,
-                    &vertex_buffer.buffer,
-                    vertex_buffer.offset,
-                )?;
+            images_barriered_for_this_draw.push(image);
+            let layout_so_far = *layout_during_recording
+                .entry(image)
+                .or_insert_with(|| registration.current_layout());
+            // A storage image is written by the draw, so its barrier is
+            // what orders that write after the image's earlier readers,
+            // even with no layout to change.
+            let written_by_the_draw = matches!(
+                binding.surface_bound_resource,
+                SurfaceBoundKernelBindingResource::StorageImage(_)
+            );
+            if layout_so_far == required_layout && !written_by_the_draw {
+                continue;
             }
-            if let Some(index_buffer) = &draw.index_buffer {
-                kernel.set_index_buffer(
-                    draw.frame_index,
-                    &index_buffer.buffer,
-                    index_buffer.offset,
-                    index_buffer.index_type,
-                )?;
-            }
-            // A kernel that declares push constants must be given them even
-            // when the payload is empty, so `set_push_constants` produces the
-            // size mismatch rather than the draw running against whatever the
-            // kernel's staged buffer last held.
-            if kernel.push_constant_size() > 0 || !draw.push_constants.is_empty() {
-                kernel.set_push_constants(draw.frame_index, &draw.push_constants)?;
-            }
-
-            // `clear_color: None` would load an attachment the pass has just
-            // transitioned from UNDEFINED, whose contents are undefined by
-            // then, so transparent black is what a target starts from.
-            let color_targets: Vec<OffscreenColorTarget<'_>> = draw
-                .color_targets
-                .iter()
-                .map(|registration| OffscreenColorTarget {
-                    texture: registration.texture(),
-                    clear_color: Some([0.0, 0.0, 0.0, 0.0]),
-                })
-                .collect();
-            let depth_target =
-                draw.depth_target
-                    .as_ref()
-                    .map(|registration| OffscreenDepthTarget {
-                        texture: registration.texture(),
-                        clear_depth: draw.clear_depth,
-                    });
-            recorder.record_offscreen_graphics_pass(
-                kernel,
-                draw.frame_index,
-                &color_targets,
-                depth_target,
-                draw.extent,
-                draw.draw,
+            recorder.record_image_barrier(
+                registration.texture(),
+                layout_so_far,
+                required_layout,
+                VulkanStage::ALL_COMMANDS,
+                VulkanStage::ALL_GRAPHICS,
+                VulkanAccess::MEMORY_WRITE,
+                VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
             )?;
-            for registration in &draw.color_targets {
-                if let Some(image) = registration.texture().vulkan_inner().image() {
-                    layout_during_recording.insert(image, VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
+            layout_during_recording.insert(image, required_layout);
+        }
+
+        let kernel = &draw.kernel;
+        for binding in &draw.bindings {
+            match &binding.surface_bound_resource {
+                SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel
+                    .set_sampled_texture(
+                        draw.frame_index,
+                        binding.binding,
+                        registration.texture(),
+                    )?,
+                SurfaceBoundKernelBindingResource::StorageImage(registration) => kernel
+                    .set_storage_image(draw.frame_index, binding.binding, registration.texture())?,
+                SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
+                    kernel.set_storage_buffer(draw.frame_index, binding.binding, buffer)?
                 }
-            }
-            if let Some(registration) = &draw.depth_target
-                && let Some(image) = registration.texture().vulkan_inner().image()
-            {
-                layout_during_recording
-                    .insert(image, VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             }
         }
-        Ok(layout_during_recording)
+        for vertex_buffer in &draw.vertex_buffers {
+            kernel.set_vertex_buffer(
+                draw.frame_index,
+                vertex_buffer.binding,
+                &vertex_buffer.buffer,
+                vertex_buffer.offset,
+            )?;
+        }
+        if let Some(index_buffer) = &draw.index_buffer {
+            kernel.set_index_buffer(
+                draw.frame_index,
+                &index_buffer.buffer,
+                index_buffer.offset,
+                index_buffer.index_type,
+            )?;
+        }
+        // A kernel that declares push constants must be given them even
+        // when the payload is empty, so `set_push_constants` produces the
+        // size mismatch rather than the draw running against whatever the
+        // kernel's staged buffer last held.
+        if kernel.push_constant_size() > 0 || !draw.push_constants.is_empty() {
+            kernel.set_push_constants(draw.frame_index, &draw.push_constants)?;
+        }
+
+        // `clear_color: None` would load an attachment the pass has just
+        // transitioned from UNDEFINED, whose contents are undefined by
+        // then, so transparent black is what a target starts from.
+        let color_targets: Vec<OffscreenColorTarget<'_>> = draw
+            .color_targets
+            .iter()
+            .map(|registration| OffscreenColorTarget {
+                texture: registration.texture(),
+                clear_color: Some([0.0, 0.0, 0.0, 0.0]),
+            })
+            .collect();
+        let depth_target = draw
+            .depth_target
+            .as_ref()
+            .map(|registration| OffscreenDepthTarget {
+                texture: registration.texture(),
+                clear_depth: draw.clear_depth,
+            });
+        recorder.record_offscreen_graphics_pass(
+            kernel,
+            draw.frame_index,
+            &color_targets,
+            depth_target,
+            draw.extent,
+            draw.draw,
+        )?;
+        for registration in &draw.color_targets {
+            if let Some(image) = registration.texture().vulkan_inner().image() {
+                layout_during_recording.insert(image, VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
+            }
+        }
+        if let Some(registration) = &draw.depth_target
+            && let Some(image) = registration.texture().vulkan_inner().image()
+        {
+            layout_during_recording.insert(image, VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        }
+        Ok(())
     }
 }

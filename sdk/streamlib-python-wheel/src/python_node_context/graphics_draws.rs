@@ -381,7 +381,7 @@ impl PythonGraphicsDrawBatch {
                 return Err(PyValueError::new_err(format!(
                     "this kernel is already draw {earlier} of this batch; a kernel binds through \
                      one descriptor set, so drawing it again here would give draw {earlier} \
-                     these bindings. Build a second kernel, or use a second batch"
+                     these bindings. Draw it again in a second batch"
                 )));
             }
             recording.draws.push(RecordedGraphicsDraw {

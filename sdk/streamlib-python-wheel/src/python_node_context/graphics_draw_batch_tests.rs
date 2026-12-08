@@ -1,0 +1,163 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A graphics draw batch against a parent that records each op it is sent:
+//! one op for the batch's draws in order, and nothing sent for a batch left by
+//! a raise, an empty batch, or a draw the batch refuses.
+
+use std::ffi::CString;
+use std::sync::Arc;
+
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+use super::graphics_draws::PythonGraphicsDrawBatch;
+use super::kernels::{PythonGraphicsKernel, ReflectedKernelBinding};
+use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+
+/// The parent as the helper's exchange client reaches it: each op recorded and
+/// answered.
+const STAND_IN_PARENT: &str = r#"
+sent = []
+
+def escalate_request_to_parent(op):
+    sent.append(op)
+    return {"result": "ok", "request_id": op.get("request_id", "")}
+
+def release_to_parent_without_waiting(release_op):
+    pass
+
+def draw_into(frame, kernel, target):
+    frame.draw(
+        kernel,
+        bindings={"source_image": "source"},
+        color_targets=[target],
+        extent=(64, 64),
+        vertex_count=3,
+    )
+"#;
+
+/// Run `source` with the stand-in parent's names, `first` and `second`, two
+/// graphics kernels sampling `source_image`, and `new_batch()`, which makes a
+/// fresh batch on the same exchange client, in its globals.
+fn run_against_a_stand_in_parent(source: &str) {
+    Python::initialize();
+    Python::attach(|python| {
+        let globals = PyDict::new(python);
+        python
+            .run(
+                &CString::new(STAND_IN_PARENT).unwrap(),
+                Some(&globals),
+                None,
+            )
+            .unwrap();
+        let exchange_client = Arc::new(HelperProcessGpuExchangeClient::new(
+            globals
+                .get_item("escalate_request_to_parent")
+                .unwrap()
+                .unwrap()
+                .unbind(),
+            globals
+                .get_item("release_to_parent_without_waiting")
+                .unwrap()
+                .unwrap()
+                .unbind(),
+            "/nonexistent/surface-share-of-a-test",
+            Ok([0; 16]),
+            "helper:graphics-draw-batch-test".to_string(),
+        ));
+        for name in ["first", "second"] {
+            let kernel = Bound::new(
+                python,
+                PythonGraphicsKernel {
+                    kernel_id: format!("kernel-{name}"),
+                    push_constant_size: 0,
+                    reflected_binding_kinds: vec![ReflectedKernelBinding {
+                        name: "source_image".to_string(),
+                        kind: "sampled_texture".to_string(),
+                    }],
+                    helper_process_exchange_client: Arc::clone(&exchange_client),
+                },
+            )
+            .unwrap();
+            globals.set_item(name, kernel).unwrap();
+        }
+        let batches = (0..4)
+            .map(|_| {
+                Bound::new(
+                    python,
+                    PythonGraphicsDrawBatch {
+                        helper_process_exchange_client: Some(Arc::clone(&exchange_client)),
+                        recording: Default::default(),
+                    },
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        for (index, batch) in batches.iter().enumerate() {
+            globals.set_item(format!("batch_{index}"), batch).unwrap();
+        }
+        if let Err(raised) = python.run(&CString::new(source).unwrap(), Some(&globals), None) {
+            raised.print(python);
+            panic!("the Python under test raised: {raised}");
+        }
+    });
+}
+
+#[test]
+fn a_batch_sends_its_draws_in_order_as_one_op() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    draw_into(frame, first, "middle")
+    draw_into(frame, second, "target")
+assert [op["op"] for op in sent] == ["run_graphics_draw_batch"], sent
+draws = sent[0]["draws"]
+assert [draw["kernel_id"] for draw in draws] == ["kernel-first", "kernel-second"], draws
+assert [draw["color_target_uuids"] for draw in draws] == [["middle"], ["target"]], draws
+"#,
+    );
+}
+
+#[test]
+fn a_batch_left_by_a_raise_or_with_no_draws_sends_nothing() {
+    run_against_a_stand_in_parent(
+        r#"
+try:
+    with batch_0 as frame:
+        draw_into(frame, first, "target")
+        raise KeyError("the frame gave up")
+except KeyError:
+    pass
+else:
+    raise AssertionError("the batch swallowed the exception that discarded it")
+with batch_1:
+    pass
+assert sent == [], sent
+"#,
+    );
+}
+
+#[test]
+fn a_batch_refuses_a_draw_before_it_is_entered_after_it_ran_and_of_a_kernel_twice() {
+    run_against_a_stand_in_parent(
+        r#"
+def refused(attempt, words):
+    try:
+        attempt()
+    except (RuntimeError, ValueError) as refusal:
+        assert words in str(refusal), refusal
+    else:
+        raise AssertionError(f"not refused: {words}")
+
+refused(lambda: draw_into(batch_0, first, "target"), "never entered")
+
+with batch_1 as frame:
+    draw_into(frame, first, "middle")
+    refused(lambda: draw_into(frame, first, "target"), "already draw 0 of this batch")
+refused(lambda: draw_into(batch_1, second, "target"), "already run")
+
+assert len(sent) == 1 and [d["kernel_id"] for d in sent[0]["draws"]] == ["kernel-first"], sent
+"#,
+    );
+}
