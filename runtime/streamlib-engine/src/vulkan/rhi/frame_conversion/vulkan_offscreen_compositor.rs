@@ -20,7 +20,7 @@ use crate::vulkan::rhi::command_recording_and_sync::vulkan_pipeline_flags::{
 };
 use crate::vulkan::rhi::device::vulkan_device::HostVulkanDevice;
 use crate::vulkan::rhi::kernels::vulkan_graphics_kernel::{
-    OffscreenColorTarget, OffscreenDraw, VulkanGraphicsKernel,
+    OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDraw, VulkanGraphicsKernel,
 };
 
 /// How a source rectangle maps onto a destination of a different aspect ratio.
@@ -222,7 +222,7 @@ impl VulkanOffscreenCompositor {
             OFFSCREEN_COMPOSITOR_DESCRIPTOR_SET_SLOT,
             &[OffscreenColorTarget {
                 texture: destination,
-                clear_color: Some([0.0, 0.0, 0.0, 1.0]),
+                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
             }],
             None,
             destination_extent,

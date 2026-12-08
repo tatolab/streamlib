@@ -28,6 +28,7 @@ use std::ffi::c_void;
 use crate::core::rhi::{
     BufferUsages, DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec,
     GraphicsKernelDescriptor, GraphicsPipelineState, IndexType, Texture, VertexInputState,
+    VulkanLayout,
 };
 use crate::core::{Error, Result};
 
@@ -117,23 +118,36 @@ struct OffscreenScaffold {
     fence: vk::Fence,
 }
 
-/// One color attachment for [`VulkanGraphicsKernel::offscreen_render`].
+/// One color attachment for [`VulkanGraphicsKernel::offscreen_render`]: a
+/// texture of the colour format the pipeline declares at its position, at
+/// least the pass's extent.
 pub struct OffscreenColorTarget<'a> {
     pub texture: &'a Texture,
-    /// `Some` clears the attachment to this RGBA value before drawing;
-    /// `None` loads existing contents.
-    pub clear_color: Option<[f32; 4]>,
+    /// What the attachment holds when the pass starts drawing.
+    pub start: OffscreenAttachmentStart<[f32; 4]>,
 }
 
 /// The depth attachment for [`VulkanGraphicsKernel::offscreen_render`]: a
 /// texture of the depth format the kernel's pipeline declares, at least the
-/// pass's extent. The pass clears it to `clear_depth` before drawing, so
-/// nothing a pass leaves in it reaches the next one.
+/// pass's extent.
 pub struct OffscreenDepthTarget<'a> {
     pub texture: &'a Texture,
-    /// The depth every pixel starts the pass at: 1.0, the far plane, for a
-    /// `Less` or `LessOrEqual` test.
-    pub clear_depth: f32,
+    /// What the attachment holds when the pass starts drawing: cleared to a
+    /// depth — 1.0, the far plane, for a `Less` or `LessOrEqual` test — or
+    /// kept, so this pass is tested against what an earlier pass wrote.
+    pub start: OffscreenAttachmentStart<f32>,
+}
+
+/// What an offscreen attachment holds when its pass starts drawing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OffscreenAttachmentStart<V> {
+    /// Every pixel starts at this value; what the attachment held is
+    /// discarded.
+    ClearTo(V),
+    /// The pixels the attachment holds are drawn over. `layout_now` is the
+    /// layout its image is in when the pass is recorded, which the pass's
+    /// entry barrier leaves without discarding the contents.
+    Keep { layout_now: VulkanLayout },
 }
 
 /// Draw variant for [`VulkanGraphicsKernel::offscreen_render`].

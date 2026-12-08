@@ -54,8 +54,8 @@ use std::sync::Arc;
 pub use crate::vulkan::rhi::{
     AccelerationStructureKind, ComputeKernelDispatch, HostMarker, HostVulkanBuffer,
     HostVulkanDevice, HostVulkanTexture, HostVulkanTimelineSemaphore, IDENTITY_TRANSFORM,
-    ImageCopyRegion, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
-    RayTracingPipelineProperties, RhiCommandRecorder, TlasInstanceDesc,
+    ImageCopyRegion, OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget,
+    OffscreenDraw, RayTracingPipelineProperties, RhiCommandRecorder, TlasInstanceDesc,
     VulkanAccelerationStructure, VulkanAccess, VulkanBufferLike, VulkanComputeKernel,
     VulkanGraphicsKernel, VulkanRayTracingKernel, VulkanStage, VulkanTextureReadback,
 };

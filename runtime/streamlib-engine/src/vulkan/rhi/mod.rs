@@ -79,7 +79,8 @@ pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKer
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 
 pub use kernels::vulkan_graphics_kernel::{
-    OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw, VulkanGraphicsKernel,
+    OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
+    VulkanGraphicsKernel,
 };
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

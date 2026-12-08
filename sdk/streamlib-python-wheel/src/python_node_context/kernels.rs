@@ -483,9 +483,11 @@ impl PythonGraphicsKernel {
     /// shaders' declared resources by name.
     ///
     /// Bindings never persist on the kernel, so every draw supplies all of
-    /// them. The pass discards each colour target's previous contents and
-    /// starts from transparent black. Returns when the GPU work has retired and
-    /// the pixels are visible.
+    /// them. One colour target per colour attachment format the kernel was
+    /// created with, in that order: the fragment output at location N lands in
+    /// target N. Each target listed in `keep` is drawn over, keeping what an
+    /// earlier draw left in it; every other target starts from transparent
+    /// black. Returns when the GPU work has retired and the pixels are visible.
     ///
     /// `vertex_buffers` fills the kernel's vertex input, one geometry buffer
     /// per binding in order. With an `index_buffer` the draw is indexed: it
@@ -495,7 +497,8 @@ impl PythonGraphicsKernel {
     ///
     /// A kernel created with a `depth_test` draws against `depth_target`,
     /// which the pass clears first to the far end of the test's range: 1.0,
-    /// or 0.0 for `greater` and `greater_or_equal`. With an ordering test
+    /// or 0.0 for `greater` and `greater_or_equal`. Listed in `keep`, it is
+    /// not cleared, so the draw is tested against an earlier draw's depth. With an ordering test
     /// (`less`, `less_or_equal`, `greater`, `greater_or_equal`),
     /// `depth_write` on, opaque colour and shapes at distinct depths, the
     /// shape the test keeps at each pixel wins whatever order the shapes are
@@ -516,6 +519,7 @@ impl PythonGraphicsKernel {
         first_index = 0,
         vertex_offset = 0,
         depth_target = None,
+        keep = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -539,6 +543,7 @@ impl PythonGraphicsKernel {
         first_index: u32,
         vertex_offset: i32,
         depth_target: Option<&Bound<'_, PyAny>>,
+        keep: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         let call = GraphicsDrawCall {
             bindings,
@@ -556,6 +561,7 @@ impl PythonGraphicsKernel {
             first_index,
             vertex_offset,
             depth_target,
+            keep,
         };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {

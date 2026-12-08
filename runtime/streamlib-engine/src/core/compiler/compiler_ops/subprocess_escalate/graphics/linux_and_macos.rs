@@ -25,8 +25,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
-    BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawVertexBuffer,
-    GpuContextLimitedAccess, TextureRegistration,
+    BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,
+    BatchedGraphicsKernelDrawVertexBuffer, GpuContextLimitedAccess, TextureRegistration,
 };
 use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
@@ -168,12 +168,11 @@ pub(super) fn prepare_graphics_kernel_registration(
 ///    does not compile; or its hex doesn't decode.
 /// 2. A binding's or the push-constant range's `stages` mask sets a bit no
 ///    graphics stage owns.
-/// 3. `pipeline_state` names a shape a draw cannot run — MSAA, other than
-///    exactly one colour attachment, `depth_stencil_enabled` or an
-///    `attachment_depth_format` (the offscreen pass a draw runs through
-///    attaches colour targets only), a vertex input whose attributes name an
-///    undeclared binding, repeat a binding or a location, or overrun their
-///    binding's stride, an unknown colour format, or a write mask no channel
+/// 3. `pipeline_state` names a shape a draw cannot run — MSAA, no colour
+///    attachment or more than four, half of a depth attachment, a vertex
+///    input whose attributes name an undeclared binding, repeat a binding or
+///    a location, or overrun their binding's stride, an unknown colour format
+///    or a depth one among the colour formats, or a write mask no channel
 ///    owns.
 /// 4. The blobs' `OpName` decorations were stripped — bindings resolve by name,
 ///    so an unnamed binding cannot be bound at all.
@@ -350,12 +349,18 @@ fn resolve_one_graphics_draw(
     use crate::core::rhi::{DrawCall, DrawIndexedCall, ScissorRect, Viewport};
     use crate::vulkan::rhi::OffscreenDraw;
 
-    if req.color_target_uuids.len() != 1 {
+    if req.keep_color_targets.len() != req.color_target_uuids.len() {
         return Err(Error::GpuError(format!(
-            "color_target_uuids names {} targets; the pipeline is built for exactly one colour \
-             attachment",
+            "keep_color_targets has {} entries for {} colour targets; it says, for each target in \
+             order, whether the draw keeps what it holds",
+            req.keep_color_targets.len(),
             req.color_target_uuids.len()
         )));
+    }
+    if req.keep_depth_target && req.depth_target_uuid.is_none() {
+        return Err(Error::GpuError(
+            "keep_depth_target is set and the draw names no depth target to keep".to_string(),
+        ));
     }
     let push_constants = decode_hex(&req.push_constants_hex)
         .map_err(|e| Error::GpuError(format!("push_constants_hex decode: {e}")))?;
@@ -397,16 +402,18 @@ fn resolve_one_graphics_draw(
         textures_resolved,
     )?;
 
-    // An attachment enters the pass from UNDEFINED, which discards what it
-    // held — so a binding reading the very image this draw renders into reads
-    // discarded pixels. A target carrying no image is its own error, raised
-    // where the attachment is recorded.
+    // A binding reading the very image this draw renders into would sample
+    // pixels the pass is writing, or has discarded on entry when it clears
+    // the target. One image named as two targets would take two outputs at
+    // once. A target carrying no image is its own error, raised where the
+    // attachment is recorded.
+    let mut target_images = Vec::new();
     let mut resolve_attachment_target = |surface_id: &str, role: &str| {
         let registration = textures_resolved
             .resolve(host_gpu_context, surface_id)
             .map_err(|e| {
                 Error::GpuError(format!(
-                    "{role} target {surface_id:?} is not something this graph can resolve to a \
+                    "{role} {surface_id:?} is not something this graph can resolve to a \
                      device texture: {e}"
                 ))
             })?;
@@ -422,22 +429,48 @@ fn resolve_one_graphics_draw(
                 });
         if let Some(clashing) = clashing_binding {
             return Err(Error::GpuError(format!(
-                "binding `{}` (surface {:?}) and {role} target {surface_id:?} name one texture; \
-                 the pass discards a {role} target's contents on entry, so the binding would \
-                 read what this draw has already thrown away",
+                "binding `{}` (surface {:?}) and {role} {surface_id:?} name one texture; \
+                 a pass cannot sample a texture it is drawing into",
                 clashing.name, clashing.target_id
             )));
+        }
+        if let Some(target_image) = registration.texture().vulkan_inner().image() {
+            if let Some((_, earlier_role)) = target_images
+                .iter()
+                .find(|(image, _)| *image == target_image)
+            {
+                return Err(Error::GpuError(format!(
+                    "{role} {surface_id:?} is also this draw's {earlier_role}; each \
+                     target takes its own output, so a draw names a texture as one target only"
+                )));
+            }
+            target_images.push((target_image, role.to_string()));
         }
         Ok(registration)
     };
     let mut color_targets = Vec::with_capacity(req.color_target_uuids.len());
-    for surface_id in &req.color_target_uuids {
-        color_targets.push(resolve_attachment_target(surface_id, "colour")?);
+    for (index, (surface_id, keeps_what_it_holds)) in req
+        .color_target_uuids
+        .iter()
+        .zip(&req.keep_color_targets)
+        .enumerate()
+    {
+        color_targets.push(BatchedGraphicsKernelDrawTarget {
+            registration: resolve_attachment_target(surface_id, &format!("colour target {index}"))?,
+            keeps_what_it_holds: *keeps_what_it_holds,
+        });
     }
     let depth_target = req
         .depth_target_uuid
         .as_deref()
-        .map(|surface_id| resolve_attachment_target(surface_id, "depth"))
+        .map(|surface_id| {
+            resolve_attachment_target(surface_id, "depth target").map(|registration| {
+                BatchedGraphicsKernelDrawTarget {
+                    registration,
+                    keeps_what_it_holds: req.keep_depth_target,
+                }
+            })
+        })
         .transpose()?;
 
     let viewport = req.viewport.as_ref().map(|v| Viewport {
@@ -486,16 +519,18 @@ fn resolve_one_graphics_draw(
 
     bound_surfaces.extend(bound_surface_layout_publish_pairs(&bound_inputs));
     bound_surfaces.extend(
-        req.color_target_uuids
-            .iter()
-            .cloned()
-            .zip(color_targets.iter().cloned()),
+        req.color_target_uuids.iter().cloned().zip(
+            color_targets
+                .iter()
+                .map(|target| target.registration.clone()),
+        ),
     );
     bound_surfaces.extend(
-        req.depth_target_uuid
-            .iter()
-            .cloned()
-            .zip(depth_target.iter().cloned()),
+        req.depth_target_uuid.iter().cloned().zip(
+            depth_target
+                .iter()
+                .map(|target| target.registration.clone()),
+        ),
     );
     Ok(BatchedGraphicsKernelDraw {
         kernel,

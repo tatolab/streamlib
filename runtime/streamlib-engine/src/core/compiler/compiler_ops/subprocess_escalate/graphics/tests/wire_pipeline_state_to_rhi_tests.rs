@@ -308,10 +308,34 @@ fn a_depth_attachment_carries_its_compare_op_and_write_flag() {
     }
 }
 
+/// Up to four colour attachments, each format kept at its position: a
+/// fragment output at location N lands in attachment N.
+#[test]
+fn several_colour_attachments_keep_their_formats_in_order() {
+    let mut wire = baseline_pipeline_state();
+    wire.attachment_color_formats = vec![
+        "rgba16_float".to_string(),
+        "rgba8_unorm".to_string(),
+        "r32_float".to_string(),
+        "rg16_float".to_string(),
+    ];
+    let state = graphics_pipeline_state_from_wire(wire).expect("four colour attachments");
+    assert_eq!(
+        state.attachment_formats.color,
+        vec![
+            TextureFormat::Rgba16Float,
+            TextureFormat::Rgba8Unorm,
+            TextureFormat::R32Float,
+            TextureFormat::Rg16Float,
+        ]
+    );
+}
+
 /// The wire promises these refusals and nothing downstream enforces
-/// them: an MSAA pipeline, a multi-attachment one, half of a depth
-/// attachment, a depth attachment in a colour format, and either half of
-/// a vertex input are shapes a draw over this op has no path for.
+/// them: an MSAA pipeline, one with no colour attachment, more than four or
+/// a depth format among them, half of a depth attachment, a depth attachment
+/// in a colour format, and either half of a vertex input are shapes a draw
+/// over this op has no path for.
 #[test]
 fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
     let mut multisampled = baseline_pipeline_state();
@@ -320,12 +344,24 @@ fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
         graphics_pipeline_state_from_wire(multisampled).expect_err("MSAA must be refused");
     assert!(message.contains("single-sampled"), "{message}");
 
-    let mut two_attachments = baseline_pipeline_state();
-    two_attachments.attachment_color_formats =
-        vec!["rgba8_unorm".to_string(), "rgba8_unorm".to_string()];
-    let message = graphics_pipeline_state_from_wire(two_attachments)
-        .expect_err("two colour attachments must be refused");
-    assert!(message.contains("exactly one"), "{message}");
+    let mut no_attachment = baseline_pipeline_state();
+    no_attachment.attachment_color_formats = Vec::new();
+    let message = graphics_pipeline_state_from_wire(no_attachment)
+        .expect_err("no colour attachment must be refused");
+    assert!(message.contains("1 to 4 colour attachments"), "{message}");
+
+    let mut five_attachments = baseline_pipeline_state();
+    five_attachments.attachment_color_formats = vec!["rgba8_unorm".to_string(); 5];
+    let message = graphics_pipeline_state_from_wire(five_attachments)
+        .expect_err("five colour attachments must be refused");
+    assert!(message.contains("names 5 formats"), "{message}");
+
+    let mut depth_among_colours = baseline_pipeline_state();
+    depth_among_colours.attachment_color_formats =
+        vec!["rgba8_unorm".to_string(), "depth32_float".to_string()];
+    let message = graphics_pipeline_state_from_wire(depth_among_colours)
+        .expect_err("a depth format among the colour formats must be refused");
+    assert!(message.contains("a depth format"), "{message}");
 
     let mut test_without_attachment = baseline_pipeline_state();
     test_without_attachment.depth_stencil_enabled = true;

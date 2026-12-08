@@ -19,7 +19,8 @@ A node also draws indexed geometry out of vertex and index buffers it made,
 and a draw that would read past either, or bind one in a role it was not made
 for, is refused before submission. A depth-tested kernel draws against a depth
 target the node acquired, and keeps the nearer of two overlapping quads whatever
-order they are drawn in.
+order they are drawn in. A draw keeps the colour and depth an earlier draw left
+in the targets it names in `keep`, and one pass writes two colour targets.
 
 Every probe runs in its own node interpreter and reports one
 `MARKER:PROBE_RESULT` JSON line; each test starts the probe's stream on
@@ -62,6 +63,12 @@ PROBE_STREAMS = {
     "GeometryBufferRefusalProbe": graphics_kernel_streams.geometry_buffer_refusal_probe_alone,
     "RefilledIndexedQuadsFrameReader": (
         graphics_kernel_streams.refilled_indexed_quads_frame_read_through_cpu_downstream
+    ),
+    "KeptTargetsFrameReader": (
+        graphics_kernel_streams.kept_targets_frame_read_through_cpu_downstream
+    ),
+    "TwoColourTargetsFrameReader": (
+        graphics_kernel_streams.two_colour_targets_frame_read_through_cpu_downstream
     ),
 }
 
@@ -318,18 +325,39 @@ def test_a_uniform_buffer_binding_is_refused_naming_its_kind(
 
 
 @pytest.mark.requires_gpu
-def test_a_draw_naming_anything_but_one_colour_target_is_refused(
+def test_a_draw_naming_other_than_its_kernels_colour_targets_is_refused(
     start_tatolabd_running_stream,
 ):
     observed = run_probe(start_tatolabd_running_stream, "GraphicsPassShapeRefusalProbe")
 
-    for observation_key in ("two_color_targets", "no_color_target"):
+    for observation_key, count in (("two_color_targets", 2), ("no_color_target", 0)):
         refusal = observed[observation_key]
-        assert "exactly one" in refusal, f"{observation_key}: {refusal}"
+        assert f"names {count} colour targets" in refusal, f"{observation_key}: {refusal}"
+        assert "declares 1 colour attachments" in refusal, f"{observation_key}: {refusal}"
 
-    two_formats = observed["two_attachment_formats"]
-    assert "attachment_color_formats" in two_formats, two_formats
-    assert "exactly one" in two_formats, two_formats
+    five_formats = observed["five_attachment_formats"]
+    assert "attachment_color_formats names 5 formats" in five_formats, five_formats
+    assert "1 to 4 colour attachments" in five_formats, five_formats
+
+    kept_elsewhere = observed["kept_surface_not_a_target"]
+    assert "keep names" in kept_elsewhere, kept_elsewhere
+
+
+@pytest.mark.requires_gpu
+def test_a_python_node_keeps_its_colour_and_depth_targets_across_draws(
+    start_tatolabd_running_stream,
+):
+    """The near left-half quad in one draw, then the far whole-frame quad in a
+    second that keeps both targets: the halves read back exactly only if the
+    second draw kept the first's colour and was tested against its depth."""
+    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "KeptTargetsFrameReader"))
+
+
+@pytest.mark.requires_gpu
+def test_a_python_node_writes_two_colour_targets_in_one_pass(start_tatolabd_running_stream):
+    """The fragment stage's second output paints the halves into the second
+    target, which is the frame read downstream."""
+    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "TwoColourTargetsFrameReader"))
 
 
 @pytest.mark.requires_gpu

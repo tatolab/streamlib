@@ -56,9 +56,14 @@ pub(crate) struct HelperProcessGraphicsDraw<'a, 'py> {
     pub(crate) kernel_id: &'a str,
     pub(crate) bindings: &'a Bound<'py, PyList>,
     pub(crate) color_target_surface_ids: &'a Bound<'py, PyList>,
+    /// One per colour target, in order: whether the draw keeps the pixels the
+    /// target holds rather than clearing it.
+    pub(crate) keep_color_targets: &'a [bool],
     /// The depth target a depth-tested kernel draws against; `None` for a
     /// kernel with no depth attachment.
     pub(crate) depth_target_surface_id: Option<&'a str>,
+    /// Whether the draw keeps the depth its depth target holds.
+    pub(crate) keep_depth_target: bool,
     pub(crate) push_constants_hex: &'a str,
     pub(crate) vertex_count: u32,
     pub(crate) instance_count: u32,
@@ -170,6 +175,8 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
     // One descriptor set per kernel, drawn at index 0 forever: a batch
     // draws each kernel once and waits, so a ring of sets buys nothing.
     entry.set_item("frame_index", 0u32)?;
+    entry.set_item("keep_color_targets", draw.keep_color_targets)?;
+    entry.set_item("keep_depth_target", draw.keep_depth_target)?;
     entry.set_item("push_constants_hex", draw.push_constants_hex)?;
     entry.set_item("vertex_buffers", vertex_buffers)?;
     if let Some(index_buffer) = index_buffer {

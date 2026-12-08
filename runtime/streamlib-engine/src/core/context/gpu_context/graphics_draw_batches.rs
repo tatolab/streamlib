@@ -26,17 +26,28 @@ pub struct BatchedGraphicsKernelDraw {
     /// Push-constant payload for this draw alone, recorded into the command
     /// buffer, so consecutive draws keep their own.
     pub push_constants: Vec<u8>,
-    /// The colour attachments, each cleared to transparent black on entry.
-    pub color_targets: Vec<TextureRegistration>,
-    /// The depth attachment, cleared on entry to `clear_depth`, present
-    /// exactly when the kernel's pipeline declares one.
-    pub depth_target: Option<TextureRegistration>,
-    /// The depth every pixel of `depth_target` starts the pass at.
+    /// The colour attachments, one per colour format the kernel's pipeline
+    /// declares, in its order. A cleared one starts from transparent black.
+    pub color_targets: Vec<BatchedGraphicsKernelDrawTarget>,
+    /// The depth attachment, present exactly when the kernel's pipeline
+    /// declares one. A cleared one starts at `clear_depth`.
+    pub depth_target: Option<BatchedGraphicsKernelDrawTarget>,
+    /// The depth every pixel of a cleared `depth_target` starts the pass at.
     pub clear_depth: f32,
     /// The render area, from the attachments' origin.
     pub extent: (u32, u32),
     /// The draw call itself.
     pub draw: crate::vulkan::rhi::OffscreenDraw,
+}
+
+/// One attachment of a [`BatchedGraphicsKernelDraw`].
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub struct BatchedGraphicsKernelDrawTarget {
+    pub registration: TextureRegistration,
+    /// `true` draws over the pixels the target holds when its pass starts,
+    /// whatever an earlier draw of the batch or an earlier batch left there;
+    /// `false` clears it first, discarding them.
+    pub keeps_what_it_holds: bool,
 }
 
 /// One resolved surface-bound binding of a [`BatchedGraphicsKernelDraw`].
@@ -68,6 +79,30 @@ pub struct BatchedGraphicsKernelDrawIndexBuffer {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+impl BatchedGraphicsKernelDrawTarget {
+    /// What this attachment holds when its pass starts: `clear_value`, or for
+    /// a kept one its pixels, entered from the layout the recording has left
+    /// its image in so far.
+    fn start<V>(
+        &self,
+        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
+        clear_value: V,
+    ) -> crate::vulkan::rhi::OffscreenAttachmentStart<V> {
+        use crate::vulkan::rhi::OffscreenAttachmentStart;
+        if !self.keeps_what_it_holds {
+            return OffscreenAttachmentStart::ClearTo(clear_value);
+        }
+        let layout_now = match self.registration.texture().vulkan_inner().image() {
+            Some(image) => *layout_during_recording
+                .entry(image)
+                .or_insert_with(|| self.registration.current_layout()),
+            None => self.registration.current_layout(),
+        };
+        OffscreenAttachmentStart::Keep { layout_now }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl BatchedGraphicsKernelDraw {
     /// Every texture registration this draw names, bound or rendered into,
     /// each of which learns the layout its image ends the recording in.
@@ -80,8 +115,8 @@ impl BatchedGraphicsKernelDraw {
                     .texture_and_required_layout()
                     .map(|(registration, _)| registration)
             })
-            .chain(&self.color_targets)
-            .chain(&self.depth_target)
+            .chain(self.color_targets.iter().map(|target| &target.registration))
+            .chain(self.depth_target.iter().map(|target| &target.registration))
     }
 }
 
@@ -97,7 +132,8 @@ impl GpuContext {
     /// Each draw's bound textures are barriered into the layout their
     /// descriptors require, and each attachment enters its pass behind a
     /// barrier on every prior stage and write, so a draw reads what an earlier
-    /// draw in the batch rendered. Layouts are tracked by image as the
+    /// draw in the batch rendered, and a kept attachment carries an earlier
+    /// draw's pixels under this draw's. Layouts are tracked by image as the
     /// recording proceeds, so two draws over one image must hold that one
     /// image: a caller resolving a surface imported from another process
     /// resolves it once per batch, since each import is a fresh image.
@@ -347,23 +383,20 @@ impl GpuContext {
             kernel.set_push_constants(draw.frame_index, &draw.push_constants)?;
         }
 
-        // `clear_color: None` would load an attachment the pass has just
-        // transitioned from UNDEFINED, whose contents are undefined by
-        // then, so transparent black is what a target starts from.
         let color_targets: Vec<OffscreenColorTarget<'_>> = draw
             .color_targets
             .iter()
-            .map(|registration| OffscreenColorTarget {
-                texture: registration.texture(),
-                clear_color: Some([0.0, 0.0, 0.0, 0.0]),
+            .map(|target| OffscreenColorTarget {
+                texture: target.registration.texture(),
+                start: target.start(layout_during_recording, [0.0, 0.0, 0.0, 0.0]),
             })
             .collect();
         let depth_target = draw
             .depth_target
             .as_ref()
-            .map(|registration| OffscreenDepthTarget {
-                texture: registration.texture(),
-                clear_depth: draw.clear_depth,
+            .map(|target| OffscreenDepthTarget {
+                texture: target.registration.texture(),
+                start: target.start(layout_during_recording, draw.clear_depth),
             });
         recorder.record_offscreen_graphics_pass(
             kernel,
@@ -373,13 +406,13 @@ impl GpuContext {
             draw.extent,
             draw.draw,
         )?;
-        for registration in &draw.color_targets {
-            if let Some(image) = registration.texture().vulkan_inner().image() {
+        for target in &draw.color_targets {
+            if let Some(image) = target.registration.texture().vulkan_inner().image() {
                 layout_during_recording.insert(image, VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
             }
         }
-        if let Some(registration) = &draw.depth_target
-            && let Some(image) = registration.texture().vulkan_inner().image()
+        if let Some(target) = &draw.depth_target
+            && let Some(image) = target.registration.texture().vulkan_inner().image()
         {
             layout_during_recording.insert(image, VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         }

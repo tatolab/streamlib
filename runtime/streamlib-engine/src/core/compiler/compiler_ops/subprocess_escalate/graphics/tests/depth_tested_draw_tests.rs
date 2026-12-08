@@ -241,7 +241,9 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
         GraphicsPushConstants, GraphicsShaderStage, GraphicsStage, MultisampleState,
         PrimitiveTopology, RasterizationState, TextureSourceLayout, VertexInputState,
     };
-    use crate::vulkan::rhi::{OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw};
+    use crate::vulkan::rhi::{
+        OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
+    };
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_rust_node_keeps_the_nearer_shape: no GPU — skipping");
@@ -319,11 +321,11 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                         0,
                         &[OffscreenColorTarget {
                             texture: colour.texture(),
-                            clear_color: Some([0.0, 0.0, 0.0, 0.0]),
+                            start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
                         }],
                         Some(OffscreenDepthTarget {
                             texture: depth.texture(),
-                            clear_depth: 1.0,
+                            start: OffscreenAttachmentStart::ClearTo(1.0),
                         }),
                         (side, side),
                         OffscreenDraw::Draw(DrawCall {

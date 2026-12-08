@@ -467,14 +467,15 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputB
 
 /// Fixed-function pipeline state plus attachment formats for the graphics
 /// pipeline. Mirrors the host `GraphicsPipelineState` shape; unsupported
-/// combinations — MSAA samples > 1, other than one colour attachment, half of
-/// a depth attachment — are rejected with an `err` response.
+/// combinations — MSAA samples > 1, no colour attachment or more than four,
+/// half of a depth attachment — are rejected with an `err` response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
-    /// Color attachment texture formats (lowercase snake-case names matching
-    /// `acquire_texture.format`). v1 supports a single color attachment; arrays
-    /// of length other than 1 are rejected.
+    /// Colour attachment texture formats (lowercase snake-case names matching
+    /// `acquire_texture.format`), one per output of the fragment stage, in
+    /// location order. One to four entries, the most every Vulkan device
+    /// attaches; a depth format here is rejected.
     pub(crate) attachment_color_formats: Vec<String>,
 
     pub(crate) color_blend_alpha_op:
@@ -598,9 +599,9 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
 
     /// Fixed-function pipeline state plus attachment formats for the graphics
     /// pipeline. Mirrors the host `GraphicsPipelineState` shape; a shape a draw
-    /// cannot run is an `err` response — MSAA, other than exactly one colour
-    /// attachment, half of a depth attachment, either half of a vertex
-    /// input, or a write mask no channel owns.
+    /// cannot run is an `err` response — MSAA, no colour attachment or more
+    /// than four, half of a depth attachment, either half of a vertex input,
+    /// or a write mask no channel owns.
     pub(crate) pipeline_state: EscalateRequestRegisterGraphicsKernelPipelineState,
 
     /// Push-constant range size in bytes, validated against the merged shader
@@ -780,9 +781,11 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// persist between draws, so every draw supplies all of them.
     pub(crate) bindings: Vec<EscalateRequestRunGraphicsDrawBinding>,
 
-    /// UUIDs of color attachment textures. v1 requires exactly one entry —
-    /// multi-attachment is a future extension. Each UUID must resolve to a
-    /// host-side `Texture` registered as a render target.
+    /// UUIDs of the colour attachment textures, one per entry of the kernel's
+    /// `attachment_color_formats`, in its order and each of that format: the
+    /// fragment stage's output at location N lands in entry N. Each UUID must
+    /// resolve to a host-side `Texture` registered as a render target, and no
+    /// texture may be named twice among a draw's targets.
     pub(crate) color_target_uuids: Vec<String>,
 
     /// Draw call. `kind = "draw"` is non-indexed and `vertex_count`-driven;
@@ -804,6 +807,17 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// don't scribble each other's bindings.
     pub(crate) frame_index: u32,
 
+    /// One per entry of `color_target_uuids`, in its order: `true` draws over
+    /// the pixels the target holds — what an earlier draw of the batch or an
+    /// earlier batch left there — and `false` clears it to transparent black
+    /// first.
+    pub(crate) keep_color_targets: Vec<bool>,
+
+    /// `true` tests and writes against the depth `depth_target_uuid` holds, so
+    /// this draw is depth-tested against an earlier draw's geometry; `false`
+    /// clears it first. Must be false when the draw names no depth target.
+    pub(crate) keep_depth_target: bool,
+
     /// Handle returned by a prior `register_graphics_kernel` response. The
     /// host looks up the cached `Arc<VulkanGraphicsKernel>` and dispatches
     /// against it. Dispatching with an unrecognized kernel_id returns an `err`
@@ -821,8 +835,9 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
 
     /// UUID of the depth attachment texture, acquired as `depth32_float` with
     /// `depth_attachment` usage. Present exactly when the kernel declared an
-    /// `attachment_depth_format`; the pass clears it before drawing, to 0.0
-    /// for a `greater` or `greater_or_equal` test and to 1.0 otherwise.
+    /// `attachment_depth_format`. Unless `keep_depth_target`, the pass clears
+    /// it before drawing, to 0.0 for a `greater` or `greater_or_equal` test
+    /// and to 1.0 otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) depth_target_uuid: Option<String>,
 

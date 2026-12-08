@@ -97,26 +97,29 @@ fn run_with_invalid_push_constants_hex_returns_err() {
     }
 }
 
+/// Whether each colour target is kept is said once per target, and a depth
+/// target is kept only where the draw names one; anything else is refused
+/// before the kernel is looked up.
 #[test]
-fn a_draw_naming_other_than_one_colour_target_is_refused() {
+fn a_draw_whose_keep_flags_do_not_match_its_targets_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_draw_naming_other_than_one_colour_target: no GPU — skipping");
+        println!("a_draw_whose_keep_flags_do_not_match_its_targets: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let mut req = make_run_req("req-targets", "kernel-x", "surface-y");
-    req.color_target_uuids = vec!["a".to_string(), "b".to_string()];
-    let message = refusal_message(
-        handle_escalate_op(
-            &sandbox,
-            &registry,
-            &WhatAHelperPlacedNodeReaches::default(),
-            batch_of_one(req),
-        )
-        .expect("must produce a response"),
-    );
+    let mut two_targets_one_flag = make_run_req("req-targets", "kernel-x", "surface-y");
+    two_targets_one_flag.color_target_uuids = vec!["a".to_string(), "b".to_string()];
+    let message = refusal_message(draw(&sandbox, &registry, two_targets_one_flag));
     assert!(
-        message.contains("exactly one colour attachment"),
+        message.contains("keep_color_targets has 1 entries for 2 colour targets"),
+        "got: {message}"
+    );
+
+    let mut kept_depth_with_none = make_run_req("req-depth", "kernel-x", "surface-y");
+    kept_depth_with_none.keep_depth_target = true;
+    let message = refusal_message(draw(&sandbox, &registry, kept_depth_with_none));
+    assert!(
+        message.contains("no depth target to keep"),
         "got: {message}"
     );
 }

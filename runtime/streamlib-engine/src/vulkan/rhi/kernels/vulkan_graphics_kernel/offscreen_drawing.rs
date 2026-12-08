@@ -11,8 +11,8 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use super::{
-    BindingResource, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw, OffscreenScaffold,
-    PendingState, VulkanGraphicsKernelInner,
+    BindingResource, OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget,
+    OffscreenDraw, OffscreenScaffold, PendingState, VulkanGraphicsKernelInner,
 };
 
 use super::pipeline_creation::{allocate_command_buffer, create_command_pool};
@@ -120,14 +120,18 @@ impl VulkanGraphicsKernelInner {
     /// begun and submits: each attachment's entry barrier, the rendering scope,
     /// and the bind and draw through slot `frame_index` of the descriptor ring.
     ///
-    /// Each attachment enters from UNDEFINED behind a barrier on every prior
-    /// stage and write, so a pass recorded after another in the same command
-    /// buffer starts once the earlier one is done with its targets. The
-    /// targets are left in `COLOR_ATTACHMENT_OPTIMAL` and
+    /// Each attachment enters behind a barrier on every prior stage and
+    /// write, so a pass recorded after another in the same command buffer
+    /// starts once the earlier one is done with its targets. A cleared
+    /// attachment enters from UNDEFINED, discarding what it held; a kept one
+    /// enters from the layout its start names, and the pass draws over its
+    /// pixels. The targets are left in `COLOR_ATTACHMENT_OPTIMAL` and
     /// `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, which the caller tracks.
     ///
     /// The targets and the staged state are checked before anything is
-    /// recorded, so a refused pass leaves the command buffer as it found it.
+    /// recorded, so a refused pass leaves the command buffer as it found it:
+    /// one colour target per colour format the pipeline declares, each of
+    /// that format, and the depth target [`Self::depth_attachment_of`] takes.
     pub(crate) fn record_offscreen_pass(
         &self,
         command_buffer: vk::CommandBuffer,
@@ -137,12 +141,7 @@ impl VulkanGraphicsKernelInner {
         extent: (u32, u32),
         draw: OffscreenDraw,
     ) -> Result<()> {
-        if color_targets.is_empty() {
-            return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': a pass needs at least one colour target",
-                self.label
-            )));
-        }
+        self.check_the_color_targets(color_targets, extent)?;
         let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
         let (width, height) = extent;
         let viewport = Viewport::full(width, height);
@@ -179,20 +178,31 @@ impl VulkanGraphicsKernelInner {
             // stage and write.
             let mut barriers: Vec<vk::ImageMemoryBarrier2> =
                 Vec::with_capacity(color_targets.len() + 1);
-            for image in &color_images {
+            for (image, target) in color_images.iter().zip(color_targets) {
+                // A kept target's pixels are loaded, which is a read the
+                // barrier must make the earlier writes visible to.
+                let dst_access = match target.start {
+                    OffscreenAttachmentStart::ClearTo(_) => {
+                        vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
+                    }
+                    OffscreenAttachmentStart::Keep { .. } => {
+                        vk::AccessFlags2::COLOR_ATTACHMENT_READ
+                            | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
+                    }
+                };
                 barriers.push(attachment_entry_barrier(
                     *image,
+                    layout_the_attachment_enters_from(&target.start),
                     vk::ImageAspectFlags::COLOR,
                     vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-                    vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                    dst_access,
                     vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                 ));
             }
             if let Some(depth) = &depth_attachment {
-                // The pass clears the depth on entry, so what it held is
-                // discarded rather than carried into the transition.
                 barriers.push(attachment_entry_barrier(
                     depth.image,
+                    layout_the_attachment_enters_from(&depth.start),
                     vk::ImageAspectFlags::DEPTH,
                     vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
                         | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
@@ -219,31 +229,38 @@ impl VulkanGraphicsKernelInner {
                         .image_view(view)
                         .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                         .store_op(vk::AttachmentStoreOp::STORE);
-                    attachment = if let Some(c) = t.clear_color {
-                        attachment.load_op(vk::AttachmentLoadOp::CLEAR).clear_value(
-                            vk::ClearValue {
+                    attachment = match t.start {
+                        OffscreenAttachmentStart::ClearTo(c) => attachment
+                            .load_op(vk::AttachmentLoadOp::CLEAR)
+                            .clear_value(vk::ClearValue {
                                 color: vk::ClearColorValue { float32: c },
-                            },
-                        )
-                    } else {
-                        attachment.load_op(vk::AttachmentLoadOp::LOAD)
+                            }),
+                        OffscreenAttachmentStart::Keep { .. } => {
+                            attachment.load_op(vk::AttachmentLoadOp::LOAD)
+                        }
                     };
                     attachment.build()
                 })
                 .collect();
             let depth_rendering_attachment = depth_attachment.as_ref().map(|depth| {
-                vk::RenderingAttachmentInfo::builder()
+                let attachment = vk::RenderingAttachmentInfo::builder()
                     .image_view(depth.view)
                     .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
-                    .load_op(vk::AttachmentLoadOp::CLEAR)
-                    .store_op(vk::AttachmentStoreOp::STORE)
-                    .clear_value(vk::ClearValue {
-                        depth_stencil: vk::ClearDepthStencilValue {
-                            depth: depth.clear_depth,
-                            stencil: 0,
-                        },
-                    })
-                    .build()
+                    .store_op(vk::AttachmentStoreOp::STORE);
+                match depth.start {
+                    OffscreenAttachmentStart::ClearTo(clear_depth) => attachment
+                        .load_op(vk::AttachmentLoadOp::CLEAR)
+                        .clear_value(vk::ClearValue {
+                            depth_stencil: vk::ClearDepthStencilValue {
+                                depth: clear_depth,
+                                stencil: 0,
+                            },
+                        }),
+                    OffscreenAttachmentStart::Keep { .. } => {
+                        attachment.load_op(vk::AttachmentLoadOp::LOAD)
+                    }
+                }
+                .build()
             });
             let rendering_info = vk::RenderingInfo::builder()
                 .render_area(vk::Rect2D {
@@ -334,8 +351,51 @@ impl VulkanGraphicsKernelInner {
         Ok(Some(ResolvedDepthAttachment {
             image,
             view: target.texture.vulkan_inner().image_view()?,
-            clear_depth: target.clear_depth,
+            start: target.start,
         }))
+    }
+
+    /// Refuse colour targets the pipeline cannot draw into: one per colour
+    /// format it declares, in order, each of that format and at least the
+    /// pass's extent. A fragment stage writes its outputs by position, so a
+    /// target out of place would take another output's values.
+    fn check_the_color_targets(
+        &self,
+        color_targets: &[OffscreenColorTarget<'_>],
+        extent: (u32, u32),
+    ) -> Result<()> {
+        let declared = &self.pipeline_state.attachment_formats.color;
+        if color_targets.len() != declared.len() {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': the pass names {} colour targets, and the pipeline \
+                 declares {} colour attachments; a pass draws into one target per attachment",
+                self.label,
+                color_targets.len(),
+                declared.len()
+            )));
+        }
+        let (width, height) = extent;
+        for (index, (target, format)) in color_targets.iter().zip(declared).enumerate() {
+            if target.texture.format() != *format {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': colour target {index} is {}, but the pipeline \
+                     declares a {} colour attachment there",
+                    self.label,
+                    target.texture.format().wire_name(),
+                    format.wire_name()
+                )));
+            }
+            if target.texture.width() < width || target.texture.height() < height {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': colour target {index} is {}x{}, smaller than the \
+                     pass's {width}x{height} extent",
+                    self.label,
+                    target.texture.width(),
+                    target.texture.height()
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Take what was staged on slot `frame_index` for this draw, refused
@@ -735,12 +795,23 @@ enum DrawKind {
     DrawIndexed(DrawIndexedCall),
 }
 
-/// The barrier that takes an attachment from UNDEFINED into the layout its
-/// pass draws in, waiting on every prior stage and write: the pass discards
-/// what the attachment held, and a pool slot can be handed back while a
-/// reader's submit is still in flight.
+/// The layout an attachment's entry barrier leaves: UNDEFINED for one the
+/// pass clears, which discards what it held, and the layout it is in for one
+/// the pass keeps.
+fn layout_the_attachment_enters_from<V>(start: &OffscreenAttachmentStart<V>) -> vk::ImageLayout {
+    match start {
+        OffscreenAttachmentStart::ClearTo(_) => vk::ImageLayout::UNDEFINED,
+        OffscreenAttachmentStart::Keep { layout_now } => layout_now.as_vk(),
+    }
+}
+
+/// The barrier that takes an attachment from `old_layout` into the layout its
+/// pass draws in, waiting on every prior stage and write: an earlier pass of
+/// the recording can have written it, and a pool slot can be handed back
+/// while a reader's submit is still in flight.
 fn attachment_entry_barrier(
     image: vk::Image,
+    old_layout: vk::ImageLayout,
     aspect: vk::ImageAspectFlags,
     dst_stage: vk::PipelineStageFlags2,
     dst_access: vk::AccessFlags2,
@@ -751,7 +822,7 @@ fn attachment_entry_barrier(
         .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
         .dst_stage_mask(dst_stage)
         .dst_access_mask(dst_access)
-        .old_layout(vk::ImageLayout::UNDEFINED)
+        .old_layout(old_layout)
         .new_layout(new_layout)
         .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
         .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
@@ -772,5 +843,5 @@ fn attachment_entry_barrier(
 struct ResolvedDepthAttachment {
     image: vk::Image,
     view: vk::ImageView,
-    clear_depth: f32,
+    start: OffscreenAttachmentStart<f32>,
 }
