@@ -6,6 +6,7 @@
 //! barrier each enters its pass behind.
 
 use vulkanalia::vk;
+use vulkanalia::vk::HasBuilder as _;
 
 use crate::core::rhi::Texture;
 use crate::core::{Error, Result};

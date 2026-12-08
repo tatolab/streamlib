@@ -214,7 +214,11 @@ fn fill_the_chain(device: &Arc<HostVulkanDevice>, texture: &Texture) {
 
 /// A fine checkerboard: 1-texel checks of black and white.
 fn checkerboard_texel(x: u32, y: u32) -> [u8; 4] {
-    if (x + y) % 2 == 0 { BLACK } else { WHITE }
+    if (x + y).is_multiple_of(2) {
+        BLACK
+    } else {
+        WHITE
+    }
 }
 
 fn sampled_usage() -> TextureUsages {
