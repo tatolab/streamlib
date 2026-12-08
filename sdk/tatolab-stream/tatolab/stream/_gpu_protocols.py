@@ -47,7 +47,12 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         ...
 
     def acquire_texture(
-        self, width: int, height: int, format: str, usage: list[str]
+        self,
+        width: int,
+        height: int,
+        format: str,
+        usage: list[str],
+        mip_level_count: int = 1,
     ) -> GpuSurfaceHandle:
         """A one-off device texture, named by the surface id the engine minted.
 
@@ -64,6 +69,13 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         Metal's working set). Neither refusal waits on another holder; the node
         drops that frame. A texture published every frame comes from
         `acquire_texture_from_node_output_pool`.
+
+        `mip_level_count` above 1 gives the texture a mip chain, up to the
+        full chain halving down to 1x1. A chained texture stays in the engine:
+        a draw renders into one of its levels (`color_target_mip_levels`),
+        `fill_mip_chain` fills the levels below 0 from level 0, and a kernel
+        samples it through a sampler `samplers` chooses, but it has no pixels
+        the CPU doors reach and is never published.
         """
         ...
 
@@ -153,6 +165,16 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         """
         ...
 
+    def fill_mip_chain(self, texture: GpuSurfaceHandle) -> None:
+        """Fill every level of `texture`'s mip chain below 0 from its level 0.
+
+        Each level is the linearly filtered half of the one above it. Returns
+        once the chain's next sampler would see every level. A texture of one
+        level, one never written, and a retired frame each raise naming the
+        reason.
+        """
+        ...
+
     def copy_surface_to_surface(
         self, source_surface_id: str, destination_surface: GpuSurfaceHandle
     ) -> None:
@@ -225,6 +247,7 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         push_constant_size: int = 0,
         bindings: dict[str, str] | None = None,
         entry_point: str = "main",
+        samplers: Mapping[str, Mapping[str, str | int]] | None = None,
     ) -> ComputeKernel:
         """Build a compute kernel from Slang `source`, or from pre-compiled SPIR-V.
 
@@ -243,6 +266,17 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         `bindings` optionally asserts `{name: kind}` against reflection; each
         kind is one of `sampled_image`, `sampled_texture`, `storage_buffer`,
         `storage_image`, `uniform_buffer`.
+
+        `samplers` chooses, by binding name, how a `sampled_texture` binding
+        filters: `{"albedo": {"filter": "linear", "mipmap": "linear",
+        "address": "repeat", "anisotropy": 16}}`. `filter` is `linear` or
+        `nearest`; `mipmap` is `linear`, `nearest` or `base_level_only`;
+        `address` is `clamp_to_edge`, `repeat` or `mirrored_repeat`;
+        `anisotropy` is 1 (off), 2, 4, 8 or 16. Each key is optional, the
+        defaults being `linear`, `linear`, `clamp_to_edge` and 1. A binding it
+        leaves out samples bilinearly from level 0, clamped to the edge.
+        Naming a binding that is not a `sampled_texture`, or an anisotropy
+        above the device's limit, raises.
 
         A shader using subgroup operations the device's driver does not serve
         raises here, naming the driver.
@@ -300,6 +334,7 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         vertex_input: Sequence[Mapping[str, Any]] | None = None,
         depth_test: str | None = None,
         depth_write: bool | None = None,
+        samplers: Mapping[str, Mapping[str, str | int]] | None = None,
     ) -> GraphicsKernel:
         """Build a graphics kernel from Slang sources, or from pre-compiled SPIR-V.
 
@@ -336,6 +371,17 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         binding. Each kind is one of `sampled_texture`, `storage_buffer`,
         `storage_image`, `uniform_buffer`; each stage is `vertex` or
         `fragment`.
+
+        `samplers` chooses, by binding name, how a `sampled_texture` binding
+        filters: `{"albedo": {"filter": "linear", "mipmap": "linear",
+        "address": "repeat", "anisotropy": 16}}`. `filter` is `linear` or
+        `nearest`; `mipmap` is `linear`, `nearest` or `base_level_only`;
+        `address` is `clamp_to_edge`, `repeat` or `mirrored_repeat`;
+        `anisotropy` is 1 (off), 2, 4, 8 or 16. Each key is optional, the
+        defaults being `linear`, `linear`, `clamp_to_edge` and 1. A binding it
+        leaves out samples bilinearly from level 0, clamped to the edge.
+        Naming a binding that is not a `sampled_texture`, or an anisotropy
+        above the device's limit, raises.
 
         `color_blend` is `None` for no blending, or a mapping of any of
         `src_color_factor`, `dst_color_factor`, `color_op`,
@@ -618,6 +664,7 @@ class GraphicsKernel(Protocol):
         vertex_offset: int = 0,
         depth_target: GpuSurfaceHandle | str | None = None,
         keep: Sequence[GpuSurfaceHandle | str] | None = None,
+        color_target_mip_levels: Sequence[int] | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
@@ -639,6 +686,11 @@ class GraphicsKernel(Protocol):
         distinct depths, the shape the test keeps at each pixel wins whatever
         order the shapes are drawn in. A kernel created without one takes no
         `depth_target`.
+
+        `color_target_mip_levels` names, one per colour target, the mip level
+        of a chained target the draw renders into, with `extent` that level's
+        size; without it every target is drawn at level 0. The draw leaves the
+        chain's other levels as they were.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises
@@ -819,6 +871,7 @@ class GraphicsDrawBatch(Protocol):
         vertex_offset: int = 0,
         depth_target: GpuSurfaceHandle | str | None = None,
         keep: Sequence[GpuSurfaceHandle | str] | None = None,
+        color_target_mip_levels: Sequence[int] | None = None,
     ) -> None:
         """Add a draw of `kernel` to this batch, taking what `kernel.draw()`
         takes. It is checked here, so a mistake raises at this line rather

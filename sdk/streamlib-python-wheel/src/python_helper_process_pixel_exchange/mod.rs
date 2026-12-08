@@ -23,6 +23,7 @@ mod gpu_kernels;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod mip_chain_fill;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod parent_and_surface_share_round_trips;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

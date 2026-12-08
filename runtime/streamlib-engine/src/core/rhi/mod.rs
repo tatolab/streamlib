@@ -100,9 +100,10 @@ pub use ray_tracing_kernel::{
     derive_ray_tracing_bindings_from_spirv_multistage, ray_tracing_stages_covered_by,
     validate_shader_groups,
 };
+pub(crate) use sampler_descriptor::apply_kernel_binding_sampler_choices;
 pub use sampler_descriptor::{
-    SamplerAddressMode, SamplerAnisotropy, SamplerBorderColor, SamplerDescriptor, SamplerFilter,
-    SamplerMipmapMode,
+    KernelBindingSamplerChoice, SamplerAddressMode, SamplerAnisotropy, SamplerBorderColor,
+    SamplerDescriptor, SamplerFilter, SamplerMipmapMode,
 };
 pub use shader_specialization_constants::{
     ShaderSpecializationConstant, ShaderSpecializationValue,

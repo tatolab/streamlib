@@ -425,3 +425,60 @@ fn a_depth_test_carries_its_compare_op_against_a_depth32_float_attachment() {
         );
     });
 }
+
+/// A sampler names only what it changes; the rest is the trilinear default,
+/// so the wire never carries an absent field the host would refuse.
+#[test]
+fn a_sampler_that_names_only_its_anisotropy_takes_the_trilinear_defaults() {
+    Python::initialize();
+    Python::attach(|python| {
+        let floor = PyDict::new(python);
+        floor.set_item("anisotropy", 16).unwrap();
+        floor.set_item("address", "repeat").unwrap();
+        let samplers = PyDict::new(python);
+        samplers.set_item("floor_texture", floor).unwrap();
+
+        let wire = kernel_samplers_to_wire(python, Some(&samplers)).unwrap();
+
+        let entries = wire_entries(&wire);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(wire_text(&entries[0], "name"), "floor_texture");
+        assert_eq!(wire_text(&entries[0], "address"), "repeat");
+        assert_eq!(wire_number(&entries[0], "anisotropy"), 16);
+        assert_eq!(wire_text(&entries[0], "filter"), "linear");
+        assert_eq!(wire_text(&entries[0], "mipmap"), "linear");
+        assert!(
+            kernel_samplers_to_wire(python, None).unwrap().is_empty(),
+            "no samplers argument must send no sampler choices"
+        );
+    });
+}
+
+#[test]
+fn a_sampler_with_an_unknown_key_or_spelling_is_refused_naming_what_it_accepts() {
+    Python::initialize();
+    Python::attach(|python| {
+        let misspelled_key = PyDict::new(python);
+        misspelled_key.set_item("anisotrophy", 16).unwrap();
+        let samplers = PyDict::new(python);
+        samplers.set_item("floor_texture", misspelled_key).unwrap();
+        let refusal = kernel_samplers_to_wire(python, Some(&samplers))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("\"anisotrophy\"") && refusal.contains("anisotropy, filter"),
+            "{refusal}"
+        );
+
+        let unknown_mipmap = PyDict::new(python);
+        unknown_mipmap.set_item("mipmap", "trilinear").unwrap();
+        samplers.set_item("floor_texture", unknown_mipmap).unwrap();
+        let refusal = kernel_samplers_to_wire(python, Some(&samplers))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("\"trilinear\"") && refusal.contains("base_level_only"),
+            "{refusal}"
+        );
+    });
+}

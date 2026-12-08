@@ -585,6 +585,7 @@ impl GpuContextFullAccess {
         push_constant_size: u32,
         declared_bindings: &[crate::core::rhi::ComputeBindingDeclaration],
         entry_point: &str,
+        sampler_choices: &[crate::core::rhi::KernelBindingSamplerChoice],
     ) -> Result<(String, Arc<crate::vulkan::rhi::VulkanComputeKernel>)> {
         CallTooSlowForAFrame::CreatesAKernel
             .refused_while_a_frame_runs("create_or_reuse_compute_kernel")?;
@@ -593,6 +594,7 @@ impl GpuContextFullAccess {
             push_constant_size,
             declared_bindings,
             entry_point,
+            sampler_choices,
         )
     }
 
@@ -632,6 +634,7 @@ impl GpuContextFullAccess {
         pipeline_state: &crate::core::rhi::GraphicsPipelineState,
         descriptor_sets_in_flight: u32,
         declared_bindings: &[crate::core::rhi::GraphicsBindingDeclaration],
+        sampler_choices: &[crate::core::rhi::KernelBindingSamplerChoice],
     ) -> Result<(String, Arc<crate::vulkan::rhi::VulkanGraphicsKernel>)> {
         CallTooSlowForAFrame::CreatesAKernel
             .refused_while_a_frame_runs("create_or_reuse_graphics_kernel")?;
@@ -642,6 +645,7 @@ impl GpuContextFullAccess {
             pipeline_state,
             descriptor_sets_in_flight,
             declared_bindings,
+            sampler_choices,
         )
     }
 

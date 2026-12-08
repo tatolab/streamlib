@@ -74,6 +74,12 @@ pub(crate) struct EscalateRequestAcquireTexture {
     /// Pixel height of the texture.
     pub(crate) height: u32,
 
+    /// How many mip levels the texture has; absent means 1. A chain stays in
+    /// the parent, where kernels sample it and `fill_mip_chain` fills it, so
+    /// it is never checked out and never comes from a node output pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mip_level_count: Option<u32>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) node_output_pool: Option<EscalateRequestNodeOutputPool>,
 

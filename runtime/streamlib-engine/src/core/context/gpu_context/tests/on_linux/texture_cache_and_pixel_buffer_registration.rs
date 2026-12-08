@@ -11,8 +11,8 @@ use super::*;
 fn the_kernel_id_tells_two_entry_points_over_one_module_apart() {
     let spv = b"not really spir-v, and this key never parses it";
     assert_ne!(
-        compute_kernel_cache_key(spv, 0, "main"),
-        compute_kernel_cache_key(spv, 0, "sharpen"),
+        compute_kernel_cache_key(spv, 0, "main", &[]),
+        compute_kernel_cache_key(spv, 0, "sharpen", &[]),
     );
 }
 

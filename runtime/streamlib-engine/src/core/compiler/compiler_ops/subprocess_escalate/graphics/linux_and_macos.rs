@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::super::handle_lifecycle::{EscalateHandleRegistry, IndexBytesKeptOnTheHost};
 use super::super::hex_encoded_wire_bytes::decode_hex;
+use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
@@ -80,6 +81,7 @@ pub(super) struct PreparedGraphicsKernelRegistration {
     vertex_entry_point: String,
     fragment_entry_point: String,
     declared_bindings: Vec<crate::core::rhi::GraphicsBindingDeclaration>,
+    sampler_choices: Vec<crate::core::rhi::KernelBindingSamplerChoice>,
     push_constants: crate::core::rhi::GraphicsPushConstants,
     pipeline_state: crate::core::rhi::GraphicsPipelineState,
     descriptor_sets_in_flight: u32,
@@ -138,6 +140,7 @@ pub(super) fn prepare_graphics_kernel_registration(
 
     let pipeline_state = graphics_pipeline_state_from_wire(req.pipeline_state)
         .map_err(|e| format!("pipeline_state: {e}"))?;
+    let sampler_choices = kernel_sampler_choices_from_wire(&req.samplers)?;
 
     Ok(PreparedGraphicsKernelRegistration {
         label: req.label,
@@ -146,6 +149,7 @@ pub(super) fn prepare_graphics_kernel_registration(
         vertex_entry_point: vertex_source.entry_point().to_string(),
         fragment_entry_point: fragment_source.entry_point().to_string(),
         declared_bindings,
+        sampler_choices,
         push_constants,
         pipeline_state,
         descriptor_sets_in_flight: req.descriptor_sets_in_flight,
@@ -217,6 +221,7 @@ pub(in super::super) fn handle_register_graphics_kernel(
                 &prepared.pipeline_state,
                 prepared.descriptor_sets_in_flight,
                 &prepared.declared_bindings,
+                &prepared.sampler_choices,
             )
         })
         .and_then(|(kernel_id, kernel)| {
@@ -357,6 +362,16 @@ fn resolve_one_graphics_draw(
             req.color_target_uuids.len()
         )));
     }
+    if !req.color_target_mip_levels.is_empty()
+        && req.color_target_mip_levels.len() != req.color_target_uuids.len()
+    {
+        return Err(Error::GpuError(format!(
+            "color_target_mip_levels has {} entries for {} colour targets; it names, for each \
+             target in order, the mip level drawn into, or is empty to draw every level 0",
+            req.color_target_mip_levels.len(),
+            req.color_target_uuids.len()
+        )));
+    }
     if req.keep_depth_target && req.depth_target_uuid.is_none() {
         return Err(Error::GpuError(
             "keep_depth_target is set and the draw names no depth target to keep".to_string(),
@@ -457,6 +472,7 @@ fn resolve_one_graphics_draw(
     {
         color_targets.push(BatchedGraphicsKernelDrawTarget {
             registration: resolve_attachment_target(surface_id, &format!("colour target {index}"))?,
+            mip_level: req.color_target_mip_levels.get(index).copied().unwrap_or(0),
             keeps_what_it_holds: *keeps_what_it_holds,
         });
     }
@@ -467,6 +483,7 @@ fn resolve_one_graphics_draw(
             resolve_attachment_target(surface_id, "depth target").map(|registration| {
                 BatchedGraphicsKernelDrawTarget {
                     registration,
+                    mip_level: 0,
                     keeps_what_it_holds: req.keep_depth_target,
                 }
             })

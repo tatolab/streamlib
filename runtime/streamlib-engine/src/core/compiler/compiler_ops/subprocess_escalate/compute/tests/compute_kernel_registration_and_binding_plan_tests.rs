@@ -388,6 +388,7 @@ fn register_with_invalid_spv_hex_is_refused_without_escalating() {
         &EscalateHandleRegistry::default(),
         "rid-1".to_string(),
         EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
             entry_point: "".to_string(),
             source: "".to_string(),
             stage: "".to_string(),
@@ -506,6 +507,7 @@ fn a_wrong_declaration_is_refused_even_when_the_kernel_is_cached() {
         &EscalateHandleRegistry::default(),
         "reg-wrong".to_string(),
         EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
             entry_point: "".to_string(),
             source: "".to_string(),
             stage: "".to_string(),

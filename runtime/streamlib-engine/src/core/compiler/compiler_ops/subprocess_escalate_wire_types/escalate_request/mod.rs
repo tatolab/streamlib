@@ -20,6 +20,8 @@ mod function_node_raising_reports;
 mod graphics;
 mod handle_lifecycle;
 mod helper_log_record;
+mod kernel_sampler;
+mod mip_chain;
 mod node_contents_reports;
 mod node_not_ready_reports;
 mod node_store;
@@ -40,6 +42,8 @@ pub(crate) use function_node_raising_reports::*;
 pub(crate) use graphics::*;
 pub(crate) use handle_lifecycle::*;
 pub(crate) use helper_log_record::*;
+pub(crate) use kernel_sampler::*;
+pub(crate) use mip_chain::*;
 pub(crate) use node_contents_reports::*;
 pub(crate) use node_not_ready_reports::*;
 pub(crate) use node_store::*;
@@ -83,6 +87,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "fail_the_node")]
     FailTheNode(EscalateRequestFailTheNode),
+
+    #[serde(rename = "fill_mip_chain")]
+    FillMipChain(EscalateRequestFillMipChain),
 
     #[serde(rename = "log")]
     Log(EscalateRequestLog),

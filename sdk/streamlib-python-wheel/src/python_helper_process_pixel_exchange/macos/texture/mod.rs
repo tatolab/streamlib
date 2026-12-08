@@ -283,8 +283,9 @@ pub(crate) struct HelperParentOnlyTexture {
 /// The refusal every pixel door gives a texture that never crossed.
 pub(crate) fn a_texture_that_never_crosses_has_no_pixels(surface_id: &str) -> PyErr {
     PyRuntimeError::new_err(format!(
-        "texture {surface_id:?} is a depth texture, which stays with the draw that attaches it: \
-         a draw names it as its depth_target, and it has no pixels this node can read"
+        "texture {surface_id:?} stays in the engine: a depth texture stays with the draw that \
+         attaches it as its depth_target, and a texture with a mip chain with the kernels that \
+         draw into it and sample it, so it has no pixels this node can read"
     ))
 }
 
@@ -296,6 +297,7 @@ impl HelperProcessGpuExchangeClient {
         height: u32,
         wire_format_name: &str,
         usage: &[String],
+        mip_level_count: u32,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperCheckedOutSurface> {
         let op = PyDict::new(python);
@@ -304,6 +306,11 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("height", height)?;
         op.set_item("format", wire_format_name)?;
         op.set_item("usage", usage)?;
+        // One level is the field's absence, the document a helper has always
+        // sent.
+        if mip_level_count != 1 {
+            op.set_item("mip_level_count", mip_level_count)?;
+        }
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
@@ -318,8 +325,10 @@ impl HelperProcessGpuExchangeClient {
         self.note_the_pooled_frame_an_acquire_answered(&handle_id, &response)?;
         let release_to_parent =
             self.release_debt_unless_pooled(python, node_output_pool, &handle_id);
-        if let Some(format) =
-            TextureFormat::from_wire_name(wire_format_name).filter(TextureFormat::is_depth)
+        // A depth texture and a mip chain never cross: the engine allocates
+        // neither over an IOSurface, so there is nothing to check out.
+        if let Some(format) = TextureFormat::from_wire_name(wire_format_name)
+            .filter(|format| format.is_depth() || mip_level_count > 1)
         {
             return Ok(HelperCheckedOutSurface::ParentOnlyTexture(
                 HelperParentOnlyTexture {

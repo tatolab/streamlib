@@ -49,6 +49,7 @@ fn make_gpu_sandbox_if_available() -> Option<GpuContextLimitedAccess> {
 
 fn register_from_slang(source: &str, stage: &str) -> EscalateRequestRegisterComputeKernel {
     EscalateRequestRegisterComputeKernel {
+        samplers: Vec::new(),
         bindings: Vec::new(),
         push_constant_size: 0,
         request_id: "rid-slang".to_string(),
@@ -99,6 +100,7 @@ fn register_read_one_write_another(sandbox: &GpuContextLimitedAccess) -> Escalat
         &EscalateHandleRegistry::default(),
         "reg".to_string(),
         EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
             entry_point: "".to_string(),
             source: "".to_string(),
             stage: "".to_string(),

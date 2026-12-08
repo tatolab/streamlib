@@ -275,6 +275,11 @@ pub struct GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) surface_to_surface_copy_recorder:
         Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    /// The recorder every mip chain fill reuses, built on first use; its lock
+    /// is what serializes two fills.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) mip_chain_fill_recorder:
+        Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
     /// Graphics kernels built for the `register_graphics_kernel` escalate op,
     /// keyed the same way `compute_kernel_cache` is and with the same
     /// lifetime.
@@ -368,6 +373,8 @@ impl GpuContext {
             ),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             surface_to_surface_copy_recorder: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            mip_chain_fill_recorder: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             graphics_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

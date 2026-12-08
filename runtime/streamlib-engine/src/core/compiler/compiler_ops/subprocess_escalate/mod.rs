@@ -14,7 +14,10 @@ mod helper_log_record;
 #[cfg(any(test, target_os = "linux", target_os = "macos"))]
 mod hex_encoded_wire_bytes;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod kernel_sampler_choice;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_shader_stage_source;
+mod mip_chain_fill;
 pub(crate) mod node_contents_reports;
 pub(crate) mod node_not_ready_reports;
 mod node_store;
@@ -70,6 +73,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::ReleaseSharedNativeServiceLease(p) => Some(&p.request_id),
         EscalateRequest::RunCpuReadbackCopy(p) => Some(&p.request_id),
         EscalateRequest::CopySurfaceToSurface(p) => Some(&p.request_id),
+        EscalateRequest::FillMipChain(p) => Some(&p.request_id),
         EscalateRequest::CreateGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::ConvertSurfaceInto(p) => Some(&p.request_id),
         EscalateRequest::WaitDeviceIdle(p) => Some(&p.request_id),
@@ -144,6 +148,9 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::CopySurfaceToSurface(req) => Some(
             surface_copy::handle_copy_surface_to_surface(sandbox, rid, req),
         ),
+        EscalateRequest::FillMipChain(req) => {
+            Some(mip_chain_fill::handle_fill_mip_chain(sandbox, rid, req))
+        }
         EscalateRequest::ConvertSurfaceInto(req) => Some(
             surface_color_conversion::handle_convert_surface_into(sandbox, registry, rid, req),
         ),

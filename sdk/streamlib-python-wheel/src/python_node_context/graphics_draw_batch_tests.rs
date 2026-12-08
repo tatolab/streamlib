@@ -254,3 +254,37 @@ assert len(sent) == 1, sent
 "#,
     );
 }
+
+#[test]
+fn a_draw_into_chosen_levels_sends_one_level_per_colour_target() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    frame.draw(
+        first,
+        bindings={"source_image": "source"},
+        color_targets=["colour", "normals"],
+        extent=(8, 8),
+        vertex_count=3,
+        color_target_mip_levels=[3, 0],
+    )
+    draw_into(frame, second, "target")
+first_draw, second_draw = sent[0]["draws"]
+assert first_draw["color_target_mip_levels"] == [3, 0], first_draw
+assert "color_target_mip_levels" not in second_draw, second_draw
+
+try:
+    first.draw(
+        bindings={"source_image": "source"},
+        color_targets=["colour", "normals"],
+        extent=(8, 8),
+        vertex_count=3,
+        color_target_mip_levels=[3],
+    )
+except ValueError as refusal:
+    assert "names 1 levels for 2 colour targets" in str(refusal), refusal
+else:
+    raise AssertionError("a draw sent fewer levels than colour targets")
+"#,
+    );
+}

@@ -21,7 +21,7 @@ use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
 use crate::python_node_context::graphics_draws::PythonGraphicsDrawBatch;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
-    declared_compute_bindings_to_wire, encode_lowercase_hex,
+    declared_compute_bindings_to_wire, encode_lowercase_hex, kernel_samplers_to_wire,
 };
 use crate::python_node_context::kernels::PythonComputeKernel;
 use crate::python_node_context::{
@@ -148,6 +148,14 @@ impl PythonGpuContextLimitedAccess {
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 
+    /// Acquire a device texture of `format` with `usage`.
+    ///
+    /// `mip_level_count` above 1 gives it a mip chain, up to the full chain
+    /// halving down to 1x1. A chained texture stays in the engine: a draw
+    /// renders into one of its levels, `fill_mip_chain` fills the levels below
+    /// 0 from level 0, and a kernel samples it, but it has no pixels this node
+    /// can read and is never published.
+    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1))]
     fn acquire_texture(
         &self,
         python: Python<'_>,
@@ -155,6 +163,7 @@ impl PythonGpuContextLimitedAccess {
         height: u32,
         format: &str,
         usage: Vec<String>,
+        mip_level_count: u32,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         acquire_texture_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -163,6 +172,7 @@ impl PythonGpuContextLimitedAccess {
             height,
             format,
             &usage,
+            mip_level_count,
             None,
         )
     }
@@ -196,6 +206,7 @@ impl PythonGpuContextLimitedAccess {
             height,
             format,
             &usage,
+            1,
             Some(NodeOutputPoolRequest {
                 pool_key,
                 rotation_depth,
@@ -277,7 +288,16 @@ impl PythonGpuContextLimitedAccess {
     /// reflects the shader at construction, taking its binding names from
     /// it — those names are what `dispatch` resolves against. Re-creating an
     /// identical kernel is free of compilation.
-    #[pyo3(signature = (source = None, spirv = None, push_constant_size = 0, bindings = None, entry_point = "main"))]
+    ///
+    /// `samplers` chooses, by binding name, how a `sampled_texture` binding
+    /// filters: `{"albedo": {"filter": "linear", "mipmap": "linear",
+    /// "address": "repeat", "anisotropy": 16}}`, each key optional. A binding
+    /// it leaves out samples bilinearly from level 0, clamped to the edge.
+    #[pyo3(signature = (source = None, spirv = None, push_constant_size = 0, bindings = None, entry_point = "main", samplers = None))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one field of the registration the wire carries"
+    )]
     fn create_compute_kernel(
         &self,
         python: Python<'_>,
@@ -286,6 +306,7 @@ impl PythonGpuContextLimitedAccess {
         push_constant_size: u32,
         bindings: Option<&Bound<'_, PyDict>>,
         entry_point: &str,
+        samplers: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PythonComputeKernel> {
         raised_while_a_frame_runs(
             CallTooSlowForAFrame::CreatesAKernel,
@@ -294,6 +315,7 @@ impl PythonGpuContextLimitedAccess {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let declared = declared_compute_bindings_to_wire(python, bindings)?;
+            let wire_samplers = kernel_samplers_to_wire(python, samplers)?;
             // Neither and both are refused engine-side, in the one place the
             // rule is written; forwarding both fields keeps the wheel from
             // becoming a second spelling of it that can drift.
@@ -305,6 +327,7 @@ impl PythonGpuContextLimitedAccess {
                 entry_point,
                 push_constant_size,
                 declared.as_any(),
+                &wire_samplers,
             )?;
             return Ok(PythonComputeKernel::registered(
                 kernel_id,
@@ -320,6 +343,7 @@ impl PythonGpuContextLimitedAccess {
             push_constant_size,
             bindings,
             entry_point,
+            samplers,
         );
         Err(gpu_unreachable_from_a_helper_process_error())
     }
@@ -444,6 +468,21 @@ impl PythonGpuContextLimitedAccess {
             );
         }
         let _ = (python, source_surface_id, destination_surface, color_info);
+        Err(gpu_unreachable_from_a_helper_process_error())
+    }
+
+    /// Fill every level of `texture`'s mip chain below 0 from its level 0,
+    /// returning once the chain's next sampler would see them.
+    ///
+    /// Each level is the linearly filtered half of the one above it. A texture of
+    /// one level, one never written, and a retired frame each raise naming
+    /// the reason.
+    fn fill_mip_chain(&self, python: Python<'_>, texture: &PythonGpuSurfaceHandle) -> PyResult<()> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(exchange_client) = &self.helper_process_exchange_client {
+            return exchange_client.fill_mip_chain(python, &texture.surface_id()?);
+        }
+        let _ = (python, texture);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 

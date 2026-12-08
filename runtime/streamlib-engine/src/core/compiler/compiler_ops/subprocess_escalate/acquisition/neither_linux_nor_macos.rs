@@ -30,8 +30,11 @@ pub(super) fn allocate_registered_texture_for_helper(
     height: u32,
     parsed_format: TextureFormat,
     parsed_usage: TextureUsages,
+    mip_level_count: u32,
 ) -> crate::core::error::Result<(String, RegisteredHandle)> {
-    let desc = TexturePoolDescriptor::new(width, height, parsed_format).with_usage(parsed_usage);
+    let desc = TexturePoolDescriptor::new(width, height, parsed_format)
+        .with_usage(parsed_usage)
+        .with_mip_level_count(mip_level_count);
     let texture = full.host_inner().acquire_texture(&desc)?;
     let (handle_id,) = assign_texture_handle_id(full, &texture)?;
     full.register_texture(&handle_id, texture.texture_clone());
