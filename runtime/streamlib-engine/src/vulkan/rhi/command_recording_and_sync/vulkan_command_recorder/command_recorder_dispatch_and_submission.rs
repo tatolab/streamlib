@@ -90,6 +90,7 @@ impl RhiCommandRecorderInner {
             *state = RecorderState::Idle;
         }
 
+        self.record_the_closing_gpu_timestamp();
         unsafe {
             self.device
                 .end_command_buffer(self.command_buffer)
@@ -124,6 +125,7 @@ impl RhiCommandRecorderInner {
         };
 
         self.submission_in_flight = true;
+        self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
     }
@@ -279,6 +281,7 @@ impl RhiCommandRecorderInner {
             *state = RecorderState::Idle;
         }
 
+        self.record_the_closing_gpu_timestamp();
         unsafe {
             self.device
                 .end_command_buffer(self.command_buffer)
@@ -330,6 +333,7 @@ impl RhiCommandRecorderInner {
         // `false` and the next `begin()` skips the fence wait — which
         // would otherwise deadlock on an unsignaled fence.
         self.submission_in_flight = true;
+        self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
     }

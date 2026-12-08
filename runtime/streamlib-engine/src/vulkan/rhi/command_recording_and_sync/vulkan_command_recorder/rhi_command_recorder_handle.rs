@@ -385,6 +385,18 @@ impl RhiCommandRecorder {
             .wait_for_completion_on_the_queue_completion_timeline()
     }
 
+    /// Write a timestamp at the start and end of every later recording. See
+    /// [`RhiCommandRecorderInner::time_each_recording_on_the_gpu`].
+    pub fn time_each_recording_on_the_gpu(&mut self) -> Result<bool> {
+        self.host_inner_mut().time_each_recording_on_the_gpu()
+    }
+
+    /// How long the GPU spent on the latest submission, once it has completed.
+    /// See [`RhiCommandRecorderInner::gpu_time_of_the_latest_submission`].
+    pub fn gpu_time_of_the_latest_submission(&mut self) -> Option<std::time::Duration> {
+        self.host_inner_mut().gpu_time_of_the_latest_submission()
+    }
+
     /// The queue submission the latest accepted submit made.
     pub(crate) fn latest_submission(&mut self) -> HostVulkanQueueSubmissionsSnapshot {
         self.host_inner_mut().latest_submission
