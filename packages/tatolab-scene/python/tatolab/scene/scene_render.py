@@ -867,7 +867,10 @@ def SceneRender(
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
         # Every target is acquired before any is replaced: a refusal leaves them all and skips a
-        # frame.
+        # frame. The occlusion's are let go first when it is off, so their memory is free for these.
+        occluded = ambient_occlusion.get()
+        if not occluded:
+            occlusion.turned_off()
         try:
             frame_targets.fit(gpu, frame_width, frame_height)
         except RuntimeError as refusal:
@@ -897,9 +900,7 @@ def SceneRender(
         # once: the shadows first, only in the frame after a change was taken up. The colour
         # pass clears the depth attachment the depth and normals pass drew, since a surface
         # partly see-through is drawn there and hides nothing behind it.
-        occlusion_passes = (
-            occlusion.passes(gpu, frame_targets, extent, view) if ambient_occlusion.get() else occlusion.turned_off()
-        )
+        occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view) if occluded else []
         passes = [
             *shadows.pass_if_stale(draw_arguments, constants),
             FramePass(
