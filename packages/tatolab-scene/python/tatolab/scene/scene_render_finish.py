@@ -353,7 +353,13 @@ class PictureFinish:
             "scene-render-anti-aliasing", ANTI_ALIASING_FRAGMENT_SLANG, ANTI_ALIASING_PUSH_CONSTANT_FORMAT
         )
         self.down_kernels = [
-            kernel(f"scene-render-bloom-down-{level}", bloom_down_slang(level), BLOOM_PUSH_CONSTANT_FORMAT)
+            # Only the first level reads the settings, and a kernel whose shaders read no push
+            # constants is refused one.
+            kernel(
+                f"scene-render-bloom-down-{level}",
+                bloom_down_slang(level),
+                BLOOM_PUSH_CONSTANT_FORMAT if level == 0 else None,
+            )
             for level in range(BLOOM_LEVELS)
         ]
         self.up_kernels = [
@@ -476,7 +482,7 @@ class PictureFinish:
                         "color_targets": [target],
                         "extent": sizes[level],
                         "vertex_count": 3,
-                        "push_constants": settings,
+                        **({"push_constants": settings} if level == 0 else {}),
                     },
                 )
             )

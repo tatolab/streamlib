@@ -91,6 +91,12 @@ def test_the_finish_draws_between_the_colour_pass_and_the_tone_map(tmp_path: Pat
             (above,) = downs[level - 1].draws[0]["color_targets"]
             assert down.draws[0]["bindings"][BLOOM_SOURCE_BINDING] is above
     assert struct.unpack(BLOOM_PUSH_CONSTANT_FORMAT, downs[0].draws[0]["push_constants"]) == (1.0, 1.0)
+    assert downs[0].arguments["push_constant_size"] == struct.calcsize(BLOOM_PUSH_CONSTANT_FORMAT)
+    # Only the first level reads the settings: the GPU refuses push constants a kernel's shaders
+    # do not read.
+    for down in downs[1:]:
+        assert down.arguments["push_constant_size"] == 0
+        assert "push_constants" not in down.draws[0]
     (lowest,) = downs[-1].draws[0]["color_targets"]
     assert ups[-1].draws[0]["bindings"][BLOOM_LOWER_BINDING] is lowest
     for level, up in enumerate(ups):
