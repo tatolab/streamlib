@@ -294,7 +294,7 @@ fn float_bytes(floats: &[f32]) -> Vec<u8> {
 #[pyclass(name = "DrawingTextures", module = "tatolab.scene._native", frozen)]
 struct PyDrawingTextures {
     textures: DrawingTextures,
-    unreadable_textures: Vec<String>,
+    unreadable_textures: Vec<scene_drawing::UnreadableTexture>,
 }
 
 #[pymethods]
@@ -426,10 +426,18 @@ impl PyDrawingTextures {
         self.textures.light_count
     }
 
-    /// The atlas's RGBA pixels, eight bits a channel, row by row from the top.
+    /// The atlas's RGBA pixels, row by row from the top, in `atlas_format`: eight bits a
+    /// channel, or little-endian 16-bit floats once any texture is float.
     #[getter]
     fn atlas<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(python, &self.textures.atlas.rgba)
+        PyBytes::new(python, &self.textures.atlas.texels.bytes())
+    }
+
+    /// The texture format the atlas is uploaded into: `rgba8_unorm`, or `rgba16_float` once any
+    /// texture is float.
+    #[getter]
+    fn atlas_format(&self) -> &'static str {
+        self.textures.atlas.texels.format_name()
     }
 
     #[getter]
@@ -455,10 +463,13 @@ impl PyDrawingTextures {
         self.textures.up_axis == scene_drawing::UpAxis::Z
     }
 
-    /// Every texture a material reads that could not be read or decoded.
+    /// Every texture a material reads that could not be read or decoded, as `(path, reason)`.
     #[getter]
-    fn unreadable_textures(&self) -> Vec<String> {
-        self.unreadable_textures.clone()
+    fn unreadable_textures(&self) -> Vec<(String, String)> {
+        self.unreadable_textures
+            .iter()
+            .map(|unreadable| (unreadable.path.clone(), unreadable.reason.clone()))
+            .collect()
     }
 
     /// The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with

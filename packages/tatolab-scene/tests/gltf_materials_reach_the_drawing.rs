@@ -132,7 +132,10 @@ fn a_glb_image_is_read_back_from_the_scratch_folder_and_each_factor_maps_as_gltf
         texture.path
     );
     assert_eq!((texture.width, texture.height), (1, 2));
-    assert_eq!(*texture.rgba, [0, 255, 0, 255, 255, 255, 255, 128]);
+    assert_eq!(
+        texture.texels.as_rgba8().expect("eight-bit texels"),
+        [0, 255, 0, 255, 255, 255, 255, 128]
+    );
     assert!(drawing.unreadable_textures.is_empty());
 
     let opaque = material_of(&drawing, "/Scene/Pair/Mesh_0");
@@ -209,6 +212,12 @@ fn an_image_beside_a_gltf_is_found_by_its_escaped_name_and_a_missing_one_is_repo
             .ends_with("base color.png")
     );
     assert_eq!(drawing.unreadable_textures.len(), 1, "{drawing:?}");
-    assert!(drawing.unreadable_textures[0].ends_with("missing.png"));
+    assert!(drawing.unreadable_textures[0].path.ends_with("missing.png"));
+    assert!(
+        drawing.unreadable_textures[0]
+            .reason
+            .contains("its file cannot be read"),
+        "{drawing:?}"
+    );
     assert_eq!(material.emissive, MaterialInput::Value([0.0; 3]));
 }

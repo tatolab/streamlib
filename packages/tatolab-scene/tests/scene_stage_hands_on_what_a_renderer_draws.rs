@@ -222,7 +222,10 @@ fn a_gltf_hands_on_its_triangle_its_textured_material_its_light_and_its_camera()
     assert!(!metallic.srgb && !roughness.srgb);
     let texture = &drawing.textures[base_color.texture];
     assert_eq!((texture.width, texture.height), (2, 1));
-    assert_eq!(*texture.rgba, [255, 0, 0, 255, 0, 0, 255, 255]);
+    assert_eq!(
+        texture.texels.as_rgba8().expect("eight-bit texels"),
+        [255, 0, 0, 255, 0, 0, 255, 255]
+    );
     assert_eq!(drawing.textures.len(), 1, "the image is decoded once");
 
     assert_eq!(drawing.lights.len(), 1, "{:?}", drawing.lights);
@@ -297,7 +300,10 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
         "{}",
         texture.path
     );
-    assert_eq!(*texture.rgba, [255, 0, 0, 255, 0, 0, 255, 255]);
+    assert_eq!(
+        texture.texels.as_rgba8().expect("eight-bit texels"),
+        [255, 0, 0, 255, 0, 0, 255, 255]
+    );
 }
 
 const A_CHAIR_USDA: &str = r#"#usda 1.0
@@ -424,10 +430,14 @@ fn a_texture_is_decoded_once_however_often_the_stage_is_drawn() {
     let first = stage.drawing().unwrap();
     let again = stage.drawing().unwrap();
 
-    assert!(std::sync::Arc::ptr_eq(
-        &first.textures[0].rgba,
-        &again.textures[0].rgba
-    ));
+    let (
+        _native::scene_drawing::TextureTexels::Rgba8(first),
+        _native::scene_drawing::TextureTexels::Rgba8(again),
+    ) = (&first.textures[0].texels, &again.textures[0].texels)
+    else {
+        panic!("a PNG decodes to eight-bit texels");
+    };
+    assert!(std::sync::Arc::ptr_eq(first, again));
 }
 
 const A_SET_WITH_CAMERA_CARDS_USDA: &str = r#"#usda 1.0

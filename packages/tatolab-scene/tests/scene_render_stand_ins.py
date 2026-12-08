@@ -81,7 +81,12 @@ class RecordingOutputPin:
 class TextureStandIn:
     """A texture whose pixels are a numpy array, as `as_numpy` hands them over."""
 
-    DTYPES = {"rgba32_float": numpy.float32, "rgba8_unorm": numpy.uint8, "r32_float": numpy.float32}
+    DTYPES = {
+        "rgba32_float": numpy.float32,
+        "rgba16_float": numpy.float16,
+        "rgba8_unorm": numpy.uint8,
+        "r32_float": numpy.float32,
+    }
 
     def __init__(self, width: int, height: int, texture_format: str, usage: "list[str]") -> None:
         self.width, self.height, self.format, self.usage = width, height, texture_format, usage

@@ -11,8 +11,8 @@ use openusd::{gf, sdf, tf, usd};
 
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
-    MaterialInput, TextureChannel, TextureRead, TextureWrap, ancestors_and_self, number_of,
-    triple_of,
+    MaterialInput, TextureChannel, TextureRead, TextureWrap, UnreadableTexture, ancestors_and_self,
+    number_of, triple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -248,7 +248,7 @@ pub fn drawn_material(
     textures: &mut Vec<DrawnTexture>,
     textures_by_path: &mut HashMap<String, usize>,
     decoded: &mut DecodedTextures,
-    unreadable_textures: &mut Vec<String>,
+    unreadable_textures: &mut Vec<UnreadableTexture>,
 ) -> Result<Option<DrawnMaterial>, SceneRefusal> {
     let Some(shader) = preview_surface(stage, material_path)? else {
         return Ok(None);
@@ -288,7 +288,7 @@ struct InputReader<'reading> {
     textures: &'reading mut Vec<DrawnTexture>,
     textures_by_path: &'reading mut HashMap<String, usize>,
     decoded: &'reading mut DecodedTextures,
-    unreadable_textures: &'reading mut Vec<String>,
+    unreadable_textures: &'reading mut Vec<UnreadableTexture>,
     /// The primvar the first texture read takes its coordinates from.
     texture_coordinates_primvar: Option<String>,
 }
@@ -357,7 +357,8 @@ impl InputReader<'_> {
         {
             Some("sRGB") => true,
             Some("raw") => false,
-            _ => srgb_by_default,
+            // `auto`, the fallback, goes by the file: a float image is linear.
+            _ => srgb_by_default && !self.textures[texture].texels.is_float(),
         };
         let wrap = |name: &str| match token(name).as_ref().map(tf::Token::as_str) {
             Some("clamp") => TextureWrap::Clamp,
@@ -394,12 +395,22 @@ impl InputReader<'_> {
             .decoded
             .by_path
             .entry(resolved.to_owned())
-            .or_insert_with(|| decoded_texture(resolved));
-        let Some(texture) = decoded.clone() else {
-            if !self.unreadable_textures.iter().any(|path| path == resolved) {
-                self.unreadable_textures.push(resolved.to_owned());
+            .or_insert_with(|| super::decoded_textures::decoded_texture(resolved));
+        let texture = match decoded {
+            Ok(texture) => texture.clone(),
+            Err(reason) => {
+                if !self
+                    .unreadable_textures
+                    .iter()
+                    .any(|unreadable| unreadable.path == resolved)
+                {
+                    self.unreadable_textures.push(UnreadableTexture {
+                        path: resolved.to_owned(),
+                        reason: reason.clone(),
+                    });
+                }
+                return Ok(None);
             }
-            return Ok(None);
         };
         self.textures.push(texture);
         let index = self.textures.len() - 1;
@@ -430,29 +441,4 @@ fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> 
             .map(|token| token.as_str().to_owned())
     })?;
     (!name.is_empty()).then_some(name)
-}
-
-/// The texture at `resolved` decoded to RGBA, or `None` for one that cannot be read or decoded.
-fn decoded_texture(resolved: &str) -> Option<DrawnTexture> {
-    let rgba = image::load_from_memory(&texture_bytes(resolved)?)
-        .ok()?
-        .to_rgba8();
-    Some(DrawnTexture {
-        path: resolved.to_owned(),
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw().into(),
-    })
-}
-
-/// The bytes of the texture at `resolved`: a file, or `package.usdz[inner/path.png]` for one
-/// inside a package.
-fn texture_bytes(resolved: &str) -> Option<Vec<u8>> {
-    if let Some(inside) = resolved.strip_suffix(']')
-        && let Some((package, inner)) = inside.split_once('[')
-    {
-        let mut archive = openusd::usdz::Archive::open(package).ok()?;
-        return archive.entry(inner).ok().map(|buffer| buffer.to_vec());
-    }
-    std::fs::read(resolved).ok()
 }
