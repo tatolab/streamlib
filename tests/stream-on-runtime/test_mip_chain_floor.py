@@ -25,6 +25,21 @@ def run_probe(
     traceback."""
     tatolabd = start_tatolabd_running_stream(stream)
     observation = tatolabd.await_marker("PROBE_RESULT")
+    # The test's runtimes share one machine root, and a runtime opens every
+    # project the root records at its start: forgotten, this probe's project
+    # would load again beside the next probe's and could report in its place.
+    local_api = tatolabd.local_api_client()
+    for project_directory in sorted(
+        {
+            listed["location"]["project_directory"]
+            for listed in local_api.list_streams()
+            if listed["location"]
+        }
+    ):
+        removal = local_api.call_tool(
+            "remove_project", {"project_directory": project_directory}
+        )
+        local_api.stream_action_once_ended(removal["action"])
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     assert isinstance(observation, dict), (
