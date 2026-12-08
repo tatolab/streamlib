@@ -21,6 +21,8 @@ from typing import Any
 
 import numpy
 
+from tatolab.stream import log
+
 from .scene_render_atlas import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
@@ -33,7 +35,7 @@ from .scene_render_frame_passes import (
 #: Each pixel's occlusion in red, 1 where it sees the whole sky, and the depth along the view
 #: it was found at in green.
 OCCLUSION_FORMAT = "rgba16_float"
-#: The names the frame's `PassTargets` hold the occlusion under: as the horizon scan finds it,
+#: The names the occlusion's `PassTargets` hold it under: as the horizon scan finds it,
 #: and averaged over each block.
 OCCLUSION_SCANNED = "occlusion scanned"
 OCCLUSION = "occlusion"
@@ -291,8 +293,8 @@ float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
 
 
 class AmbientOcclusion:
-    """The occlusion passes' kernels, and the one-texel stand-in a picture without occlusion
-    binds in its place."""
+    """The occlusion passes' kernels and their targets, held only while the occlusion is
+    drawn, and the one-texel stand-in a picture without occlusion binds in its place."""
 
     def __init__(self, gpu: Any) -> None:
         push_constant_size = struct.calcsize(OCCLUSION_PUSH_CONSTANT_FORMAT)
@@ -310,19 +312,32 @@ class AmbientOcclusion:
             push_constant_size=push_constant_size,
             label="scene-render-occlusion-smoothing",
         )
+        self.targets = PassTargets(OCCLUSION_TARGETS)
         self._nothing_occluded: Any = None
+        self._refused_at: "tuple[int, int] | None" = None
 
-    def passes(self, targets: PassTargets, extent: "tuple[int, int]", view: Any) -> "list[FramePass]":
-        """The scan and the smoothing for a picture drawn through `view` into `targets`, after
-        its depth and normals pass."""
+    def passes(
+        self, gpu: Any, drawn: PassTargets, extent: "tuple[int, int]", view: Any
+    ) -> "list[FramePass]":
+        """The scan and the smoothing for a picture drawn through `view`, from the depth and
+        normals pass's targets in `drawn`; none, warning once for the size, where the GPU
+        refuses the occlusion's targets, and the picture is drawn without it."""
+        try:
+            self.targets.fit(gpu, *extent)
+        except RuntimeError as refusal:
+            if self._refused_at != extent:
+                self._refused_at = extent
+                log.warning(f"Scene Render draws without ambient occlusion at {extent[0]}x{extent[1]}: {refusal}")
+            return []
+        self._refused_at = None
         constants = occlusion_push_constants(view, extent)
         return [
             FramePass(
                 "occlusion",
                 self.scan_kernel,
                 {
-                    "bindings": {NEARNESS_BINDING: targets[NEARNESS], NORMALS_BINDING: targets[NORMALS]},
-                    "color_targets": [targets[OCCLUSION_SCANNED]],
+                    "bindings": {NEARNESS_BINDING: drawn[NEARNESS], NORMALS_BINDING: drawn[NORMALS]},
+                    "color_targets": [self.targets[OCCLUSION_SCANNED]],
                     "extent": extent,
                     "vertex_count": 3,
                     "push_constants": constants,
@@ -332,8 +347,8 @@ class AmbientOcclusion:
                 "occlusion smoothing",
                 self.smoothing_kernel,
                 {
-                    "bindings": {SCANNED_BINDING: targets[OCCLUSION_SCANNED]},
-                    "color_targets": [targets[OCCLUSION]],
+                    "bindings": {SCANNED_BINDING: self.targets[OCCLUSION_SCANNED]},
+                    "color_targets": [self.targets[OCCLUSION]],
                     "extent": extent,
                     "vertex_count": 3,
                     "push_constants": constants,
@@ -341,11 +356,16 @@ class AmbientOcclusion:
             ),
         ]
 
-    def binding(self, gpu: Any, targets: "PassTargets | None") -> "dict[str, Any]":
-        """What the colour pass binds for the occlusion of `targets`; for none, the stand-in
-        that leaves the dome's light whole."""
-        if targets is not None:
-            return {AMBIENT_OCCLUSION_BINDING: targets[OCCLUSION]}
+    def turned_off(self) -> "list[FramePass]":
+        """No passes, with the occlusion's targets let go."""
+        self.targets.close()
+        return []
+
+    def binding(self, gpu: Any, drawn: bool) -> "dict[str, Any]":
+        """What the colour pass binds: the occlusion when its passes are `drawn` this frame;
+        otherwise the stand-in that leaves the dome's light whole."""
+        if drawn:
+            return {AMBIENT_OCCLUSION_BINDING: self.targets[OCCLUSION]}
         if self._nothing_occluded is None:
             self._nothing_occluded = gpu.acquire_texture(1, 1, OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE)
         return {AMBIENT_OCCLUSION_BINDING: self._nothing_occluded}

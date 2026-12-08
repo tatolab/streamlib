@@ -10,13 +10,22 @@ from __future__ import annotations
 import math
 import struct
 from pathlib import Path
+from typing import Any
 
 import numpy
 import pytest
-from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labelled, the_room
-from tatolab.scene import SceneState
+from scene_render_stand_ins import (
+    EditorViewInputs,
+    ValueInput,
+    a_camera_at,
+    a_scene_render,
+    kernel_labelled,
+    the_room,
+)
+from tatolab.scene import SceneState, scene_render_occlusion
 from tatolab.scene.scene_render_occlusion import (
     AMBIENT_OCCLUSION_BINDING,
+    OCCLUSION_FORMAT,
     NEARNESS_BINDING,
     NORMALS_BINDING,
     OCCLUSION_PUSH_CONSTANT_FORMAT,
@@ -106,15 +115,51 @@ def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_colou
     assert scan_kernel.draws[0]["push_constants"] == scan["push_constants"], "a still view scans the same"
 
 
-def test_turned_off_the_occlusion_is_not_drawn_and_the_dome_is_left_whole(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(ambient_occlusion=False)
+def test_turned_off_the_occlusion_is_not_drawn_its_targets_are_let_go_and_the_dome_is_left_whole(tmp_path: Path):
+    turned_on = ValueInput(True)
+    each_frame, ctx, states, _, _ = a_scene_render(ambient_occlusion=turned_on)
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
+    colour_kernel = ctx.gpu_full_access.kernels[0]
+    occlusion = colour_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
+    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
+    (scanned,) = scan_kernel.draws[-1]["color_targets"]
 
-    assert kernel_labelled(ctx, "scene-render-occlusion-scan").draws == []
-    assert kernel_labelled(ctx, "scene-render-occlusion-smoothing").draws == []
-    stand_in = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
+    turned_on.value = False
+    each_frame(ctx)
+
+    assert len(scan_kernel.draws) == 1 and len(kernel_labelled(ctx, "scene-render-occlusion-smoothing").draws) == 1
+    assert occlusion.closed and scanned.closed
+    stand_in = colour_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
     assert (stand_in.width, stand_in.height) == (1, 1)
+
+
+def test_a_gpu_refusing_the_occlusion_draws_the_picture_without_it_warning_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warned: "list[str]" = []
+    monkeypatch.setattr(scene_render_occlusion.log, "warning", lambda message, **attrs: warned.append(message))
+    each_frame, ctx, states, render, _ = a_scene_render()
+    acquire_texture = ctx.gpu_limited_access.acquire_texture
+    # The frame's normals and light are the first two of the format at its size.
+    granted = [2]
+
+    def refusing_the_occlusion(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
+        if (width, height, texture_format) == (64, 32, OCCLUSION_FORMAT):
+            if granted[0] == 0:
+                raise RuntimeError(f"the GPU refused a {texture_format} texture")
+            granted[0] -= 1
+        return acquire_texture(width, height, texture_format, *rest, **keywords)
+
+    monkeypatch.setattr(ctx.gpu_limited_access, "acquire_texture", refusing_the_occlusion)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert len(render.writes) == 2, "the picture is still drawn"
+    assert kernel_labelled(ctx, "scene-render-occlusion-scan").draws == []
+    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING].width == 1
+    assert warned == ["Scene Render draws without ambient occlusion at 64x32: the GPU refused a rgba16_float texture"]
 
 
 def test_the_editor_view_leaves_the_dome_whole(tmp_path: Path):

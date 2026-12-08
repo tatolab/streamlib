@@ -80,7 +80,7 @@ from .scene_render_frame_passes import (
     tone_map_pass,
 )
 from .scene_render_uploaded_drawing import UploadedDrawing
-from .scene_render_occlusion import OCCLUSION_TARGETS, AmbientOcclusion
+from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
@@ -558,7 +558,6 @@ def SceneRender(
             NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
             HDR_COLOUR: light_targets[HDR_COLOUR],
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
-            **OCCLUSION_TARGETS,
         }
     )
     pick_target: Any = None
@@ -726,7 +725,7 @@ def SceneRender(
         draw_the_passes(
             gpu,
             [
-                colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, None)),
+                colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, False)),
                 tone_map_pass(tone_map_kernel, editor_targets, target, view_size, exposure.get()),
             ],
         )
@@ -898,7 +897,9 @@ def SceneRender(
         # once: the shadows first, only in the frame after a change was taken up. The colour
         # pass clears the depth attachment the depth and normals pass drew, since a surface
         # partly see-through is drawn there and hides nothing behind it.
-        occluded = ambient_occlusion.get()
+        occlusion_passes = (
+            occlusion.passes(gpu, frame_targets, extent, view) if ambient_occlusion.get() else occlusion.turned_off()
+        )
         passes = [
             *shadows.pass_if_stale(draw_arguments, constants),
             FramePass(
@@ -912,13 +913,13 @@ def SceneRender(
                     "depth_target": frame_targets[DEPTH_ATTACHMENT],
                 },
             ),
-            *(occlusion.passes(frame_targets, extent, view) if occluded else []),
+            *occlusion_passes,
             colour_pass(
                 frame_targets,
                 extent,
                 constants,
                 draw_arguments,
-                occlusion.binding(gpu, frame_targets if occluded else None),
+                occlusion.binding(gpu, bool(occlusion_passes)),
             ),
             tone_map_pass(tone_map_kernel, frame_targets, render_texture, extent, exposure.get()),
         ]
