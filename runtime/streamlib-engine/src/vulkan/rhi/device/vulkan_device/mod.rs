@@ -342,7 +342,7 @@ impl HostVulkanQueueFamilySelection {
     }
 }
 
-/// Single-COLOR-aspect / every-mip / single-layer subresource range —
+/// Single-COLOR-aspect / every-mip / every-layer subresource range —
 /// every host-side surface-adapter-managed image fits this shape today.
 fn host_default_color_subresource_range() -> vk::ImageSubresourceRange {
     vk::ImageSubresourceRange {

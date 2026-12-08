@@ -192,6 +192,55 @@ fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_e
             );
         }
     }
+
+    // A whole-image copy carries every level of every face onto a twin cube.
+    let twin = Texture::from_vulkan(
+        HostVulkanTexture::new_device_local(&device, &cube_descriptor(SIDE)).expect("a twin"),
+    );
+    let mut recorder = RhiCommandRecorder::new(&device, "cube-copy").expect("a recorder");
+    recorder.begin().expect("the recording begins");
+    recorder
+        .record_copy_image_to_image(
+            &cube,
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            &twin,
+            VulkanLayout::UNDEFINED,
+        )
+        .expect("the copy of every face records");
+    recorder.submit_and_wait().expect("the copy runs");
+    for level in [0, level_count - 1] {
+        for (face, axis) in FACE_AXES.iter().enumerate() {
+            assert_close(
+                sampled_by_direction(&device, &sample, &twin, *axis, level),
+                FACE_COLOURS[face],
+                2,
+                &format!("the twin's face {face} along {axis:?} at level {level}"),
+            );
+        }
+    }
+
+    // A flat texture of the same extent and chain cannot take six faces.
+    let flat = Texture::from_vulkan(
+        HostVulkanTexture::new_device_local(
+            &device,
+            &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
+                .with_usage(sampled_usage())
+                .with_full_mip_chain(),
+        )
+        .expect("a flat chained texture"),
+    );
+    recorder.begin().expect("the recording begins");
+    let refusal = recorder
+        .record_copy_image_to_image(
+            &cube,
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            &flat,
+            VulkanLayout::UNDEFINED,
+        )
+        .expect_err("a copy from a cube onto a flat texture is refused")
+        .to_string();
+    recorder.abort_recording();
+    assert!(refusal.contains("every face onto its twin"), "{refusal}");
 }
 
 #[test]
@@ -217,6 +266,11 @@ fn a_cube_that_cannot_be_or_a_draw_that_would_discard_its_faces_is_refused_by_na
         &TextureDescriptor::new(16, 16, TextureFormat::Rgba8Unorm).with_cube_faces(),
     ));
     assert!(shared.contains("is a cube"), "{shared}");
+    let multi_planar = refusal_of(HostVulkanTexture::new_device_local(
+        &device,
+        &TextureDescriptor::new(16, 16, TextureFormat::Nv12).with_cube_faces(),
+    ));
+    assert!(multi_planar.contains("multi-planar"), "{multi_planar}");
 
     let cube = Texture::from_vulkan(
         HostVulkanTexture::new_device_local(&device, &cube_descriptor(16)).expect("a cube"),

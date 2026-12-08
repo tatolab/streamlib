@@ -104,10 +104,10 @@ impl BatchedGraphicsKernelDrawTarget {
         // UNDEFINED macOS surface as GENERAL would name a layout its image is
         // not in.
         let texture = self.registration.texture();
-        let chained = texture.mip_level_count() > 1
+        let has_levels_or_faces_the_draw_leaves_alone = texture.mip_level_count() > 1
             || texture.shape() == crate::core::rhi::TextureShape::Cube;
         let layout_at_the_start = || {
-            if chained {
+            if has_levels_or_faces_the_draw_leaves_alone {
                 self.registration.current_layout()
             } else {
                 self.registration.layout_a_reader_barriers_from()
@@ -120,7 +120,7 @@ impl BatchedGraphicsKernelDrawTarget {
             None => layout_at_the_start(),
         };
         if !self.keeps_what_it_holds || layout_now == VulkanLayout::UNDEFINED {
-            if chained {
+            if has_levels_or_faces_the_draw_leaves_alone {
                 return OffscreenAttachmentStart::ClearLevelTo {
                     value: clear_value,
                     layout_now,
