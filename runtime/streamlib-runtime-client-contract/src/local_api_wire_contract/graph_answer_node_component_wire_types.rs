@@ -53,7 +53,7 @@ pub struct GraphNodeComponentsOnTheWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_process_restarts: Option<HelperProcessRestartsOnTheWire>,
     /// The node's counters: the bags lost on its inbound links and refused and sent on its
-    /// output ports.
+    /// output ports, and the timings it reports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<NodeMetricsOnTheWire>,
     /// `true` on a node a removal is deleting.
@@ -163,8 +163,8 @@ pub struct HelperProcessRestartsOnTheWire {
     pub last_exit_reason: Option<String>,
 }
 
-/// A node's counters, each by the link or the port it counts on.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A node's counters, each by the link or the port it counts on, and the timings it reports.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct NodeMetricsOnTheWire {
     /// The bags lost on every inbound link, summed.
@@ -188,6 +188,20 @@ pub struct NodeMetricsOnTheWire {
     /// absent on a node never moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promoted_out_of_its_readers_islands: Option<FunctionNodePromotionOnTheWire>,
+    /// The timings the node reports, such as its frame and each pass of it, each averaged over
+    /// the last second, in the order the node first reported each; absent when it reports none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timings: Vec<NodeTimingOnTheWire>,
+}
+
+/// One timing a node reports, averaged over the last second.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodeTimingOnTheWire {
+    /// What the node timed, in its own words, such as `frame` or `shadow`.
+    pub name: String,
+    /// The average time it took over the last second, in milliseconds.
+    pub average_ms: f64,
 }
 
 /// What moved a function node out of its readers' islands into a process of its own.

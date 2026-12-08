@@ -38,8 +38,8 @@ pub use graph_answer_node_component_wire_types::{
     FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire, GraphNodeComponentsOnTheWire,
     HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
     NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
-    NodeStateOnTheWire, NodeThreadHandleOnTheWire, ShaderNodeFusedGroupOnTheWire,
-    WiredPropertyOnTheWire,
+    NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
+    ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, ConfigNodeReferenceEdgeOnTheWire,

@@ -22,11 +22,14 @@ const HELPER_PROCESS_LOSS_COUNT_BOARD_FUNCTION_NODE_STATE_SECTION: u32 = 4;
 /// The board section holding the helper's one function-node overrun entry.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_FUNCTION_NODE_OVERRUN_SECTION: u32 = 5;
 
+/// The board section holding the named timings the helper's node last reported.
+const HELPER_PROCESS_LOSS_COUNT_BOARD_NODE_TIMINGS_SECTION: u32 = 6;
+
 /// The key of one entry on a helper process's loss-count blackboard: an
 /// inbound-link slot, a declared output port by its index, the helper's step
 /// progress, its function-node call breadcrumb, the state of one stateful
-/// function node it calls, or the function node that overran its frame
-/// interval.
+/// function node it calls, the function node that overran its frame
+/// interval, or the named timings its node reported.
 ///
 /// The iceoryx2 type name is pinned for the reason
 /// [`DataChannelSampleUserHeader`](crate::DataChannelSampleUserHeader)'s is: the parent creates the board
@@ -71,6 +74,12 @@ impl HelperProcessLossCountBoardKey {
     /// The key of the helper's function-node overrun entry.
     pub const FUNCTION_NODE_OVERRUN: Self = Self {
         section: HELPER_PROCESS_LOSS_COUNT_BOARD_FUNCTION_NODE_OVERRUN_SECTION,
+        index_within_section: 0,
+    };
+
+    /// The key of the named timings the helper's node last reported.
+    pub const NODE_TIMINGS: Self = Self {
+        section: HELPER_PROCESS_LOSS_COUNT_BOARD_NODE_TIMINGS_SECTION,
         index_within_section: 0,
     };
 
@@ -235,6 +244,98 @@ impl HelperProcessFunctionNodeStateBoardEntry {
             return None;
         }
         self.state_values.get(..self.state_value_count as usize)
+    }
+}
+
+/// The most named timings one node's timings entry holds.
+pub const NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS: usize = 16;
+
+/// The most UTF-8 bytes one timing's name holds on a node's timings entry.
+pub const BYTES_ONE_NODE_TIMING_NAME_HOLDS: usize = 32;
+
+/// The named timings a helper's node last reported, each averaged over the last
+/// second, as its helper last wrote them: what its parent renders in `graph`'s
+/// `metrics`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, ZeroCopySend)]
+#[type_name("HelperProcessNodeTimingsBoardEntry")]
+#[repr(C)]
+pub struct HelperProcessNodeTimingsBoardEntry {
+    /// How many times the helper wrote this entry; zero before its first
+    /// write, when the entry holds no timings.
+    pub timings_writes: u64,
+    /// The machine's monotonic time the averages were taken at, in
+    /// nanoseconds: what the parent reads to stop showing them once the node
+    /// stops reporting.
+    pub taken_at_monotonic_ns: u64,
+    /// How many of `names` and `average_ms` hold a timing, in the order the
+    /// node first reported each.
+    pub timing_count: u32,
+    /// Always zero; keeps `names` 8-byte aligned.
+    pub reserved: u32,
+    /// Each timing's name in UTF-8, zero-padded; past `timing_count` always
+    /// zero.
+    pub names:
+        [[u8; BYTES_ONE_NODE_TIMING_NAME_HOLDS]; NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS],
+    /// Each timing's average over the last second, in milliseconds; past
+    /// `timing_count` always zero.
+    pub average_ms: [f64; NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS],
+}
+
+impl HelperProcessNodeTimingsBoardEntry {
+    /// Whether `name` fits an entry: 1 to [`BYTES_ONE_NODE_TIMING_NAME_HOLDS`]
+    /// bytes of UTF-8 with no zero byte, which would end it early when read.
+    pub fn holds_the_name(name: &str) -> bool {
+        !name.is_empty() && name.len() <= BYTES_ONE_NODE_TIMING_NAME_HOLDS && !name.contains('\0')
+    }
+
+    /// The entry holding `timings`, taken at `taken_at_monotonic_ns`, as its
+    /// `timings_writes`-th write; `None` when there are more timings than an
+    /// entry holds, or a name it does not hold (see [`Self::holds_the_name`]).
+    pub fn holding<'a>(
+        timings: impl IntoIterator<Item = (&'a str, f64)>,
+        taken_at_monotonic_ns: u64,
+        timings_writes: u64,
+    ) -> Option<Self> {
+        let mut entry = Self {
+            timings_writes,
+            taken_at_monotonic_ns,
+            ..Self::default()
+        };
+        for (index, (name, average_ms)) in timings.into_iter().enumerate() {
+            if index >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS
+                || !Self::holds_the_name(name)
+            {
+                return None;
+            }
+            entry.names[index][..name.len()].copy_from_slice(name.as_bytes());
+            entry.average_ms[index] = average_ms;
+            entry.timing_count = u32::try_from(index + 1).ok()?;
+        }
+        Some(entry)
+    }
+
+    /// Each timing the entry holds, by name, in the order the node first
+    /// reported it; empty before the helper's first write.
+    pub fn timings_written(&self) -> Vec<(String, f64)> {
+        if self.timings_writes == 0 {
+            return Vec::new();
+        }
+        let timing_count =
+            (self.timing_count as usize).min(NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS);
+        self.names[..timing_count]
+            .iter()
+            .zip(&self.average_ms[..timing_count])
+            .map(|(name, &average_ms)| {
+                let name_len = name
+                    .iter()
+                    .position(|&byte| byte == 0)
+                    .unwrap_or(name.len());
+                (
+                    String::from_utf8_lossy(&name[..name_len]).into_owned(),
+                    average_ms,
+                )
+            })
+            .collect()
     }
 }
 

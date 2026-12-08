@@ -17,6 +17,7 @@ mod node_failure;
 mod node_instance_component;
 mod node_metrics;
 mod node_ready_barrier_component;
+mod node_timings;
 mod out_of_process_link_wire_replies_component;
 mod out_of_process_link_wiring_component;
 mod pending_deletion_component;
@@ -58,6 +59,10 @@ pub use node_failure::{NodeFailure, NodeFailureCause};
 pub use node_instance_component::NodeInstanceComponent;
 pub use node_metrics::{LossCountsOfPortsInThisProcess, NodeLossCounts, NodeMetrics};
 pub use node_ready_barrier_component::{NodeReadyBarrierComponent, NodeReadyBarrierHandle};
+pub use node_timings::{
+    NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS, NodeTimingsAveragedOverASecond,
+    NodeTimingsReportedInThisProcess, node_timings_taken_at_are_still_shown,
+};
 pub use out_of_process_link_wire_replies_component::{
     OutOfProcessLinkWireProgress, OutOfProcessLinkWireRepliesComponent,
 };

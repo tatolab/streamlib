@@ -42,8 +42,9 @@ use streamlib_ipc_types::{
 use streamlib_ipc_types::{
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
-    OutputPortBagCountBoardEntry, StreamClockBoardEntry, StreamClockBoardKey,
+    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
+    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, StreamClockBoardEntry,
+    StreamClockBoardKey,
 };
 
 /// Nodes a channel or notify service admits per subscriber or notifier slot.
@@ -403,6 +404,9 @@ impl Iceoryx2Node {
                 );
             creator = creator.add_with_default::<HelperProcessFunctionNodeOverrunBoardEntry>(
                 HelperProcessLossCountBoardKey::FUNCTION_NODE_OVERRUN,
+            );
+            creator = creator.add_with_default::<HelperProcessNodeTimingsBoardEntry>(
+                HelperProcessLossCountBoardKey::NODE_TIMINGS,
             );
             for &breadcrumb_number in &stateful_function_node_breadcrumb_numbers {
                 creator = creator.add_with_default::<HelperProcessFunctionNodeStateBoardEntry>(

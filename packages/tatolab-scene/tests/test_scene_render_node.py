@@ -28,6 +28,7 @@ from scene_render_stand_ins import (
     uploaded,
 )
 from tatolab.scene import SceneRender, SceneState, _native
+from tatolab.scene.scene_render_timings import SCENE_RENDER_TIMED_PARTS
 from tatolab.scene.scene_render_shaders import (
     CARD_IMAGE_SLOTS,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
@@ -99,6 +100,42 @@ def test_a_stage_with_nothing_to_draw_draws_three_corners_the_vertex_stage_puts_
     corner_count = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[-3]
     assert corner_count == 0, "the vertex stage draws no corner past the scene's"
     assert len(render.writes) == 1
+
+
+def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    each_frame(ctx)
+    assert [name for name, _ in ctx.timings] == ["whole frame"], (
+        "a frame with nothing to draw reports its whole time alone"
+    )
+
+    ctx.timings.clear()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    first = [name for name, _ in ctx.timings]
+    assert first == [
+        "take_up", "cards", "view and index buffer", "colour draw", "depth draw", "depth copy",
+        "whole frame",
+    ]
+    assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
+    assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
+
+    ctx.timings.clear()
+    each_frame(ctx)
+    assert [name for name, _ in ctx.timings] == [
+        "cards", "view and index buffer", "colour draw", "depth draw", "depth copy", "whole frame"
+    ], "the scene is taken up once, so later frames report no take_up"
+
+
+def test_a_frame_with_a_view_camera_reports_its_editor_view_time(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    names = [name for name, _ in ctx.timings]
+    assert names[-2:] == ["editor view", "whole frame"]
 
 
 def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_storage_texture(tmp_path: Path):

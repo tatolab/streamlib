@@ -220,6 +220,7 @@ class ContextStandIn:
         self.ready_reports = 0
         self.time = 0
         self.contents_reports: "list[Any]" = []
+        self.timings: "list[tuple[str, float]]" = []
 
     def report_not_ready(self, reason: str, **keywords: Any) -> None:
         del keywords
@@ -230,6 +231,9 @@ class ContextStandIn:
 
     def report_contents(self, rows: Any) -> None:
         self.contents_reports.append(rows)
+
+    def report_timing(self, name: str, milliseconds: float) -> None:
+        self.timings.append((name, milliseconds))
 
 
 class EditorViewInputs:

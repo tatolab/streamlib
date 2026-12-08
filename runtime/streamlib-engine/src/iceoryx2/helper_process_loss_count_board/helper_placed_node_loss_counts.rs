@@ -11,6 +11,8 @@ use streamlib_ipc_types::{
 };
 
 use crate::core::error::{Error, Result};
+use crate::core::graph::node_timings_taken_at_are_still_shown;
+use crate::core::media_clock::MediaClock;
 
 use super::{
     HelperProcessLossCountBoard, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
@@ -351,6 +353,30 @@ impl HelperPlacedNodeLossCounts {
             .lock()
             .as_ref()
             .map(HelperProcessLossCountBoard::step_progress_entry)
+    }
+
+    /// The named timings the current spawn's helper last wrote for its node,
+    /// in the order the node first reported each; empty before any spawn's
+    /// board exists, before the node reports one, and once it has stopped
+    /// reporting.
+    pub fn node_timings_its_helper_wrote(&self) -> Vec<(String, f64)> {
+        self.node_timings_its_helper_wrote_at(MediaClock::now().as_nanos() as u64)
+    }
+
+    /// [`Self::node_timings_its_helper_wrote`] at `now_monotonic_ns`.
+    pub fn node_timings_its_helper_wrote_at(&self, now_monotonic_ns: u64) -> Vec<(String, f64)> {
+        let Some(entry) = self
+            .board
+            .lock()
+            .as_ref()
+            .map(HelperProcessLossCountBoard::node_timings_entry)
+        else {
+            return Vec::new();
+        };
+        if !node_timings_taken_at_are_still_shown(entry.taken_at_monotonic_ns, now_monotonic_ns) {
+            return Vec::new();
+        }
+        entry.timings_written()
     }
 
     /// What the current spawn's helper last wrote on its function-node overrun

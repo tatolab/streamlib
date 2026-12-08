@@ -3,6 +3,12 @@
 
 use std::collections::BTreeMap;
 
+use streamlib_ipc_types::{
+    BYTES_ONE_NODE_TIMING_NAME_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
+};
+
+use crate::core::graph::{NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS};
+
 use super::*;
 
 fn slot_and_generation(
@@ -529,4 +535,80 @@ fn an_output_port_keeps_its_generation_while_it_has_a_link_and_takes_a_new_one_a
         first_channel,
         "a reopened channel is a new wiring"
     );
+}
+
+/// Fail-without-fix: drop the node-timings entry from the board, write each
+/// report as it comes, or keep showing the last averages once reports stop,
+/// and the parent reads no timing, the last frame's, or a stale one.
+#[test]
+fn the_parent_reads_each_named_timing_averaged_over_the_second_its_helper_wrote() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&["render"], &[]);
+    let counts = HelperPlacedNodeLossCounts::default();
+    counts.hold_the_board_of_this_spawn(board);
+    let second = NODE_TIMINGS_AVERAGED_OVER_NS;
+
+    writer.note_a_node_timing_at("frame", 10.0, 0).unwrap();
+    writer.note_a_node_timing_at("shadow", 2.0, 0).unwrap();
+    writer
+        .note_a_node_timing_at("frame", 14.0, second / 2)
+        .unwrap();
+    assert!(
+        counts
+            .node_timings_its_helper_wrote_at(second / 2)
+            .is_empty(),
+        "nothing is written before the first second ends"
+    );
+
+    writer.note_a_node_timing_at("shadow", 4.0, second).unwrap();
+    assert_eq!(
+        counts.node_timings_its_helper_wrote_at(second),
+        vec![("frame".to_string(), 12.0), ("shadow".to_string(), 3.0)],
+        "each name's reports are averaged, in the order each was first reported"
+    );
+
+    writer
+        .note_a_node_timing_at("shadow", 1.0, second * 2)
+        .unwrap();
+    assert_eq!(
+        counts.node_timings_its_helper_wrote_at(second * 2),
+        vec![("shadow".to_string(), 1.0)],
+        "a name not reported in the last second is not shown with a stale average"
+    );
+
+    assert!(
+        counts
+            .node_timings_its_helper_wrote_at(second * 2 + NODE_TIMINGS_SHOWN_FOR_NS + 1)
+            .is_empty(),
+        "a node that stopped reporting shows no stale averages"
+    );
+}
+
+#[test]
+fn a_helper_refuses_a_node_timing_its_board_cannot_hold() {
+    let (_board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    assert!(writer.note_a_node_timing_at("", 1.0, 0).is_err());
+    assert!(
+        writer
+            .note_a_node_timing_at(&"n".repeat(BYTES_ONE_NODE_TIMING_NAME_HOLDS + 1), 1.0, 0)
+            .is_err()
+    );
+    assert!(writer.note_a_node_timing_at("frame\0x", 1.0, 0).is_err());
+    assert!(writer.note_a_node_timing_at("frame", -1.0, 0).is_err());
+    assert!(writer.note_a_node_timing_at("frame", f64::NAN, 0).is_err());
+    for pass in 0..NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS {
+        writer
+            .note_a_node_timing_at(&format!("pass {pass}"), 1.0, 0)
+            .unwrap();
+    }
+    assert!(
+        writer
+            .note_a_node_timing_at("one too many", 1.0, 0)
+            .is_err(),
+        "a name past the names an entry holds is refused"
+    );
+    writer
+        .note_a_node_timing_at("pass 3", 1.0, 0)
+        .expect("a name already reported is still taken");
 }

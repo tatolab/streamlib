@@ -10,6 +10,10 @@ in its own process: a change of the override layer is made on the open stage wit
 scene file again, and each attribute a wire drives is driven the same way. Each change lays the
 stage's drawing out again as the vertices and textures its shaders read, and every frame draws
 the whole scene in one draw for each picture.
+
+Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
+a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
+node's metrics averaged over the last second.
 """
 
 from __future__ import annotations
@@ -49,6 +53,7 @@ from tatolab.stream import (
 from . import _native
 from .scene_render_face_points import FacePoints
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
+from .scene_render_timings import timed
 from .scene_render_shaders import (
     CARD_IMAGE_SLOTS,
     FACE_POINT_COUNT_SHIFT,
@@ -876,6 +881,11 @@ def SceneRender(
         }
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        with timed(ctx, "whole frame"):
+            draw_one_frame(ctx)
+
+    def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        """Draw this frame, reporting the time each part of it takes."""
         nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
         nonlocal depth_targets_refused, pick_taken, picked
         camera = view_camera.get()
@@ -894,7 +904,8 @@ def SceneRender(
             return
         if newest != refused and (opened is None or newest != opened.state):
             try:
-                take_up(ctx, newest)
+                with timed(ctx, "take_up"):
+                    take_up(ctx, newest)
             except (ValueError, LookupError, RuntimeError) as failure:
                 # A RuntimeError is the GPU refusing a texture the drawing needs.
                 refused = newest
@@ -932,31 +943,39 @@ def SceneRender(
                 if replaced is not None:
                     replaced.close()
             depth_attachment, drawn_depth = new_attachment, new_drawn_depth
-        take_up_the_cards(ctx)
-        view = drawing_textures.view(frame_width, frame_height, opened.framed)
-        constants = push_constants(
-            drawing_textures, view, exposure.get(), card_slots, held_face_points.count
-        )
-        draw_arguments = {
-            **drawn_this_frame,
-            "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
-        }
-        render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-        depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-        for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):
-            kernel.draw(
-                **draw_arguments,
-                color_targets=[target],
-                extent=(frame_width, frame_height),
-                push_constants=constants,
-                depth_target=depth_attachment,
+        with timed(ctx, "cards"):
+            take_up_the_cards(ctx)
+        with timed(ctx, "view and index buffer"):
+            view = drawing_textures.view(frame_width, frame_height, opened.framed)
+            constants = push_constants(
+                drawing_textures, view, exposure.get(), card_slots, held_face_points.count
             )
-        gpu.copy_surface_to_surface(drawn_depth.surface_id, depth_texture)
+            draw_arguments = {
+                **drawn_this_frame,
+                "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
+            }
+            render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
+            depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
+        for kernel, target, part in (
+            (colour_kernel, render_texture, "colour draw"),
+            (depth_kernel, drawn_depth, "depth draw"),
+        ):
+            with timed(ctx, part):
+                kernel.draw(
+                    **draw_arguments,
+                    color_targets=[target],
+                    extent=(frame_width, frame_height),
+                    push_constants=constants,
+                    depth_target=depth_attachment,
+                )
+        with timed(ctx, "depth copy"):
+            gpu.copy_surface_to_surface(drawn_depth.surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:
             return
-        contents = draw_the_editor_view(ctx, camera)
+        with timed(ctx, "editor view"):
+            contents = draw_the_editor_view(ctx, camera)
         if contents is not None:
             report(ctx, contents)
 
