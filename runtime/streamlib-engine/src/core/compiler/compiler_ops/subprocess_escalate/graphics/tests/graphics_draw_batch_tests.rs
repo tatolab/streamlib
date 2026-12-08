@@ -103,7 +103,8 @@ fn the_two_pass_kernels(
 /// second reads the first's pixels, not the cleared or stale contents of the
 /// intermediate, so the barrier between the passes inside the one command
 /// buffer carried the first pass's writes to the second pass's reads. Each
-/// target's layout is published as the recording left it.
+/// target's layout is published as the recording left it, and the response
+/// says how long the GPU spent on each pass.
 #[test]
 fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -143,7 +144,19 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
     )
     .expect("must produce a response");
     match response {
-        EscalateResponse::Ok(ok) => assert_eq!(ok.request_id, "run-two-passes"),
+        EscalateResponse::Ok(ok) => {
+            assert_eq!(ok.request_id, "run-two-passes");
+            // A queue may write no timestamps, which leaves the times out.
+            if let Some(times) = &ok.gpu_time_of_each_draw_ms {
+                assert_eq!(times.len(), 2, "one GPU time per draw: {times:?}");
+                assert!(
+                    times
+                        .iter()
+                        .all(|ms| ms.is_finite() && *ms >= 0.0 && *ms < 1000.0),
+                    "each pass takes the GPU well under a second: {times:?}"
+                );
+            }
+        }
         other => panic!("the batch failed: {other:?}"),
     }
 

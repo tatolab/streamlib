@@ -336,19 +336,24 @@ impl HelperProcessGpuExchangeClient {
     ///
     /// Returns when the parent's draws have retired: the batch is synchronous
     /// host-side, so every colour target's pixels are visible on return and no
-    /// timeline value crosses back for this side to wait on.
+    /// timeline value crosses back for this side to wait on. Hands back how
+    /// long the GPU spent on each draw, in milliseconds and the batch's order,
+    /// or `None` when the parent's queue writes no timestamps.
     pub(crate) fn run_graphics_draw_batch(
         &self,
         python: Python<'_>,
         draws: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
+    ) -> PyResult<Option<Vec<f64>>> {
         let op = PyDict::new(python);
         op.set_item("op", "run_graphics_draw_batch")?;
         op.set_item("draws", draws)?;
         let run_response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         self.note_the_texture_layouts_a_run_left(&run_response);
-        Ok(())
+        Ok(run_response
+            .get_item("gpu_time_of_each_draw_ms")
+            .ok()
+            .and_then(|times| times.extract::<Vec<f64>>().ok()))
     }
 
     /// Build a ray-tracing kernel in the parent and take back its id plus the

@@ -60,8 +60,8 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     each_frame(ctx)
 
     colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    assert colour_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
-    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float"]
+    assert colour_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm"]
+    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float"]
     (vertices,) = geometry(ctx, "vertex")
     indices, editor_indices = geometry(ctx, "index")
     for kernel in (colour_kernel, depth_kernel):
@@ -120,8 +120,8 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     each_frame(ctx)
     first = [name for name, _ in ctx.timings]
     assert first == [
-        "take_up", "cards", "view and index buffer", "colour and depth draw", "depth copy",
-        "whole frame",
+        "take_up", "cards", "view and index buffer", "frame passes", "depth and normals",
+        "colour", "tone map", "depth copy", "whole frame",
     ]
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
     assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
@@ -129,19 +129,20 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     ctx.timings.clear()
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
-        "cards", "view and index buffer", "colour and depth draw", "depth copy", "whole frame"
+        "cards", "view and index buffer", "frame passes", "depth and normals", "colour",
+        "tone map", "depth copy", "whole frame",
     ], "the scene is taken up once, so later frames report no take_up"
 
 
-def test_each_frame_draws_its_colour_and_depth_passes_in_one_batch(tmp_path: Path):
+def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    assert ctx.gpu_limited_access.batches == [[colour_kernel, depth_kernel]] * 2, (
-        "each frame hands the engine its colour then its depth pass as one batch"
+    colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    assert ctx.gpu_limited_access.batches == [[depth_kernel, colour_kernel, tone_map_kernel]] * 2, (
+        "each frame hands the engine its depth and normals, colour and tone map passes as one batch"
     )
 
 
@@ -163,7 +164,7 @@ def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_stora
 
     _, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     (draw,) = depth_kernel.draws
-    (drawn,) = draw["color_targets"]
+    drawn, _normals = draw["color_targets"]
     assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
     ((copied_from, handed_on),) = ctx.gpu_limited_access.copies
     assert copied_from == drawn.surface_id

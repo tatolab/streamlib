@@ -9,7 +9,8 @@ The node opens the same stage the Scene node linked to it holds, from the `Scene
 in its own process: a change of the override layer is made on the open stage without reading the
 scene file again, and each attribute a wire drives is driven the same way. Each change lays the
 stage's drawing out again as the vertices and textures its shaders read, and every frame draws
-the whole scene in one draw for each picture.
+the whole scene in one draw for each pass of a picture, its passes submitted together as
+`scene_render_frame_passes` lays them out.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -25,8 +26,6 @@ import time
 import weakref
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable
-
-import numpy
 
 from tatolab.stream import (
     ColorInfo,
@@ -60,6 +59,23 @@ from .scene_render_environment import (
     EnvironmentLight,
 )
 from .scene_render_face_points import FacePoints
+from .scene_render_frame_passes import (
+    DEPTH_ATTACHMENT,
+    DRAWN_AND_READ_USAGE,
+    HDR_COLOUR,
+    HDR_COLOUR_FORMAT,
+    NEARNESS,
+    NORMALS,
+    NORMALS_FORMAT,
+    SHOWN_AS_IT_ARRIVES,
+    SHOWN_AS_IT_ARRIVES_FORMAT,
+    FramePass,
+    PassTargets,
+    create_tone_map_kernel,
+    draw_the_passes,
+    report_the_passes,
+    tone_map_pass,
+)
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
@@ -132,11 +148,8 @@ COLOUR_BLEND = {
     "dst_alpha_factor": "one_minus_src_alpha",
 }
 
-#: The colour picture: the shader writes sRGB-encoded values into a unorm texture.
+#: The colour picture: the tone map writes sRGB-encoded values into a unorm texture.
 SCENE_RENDER_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
-
-#: The largest finite 32-bit float.
-FLOAT32_LARGEST = float(numpy.finfo(numpy.float32).max)
 
 #: How often a Scene Render draws a frame.
 SCENE_RENDER_INTERVAL_MS = 16
@@ -197,17 +210,14 @@ class _OpenedStage:
 def push_constants(
     textures: Any,
     view: Any,
-    exposure: float,
     card_slots: "tuple[int, int]" = (0, 0),
     face_point_count: int = 0,
 ) -> bytes:
-    """The block both passes read for a picture of `textures` drawn through `view`, as
-    `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands it back,
-    with `card_slots` mapping each camera card to the image slot it draws from and
+    """The block every pass drawing the scene reads for a picture of `textures` drawn through
+    `view`, as `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands
+    it back, with `card_slots` mapping each camera card to the image slot it draws from and
     `face_point_count` the face points bound."""
     clip_columns, eye, forward, near, far, orthographic = view
-    # A 32-bit float holds the exposure the shaders scale by; a larger one is as bright as any.
-    exposure = min(max(exposure, 0.0), FLOAT32_LARGEST)
     flags = (
         (FLAG_ORTHOGRAPHIC if orthographic else 0)
         | (FLAG_Z_UP if textures.z_up else 0)
@@ -224,7 +234,6 @@ def push_constants(
         near,
         far,
         flags,
-        exposure,
         textures.corner_count,
         *card_slots,
     )
@@ -452,8 +461,12 @@ def SceneRender(
     that arrived cannot be opened or followed, it reports itself not ready, saying why, and
     draws on the last stage it could follow, if it had one.
 
+    Each picture is drawn into a 16-bit float target and tone mapped into the 8-bit sRGB one
+    handed on, by `exposure` and the Khronos PBR Neutral curve, so light brighter than white rolls
+    off instead of clipping; a camera card's video is shown as it arrives.
+
     While `view_camera` is set it also draws `editor_view` and reports the `EditorView` row; a
-    GPU that refuses the editor view's depth target skips that view alone, warning once. A new
+    GPU that refuses the editor view's targets skips that view alone, warning once. A new
     `pick_at` draws the pick pass, which drops what the colour pass drops, and reads back the
     mesh drawn at its pixel.
 
@@ -471,7 +484,7 @@ def SceneRender(
         "samplers": {"atlas": {**TRILINEAR, "anisotropy": ATLAS_ANISOTROPY}},
     }
     colour_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[RENDER_TEXTURE_FORMAT],
+        color_attachment_formats=[HDR_COLOUR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],
         fragment_source=SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
         color_blend=COLOUR_BLEND,
         label="scene-render-colour",
@@ -481,7 +494,7 @@ def SceneRender(
         },
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[DEPTH_TEXTURE_FORMAT],
+        color_attachment_formats=[DEPTH_TEXTURE_FORMAT, NORMALS_FORMAT],
         fragment_source=SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
         label="scene-render-depth",
         **kernel_arguments,
@@ -492,12 +505,31 @@ def SceneRender(
         label="scene-render-pick",
         **kernel_arguments,
     )
+    tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
     atlas_kernels = AtlasKernels(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
-    editor_depth_attachment: Any = None
+    # What a picture's light is drawn into before the tone map: its depth attachment, the light
+    # and the share of it shown as it arrives.
+    light_targets = {
+        DEPTH_ATTACHMENT: (DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE),
+        HDR_COLOUR: (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE),
+        SHOWN_AS_IT_ARRIVES: (SHOWN_AS_IT_ARRIVES_FORMAT, DRAWN_AND_READ_USAGE),
+    }
+    editor_targets = PassTargets(light_targets)
+    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
+    # out as the `depth` picture.
+    frame_targets = PassTargets(
+        {
+            DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
+            NEARNESS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
+            NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
+            HDR_COLOUR: light_targets[HDR_COLOUR],
+            SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
+        }
+    )
     pick_target: Any = None
     # The editor view's size the GPU last refused a depth target at, which the node warned about.
     editor_size_refused: "tuple[int, int] | None" = None
@@ -521,10 +553,8 @@ def SceneRender(
     held_face_points = FacePoints()
     played_camera = CameraTimeSamplesPlayed()
     warned_cards: "set[str]" = set()
-    depth_attachment: Any = None
-    drawn_depth: Any = None
-    # Whether the GPU refused the depth targets at the frame's size, which the node reported.
-    depth_targets_refused = False
+    # Whether the GPU refused the frame's targets at its size, which the node reported.
+    frame_targets_refused = False
     # The newest state that arrived, and the last one that could not open, which is not tried
     # again until another arrives.
     newest: "SceneState | None" = None
@@ -575,20 +605,6 @@ def SceneRender(
                     f"Scene Render draws without the texture it cannot read: {texture}: {reason}"
                 )
 
-    def acquire_the_depth_targets(gpu: Any, frame_width: int, frame_height: int) -> "tuple[Any, Any]":
-        """The depth attachment and the target depth is drawn into, at the frame's size; raises
-        `RuntimeError`, holding neither, when the GPU refuses either."""
-        attachment = gpu.acquire_texture(
-            frame_width, frame_height, DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE
-        )
-        try:
-            return attachment, gpu.acquire_texture(
-                frame_width, frame_height, DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE
-            )
-        except BaseException:
-            attachment.close()
-            raise
-
     def mesh_drawn_at(
         gpu: Any,
         view_size: "tuple[int, int]",
@@ -610,7 +626,7 @@ def SceneRender(
             color_targets=[pick_target],
             extent=view_size,
             push_constants=constants,
-            depth_target=editor_depth_attachment,
+            depth_target=editor_targets[DEPTH_ATTACHMENT],
         )
         column = min(max(int(pick.x), 0), view_size[0] - 1)
         row = min(max(int(pick.y), 0), view_size[1] - 1)
@@ -645,46 +661,37 @@ def SceneRender(
     ) -> "list[dict[str, Any]] | None":
         """Draw `editor_view` from `camera` and take up a new `pick_at`, handing back the
         contents to report; `None` where the GPU refuses the view's depth target."""
-        nonlocal editor_depth_attachment, editor_size_refused, pick_taken, picked
+        nonlocal editor_size_refused, pick_taken, picked
         gpu = ctx.gpu_limited_access
         view_size = (view_width.get(), view_height.get())
-        if editor_depth_attachment is None or (
-            editor_depth_attachment.width,
-            editor_depth_attachment.height,
-        ) != view_size:
-            try:
-                attachment = gpu.acquire_texture(
-                    *view_size, DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE
+        try:
+            editor_targets.fit(gpu, *view_size)
+        except RuntimeError as refusal:
+            if editor_size_refused != view_size:
+                editor_size_refused = view_size
+                log.warning(
+                    f"Scene Render cannot draw its editor view at {view_size[0]}x{view_size[1]}: {refusal}"
                 )
-            except RuntimeError as refusal:
-                if editor_size_refused != view_size:
-                    editor_size_refused = view_size
-                    log.warning(
-                        f"Scene Render cannot draw its editor view at {view_size[0]}x{view_size[1]}: {refusal}"
-                    )
-                return None
-            if editor_depth_attachment is not None:
-                editor_depth_attachment.close()
-            editor_depth_attachment, editor_size_refused = attachment, None
+            return None
+        editor_size_refused = None
         camera_numbers = list(camera.numbers)
         field_of_view = view_field_of_view.get()
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
             *view_size, camera_numbers, field_of_view
         )
-        constants = push_constants(
-            drawing_textures, view, exposure.get(), card_slots, held_face_points.count
-        )
+        constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
         draw_arguments = {
             **drawn_this_frame,
             "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
         }
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
-        colour_kernel.draw(
-            **lit(draw_arguments),
-            color_targets=[target],
-            extent=view_size,
-            push_constants=constants,
-            depth_target=editor_depth_attachment,
+        # Its passes' times are left out: the stage camera's picture reports under their names.
+        draw_the_passes(
+            gpu,
+            [
+                colour_pass(editor_targets, view_size, constants, draw_arguments),
+                tone_map_pass(tone_map_kernel, editor_targets, target, view_size, exposure.get()),
+            ],
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         pick = pick_at.get()
@@ -710,9 +717,26 @@ def SceneRender(
             properties["shown"] = placement_of(shown_path)
         return [{"path": EDITOR_VIEW_ROW_PATH, "kind": EDITOR_VIEW_ROW_KIND, "properties": properties}]
 
-    def lit(draw_arguments: "dict[str, Any]") -> "dict[str, Any]":
-        """`draw_arguments` as the colour pass draws with them: the dome light's light bound."""
-        return {**draw_arguments, "bindings": {**draw_arguments["bindings"], **lit_by}}
+    def colour_pass(
+        targets: PassTargets,
+        extent: "tuple[int, int]",
+        constants: bytes,
+        draw_arguments: "dict[str, Any]",
+    ) -> FramePass:
+        """The pass drawing the scene's light into `targets`, with the dome light's light bound
+        beside `draw_arguments`."""
+        return FramePass(
+            "colour",
+            colour_kernel,
+            {
+                **draw_arguments,
+                "bindings": {**draw_arguments["bindings"], **lit_by},
+                "color_targets": [targets[HDR_COLOUR], targets[SHOWN_AS_IT_ARRIVES]],
+                "extent": extent,
+                "push_constants": constants,
+                "depth_target": targets[DEPTH_ATTACHMENT],
+            },
+        )
 
     def report(ctx: RuntimeContextLimitedAccess, contents: "list[dict[str, Any]] | None") -> None:
         nonlocal reported
@@ -771,8 +795,7 @@ def SceneRender(
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
-        nonlocal depth_targets_refused, pick_taken, picked
+        nonlocal newest, opened, refused, drawn, frame_targets_refused, pick_taken, picked
         camera = view_camera.get()
         if camera is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
@@ -806,27 +829,18 @@ def SceneRender(
             return False
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
-        if depth_attachment is None or (depth_attachment.width, depth_attachment.height) != (
-            frame_width,
-            frame_height,
-        ):
-            # Both are acquired before either is replaced: a refusal leaves both and skips a frame.
-            try:
-                new_attachment, new_drawn_depth = acquire_the_depth_targets(
-                    gpu, frame_width, frame_height
-                )
-            except RuntimeError as refusal:
-                depth_targets_refused = True
-                ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal}")
-                return False
-            if depth_targets_refused:
-                depth_targets_refused = False
-                if refused is None:
-                    ctx.report_ready()
-            for replaced in (depth_attachment, drawn_depth):
-                if replaced is not None:
-                    replaced.close()
-            depth_attachment, drawn_depth = new_attachment, new_drawn_depth
+        # Every target is acquired before any is replaced: a refusal leaves them all and skips a
+        # frame.
+        try:
+            frame_targets.fit(gpu, frame_width, frame_height)
+        except RuntimeError as refusal:
+            frame_targets_refused = True
+            ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal}")
+            return False
+        if frame_targets_refused:
+            frame_targets_refused = False
+            if refused is None:
+                ctx.report_ready()
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
@@ -834,31 +848,37 @@ def SceneRender(
                 play_camera_time_samples.get(), opened.stage, drawing_textures.camera_path
             )
             view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world)
-            constants = push_constants(
-                drawing_textures, view, exposure.get(), card_slots, held_face_points.count
-            )
+            constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
             draw_arguments = {
                 **drawn_this_frame,
                 "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
             }
             render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
             depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-        # Both passes are recorded into one submission the engine waits on once.
-        with timed(ctx, "colour and depth draw"), gpu.graphics_draw_batch() as frame:
-            for kernel, target, arguments in (
-                (colour_kernel, render_texture, lit(draw_arguments)),
-                (depth_kernel, drawn_depth, draw_arguments),
-            ):
-                frame.draw(
-                    kernel,
-                    **arguments,
-                    color_targets=[target],
-                    extent=(frame_width, frame_height),
-                    push_constants=constants,
-                    depth_target=depth_attachment,
-                )
+        extent = (frame_width, frame_height)
+        # The passes in the order they draw, recorded into one submission the engine waits on
+        # once. The colour pass clears the depth attachment the depth and normals pass drew,
+        # since a surface partly see-through is drawn there and hides nothing behind it.
+        passes = [
+            FramePass(
+                "depth and normals",
+                depth_kernel,
+                {
+                    **draw_arguments,
+                    "color_targets": [frame_targets[NEARNESS], frame_targets[NORMALS]],
+                    "extent": extent,
+                    "push_constants": constants,
+                    "depth_target": frame_targets[DEPTH_ATTACHMENT],
+                },
+            ),
+            colour_pass(frame_targets, extent, constants, draw_arguments),
+            tone_map_pass(tone_map_kernel, frame_targets, render_texture, extent, exposure.get()),
+        ]
+        with timed(ctx, "frame passes"):
+            timed_passes = draw_the_passes(gpu, passes)
+        report_the_passes(ctx, timed_passes)
         with timed(ctx, "depth copy"):
-            gpu.copy_surface_to_surface(drawn_depth.surface_id, depth_texture)
+            gpu.copy_surface_to_surface(frame_targets[NEARNESS].surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:

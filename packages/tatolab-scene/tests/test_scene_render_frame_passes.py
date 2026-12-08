@@ -1,0 +1,173 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render draws each picture as passes submitted together: the scene's depth and normals,
+its light into a 16-bit float target, and a tone map by exposure into the 8-bit sRGB picture
+handed on; each pass reports the GPU's time under its name."""
+
+from __future__ import annotations
+
+import math
+import struct
+from pathlib import Path
+
+from scene_render_stand_ins import (
+    ContextStandIn,
+    EditorViewInputs,
+    GraphicsDrawBatchStandIn,
+    TextureStandIn,
+    a_camera_at,
+    a_scene_render,
+    the_room,
+)
+from tatolab.scene import SceneState
+from tatolab.scene.scene_render_frame_passes import (
+    FLOAT32_LARGEST,
+    HDR_COLOUR_BINDING,
+    SHOWN_AS_IT_ARRIVES_BINDING,
+    TONE_MAP_PUSH_CONSTANT_FORMAT,
+    FramePass,
+    PassTargets,
+    draw_the_passes,
+)
+
+
+def handed_on(ctx: ContextStandIn, texture: TextureStandIn) -> bool:
+    """Whether `texture` is one of the node's output pools', which its pictures are handed on in."""
+    return any(
+        texture is pooled
+        for _, textures, _ in ctx.gpu_limited_access.pools.values()
+        for pooled in textures
+    )
+
+
+def test_the_colour_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path: Path):
+    each_frame, ctx, states, render, depth = a_scene_render(exposure=2.0)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    assert tone_map_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
+    (prepass,) = depth_kernel.draws
+    (colour,) = colour_kernel.draws
+    (tone_map,) = tone_map_kernel.draws
+    nearness, normals = prepass["color_targets"]
+    assert (nearness.format, normals.format) == ("r32_float", "rgba16_float")
+    light, shown_as_it_arrives = colour["color_targets"]
+    assert (light.format, shown_as_it_arrives.format) == ("rgba16_float", "rgba8_unorm")
+    assert prepass["depth_target"] is colour["depth_target"], "one depth attachment, cleared by each"
+    assert tone_map["bindings"] == {
+        HDR_COLOUR_BINDING: light,
+        SHOWN_AS_IT_ARRIVES_BINDING: shown_as_it_arrives,
+    }
+    (picture,) = tone_map["color_targets"]
+    assert picture.format == "rgba8_unorm" and handed_on(ctx, picture)
+    assert len(render.writes) == 1
+    assert tone_map["vertex_count"] == 3 and tone_map["extent"] == (64, 32)
+    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"]) == (2.0,)
+    assert ctx.gpu_limited_access.copies[-1][0] == nearness.surface_id, "depth is the prepass's"
+    assert len(depth.writes) == 1
+
+
+def test_an_exposure_past_what_a_float_holds_tone_maps_as_the_brightest(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(exposure=1e40)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    (tone_map,) = ctx.gpu_full_access.kernels[3].draws
+    (exposure,) = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])
+    assert math.isclose(exposure, FLOAT32_LARGEST, rel_tol=1e-6)
+
+
+def test_each_pass_reports_the_gpus_time_under_its_name(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    timed = dict(ctx.timings)
+    for name in ("depth and normals", "colour", "tone map"):
+        assert timed[name] == GraphicsDrawBatchStandIn.DRAW_MS, name
+
+
+def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass_times(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    assert ctx.gpu_limited_access.batches == [
+        [depth_kernel, colour_kernel, tone_map_kernel],
+        [colour_kernel, tone_map_kernel],
+    ]
+    editor_light, _ = colour_kernel.draws[-1]["color_targets"]
+    assert (editor_light.width, editor_light.height) == (48, 36)
+    (picture,) = tone_map_kernel.draws[-1]["color_targets"]
+    assert handed_on(ctx, picture) and (picture.width, picture.height) == (48, 36)
+    assert len(editor.editor_view.writes) == 1
+    names = [name for name, _ in ctx.timings]
+    assert names.count("colour") == 1, "the stage camera's picture alone reports its passes"
+
+
+class RefusingGpu:
+    """A GPU that hands out textures of each format but `refused`."""
+
+    def __init__(self, refused: str) -> None:
+        self.refused = refused
+        self.handed_out: "list[HeldTexture]" = []
+
+    def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> "HeldTexture":
+        if texture_format == self.refused:
+            raise RuntimeError(f"the GPU refused a {texture_format} texture")
+        texture = HeldTexture(width, height)
+        self.handed_out.append(texture)
+        return texture
+
+
+class HeldTexture:
+    def __init__(self, width: int, height: int) -> None:
+        self.width, self.height, self.closed = width, height, False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_pass_targets_refused_at_a_new_size_keep_what_they_held():
+    targets = PassTargets({"a": ("rgba8_unorm", []), "b": ("rgba16_float", [])})
+    gpu = RefusingGpu(refused="none")
+    targets.fit(gpu, 8, 4)
+    held = dict(targets.held)
+    targets.fit(gpu, 8, 4)
+    assert targets.held == held, "the same size acquires nothing"
+
+    gpu.refused = "rgba16_float"
+    try:
+        targets.fit(gpu, 16, 4)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("a refusal raises")
+    assert targets.held == held and targets.size == (8, 4)
+    assert gpu.handed_out[-1].closed, "the texture acquired before the refusal is let go"
+    assert not any(texture.closed for texture in held.values())
+
+
+def test_a_batch_whose_queue_writes_no_timestamps_reports_no_pass_times():
+    class UntimedBatch(GraphicsDrawBatchStandIn):
+        def __exit__(self, *raised: object) -> None:
+            super().__exit__(*raised)
+            self.gpu_time_of_each_draw_ms = None
+
+    class UntimedGpu:
+        batches: "list[list[object]]" = []
+
+        def graphics_draw_batch(self) -> UntimedBatch:
+            return UntimedBatch(self.batches)
+
+    class Kernel:
+        def draw(self, **arguments: object) -> None:
+            pass
+
+    assert draw_the_passes(UntimedGpu(), [FramePass("one", Kernel(), {})]) == []
+

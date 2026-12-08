@@ -590,7 +590,8 @@ impl PythonGraphicsKernel {
             )?;
             let draws = PyList::new(python, [wire_entry])?;
             self.helper_process_exchange_client
-                .run_graphics_draw_batch(python, draws.as_any())
+                .run_graphics_draw_batch(python, draws.as_any())?;
+            Ok(())
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {

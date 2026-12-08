@@ -15,6 +15,7 @@ from __future__ import annotations
 import struct
 
 from . import _native
+from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_environment import (
     DFG_BINDING,
     IRRADIANCE_BINDING,
@@ -23,9 +24,9 @@ from .scene_render_environment import (
 )
 
 #: `float4 clip_column_0..3; float3 eye; uint light_count; float3 forward; uint
-#: first_material_texel; uint first_light_texel; float near; float far; uint flags; float
-#: exposure; uint corner_count; uint card_slots_0; uint card_slots_1;`, little-endian.
-SCENE_RENDER_PUSH_CONSTANT_FORMAT = "<16f3fI3fIIffIfIII"
+#: first_material_texel; uint first_light_texel; float near; float far; uint flags; uint
+#: corner_count; uint card_slots_0; uint card_slots_1;`, little-endian.
+SCENE_RENDER_PUSH_CONSTANT_FORMAT = "<16f3fI3fIIffIIII"
 SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FORMAT)
 
 #: `flags`: the camera is orthographic.
@@ -124,7 +125,6 @@ struct SceneRenderPushConstants {
     float near;
     float far;
     uint flags;
-    float exposure;
     uint corner_count;
     uint card_slots_0;
     uint card_slots_1;
@@ -200,10 +200,6 @@ float2 card_st(float2 texture_coordinates) {
 
 float srgb_to_linear(float c) {
     return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
-}
-
-float linear_to_srgb(float c) {
-    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }
 
 // A texture coordinate past an edge, read as `wrap` says: 0 repeat, 1 clamp, 2 mirror, 3 black.
@@ -712,22 +708,37 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
     return ((1.0 - fresnel) * diffuse / PI + specular) * radiance * n_dot_l;
 }
 
-float4 main(VertexToFragment fragment) : SV_Target0 {
+// What the colour pass draws: the light reaching the eye, linear and unscaled by exposure, and
+// how much of it is video shown as it arrives, each with the coverage the blend lays it over by.
+struct Drawn {
+    float4 light : SV_Target0;
+    float4 shown_as_it_arrives : SV_Target1;
+};
+
+Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
+    Drawn result;
+    result.light = float4(min(light, THE_HDR_BRIGHTEST), coverage);
+    result.shown_as_it_arrives = float4(shown_as_it_arrives, 0.0, 0.0, coverage);
+    return result;
+}
+
+Drawn main(VertexToFragment fragment) {
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     if (fragment.kind == GRID_KIND_OCCLUDER) {
         // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
         // behind it.
-        return float4(0.0, 0.0, 0.0, 0.0);
+        return drawn(float3(0.0, 0.0, 0.0), 0.0, 0.0);
     }
     if (fragment.card > 0) {
-        // A camera card or background shows its video as it arrives, sRGB-encoded as the
-        // picture is.
+        // A camera card or background shows its video as it arrives: the tone map passes it
+        // through, sRGB-encoded again as it came.
         float3 video = card_video(uint(fragment.card), card_st(fragment.texture_coordinates)).rgb;
-        return float4(video, 1.0);
+        return drawn(float3(srgb_to_linear(video.r), srgb_to_linear(video.g), srgb_to_linear(video.b)),
+                     1.0, 1.0);
     }
     if (fragment.card < 0) {
-        return float4(0.0, 0.0, 0.0, THE_CARD_SHADOW_OPACITY);
+        return drawn(float3(0.0, 0.0, 0.0), 0.0, THE_CARD_SHADOW_OPACITY);
     }
     float2 st = fragment.texture_coordinates;
     float3 base = fragment.display_color;
@@ -805,13 +816,12 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
         }
         colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
     }
-    colour = colour * view.exposure + emissive;
-    colour = saturate(colour);
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
-    return float4(linear_to_srgb(colour.r), linear_to_srgb(colour.g), linear_to_srgb(colour.b),
-                  blended_opacity(fragment));
+    return drawn(colour + emissive, 0.0, blended_opacity(fragment));
 }
 """.replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY)).replace(
+    "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
+).replace(
     "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)
 ).replace("THE_IRRADIANCE_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING + 1)).replace(
     "THE_DFG_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING + 2)
@@ -820,7 +830,13 @@ float4 main(VertexToFragment fragment) : SV_Target0 {
 ).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0")
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
-float main(VertexToFragment fragment) : SV_Target0 {
+// What the depth and normals pass draws: each pixel's nearness, and its surface's normal.
+struct DepthAndNormal {
+    float nearness : SV_Target0;
+    float4 normal : SV_Target1;
+};
+
+DepthAndNormal main(VertexToFragment fragment) {
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     // A card's shadow is how light falls, a background is behind everything, and an occluder
@@ -829,9 +845,15 @@ float main(VertexToFragment fragment) : SV_Target0 {
     // A surface mostly see-through is the depth of what shows through it.
     if (blended_opacity(fragment) < 0.5) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
+    DepthAndNormal result;
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
     // either projection.
-    return saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
+    result.nearness = saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
+    // In world space, turned to the side the eye sees, as the colour pass lights it.
+    float3 n = normalize(fragment.world_normal);
+    if (dot(n, towards_the_eye(fragment)) < 0.0) n = -n;
+    result.normal = float4(n, 1.0);
+    return result;
 }
 """
 

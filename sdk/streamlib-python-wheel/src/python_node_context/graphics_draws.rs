@@ -308,6 +308,9 @@ pub(super) struct GraphicsDrawBatchRecording {
     entered: bool,
     /// Set on leaving the scope, however it was left. A batch is not reusable.
     closed: bool,
+    /// How long the GPU spent on each draw, set once the batch has run, when
+    /// the GPU's queue writes timestamps.
+    gpu_time_of_each_draw_ms: Option<Vec<f64>>,
 }
 
 /// A frame's draws recorded as one: one request, one submission, one stall.
@@ -319,7 +322,8 @@ pub(super) struct GraphicsDrawBatchRecording {
 /// frame is not what the author wrote.
 ///
 /// Nothing about the synchronous contract changes: the scope returns when the
-/// GPU work has retired and every target's pixels are written.
+/// GPU work has retired and every target's pixels are written. Once it has,
+/// `gpu_time_of_each_draw_ms` says how long the GPU spent on each draw.
 #[pyclass(name = "GraphicsDrawBatch", module = "tatolab.stream", frozen)]
 pub(crate) struct PythonGraphicsDrawBatch {
     /// `None` means this helper was started without its GPU channels.
@@ -375,11 +379,26 @@ impl PythonGraphicsDrawBatch {
             recording.closed = true;
             std::mem::take(&mut recording.draws)
         };
-        if left_by_a_raise || recorded.is_empty() {
+        if left_by_a_raise {
             return Ok(false);
         }
-        self.run(python, recorded)?;
+        if recorded.is_empty() {
+            self.recording.lock().gpu_time_of_each_draw_ms = Some(Vec::new());
+            return Ok(false);
+        }
+        let gpu_time_of_each_draw_ms = self.run(python, recorded)?;
+        self.recording.lock().gpu_time_of_each_draw_ms = gpu_time_of_each_draw_ms;
         Ok(false)
+    }
+
+    /// How long the GPU spent on each draw of this batch, in milliseconds and
+    /// the order they were recorded, from the draw before it finishing, or
+    /// the batch starting, to this one finishing. `None` until the batch has
+    /// run, after a raise discarded it, or when the GPU's queue writes no
+    /// timestamps.
+    #[getter]
+    fn gpu_time_of_each_draw_ms(&self) -> Option<Vec<f64>> {
+        self.recording.lock().gpu_time_of_each_draw_ms.clone()
     }
 
     /// Add a draw of `kernel` to this batch; it takes what `kernel.draw()`
@@ -527,8 +546,13 @@ impl PythonGraphicsDrawBatch {
 }
 
 impl PythonGraphicsDrawBatch {
-    /// Send everything recorded as one op.
-    fn run(&self, python: Python<'_>, recorded: Vec<RecordedGraphicsDraw>) -> PyResult<()> {
+    /// Send everything recorded as one op, handing back how long the GPU spent
+    /// on each draw.
+    fn run(
+        &self,
+        python: Python<'_>,
+        recorded: Vec<RecordedGraphicsDraw>,
+    ) -> PyResult<Option<Vec<f64>>> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             for entry in &recorded {

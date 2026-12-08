@@ -27,7 +27,9 @@ CHAINED_USAGE = ["render_attachment", "texture_binding"]
 #: The binding the copy into level 0 reads the written atlas through.
 STAGED_BINDING = "staged_atlas"
 
-_FULL_SCREEN_TRIANGLE_SLANG = """
+#: A vertex stage covering the whole target with one triangle of three corners, for a draw that
+#: shades every pixel once.
+FULL_SCREEN_TRIANGLE_SLANG = """
 float4 main(uint corner : SV_VulkanVertexID) : SV_Position {
     float2 at = float2(float((corner << 1u) & 2u), float(corner & 2u));
     return float4(at * 2.0 - 1.0, 0.0, 1.0);
@@ -67,7 +69,7 @@ class AtlasKernels:
         self.copy_into = {
             texture_format: gpu.create_graphics_kernel(
                 color_attachment_formats=[texture_format],
-                vertex_source=_FULL_SCREEN_TRIANGLE_SLANG,
+                vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=_COPY_SLANG,
                 label=f"scene-render-atlas-copy-{texture_format}",
             )
