@@ -16,6 +16,7 @@ from typing import Any
 import numpy
 import pytest
 import tatolab.scene.scene_render
+import tatolab.scene.scene_render_opened_stage
 from scene_render_stand_ins import (
     kernel_labelled,
     A_ROOM_WITH_A_FLOOR_USDA,
@@ -192,13 +193,13 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     opened: "list[SceneState]" = []
-    original = tatolab.scene.scene_render._OpenedStage.__init__
+    original = tatolab.scene.scene_render_opened_stage.OpenedStage.__init__
 
     def counting(self: Any, state: SceneState) -> None:
         opened.append(state)
         original(self, state)
 
-    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", counting)
+    monkeypatch.setattr(tatolab.scene.scene_render_opened_stage.OpenedStage, "__init__", counting)
     each_frame, ctx, states, render, _ = a_scene_render()
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
@@ -273,14 +274,14 @@ class DrawingRefused:
 def test_a_new_scene_that_cannot_be_drawn_leaves_the_last_one_drawn_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    original = tatolab.scene.scene_render._OpenedStage.__init__
+    original = tatolab.scene.scene_render_opened_stage.OpenedStage.__init__
 
     def refusing_the_second_room(self: Any, state: SceneState) -> None:
         original(self, state)
         if state.source.endswith("second.usda"):
             self.stage = DrawingRefused(self.stage)
 
-    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", refusing_the_second_room)
+    monkeypatch.setattr(tatolab.scene.scene_render_opened_stage.OpenedStage, "__init__", refusing_the_second_room)
     each_frame, ctx, states, render, _ = a_scene_render()
     first = str(the_room(tmp_path))
     second = tmp_path / "second.usda"
@@ -330,14 +331,14 @@ def test_the_shaders_read_the_layout_the_wheel_writes():
 
 
 def refusing_to_draw_second_usda(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = tatolab.scene.scene_render._OpenedStage.__init__
+    original = tatolab.scene.scene_render_opened_stage.OpenedStage.__init__
 
     def refusing_the_second_room(self: Any, state: SceneState) -> None:
         original(self, state)
         if state.source.endswith("second.usda"):
             self.stage = DrawingRefused(self.stage)
 
-    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "__init__", refusing_the_second_room)
+    monkeypatch.setattr(tatolab.scene.scene_render_opened_stage.OpenedStage, "__init__", refusing_the_second_room)
 
 
 def test_coming_back_to_the_scene_drawn_last_is_ready_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -450,14 +451,14 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     each_frame(ctx)
     held_records, _ = uploaded(ctx, "rgba32_float", 4096)[:2]
     # Records a row taller than the texture held: the texture replaced is refused.
-    original = tatolab.scene.scene_render._OpenedStage.follow
+    original = tatolab.scene.scene_render_opened_stage.OpenedStage.follow
 
     def following_with_taller_records(self: Any, state: SceneState) -> None:
         original(self, state)
         if not isinstance(self.stage, StageWithTallerRecords):
             self.stage = StageWithTallerRecords(self.stage)
 
-    monkeypatch.setattr(tatolab.scene.scene_render._OpenedStage, "follow", following_with_taller_records)
+    monkeypatch.setattr(tatolab.scene.scene_render_opened_stage.OpenedStage, "follow", following_with_taller_records)
     ctx.gpu_limited_access.refusing = "rgba32_float"
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
@@ -544,7 +545,7 @@ class RecordingStage:
 def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(tmp_path: Path):
     room = str(the_room(tmp_path))
     driven = (("/World/Floor", "glow", 0.5),)
-    opened = tatolab.scene.scene_render._OpenedStage(SceneState(room, "", driven))
+    opened = tatolab.scene.scene_render_opened_stage.OpenedStage(SceneState(room, "", driven))
     opened.follow(SceneState(room, "", driven))
     recording = RecordingStage(opened.stage)
     opened.stage = recording

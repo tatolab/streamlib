@@ -338,6 +338,8 @@ def a_scene_render(
     face_points: "StatesArriving | None" = None,
     play_camera_time_samples: "ValueInput | None" = None,
     ambient_occlusion: "ValueInput | None" = None,
+    anti_aliasing: "ValueInput | None" = None,
+    bloom: "ValueInput | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -348,6 +350,12 @@ def a_scene_render(
         exposure=ValueInput(exposure),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),
+        # The finish is off unless a test turns it on, so a test of another pass sees the
+        # colour pass's light reach the tone map.
+        anti_aliasing=anti_aliasing or ValueInput(False),
+        bloom=bloom or ValueInput(False),
+        bloom_strength=ValueInput(0.3),
+        bloom_threshold=ValueInput(1.0),
         view_camera=editor.camera,
         view_field_of_view=editor.field_of_view,
         view_width=editor.width,

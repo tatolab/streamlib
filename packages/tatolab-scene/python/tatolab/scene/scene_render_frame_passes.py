@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The passes Scene Render draws a picture with, submitted together: the scene's depth and
-normals, its light into a 16-bit float target, and the tone map that turns that light into the
-8-bit sRGB picture handed on.
+normals, its light into a 16-bit float target, and the tone map that turns that light, with the
+glow bloom adds, into the 8-bit sRGB picture handed on.
 
 A frame is a list of `FramePass`es drawn in order, so a pass is added by putting it in the list
 at its place, without touching the others. Each reports the time the GPU spent on it under its
@@ -34,30 +34,34 @@ NORMALS_FORMAT = "rgba16_float"
 #: Drawn by one pass and read by a later one.
 DRAWN_AND_READ_USAGE = ["render_attachment", "texture_binding"]
 
-#: The bindings the tone map reads the colour pass's targets through.
+#: The bindings the tone map reads the light, the share of it shown as it arrives and bloom's glow
+#: through.
 HDR_COLOUR_BINDING = "hdr_colour"
 SHOWN_AS_IT_ARRIVES_BINDING = "shown_as_it_arrives"
+BLOOM_BINDING = "bloom"
 
-#: `float exposure;`, little-endian.
-TONE_MAP_PUSH_CONSTANT_FORMAT = "<f"
+#: `float exposure; float bloom_strength;`, little-endian.
+TONE_MAP_PUSH_CONSTANT_FORMAT = "<2f"
 #: The brightest a 16-bit float holds, short of its largest: brighter light is drawn as this.
 HDR_BRIGHTEST = 60000.0
 
 #: The largest finite 32-bit float.
 FLOAT32_LARGEST = float(numpy.finfo(numpy.float32).max)
 
-#: The tone map: exposure, then the Khronos PBR Neutral curve, which leaves colours up to 0.76
+#: The tone map: exposure, with bloom's glow added by its strength, then the Khronos PBR Neutral curve, which leaves colours up to 0.76
 #: as they are and rolls brighter ones off towards white, keeping their hue, then sRGB encoding.
 #: Video is shown as it arrives. Colour is unpremultiplied around the curve, so an edge the
 #: colour pass blended over transparent black keeps its coverage.
 TONE_MAP_FRAGMENT_SLANG = f"""
 struct ToneMapPushConstants {{
     float exposure;
+    float bloom_strength;
 }};
 [[vk::push_constant]] ConstantBuffer<ToneMapPushConstants> tone_map;
 
 [[vk::binding(0, 0)]] Sampler2D {HDR_COLOUR_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {SHOWN_AS_IT_ARRIVES_BINDING};
+[[vk::binding(2, 0)]] Sampler2D {BLOOM_BINDING};
 
 float3 pbr_neutral(float3 colour) {{
     const float start_compression = 0.8 - 0.04;
@@ -83,21 +87,42 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int3 at = int3(int2(position.xy), 0);
     float4 light = {HDR_COLOUR_BINDING}.Load(at);
     float coverage = light.a;
-    if (coverage <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    // Bloom's glow, already exposed, premultiplied as the light is; none at a strength of 0.
+    float3 glow = float3(0.0, 0.0, 0.0);
+    if (tone_map.bloom_strength > 0.0) {{
+        uint picture_width, picture_height;
+        {HDR_COLOUR_BINDING}.GetDimensions(picture_width, picture_height);
+        float2 uv = position.xy / float2(float(picture_width), float(picture_height));
+        glow = min(max({BLOOM_BINDING}.SampleLevel(uv, 0).rgb, 0.0) * tone_map.bloom_strength, {HDR_BRIGHTEST});
+    }}
+    if (coverage <= 0.0) {{
+        // Over transparent black, a glow is drawn as much as it shows, as light over nothing.
+        float3 alone = pbr_neutral(glow);
+        float shows = saturate(max(alone.r, max(alone.g, alone.b)));
+        if (shows <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+        alone /= shows;
+        return float4(linear_to_srgb(alone.r) * shows, linear_to_srgb(alone.g) * shows,
+                      linear_to_srgb(alone.b) * shows, shows);
+    }}
+    glow /= coverage;
     float3 straight = light.rgb / coverage;
     float shown_as_it_arrives = saturate({SHOWN_AS_IT_ARRIVES_BINDING}.Load(at).r / coverage);
-    float3 exposed = min(max(straight * tone_map.exposure, 0.0), {HDR_BRIGHTEST});
-    float3 mapped = lerp(pbr_neutral(exposed), straight, shown_as_it_arrives);
+    float3 exposed = min(max(straight * tone_map.exposure + glow, 0.0), {HDR_BRIGHTEST});
+    float3 mapped = lerp(pbr_neutral(exposed), straight + glow, shown_as_it_arrives);
     return float4(linear_to_srgb(mapped.r) * coverage, linear_to_srgb(mapped.g) * coverage,
                   linear_to_srgb(mapped.b) * coverage, coverage);
 }}
 """
 
 
-def tone_map_push_constants(exposure: float) -> bytes:
-    """The block the tone map reads: `exposure`, the brightest a 32-bit float holds where it is
-    larger."""
-    return struct.pack(TONE_MAP_PUSH_CONSTANT_FORMAT, min(max(exposure, 0.0), FLOAT32_LARGEST))
+def tone_map_push_constants(exposure: float, bloom_strength: float = 0.0) -> bytes:
+    """The block the tone map reads: `exposure` and `bloom_strength`, each the brightest a
+    32-bit float holds where it is larger."""
+    return struct.pack(
+        TONE_MAP_PUSH_CONSTANT_FORMAT,
+        min(max(exposure, 0.0), FLOAT32_LARGEST),
+        min(max(bloom_strength, 0.0), FLOAT32_LARGEST),
+    )
 
 
 def create_tone_map_kernel(gpu: Any, output_format: str) -> Any:
@@ -122,21 +147,30 @@ class FramePass:
 
 
 def tone_map_pass(
-    kernel: Any, light: "PassTargets", picture: Any, extent: "tuple[int, int]", exposure: float
+    kernel: Any,
+    light: "PassTargets",
+    picture: Any,
+    extent: "tuple[int, int]",
+    exposure: float,
+    finished: "tuple[Any, Any, float]",
 ) -> FramePass:
-    """The pass tone mapping what the colour pass drew into `light` into `picture`."""
+    """The pass tone mapping the light the colour pass drew into `light` into `picture`, as
+    `finished` holds it: the light after anti-aliasing, or the colour pass's own, bloom's glow,
+    and the strength it is added by."""
+    finished_light, glow, bloom_strength = finished
     return FramePass(
         "tone map",
         kernel,
         {
             "bindings": {
-                HDR_COLOUR_BINDING: light[HDR_COLOUR],
+                HDR_COLOUR_BINDING: finished_light,
                 SHOWN_AS_IT_ARRIVES_BINDING: light[SHOWN_AS_IT_ARRIVES],
+                BLOOM_BINDING: glow,
             },
             "color_targets": [picture],
             "extent": extent,
             "vertex_count": 3,
-            "push_constants": tone_map_push_constants(exposure),
+            "push_constants": tone_map_push_constants(exposure, bloom_strength),
         },
     )
 
@@ -154,8 +188,12 @@ def draw_the_passes(gpu: Any, passes: Sequence[FramePass]) -> "list[tuple[str, f
 
 
 def report_the_passes(ctx: RuntimeContextLimitedAccess, timed: "list[tuple[str, float]]") -> None:
-    """Report each pass's GPU time as a timing under its name."""
+    """Report each pass's GPU time as a timing under its name, the times of passes of one name
+    added together."""
+    totals: "dict[str, float]" = {}
     for name, milliseconds in timed:
+        totals[name] = totals.get(name, 0.0) + milliseconds
+    for name, milliseconds in totals.items():
         ctx.report_timing(name, milliseconds)
 
 

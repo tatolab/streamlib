@@ -22,6 +22,8 @@ SCENE_RENDER_TIMED_PARTS = (
     "occlusion",
     "occlusion smoothing",
     "colour",
+    "anti-aliasing",
+    "bloom",
     "tone map",
     "depth copy",
     "editor view",
