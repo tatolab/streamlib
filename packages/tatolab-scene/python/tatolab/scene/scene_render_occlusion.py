@@ -167,9 +167,10 @@ float acos_fast(float x) {{
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
-    float nearness = {NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
-    if (nearness <= 0.0) return float4(1.0, 0.0, 0.0, 1.0);
-    float depth = depth_of(nearness);
+    // Named apart from the `nearness` binding, which a local of its name would hide below.
+    float nearness_here = {NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    if (nearness_here <= 0.0) return float4(1.0, 0.0, 0.0, 1.0);
+    float depth = depth_of(nearness_here);
     float3 p = point_at(float2(pixel), depth);
     float3 n = normalize({NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
     bool perspective = seen.direction.w > 0.5;
