@@ -142,7 +142,7 @@ pub use streamlib_consumer_rhi::{PixelFormat, TextureFormat, TextureUsages, Vulk
 pub(crate) use texture::texture_usages_to_wire;
 pub use texture::{
     CUBE_FACE_COUNT, NativeTextureHandle, Texture, TextureDescriptor, TextureShape,
-    full_mip_chain_level_count,
+    full_mip_chain_level_count, texture_never_crosses_a_process,
 };
 pub use texture_readback::{
     ReadbackTicket, TextureReadback, TextureReadbackDescriptor, TextureReadbackError,

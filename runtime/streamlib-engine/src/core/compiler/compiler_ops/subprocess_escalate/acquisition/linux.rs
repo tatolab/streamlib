@@ -16,7 +16,10 @@ use crate::core::context::{
     GpuContextFullAccess, GpuContextLimitedAccess, OneOffAcquisitionShape, PooledTextureHandle,
     TextureCrossProcessImportability, TexturePoolDescriptor,
 };
-use crate::core::rhi::{TextureFormat, TextureUsages, texture_usages_to_wire};
+use crate::core::rhi::{
+    TextureFormat, TextureShape, TextureUsages, texture_never_crosses_a_process,
+    texture_usages_to_wire,
+};
 use crate::host_rhi::HostSurfaceStoreExt;
 use crate::vulkan::rhi::HostVulkanTexture;
 
@@ -30,6 +33,7 @@ pub(super) fn allocate_registered_texture_for_helper(
     parsed_format: TextureFormat,
     parsed_usage: TextureUsages,
     mip_level_count: u32,
+    shape: TextureShape,
 ) -> crate::core::error::Result<(String, RegisteredHandle)> {
     // The importability flavor is derived engine-side from the request —
     // there is no Python dial for it. Where the device exports DMA-BUF, a
@@ -54,12 +58,12 @@ pub(super) fn allocate_registered_texture_for_helper(
                 parsed_format,
                 parsed_usage,
                 mip_level_count,
+                shape,
                 device_capabilities,
             );
             if importability == TextureCrossProcessImportability::NotImportable
                 && !device_capabilities.exports_dma_buf
-                && !parsed_format.is_depth()
-                && mip_level_count == 1
+                && !texture_never_crosses_a_process(parsed_format, mip_level_count, shape)
             {
                 return Err(crate::core::error::Error::NotSupported(format!(
                     "acquire_texture: {} exports no DMA-BUF and cannot export a {} texture with \
@@ -76,6 +80,7 @@ pub(super) fn allocate_registered_texture_for_helper(
     let desc = TexturePoolDescriptor::new(width, height, parsed_format)
         .with_usage(parsed_usage)
         .with_mip_level_count(mip_level_count)
+        .with_shape(shape)
         .with_cross_process_importability(importability);
     let texture = full.host_inner().acquire_texture(&desc)?;
     let (handle_id, produce_done, consume_done) = assign_texture_handle_id(full, &texture)?;
@@ -196,9 +201,10 @@ pub(super) fn assign_texture_handle_id(
     let handle_id = Uuid::new_v4().to_string();
     // A depth texture never crosses: only the draw that attaches it reads it,
     // in this process, so there is no memory to export and nothing for a
-    // helper to check out. A mip chain is the same: only this process's
-    // kernels sample and fill it.
-    if texture.texture().format().is_depth() || texture.texture().mip_level_count() > 1 {
+    // helper to check out. A mip chain or a cube is the same: only this
+    // process's kernels sample and fill it.
+    let held = texture.texture();
+    if texture_never_crosses_a_process(held.format(), held.mip_level_count(), held.shape()) {
         return Ok((handle_id, None, None));
     }
     if let Some(store) = full.surface_store() {
@@ -329,8 +335,8 @@ impl TextureExportCapabilitiesOfTheDevice {
 /// fixed usage set. Only single-plane formats cross either way — a
 /// multi-plane registration ships one fd against N plane offsets, which
 /// every consumer import rejects. A depth texture never crosses: only the
-/// draw that attaches it reads it, and a mip chain never crosses: only the
-/// parent's kernels sample and fill it. Everything else keeps the
+/// draw that attaches it reads it, and a mip chain or a cube never crosses:
+/// only the parent's kernels sample and fill it. Everything else keeps the
 /// non-importable allocation, which the acquisition refuses where DMA-BUF is
 /// absent and a later cross-process import refuses by naming the flavor
 /// elsewhere.
@@ -338,9 +344,10 @@ pub(super) fn derive_texture_cross_process_importability(
     format: TextureFormat,
     usage: TextureUsages,
     mip_level_count: u32,
+    shape: TextureShape,
     device: TextureExportCapabilitiesOfTheDevice,
 ) -> TextureCrossProcessImportability {
-    if format.is_depth() || mip_level_count > 1 {
+    if texture_never_crosses_a_process(format, mip_level_count, shape) {
         return TextureCrossProcessImportability::NotImportable;
     }
     let format_is_single_plane = format.plane_count() == 1;

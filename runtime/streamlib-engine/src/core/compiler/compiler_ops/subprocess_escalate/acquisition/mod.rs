@@ -39,15 +39,16 @@ use super::handle_lifecycle::{
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestAcquirePixelBuffer, EscalateRequestAcquireStorageBuffer,
-    EscalateRequestAcquireTexture, EscalateRequestNodeOutputPool,
+    EscalateRequestAcquireTexture, EscalateRequestAcquireTextureShape,
+    EscalateRequestNodeOutputPool,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseGpuPoolSlotFrame, EscalateResponseOk,
 };
 use crate::core::context::{GpuContextLimitedAccess, OneOffAcquisitionShape};
 use crate::core::rhi::{
-    PixelBuffer, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureUsages,
-    texture_usages_to_wire,
+    PixelBuffer, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureShape,
+    TextureUsages, texture_usages_to_wire,
 };
 
 /// Acquire a pixel buffer on behalf of a helper process, holding it in
@@ -117,6 +118,7 @@ pub(super) fn handle_acquire_texture(
         format,
         mip_level_count,
         node_output_pool,
+        texture_shape,
         usage,
     } = request;
     let parsed_format = match parse_texture_format(&format) {
@@ -145,8 +147,13 @@ pub(super) fn handle_acquire_texture(
             message,
         });
     }
-    let mip_level_count = match refuse_a_mip_chain_the_acquire_cannot_take(
+    let shape = match texture_shape {
+        None | Some(EscalateRequestAcquireTextureShape::Flat) => TextureShape::Flat,
+        Some(EscalateRequestAcquireTextureShape::Cube) => TextureShape::Cube,
+    };
+    let mip_level_count = match refuse_a_mip_chain_or_cube_the_acquire_cannot_take(
         mip_level_count,
+        shape,
         node_output_pool.is_some(),
     ) {
         Ok(mip_level_count) => mip_level_count,
@@ -175,6 +182,7 @@ pub(super) fn handle_acquire_texture(
                         parsed_format,
                         parsed_usage,
                         mip_level_count,
+                        shape,
                     )
                 },
             )
@@ -308,8 +316,10 @@ fn allocate_registered_node_output_slot(
                 texture_descriptor.height,
                 texture_descriptor.format,
                 texture_descriptor.usage,
-                // A node output pool refuses a chain, so its slots have one level.
+                // A node output pool refuses a chain and a cube, so its slots
+                // are flat images of one level.
                 1,
+                TextureShape::Flat,
             )
         }
         NodeOutputSlotDescriptor::StorageBuffer(tensor_layout) => {
@@ -478,14 +488,15 @@ pub(super) fn refuse_a_depth_mismatch(
 }
 
 /// The mip level count an `acquire_texture` asks for, 1 when it names none;
-/// refuses none at all, and a chain asked of a node output pool.
+/// refuses none at all, and a chain or a cube asked of a node output pool.
 ///
-/// A chain is sampled and filled only by the parent's kernels, so it is never
-/// published downstream and comes from `acquire_texture` alone. Whether the
-/// extent and format can carry the count is the texture's own refusal, raised
-/// where it is created.
-pub(super) fn refuse_a_mip_chain_the_acquire_cannot_take(
+/// A chain or a cube is sampled and filled only by the parent's kernels, so
+/// it is never published downstream and comes from `acquire_texture` alone.
+/// Whether the extent and format can carry the count and shape is the
+/// texture's own refusal, raised where it is created.
+pub(super) fn refuse_a_mip_chain_or_cube_the_acquire_cannot_take(
     mip_level_count: Option<u32>,
+    shape: TextureShape,
     from_a_node_output_pool: bool,
 ) -> std::result::Result<u32, String> {
     let mip_level_count = mip_level_count.unwrap_or(1);
@@ -501,6 +512,14 @@ pub(super) fn refuse_a_mip_chain_the_acquire_cannot_take(
              sample it, and is never published, so it comes from acquire_texture, not a node \
              output pool"
         ));
+    }
+    if shape == TextureShape::Cube && from_a_node_output_pool {
+        return Err(
+            "a cube texture stays in the parent, where kernels render into its faces and \
+             sample it by direction, and is never published, so it comes from acquire_texture, \
+             not a node output pool"
+                .to_string(),
+        );
     }
     Ok(mip_level_count)
 }

@@ -80,7 +80,16 @@ impl PythonGpuContextFullAccess {
     /// renders into one of its levels, `fill_mip_chain` fills the levels below
     /// 0 from level 0, and a kernel samples it, but it has no pixels this node
     /// can read and is never published.
-    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1))]
+    ///
+    /// `cube` makes it the six square faces of a cube, in the order +X, -X,
+    /// +Y, -Y, +Z, -Z, each with the texture's levels. A cube stays in the
+    /// engine the same way: a draw renders into one face of one level, named
+    /// by `color_target_array_layers`, and a kernel samples it by direction.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "pyo3 maps each Python keyword argument to its own parameter"
+    )]
+    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1, cube = false))]
     fn acquire_texture(
         &self,
         python: Python<'_>,
@@ -89,6 +98,7 @@ impl PythonGpuContextFullAccess {
         format: &str,
         usage: Vec<String>,
         mip_level_count: u32,
+        cube: bool,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         acquire_texture_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -98,6 +108,7 @@ impl PythonGpuContextFullAccess {
             format,
             &usage,
             mip_level_count,
+            cube,
             None,
         )
     }
@@ -132,6 +143,7 @@ impl PythonGpuContextFullAccess {
             format,
             &usage,
             1,
+            false,
             Some(NodeOutputPoolRequest {
                 pool_key,
                 rotation_depth,

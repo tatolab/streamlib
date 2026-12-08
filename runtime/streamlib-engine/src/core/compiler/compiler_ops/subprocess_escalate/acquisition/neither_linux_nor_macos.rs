@@ -10,7 +10,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::{
     GpuContextFullAccess, GpuContextLimitedAccess, PooledTextureHandle, TexturePoolDescriptor,
 };
-use crate::core::rhi::{TextureFormat, TextureUsages};
+use crate::core::rhi::{TextureFormat, TextureShape, TextureUsages};
 
 /// A tensor storage buffer needs the Linux GPU exchange.
 pub(super) fn allocate_registered_storage_buffer_for_helper(
@@ -31,10 +31,12 @@ pub(super) fn allocate_registered_texture_for_helper(
     parsed_format: TextureFormat,
     parsed_usage: TextureUsages,
     mip_level_count: u32,
+    shape: TextureShape,
 ) -> crate::core::error::Result<(String, RegisteredHandle)> {
     let desc = TexturePoolDescriptor::new(width, height, parsed_format)
         .with_usage(parsed_usage)
-        .with_mip_level_count(mip_level_count);
+        .with_mip_level_count(mip_level_count)
+        .with_shape(shape);
     let texture = full.host_inner().acquire_texture(&desc)?;
     let (handle_id,) = assign_texture_handle_id(full, &texture)?;
     full.register_texture(&handle_id, texture.texture_clone());

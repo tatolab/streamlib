@@ -372,6 +372,16 @@ fn resolve_one_graphics_draw(
             req.color_target_uuids.len()
         )));
     }
+    if !req.color_target_array_layers.is_empty()
+        && req.color_target_array_layers.len() != req.color_target_uuids.len()
+    {
+        return Err(Error::GpuError(format!(
+            "color_target_array_layers has {} entries for {} colour targets; it names, for each \
+             target in order, the cube face drawn into, or is empty to draw every layer 0",
+            req.color_target_array_layers.len(),
+            req.color_target_uuids.len()
+        )));
+    }
     if req.keep_depth_target && req.depth_target_uuid.is_none() {
         return Err(Error::GpuError(
             "keep_depth_target is set and the draw names no depth target to keep".to_string(),
@@ -473,7 +483,11 @@ fn resolve_one_graphics_draw(
         color_targets.push(BatchedGraphicsKernelDrawTarget {
             registration: resolve_attachment_target(surface_id, &format!("colour target {index}"))?,
             mip_level: req.color_target_mip_levels.get(index).copied().unwrap_or(0),
-            array_layer: 0,
+            array_layer: req
+                .color_target_array_layers
+                .get(index)
+                .copied()
+                .unwrap_or(0),
             keeps_what_it_holds: *keeps_what_it_holds,
         });
     }

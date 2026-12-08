@@ -53,6 +53,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         format: str,
         usage: list[str],
         mip_level_count: int = 1,
+        cube: bool = False,
     ) -> GpuSurfaceHandle:
         """A one-off device texture, named by the surface id the engine minted.
 
@@ -76,6 +77,12 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `fill_mip_chain` fills the levels below 0 from level 0, and a kernel
         samples it through a sampler `samplers` chooses, but it has no pixels
         the CPU doors reach and is never published.
+
+        `cube` makes the texture the six square faces of a cube, in the order
+        +X, -X, +Y, -Y, +Z, -Z, each with the texture's levels; `width` and
+        `height` must match. A cube stays in the engine the same way: a draw
+        renders into one face of one level (`color_target_array_layers`), and
+        a kernel samples it by direction through a `SamplerCube`.
         """
         ...
 
@@ -665,6 +672,7 @@ class GraphicsKernel(Protocol):
         depth_target: GpuSurfaceHandle | str | None = None,
         keep: Sequence[GpuSurfaceHandle | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
+        color_target_array_layers: Sequence[int] | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
@@ -691,6 +699,12 @@ class GraphicsKernel(Protocol):
         of a chained target the draw renders into, with `extent` that level's
         size; without it every target is drawn at level 0. The draw leaves the
         chain's other levels as they were.
+
+        `color_target_array_layers` names, one per colour target, the face of
+        a cube target the draw renders into, 0 to 5 in the order +X, -X, +Y,
+        -Y, +Z, -Z; without it every target is drawn at layer 0. A target not
+        in `keep` has only that face cleared, and the draw leaves the cube's
+        other faces as they were.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises
@@ -872,6 +886,7 @@ class GraphicsDrawBatch(Protocol):
         depth_target: GpuSurfaceHandle | str | None = None,
         keep: Sequence[GpuSurfaceHandle | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
+        color_target_array_layers: Sequence[int] | None = None,
     ) -> None:
         """Add a draw of `kernel` to this batch, taking what `kernel.draw()`
         takes. It is checked here, so a mistake raises at this line rather

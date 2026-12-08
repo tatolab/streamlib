@@ -86,6 +86,18 @@ impl TextureShape {
 /// The faces of a cube texture, each one array layer.
 pub const CUBE_FACE_COUNT: u32 = 6;
 
+/// Whether a texture of this format, level count and shape stays in the
+/// process that allocates it: a depth texture is one pass's own attachment,
+/// and a mip chain or a cube is sampled and filled only by that process's
+/// kernels, so none of them takes exportable memory or crosses a process.
+pub fn texture_never_crosses_a_process(
+    format: TextureFormat,
+    mip_level_count: u32,
+    shape: TextureShape,
+) -> bool {
+    format.is_depth() || mip_level_count > 1 || shape == TextureShape::Cube
+}
+
 /// The number of mip levels in a full chain for a `width` x `height`
 /// texture: each level halves the one before, rounding down, until a level
 /// is 1x1. That is floor(log2(max(width, height))) + 1, and 1 for a zero
