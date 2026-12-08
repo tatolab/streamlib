@@ -7,7 +7,7 @@ use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
-    DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
+    DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
     bound_surface_layout_publish_pairs, plan_supplied_surface_bound_kernel_bindings,
     publish_bound_surface_layouts_to_surface_share, reflected_kernel_binding_response,
     refuse_a_kernel_binding_name_supplied_twice, resolve_planned_surface_bound_kernel_bindings,
@@ -710,7 +710,11 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
         )));
     }
 
-    let bound_inputs = resolve_planned_surface_bound_kernel_bindings(host_gpu_context, planned)?;
+    let bound_inputs = resolve_planned_surface_bound_kernel_bindings(
+        host_gpu_context,
+        planned,
+        &mut TexturesResolvedOnce::default(),
+    )?;
     transition_bound_kernel_inputs_into_descriptor_layouts(
         host_gpu_context,
         input_transition_recorder_slot,

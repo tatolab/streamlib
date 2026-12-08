@@ -21,7 +21,9 @@ impl VulkanGraphicsKernelInner {
     /// Render into one or more offscreen color attachments, and the depth
     /// attachment the pipeline declares, using slot 0 of the descriptor ring.
     /// Owns its own command buffer and fence; submits, waits, and returns.
-    /// Convenience for unit tests and one-shot renderers.
+    /// Convenience for unit tests and one-shot renderers; a caller drawing
+    /// several passes records each with [`Self::record_offscreen_pass`] into
+    /// one command buffer instead, and waits once.
     pub(crate) fn offscreen_render(
         &self,
         frame_index: u32,
@@ -30,19 +32,8 @@ impl VulkanGraphicsKernelInner {
         extent: (u32, u32),
         draw: OffscreenDraw,
     ) -> Result<()> {
-        if color_targets.is_empty() {
-            return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': offscreen_render called with no color targets",
-                self.label
-            )));
-        }
-        let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
         let scaffold_handles = self.offscreen_scaffold()?;
         let (command_buffer, fence) = (scaffold_handles.command_buffer, scaffold_handles.fence);
-
-        let (width, height) = extent;
-        let viewport = Viewport::full(width, height);
-        let scissor = ScissorRect::full(width, height);
 
         unsafe {
             self.device
@@ -74,23 +65,123 @@ impl VulkanGraphicsKernelInner {
                         self.label
                     ))
                 })?;
+        }
 
+        self.record_offscreen_pass(
+            command_buffer,
+            frame_index,
+            color_targets,
+            depth_target,
+            extent,
+            draw,
+        )?;
+
+        unsafe {
+            self.device
+                .end_command_buffer(command_buffer)
+                .map_err(|e| {
+                    Error::GpuError(format!(
+                        "Graphics kernel '{}': end_command_buffer failed: {e}",
+                        self.label
+                    ))
+                })?;
+
+            let cmd_info = vk::CommandBufferSubmitInfo::builder()
+                .command_buffer(command_buffer)
+                .build();
+            let cmd_infos = [cmd_info];
+            let submit = vk::SubmitInfo2::builder()
+                .command_buffer_infos(&cmd_infos)
+                .build();
+            // Unsignalled only now, so a pass refused while it was being
+            // recorded leaves the fence signalled for the next one to pass.
+            self.device.reset_fences(&[fence]).map_err(|e| {
+                Error::GpuError(format!(
+                    "Graphics kernel '{}': reset_fences failed: {e}",
+                    self.label
+                ))
+            })?;
+            self.vulkan_device
+                .submit_to_queue(self.queue, &[submit], fence)?;
+
+            self.device
+                .wait_for_fences(&[fence], true, u64::MAX)
+                .map_err(|e| {
+                    Error::GpuError(format!(
+                        "Graphics kernel '{}': post-submit wait failed: {e}",
+                        self.label
+                    ))
+                })?;
+        }
+        Ok(())
+    }
+
+    /// Record one offscreen pass into `command_buffer`, which the caller has
+    /// begun and submits: each attachment's entry barrier, the rendering scope,
+    /// and the bind and draw through slot `frame_index` of the descriptor ring.
+    ///
+    /// Each attachment enters from UNDEFINED behind a barrier on every prior
+    /// stage and write, so a pass recorded after another in the same command
+    /// buffer starts once the earlier one is done with its targets. The
+    /// targets are left in `COLOR_ATTACHMENT_OPTIMAL` and
+    /// `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, which the caller tracks.
+    ///
+    /// The targets and the staged state are checked before anything is
+    /// recorded, so a refused pass leaves the command buffer as it found it.
+    pub(crate) fn record_offscreen_pass(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        frame_index: u32,
+        color_targets: &[OffscreenColorTarget<'_>],
+        depth_target: Option<OffscreenDepthTarget<'_>>,
+        extent: (u32, u32),
+        draw: OffscreenDraw,
+    ) -> Result<()> {
+        if color_targets.is_empty() {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': a pass needs at least one colour target",
+                self.label
+            )));
+        }
+        let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
+        let (width, height) = extent;
+        let viewport = Viewport::full(width, height);
+        let scissor = ScissorRect::full(width, height);
+        let offscreen_draw = match draw {
+            OffscreenDraw::Draw(d) => DrawKind::Draw(DrawCall {
+                viewport: d.viewport.or(Some(viewport)),
+                scissor: d.scissor.or(Some(scissor)),
+                ..d
+            }),
+            OffscreenDraw::DrawIndexed(d) => DrawKind::DrawIndexed(DrawIndexedCall {
+                viewport: d.viewport.or(Some(viewport)),
+                scissor: d.scissor.or(Some(scissor)),
+                ..d
+            }),
+        };
+        let pending = self.take_the_pending_state_checked_for(frame_index, &offscreen_draw)?;
+
+        use crate::host_rhi::HostTextureExt;
+        let mut color_images = Vec::with_capacity(color_targets.len());
+        for target in color_targets {
+            color_images.push(target.texture.vulkan_inner().image().ok_or_else(|| {
+                Error::GpuError(format!(
+                    "Graphics kernel '{}': offscreen color target has no VkImage",
+                    self.label
+                ))
+            })?);
+        }
+
+        unsafe {
             // An earlier submission on this queue can still be touching a
             // target — a pool slot can be handed back while a reader's submit
             // is still in flight — so the transition waits on every prior
             // stage and write.
             let mut barriers: Vec<vk::ImageMemoryBarrier2> =
-                Vec::with_capacity(color_targets.len());
-            use crate::host_rhi::HostTextureExt;
-            for target in color_targets {
-                let image = target.texture.vulkan_inner().image().ok_or_else(|| {
-                    Error::GpuError(format!(
-                        "Graphics kernel '{}': offscreen color target has no VkImage",
-                        self.label
-                    ))
-                })?;
+                Vec::with_capacity(color_targets.len() + 1);
+            for image in &color_images {
                 barriers.push(attachment_entry_barrier(
-                    image,
+                    *image,
                     vk::ImageAspectFlags::COLOR,
                     vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
                     vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
@@ -168,68 +259,17 @@ impl VulkanGraphicsKernelInner {
             .build();
             self.device
                 .cmd_begin_rendering(command_buffer, &rendering_info);
-
-            // Drop the immutable borrow on `draw` here so we can build a
-            // DrawCall/DrawIndexedCall with the offscreen viewport/scissor
-            // (only matters when the kernel has dynamic viewport/scissor).
         }
 
-        let offscreen_draw = match draw {
-            OffscreenDraw::Draw(d) => DrawKind::Draw(DrawCall {
-                viewport: d.viewport.or(Some(viewport)),
-                scissor: d.scissor.or(Some(scissor)),
-                ..d
-            }),
-            OffscreenDraw::DrawIndexed(d) => DrawKind::DrawIndexed(DrawIndexedCall {
-                viewport: d.viewport.or(Some(viewport)),
-                scissor: d.scissor.or(Some(scissor)),
-                ..d
-            }),
-        };
         self.record_bind_and_draw_into_the_command_buffer(
             command_buffer,
             frame_index,
+            &pending,
             offscreen_draw,
-        )?;
+        );
 
         unsafe {
             self.device.cmd_end_rendering(command_buffer);
-
-            self.device
-                .end_command_buffer(command_buffer)
-                .map_err(|e| {
-                    Error::GpuError(format!(
-                        "Graphics kernel '{}': end_command_buffer failed: {e}",
-                        self.label
-                    ))
-                })?;
-
-            let cmd_info = vk::CommandBufferSubmitInfo::builder()
-                .command_buffer(command_buffer)
-                .build();
-            let cmd_infos = [cmd_info];
-            let submit = vk::SubmitInfo2::builder()
-                .command_buffer_infos(&cmd_infos)
-                .build();
-            // Unsignalled only now, so a pass refused while it was being
-            // recorded leaves the fence signalled for the next one to pass.
-            self.device.reset_fences(&[fence]).map_err(|e| {
-                Error::GpuError(format!(
-                    "Graphics kernel '{}': reset_fences failed: {e}",
-                    self.label
-                ))
-            })?;
-            self.vulkan_device
-                .submit_to_queue(self.queue, &[submit], fence)?;
-
-            self.device
-                .wait_for_fences(&[fence], true, u64::MAX)
-                .map_err(|e| {
-                    Error::GpuError(format!(
-                        "Graphics kernel '{}': post-submit wait failed: {e}",
-                        self.label
-                    ))
-                })?;
         }
         Ok(())
     }
@@ -298,12 +338,15 @@ impl VulkanGraphicsKernelInner {
         }))
     }
 
-    fn record_bind_and_draw_into_the_command_buffer(
+    /// Take what was staged on slot `frame_index` for this draw, refused
+    /// when any of it is missing. Drained up front, so nothing staged for a
+    /// refused draw leaks into the next one; the descriptor writes are flushed
+    /// here too, so recording itself cannot fail.
+    fn take_the_pending_state_checked_for(
         &self,
-        command_buffer: vk::CommandBuffer,
         frame_index: u32,
-        draw: DrawKind,
-    ) -> Result<()> {
+        draw: &DrawKind,
+    ) -> Result<PendingState> {
         if frame_index >= self.descriptor_sets_in_flight {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': frame_index {frame_index} out of range (ring depth {})",
@@ -354,8 +397,38 @@ impl VulkanGraphicsKernelInner {
             )));
         }
 
-        self.flush_descriptor_writes(frame_index, &pending)?;
+        if self.pipeline_state.dynamic_state == GraphicsDynamicState::ViewportScissor {
+            let (viewport, scissor) = match draw {
+                DrawKind::Draw(d) => (d.viewport, d.scissor),
+                DrawKind::DrawIndexed(d) => (d.viewport, d.scissor),
+            };
+            if viewport.is_none() {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': pipeline has dynamic viewport but DrawCall has none",
+                    self.label
+                )));
+            }
+            if scissor.is_none() {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': pipeline has dynamic scissor but DrawCall has none",
+                    self.label
+                )));
+            }
+        }
 
+        self.flush_descriptor_writes(frame_index, &pending)?;
+        Ok(pending)
+    }
+
+    /// Record the bind and draw of a draw whose staged state
+    /// [`Self::take_the_pending_state_checked_for`] has taken and checked.
+    fn record_bind_and_draw_into_the_command_buffer(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        frame_index: u32,
+        pending: &PendingState,
+        draw: DrawKind,
+    ) {
         let descriptor_set = self.descriptor_sets[frame_index as usize];
 
         unsafe {
@@ -366,22 +439,13 @@ impl VulkanGraphicsKernelInner {
             );
 
             if self.pipeline_state.dynamic_state == GraphicsDynamicState::ViewportScissor {
-                let (viewport_opt, scissor_opt) = match &draw {
+                let (viewport, scissor) = match &draw {
                     DrawKind::Draw(d) => (d.viewport, d.scissor),
                     DrawKind::DrawIndexed(d) => (d.viewport, d.scissor),
                 };
-                let viewport = viewport_opt.ok_or_else(|| {
-                    Error::GpuError(format!(
-                        "Graphics kernel '{}': pipeline has dynamic viewport but DrawCall has none",
-                        self.label
-                    ))
-                })?;
-                let scissor = scissor_opt.ok_or_else(|| {
-                    Error::GpuError(format!(
-                        "Graphics kernel '{}': pipeline has dynamic scissor but DrawCall has none",
-                        self.label
-                    ))
-                })?;
+                let (Some(viewport), Some(scissor)) = (viewport, scissor) else {
+                    unreachable!("checked when the pending state was taken")
+                };
                 self.device.cmd_set_viewport(
                     command_buffer,
                     0,
@@ -469,7 +533,9 @@ impl VulkanGraphicsKernelInner {
 
             // Index buffer — only bound when an indexed draw is recorded.
             if let DrawKind::DrawIndexed(_) = &draw {
-                let ib = pending.index_buffer.expect("checked above");
+                let ib = pending
+                    .index_buffer
+                    .expect("checked when the pending state was taken");
                 self.device.cmd_bind_index_buffer(
                     command_buffer,
                     ib.buffer,
@@ -500,7 +566,6 @@ impl VulkanGraphicsKernelInner {
                 }
             }
         }
-        Ok(())
     }
 
     fn offscreen_scaffold(&self) -> Result<OffscreenScaffoldHandles> {

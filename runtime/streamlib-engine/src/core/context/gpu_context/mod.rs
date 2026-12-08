@@ -53,6 +53,7 @@ mod full_access;
 mod full_access_dma_buf_and_opaque_fd_acquisition;
 #[cfg(target_os = "macos")]
 mod full_access_iosurface_acquisition;
+mod graphics_draw_batches;
 #[cfg(target_os = "macos")]
 mod iosurface_acquisition;
 #[cfg(target_os = "macos")]
@@ -78,7 +79,12 @@ pub use compute_dispatch_batches::{
 };
 pub use full_access::GpuContextFullAccess;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use kernels::{GraphicsKernelHeldForOneDraw, RayTracingKernelHeldForOneTrace};
+pub use graphics_draw_batches::{
+    BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
+    BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawVertexBuffer,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use kernels::RayTracingKernelHeldForOneTrace;
 pub use limited_access::GpuContextLimitedAccess;
 pub(super) use pixel_buffer_pool_manager::PixelBufferPoolManager;
 pub(super) use pixel_buffer_pool_slot::{
@@ -280,18 +286,18 @@ pub struct GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ray_tracing_kernel_cache:
         Arc<Mutex<HashMap<String, Arc<crate::vulkan::rhi::VulkanRayTracingKernel>>>>,
-    /// The recorder every escalate draw's input transition reuses, built on
-    /// first use so a draw creates no command pool or fence per frame.
+    /// The recorder every batch of graphics draws records into, built on
+    /// first use so a frame creates no command pool or fence.
     ///
-    /// Its lock is also what keeps two draws apart: a graphics kernel stages
+    /// Its lock is also what keeps two batches apart: a graphics kernel stages
     /// its bindings on itself, and the cache hands one kernel to every helper
-    /// registering the same shaders, so a draw holds it from its first staged
-    /// binding through its fence wait.
+    /// registering the same shaders, so a batch holds it from its first staged
+    /// binding through its wait.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    graphics_draw_input_transition_recorder:
-        Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
-    /// The ray-tracing twin of `graphics_draw_input_transition_recorder`, held
-    /// by a trace for the same two reasons.
+    graphics_draw_recorder: Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    /// The recorder every escalate trace's input transition reuses, built on
+    /// first use; its lock keeps two traces apart, as `graphics_draw_recorder`
+    /// keeps two batches of draws.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ray_tracing_trace_input_transition_recorder:
         Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
@@ -366,7 +372,7 @@ impl GpuContext {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            graphics_draw_input_transition_recorder: Arc::new(parking_lot::Mutex::new(None)),
+            graphics_draw_recorder: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_trace_input_transition_recorder: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

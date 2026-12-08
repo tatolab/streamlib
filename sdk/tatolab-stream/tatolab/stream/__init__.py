@@ -102,6 +102,7 @@ from ._gpu_surface_protocols import (
     GpuSurfaceDeviceTensorScope as GpuSurfaceDeviceTensorScope,
 )
 from ._gpu_surface_protocols import GpuSurfaceHandle as GpuSurfaceHandle
+from ._gpu_protocols import GraphicsDrawBatch as GraphicsDrawBatch
 from ._gpu_protocols import GraphicsKernel as GraphicsKernel
 from ._gpu_surface_protocols import IOSurfaceMachPortExport as IOSurfaceMachPortExport
 from ._gpu_protocols import KernelDispatchBatch as KernelDispatchBatch
@@ -215,6 +216,7 @@ __all__ = [
     "GpuSurfaceCheckOutLease",
     "GpuSurfaceDeviceTensorScope",
     "GpuSurfaceHandle",
+    "GraphicsDrawBatch",
     "GraphicsKernel",
     "IOSurfaceMachPortExport",
     "TextureToWrite",

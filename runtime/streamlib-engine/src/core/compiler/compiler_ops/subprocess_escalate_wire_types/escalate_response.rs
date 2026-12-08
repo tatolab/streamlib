@@ -196,7 +196,7 @@ pub(crate) struct EscalateResponseOk {
     pub(crate) tenant_stream_id: Option<String>,
 
     /// The layout each bound texture was left in. Set on `run_compute_kernel`,
-    /// `run_compute_kernel_batch`, `run_graphics_draw` and
+    /// `run_compute_kernel_batch`, `run_graphics_draw_batch` and
     /// `run_ray_tracing_kernel` responses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) texture_layouts_after_the_run: Option<Vec<EscalateResponseTextureLayoutAfterTheRun>>,

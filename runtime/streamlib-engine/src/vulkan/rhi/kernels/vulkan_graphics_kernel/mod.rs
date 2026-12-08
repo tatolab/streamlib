@@ -137,6 +137,7 @@ pub struct OffscreenDepthTarget<'a> {
 }
 
 /// Draw variant for [`VulkanGraphicsKernel::offscreen_render`].
+#[derive(Clone, Copy)]
 pub enum OffscreenDraw {
     Draw(DrawCall),
     DrawIndexed(DrawIndexedCall),

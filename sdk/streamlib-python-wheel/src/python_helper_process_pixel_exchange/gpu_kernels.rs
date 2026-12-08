@@ -116,6 +116,70 @@ pub(crate) fn compute_dispatch_wire_entry<'py>(
     Ok(entry)
 }
 
+/// One draw of a `run_graphics_draw_batch` op, as the wire carries it.
+pub(crate) fn graphics_draw_wire_entry<'py>(
+    python: Python<'py>,
+    draw: &HelperProcessGraphicsDraw<'_, 'py>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let draw_call = PyDict::new(python);
+    draw_call.set_item("vertex_count", draw.vertex_count)?;
+    draw_call.set_item("instance_count", draw.instance_count)?;
+    draw_call.set_item("first_vertex", draw.first_vertex)?;
+    draw_call.set_item("first_instance", draw.first_instance)?;
+    // Every field is present because the wire shape is regular; the host
+    // reads the ones the draw's kind uses.
+    let index_buffer = match &draw.indices {
+        Some(indices) => {
+            draw_call.set_item("kind", "draw_indexed")?;
+            draw_call.set_item("first_index", indices.first_index)?;
+            draw_call.set_item("index_count", indices.index_count)?;
+            draw_call.set_item("vertex_offset", indices.vertex_offset)?;
+            let index_buffer = PyDict::new(python);
+            index_buffer.set_item("surface_uuid", indices.index_buffer_surface_id)?;
+            index_buffer.set_item("offset", "0")?;
+            index_buffer.set_item("index_type", indices.index_type)?;
+            Some(index_buffer)
+        }
+        None => {
+            draw_call.set_item("kind", "draw")?;
+            draw_call.set_item("first_index", 0u32)?;
+            draw_call.set_item("index_count", 0u32)?;
+            draw_call.set_item("vertex_offset", 0i32)?;
+            None
+        }
+    };
+    let vertex_buffers = PyList::empty(python);
+    for (binding, surface_id) in draw.vertex_buffer_surface_ids.iter().enumerate() {
+        let vertex_buffer = PyDict::new(python);
+        vertex_buffer.set_item("binding", binding)?;
+        vertex_buffer.set_item("offset", "0")?;
+        vertex_buffer.set_item("surface_uuid", surface_id)?;
+        vertex_buffers.append(vertex_buffer)?;
+    }
+
+    let entry = PyDict::new(python);
+    entry.set_item("kernel_id", draw.kernel_id)?;
+    entry.set_item("bindings", draw.bindings)?;
+    entry.set_item("color_target_uuids", draw.color_target_surface_ids)?;
+    if let Some(depth_target_surface_id) = draw.depth_target_surface_id {
+        entry.set_item("depth_target_uuid", depth_target_surface_id)?;
+    }
+    entry.set_item("draw", &draw_call)?;
+    entry.set_item("extent_width", draw.extent_width)?;
+    entry.set_item("extent_height", draw.extent_height)?;
+    // One descriptor set per kernel, drawn at index 0 forever: a batch
+    // draws each kernel once and waits, so a ring of sets buys nothing.
+    entry.set_item("frame_index", 0u32)?;
+    entry.set_item("push_constants_hex", draw.push_constants_hex)?;
+    entry.set_item("vertex_buffers", vertex_buffers)?;
+    if let Some(index_buffer) = index_buffer {
+        entry.set_item("index_buffer", index_buffer)?;
+    }
+    // `viewport` / `scissor` are omitted: the host fills them with the
+    // render area, which is the whole target this op ever draws into.
+    Ok(entry)
+}
+
 impl HelperProcessGpuExchangeClient {
     /// Build a compute kernel in the parent and take back its id plus the
     /// binding shape reflection found.
@@ -238,71 +302,21 @@ impl HelperProcessGpuExchangeClient {
         Ok((kernel_id, reflected_kernel_bindings_in(&response)?))
     }
 
-    /// Render one offscreen pass with a registered graphics kernel.
+    /// Render a batch of offscreen passes with registered graphics kernels,
+    /// each entry built by [`graphics_draw_wire_entry`]: one submission and one
+    /// wait for the lot, a single draw being a batch of one.
     ///
-    /// Returns when the parent's draw has retired: the offscreen render is
-    /// synchronous host-side, so the colour target's pixels are visible on
-    /// return and no timeline value crosses back for this side to wait on.
-    pub(crate) fn run_graphics_draw(
+    /// Returns when the parent's draws have retired: the batch is synchronous
+    /// host-side, so every colour target's pixels are visible on return and no
+    /// timeline value crosses back for this side to wait on.
+    pub(crate) fn run_graphics_draw_batch(
         &self,
         python: Python<'_>,
-        draw: &HelperProcessGraphicsDraw<'_, '_>,
+        draws: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
-        let draw_call = PyDict::new(python);
-        draw_call.set_item("vertex_count", draw.vertex_count)?;
-        draw_call.set_item("instance_count", draw.instance_count)?;
-        draw_call.set_item("first_vertex", draw.first_vertex)?;
-        draw_call.set_item("first_instance", draw.first_instance)?;
-        // Every field is present because the wire shape is regular; the host
-        // reads the ones the draw's kind uses.
-        let index_buffer = match &draw.indices {
-            Some(indices) => {
-                draw_call.set_item("kind", "draw_indexed")?;
-                draw_call.set_item("first_index", indices.first_index)?;
-                draw_call.set_item("index_count", indices.index_count)?;
-                draw_call.set_item("vertex_offset", indices.vertex_offset)?;
-                let index_buffer = PyDict::new(python);
-                index_buffer.set_item("surface_uuid", indices.index_buffer_surface_id)?;
-                index_buffer.set_item("offset", "0")?;
-                index_buffer.set_item("index_type", indices.index_type)?;
-                Some(index_buffer)
-            }
-            None => {
-                draw_call.set_item("kind", "draw")?;
-                draw_call.set_item("first_index", 0u32)?;
-                draw_call.set_item("index_count", 0u32)?;
-                draw_call.set_item("vertex_offset", 0i32)?;
-                None
-            }
-        };
-        let vertex_buffers = PyList::empty(python);
-        for (binding, surface_id) in draw.vertex_buffer_surface_ids.iter().enumerate() {
-            let vertex_buffer = PyDict::new(python);
-            vertex_buffer.set_item("binding", binding)?;
-            vertex_buffer.set_item("offset", "0")?;
-            vertex_buffer.set_item("surface_uuid", surface_id)?;
-            vertex_buffers.append(vertex_buffer)?;
-        }
-
         let op = PyDict::new(python);
-        op.set_item("op", "run_graphics_draw")?;
-        op.set_item("kernel_id", draw.kernel_id)?;
-        op.set_item("bindings", draw.bindings)?;
-        op.set_item("color_target_uuids", draw.color_target_surface_ids)?;
-        if let Some(depth_target_surface_id) = draw.depth_target_surface_id {
-            op.set_item("depth_target_uuid", depth_target_surface_id)?;
-        }
-        op.set_item("draw", &draw_call)?;
-        op.set_item("extent_width", draw.extent_width)?;
-        op.set_item("extent_height", draw.extent_height)?;
-        op.set_item("frame_index", 0u32)?;
-        op.set_item("push_constants_hex", draw.push_constants_hex)?;
-        op.set_item("vertex_buffers", vertex_buffers)?;
-        if let Some(index_buffer) = index_buffer {
-            op.set_item("index_buffer", index_buffer)?;
-        }
-        // `viewport` / `scissor` are omitted: the host fills them with the
-        // render area, which is the whole target this op ever draws into.
+        op.set_item("op", "run_graphics_draw_batch")?;
+        op.set_item("draws", draws)?;
         let run_response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         self.note_the_texture_layouts_a_run_left(&run_response);

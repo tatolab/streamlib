@@ -54,7 +54,7 @@ fn near_and_far_draw_req(
     colour_surface_id: &str,
     depth_surface_id: Option<&str>,
     far_first: bool,
-) -> EscalateRequestRunGraphicsDraw {
+) -> DrawRequest {
     let mut run = make_run_req(request_id, kernel_id, colour_surface_id);
     run.extent_width = 64;
     run.extent_height = 64;

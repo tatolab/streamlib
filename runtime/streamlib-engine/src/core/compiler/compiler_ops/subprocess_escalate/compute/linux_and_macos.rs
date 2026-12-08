@@ -7,9 +7,9 @@ use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
-    BoundSurfaceUnderKindClashCheck, publish_bound_surface_layouts_to_surface_share,
-    reflected_kernel_binding_response, refuse_one_image_bound_as_two_kinds,
-    resolve_surface_bound_kernel_binding_resource,
+    BoundSurfaceUnderKindClashCheck, TexturesResolvedOnce,
+    publish_bound_surface_layouts_to_surface_share, reflected_kernel_binding_response,
+    refuse_one_image_bound_as_two_kinds, resolve_surface_bound_kernel_binding_resource,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -383,12 +383,14 @@ pub(super) fn resolve_supplied_compute_bindings(
     let planned = plan_supplied_compute_bindings(supplied, kernel.host_inner().bindings())?;
 
     let mut resolved = Vec::with_capacity(planned.len());
+    let mut textures_resolved = TexturesResolvedOnce::default();
     for binding in &planned {
         let surface_bound_resource = resolve_surface_bound_kernel_binding_resource(
             host_gpu_context,
             binding.kind,
             binding.name,
             binding.target_id,
+            &mut textures_resolved,
         )?;
         resolved.push(ResolvedComputeKernelDispatchBindingWithSurfaceId {
             surface_id: binding.target_id.to_string(),

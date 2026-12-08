@@ -956,12 +956,11 @@ def SceneRender(
             }
             render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
             depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-        for kernel, target, part in (
-            (colour_kernel, render_texture, "colour draw"),
-            (depth_kernel, drawn_depth, "depth draw"),
-        ):
-            with timed(ctx, part):
-                kernel.draw(
+        # Both passes are recorded into one submission the engine waits on once.
+        with timed(ctx, "colour and depth draw"), gpu.graphics_draw_batch() as frame:
+            for kernel, target in ((colour_kernel, render_texture), (depth_kernel, drawn_depth)):
+                frame.draw(
+                    kernel,
                     **draw_arguments,
                     color_targets=[target],
                     extent=(frame_width, frame_height),

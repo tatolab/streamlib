@@ -3,28 +3,30 @@
 
 use std::sync::Arc;
 
-use super::super::handle_lifecycle::EscalateHandleRegistry;
+use super::super::handle_lifecycle::{EscalateHandleRegistry, IndexBytesKeptOnTheHost};
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
-    DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
+    DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
     bound_surface_layout_publish_pairs, plan_supplied_surface_bound_kernel_bindings,
     publish_bound_surface_layouts_to_surface_share, reflected_kernel_binding_response,
     resolve_planned_surface_bound_kernel_bindings,
-    transition_bound_kernel_inputs_into_descriptor_layouts,
 };
 use super::geometry_buffers::resolve_and_check_the_geometry_of_one_draw;
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGraphicsBindingKind, EscalateRequestRegisterGraphicsKernel,
-    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawDrawKind,
+    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawBatch,
+    EscalateRequestRunGraphicsDrawDrawKind,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
 use crate::core::context::{
-    GpuContextLimitedAccess, GraphicsKernelHeldForOneDraw, SurfaceBoundKernelBindingResource,
+    BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
+    BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawVertexBuffer,
+    GpuContextLimitedAccess, TextureRegistration,
 };
 use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
@@ -250,111 +252,119 @@ pub(in super::super) fn handle_register_graphics_kernel(
     }
 }
 
-/// Render one offscreen pass with a registered graphics kernel, its bindings
-/// resolved by name.
+/// Draw a batch of offscreen passes: every draw resolved and checked, then all
+/// of them recorded into one command buffer, submitted once and waited on once.
+/// A single draw is a batch of one, and pays one submission and one wait. The
+/// exception is a surface imported from another process in a layout other
+/// than UNDEFINED: resolving it takes ownership of it from the other queue
+/// family, which adds one submission and one wait before the batch's own.
 ///
-/// The draw is synchronous on the host — `offscreen_render` submits and waits
-/// on its own fence — so by the time this emits an `Ok`, the GPU work has
-/// retired and the writes to the colour targets are visible to any later
-/// submission on the same device.
-///
-/// Vertex and index buffers are geometry buffers the drawing helper holds, each
-/// checked against the kernel's vertex input before anything binds; see
-/// [`resolve_and_check_the_geometry_of_one_draw`].
-///
-/// A kernel registered with a depth attachment format draws against
-/// `depth_target_uuid`, which the pass first clears to the depth its compare
-/// op lets every first fragment pass against; whether
-/// the target is present must agree with the kernel, which the host raises
-/// before anything is recorded. Any count of colour targets other than exactly
-/// one has no host path and is refused rather than silently dropped.
-///
-/// Every binding error raises before anything is submitted, and names the
-/// kernel's own bindings so the caller can see what it should have supplied.
-pub(in super::super) fn handle_run_graphics_draw(
+/// Every refusal — a decode, an unknown kernel, a binding that does not match
+/// the shaders, a surface this graph cannot resolve, geometry out of bounds,
+/// one kernel named twice — raises before the recording opens or aborts it,
+/// so a batch either runs whole or submits nothing.
+pub(in super::super) fn handle_run_graphics_draw_batch(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     rid: String,
-    req: EscalateRequestRunGraphicsDraw,
+    req: EscalateRequestRunGraphicsDrawBatch,
 ) -> EscalateResponse {
-    if req.color_target_uuids.len() != 1 {
-        return EscalateResponse::Err(EscalateResponseErr {
-            request_id: rid,
-            message: format!(
-                "run_graphics_draw: color_target_uuids names {} targets; the pipeline is built \
-                 for exactly one colour attachment",
-                req.color_target_uuids.len()
-            ),
-        });
-    }
-
-    let push_constants = match decode_hex(&req.push_constants_hex) {
-        Ok(b) => b,
-        Err(e) => {
-            return EscalateResponse::Err(EscalateResponseErr {
-                request_id: rid,
-                message: format!("run_graphics_draw: push_constants_hex decode: {e}"),
-            });
-        }
-    };
-
-    let host_gpu_context = sandbox.host_inner();
-    let drawn = host_gpu_context
-        .graphics_kernel_by_id_held_for_one_draw(&req.kernel_id)
-        .ok_or_else(|| {
-            crate::core::error::Error::GpuError(format!(
-                "run_graphics_draw: no kernel registered under id {:?}",
-                req.kernel_id
-            ))
-        })
-        .and_then(|mut held_kernel| {
-            bind_and_render_graphics_kernel(
-                host_gpu_context,
-                registry,
-                &mut held_kernel,
-                &req,
-                &push_constants,
-            )
-        });
-
-    match drawn {
+    match draw_the_graphics_batch(sandbox.host_inner(), registry, &req) {
         Ok(texture_layouts_after_the_run) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
-            // Echo the kernel_id back — the draw is sync host-side, so no
-            // separate handle is allocated per draw.
-            handle_id: req.kernel_id,
             texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
             ..Default::default()
         }),
         Err(e) => EscalateResponse::Err(EscalateResponseErr {
             request_id: rid,
-            message: format!("run_graphics_draw failed: {e}"),
+            message: format!("run_graphics_draw_batch failed: {e}"),
         }),
     }
 }
 
-/// Resolve every named binding onto the kernel's slots, render, and publish the
-/// layout each colour and depth target was left in.
+/// Resolve every draw of the batch, draw them as one recording, and publish
+/// the layout each surface they name landed in — on success only, so a refused
+/// batch leaves the published layouts as they arrived.
 ///
-/// The plan is total and every surface is resolved before the first `set_*`
-/// call, so a refused draw never leaves the kernel holding a mix of this draw's
-/// bindings and the last one's. The kernel's staged bindings are shared across
-/// every caller of the cache, so the whole draw runs under the held draw lock.
-pub(super) fn bind_and_render_graphics_kernel(
+/// The helper's geometry buffers are held from the first draw's check until
+/// the batch's wait, so no refill lands while a draw reads one. They are taken
+/// before the context's draw recorder, so a refill of this helper's geometry
+/// can also wait out another helper's batch ahead of this one; a refill is a
+/// change of geometry, not per-frame work, and nothing takes the recorder
+/// before a geometry hold, so the order cannot deadlock.
+fn draw_the_graphics_batch(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
-    held_kernel: &mut GraphicsKernelHeldForOneDraw<'_>,
-    req: &EscalateRequestRunGraphicsDraw,
-    push_constants: &[u8],
+    req: &EscalateRequestRunGraphicsDrawBatch,
 ) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
     use crate::core::error::Error;
-    use crate::core::rhi::{DrawCall, DrawIndexedCall, ScissorRect, Viewport, VulkanLayout};
-    use crate::vulkan::rhi::{
-        OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw, VulkanStage,
-    };
 
-    let (kernel, input_transition_recorder_slot) =
-        held_kernel.kernel_and_input_transition_recorder_slot();
+    let mut geometry_held_with_index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
+    let mut batch = Vec::with_capacity(req.draws.len());
+    let mut bound_surfaces: Vec<(String, TextureRegistration)> = Vec::new();
+    let mut textures_resolved = TexturesResolvedOnce::default();
+    for (index, draw) in req.draws.iter().enumerate() {
+        let in_this_batch = |e: Error| {
+            if req.draws.len() == 1 {
+                e
+            } else {
+                Error::GpuError(format!("draw {index} of this batch: {e}"))
+            }
+        };
+        let resolved = resolve_one_graphics_draw(
+            host_gpu_context,
+            registry,
+            &mut geometry_held_with_index_bytes_kept_on_the_host,
+            draw,
+            &mut textures_resolved,
+            &mut bound_surfaces,
+        )
+        .map_err(in_this_batch)?;
+        batch.push(resolved);
+    }
+    host_gpu_context.draw_graphics_kernel_batch(&batch)?;
+    drop(geometry_held_with_index_bytes_kept_on_the_host);
+    Ok(publish_bound_surface_layouts_to_surface_share(
+        host_gpu_context.surface_store(),
+        &bound_surfaces,
+    ))
+}
+
+/// Resolve one draw of a batch: its kernel, every named binding, its geometry
+/// checked against the kernel's vertex input, and its attachments. Adds each
+/// texture it names to `bound_surfaces`, for the layout publish. Textures
+/// resolve through `textures_resolved`, shared by the whole batch, so a
+/// surface two draws name is one image the recording can track.
+///
+/// Nothing is staged on the kernel here: that happens as the batch records,
+/// under the context's draw recorder.
+fn resolve_one_graphics_draw(
+    host_gpu_context: &crate::core::context::GpuContext,
+    registry: &EscalateHandleRegistry,
+    index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
+    req: &EscalateRequestRunGraphicsDraw,
+    textures_resolved: &mut TexturesResolvedOnce,
+    bound_surfaces: &mut Vec<(String, TextureRegistration)>,
+) -> crate::core::error::Result<BatchedGraphicsKernelDraw> {
+    use crate::core::error::Error;
+    use crate::core::rhi::{DrawCall, DrawIndexedCall, ScissorRect, Viewport};
+    use crate::vulkan::rhi::OffscreenDraw;
+
+    if req.color_target_uuids.len() != 1 {
+        return Err(Error::GpuError(format!(
+            "color_target_uuids names {} targets; the pipeline is built for exactly one colour \
+             attachment",
+            req.color_target_uuids.len()
+        )));
+    }
+    let push_constants = decode_hex(&req.push_constants_hex)
+        .map_err(|e| Error::GpuError(format!("push_constants_hex decode: {e}")))?;
+    let kernel = host_gpu_context
+        .graphics_kernel_by_id(&req.kernel_id)
+        .ok_or_else(|| {
+            Error::GpuError(format!("no kernel registered under id {:?}", req.kernel_id))
+        })?;
+
     let declared_specs = kernel.bindings();
     let declared: Vec<DeclaredKernelBindingUnderPlanning<'_>> = declared_specs
         .iter()
@@ -375,35 +385,25 @@ pub(super) fn bind_and_render_graphics_kernel(
         })
         .collect();
     let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)?;
-    // Resolved and checked before anything binds, and held across the render
-    // so no buffer a draw reads is freed or refilled under it.
-    let mut geometry_held_with_index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
     let geometry = resolve_and_check_the_geometry_of_one_draw(
         registry,
-        &mut geometry_held_with_index_bytes_kept_on_the_host,
+        index_bytes_kept_on_the_host,
         kernel.vertex_input(),
         req,
     )?;
-
-    // Held across the render, not consumed by the bind loop: a registration is
-    // a refcount on the texture the descriptor set now points at, and dropping
-    // the last one before the GPU has run frees the image out from under it.
-    let bound_inputs = resolve_planned_surface_bound_kernel_bindings(host_gpu_context, planned)?;
-    transition_bound_kernel_inputs_into_descriptor_layouts(
+    let bound_inputs = resolve_planned_surface_bound_kernel_bindings(
         host_gpu_context,
-        input_transition_recorder_slot,
-        "escalate_graphics_draw_input_layouts",
-        VulkanStage::ALL_GRAPHICS,
-        &bound_inputs,
+        planned,
+        textures_resolved,
     )?;
 
     // An attachment enters the pass from UNDEFINED, which discards what it
     // held — so a binding reading the very image this draw renders into reads
     // discarded pixels. A target carrying no image is its own error, raised
-    // where the attachment is built.
-    let resolve_attachment_target = |surface_id: &str, role: &str| {
-        let registration = host_gpu_context
-            .resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)
+    // where the attachment is recorded.
+    let mut resolve_attachment_target = |surface_id: &str, role: &str| {
+        let registration = textures_resolved
+            .resolve(host_gpu_context, surface_id)
             .map_err(|e| {
                 Error::GpuError(format!(
                     "{role} target {surface_id:?} is not something this graph can resolve to a \
@@ -440,51 +440,6 @@ pub(super) fn bind_and_render_graphics_kernel(
         .map(|surface_id| resolve_attachment_target(surface_id, "depth"))
         .transpose()?;
 
-    for binding in &bound_inputs {
-        match &binding.surface_bound_resource {
-            SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel
-                .set_sampled_texture(
-                    req.frame_index,
-                    binding.binding_slot,
-                    registration.texture(),
-                )?,
-            SurfaceBoundKernelBindingResource::StorageImage(registration) => kernel
-                .set_storage_image(
-                    req.frame_index,
-                    binding.binding_slot,
-                    registration.texture(),
-                )?,
-            SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                kernel.set_storage_buffer(req.frame_index, binding.binding_slot, buffer)?
-            }
-        }
-    }
-
-    for vertex_buffer in &geometry.vertex_buffers {
-        kernel.set_vertex_buffer(
-            req.frame_index,
-            vertex_buffer.binding,
-            &vertex_buffer.buffer,
-            vertex_buffer.offset,
-        )?;
-    }
-    if let Some(index_buffer) = &geometry.index_buffer {
-        kernel.set_index_buffer(
-            req.frame_index,
-            &index_buffer.buffer,
-            index_buffer.offset,
-            index_buffer.index_type,
-        )?;
-    }
-
-    // A kernel that declares push constants must be given them even when the
-    // payload is empty, so `set_push_constants` produces the size mismatch
-    // rather than the draw running against whatever the kernel's staged buffer
-    // last held.
-    if kernel.push_constant_size() > 0 || !push_constants.is_empty() {
-        kernel.set_push_constants(req.frame_index, push_constants)?;
-    }
-
     let viewport = req.viewport.as_ref().map(|v| Viewport {
         x: v.x,
         y: v.y,
@@ -520,55 +475,16 @@ pub(super) fn bind_and_render_graphics_kernel(
             })
         }
     };
-
-    // `clear_color: None` would load an attachment the pass has just
-    // transitioned from UNDEFINED, whose contents are undefined by then. The
-    // op carries no clear colour of its own, so transparent black is what a
-    // discarded target starts from.
-    let attachments: Vec<OffscreenColorTarget<'_>> = color_targets
-        .iter()
-        .map(|registration| OffscreenColorTarget {
-            texture: registration.texture(),
-            clear_color: Some([0.0, 0.0, 0.0, 0.0]),
-        })
-        .collect();
     // Cleared to the depth the kernel's own test lets every first fragment
-    // pass against; a kernel with no test refuses the target in the render.
+    // pass against; a kernel with no test refuses the target as it records.
     let clear_depth = match kernel.depth_stencil() {
         crate::core::rhi::DepthStencilState::Enabled { depth_test, .. } => {
             depth_test.depth_every_first_fragment_passes_against()
         }
         crate::core::rhi::DepthStencilState::Disabled => 1.0,
     };
-    let depth_attachment = depth_target
-        .as_ref()
-        .map(|registration| OffscreenDepthTarget {
-            texture: registration.texture(),
-            clear_depth,
-        });
-    let rendered = kernel.offscreen_render(
-        req.frame_index,
-        &attachments,
-        depth_attachment,
-        (req.extent_width, req.extent_height),
-        draw,
-    );
-    drop(attachments);
 
-    // `offscreen_render` transitions each colour target into
-    // COLOR_ATTACHMENT_OPTIMAL, and the depth target into
-    // DEPTH_STENCIL_ATTACHMENT_OPTIMAL, and never tells their registrations, so the
-    // record would otherwise keep claiming the pre-draw layout and the next
-    // consumer's barrier would name the wrong oldLayout. A refused draw
-    // transitioned nothing, so only a rendered one publishes.
-    rendered?;
-    for registration in &color_targets {
-        registration.update_layout(VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
-    }
-    if let Some(registration) = &depth_target {
-        registration.update_layout(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-    }
-    let mut bound_surfaces = bound_surface_layout_publish_pairs(&bound_inputs);
+    bound_surfaces.extend(bound_surface_layout_publish_pairs(&bound_inputs));
     bound_surfaces.extend(
         req.color_target_uuids
             .iter()
@@ -581,12 +497,37 @@ pub(super) fn bind_and_render_graphics_kernel(
             .cloned()
             .zip(depth_target.iter().cloned()),
     );
-    let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
-        host_gpu_context.surface_store(),
-        &bound_surfaces,
-    );
-    drop(color_targets);
-    drop(depth_target);
-    drop(bound_inputs);
-    Ok(texture_layouts_after_the_run)
+    Ok(BatchedGraphicsKernelDraw {
+        kernel,
+        frame_index: req.frame_index,
+        bindings: bound_inputs
+            .into_iter()
+            .map(|binding| BatchedGraphicsKernelDrawBinding {
+                binding: binding.binding_slot,
+                surface_bound_resource: binding.surface_bound_resource,
+            })
+            .collect(),
+        vertex_buffers: geometry
+            .vertex_buffers
+            .into_iter()
+            .map(|vertex_buffer| BatchedGraphicsKernelDrawVertexBuffer {
+                binding: vertex_buffer.binding,
+                buffer: vertex_buffer.buffer,
+                offset: vertex_buffer.offset,
+            })
+            .collect(),
+        index_buffer: geometry.index_buffer.map(|index_buffer| {
+            BatchedGraphicsKernelDrawIndexBuffer {
+                buffer: index_buffer.buffer,
+                offset: index_buffer.offset,
+                index_type: index_buffer.index_type,
+            }
+        }),
+        push_constants,
+        color_targets,
+        depth_target,
+        clear_depth,
+        extent: (req.extent_width, req.extent_height),
+        draw,
+    })
 }

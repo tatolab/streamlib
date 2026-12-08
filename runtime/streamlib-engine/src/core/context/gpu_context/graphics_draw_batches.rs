@@ -1,0 +1,388 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+
+/// One draw inside a batched recording, every surface it names already
+/// resolved to a registration or a buffer.
+///
+/// Resolved before the recording opens, for the reason a batched compute
+/// dispatch is: a caller's mistake refused while a command buffer is open
+/// costs an abort, and half a frame is not what the caller asked for.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub struct BatchedGraphicsKernelDraw {
+    /// The kernel to bind and draw. No kernel may appear twice in one batch —
+    /// see [`GpuContext::draw_graphics_kernel_batch`].
+    pub kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
+    /// The slot of the kernel's descriptor ring this draw records through.
+    pub frame_index: u32,
+    /// Every surface-bound binding the kernel declares. Bindings do not
+    /// persist on a kernel, so this is complete for each draw.
+    pub bindings: Vec<BatchedGraphicsKernelDrawBinding>,
+    /// One per vertex input binding the kernel declares.
+    pub vertex_buffers: Vec<BatchedGraphicsKernelDrawVertexBuffer>,
+    /// Present exactly when `draw` is indexed.
+    pub index_buffer: Option<BatchedGraphicsKernelDrawIndexBuffer>,
+    /// Push-constant payload for this draw alone, recorded into the command
+    /// buffer, so consecutive draws keep their own.
+    pub push_constants: Vec<u8>,
+    /// The colour attachments, each cleared to transparent black on entry.
+    pub color_targets: Vec<TextureRegistration>,
+    /// The depth attachment, cleared on entry to `clear_depth`, present
+    /// exactly when the kernel's pipeline declares one.
+    pub depth_target: Option<TextureRegistration>,
+    /// The depth every pixel of `depth_target` starts the pass at.
+    pub clear_depth: f32,
+    /// The render area, from the attachments' origin.
+    pub extent: (u32, u32),
+    /// The draw call itself.
+    pub draw: crate::vulkan::rhi::OffscreenDraw,
+}
+
+/// One resolved surface-bound binding of a [`BatchedGraphicsKernelDraw`].
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub struct BatchedGraphicsKernelDrawBinding {
+    /// Descriptor binding number the kernel declares this resource at.
+    pub binding: u32,
+    /// The surface bound there, as the kind the shader declares it.
+    pub surface_bound_resource: SurfaceBoundKernelBindingResource,
+}
+
+/// One vertex buffer a [`BatchedGraphicsKernelDraw`] binds.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub struct BatchedGraphicsKernelDrawVertexBuffer {
+    /// The kernel's vertex input binding it fills.
+    pub binding: u32,
+    pub buffer: crate::core::rhi::Buffer,
+    /// The byte offset vertex 0 starts at.
+    pub offset: u64,
+}
+
+/// The index buffer an indexed [`BatchedGraphicsKernelDraw`] reads.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub struct BatchedGraphicsKernelDrawIndexBuffer {
+    pub buffer: crate::core::rhi::Buffer,
+    /// The byte offset index 0 starts at.
+    pub offset: u64,
+    pub index_type: crate::core::rhi::IndexType,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+impl BatchedGraphicsKernelDraw {
+    /// Every texture registration this draw names, bound or rendered into,
+    /// each of which learns the layout its image ends the recording in.
+    fn texture_registrations(&self) -> impl Iterator<Item = &TextureRegistration> {
+        self.bindings
+            .iter()
+            .filter_map(|binding| {
+                binding
+                    .surface_bound_resource
+                    .texture_and_required_layout()
+                    .map(|(registration, _)| registration)
+            })
+            .chain(&self.color_targets)
+            .chain(&self.depth_target)
+    }
+}
+
+impl GpuContext {
+    /// Record every draw in `batch` into one command buffer, submit once, and
+    /// return when that submission has retired.
+    ///
+    /// The graphics twin of [`Self::dispatch_compute_kernel_batch`], for the
+    /// same cost: N passes drawn on their own cost N submissions and N waits,
+    /// and a lit frame has four or more. Batched, the frame costs one of each,
+    /// and the caller still leaves this call with every pass's pixels written.
+    ///
+    /// Each draw's bound textures are barriered into the layout their
+    /// descriptors require, and each attachment enters its pass behind a
+    /// barrier on every prior stage and write, so a draw reads what an earlier
+    /// draw in the batch rendered. Layouts are tracked by image as the
+    /// recording proceeds, so two draws over one image must hold that one
+    /// image: a caller resolving a surface imported from another process
+    /// resolves it once per batch, since each import is a fresh image.
+    ///
+    /// A graphics kernel stages its bindings on itself and binds them through
+    /// one descriptor set, and the kernel cache hands one kernel to every
+    /// helper registering the same shaders. So every batch holds the
+    /// context's draw recorder from its first staged binding through its wait,
+    /// and one kernel may appear only once in a batch: a second draw would
+    /// retarget the first before either had run. That is refused by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn draw_graphics_kernel_batch(&self, batch: &[BatchedGraphicsKernelDraw]) -> Result<()> {
+        if batch.is_empty() {
+            return Ok(());
+        }
+        for (index, draw) in batch.iter().enumerate() {
+            if let Some(earlier) = batch[..index]
+                .iter()
+                .position(|prior| std::ptr::eq(prior.kernel.host_inner(), draw.kernel.host_inner()))
+            {
+                return Err(Error::GpuError(format!(
+                    "draw {index} of this batch names the kernel draw {earlier} already names; a \
+                     kernel binds through one descriptor set, so drawing it twice would give \
+                     draw {earlier} this draw's bindings. Draw them as separate batches"
+                )));
+            }
+        }
+
+        let started = std::time::Instant::now();
+        let mut recorder_slot = self.graphics_draw_recorder.lock();
+        let recorder = match recorder_slot.as_mut() {
+            Some(recorder) => recorder,
+            None => recorder_slot.insert(self.create_command_recorder("batched_graphics_draw")?),
+        };
+        recorder.begin()?;
+        let layout_each_image_landed_in = Self::record_graphics_kernel_batch(recorder, batch)
+            .inspect_err(|_| recorder.abort_recording())?;
+        recorder.submit()?;
+
+        // Published between the submit and the wait, as a compute batch does:
+        // once the queue has taken the recording the transitions are the
+        // GPU's, so a wait that fails must not leave the tracked layouts
+        // describing a state the hardware has already left. Per registration,
+        // so every layout cell naming one image learns where it landed.
+        for registration in batch
+            .iter()
+            .flat_map(BatchedGraphicsKernelDraw::texture_registrations)
+        {
+            let Some(image) = registration.texture().vulkan_inner().image() else {
+                continue;
+            };
+            if let Some(layout_landed_in) = layout_each_image_landed_in.get(&image) {
+                registration.update_layout(*layout_landed_in);
+            }
+        }
+        let submitted = std::time::Instant::now();
+        recorder.wait_for_completion_on_the_queue_completion_timeline()?;
+
+        // Up to the submit is the CPU's own cost of the batch; the wait is the
+        // GPU's work and its queue, so the two are reported apart.
+        tracing::debug!(
+            rhi_op = "draw_graphics_kernel_batch",
+            draws = batch.len(),
+            before_the_wait_ms = submitted.duration_since(started).as_secs_f64() * 1000.0,
+            waited_ms = submitted.elapsed().as_secs_f64() * 1000.0,
+            "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
+        );
+        Ok(())
+    }
+
+    /// The draw recorder, held: no batch stages a binding or records while the
+    /// caller keeps it.
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn hold_every_graphics_draw(
+        &self,
+    ) -> parking_lot::MutexGuard<'_, Option<crate::vulkan::rhi::RhiCommandRecorder>> {
+        self.graphics_draw_recorder.lock()
+    }
+
+    /// The recording half of [`Self::draw_graphics_kernel_batch`], split out
+    /// so every failure funnels through one `abort_recording`. Returns the
+    /// layout each texture's image ends the recording in. A refusal in a batch
+    /// of several names the draw it came from.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn record_graphics_kernel_batch(
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        batch: &[BatchedGraphicsKernelDraw],
+    ) -> Result<HashMap<vulkanalia::vk::Image, VulkanLayout>> {
+        let mut layout_during_recording: HashMap<vulkanalia::vk::Image, VulkanLayout> =
+            HashMap::new();
+        for (draw_index, draw) in batch.iter().enumerate() {
+            let an_earlier_draw_recorded = draw_index > 0;
+            Self::record_one_graphics_draw(
+                recorder,
+                draw,
+                an_earlier_draw_recorded,
+                &mut layout_during_recording,
+            )
+            .map_err(|refusal| {
+                if batch.len() == 1 {
+                    refusal
+                } else {
+                    Error::GpuError(format!("draw {draw_index} of this batch: {refusal}"))
+                }
+            })?;
+        }
+        Ok(layout_during_recording)
+    }
+
+    /// Record `draw`'s input barriers, its staged state and its pass, with
+    /// `layout_during_recording` holding the layout each image is in so far.
+    /// `an_earlier_draw_recorded` says whether a pass of this recording runs
+    /// before this one, whose writes a vertex or index fetch must wait on.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn record_one_graphics_draw(
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        draw: &BatchedGraphicsKernelDraw,
+        an_earlier_draw_recorded: bool,
+        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
+    ) -> Result<()> {
+        use crate::vulkan::rhi::{
+            OffscreenColorTarget, OffscreenDepthTarget, VulkanAccess, VulkanStage,
+        };
+
+        // Whatever wrote a bound surface before this draw — an earlier
+        // draw of the batch, a transfer upload, a camera, another node —
+        // is not this draw's to know, so the source scope is the wide one.
+        let mut images_barriered_for_this_draw = Vec::new();
+        for binding in &draw.bindings {
+            if let Some(buffer) = binding.surface_bound_resource.storage_buffer() {
+                // A buffer has no layout to compare, so it is barriered on
+                // every draw: the barrier is the memory dependency itself.
+                recorder.record_buffer_barrier(
+                    buffer,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::ALL_GRAPHICS,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
+                )?;
+                continue;
+            }
+            let Some((registration, required_layout)) =
+                binding.surface_bound_resource.texture_and_required_layout()
+            else {
+                continue;
+            };
+            let image = registration
+                .texture()
+                .vulkan_inner()
+                .image()
+                .ok_or_else(|| {
+                    Error::GpuError(format!(
+                        "binding {} names a texture with no image, which a descriptor cannot be \
+                     written from",
+                        binding.binding
+                    ))
+                })?;
+            // One texture bound at two slots is one image and one barrier.
+            if images_barriered_for_this_draw.contains(&image) {
+                continue;
+            }
+            images_barriered_for_this_draw.push(image);
+            let layout_so_far = *layout_during_recording
+                .entry(image)
+                .or_insert_with(|| registration.current_layout());
+            // A storage image is written by the draw, so its barrier is
+            // what orders that write after the image's earlier readers,
+            // even with no layout to change.
+            let written_by_the_draw = matches!(
+                binding.surface_bound_resource,
+                SurfaceBoundKernelBindingResource::StorageImage(_)
+            );
+            if layout_so_far == required_layout && !written_by_the_draw {
+                continue;
+            }
+            recorder.record_image_barrier(
+                registration.texture(),
+                layout_so_far,
+                required_layout,
+                VulkanStage::ALL_COMMANDS,
+                VulkanStage::ALL_GRAPHICS,
+                VulkanAccess::MEMORY_WRITE,
+                VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
+            )?;
+            layout_during_recording.insert(image, required_layout);
+        }
+
+        let kernel = &draw.kernel;
+        for binding in &draw.bindings {
+            match &binding.surface_bound_resource {
+                SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel
+                    .set_sampled_texture(
+                        draw.frame_index,
+                        binding.binding,
+                        registration.texture(),
+                    )?,
+                SurfaceBoundKernelBindingResource::StorageImage(registration) => kernel
+                    .set_storage_image(draw.frame_index, binding.binding, registration.texture())?,
+                SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
+                    kernel.set_storage_buffer(draw.frame_index, binding.binding, buffer)?
+                }
+            }
+        }
+        // Geometry an earlier pass of this recording wrote through a storage
+        // binding reaches the vertex fetch only behind a barrier of its own.
+        if an_earlier_draw_recorded {
+            for vertex_buffer in &draw.vertex_buffers {
+                recorder.record_buffer_barrier(
+                    &vertex_buffer.buffer,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::VERTEX_INPUT,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::VERTEX_ATTRIBUTE_READ,
+                )?;
+            }
+            if let Some(index_buffer) = &draw.index_buffer {
+                recorder.record_buffer_barrier(
+                    &index_buffer.buffer,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::VERTEX_INPUT,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::INDEX_READ,
+                )?;
+            }
+        }
+        for vertex_buffer in &draw.vertex_buffers {
+            kernel.set_vertex_buffer(
+                draw.frame_index,
+                vertex_buffer.binding,
+                &vertex_buffer.buffer,
+                vertex_buffer.offset,
+            )?;
+        }
+        if let Some(index_buffer) = &draw.index_buffer {
+            kernel.set_index_buffer(
+                draw.frame_index,
+                &index_buffer.buffer,
+                index_buffer.offset,
+                index_buffer.index_type,
+            )?;
+        }
+        // A kernel that declares push constants must be given them even
+        // when the payload is empty, so `set_push_constants` produces the
+        // size mismatch rather than the draw running against whatever the
+        // kernel's staged buffer last held.
+        if kernel.push_constant_size() > 0 || !draw.push_constants.is_empty() {
+            kernel.set_push_constants(draw.frame_index, &draw.push_constants)?;
+        }
+
+        // `clear_color: None` would load an attachment the pass has just
+        // transitioned from UNDEFINED, whose contents are undefined by
+        // then, so transparent black is what a target starts from.
+        let color_targets: Vec<OffscreenColorTarget<'_>> = draw
+            .color_targets
+            .iter()
+            .map(|registration| OffscreenColorTarget {
+                texture: registration.texture(),
+                clear_color: Some([0.0, 0.0, 0.0, 0.0]),
+            })
+            .collect();
+        let depth_target = draw
+            .depth_target
+            .as_ref()
+            .map(|registration| OffscreenDepthTarget {
+                texture: registration.texture(),
+                clear_depth: draw.clear_depth,
+            });
+        recorder.record_offscreen_graphics_pass(
+            kernel,
+            draw.frame_index,
+            &color_targets,
+            depth_target,
+            draw.extent,
+            draw.draw,
+        )?;
+        for registration in &draw.color_targets {
+            if let Some(image) = registration.texture().vulkan_inner().image() {
+                layout_during_recording.insert(image, VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
+            }
+        }
+        if let Some(registration) = &draw.depth_target
+            && let Some(image) = registration.texture().vulkan_inner().image()
+        {
+            layout_during_recording.insert(image, VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        }
+        Ok(())
+    }
+}

@@ -18,6 +18,7 @@ use crate::python_helper_process_pixel_exchange::{
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
 use crate::python_node_context::gpu_surface_check_out_lease::PythonGpuSurfaceCheckOutLease;
 use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
+use crate::python_node_context::graphics_draws::PythonGraphicsDrawBatch;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
     declared_compute_bindings_to_wire, encode_lowercase_hex,
@@ -321,6 +322,22 @@ impl PythonGpuContextLimitedAccess {
             entry_point,
         );
         Err(gpu_unreachable_from_a_helper_process_error())
+    }
+
+    /// Open a scope that records a frame's draws and runs them as one.
+    ///
+    /// `kernel.draw()` sends one pass; `frame.draw(kernel, ...)` inside this
+    /// scope records one, and leaving the scope sends them all as a single
+    /// request: one round trip, one submission and one stall for the frame,
+    /// returning with every target's pixels written.
+    fn graphics_draw_batch(&self) -> PythonGraphicsDrawBatch {
+        PythonGraphicsDrawBatch {
+            helper_process_exchange_client: self
+                .helper_process_exchange_client
+                .as_ref()
+                .map(Arc::clone),
+            recording: parking_lot::Mutex::default(),
+        }
     }
 
     /// Run `privileged_callback` with a temporary full-access GPU capability.

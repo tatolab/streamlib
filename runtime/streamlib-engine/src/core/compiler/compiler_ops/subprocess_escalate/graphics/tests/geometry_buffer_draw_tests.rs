@@ -105,7 +105,7 @@ fn indexed_quad_draw_req(
     vertex_buffer: &str,
     index_buffer: &str,
     index_count: u32,
-) -> EscalateRequestRunGraphicsDraw {
+) -> DrawRequest {
     let mut run = make_run_req("run-geometry", kernel_id, target_surface_id);
     run.extent_width = TARGET_SIDE;
     run.extent_height = TARGET_SIDE;

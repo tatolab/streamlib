@@ -4,6 +4,8 @@
 //! Registering a graphics kernel, and the registration and draw requests the
 //! handlers refuse.
 
+use std::sync::Arc;
+
 use super::*;
 
 /// Both hex fields are decoded before the escalate hop, so a malformed
@@ -79,7 +81,7 @@ fn run_with_invalid_push_constants_hex_returns_err() {
         &sandbox,
         &registry,
         &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::RunGraphicsDraw(req),
+        batch_of_one(req),
     )
     .expect("must produce a response");
     match response {
@@ -109,7 +111,7 @@ fn a_draw_naming_other_than_one_colour_target_is_refused() {
             &sandbox,
             &registry,
             &WhatAHelperPlacedNodeReaches::default(),
-            EscalateRequest::RunGraphicsDraw(req),
+            batch_of_one(req),
         )
         .expect("must produce a response"),
     );
@@ -131,11 +133,7 @@ fn drawing_with_an_unregistered_kernel_id_is_refused() {
             &sandbox,
             &registry,
             &WhatAHelperPlacedNodeReaches::default(),
-            EscalateRequest::RunGraphicsDraw(make_run_req(
-                "req-bad-id",
-                "never-registered",
-                "surface-y",
-            )),
+            batch_of_one(make_run_req("req-bad-id", "never-registered", "surface-y")),
         )
         .expect("must produce a response"),
     );
@@ -274,22 +272,14 @@ fn an_identical_registration_keeps_its_kernel_id_and_a_different_one_gets_its_ow
     let held = sandbox
         .escalate(|full| {
             Ok((
-                full.graphics_kernel_by_id_held_for_one_draw(&first)
-                    .map(|held_kernel| {
-                        std::ptr::from_ref::<crate::vulkan::rhi::VulkanGraphicsKernel>(
-                            held_kernel.kernel(),
-                        )
-                    }),
-                full.graphics_kernel_by_id_held_for_one_draw(&second)
-                    .map(|held_kernel| {
-                        std::ptr::from_ref::<crate::vulkan::rhi::VulkanGraphicsKernel>(
-                            held_kernel.kernel(),
-                        )
-                    }),
+                full.graphics_kernel_by_id(&first)
+                    .map(|kernel| Arc::as_ptr(&kernel)),
+                full.graphics_kernel_by_id(&second)
+                    .map(|kernel| Arc::as_ptr(&kernel)),
             ))
         })
         .expect("the cache answers inside an escalate scope");
-    // Compared by address once each lock is let go: a cached kernel lives as
+    // Compared by address once each handle is let go: a cached kernel lives as
     // long as the context, so the address still names it.
     let (a, b) = (held.0.expect("cached"), held.1.expect("cached"));
     assert!(
@@ -375,7 +365,7 @@ fn a_draw_binding_its_own_colour_target_is_refused() {
             &sandbox,
             &registry,
             &WhatAHelperPlacedNodeReaches::default(),
-            EscalateRequest::RunGraphicsDraw(run),
+            batch_of_one(run),
         )
         .expect("must produce a response"),
     );

@@ -752,6 +752,25 @@ pub(crate) struct EscalateRequestRunGraphicsDrawViewport {
     pub(crate) y: f32,
 }
 
+/// Several offscreen draws recorded into one command buffer, in order: one
+/// submission and one fence wait for the lot. A single draw is a batch of one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestRunGraphicsDrawBatch {
+    /// The draws, recorded in this order. Each draw's attachments and bound
+    /// textures are barriered against everything recorded before it, so a
+    /// later draw reads what an earlier one rendered. No kernel_id may appear
+    /// twice: a kernel binds through one descriptor set, so a second draw
+    /// would hand the first its bindings before either ran. A batch with any
+    /// draw refused is refused whole, before anything is submitted. An empty
+    /// array is accepted and submits nothing.
+    pub(crate) draws: Vec<EscalateRequestRunGraphicsDraw>,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+}
+
+/// One draw of a [`EscalateRequestRunGraphicsDrawBatch`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRunGraphicsDraw {
@@ -794,9 +813,6 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// Push-constant payload for this draw, lowercase hex. Must decode to
     /// exactly the kernel's declared `push_constant_size` (or empty if zero).
     pub(crate) push_constants_hex: String,
-
-    /// Correlates request with response. UUID string.
-    pub(crate) request_id: String,
 
     /// The geometry buffer each of the kernel's vertex input bindings pulls
     /// from this draw — exactly one per binding the kernel declared, each

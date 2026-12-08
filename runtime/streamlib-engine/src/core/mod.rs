@@ -81,7 +81,7 @@ pub use context::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, GpuCapabilitiesSnapshot,
-    GpuPoolClaimTableSharedRows, GraphicsKernelHeldForOneDraw, RayTracingKernelHeldForOneTrace,
+    GpuPoolClaimTableSharedRows, RayTracingKernelHeldForOneTrace,
     SurfaceBoundKernelBindingResource,
 };
 #[cfg(target_os = "linux")]
