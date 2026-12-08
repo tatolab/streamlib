@@ -28,7 +28,7 @@ CHAINED_USAGE = ["render_attachment", "texture_binding"]
 STAGED_BINDING = "staged_atlas"
 
 _FULL_SCREEN_TRIANGLE_SLANG = """
-float4 main(uint corner : SV_VertexID) : SV_Position {
+float4 main(uint corner : SV_VulkanVertexID) : SV_Position {
     float2 at = float2(float((corner << 1u) & 2u), float(corner & 2u));
     return float4(at * 2.0 - 1.0, 0.0, 1.0);
 }

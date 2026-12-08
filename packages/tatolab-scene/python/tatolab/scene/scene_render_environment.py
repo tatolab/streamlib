@@ -64,7 +64,7 @@ struct ToFragment {
     float2 across : ACROSS;
 };
 
-ToFragment main(uint corner : SV_VertexID) {
+ToFragment main(uint corner : SV_VulkanVertexID) {
     float2 at = float2(float((corner << 1u) & 2u), float(corner & 2u));
     ToFragment output;
     output.position = float4(at * 2.0 - 1.0, 0.0, 1.0);
