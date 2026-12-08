@@ -201,7 +201,12 @@ class DrawingTextures:
     def light_count(self) -> int: ...
     @property
     def atlas(self) -> bytes:
-        """The atlas's RGBA pixels, eight bits a channel, row by row from the top."""
+        """The atlas's RGBA pixels, row by row from the top, in `atlas_format`: eight bits a
+        channel, or little-endian 16-bit floats once any texture is float."""
+    @property
+    def atlas_format(self) -> str:
+        """The texture format the atlas is uploaded into: `rgba8_unorm`, or `rgba16_float` once
+        any texture is float."""
     @property
     def atlas_width(self) -> int: ...
     @property
@@ -218,8 +223,9 @@ class DrawingTextures:
     def z_up(self) -> bool:
         """Whether the stage's up axis is Z rather than Y."""
     @property
-    def unreadable_textures(self) -> list[str]:
-        """Every texture a material reads that could not be read or decoded."""
+    def unreadable_textures(self) -> list[tuple[str, str]]:
+        """Every texture a material reads that could not be read or decoded, as
+        `(path, reason)`."""
     @property
     def bounds(
         self,

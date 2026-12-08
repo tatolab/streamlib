@@ -101,7 +101,9 @@ VERTEX_INPUT = [
         "input_rate": "vertex",
     }
 ]
-ATLAS_TEXTURE_FORMAT = "rgba8_unorm"
+#: The numpy type of each channel of the atlas, by the texture format the drawing names for it:
+#: eight bits while every texture is, 16-bit floats once any is.
+ATLAS_CHANNEL_TYPES = {"rgba8_unorm": numpy.uint8, "rgba16_float": numpy.float16}
 #: Drawn into, then read by the next node in its own process.
 DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 #: The depth picture is drawn into a target of this node's own, since a device may have no
@@ -252,7 +254,11 @@ class _UploadedDrawing:
 
     def _texture(self, gpu: Any, name: str, width: int, height: int, texture_format: str) -> Any:
         held = self._held.get(name)
-        if held is not None and (held.width, held.height) == (width, height):
+        if held is not None and (held.width, held.height, held.format) == (
+            width,
+            height,
+            texture_format,
+        ):
             return held
         if held is not None:
             # Forgotten before it is closed, so an acquisition that is refused leaves no closed
@@ -359,9 +365,12 @@ class _UploadedDrawing:
             )
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
         width, height = textures.atlas_width, textures.atlas_height
-        atlas = self._texture(gpu, "atlas", width, height, ATLAS_TEXTURE_FORMAT)
+        atlas_format = textures.atlas_format
+        atlas = self._texture(gpu, "atlas", width, height, atlas_format)
         if self._written.get("atlas") != textures.atlas_generation:
-            write_texels_into(atlas, textures.atlas, width, height, numpy.uint8)
+            write_texels_into(
+                atlas, textures.atlas, width, height, ATLAS_CHANNEL_TYPES[atlas_format]
+            )
             self._written["atlas"] = textures.atlas_generation
         return {
             "bindings": {
@@ -704,10 +713,12 @@ def SceneRender(
         # Everything is in hand: the stage, its drawing and what it is drawn from change together.
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
         opened.framed = framed
-        for texture in textures.unreadable_textures:
+        for texture, reason in textures.unreadable_textures:
             if texture not in warned_unreadable:
                 warned_unreadable.add(texture)
-                log.warning(f"Scene Render draws without the texture it cannot read: {texture}")
+                log.warning(
+                    f"Scene Render draws without the texture it cannot read: {texture}: {reason}"
+                )
 
     def acquire_the_depth_targets(gpu: Any, frame_width: int, frame_height: int) -> "tuple[Any, Any]":
         """The depth attachment and the target depth is drawn into, at the frame's size; raises

@@ -30,11 +30,17 @@ openusd = "=0.9.0"
 gltf = { version = "1.4.1", default-features = false, features = ["names", "utils", "extras", "KHR_lights_punctual"] }
 # The `targetNames` a glTF mesh's extras give its morph targets.
 serde_json = "1"
-# The PNG and JPEG images a scene's textures read, decoded to RGBA pixels.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# The PNG, JPEG and Radiance HDR images a scene's textures read, decoded to RGBA pixels:
+# eight bits a channel for PNG and JPEG, floats for HDR.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
+# The OpenEXR images a scene's textures read, with any channels, such as a roughness map's
+# one luminance channel, decoded to RGBA floats.
+exr = "1.74"
 # A .gltf's buffers written into its JSON as `data:` URIs.
 base64 = "0.22"
 thiserror = "2.0.17"
+# The 16-bit floats an OpenEXR or Radiance HDR texture's texels are held and uploaded in.
+half = "2"
 
 [dev-dependencies]
 tempfile = "3"

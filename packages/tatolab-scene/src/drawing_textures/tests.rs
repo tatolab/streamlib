@@ -4,7 +4,7 @@
 use super::*;
 use crate::scene_drawing::{
     DrawnBackground, DrawnBlendShapes, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind,
-    DrawnMaterial, DrawnMesh, DrawnTexture,
+    DrawnMaterial, DrawnMesh, DrawnTexture, TextureTexels,
 };
 use openusd::gf::Vec3d;
 
@@ -57,13 +57,13 @@ fn a_drawing() -> SceneDrawing {
                 path: "a.png".to_owned(),
                 width: 4,
                 height: 2,
-                rgba: vec![10; 4 * 2 * 4].into(),
+                texels: TextureTexels::Rgba8(vec![10; 4 * 2 * 4].into()),
             },
             DrawnTexture {
                 path: "b.png".to_owned(),
                 width: 2,
                 height: 4,
-                rgba: vec![200; 2 * 4 * 4].into(),
+                texels: TextureTexels::Rgba8(vec![200; 2 * 4 * 4].into()),
             },
         ],
         lights: vec![DrawnLight {
@@ -170,7 +170,10 @@ fn a_light_record_says_where_the_light_faces() {
 fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     let (width, height) = (textures.atlas.width, textures.atlas.height);
-    assert_eq!(textures.atlas.rgba.len(), (width * height * 4) as usize);
+    let AtlasTexels::Rgba8(rgba) = &textures.atlas.texels else {
+        panic!("an atlas of eight-bit textures is eight bits a channel");
+    };
+    assert_eq!(rgba.len(), (width * height * 4) as usize);
     let rectangles = atlas::packed(&a_drawing().textures).rectangles;
     let pixel_box = |[left, top, wide, tall]: [f32; 4]| {
         let x = (left * width as f32 - 0.5).round() as u32;
@@ -186,16 +189,13 @@ fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
     for row in y..y + h {
         for column in x..x + w {
             let at = ((row * width + column) * 4) as usize;
-            assert_eq!(textures.atlas.rgba[at], 200, "({column}, {row})");
+            assert_eq!(rgba[at], 200, "({column}, {row})");
         }
     }
     let (x, y, w, h) = pixel_box(rectangles[0]);
     for row in y..y + h {
         for column in x..x + w {
-            assert_eq!(
-                textures.atlas.rgba[((row * width + column) * 4) as usize],
-                10
-            );
+            assert_eq!(rgba[((row * width + column) * 4) as usize], 10);
         }
     }
 }
@@ -229,10 +229,49 @@ fn a_texture_too_large_for_the_atlas_is_shrunk() {
         path: "large.png".to_owned(),
         width: 4096,
         height: 16,
-        rgba: vec![7; 4096 * 16 * 4].into(),
+        texels: TextureTexels::Rgba8(vec![7; 4096 * 16 * 4].into()),
     };
     let packed = atlas::packed(std::slice::from_ref(&large));
     assert_eq!((packed.width, packed.height), (2048, 8));
+}
+
+#[test]
+fn a_float_texture_makes_the_atlas_float_and_keeps_its_values_above_one() {
+    let half = |value: f32| half::f16::from_f32(value).to_bits();
+    let bright = DrawnTexture {
+        path: "bright.exr".to_owned(),
+        width: 1,
+        height: 1,
+        texels: TextureTexels::Rgba16Float(
+            vec![half(6.5), half(0.25), half(40.0), half(1.0)].into(),
+        ),
+    };
+    let plain = DrawnTexture {
+        path: "plain.png".to_owned(),
+        width: 1,
+        height: 1,
+        texels: TextureTexels::Rgba8(vec![255, 51, 0, 255].into()),
+    };
+    let packed = atlas::packed(&[bright, plain]);
+    assert_eq!(packed.texels.format_name(), "rgba16_float");
+    let AtlasTexels::Rgba16Float(halves) = &packed.texels else {
+        panic!("an atlas holding a float texture is float");
+    };
+    let texel_at = |rectangle: [f32; 4]| {
+        let x = (rectangle[0] * packed.width as f32 - 0.5).round() as usize;
+        let y = (rectangle[1] * packed.height as f32 - 0.5).round() as usize;
+        let at = (y * packed.width as usize + x) * 4;
+        halves[at..at + 4]
+            .iter()
+            .map(|&bits| half::f16::from_bits(bits).to_f32())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texel_at(packed.rectangles[0]), [6.5, 0.25, 40.0, 1.0]);
+    let plain_texel = texel_at(packed.rectangles[1]);
+    for (got, want) in plain_texel.iter().zip([1.0, 0.2, 0.0, 1.0]) {
+        assert!((got - want).abs() < 1e-3, "{plain_texel:?}");
+    }
+    assert_eq!(packed.texels.bytes().len(), halves.len() * 2);
 }
 
 /// Where `point` lands in normalized device coordinates under `view`.

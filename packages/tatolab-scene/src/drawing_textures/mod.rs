@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Mat4d, Range3d};
 
-pub use atlas::PackedAtlas;
+pub use atlas::{AtlasTexels, PackedAtlas};
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};

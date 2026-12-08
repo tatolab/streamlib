@@ -8,6 +8,7 @@
 
 mod blend_shapes;
 mod camera_cards;
+mod decoded_textures;
 mod drawn_materials;
 mod drawn_meshes;
 mod face_filter;
@@ -135,8 +136,9 @@ pub struct SceneDrawing {
     /// hand.
     pub geometry_generation: Option<u64>,
     /// Every texture a material reads that could not be read or decoded, such as a missing
-    /// file or a format other than PNG and JPEG; the inputs it feeds take their own values.
-    pub unreadable_textures: Vec<String>,
+    /// file or a format other than PNG, JPEG, OpenEXR and Radiance HDR, with why; the inputs it
+    /// feeds take their own values.
+    pub unreadable_textures: Vec<UnreadableTexture>,
 }
 
 /// One mesh, as triangles: three corners each, every corner with its own position, normal and
@@ -272,22 +274,56 @@ pub enum TextureChannel {
     A,
 }
 
-/// One texture's pixels: RGBA, eight bits each, row by row from the image's top.
+/// One texture's pixels, row by row from the image's top.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawnTexture {
     /// Where the texture was read from.
     pub path: String,
     pub width: u32,
     pub height: u32,
-    /// Shared, so a drawing made again from the same decoded texture does not copy it.
-    pub rgba: Arc<[u8]>,
+    pub texels: TextureTexels,
 }
 
-/// Every texture a stage has decoded, by the path it was read from, `None` for one that could
-/// not be read or decoded, so drawing the stage again after an edit decodes nothing again.
+/// A texture's RGBA pixels, shared, so a drawing made again from the same decoded texture does
+/// not copy them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TextureTexels {
+    /// Eight bits a channel, as a PNG or JPEG decodes.
+    Rgba8(Arc<[u8]>),
+    /// A 16-bit float a channel, as the bits of an IEEE half, as an OpenEXR or Radiance HDR
+    /// image decodes: linear, with values above 1 kept.
+    Rgba16Float(Arc<[u16]>),
+}
+
+impl TextureTexels {
+    /// The eight-bit channels, or `None` for float texels.
+    pub fn as_rgba8(&self) -> Option<&[u8]> {
+        match self {
+            Self::Rgba8(rgba) => Some(rgba),
+            Self::Rgba16Float(_) => None,
+        }
+    }
+
+    /// Whether the texels are floats, which are linear whatever their file.
+    pub fn is_float(&self) -> bool {
+        matches!(self, Self::Rgba16Float(_))
+    }
+}
+
+/// A texture a material reads that could not be read or decoded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnreadableTexture {
+    /// Where the texture was to be read from.
+    pub path: String,
+    /// Why it could not be: the file could not be read, or its bytes could not be decoded.
+    pub reason: String,
+}
+
+/// Every texture a stage has decoded, by the path it was read from, or why it could not be read
+/// or decoded, so drawing the stage again after an edit decodes nothing again.
 #[derive(Debug, Default)]
 pub struct DecodedTextures {
-    pub(crate) by_path: HashMap<String, Option<DrawnTexture>>,
+    pub(crate) by_path: HashMap<String, Result<DrawnTexture, String>>,
 }
 
 /// A light, by its schema.
