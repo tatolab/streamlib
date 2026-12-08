@@ -201,6 +201,12 @@ fn kept_target_surface_ids(
     color_target_surface_ids: &[String],
     depth_target_surface_id: Option<&str>,
 ) -> PyResult<Vec<String>> {
+    // A string is iterable too, and would be read one character at a time.
+    if keep.is_instance_of::<pyo3::types::PyString>() {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "keep is a list of targets, such as `keep=[colour_target]`, not one surface id",
+        ));
+    }
     let mut kept = Vec::new();
     for (index, target) in keep.try_iter()?.enumerate() {
         let surface_id = bound_surface_id(&format!("kept target {index}"), &target?)?;

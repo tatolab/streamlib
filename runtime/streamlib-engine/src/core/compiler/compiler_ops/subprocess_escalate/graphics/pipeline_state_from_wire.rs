@@ -84,8 +84,7 @@ const MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES: usize = 4;
 /// Refuses what a draw over this op has no path for — MSAA beyond one sample,
 /// no colour attachment or more than [`MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES`],
 /// half of a depth attachment, an `attachment_depth_format` naming a colour
-/// format or an `attachment_color_formats` entry naming a depth one, a vertex
-/// input that disagrees with itself, a colour format the texture vocabulary
+/// format, a vertex input that disagrees with itself, a colour format the texture vocabulary
 /// doesn't name, and a write mask naming a bit no channel owns.
 pub(super) fn graphics_pipeline_state_from_wire(
     p: EscalateRequestRegisterGraphicsKernelPipelineState,
@@ -248,16 +247,9 @@ pub(super) fn graphics_pipeline_state_from_wire(
 
     let mut color = Vec::with_capacity(p.attachment_color_formats.len());
     for format in &p.attachment_color_formats {
-        let format =
-            parse_texture_format(format).map_err(|e| format!("attachment_color_formats: {e}"))?;
-        if format.is_depth() {
-            return Err(format!(
-                "attachment_color_formats names {}, a depth format; a depth target is declared \
-                 with attachment_depth_format",
-                format.wire_name()
-            ));
-        }
-        color.push(format);
+        color.push(
+            parse_texture_format(format).map_err(|e| format!("attachment_color_formats: {e}"))?,
+        );
     }
     let attachment_formats = AttachmentFormats {
         color,

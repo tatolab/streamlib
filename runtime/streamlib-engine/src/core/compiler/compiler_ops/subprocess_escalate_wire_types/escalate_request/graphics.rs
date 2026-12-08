@@ -475,7 +475,7 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
     /// Colour attachment texture formats (lowercase snake-case names matching
     /// `acquire_texture.format`), one per output of the fragment stage, in
     /// location order. One to four entries, the most every Vulkan device
-    /// attaches; a depth format here is rejected.
+    /// attaches; a depth format here is rejected when the pipeline is built.
     pub(crate) attachment_color_formats: Vec<String>,
 
     pub(crate) color_blend_alpha_op:
@@ -810,7 +810,7 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// One per entry of `color_target_uuids`, in its order: `true` draws over
     /// the pixels the target holds — what an earlier draw of the batch or an
     /// earlier batch left there — and `false` clears it to transparent black
-    /// first.
+    /// first. A kept target nothing has written yet is cleared.
     pub(crate) keep_color_targets: Vec<bool>,
 
     /// `true` tests and writes against the depth `depth_target_uuid` holds, so

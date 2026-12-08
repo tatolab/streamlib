@@ -332,8 +332,8 @@ fn several_colour_attachments_keep_their_formats_in_order() {
 }
 
 /// The wire promises these refusals and nothing downstream enforces
-/// them: an MSAA pipeline, one with no colour attachment, more than four or
-/// a depth format among them, half of a depth attachment, a depth attachment
+/// them: an MSAA pipeline, one with no colour attachment or more than four,
+/// half of a depth attachment, a depth attachment
 /// in a colour format, and either half of a vertex input are shapes a draw
 /// over this op has no path for.
 #[test]
@@ -355,13 +355,6 @@ fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
     let message = graphics_pipeline_state_from_wire(five_attachments)
         .expect_err("five colour attachments must be refused");
     assert!(message.contains("names 5 formats"), "{message}");
-
-    let mut depth_among_colours = baseline_pipeline_state();
-    depth_among_colours.attachment_color_formats =
-        vec!["rgba8_unorm".to_string(), "depth32_float".to_string()];
-    let message = graphics_pipeline_state_from_wire(depth_among_colours)
-        .expect_err("a depth format among the colour formats must be refused");
-    assert!(message.contains("a depth format"), "{message}");
 
     let mut test_without_attachment = baseline_pipeline_state();
     test_without_attachment.depth_stencil_enabled = true;

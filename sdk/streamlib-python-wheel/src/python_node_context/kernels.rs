@@ -498,11 +498,12 @@ impl PythonGraphicsKernel {
     /// A kernel created with a `depth_test` draws against `depth_target`,
     /// which the pass clears first to the far end of the test's range: 1.0,
     /// or 0.0 for `greater` and `greater_or_equal`. Listed in `keep`, it is
-    /// not cleared, so the draw is tested against an earlier draw's depth. With an ordering test
-    /// (`less`, `less_or_equal`, `greater`, `greater_or_equal`),
-    /// `depth_write` on, opaque colour and shapes at distinct depths, the
-    /// shape the test keeps at each pixel wins whatever order the shapes are
-    /// drawn in. A kernel created without one takes no `depth_target`.
+    /// not cleared, so the draw is tested against an earlier draw's depth.
+    /// With an ordering test (`less`, `less_or_equal`, `greater`,
+    /// `greater_or_equal`), `depth_write` on, opaque colour and shapes at
+    /// distinct depths, the shape the test keeps at each pixel wins whatever
+    /// order the shapes are drawn in. A kernel created without one takes no
+    /// `depth_target`.
     #[pyo3(signature = (
         bindings,
         color_targets,

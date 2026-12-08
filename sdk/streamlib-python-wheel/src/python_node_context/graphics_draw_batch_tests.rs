@@ -238,6 +238,18 @@ except ValueError as refusal:
     assert 'keep names "elsewhere"' in str(refusal), refusal
 else:
     raise AssertionError("a draw kept a surface it does not render into")
+try:
+    first.draw(
+        bindings={"source_image": "source"},
+        color_targets=["colour"],
+        extent=(64, 64),
+        vertex_count=3,
+        keep="colour",
+    )
+except TypeError as refusal:
+    assert "keep is a list of targets" in str(refusal), refusal
+else:
+    raise AssertionError("a bare surface id was read as a list of characters")
 assert len(sent) == 1, sent
 "#,
     );

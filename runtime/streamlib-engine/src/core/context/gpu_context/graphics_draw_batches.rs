@@ -82,7 +82,11 @@ pub struct BatchedGraphicsKernelDrawIndexBuffer {
 impl BatchedGraphicsKernelDrawTarget {
     /// What this attachment holds when its pass starts: `clear_value`, or for
     /// a kept one its pixels, entered from the layout the recording has left
-    /// its image in so far.
+    /// its image in so far — read as a reader reads it, so a macOS surface a
+    /// CPU lock filled keeps what it holds.
+    ///
+    /// A kept target still UNDEFINED there holds nothing any write left, so
+    /// it is cleared rather than drawn over undefined pixels.
     fn start<V>(
         &self,
         layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
@@ -95,9 +99,12 @@ impl BatchedGraphicsKernelDrawTarget {
         let layout_now = match self.registration.texture().vulkan_inner().image() {
             Some(image) => *layout_during_recording
                 .entry(image)
-                .or_insert_with(|| self.registration.current_layout()),
-            None => self.registration.current_layout(),
+                .or_insert_with(|| self.registration.layout_a_reader_barriers_from()),
+            None => self.registration.layout_a_reader_barriers_from(),
         };
+        if layout_now == VulkanLayout::UNDEFINED {
+            return OffscreenAttachmentStart::ClearTo(clear_value);
+        }
         OffscreenAttachmentStart::Keep { layout_now }
     }
 }

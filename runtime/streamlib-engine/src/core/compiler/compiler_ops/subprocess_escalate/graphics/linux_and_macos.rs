@@ -171,9 +171,9 @@ pub(super) fn prepare_graphics_kernel_registration(
 /// 3. `pipeline_state` names a shape a draw cannot run — MSAA, no colour
 ///    attachment or more than four, half of a depth attachment, a vertex
 ///    input whose attributes name an undeclared binding, repeat a binding or
-///    a location, or overrun their binding's stride, an unknown colour format
-///    or a depth one among the colour formats, or a write mask no channel
-///    owns.
+///    a location, or overrun their binding's stride, an unknown colour format,
+///    or a write mask no channel owns. A depth format among the colour
+///    formats is refused when the pipeline is built (item 6).
 /// 4. The blobs' `OpName` decorations were stripped — bindings resolve by name,
 ///    so an unnamed binding cannot be bound at all.
 /// 5. The declaration disagrees with reflection on a name, a kind, or a stage.
