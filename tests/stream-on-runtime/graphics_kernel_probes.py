@@ -391,12 +391,19 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
                 **unsupported,
             )
 
+        second_color_target = gpu.acquire_texture(
+            SURFACE_WIDTH,
+            SURFACE_HEIGHT,
+            COLOR_ATTACHMENT_FORMAT,
+            COLOR_TARGET_TEXTURE_USAGE,
+        )
         two_color_targets = _refusal_of(
             lambda: kernel.draw(
                 bindings={SOURCE_BINDING: source},
-                color_targets=[color_target, color_target],
+                color_targets=[color_target, second_color_target],
                 extent=(SURFACE_WIDTH, SURFACE_HEIGHT),
                 vertex_count=3,
+                keep=[color_target],
             )
         )
         no_color_target = _refusal_of(
@@ -407,12 +414,9 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
                 vertex_count=3,
             )
         )
-        two_attachment_formats = _refusal_of(
+        five_attachment_formats = _refusal_of(
             lambda: gpu.create_graphics_kernel(
-                color_attachment_formats=[
-                    COLOR_ATTACHMENT_FORMAT,
-                    COLOR_ATTACHMENT_FORMAT,
-                ],
+                color_attachment_formats=[COLOR_ATTACHMENT_FORMAT] * 5,
                 vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
                 fragment_source=INVERT_SAMPLED_INPUT_FRAGMENT_SLANG,
                 bindings=DECLARED_BINDINGS,
@@ -441,19 +445,23 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
             ),
             "two_color_targets": two_color_targets,
             "no_color_target": no_color_target,
-            "two_attachment_formats": two_attachment_formats,
+            "five_attachment_formats": five_attachment_formats,
+            "kept_surface_not_a_target": _refusal_of(lambda: draw_with(keep=[source])),
         }
 
 
 @node.meta(description="Pass shapes a Python draw cannot ask for")
 @node(execution="manual")
 def GraphicsPassShapeRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
-    """One colour target is the only count, and a depth target goes only with
-    a depth-tested kernel.
+    """One colour target per colour format the kernel declares, one to four
+    of those, a depth target only with a depth-tested kernel, and only a
+    draw's own targets kept.
 
-    A depth target handed to a kernel with no depth test, a depth write with
-    no test, and a colour texture asked for as a depth attachment are each
-    refused rather than dropped, before anything is submitted.
+    Colour targets other than the kernel's count, a fifth colour format, a
+    depth target handed to a kernel with no depth test, a depth write with no
+    test, a colour texture asked for as a depth attachment, and a kept surface
+    the draw does not render into are each refused rather than dropped, before
+    anything is submitted.
     """
     _GraphicsPassShapeRefusalProbe().report_from(ctx)
 

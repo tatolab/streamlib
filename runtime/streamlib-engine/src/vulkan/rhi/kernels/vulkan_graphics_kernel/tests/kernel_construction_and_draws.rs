@@ -416,7 +416,7 @@ fn dispatch_without_setting_bindings_fails_loud() {
             0,
             &[OffscreenColorTarget {
                 texture: &color_target,
-                clear_color: None,
+                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
             }],
             None,
             (16, 16),

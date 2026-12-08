@@ -52,7 +52,9 @@ pub fn graphics_kernel_smoke_test(output_path: Input<String>, ctx: &RuntimeConte
 
 #[cfg(target_os = "linux")]
 fn run_graphics_kernel_smoke(ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
-    use streamlib::sdk::engine::host_rhi::{OffscreenColorTarget, OffscreenDraw};
+    use streamlib::sdk::engine::host_rhi::{
+        OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDraw,
+    };
 
     let gpu_limited = ctx.gpu_limited_access();
 
@@ -132,7 +134,7 @@ fn run_graphics_kernel_smoke(ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
             0,
             &[OffscreenColorTarget {
                 texture: texture_handle.texture(),
-                clear_color: Some([0.0, 0.0, 0.0, 1.0]),
+                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
             }],
             None,
             (SMOKE_SURFACE_SIZE, SMOKE_SURFACE_SIZE),

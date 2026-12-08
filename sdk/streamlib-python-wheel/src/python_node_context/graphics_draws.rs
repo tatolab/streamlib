@@ -52,6 +52,7 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
     pub(super) first_index: u32,
     pub(super) vertex_offset: i32,
     pub(super) depth_target: Option<&'call Bound<'py, PyAny>>,
+    pub(super) keep: Option<&'call Bound<'py, PyAny>>,
 }
 
 /// The index type a draw's signature defaults to; a draw with no index buffer
@@ -126,24 +127,33 @@ impl PythonGraphicsKernel {
         };
         let push_constants = call.push_constants.unwrap_or_default();
         require_declared_push_constant_size(self.push_constant_size, push_constants)?;
-        let target_surface_ids = PyList::empty(python);
+        let mut color_target_surface_ids = Vec::new();
         for (index, target) in call.color_targets.try_iter()?.enumerate() {
-            target_surface_ids.append(bound_surface_id(
+            color_target_surface_ids.push(bound_surface_id(
                 &format!("colour target {index}"),
                 &target?,
-            )?)?;
+            )?);
         }
         let depth_target_surface_id = call
             .depth_target
             .map(|target| bound_surface_id("depth target", target))
             .transpose()?;
-        if target_surface_ids.len() != 1 {
-            return Err(PyValueError::new_err(format!(
-                "this draw names {} colour targets; the pipeline is built for exactly one \
-                 colour attachment",
-                target_surface_ids.len()
-            )));
-        }
+        let kept_surface_ids = match call.keep {
+            Some(keep) => kept_target_surface_ids(
+                keep,
+                &color_target_surface_ids,
+                depth_target_surface_id.as_deref(),
+            )?,
+            None => Vec::new(),
+        };
+        let keep_color_targets: Vec<bool> = color_target_surface_ids
+            .iter()
+            .map(|surface_id| kept_surface_ids.contains(surface_id))
+            .collect();
+        let keep_depth_target = depth_target_surface_id
+            .as_ref()
+            .is_some_and(|surface_id| kept_surface_ids.contains(surface_id));
+        let target_surface_ids = PyList::new(python, &color_target_surface_ids)?;
         let wire_bindings = supplied_kernel_bindings_to_wire(
             python,
             &self.reflected_binding_kinds,
@@ -153,8 +163,8 @@ impl PythonGraphicsKernel {
         for declared in &self.reflected_binding_kinds {
             if !call.bindings.contains(&declared.name)? {
                 return Err(PyValueError::new_err(format!(
-                    "the shaders declare binding `{}` and this draw binds nothing to it; pass \
-                     it in `bindings`",
+                    "the shaders declare binding `{}`, and it was not supplied to this draw; \
+                     bindings do not persist between draws, so pass it in `bindings`",
                     declared.name
                 )));
             }
@@ -165,7 +175,9 @@ impl PythonGraphicsKernel {
                 kernel_id: &self.kernel_id,
                 bindings: &wire_bindings,
                 color_target_surface_ids: &target_surface_ids,
+                keep_color_targets: &keep_color_targets,
                 depth_target_surface_id: depth_target_surface_id.as_deref(),
+                keep_depth_target,
                 push_constants_hex: &encode_lowercase_hex(push_constants),
                 vertex_count,
                 instance_count: call.instance_count,
@@ -178,6 +190,37 @@ impl PythonGraphicsKernel {
             },
         )
     }
+}
+
+/// The surface ids `keep` names, each one of this draw's colour targets or its
+/// depth target: a kept surface the draw does not render into would keep
+/// nothing, which is a mistake to name rather than ignore.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn kept_target_surface_ids(
+    keep: &Bound<'_, PyAny>,
+    color_target_surface_ids: &[String],
+    depth_target_surface_id: Option<&str>,
+) -> PyResult<Vec<String>> {
+    // A string is iterable too, and would be read one character at a time.
+    if keep.is_instance_of::<pyo3::types::PyString>() {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "keep is a list of targets, such as `keep=[colour_target]`, not one surface id",
+        ));
+    }
+    let mut kept = Vec::new();
+    for (index, target) in keep.try_iter()?.enumerate() {
+        let surface_id = bound_surface_id(&format!("kept target {index}"), &target?)?;
+        let one_of_the_targets = color_target_surface_ids.contains(&surface_id)
+            || depth_target_surface_id == Some(surface_id.as_str());
+        if !one_of_the_targets {
+            return Err(PyValueError::new_err(format!(
+                "keep names {surface_id:?}, which is neither a colour target nor the depth \
+                 target of this draw; keep lists the targets whose pixels the draw draws over"
+            )));
+        }
+        kept.push(surface_id);
+    }
+    Ok(kept)
 }
 
 /// How many indices an indexed draw reads when it names no `index_count`:
@@ -334,6 +377,7 @@ impl PythonGraphicsDrawBatch {
         first_index = 0,
         vertex_offset = 0,
         depth_target = None,
+        keep = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -358,6 +402,7 @@ impl PythonGraphicsDrawBatch {
         first_index: u32,
         vertex_offset: i32,
         depth_target: Option<&Bound<'_, PyAny>>,
+        keep: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         // Taken into a list once, so the targets validated are the targets
         // held, even when the caller passed an iterator.
@@ -393,6 +438,7 @@ impl PythonGraphicsDrawBatch {
             first_index,
             vertex_offset,
             depth_target,
+            keep,
         };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {

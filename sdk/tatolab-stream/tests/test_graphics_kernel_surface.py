@@ -33,6 +33,14 @@ def test_a_draw_binds_vertex_and_index_buffers_and_an_optional_depth_target():
     assert parameters["depth_target"].default is None
 
 
+def test_a_draw_names_the_targets_it_keeps_and_clears_the_rest():
+    """A draw clears every target unless `keep` names it, so a draw that says
+    nothing paints the whole frame it publishes."""
+    parameters = inspect.signature(GraphicsKernel.draw).parameters
+    assert parameters["keep"].default is None
+    assert list(parameters)[-1] == "keep", "keep comes after the targets it names"
+
+
 def test_a_graphics_kernel_declares_vertex_input_and_depth_but_no_multisample_state():
     """The pipeline the wire builds takes a vertex input and an optional depth
     test, and is single-sampled."""

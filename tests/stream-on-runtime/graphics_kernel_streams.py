@@ -24,6 +24,10 @@ from graphics_kernel_probes import (
     RenderedFrameCpuReader,
     RenderedTextureFrameProducer,
 )
+from kept_and_several_target_probes import (
+    KeptTargetsFrameProducer,
+    TwoColourTargetsFrameProducer,
+)
 
 
 @graph_generator
@@ -88,6 +92,24 @@ def refilled_indexed_quads_frame_read_through_cpu_downstream(
     stream_builder: StreamBuilder,
 ) -> None:
     producer = stream_builder.add(RefilledIndexedQuadsFrameProducer)
+    reader = stream_builder.add(RenderedFrameCpuReader)
+    stream_builder.connect(
+        producer.output("video_to_downstream"), reader.input("video_from_upstream")
+    )
+
+
+@graph_generator
+def kept_targets_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
+    producer = stream_builder.add(KeptTargetsFrameProducer)
+    reader = stream_builder.add(RenderedFrameCpuReader)
+    stream_builder.connect(
+        producer.output("video_to_downstream"), reader.input("video_from_upstream")
+    )
+
+
+@graph_generator
+def two_colour_targets_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
+    producer = stream_builder.add(TwoColourTargetsFrameProducer)
     reader = stream_builder.add(RenderedFrameCpuReader)
     stream_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")

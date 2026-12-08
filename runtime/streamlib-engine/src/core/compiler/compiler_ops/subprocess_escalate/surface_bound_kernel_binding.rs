@@ -214,31 +214,38 @@ pub(super) fn resolve_surface_bound_kernel_binding_resource(
     }
 }
 
-/// The textures one run has resolved, by surface id, so a surface it names
+/// The textures one run has resolved, by pool slot, so a surface it names
 /// twice is one registration and one image. A surface imported from another
 /// process is a fresh image at each resolve; two images over one allocation
 /// would hide from a recording that one pass wrote what a later pass reads,
-/// and from the check that refuses a pass reading its own target.
+/// and from the checks that refuse a pass reading its own target and one
+/// texture named as two targets. A published frame id and its pool slot
+/// (`<slot>#<generation>` and `<slot>`) are two spellings of one texture, so
+/// they share an entry.
 #[derive(Default)]
 pub(super) struct TexturesResolvedOnce {
-    by_surface_id: std::collections::HashMap<String, TextureRegistration>,
+    by_pool_slot: std::collections::HashMap<String, TextureRegistration>,
 }
 
 impl TexturesResolvedOnce {
-    /// The texture `surface_id` names, resolved the first time it is asked
-    /// for and the same registration after.
+    /// The texture `surface_id` names, resolved the first time its pool slot
+    /// is asked for and the same registration after. Every spelling is still
+    /// checked for a retired generation, so a recycled frame id is refused
+    /// even when the slot was resolved under another one.
     pub(super) fn resolve(
         &mut self,
         host_gpu_context: &crate::core::context::GpuContext,
         surface_id: &str,
     ) -> crate::core::error::Result<TextureRegistration> {
-        if let Some(registration) = self.by_surface_id.get(surface_id) {
+        let pool_slot = crate::core::rhi::pool_slot_key_of_surface_id(surface_id);
+        if let Some(registration) = self.by_pool_slot.get(pool_slot) {
+            host_gpu_context.refuse_a_retired_frame_id(surface_id)?;
             return Ok(registration.clone());
         }
         let registration =
             host_gpu_context.resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)?;
-        self.by_surface_id
-            .insert(surface_id.to_string(), registration.clone());
+        self.by_pool_slot
+            .insert(pool_slot.to_string(), registration.clone());
         Ok(registration)
     }
 }

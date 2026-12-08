@@ -203,3 +203,54 @@ assert sent[0]["draws"][0]["color_target_uuids"] == ["target"], sent
 "#,
     );
 }
+
+#[test]
+fn a_draw_sends_several_colour_targets_and_keeps_the_ones_keep_names() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    frame.draw(
+        first,
+        bindings={"source_image": "source"},
+        color_targets=["colour", "normals"],
+        extent=(64, 64),
+        vertex_count=3,
+        depth_target="depth",
+        keep=["normals", "depth"],
+    )
+    draw_into(frame, second, "target")
+first_draw, second_draw = sent[0]["draws"]
+assert first_draw["color_target_uuids"] == ["colour", "normals"], first_draw
+assert first_draw["keep_color_targets"] == [False, True], first_draw
+assert first_draw["keep_depth_target"] is True, first_draw
+assert second_draw["keep_color_targets"] == [False], second_draw
+assert second_draw["keep_depth_target"] is False, second_draw
+
+try:
+    first.draw(
+        bindings={"source_image": "source"},
+        color_targets=["colour"],
+        extent=(64, 64),
+        vertex_count=3,
+        keep=["elsewhere"],
+    )
+except ValueError as refusal:
+    assert 'keep names "elsewhere"' in str(refusal), refusal
+else:
+    raise AssertionError("a draw kept a surface it does not render into")
+try:
+    first.draw(
+        bindings={"source_image": "source"},
+        color_targets=["colour"],
+        extent=(64, 64),
+        vertex_count=3,
+        keep="colour",
+    )
+except TypeError as refusal:
+    assert "keep is a list of targets" in str(refusal), refusal
+else:
+    raise AssertionError("a bare surface id was read as a list of characters")
+assert len(sent) == 1, sent
+"#,
+    );
+}

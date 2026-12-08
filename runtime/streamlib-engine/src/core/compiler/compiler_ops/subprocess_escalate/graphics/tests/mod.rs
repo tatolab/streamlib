@@ -56,6 +56,7 @@ mod geometry_buffer_draw_tests;
 mod graphics_draw_batch_tests;
 mod graphics_draw_rendering_and_synchronisation_tests;
 mod graphics_kernel_registration_and_refusal_tests;
+mod kept_and_several_colour_target_tests;
 mod wire_pipeline_state_to_rhi_tests;
 
 /// Graphics is an always-present capability now, so there is no bridge
@@ -242,6 +243,8 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
             bindings: Vec::new(),
             vertex_buffers: Vec::new(),
             color_target_uuids: vec![surface_uuid.to_string()],
+            keep_color_targets: vec![false],
+            keep_depth_target: false,
             extent_width: 320,
             extent_height: 240,
             push_constants_hex: String::new(),

@@ -310,6 +310,10 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
 
         Each stage takes `*_source` or `*_spirv`, never both.
 
+        `color_attachment_formats` names one to four colour formats, such as
+        `["rgba16_float", "rgba8_unorm"]`, one per output of the fragment
+        stage in location order; every `draw` names one colour target of each.
+
         `depth_test` is the compare op a fragment's depth must pass against the
         depth target: `less`, `less_or_equal`, `greater`, `greater_or_equal`,
         `equal`, `not_equal`, `always` or `never`. With it every draw names a
@@ -613,16 +617,23 @@ class GraphicsKernel(Protocol):
         first_index: int = 0,
         vertex_offset: int = 0,
         depth_target: GpuSurfaceHandle | str | None = None,
+        keep: Sequence[GpuSurfaceHandle | str] | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
-        Exactly one colour target, `extent` pixels of it. The pass discards
-        what the target held and starts from transparent black, so a draw
-        paints the whole frame it publishes.
+        One colour target per entry of the kernel's
+        `color_attachment_formats`, in that order and each of that format, at
+        least `extent` pixels: the fragment output at location N lands in
+        target N. A target starts from transparent black, so a draw paints the
+        whole frame it publishes, unless `keep` names it: a kept target is
+        drawn over, so several draws build one picture.
 
         A kernel created with a `depth_test` draws against `depth_target`, at
         least `extent` pixels, which the pass clears first to the far end of
         the test's range: 1.0, or 0.0 for `greater` and `greater_or_equal`.
+        Named in `keep`, it is not cleared, so the draw is tested against the
+        depth an earlier draw wrote. `keep` naming a surface that is not one of
+        this draw's targets raises.
         With an ordering test (`less`, `less_or_equal`, `greater`,
         `greater_or_equal`), `depth_write` on, opaque colour and shapes at
         distinct depths, the shape the test keeps at each pixel wins whatever
@@ -807,6 +818,7 @@ class GraphicsDrawBatch(Protocol):
         first_index: int = 0,
         vertex_offset: int = 0,
         depth_target: GpuSurfaceHandle | str | None = None,
+        keep: Sequence[GpuSurfaceHandle | str] | None = None,
     ) -> None:
         """Add a draw of `kernel` to this batch, taking what `kernel.draw()`
         takes. It is checked here, so a mistake raises at this line rather

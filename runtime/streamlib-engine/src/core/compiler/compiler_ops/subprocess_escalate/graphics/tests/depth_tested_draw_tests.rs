@@ -228,7 +228,8 @@ fn a_depth_target_smaller_than_the_pass_is_refused() {
 /// stages, build a depth-tested kernel, acquire a colour and a depth target,
 /// and render through the host RHI with no escalate op in between. Drawn in
 /// both orders at 64×64, then again at 96×96 against targets acquired at the
-/// new size, which is what a resize is.
+/// new size, which is what a resize is; at each size the two shapes are drawn
+/// once more in two passes, the second keeping both targets.
 #[test]
 #[allow(
     clippy::disallowed_macros,
@@ -241,7 +242,9 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
         GraphicsPushConstants, GraphicsShaderStage, GraphicsStage, MultisampleState,
         PrimitiveTopology, RasterizationState, TextureSourceLayout, VertexInputState,
     };
-    use crate::vulkan::rhi::{OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw};
+    use crate::vulkan::rhi::{
+        OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
+    };
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_rust_node_keeps_the_nearer_shape: no GPU — skipping");
@@ -319,11 +322,11 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                         0,
                         &[OffscreenColorTarget {
                             texture: colour.texture(),
-                            clear_color: Some([0.0, 0.0, 0.0, 0.0]),
+                            start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
                         }],
                         Some(OffscreenDepthTarget {
                             texture: depth.texture(),
-                            clear_depth: 1.0,
+                            start: OffscreenAttachmentStart::ClearTo(1.0),
                         }),
                         (side, side),
                         OffscreenDraw::Draw(DrawCall {
@@ -344,6 +347,59 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                         &format!("{side}x{side}, far first: {far_first}, the near shape must win"),
                     );
                 }
+
+                // The near shape alone, then the far shape alone in a pass
+                // that keeps both targets: the near shape shows only if the
+                // second pass kept its colour and was tested against its depth.
+                let one_shape = |far: bool| {
+                    OffscreenDraw::Draw(DrawCall {
+                        vertex_count: 3,
+                        instance_count: 1,
+                        first_vertex: 0,
+                        first_instance: u32::from(far),
+                        viewport: None,
+                        scissor: None,
+                    })
+                };
+                kernel.offscreen_render(
+                    0,
+                    &[OffscreenColorTarget {
+                        texture: colour.texture(),
+                        start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
+                    }],
+                    Some(OffscreenDepthTarget {
+                        texture: depth.texture(),
+                        start: OffscreenAttachmentStart::ClearTo(1.0),
+                    }),
+                    (side, side),
+                    one_shape(false),
+                )?;
+                kernel.offscreen_render(
+                    0,
+                    &[OffscreenColorTarget {
+                        texture: colour.texture(),
+                        start: OffscreenAttachmentStart::Keep {
+                            layout_now: streamlib_consumer_rhi::VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
+                        },
+                    }],
+                    Some(OffscreenDepthTarget {
+                        texture: depth.texture(),
+                        start: OffscreenAttachmentStart::Keep {
+                            layout_now:
+                                streamlib_consumer_rhi::VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                        },
+                    }),
+                    (side, side),
+                    one_shape(true),
+                )?;
+                let ticket =
+                    readback.submit(colour.texture(), TextureSourceLayout::ColorAttachment)?;
+                let pixels = readback.wait_and_read(ticket, 2_000_000_000)?.to_vec();
+                assert_every_pixel_is(
+                    &pixels,
+                    NEAR_GREEN_RGBA,
+                    &format!("{side}x{side}, kept targets: the earlier pass's near shape must win"),
+                );
             }
             Ok(())
         })

@@ -71,6 +71,10 @@ macro_rules! blend_op_from_wire {
     }};
 }
 
+/// The most colour attachments a graphics kernel declares: Vulkan's floor for
+/// `maxColorAttachments`, so a kernel that builds on one device builds on all.
+const MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES: usize = 4;
+
 /// Flatten the wire's one-level pipeline state into the RHI's nested one.
 ///
 /// The wire is flat because JSON has no sum types: every field is present and
@@ -78,10 +82,10 @@ macro_rules! blend_op_from_wire {
 /// pipeline is actually built from, so the two shapes meet here.
 ///
 /// Refuses what a draw over this op has no path for — MSAA beyond one sample,
-/// other than exactly one colour attachment, half of a depth attachment, an
-/// `attachment_depth_format` naming a colour format,
-/// a vertex input that disagrees with itself, a colour format the texture
-/// vocabulary doesn't name, and a write mask naming a bit no channel owns.
+/// no colour attachment or more than [`MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES`],
+/// half of a depth attachment, an `attachment_depth_format` naming a colour
+/// format, a vertex input that disagrees with itself, a colour format the texture vocabulary
+/// doesn't name, and a write mask naming a bit no channel owns.
 pub(super) fn graphics_pipeline_state_from_wire(
     p: EscalateRequestRegisterGraphicsKernelPipelineState,
 ) -> std::result::Result<crate::core::rhi::GraphicsPipelineState, String> {
@@ -97,10 +101,13 @@ pub(super) fn graphics_pipeline_state_from_wire(
             p.multisample_samples
         ));
     }
-    if p.attachment_color_formats.len() != 1 {
+    if p.attachment_color_formats.is_empty()
+        || p.attachment_color_formats.len() > MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES
+    {
         return Err(format!(
-            "attachment_color_formats names {} formats; the graphics kernel targets exactly one \
-             colour attachment",
+            "attachment_color_formats names {} formats; a graphics kernel draws into 1 to \
+             {MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES} colour attachments, the most every \
+             Vulkan device attaches",
             p.attachment_color_formats.len()
         ));
     }
