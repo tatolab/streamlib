@@ -7,6 +7,8 @@ eight-bit one."""
 
 from __future__ import annotations
 
+import struct
+import zlib
 from pathlib import Path
 
 import numpy
@@ -47,7 +49,7 @@ def Xform "World"
         def Shader "Image"
         {
             uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @bright.hdr@
+            asset inputs:file = @TEXTURE@
             float3 outputs:rgb
         }
     }
@@ -61,6 +63,28 @@ def a_radiance_hdr_texel_of_four_two_and_one() -> bytes:
     return b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n" + bytes([128, 64, 32, 131])
 
 
+def a_png_texel_of(rgba: "tuple[int, int, int, int]") -> bytes:
+    """A 1x1 eight-bit RGBA PNG whose one texel is `rgba`."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(b"\x00" + bytes(rgba)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def a_floor_reading(tmp_path: Path, texture_name: str, texture: bytes) -> Path:
+    (tmp_path / texture_name).write_bytes(texture)
+    scene = tmp_path / f"floor reading {texture_name}.usda"
+    scene.write_text(A_FLOOR_READING_A_BRIGHT_TEXTURE_USDA.replace("TEXTURE", texture_name))
+    return scene
+
+
 def the_bound_atlas(ctx) -> object:
     colour_kernel = ctx.gpu_full_access.kernels[0]
     return colour_kernel.draws[-1]["bindings"]["atlas"]
@@ -69,9 +93,7 @@ def the_bound_atlas(ctx) -> object:
 def test_a_stage_reading_a_float_texture_is_drawn_from_a_float_atlas_keeping_values_above_one(
     tmp_path: Path,
 ):
-    (tmp_path / "bright.hdr").write_bytes(a_radiance_hdr_texel_of_four_two_and_one())
-    scene = tmp_path / "bright.usda"
-    scene.write_text(A_FLOOR_READING_A_BRIGHT_TEXTURE_USDA)
+    scene = a_floor_reading(tmp_path, "bright.hdr", a_radiance_hdr_texel_of_four_two_and_one())
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(str(scene)))
     each_frame(ctx)
@@ -92,3 +114,26 @@ def test_a_stage_of_eight_bit_textures_is_drawn_from_an_eight_bit_atlas(tmp_path
     atlas = the_bound_atlas(ctx)
     assert atlas.format == "rgba8_unorm"
     assert atlas.pixels.dtype == numpy.uint8
+
+
+def test_an_atlas_that_turns_float_at_the_same_size_is_acquired_anew_in_its_new_format(
+    tmp_path: Path,
+):
+    plain = a_floor_reading(tmp_path, "plain.png", a_png_texel_of((255, 51, 0, 255)))
+    bright = a_floor_reading(tmp_path, "bright.hdr", a_radiance_hdr_texel_of_four_two_and_one())
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(plain)))
+    each_frame(ctx)
+    eight_bit = the_bound_atlas(ctx)
+    assert (eight_bit.format, eight_bit.width, eight_bit.height) == ("rgba8_unorm", 1, 1)
+    assert eight_bit.pixels[0, 0].tolist() == [255, 51, 0, 255]
+
+    states.waiting.append(SceneState(str(bright)))
+    each_frame(ctx)
+
+    assert not ctx.not_ready, ctx.not_ready
+    float_atlas = the_bound_atlas(ctx)
+    assert float_atlas is not eight_bit
+    assert eight_bit.closed
+    assert (float_atlas.format, float_atlas.width, float_atlas.height) == ("rgba16_float", 1, 1)
+    assert float_atlas.pixels[0, 0].tolist() == [4.0, 2.0, 1.0, 1.0]

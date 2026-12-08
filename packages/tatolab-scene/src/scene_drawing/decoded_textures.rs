@@ -36,19 +36,21 @@ pub(super) fn decoded_texture(resolved: &str) -> Result<DrawnTexture, String> {
     })
 }
 
-/// `floats` as the bits of 16-bit floats, a value past the largest one held as it.
+/// `floats` as the bits of 16-bit floats, a value past the largest one held as it and a NaN,
+/// which would spread through every filter that reads it, as 0.
 fn halves_of(floats: Vec<f32>) -> std::sync::Arc<[u16]> {
     floats
         .into_iter()
         .map(|channel| {
-            half::f16::from_f32(channel.clamp(-BRIGHTEST_HALF, BRIGHTEST_HALF)).to_bits()
+            let finite = if channel.is_nan() { 0.0 } else { channel };
+            half::f16::from_f32(finite.clamp(-BRIGHTEST_HALF, BRIGHTEST_HALF)).to_bits()
         })
         .collect()
 }
 
 /// The first flat layer of an OpenEXR image at its largest level, as RGBA floats: its R, G and
-/// B channels, or its one luminance channel `Y` or one channel of any name in all three, with
-/// its `A` channel or opaque.
+/// B channels, or its luminance channel `Y` in all three, with its `A` channel or opaque. It is
+/// decoded on the calling thread alone.
 fn openexr_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
     use exr::prelude::{ReadChannels as _, ReadLayers as _};
     let image = exr::prelude::read()
@@ -57,6 +59,7 @@ fn openexr_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
         .all_channels()
         .first_valid_layer()
         .all_attributes()
+        .non_parallel()
         .from_buffered(std::io::Cursor::new(bytes))
         .map_err(|error| format!("its image cannot be decoded: {error}"))?;
     let layer = image.layer_data;
@@ -71,10 +74,7 @@ fn openexr_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
     };
     let colour = match (channel("R"), channel("G"), channel("B")) {
         (Some(red), Some(green), Some(blue)) => [red, green, blue],
-        _ => match channel("Y").or_else(|| match channels.as_slice() {
-            [only] => Some(&only.sample_data),
-            _ => None,
-        }) {
+        _ => match channel("Y") {
             Some(grey) => [grey; 3],
             None => {
                 let names: Vec<String> = channels

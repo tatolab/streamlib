@@ -35,7 +35,7 @@ serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
 # The OpenEXR images a scene's textures read, with any channels, such as a roughness map's
 # one luminance channel, decoded to RGBA floats.
-exr = "1.74"
+exr = { version = "1.74", default-features = false }
 # A .gltf's buffers written into its JSON as `data:` URIs.
 base64 = "0.22"
 thiserror = "2.0.17"

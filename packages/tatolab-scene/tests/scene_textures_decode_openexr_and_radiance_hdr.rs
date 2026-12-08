@@ -185,12 +185,12 @@ fn an_openexr_texture_of_one_luminance_channel_reads_it_in_red_green_and_blue() 
 }
 
 #[test]
-fn an_openexr_texture_with_no_colour_channel_it_can_read_is_named_with_its_channels() {
+fn an_openexr_texture_of_one_depth_channel_is_named_with_its_channels() {
     let folder = tempfile::tempdir().unwrap();
     let drawing = drawing_of_a_quad_reading(
         folder.path(),
         "depth.exr",
-        &an_openexr_of(&[("Z", [1.0, 2.0]), ("depth.V", [0.0, 1.0])]),
+        &an_openexr_of(&[("Z", [1.0, 2.0])]),
         None,
     );
 
