@@ -126,6 +126,7 @@ impl GpuContext {
             }
         }
 
+        let started = std::time::Instant::now();
         let mut recorder_slot = self.graphics_draw_recorder.lock();
         let recorder = match recorder_slot.as_mut() {
             Some(recorder) => recorder,
@@ -152,11 +153,16 @@ impl GpuContext {
                 registration.update_layout(*layout_landed_in);
             }
         }
+        let submitted = std::time::Instant::now();
         recorder.wait_for_completion_on_the_queue_completion_timeline()?;
 
+        // Up to the submit is the CPU's own cost of the batch; the wait is the
+        // GPU's work and its queue, so the two are reported apart.
         tracing::debug!(
             rhi_op = "draw_graphics_kernel_batch",
             draws = batch.len(),
+            before_the_wait_ms = submitted.duration_since(started).as_secs_f64() * 1000.0,
+            waited_ms = submitted.elapsed().as_secs_f64() * 1000.0,
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
         );
         Ok(())
