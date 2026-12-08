@@ -356,6 +356,7 @@ def the_room(tmp_path: Path) -> Path:
 
 
 def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":
+    """The textures of `texture_format` and `width` acquired, oldest first."""
     return [
         texture
         for texture in ctx.gpu_limited_access.acquired

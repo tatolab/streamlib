@@ -10,7 +10,8 @@ in its own process: a change of the override layer is made on the open stage wit
 scene file again, and each attribute a wire drives is driven the same way. Each change lays the
 stage's drawing out again as the vertices and textures its shaders read, and every frame draws
 the whole scene in one draw for each pass of a picture, its passes submitted together as
-`scene_render_frame_passes` lays them out.
+`scene_render_frame_passes` lays them out. Its most powerful lights cast soft shadows, read from
+an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -77,6 +78,7 @@ from .scene_render_frame_passes import (
     tone_map_pass,
 )
 from .scene_render_uploaded_drawing import UploadedDrawing
+from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
 from .scene_render_shaders import (
@@ -89,6 +91,8 @@ from .scene_render_shaders import (
     SCENE_RENDER_PICK_FRAGMENT_SLANG,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
+    SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
+    SCENE_RENDER_SHADOW_VERTEX_SLANG,
     SCENE_RENDER_VERTEX_SLANG,
     MOST_CARDS_MAPPED,
 )
@@ -490,7 +494,11 @@ def SceneRender(
         label="scene-render-colour",
         **{
             **kernel_arguments,
-            "samplers": {**kernel_arguments["samplers"], SPECULAR_BINDING: TRILINEAR},
+            "samplers": {
+                **kernel_arguments["samplers"],
+                SPECULAR_BINDING: TRILINEAR,
+                SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
+            },
         },
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
@@ -506,6 +514,14 @@ def SceneRender(
         **kernel_arguments,
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
+    shadows = Shadows(
+        ctx.gpu_full_access.create_graphics_kernel(
+            color_attachment_formats=[SHADOW_ATLAS_FORMAT],
+            fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
+            label="scene-render-shadows",
+            **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
+        )
+    )
     atlas_kernels = AtlasKernels(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
@@ -596,7 +612,10 @@ def SceneRender(
             raise
         # Everything is in hand: the stage, its drawing and what it is drawn from change together.
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
-        lit_by = environment_light.bindings(ctx.gpu_limited_access, textures)
+        lit_by = {
+            **environment_light.bindings(ctx.gpu_limited_access, textures),
+            **shadows.take_up(ctx.gpu_limited_access, textures),
+        }
         opened.framed = framed
         for texture, reason in textures.unreadable_textures:
             if texture not in warned_unreadable:
@@ -723,8 +742,8 @@ def SceneRender(
         constants: bytes,
         draw_arguments: "dict[str, Any]",
     ) -> FramePass:
-        """The pass drawing the scene's light into `targets`, with the dome light's light bound
-        beside `draw_arguments`."""
+        """The pass drawing the scene's light into `targets`, with the dome light's light and the
+        shadows bound beside `draw_arguments`."""
         return FramePass(
             "colour",
             colour_kernel,
@@ -857,9 +876,11 @@ def SceneRender(
             depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         extent = (frame_width, frame_height)
         # The passes in the order they draw, recorded into one submission the engine waits on
-        # once. The colour pass clears the depth attachment the depth and normals pass drew,
-        # since a surface partly see-through is drawn there and hides nothing behind it.
+        # once: the shadows first, only in the frame after a change was taken up. The colour
+        # pass clears the depth attachment the depth and normals pass drew, since a surface
+        # partly see-through is drawn there and hides nothing behind it.
         passes = [
+            *shadows.pass_if_stale(draw_arguments, constants),
             FramePass(
                 "depth and normals",
                 depth_kernel,
@@ -876,6 +897,7 @@ def SceneRender(
         ]
         with timed(ctx, "frame passes"):
             timed_passes = draw_the_passes(gpu, passes)
+        shadows.drawn()
         report_the_passes(ctx, timed_passes)
         with timed(ctx, "depth copy"):
             gpu.copy_surface_to_surface(frame_targets[NEARNESS].surface_id, depth_texture)

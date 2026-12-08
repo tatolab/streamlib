@@ -73,7 +73,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg"}
+            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas"}
             if kernel is colour_kernel
             else set()
         )
@@ -200,7 +200,7 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    records, _ = uploaded(ctx, "rgba32_float", 4096)
+    records, _ = uploaded(ctx, "rgba32_float", 4096)[:2]
     # The records texture's fourth texel is the floor's translation row.
     assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
     assert len(opened) == 1, "the override layer is replaced on the open stage"
@@ -245,7 +245,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
 
     (vertices,) = geometry(ctx, "vertex")
     indices, _ = geometry(ctx, "index")
-    records, deformations = uploaded(ctx, "rgba32_float", 4096)
+    records, deformations = uploaded(ctx, "rgba32_float", 4096)[:2]
     (atlas_written,) = atlas_copy_draws(ctx)
     assert atlas_written["bindings"]["staged_atlas"].writes == 1
     assert (vertices.writes, indices.writes, records.writes, deformations.writes) == (1, 1, 2, 1)
@@ -442,7 +442,7 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    held_records, _ = uploaded(ctx, "rgba32_float", 4096)
+    held_records, _ = uploaded(ctx, "rgba32_float", 4096)[:2]
     # Records a row taller than the texture held: the texture replaced is refused.
     original = tatolab.scene.scene_render._OpenedStage.follow
 
