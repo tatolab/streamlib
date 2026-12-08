@@ -50,8 +50,9 @@ RESOLUTIONS = ((1280, 720), (1920, 1080))
 
 #: A short clip for a grader to capture with the camera moving, which a still cannot show
 #: shimmer, ghosting or a stutter in: the camera trucks from left of the default shot to its
-#: right, turning to keep the desk in the middle, eased in and out. It is not rendered here: its
-#: path goes in reference.json for the capture to follow. Frame `f` of `fps * seconds` is at
+#: right, turning to keep the desk in the middle, eased in and out. Its path goes in
+#: reference.json for the capture to follow; `--clip` also renders it in EEVEE, with a mask per
+#: frame, at `CLIP_RESOLUTION`. Frame `f` of `fps * seconds` is at
 #: `start + (end - start) * t * t * (3 - 2 * t)` with `t = f / (fps * seconds)`, translate and
 #: rotateXYZ alike.
 CLIP = {
@@ -61,6 +62,8 @@ CLIP = {
     "end": {"translate": (0.8, 1.95, 4.4), "rotateXYZ": (-9.0, 10.3, 0.0)},
     "easing": "smoothstep: t * t * (3 - 2 * t), t = frame / (frames_per_second * seconds)",
 }
+
+CLIP_RESOLUTION = (1280, 720)
 
 VIEW_TRANSFORM = "Khronos PBR Neutral"
 
@@ -248,6 +251,22 @@ def frame_the_shot(camera_object, default_pose, pose):
     camera_object.rotation_euler = [math.radians(value) for value in pose["rotateXYZ"]]
 
 
+def clip_pose(frame):
+    """The camera's pose at `frame` of `CLIP`."""
+    t = frame / (CLIP["frames_per_second"] * CLIP["seconds"])
+    eased = t * t * (3.0 - 2.0 * t)
+    start, end = CLIP["start"], CLIP["end"]
+    return {
+        part: tuple(a + (b - a) * eased for a, b in zip(start[part], end[part]))
+        for part in ("translate", "rotateXYZ")
+    }
+
+
+def clip_frames():
+    """Every frame of `CLIP`, the last one at its end pose."""
+    return range(CLIP["frames_per_second"] * CLIP["seconds"] + 1)
+
+
 def camera_pose(stage):
     camera = stage.GetPrimAtPath(CAMERA_PRIM)
     return {
@@ -423,6 +442,11 @@ def main():
         action="store_true",
         help="only Cycles' default shot at 1280x720, at 128 samples: to light the set by",
     )
+    parser.add_argument(
+        "--clip",
+        action="store_true",
+        help="also render the moving clip in EEVEE, with a mask per frame",
+    )
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
     out = options.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -471,7 +495,43 @@ def main():
                     }
                 )
 
+    clip_width, clip_height = CLIP_RESOLUTION
+    if options.clip:
+        engines["eevee"] = use_eevee(scene, EEVEE_SAMPLES)
+        for frame in clip_frames():
+            frame_the_shot(camera_object, default_pose, clip_pose(frame))
+            name = f"eevee-clip-{frame:04d}-{clip_width}x{clip_height}.png"
+            seconds = render(scene, clip_width, clip_height, out / name)
+            pictures.append(
+                {
+                    "file": name,
+                    "kind": "eevee",
+                    "shot": "clip",
+                    "frame": frame,
+                    "width": clip_width,
+                    "height": clip_height,
+                    "render_seconds": round(seconds, 2),
+                    "sha256": sha256_of(out / name),
+                }
+            )
+
     mask = use_the_mask_pass(scene)
+    if options.clip:
+        for frame in clip_frames():
+            frame_the_shot(camera_object, default_pose, clip_pose(frame))
+            name = f"mask-clip-{frame:04d}-{clip_width}x{clip_height}.png"
+            render(scene, clip_width, clip_height, out / name)
+            pictures.append(
+                {
+                    "file": name,
+                    "kind": "mask",
+                    "shot": "clip",
+                    "frame": frame,
+                    "width": clip_width,
+                    "height": clip_height,
+                    "sha256": sha256_of(out / name),
+                }
+            )
     for shot_name, pose in shots.items():
         frame_the_shot(camera_object, default_pose, pose)
         for width, height in resolutions:
