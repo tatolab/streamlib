@@ -349,3 +349,53 @@ fn a_timed_recorder_reads_its_submissions_gpu_time_once_it_has_completed() {
         );
     }
 }
+
+/// A timed recorder reads back one GPU time per mark: from the recording's
+/// start to its first mark, then from each mark to the next.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_timed_recorder_reads_one_gpu_time_per_mark() {
+    let device = match try_vulkan_device() {
+        Some(d) => d,
+        None => return,
+    };
+    let buf = make_storage_buffer(&device, 1024);
+    let mut timed = RhiCommandRecorder::new(&device, "marked").expect("create");
+    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+        println!("Skipping - this queue writes no timestamps");
+        return;
+    }
+    for marks in [3usize, 1] {
+        timed.begin().expect("begin");
+        for _ in 0..marks {
+            timed
+                .record_buffer_barrier(
+                    &buf,
+                    VulkanStage::HOST,
+                    VulkanStage::ALL_TRANSFER,
+                    VulkanAccess::HOST_WRITE,
+                    VulkanAccess::TRANSFER_WRITE,
+                )
+                .expect("barrier");
+            timed.record_a_gpu_timestamp_mark();
+        }
+        timed.submit().expect("submit");
+        timed
+            .wait_for_completion_on_the_queue_completion_timeline()
+            .expect("wait");
+        let parts = timed
+            .gpu_times_between_the_latest_submissions_marks()
+            .expect("a completed timed submission has its marks' times");
+        assert_eq!(parts.len(), marks, "one time per mark: {parts:?}");
+        let whole = timed
+            .gpu_time_of_the_latest_submission()
+            .expect("and its whole time");
+        assert!(
+            parts.iter().sum::<std::time::Duration>() <= whole,
+            "the parts {parts:?} fit inside the whole {whole:?}"
+        );
+    }
+}

@@ -174,10 +174,19 @@ impl GpuContext {
     /// context's draw recorder from its first staged binding through its wait,
     /// and one kernel may appear only once in a batch: a second draw would
     /// retarget the first before either had run. That is refused by name.
+    ///
+    /// Returns how long the GPU spent on each draw, in the batch's order, read
+    /// from a timestamp the recording writes after each: from the previous
+    /// draw finishing, or the recording starting, to this one finishing, so a
+    /// draw's barriers count as its own. `None` when the queue writes no
+    /// timestamps, or the batch holds more draws than a recording marks.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn draw_graphics_kernel_batch(&self, batch: &[BatchedGraphicsKernelDraw]) -> Result<()> {
+    pub fn draw_graphics_kernel_batch(
+        &self,
+        batch: &[BatchedGraphicsKernelDraw],
+    ) -> Result<Option<Vec<std::time::Duration>>> {
         if batch.is_empty() {
-            return Ok(());
+            return Ok(Some(Vec::new()));
         }
         for (index, draw) in batch.iter().enumerate() {
             if let Some(earlier) = batch[..index]
@@ -234,6 +243,9 @@ impl GpuContext {
         // with what it draws; a wait close to its execution is that, not a
         // stall.
         let waited = submitted.elapsed();
+        let gpu_time_of_each_draw = recorder
+            .gpu_times_between_the_latest_submissions_marks()
+            .filter(|times| times.len() == batch.len());
         tracing::debug!(
             rhi_op = "draw_graphics_kernel_batch",
             draws = batch.len(),
@@ -244,7 +256,7 @@ impl GpuContext {
                 .map(|gpu| gpu.as_secs_f64() * 1000.0),
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
         );
-        Ok(())
+        Ok(gpu_time_of_each_draw)
     }
 
     /// The draw recorder, held: no batch stages a binding or records while the
@@ -282,6 +294,7 @@ impl GpuContext {
                     Error::GpuError(format!("draw {draw_index} of this batch: {refusal}"))
                 }
             })?;
+            recorder.record_a_gpu_timestamp_mark();
         }
         Ok(layout_during_recording)
     }

@@ -859,6 +859,14 @@ class GraphicsDrawBatch(Protocol):
     GPU work has retired and every target's pixels are written.
     """
 
+    @property
+    def gpu_time_of_each_draw_ms(self) -> list[float] | None:
+        """How long the GPU spent on each draw, in milliseconds and the order
+        they were recorded: from the draw before it finishing, or the batch
+        starting, to this one finishing. `None` until the scope has run, after
+        a raise discarded it, or when the GPU's queue writes no timestamps."""
+        ...
+
     def __enter__(self) -> GraphicsDrawBatch: ...
     def __exit__(
         self,

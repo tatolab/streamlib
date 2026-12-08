@@ -414,6 +414,22 @@ impl RhiCommandRecorder {
         self.host_inner_mut().gpu_time_of_the_latest_submission()
     }
 
+    /// Write a timestamp once every command recorded so far has finished. See
+    /// [`RhiCommandRecorderInner::record_a_gpu_timestamp_mark`].
+    pub fn record_a_gpu_timestamp_mark(&mut self) {
+        self.host_inner_mut().record_a_gpu_timestamp_mark();
+    }
+
+    /// How long the GPU spent between the latest submission's marks, once it
+    /// has completed. See
+    /// [`RhiCommandRecorderInner::gpu_times_between_the_latest_submissions_marks`].
+    pub fn gpu_times_between_the_latest_submissions_marks(
+        &mut self,
+    ) -> Option<Vec<std::time::Duration>> {
+        self.host_inner_mut()
+            .gpu_times_between_the_latest_submissions_marks()
+    }
+
     /// The queue submission the latest accepted submit made.
     pub(crate) fn latest_submission(&mut self) -> HostVulkanQueueSubmissionsSnapshot {
         self.host_inner_mut().latest_submission

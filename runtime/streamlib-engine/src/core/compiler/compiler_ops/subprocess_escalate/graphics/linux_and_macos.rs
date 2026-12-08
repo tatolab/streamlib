@@ -21,6 +21,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawBatch,
     EscalateRequestRunGraphicsDrawDrawKind,
 };
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
@@ -274,9 +275,18 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
     req: EscalateRequestRunGraphicsDrawBatch,
 ) -> EscalateResponse {
     match draw_the_graphics_batch(sandbox.host_inner(), registry, &req) {
-        Ok(texture_layouts_after_the_run) => EscalateResponse::Ok(EscalateResponseOk {
+        Ok(GraphicsBatchDrawn {
+            texture_layouts_after_the_run,
+            gpu_time_of_each_draw,
+        }) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
             texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
+            gpu_time_of_each_draw_ms: gpu_time_of_each_draw.map(|times| {
+                times
+                    .iter()
+                    .map(|time| time.as_secs_f64() * 1000.0)
+                    .collect()
+            }),
             ..Default::default()
         }),
         Err(e) => EscalateResponse::Err(EscalateResponseErr {
@@ -284,6 +294,13 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
             message: format!("run_graphics_draw_batch failed: {e}"),
         }),
     }
+}
+
+/// What a batch drawn hands back: the layout each surface it names landed in,
+/// and how long the GPU spent on each draw, when the queue writes timestamps.
+struct GraphicsBatchDrawn {
+    texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
+    gpu_time_of_each_draw: Option<Vec<std::time::Duration>>,
 }
 
 /// Resolve every draw of the batch, draw them as one recording, and publish
@@ -300,7 +317,7 @@ fn draw_the_graphics_batch(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
     req: &EscalateRequestRunGraphicsDrawBatch,
-) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
+) -> crate::core::error::Result<GraphicsBatchDrawn> {
     use crate::core::error::Error;
 
     let mut geometry_held_with_index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
@@ -326,12 +343,15 @@ fn draw_the_graphics_batch(
         .map_err(in_this_batch)?;
         batch.push(resolved);
     }
-    host_gpu_context.draw_graphics_kernel_batch(&batch)?;
+    let gpu_time_of_each_draw = host_gpu_context.draw_graphics_kernel_batch(&batch)?;
     drop(geometry_held_with_index_bytes_kept_on_the_host);
-    Ok(publish_bound_surface_layouts_to_surface_share(
-        host_gpu_context.surface_store(),
-        &bound_surfaces,
-    ))
+    Ok(GraphicsBatchDrawn {
+        texture_layouts_after_the_run: publish_bound_surface_layouts_to_surface_share(
+            host_gpu_context.surface_store(),
+            &bound_surfaces,
+        ),
+        gpu_time_of_each_draw,
+    })
 }
 
 /// Resolve one draw of a batch: its kernel, every named binding, its geometry

@@ -201,6 +201,12 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) texture_layouts_after_the_run: Option<Vec<EscalateResponseTextureLayoutAfterTheRun>>,
 
+    /// How long the GPU spent on each draw of a `run_graphics_draw_batch`, in
+    /// milliseconds and the batch's order. Absent when the queue writes no
+    /// timestamps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) gpu_time_of_each_draw_ms: Option<Vec<f64>>,
+
     /// Resolved usage tokens (set on acquire_texture responses). Array reflects
     /// the exact flags the host honored.
     #[serde(skip_serializing_if = "Option::is_none")]

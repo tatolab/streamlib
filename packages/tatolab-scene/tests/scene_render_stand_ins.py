@@ -150,11 +150,14 @@ class GeometryBufferStandIn:
 
 class GraphicsDrawBatchStandIn:
     """A batch that runs its draws, in order, when its `with` block ends without raising, and
-    records the kernels it drew."""
+    records the kernels it drew; then each draw took the GPU `DRAW_MS`."""
+
+    DRAW_MS = 0.25
 
     def __init__(self, batches: "list[list[Any]]") -> None:
         self.batches = batches
         self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
+        self.gpu_time_of_each_draw_ms: "list[float] | None" = None
 
     def __enter__(self) -> "GraphicsDrawBatchStandIn":
         return self
@@ -169,6 +172,7 @@ class GraphicsDrawBatchStandIn:
         for kernel, arguments in self.recorded:
             kernel.draw(**arguments)
         self.batches.append([kernel for kernel, _ in self.recorded])
+        self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)
 
 
 class GpuStandIn:
