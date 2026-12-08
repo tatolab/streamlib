@@ -409,6 +409,9 @@ class PictureFinish:
         # The jitter the anti-aliasing this frame blends for, which the colour pass draws with;
         # `None` while this frame is not anti-aliased.
         self._jitter: "tuple[float, float] | None" = None
+        # What this frame's anti-aliasing leaves as the frame before once it is drawn: the
+        # history picture it draws and the view; nothing changes for a frame never drawn.
+        self._planned: "tuple[int, Any] | None" = None
         self.bloom_down: "list[Any]" = []
         self.bloom_up: "list[Any]" = []
         self._refused: "set[tuple[str, tuple[int, int]]]" = set()
@@ -450,14 +453,12 @@ class PictureFinish:
         before = self._viewed_before
         self._jitter = jitter_of(self._frame)
         reading = self.history[f"history {self._drawn_last}"]
-        self._drawn_last = 1 - self._drawn_last
-        drawing = self.history[f"history {self._drawn_last}"]
+        drawing = self.history[f"history {1 - self._drawn_last}"]
         if before is None:
             constants = anti_aliasing_push_constants(view, view, 0.0, exposure, self._jitter)
         else:
             constants = anti_aliasing_push_constants(view, before, 1.0 - CURRENT_SHARE, exposure, self._jitter)
-        self._viewed_before = view
-        self._frame += 1
+        self._planned = (1 - self._drawn_last, view)
         return [
             FramePass(
                 "anti-aliasing",
@@ -480,13 +481,18 @@ class PictureFinish:
     def turned_off_anti_aliasing(self) -> None:
         """Let go of the anti-aliasing's pictures, so it starts afresh when it is next drawn."""
         self.history.close()
-        self.forget_the_frames_before()
+        self._viewed_before = None
+        self._planned = None
         self._jitter = None
 
-    def forget_the_frames_before(self) -> None:
-        """Take nothing from the frames before in the next frame, as after one that was planned
-        but not drawn, whose history picture holds nothing of it."""
-        self._viewed_before = None
+    def drawn(self) -> None:
+        """This frame's passes were drawn: what its anti-aliasing drew is the frame before from
+        now on, and the jitter moves on. A frame planned but never drawn changes nothing, so the
+        next reads the last history picture that was drawn."""
+        if self._planned is not None:
+            self._drawn_last, self._viewed_before = self._planned
+            self._planned = None
+            self._frame += 1
 
     def bloom_passes(
         self, gpu: Any, light: Any, extent: "tuple[int, int]", exposure: float, threshold: float

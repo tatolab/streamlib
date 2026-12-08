@@ -279,22 +279,50 @@ def test_a_gpu_refusing_the_anti_aliasing_leaves_the_colour_pass_unmoved(tmp_pat
     assert clip_columns_of(colour_kernel.draws[-1]) == clip_columns_of(depth_kernel.draws[-1])
 
 
-def test_a_frame_that_is_not_drawn_leaves_the_next_taking_nothing_from_before(tmp_path: Path, monkeypatch: Any):
-    each_frame, ctx = finished_render(tmp_path, bloom=False)
+def a_frame_refused_once(tmp_path: Path, monkeypatch: Any, refuse: Any) -> "list[dict[str, Any]]":
+    """The anti-aliasing's draws over two frames drawn, one `refuse` keeps from being drawn,
+    and one more."""
+    each_frame, ctx = finished_render(tmp_path)
     each_frame(ctx)
     each_frame(ctx)
-    batch = ctx.gpu_limited_access.graphics_draw_batch
-
-    def refused_once() -> Any:
-        monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", batch)
-        raise RuntimeError("the GPU refused the batch")
-
-    monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", refused_once)
+    refuse(ctx)
     try:
         each_frame(ctx)
     except RuntimeError:
         pass
     each_frame(ctx)
+    return kernel_labelled(ctx, "scene-render-anti-aliasing").draws
 
-    last = kernel_labelled(ctx, "scene-render-anti-aliasing").draws[-1]
-    assert struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, last["push_constants"])[26] == 0.0
+
+def assert_the_last_drawn_is_read(draws: "list[dict[str, Any]]") -> None:
+    drawn_last = draws[1]["color_targets"][0]
+    last = draws[-1]
+    assert last["bindings"][FINISH_HISTORY_BINDING] is drawn_last, "the frame not drawn changed nothing"
+    kept = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, last["push_constants"])[26]
+    assert math.isclose(kept, 1.0 - CURRENT_SHARE, rel_tol=1e-6)
+
+
+def test_a_frame_whose_batch_is_refused_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):
+    def refuse(ctx: Any) -> None:
+        batch = ctx.gpu_limited_access.graphics_draw_batch
+
+        def refused_once() -> Any:
+            monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", batch)
+            raise RuntimeError("the GPU refused the batch")
+
+        monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", refused_once)
+
+    assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, refuse))
+
+
+def test_a_frame_whose_bloom_cannot_be_planned_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):
+    def refuse(ctx: Any) -> None:
+        planned = scene_render_finish.PictureFinish.bloom_passes
+
+        def refused_once(self: Any, *arguments: Any) -> Any:
+            monkeypatch.setattr(scene_render_finish.PictureFinish, "bloom_passes", planned)
+            raise RuntimeError("bloom could not be planned")
+
+        monkeypatch.setattr(scene_render_finish.PictureFinish, "bloom_passes", refused_once)
+
+    assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, refuse))

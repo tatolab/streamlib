@@ -951,12 +951,9 @@ def SceneRender(
             ),
         ]
         with timed(ctx, "frame passes"):
-            try:
-                timed_passes = draw_the_passes(gpu, passes)
-            except BaseException:
-                finish.forget_the_frames_before()
-                raise
+            timed_passes = draw_the_passes(gpu, passes)
         shadows.drawn()
+        finish.drawn()
         report_the_passes(ctx, timed_passes)
         with timed(ctx, "depth copy"):
             gpu.copy_surface_to_surface(frame_targets[NEARNESS].surface_id, depth_texture)
