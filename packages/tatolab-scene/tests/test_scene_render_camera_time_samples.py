@@ -98,3 +98,35 @@ def test_a_camera_without_time_samples_stands_still_while_playing(
     first, second = push_constants_of_each_colour_draw(ctx)
     assert first == second
     assert frames_logged == []
+
+
+def test_a_frame_that_is_not_published_keeps_its_time_code_and_logs_nothing(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]"
+):
+    width = ValueInput(64)
+    each_frame, ctx, states, _, _ = a_scene_render(width=width, play_camera_time_samples=ValueInput(True))
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, A_CAMERA_PANNING_OVER_THREE_TIME_CODES))))
+    each_frame(ctx)
+    # The depth targets are refused at the new size, so this frame draws nothing.
+    width.value = 65
+    ctx.gpu_limited_access.refusing = "depth32_float"
+    each_frame(ctx)
+    # The depth copy is refused after the draw, so this frame is never published.
+    ctx.gpu_limited_access.refusing = "copy"
+    with pytest.raises(RuntimeError):
+        each_frame(ctx)
+    each_frame(ctx)
+
+    assert [record["time_code"] for record in frames_logged] == [0.0, 1.0]
+
+
+def test_a_span_ending_between_time_codes_plays_its_last_sample_before_starting_again(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]"
+):
+    camera = A_CAMERA_PANNING_OVER_THREE_TIME_CODES.replace("2: (1, 1, 4)", "1.5: (1, 1, 4)")
+    each_frame, ctx, states, _, _ = a_scene_render(play_camera_time_samples=ValueInput(True))
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, camera))))
+    for _ in range(4):
+        each_frame(ctx)
+
+    assert [record["time_code"] for record in frames_logged] == [0.0, 1.0, 1.5, 0.0]

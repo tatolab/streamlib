@@ -16,9 +16,10 @@ class CameraTimeSamplesPlayed:
     """Where a stage's camera stands at each frame drawn while its time samples play.
 
     Frame N of the play draws the camera at time code `first + N`, from the first time sample
-    of its transform to the last and then again from the first. It counts frames drawn, not
-    time passing, so a slow frame never skips a time code and captured frame N is always time
-    code `first + N`."""
+    of its transform to the last and then again from the first; a span that ends between two
+    whole time codes plays its last sample too. It counts frames published, not time passing,
+    so a slow or refused frame never skips a time code and captured frame N is always time code
+    `first + N`."""
 
     def __init__(self) -> None:
         # What is playing: the stage, the camera's path and its span, and the frames drawn of it.
@@ -51,18 +52,21 @@ class CameraTimeSamplesPlayed:
         ):
             self._playing, self._frames_drawn = (stage, camera_path, span), 0
         first, last = span
-        time_codes = math.floor(last - first) + 1
-        self.time_code = first + self._frames_drawn % time_codes
-        self._frames_drawn += 1
+        whole_steps = math.floor(last - first)
+        ends_between_time_codes = first + whole_steps < last
+        step = self._frames_drawn % (whole_steps + 1 + ends_between_time_codes)
+        self.time_code = first + step if step <= whole_steps else last
         return stage.world_transform_at(camera_path, self.time_code)
 
-    def log_the_frame_drawn(self, began: float) -> None:
-        """While the camera plays, one debug record for the frame that began at `began`, a
+    def the_frame_was_published(self, began: float) -> None:
+        """Move on to the next time code once this frame's picture is published, and while the
+        camera plays write one debug record for the frame that began at `began`, a
         `time.perf_counter()`: how long it took and the time code it was drawn at, so a
         captured run's frame times and its frames' time codes can be read back from its log.
         Nothing while it does not play, as each record crosses to the runtime."""
         if self.time_code is None:
             return
+        self._frames_drawn += 1
         log.debug(
             "Scene Render drew a frame",
             whole_frame_ms=(time.perf_counter() - began) * 1000.0,

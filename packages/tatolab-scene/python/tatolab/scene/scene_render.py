@@ -896,11 +896,11 @@ def SceneRender(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         began = time.perf_counter()
         with timed(ctx, "whole frame"):
-            draw_one_frame(ctx)
-        played_camera.log_the_frame_drawn(began)
+            if draw_one_frame(ctx):
+                played_camera.the_frame_was_published(began)
 
-    def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        """Draw this frame, reporting the time each part of it takes."""
+    def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
+        """Draw this frame, reporting the time each part of it takes; whether it was published."""
         nonlocal newest, opened, refused, drawn, depth_attachment, drawn_depth
         nonlocal depth_targets_refused, pick_taken, picked
         camera = view_camera.get()
@@ -916,7 +916,7 @@ def SceneRender(
                 "Scene Render has no scene to draw. To fix: link a Scene node's `stage` to its "
                 "`scene`"
             )
-            return
+            return False
         if newest != refused and (opened is None or newest != opened.state):
             try:
                 with timed(ctx, "take_up"):
@@ -933,15 +933,14 @@ def SceneRender(
             refused = None
             ctx.report_ready()
         if opened is None or drawing_textures is None:
-            return
+            return False
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
         if depth_attachment is None or (depth_attachment.width, depth_attachment.height) != (
             frame_width,
             frame_height,
         ):
-            # Both are acquired before either is replaced, so a refusal leaves the pair as it
-            # was, skips this frame, and the next frame tries again.
+            # Both are acquired before either is replaced: a refusal leaves both and skips a frame.
             try:
                 new_attachment, new_drawn_depth = acquire_the_depth_targets(
                     gpu, frame_width, frame_height
@@ -949,7 +948,7 @@ def SceneRender(
             except RuntimeError as refusal:
                 depth_targets_refused = True
                 ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal}")
-                return
+                return False
             if depth_targets_refused:
                 depth_targets_refused = False
                 if refused is None:
@@ -990,10 +989,11 @@ def SceneRender(
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:
-            return
+            return True
         with timed(ctx, "editor view"):
             contents = draw_the_editor_view(ctx, camera)
         if contents is not None:
             report(ctx, contents)
+        return True
 
     return each_frame

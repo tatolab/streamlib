@@ -120,6 +120,13 @@ def Xform "Rig"
         }
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
     }
+
+    def FaceAnchor "Anchor"
+    {
+        def Xform "Mask"
+        {
+        }
+    }
 }
 "#;
 
@@ -154,5 +161,10 @@ fn a_time_sampled_transform_is_read_at_a_time_code_and_spans_its_samples_and_its
     assert_eq!(
         transform_time_span(&stage, &sdf::Path::new("/Rig").unwrap()).unwrap(),
         Some((10.0, 20.0))
+    );
+    // The head places a face anchor, so the rig's samples do not move what hangs from it.
+    assert_eq!(
+        transform_time_span(&stage, &sdf::Path::new("/Rig/Anchor/Mask").unwrap()).unwrap(),
+        None
     );
 }

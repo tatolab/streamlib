@@ -176,6 +176,10 @@ pub(crate) fn transform_time_span(
     let mut span: Option<(f64, f64)> = None;
     for at in ancestors_and_self(path) {
         let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
+        // The head places a face anchor, not its own transform or its parents'.
+        if is_face_anchor(&prim)? {
+            break;
+        }
         let order = order_of(&prim)?;
         for entry in order.iter().map(tf::Token::as_str) {
             if entry == RESET_XFORM_STACK {

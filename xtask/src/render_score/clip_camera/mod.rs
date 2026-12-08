@@ -52,6 +52,12 @@ pub fn run(arguments: RenderScoreClipCameraArguments) -> Result<()> {
 
 /// The layer that moves `camera_prim` along `clip`, one time sample per frame.
 pub fn clip_camera_layer(clip: &MovingClipPlan, camera_prim: &str) -> Result<String> {
+    anyhow::ensure!(
+        clip.frames_per_second > 0 && clip.seconds > 0,
+        "the clip lasts {} seconds at {} frames per second, so it has no path to sample",
+        clip.seconds,
+        clip.frames_per_second
+    );
     let prim_names: Vec<&str> = camera_prim
         .strip_prefix('/')
         .map(|path| path.split('/').collect())
