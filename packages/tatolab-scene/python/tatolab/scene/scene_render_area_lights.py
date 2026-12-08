@@ -145,50 +145,63 @@ float horizon_clipped(float3 f) {
                 + atan(sin_theta_sqrt_y / cot_sigma)) / PI, 0.0);
 }
 
-// The vector form factor of the polygon of `count` corners, each from the shaded point in the
-// frame whose z is the normal, after `(m.x, m.y, m.z, m.w)` takes each to the cosine's space as
-// the matrix ((m.x, 0, m.y), (0, 1, 0), (m.z, 0, m.w)).
-float3 transformed_form_factor(float3 corners[8], uint count, float4 m) {
-    float3 first = float3(0.0, 0.0, 0.0);
-    float3 previous = float3(0.0, 0.0, 0.0);
+// `corner`, from the shaded point in the frame whose z is the normal, taken to the cosine's
+// space by the matrix ((m.x, 0, m.y), (0, 1, 0), (m.z, 0, m.w)), as a direction.
+float3 taken(float3 corner, float4 m) {
+    return normalize(float3(m.x * corner.x + m.y * corner.z, corner.y, m.z * corner.x + m.w * corner.z));
+}
+
+// The vector form factor of the rect light whose face, from the shaded point in its frame, has
+// centre `c` and half sides `a` and `u`, after `m` takes it to the cosine's space. Its corners
+// run counter-clockwise about the light's +Z, so the vector points at the light from in front.
+float3 rect_form_factor(float3 c, float3 a, float3 u, float4 m) {
+    float3 first = taken(c - a - u, m);
+    float3 second = taken(c + a - u, m);
+    float3 third = taken(c + a + u, m);
+    float3 fourth = taken(c - a + u, m);
+    return edge_form_factor(first, second) + edge_form_factor(second, third)
+         + edge_form_factor(third, fourth) + edge_form_factor(fourth, first);
+}
+
+// The vector form factor of the disk light of centre `c` and radius vectors `a` and `u`, as a
+// regular polygon of its area, after `m` takes it to the cosine's space.
+float3 disk_form_factor(float3 c, float3 a, float3 u, float4 m) {
+    float stretch = sqrt(2.0 * PI / (float(DISK_CORNERS) * sin(2.0 * PI / float(DISK_CORNERS))));
+    float3 first = taken(c + stretch * a, m);
+    float3 previous = first;
     float3 f = float3(0.0, 0.0, 0.0);
-    for (uint corner = 0u; corner < count; corner++) {
-        float3 c = corners[corner];
-        float3 taken = normalize(float3(m.x * c.x + m.y * c.z, c.y, m.z * c.x + m.w * c.z));
-        if (corner == 0u) {
-            first = taken;
-        } else {
-            f += edge_form_factor(previous, taken);
-        }
-        previous = taken;
+    [ForceUnroll]
+    for (uint corner = 1u; corner < DISK_CORNERS; corner++) {
+        float angle = 2.0 * PI * float(corner) / float(DISK_CORNERS);
+        float3 next = taken(c + stretch * (cos(angle) * a + sin(angle) * u), m);
+        f += edge_form_factor(previous, next);
+        previous = next;
     }
-    f += edge_form_factor(previous, first);
-    return f;
+    return f + edge_form_factor(previous, first);
 }
 
 // The colour of a rect light's image, `rectangle` in the atlas, as the light that reaches the
-// shaded point carries it: its texel where the plane of the light's first, second and fourth
-// corners `c0`, `c1`, `c3` is nearest the shaded point at the origin, blurred by how far the
-// plane is for its size.
-float3 light_image_colour(float3 c0, float3 c1, float3 c3, float4 rectangle, bool srgb) {
-    float3 along = c1 - c0;
-    float3 up = c3 - c0;
-    float3 across = cross(along, up);
+// shaded point at the origin carries it, the light's face given by its centre `c` and half
+// sides `a` and `u`: its texel where the face's plane is nearest the point, blurred, and drawn
+// towards the image's middle, the farther the point is from the face for the face's size.
+float3 light_image_colour(float3 c, float3 a, float3 u, float4 rectangle, bool srgb) {
+    float3 across = cross(a, u);
     float area_squared = max(dot(across, across), 1e-12);
-    float distance_by_area = dot(across, c0);
-    float3 nearest = distance_by_area * across / area_squared - c0;
-    float along_squared = max(dot(along, along), 1e-12);
-    float along_up = dot(along, up);
-    float3 up_alone = up - along * along_up / along_squared;
-    float2 uv;
-    uv.y = dot(up_alone, nearest) / max(dot(up_alone, up_alone), 1e-12);
-    uv.x = (dot(along, nearest) - along_up * uv.y) / along_squared;
-    uv = saturate(uv);
+    // The point's offset from the centre in the plane, by the half sides.
+    float3 off = -c + dot(across, c) * across / area_squared;
+    float a_squared = max(dot(a, a), 1e-12);
+    float a_u = dot(a, u);
+    float3 u_alone = u - a * a_u / a_squared;
+    float y = dot(u_alone, off) / max(dot(u_alone, u_alone), 1e-12);
+    float x = (dot(a, off) - a_u * y) / a_squared;
+    float2 uv = float2(x, y) * 0.5 + 0.5;
+    float past_the_edge = length(uv - saturate(uv));
+    float far_for_its_size = abs(dot(across, c)) / pow(area_squared, 0.75) + past_the_edge;
+    uv = lerp(saturate(uv), float2(0.5, 0.5), saturate(far_for_its_size * 0.5));
     uint atlas_width;
     uint atlas_height;
     atlas.GetDimensions(atlas_width, atlas_height);
     float texels = max(rectangle.z * float(atlas_width), rectangle.w * float(atlas_height));
-    float far_for_its_size = abs(distance_by_area) / pow(area_squared, 0.75);
     float level = min(log2(1.0 + texels * far_for_its_size), ATLAS_MOST_LEVEL);
     // USD lays the image's coordinates (0, 0), its bottom left, at the light's +X, +Y corner and
     // (1, 1) at its -X, -Y corner; the atlas's rows run from an image's top.
@@ -198,6 +211,11 @@ float3 light_image_colour(float3 c0, float3 c1, float3 c3, float4 rectangle, boo
     return texel;
 }
 
+// `d` in the frame whose z is the normal `n` and whose x is `t1`.
+float3 in_frame(float3 d, float3 t1, float3 t2, float3 n) {
+    return float3(dot(d, t1), dot(d, t2), dot(d, n));
+}
+
 // The light reflected towards the eye from the rect or disk light whose record starts at `at`,
 // sending `radiance` from every point of its face, at `p` facing `n` seen along `v`. A disk is
 // what `disk` says.
@@ -205,12 +223,10 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
                             float3 diffuse, float3 f0, float roughness) {
     float3 centre = texel_of(records, at + 2).xyz;
     float3 facing = texel_of(records, at + 3).xyz;
-    float4 across_and_srgb = texel_of(records, at + 4);
-    float3 across = across_and_srgb.xyz;
-    float3 up = texel_of(records, at + 5).xyz;
-    float4 image = texel_of(records, at + 6);
     // A light shines from its front only.
     if (dot(p - centre, facing) <= 0.0) return float3(0.0, 0.0, 0.0);
+    float4 across_and_srgb = texel_of(records, at + 4);
+    float3 up = texel_of(records, at + 5).xyz;
     // The frame the table is fitted in: z the normal, and the eye in the xz plane.
     float n_dot_v = saturate(dot(n, v));
     float3 t1 = v - n * dot(v, n);
@@ -219,46 +235,31 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     }
     t1 = normalize(t1);
     float3 t2 = cross(n, t1);
-    // Counter-clockwise about the light's +Z, so the vector form factor points at the light
-    // from in front of it.
-    float3 corners[8];
-    uint count = 4u;
-    if (disk) {
-        count = DISK_CORNERS;
-        // A regular polygon of the disk's area.
-        float stretch = sqrt(2.0 * PI / (float(DISK_CORNERS) * sin(2.0 * PI / float(DISK_CORNERS))));
-        for (uint corner = 0u; corner < DISK_CORNERS; corner++) {
-            float angle = 2.0 * PI * float(corner) / float(DISK_CORNERS);
-            corners[corner] = centre + stretch * (cos(angle) * across + sin(angle) * up);
-        }
-    } else {
-        corners[0] = centre - across - up;
-        corners[1] = centre + across - up;
-        corners[2] = centre + across + up;
-        corners[3] = centre - across + up;
-    }
-    for (uint corner = 0u; corner < count; corner++) {
-        float3 d = corners[corner] - p;
-        corners[corner] = float3(dot(d, t1), dot(d, t2), dot(d, n));
-    }
+    float3 c = in_frame(centre - p, t1, t2, n);
+    float3 a = in_frame(across_and_srgb.xyz, t1, t2, n);
+    float3 u = in_frame(up, t1, t2, n);
+    // Nothing of a face wholly below the horizon lands; a disk's polygon reaches a little past
+    // its radius.
+    float highest = disk ? c.z + 1.1 * sqrt(a.z * a.z + u.z * u.z) : c.z + abs(a.z) + abs(u.z);
+    if (highest <= 0.0) return float3(0.0, 0.0, 0.0);
     float2 table_at = float2(roughness, sqrt(1.0 - n_dot_v));
     table_at = table_at * ((THE_AREA_LIGHT_TABLE_SIDE - 1.0) / THE_AREA_LIGHT_TABLE_SIDE)
              + 0.5 / THE_AREA_LIGHT_TABLE_SIDE;
     float4 m = THE_AREA_LIGHT_TABLE_BINDING.SampleLevel(table_at, 0.0);
-    float scattered = horizon_clipped(transformed_form_factor(corners, count, float4(1.0, 0.0, 0.0, 1.0)));
-    float reflected_share = horizon_clipped(transformed_form_factor(corners, count, m));
+    float4 plain = float4(1.0, 0.0, 0.0, 1.0);
+    float scattered = horizon_clipped(disk ? disk_form_factor(c, a, u, plain) : rect_form_factor(c, a, u, plain));
+    float reflected_share = horizon_clipped(disk ? disk_form_factor(c, a, u, m) : rect_form_factor(c, a, u, m));
     float3 scattered_light = radiance;
     float3 reflected_light = radiance;
+    float4 image = texel_of(records, at + 6);
     if (!disk && image.z > 0.0) {
         bool srgb = across_and_srgb.w > 0.5;
-        scattered_light *= light_image_colour(corners[0], corners[1], corners[3], image, srgb);
-        float3 c0 = float3(m.x * corners[0].x + m.y * corners[0].z, corners[0].y,
-                           m.z * corners[0].x + m.w * corners[0].z);
-        float3 c1 = float3(m.x * corners[1].x + m.y * corners[1].z, corners[1].y,
-                           m.z * corners[1].x + m.w * corners[1].z);
-        float3 c3 = float3(m.x * corners[3].x + m.y * corners[3].z, corners[3].y,
-                           m.z * corners[3].x + m.w * corners[3].z);
-        reflected_light *= light_image_colour(c0, c1, c3, image, srgb);
+        scattered_light *= light_image_colour(c, a, u, image, srgb);
+        // Linear, so the face taken to the cosine's space is its centre and half sides taken.
+        float3 mc = float3(m.x * c.x + m.y * c.z, c.y, m.z * c.x + m.w * c.z);
+        float3 ma = float3(m.x * a.x + m.y * a.z, a.y, m.z * a.x + m.w * a.z);
+        float3 mu = float3(m.x * u.x + m.y * u.z, u.y, m.z * u.x + m.w * u.z);
+        reflected_light *= light_image_colour(mc, ma, mu, image, srgb);
     }
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
