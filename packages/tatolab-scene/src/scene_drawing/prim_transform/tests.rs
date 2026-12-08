@@ -101,3 +101,58 @@ fn a_reset_transform_stack_drops_the_parents_transform() {
         [0.0, 0.0, 5.0]
     );
 }
+
+const MOVING_USDA: &str = r#"#usda 1.0
+def Xform "Rig"
+{
+    double3 xformOp:translate.timeSamples = {
+        10: (0, 0, 0),
+        20: (0, 10, 0),
+    }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def Camera "Shot"
+    {
+        double3 xformOp:translate = (1, 0, 0)
+        float3 xformOp:rotateXYZ.timeSamples = {
+            0: (0, 0, 0),
+            40: (0, 0, 90),
+        }
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}
+"#;
+
+#[test]
+fn a_time_sampled_transform_is_read_at_a_time_code_and_spans_its_samples_and_its_parents() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("moving.usda");
+    std::fs::write(&path, MOVING_USDA).unwrap();
+    let stage = usd::Stage::open(path.to_str().unwrap()).unwrap();
+    let shot = sdf::Path::new("/Rig/Shot").unwrap();
+    let lands_at = |time: f64| {
+        let world = world_transform_at(&stage, &shot, Some(usd::TimeCode::new(time))).unwrap();
+        let landed = world.transform(gf::Vec3d {
+            x: 1.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        [landed.x, landed.y, landed.z].map(|component| (component * 1e5).round() / 1e5)
+    };
+    // At 20 the shot has turned 45° about Z and the rig is at its last sample, 10 up.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    assert_eq!(
+        lands_at(20.0),
+        [1.0 + half, 10.0 + half, 0.0].map(|component| (component * 1e5).round() / 1e5)
+    );
+    // At 40 the shot has turned 90°, and the rig holds its last sample.
+    assert_eq!(lands_at(40.0), [1.0, 11.0, 0.0]);
+    assert_eq!(
+        transform_time_span(&stage, &shot).unwrap(),
+        Some((0.0, 40.0))
+    );
+    assert_eq!(
+        transform_time_span(&stage, &sdf::Path::new("/Rig").unwrap()).unwrap(),
+        Some((10.0, 20.0))
+    );
+}

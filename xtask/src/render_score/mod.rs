@@ -14,6 +14,7 @@
 //! its own command rather than a verb of `cargo xtask psnr`, which grades a codec round trip
 //! against pass floors; the two share their PNG reading in [`crate::rgba8_image`].
 
+pub mod clip_camera;
 pub mod contact_sheet;
 pub mod learned_metrics;
 pub mod moving_clip;
@@ -30,7 +31,9 @@ use self::contact_sheet::contact_sheet;
 use self::learned_metrics::{
     LearnedMetricsClip, LearnedMetricsJob, LearnedMetricsResult, LearnedMetricsStill,
 };
-use self::moving_clip::{FrameTimeSpread, StillRegionChange};
+use self::moving_clip::{
+    FrameTimeSpread, StillRegionChange, best_aligned_capture_start, luma_thumbnail,
+};
 use self::picture_scores::{PictureScores, ScoredPixels};
 use self::reference_set::{
     CYCLES_KIND, EEVEE_KIND, PRESENTER_MASK_KIND, ReferencePicture, ReferenceSetManifest,
@@ -43,6 +46,10 @@ const DEFAULT_MANIFEST: &str = "scripts/render_virtual_set_reference.json";
 
 /// Where downloaded references are kept between runs, from the repository root.
 const DEFAULT_REFERENCE_CACHE: &str = "target/render-score-references";
+
+/// How much each clip frame shrinks before a longer capture is aligned with the reference clip:
+/// 1280x720 becomes 80x45.
+const CLIP_ALIGNMENT_SHRINK_FACTOR: u32 = 16;
 
 /// How much the contact sheet shrinks each picture: 1280x720 becomes 640x360.
 const CONTACT_SHEET_SHRINK_FACTOR: u32 = 2;
@@ -60,7 +67,8 @@ pub struct RenderScoreArguments {
     #[arg(long)]
     out: PathBuf,
     /// Directory of the moving-camera clip's captured frames, scored in file-name order against
-    /// the manifest's EEVEE clip frames.
+    /// the manifest's EEVEE clip frames. A capture with more frames than the clip, such as a
+    /// live run playing it in a loop, is scored from the run of frames that best matches it.
     #[arg(long)]
     clip: Option<PathBuf>,
     /// JSON array of the run's frame times in milliseconds, one per frame, reported as their
@@ -108,6 +116,8 @@ pub struct StillScore {
 #[derive(Debug, Serialize)]
 pub struct MovingClipScore {
     pub frame_count: usize,
+    /// The index, in file-name order, of the capture frame the scored run starts at.
+    pub capture_start_frame: usize,
     pub still_region_change: StillRegionChange,
     pub color_video_vdp_jod: Option<f64>,
 }
@@ -169,6 +179,7 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
         stills: with_lpips(graded.still_scores, learned.as_ref()),
         moving_clip: moving_clip.map(|clip| MovingClipScore {
             frame_count: clip.capture_frame_paths.len(),
+            capture_start_frame: clip.capture_start_frame,
             still_region_change: clip.still_region_change,
             color_video_vdp_jod: learned
                 .as_ref()
@@ -292,6 +303,7 @@ fn grade_the_stills(
 struct GradedMovingClip {
     reference_frame_paths: Vec<PathBuf>,
     capture_frame_paths: Vec<PathBuf>,
+    capture_start_frame: usize,
     frames_per_second: u32,
     still_region_change: StillRegionChange,
 }
@@ -324,14 +336,37 @@ fn grade_the_moving_clip(
     );
     let reference_frame_paths = local_copies(&reference_frames, reference_cache)?;
     let mask_frames = manifest.moving_clip_frames(PRESENTER_MASK_KIND, width, height);
-    let capture_frame_paths = png_files_in_name_order(clip_directory)?;
-
     let read_all = |paths: &[PathBuf]| {
         paths
             .iter()
             .map(|path| Rgba8Image::read_png(path))
             .collect::<Result<Vec<_>>>()
     };
+    let reference_frames_read = read_all(&reference_frame_paths)?;
+    let all_capture_frame_paths = png_files_in_name_order(clip_directory)?;
+    let capture_start_frame = if all_capture_frame_paths.len() > reference_frames.len() {
+        let reference_thumbnails: Vec<Vec<f64>> = reference_frames_read
+            .iter()
+            .map(|frame| luma_thumbnail(frame, CLIP_ALIGNMENT_SHRINK_FACTOR))
+            .collect();
+        let capture_thumbnails = all_capture_frame_paths
+            .iter()
+            .map(|path| {
+                Ok(luma_thumbnail(
+                    &Rgba8Image::read_png(path)?,
+                    CLIP_ALIGNMENT_SHRINK_FACTOR,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        best_aligned_capture_start(&reference_thumbnails, &capture_thumbnails)?
+    } else {
+        0
+    };
+    let capture_frame_paths: Vec<PathBuf> = all_capture_frame_paths
+        .into_iter()
+        .skip(capture_start_frame)
+        .take(reference_frames.len())
+        .collect();
     let scored_per_frame = if mask_frames.is_empty() {
         vec![ScoredPixels::every_pixel(width, height); reference_frames.len()]
     } else {
@@ -341,13 +376,14 @@ fn grade_the_moving_clip(
             .collect()
     };
     let still_region_change = StillRegionChange::between(
-        &read_all(&reference_frame_paths)?,
+        &reference_frames_read,
         &read_all(&capture_frame_paths)?,
         &scored_per_frame,
     )?;
     Ok(GradedMovingClip {
         reference_frame_paths,
         capture_frame_paths,
+        capture_start_frame,
         frames_per_second,
         still_region_change,
     })
@@ -420,8 +456,9 @@ fn report_summary(report: &RenderScoreReport) -> String {
             .color_video_vdp_jod
             .map_or_else(|| "-".to_owned(), |jod| format!("{jod:.3}"));
         summary.push_str(&format!(
-            "  clip: {} frames, still-region change {:.5} over {:.1}% of pixels, ColorVideoVDP {jod} JOD\n",
+            "  clip: {} frames from capture frame {}, still-region change {:.5} over {:.1}% of pixels, ColorVideoVDP {jod} JOD\n",
             clip.frame_count,
+            clip.capture_start_frame,
             clip.still_region_change.mean_luma_change,
             clip.still_region_change.still_pixel_share * 100.0
         ));

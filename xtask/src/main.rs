@@ -553,6 +553,11 @@ enum Commands {
     /// a FLIP error map per shot and a contact sheet. See [`render_score`].
     RenderScore(render_score::RenderScoreArguments),
 
+    /// Write the render benchmark's moving clip as a USD layer: the reference camera's path, one
+    /// time sample per frame, for the Scene node to override the set with while Scene Render
+    /// plays the camera's time samples. See [`render_score::clip_camera`].
+    RenderScoreClipCamera(render_score::clip_camera::RenderScoreClipCameraArguments),
+
     /// Regenerate `tatolab/stream/_built_in_nodes.py` — one Python class per
     /// built-in, each setting a field and each port a pin — from the runtime's own
     /// descriptors. `--check` is the CI gate: it fails when the checked-in
@@ -687,6 +692,7 @@ fn main() -> Result<()> {
         }
         Commands::Psnr(psnr_command) => psnr::run(psnr_command)?,
         Commands::RenderScore(arguments) => render_score::run(arguments)?,
+        Commands::RenderScoreClipCamera(arguments) => render_score::clip_camera::run(arguments)?,
         Commands::GenerateBuiltInNodeClasses { check } => {
             generate_built_in_node_classes::run(&workspace_root()?, check)?
         }

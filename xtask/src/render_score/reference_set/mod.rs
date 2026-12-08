@@ -22,18 +22,59 @@ pub const PRESENTER_MASK_KIND: &str = "mask";
 /// The manifest's shot name for the frames of the moving-camera clip.
 pub const MOVING_CLIP_SHOT: &str = "clip";
 
-/// The part of the manifest the scorer reads: its shots by name and every picture.
+/// The part of the manifest the scorer reads: the camera, its shots by name, the moving clip and
+/// every picture.
 #[derive(Debug, Deserialize)]
 pub struct ReferenceSetManifest {
+    pub camera: ReferenceCamera,
     pub shots: serde_json::Map<String, serde_json::Value>,
     pub clip: Option<MovingClipPlan>,
     pub pictures: Vec<ReferencePicture>,
 }
 
-/// The moving-camera clip's timing.
+/// The camera every reference was rendered through.
+#[derive(Debug, Deserialize)]
+pub struct ReferenceCamera {
+    /// The camera's prim path in the scene, `/Set/Shot`.
+    pub prim: String,
+}
+
+/// The moving-camera clip: its timing and the path its camera follows.
 #[derive(Debug, Deserialize)]
 pub struct MovingClipPlan {
     pub frames_per_second: u32,
+    pub seconds: u32,
+    pub start: CameraPose,
+    pub end: CameraPose,
+}
+
+/// A camera pose as the scene's xformOps hold it: a translate, then a rotateXYZ in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct CameraPose {
+    pub translate: [f64; 3],
+    #[serde(rename = "rotateXYZ")]
+    pub rotate_xyz_degrees: [f64; 3],
+}
+
+impl MovingClipPlan {
+    /// How many frames the clip has: one per frame of its seconds, and the last at its end pose.
+    pub fn frame_count(&self) -> u32 {
+        self.frames_per_second * self.seconds + 1
+    }
+
+    /// The camera's pose at `frame`, as the reference script places it: `start + (end - start)
+    /// * t * t * (3 - 2 * t)` with `t = frame / (frames_per_second * seconds)`.
+    pub fn pose_at(&self, frame: u32) -> CameraPose {
+        let t = f64::from(frame) / f64::from(self.frames_per_second * self.seconds);
+        let eased = t * t * (3.0 - 2.0 * t);
+        let between = |start: [f64; 3], end: [f64; 3]| {
+            std::array::from_fn(|axis| start[axis] + (end[axis] - start[axis]) * eased)
+        };
+        CameraPose {
+            translate: between(self.start.translate, self.end.translate),
+            rotate_xyz_degrees: between(self.start.rotate_xyz_degrees, self.end.rotate_xyz_degrees),
+        }
+    }
 }
 
 /// One rendered picture, where it is published and the SHA-256 it must have.

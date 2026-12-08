@@ -21,6 +21,7 @@ from __future__ import annotations
 import shutil
 import struct
 import tempfile
+import time
 import weakref
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable
@@ -53,6 +54,7 @@ from tatolab.stream import (
 from . import _native
 from .scene_render_face_points import FacePoints
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
+from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
 from .scene_render_shaders import (
     CARD_IMAGE_SLOTS,
@@ -492,6 +494,16 @@ def SceneRender(
             Description("How much the light reaching the camera is scaled by; 1 leaves it."),
         ]
     ] = Input(1.0),
+    play_camera_time_samples: Input[
+        Annotated[
+            bool,
+            Description(
+                "Play the stage's camera through its transform's time samples, one time code "
+                "a frame drawn, first to last and again; off, it stands at its default values."
+            ),
+            Label("Play camera time samples"),
+        ]
+    ] = Input(False),
     view_camera: Input[
         Annotated[
             Transform,
@@ -644,6 +656,7 @@ def SceneRender(
     drawn_this_frame: "dict[str, Any]" = {}
     card_slots: "tuple[int, int]" = (0, 0)
     held_face_points = FacePoints()
+    played_camera = CameraTimeSamplesPlayed()
     warned_cards: "set[str]" = set()
     depth_attachment: Any = None
     drawn_depth: Any = None
@@ -881,8 +894,10 @@ def SceneRender(
         }
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        began = time.perf_counter()
         with timed(ctx, "whole frame"):
             draw_one_frame(ctx)
+        played_camera.log_the_frame_drawn(began)
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> None:
         """Draw this frame, reporting the time each part of it takes."""
@@ -946,7 +961,10 @@ def SceneRender(
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
-            view = drawing_textures.view(frame_width, frame_height, opened.framed)
+            camera_world = played_camera.camera_world_for_this_frame(
+                play_camera_time_samples.get(), opened.stage, drawing_textures.camera_path
+            )
+            view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world)
             constants = push_constants(
                 drawing_textures, view, exposure.get(), card_slots, held_face_points.count
             )

@@ -28,7 +28,10 @@ pub(crate) use drawn_materials::{
 };
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub use prim_transform::PivotAndAxes;
-pub(crate) use prim_transform::{RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, world_transform};
+pub(crate) use prim_transform::{
+    RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, transform_time_span, world_transform,
+    world_transform_at,
+};
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
 
@@ -72,9 +75,15 @@ fn first_target(prim: &usd::Prim, name: &str) -> Option<sdf::Path> {
 
 /// The composed value of `attribute` as one number, authored as a double or a float.
 fn number_of(attribute: &usd::Attribute) -> Option<f64> {
-    match attribute.get::<f64>() {
+    number_at(attribute, None)
+}
+
+/// The value of `attribute` at `time` as one number, authored as a double or a float; its
+/// default value where `time` is `None`.
+fn number_at(attribute: &usd::Attribute, time: Option<usd::TimeCode>) -> Option<f64> {
+    match attribute.get_at::<f64>(time) {
         Ok(Some(double)) => Some(double),
-        _ => attribute.get::<f32>().ok().flatten().map(f64::from),
+        _ => attribute.get_at::<f32>(time).ok().flatten().map(f64::from),
     }
 }
 
@@ -85,10 +94,16 @@ fn bool_of(attribute: &usd::Attribute) -> Option<bool> {
 
 /// The composed value of `attribute` as three numbers, authored as doubles or floats.
 fn triple_of(attribute: &usd::Attribute) -> Option<[f64; 3]> {
-    if let Ok(Some(double)) = attribute.get::<gf::Vec3d>() {
+    triple_at(attribute, None)
+}
+
+/// The value of `attribute` at `time` as three numbers, authored as doubles or floats; its
+/// default value where `time` is `None`.
+fn triple_at(attribute: &usd::Attribute, time: Option<usd::TimeCode>) -> Option<[f64; 3]> {
+    if let Ok(Some(double)) = attribute.get_at::<gf::Vec3d>(time) {
         return Some([double.x, double.y, double.z]);
     }
-    let float: gf::Vec3f = attribute.get().ok().flatten()?;
+    let float: gf::Vec3f = attribute.get_at(time).ok().flatten()?;
     Some([float.x, float.y, float.z].map(f64::from))
 }
 
