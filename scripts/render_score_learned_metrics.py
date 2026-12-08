@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
 # /// script
 # requires-python = ">=3.10"
 # dependencies = [
@@ -8,8 +11,6 @@
 #     "torch>=2.2",
 # ]
 # ///
-# Copyright (c) 2025 Tatolab LLC
-# SPDX-License-Identifier: GPL-3.0-only
 
 """The learned measures `cargo xtask render-score` reports beside FLIP and SSIM.
 
