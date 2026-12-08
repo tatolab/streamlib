@@ -6,6 +6,8 @@ keeps what it is handed, and the rooms they open."""
 
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 from typing import Any
 
@@ -256,8 +258,18 @@ class RecordingKernel:
         self.arguments = arguments
         self.draws: "list[dict[str, Any]]" = []
         self.painting: "float | None" = None
+        # Every binding its shaders declare; the engine reflects only those they read, which a
+        # test sets here when it matters.
+        sources = arguments.get("vertex_source", "") + arguments.get("fragment_source", "")
+        self.binding_names: "list[str]" = list(
+            dict.fromkeys(re.findall(r"\[\[vk::binding\(\d+, 0\)\]\]\s*\w+(?:<[^>]*>)?\s+(\w+)\s*;", sources))
+        )
 
     def draw(self, **arguments: Any) -> None:
+        for name in arguments["bindings"]:
+            if name not in self.binding_names:
+                # As the engine refuses a binding its shaders do not read.
+                raise ValueError(f"no binding named {name!r}; these shaders declare {self.binding_names}")
         self.draws.append(arguments)
         copied = arguments["bindings"].get("staged_atlas")
         if copied is not None:
@@ -356,6 +368,7 @@ def the_room(tmp_path: Path) -> Path:
 
 
 def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":
+    """The textures of `texture_format` and `width` acquired, oldest first."""
     return [
         texture
         for texture in ctx.gpu_limited_access.acquired

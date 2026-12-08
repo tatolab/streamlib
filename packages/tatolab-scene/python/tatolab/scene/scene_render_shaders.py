@@ -16,6 +16,13 @@ import struct
 
 from . import _native
 from .scene_render_frame_passes import HDR_BRIGHTEST
+from .scene_render_shadows import (
+    SHADOW_ATLAS_TILES,
+    SHADOW_READ_SLANG,
+    SHADOW_TILE_SIZE,
+    SHADOW_VIEWS_BINDING,
+    TEXELS_PER_SHADOW_TILE,
+)
 from .scene_render_environment import (
     DFG_BINDING,
     IRRADIANCE_BINDING,
@@ -67,6 +74,9 @@ DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
 FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
 #: The bindings of the cubes and table the colour pass lights a dome light's image with.
 ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
+#: The bindings of the shadow views and the shadow atlas, after the environment's three.
+SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
+SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
 
 _CARD_BINDINGS_SLANG = "\n".join(
     f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
@@ -175,6 +185,8 @@ struct VertexToFragment {
     // The kind of grid the corner is of: 0 for what stands in the scene, or
     // GRID_KIND_BACKGROUND or GRID_KIND_OCCLUDER, which a face's grid is drawn as.
     nointerpolation uint kind : KIND;
+    // The shadow atlas's tile the shadow pass draws the corner into; 0 in every other pass.
+    nointerpolation uint shadow_tile : SHADOW_TILE;
 };
 
 // Whether a fragment is of what stands in the scene: no background or occluder, which no depth
@@ -288,6 +300,12 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
     // are drawn before, and seen through, those turned toward it.
     if (fragment.faces > 1.5 && !turned_toward) discard;
     if (fragment.faces > 0.5 && fragment.faces < 1.5 && turned_toward) discard;
+    discard_what_its_material_cuts_away(fragment);
+}
+
+// Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
+// material, where it is wholly transparent.
+void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     if (fragment.material < 0) return;
     uint record = material_record(fragment.material);
     float threshold = texel_of(records, record).x;
@@ -502,6 +520,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.mesh = 0.0;
     output.card = 0;
     output.kind = 0u;
+    output.shadow_tile = 0u;
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -646,6 +665,70 @@ SCENE_RENDER_VERTEX_SLANG = (
     .replace("THE_FACE_GRID_CELLS", f"{_native.DrawingTextures.FACE_GRID_CELLS}.0")
 )
 
+#: Where every pass drawing the scene puts a corner on its picture, which the shadow pass puts
+#: in its tile of the shadow atlas instead.
+_THROUGH_THE_VIEW_SLANG = """    float4 at = float4(world, 1.0);
+    output.clip_position = float4(dot(at, view.clip_column_0), dot(at, view.clip_column_1),
+                                  dot(at, view.clip_column_2), dot(at, view.clip_column_3));
+    // A perspective clip w is the distance ahead; an orthographic clip z runs 0 at near to 1 at
+    // far.
+    output.camera_depth = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
+                        ? view.near + output.clip_position.z * (view.far - view.near)
+                        : output.clip_position.w;
+    return output;
+}"""
+_MAIN_SIGNATURE_SLANG = "VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {"
+assert SCENE_RENDER_VERTEX_SLANG.count(_THROUGH_THE_VIEW_SLANG) == 1
+assert SCENE_RENDER_VERTEX_SLANG.count(_MAIN_SIGNATURE_SLANG) == 1
+
+#: The shadow pass's vertex stage: the scene's corners as every pass places them, each instance
+#: drawing them through its tile's view into that tile of the shadow atlas, with their depth
+#: along the view.
+SCENE_RENDER_SHADOW_VERTEX_SLANG = SCENE_RENDER_VERTEX_SLANG.replace(
+    _MAIN_SIGNATURE_SLANG,
+    f"""[[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
+
+// `output` at `at` through tile `tile`'s view, squeezed into that tile of the atlas; the
+// fragment stage drops what lands outside it.
+VertexToFragment into_its_shadow_tile(VertexToFragment output, float4 at, uint tile) {{
+    uint first = view.light_count + tile * {TEXELS_PER_SHADOW_TILE}u;
+    float4 clip = float4(dot(at, texel_of({SHADOW_VIEWS_BINDING}, first)),
+                         dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 1u)),
+                         dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 2u)),
+                         dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 3u)));
+    float tiles = {SHADOW_ATLAS_TILES}.0;
+    float2 placed = float2(float(tile % {SHADOW_ATLAS_TILES}u), float(tile / {SHADOW_ATLAS_TILES}u));
+    clip.xy = (clip.xy + clip.w) / tiles + clip.w * (2.0 * placed / tiles - 1.0);
+    output.clip_position = clip;
+    output.camera_depth = dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 4u));
+    output.shadow_tile = tile;
+    return output;
+}}
+
+VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
+                      uint instance : SV_VulkanInstanceID) {{""",
+).replace(
+    _THROUGH_THE_VIEW_SLANG,
+    """    return into_its_shadow_tile(output, float4(world, 1.0), instance);
+}""",
+)
+
+#: The shadow pass's fragment stage: what casts a shadow, its depth along the view as
+#: `1 / (1 + d)`. A camera card, a background, an occluder and a surface below half opacity cast
+#: none, and a surface casts from either side.
+SCENE_RENDER_SHADOW_FRAGMENT_SLANG = _SHARED_SLANG + f"""
+float main(VertexToFragment fragment) : SV_Target0 {{
+    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    uint2 tile = uint2(fragment.clip_position.xy) / {SHADOW_TILE_SIZE}u;
+    if (tile.x != fragment.shadow_tile % {SHADOW_ATLAS_TILES}u
+        || tile.y != fragment.shadow_tile / {SHADOW_ATLAS_TILES}u) discard;
+    if (!stands_in_the_scene(fragment) || fragment.card != 0) discard;
+    discard_what_its_material_cuts_away(fragment);
+    if (blended_opacity(fragment) < 0.5) discard;
+    return 1.0 / (1.0 + max(fragment.camera_depth, 0.0));
+}}
+"""
+
 #: How dark a camera card's shadow is: the share of the light behind it it takes away.
 CARD_SHADOW_OPACITY = 0.45
 
@@ -671,6 +754,7 @@ float3 fresnel_schlick(float cosine, float3 f0) {
 [[vk::binding(THE_IRRADIANCE_BINDING_NUMBER, 0)]] SamplerCube THE_IRRADIANCE_BINDING;
 [[vk::binding(THE_DFG_BINDING_NUMBER, 0)]] Sampler2D THE_DFG_BINDING;
 static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
+THE_SHADOW_READ
 
 // The light a dome reflects towards the eye and scatters off the surface, by the split sum
 // Filament lights an image with: the light around the reflected direction, prefiltered for the
@@ -750,6 +834,8 @@ Drawn main(VertexToFragment fragment) {
     float3 v = towards_the_eye(fragment);
     // Facing away, as the inside of a double-sided surface: the side the eye sees is lit.
     if (dot(n, v) < 0.0) n = -n;
+    // The surface's own normal, before its normal map bends it, which its shadow is read along.
+    float3 surface_normal = n;
     if (fragment.material >= 0) {
         uint record = material_record(fragment.material);
         base = material_input(input_texel(record, 0), st).rgb;
@@ -814,6 +900,10 @@ Drawn main(VertexToFragment fragment) {
                 radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + spread * 0.1, dot(-l, facing));
             }
         }
+        // A shadow is read only where the light lands, as reading one costs the most here.
+        if (dot(n, l) > 0.0 && any(radiance > 0.0)) {
+            radiance *= shadow_reaching(light, fragment.world_position, surface_normal, l, position);
+        }
         colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
     }
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
@@ -827,7 +917,12 @@ Drawn main(VertexToFragment fragment) {
     "THE_DFG_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING + 2)
 ).replace("THE_SPECULAR_BINDING", SPECULAR_BINDING).replace(
     "THE_IRRADIANCE_BINDING", IRRADIANCE_BINDING
-).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0")
+).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0").replace(
+    "THE_SHADOW_READ",
+    SHADOW_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING_NUMBER", str(SHADOW_VIEWS_BINDING_NUMBER)).replace(
+        "THE_SHADOW_ATLAS_BINDING_NUMBER", str(SHADOW_ATLAS_BINDING_NUMBER)
+    ),
+)
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
 // What the depth and normals pass draws: each pixel's nearness, and its surface's normal.
