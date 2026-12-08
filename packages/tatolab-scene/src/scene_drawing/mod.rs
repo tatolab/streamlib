@@ -363,8 +363,10 @@ pub struct DrawnLight {
     /// The transform the light composes to; it faces its -Z.
     pub world: Mat4d,
     pub color: [f32; 3],
-    /// Its intensity scaled by two to the power of its exposure, and divided by its area for a
-    /// rect or disk light that normalizes its power by its size.
+    /// How bright it is: its intensity scaled by two to the power of its exposure, as the
+    /// radiance a rect or disk light sends from its face, divided by its area where it normalizes
+    /// its power, and as how much a sphere light shines in each direction, the radiance times
+    /// the disk it shows, which is a quarter of its intensity where it normalizes or is a point.
     pub intensity: f32,
     /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
     pub cone_angle_degrees: Option<f32>,

@@ -67,19 +67,23 @@ pub fn drawn_light(
         .ok()
         .flatten()
         .map_or([1.0; 3], |color| [color.x, color.y, color.z]);
-    let mut intensity = number(prim, "inputs:intensity").unwrap_or(1.0)
+    let radiance = number(prim, "inputs:intensity").unwrap_or(1.0)
         * 2f32.powf(number(prim, "inputs:exposure").unwrap_or(0.0));
     // A light that normalizes its power gives the same power whatever its size.
-    if bool_of(&prim.attribute("inputs:normalize")).unwrap_or(false) {
-        let area = match kind {
-            DrawnLightKind::Rect { width, height } => width * height,
-            DrawnLightKind::Disk { radius } => std::f32::consts::PI * radius * radius,
-            _ => 1.0,
-        };
-        if area > 0.0 {
-            intensity /= area;
+    let normalized = bool_of(&prim.attribute("inputs:normalize")).unwrap_or(false);
+    let intensity = match kind {
+        DrawnLightKind::Rect { width, height } if normalized && width * height > 0.0 => {
+            radiance / (width * height)
         }
-    }
+        DrawnLightKind::Disk { radius } if normalized && radius > 0.0 => {
+            radiance / (std::f32::consts::PI * radius * radius)
+        }
+        // A sphere shines in each direction its radiance times the disk it shows, which over its
+        // surface's area is a quarter of its intensity; a point has no area, and shines as that.
+        DrawnLightKind::Sphere { radius } if normalized || radius <= 0.0 => radiance / 4.0,
+        DrawnLightKind::Sphere { radius } => radiance * std::f32::consts::PI * radius * radius,
+        _ => radiance,
+    };
     Ok(Some(DrawnLight {
         path: prim.path().to_string(),
         kind,

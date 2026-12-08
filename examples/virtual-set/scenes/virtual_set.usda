@@ -39,6 +39,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 30
         color3f inputs:color = (1, 0.93, 0.82)
@@ -52,6 +53,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 30
         color3f inputs:color = (1, 0.93, 0.82)
@@ -65,6 +67,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 120
         color3f inputs:color = (1, 0.93, 0.82)
@@ -78,6 +81,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 30
         color3f inputs:color = (1, 0.93, 0.82)
@@ -91,6 +95,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 30
         color3f inputs:color = (1, 0.93, 0.82)
@@ -104,6 +109,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 300
         color3f inputs:color = (1, 0.93, 0.82)
@@ -117,6 +123,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 300
         color3f inputs:color = (1, 0.93, 0.82)
@@ -130,6 +137,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 300
         color3f inputs:color = (1, 0.93, 0.82)
@@ -143,6 +151,7 @@ def Xform "Set"
         prepend apiSchemas = ["ShapingAPI"]
     )
     {
+        bool inputs:normalize = 1
         float inputs:radius = 0.08
         float inputs:intensity = 300
         color3f inputs:color = (1, 0.93, 0.82)
@@ -157,7 +166,7 @@ def Xform "Set"
         float inputs:width = 3.94
         float inputs:height = 0.03
         bool inputs:normalize = 1
-        float inputs:intensity = 0.4728
+        float inputs:intensity = 1.4184
         color3f inputs:color = (1, 0.65, 0.325)
         matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (-2.65, 3.395, -3.058, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -167,7 +176,7 @@ def Xform "Set"
         float inputs:width = 0.03
         float inputs:height = 3.16
         bool inputs:normalize = 1
-        float inputs:intensity = 0.3792
+        float inputs:intensity = 1.1376
         color3f inputs:color = (1, 0.65, 0.325)
         matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (-4.635, 1.83, -3.058, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -177,7 +186,7 @@ def Xform "Set"
         float inputs:width = 0.03
         float inputs:height = 3.16
         bool inputs:normalize = 1
-        float inputs:intensity = 0.3792
+        float inputs:intensity = 1.1376
         color3f inputs:color = (1, 0.65, 0.325)
         matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (-0.665, 1.83, -3.058, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -187,7 +196,7 @@ def Xform "Set"
         float inputs:width = 1.24
         float inputs:height = 0.03
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1488
+        float inputs:intensity = 0.4464
         color3f inputs:color = (1, 0.65, 0.325)
         matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (4.2, 3.395, -3.058, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -197,7 +206,7 @@ def Xform "Set"
         float inputs:width = 0.03
         float inputs:height = 3.16
         bool inputs:normalize = 1
-        float inputs:intensity = 0.3792
+        float inputs:intensity = 1.1376
         color3f inputs:color = (1, 0.65, 0.325)
         matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (3.565, 1.83, -3.058, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -207,7 +216,7 @@ def Xform "Set"
         float inputs:width = 0.03
         float inputs:height = 3.16
         bool inputs:normalize = 1
-        float inputs:intensity = 0.3792
+        float inputs:intensity = 1.1376
         color3f inputs:color = (1, 0.65, 0.325)
         matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (4.835, 1.83, -3.058, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -217,7 +226,7 @@ def Xform "Set"
         float inputs:width = 2.46
         float inputs:height = 1.37
         bool inputs:normalize = 1
-        float inputs:intensity = 2.8647
+        float inputs:intensity = 11.459
         color3f inputs:color = (0.1412, 0.4941, 1)
         matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (2.15, 1.875, -2.988, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -227,7 +236,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (0.973878, 0, -0.22707, 0), (0, 1, 0, 0), (0.22707, -0, 0.973878, 0), (-0.532954, 0.0125, -1.78925, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -237,7 +246,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.11019
+        float inputs:intensity = 0.33057
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (0.729862, 0, -0.683594, 0), (0, 1, 0, 0), (0.683594, -0, 0.729862, 0), (-1.45617, 0.0125, -1.25626, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -247,7 +256,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (0.29028, 0, -0.956942, 0), (0, 1, 0, 0), (0.956942, -0, 0.29028, 0), (-1.98921, 0.0125, -0.333081, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -257,7 +266,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.22707, 0, -0.973878, 0), (0, 1, 0, 0), (0.973878, -0, -0.22707, 0), (-1.98925, 0.0125, 0.732954, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -267,7 +276,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.11019
+        float inputs:intensity = 0.33057
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.683594, 0, -0.729862, 0), (0, 1, 0, 0), (0.729862, -0, -0.683594, 0), (-1.45626, 0.0125, 1.65617, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -277,7 +286,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.956942, 0, -0.29028, 0), (0, 1, 0, 0), (0.29028, -0, -0.956942, 0), (-0.533081, 0.0125, 2.18921, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -287,7 +296,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.973878, 0, 0.22707, 0), (0, 1, -0, 0), (-0.22707, -0, -0.973878, 0), (0.532954, 0.0125, 2.18925, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -297,7 +306,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.11019
+        float inputs:intensity = 0.33057
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.729862, 0, 0.683594, 0), (0, 1, -0, 0), (-0.683594, -0, -0.729862, 0), (1.45617, 0.0125, 1.65626, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -307,7 +316,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.29028, 0, 0.956942, 0), (0, 1, -0, 0), (-0.956942, -0, -0.29028, 0), (1.98921, 0.0125, 0.733081, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -317,7 +326,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (0.22707, -0, 0.973878, 0), (0, 1, 0, 0), (-0.973878, -0, 0.22707, 0), (1.98925, 0.0125, -0.332954, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -327,7 +336,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.11019
+        float inputs:intensity = 0.33057
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (0.683594, -0, 0.729862, 0), (0, 1, 0, 0), (-0.729862, -0, 0.683594, 0), (1.45626, 0.0125, -1.25617, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -337,7 +346,7 @@ def Xform "Set"
         float inputs:width = 1.102
         float inputs:height = 0.025
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1102
+        float inputs:intensity = 0.3306
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (0.956942, -0, 0.29028, 0), (0, 1, 0, 0), (-0.29028, -0, 0.956942, 0), (0.533081, 0.0125, -1.78921, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -347,7 +356,7 @@ def Xform "Set"
         float inputs:width = 0.6535
         float inputs:height = 0.04
         bool inputs:normalize = 1
-        float inputs:intensity = 0.10456
+        float inputs:intensity = 0.31368
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.914961, 0, -0.403541, 0), (0, 1, 0, 0), (0.403541, -0, -0.914961, 0), (-0.653307, 0.84, 0.29278, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -357,7 +366,7 @@ def Xform "Set"
         float inputs:width = 0.7031
         float inputs:height = 0.04
         bool inputs:normalize = 1
-        float inputs:intensity = 0.1125
+        float inputs:intensity = 0.3375
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.99989, 0, -0.0148345, 0), (0, 1, 0, 0), (0.0148345, -0, -0.99989, 0), (-2.9669e-05, 0.84, 0.4204, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -367,7 +376,7 @@ def Xform "Set"
         float inputs:width = 0.6535
         float inputs:height = 0.04
         bool inputs:normalize = 1
-        float inputs:intensity = 0.10456
+        float inputs:intensity = 0.31368
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.926531, 0, 0.376219, 0), (0, 1, -0, 0), (-0.376219, -0, -0.926531, 0), (0.653252, 0.84, 0.292803, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -377,7 +386,7 @@ def Xform "Set"
         float inputs:width = 0.6535
         float inputs:height = 0.02
         bool inputs:normalize = 1
-        float inputs:intensity = 0.052279
+        float inputs:intensity = 0.15684
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.914961, 0, -0.403541, 0), (0, 1, 0, 0), (0.403541, -0, -0.914961, 0), (-0.653307, 0.17, 0.29278, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -387,7 +396,7 @@ def Xform "Set"
         float inputs:width = 0.7031
         float inputs:height = 0.02
         bool inputs:normalize = 1
-        float inputs:intensity = 0.05625
+        float inputs:intensity = 0.16875
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.99989, 0, -0.0148345, 0), (0, 1, 0, 0), (0.0148345, -0, -0.99989, 0), (-2.9669e-05, 0.17, 0.4204, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -397,7 +406,7 @@ def Xform "Set"
         float inputs:width = 0.6535
         float inputs:height = 0.02
         bool inputs:normalize = 1
-        float inputs:intensity = 0.052279
+        float inputs:intensity = 0.15684
         color3f inputs:color = (0.15, 0.4, 1)
         matrix4d xformOp:transform = ( (-0.926531, 0, 0.376219, 0), (0, 1, -0, 0), (-0.376219, -0, -0.926531, 0), (0.653252, 0.17, 0.292803, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
@@ -1177,7 +1186,7 @@ def Xform "Set"
                 color3f inputs:diffuseColor = (0.02, 0.03, 0.05)
                 float inputs:roughness = 0.4
                 float inputs:metallic = 0.0
-                color3f inputs:emissiveColor = (0.12, 0.42, 0.85)
+                color3f inputs:emissiveColor = (0.48, 1.68, 3.4)
                 token outputs:surface
             }
         }
@@ -1190,7 +1199,7 @@ def Xform "Set"
                 color3f inputs:diffuseColor = (1, 0.8, 0.6)
                 float inputs:roughness = 0.5
                 float inputs:metallic = 0.0
-                color3f inputs:emissiveColor = (4.0, 2.6, 1.3)
+                color3f inputs:emissiveColor = (12.0, 7.8, 3.9)
                 token outputs:surface
             }
         }
@@ -1203,7 +1212,7 @@ def Xform "Set"
                 color3f inputs:diffuseColor = (0.6, 0.8, 1)
                 float inputs:roughness = 0.5
                 float inputs:metallic = 0.0
-                color3f inputs:emissiveColor = (0.6, 1.6, 4.0)
+                color3f inputs:emissiveColor = (1.8, 4.8, 12.0)
                 token outputs:surface
             }
         }

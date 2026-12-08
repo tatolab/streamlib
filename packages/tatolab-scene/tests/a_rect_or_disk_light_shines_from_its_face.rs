@@ -4,7 +4,8 @@
 //! A rect or disk light's record holds the face it shines from, as the halves of its sides
 //! along the light's +X and +Y in the stage's space; one that normalizes its power holds its
 //! intensity over its area; and a rect light's image is read into the atlas, its record naming
-//! where, or named with why where it cannot be read.
+//! where, or named with why where it cannot be read. A sphere light's record holds how much it
+//! shines in each direction, as USD and Cycles light it.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -151,4 +152,21 @@ fn a_rect_light_s_image_that_cannot_be_read_is_named_and_the_light_shines_plain(
     assert!(drawing.unreadable_textures[0].path.ends_with("missing.png"));
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     assert_eq!(record_of(&textures, 0)[6], [0.0; 4]);
+}
+
+#[test]
+fn a_sphere_light_shines_its_radiance_times_its_disk_or_a_quarter_of_its_intensity_normalized() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = drawing_of(
+        folder.path(),
+        "    def SphereLight \"Bulb\"\n    {\n        float inputs:radius = 0.1\n        \
+         float inputs:intensity = 30\n    }\n    \
+         def SphereLight \"Normalized\"\n    {\n        float inputs:radius = 0.1\n        \
+         float inputs:intensity = 30\n        bool inputs:normalize = 1\n    }\n    \
+         def SphereLight \"Point\"\n    {\n        bool treatAsPoint = 1\n        \
+         float inputs:intensity = 30\n    }\n",
+    );
+    let intensities: Vec<f32> = drawing.lights.iter().map(|light| light.intensity).collect();
+    assert!((intensities[0] - 30.0 * std::f32::consts::PI * 0.01).abs() < 1e-5, "{intensities:?}");
+    assert_eq!(intensities[1..], [7.5, 7.5]);
 }

@@ -81,7 +81,7 @@ impl UsdaLayer {
 
     /// `light` as a `DistantLight`, or a `SphereLight` treated as a point for a point or spot
     /// light, at `depth`, with its colour and its glTF intensity: lux for a directional light,
-    /// candela for the others.
+    /// candela for the others, which a point shines with from four times that USD intensity.
     pub(super) fn write_light(
         &mut self,
         light: &gltf::khr_lights_punctual::Light,
@@ -105,9 +105,16 @@ impl UsdaLayer {
                 inner,
                 format_args!("color3f inputs:color = ({red}, {green}, {blue})"),
             );
+            // A point shines in each direction a quarter of its USD intensity, and a glTF point
+            // or spot light's intensity is what it shines in each direction, in candela.
+            let intensity = if type_name == "SphereLight" {
+                4.0 * light.intensity()
+            } else {
+                light.intensity()
+            };
             layer.line(
                 inner,
-                format_args!("float inputs:intensity = {}", light.intensity()),
+                format_args!("float inputs:intensity = {intensity}"),
             );
             if type_name == "SphereLight" {
                 layer.line(inner, "float inputs:radius = 0");

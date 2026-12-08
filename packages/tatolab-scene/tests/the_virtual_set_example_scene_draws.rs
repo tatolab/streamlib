@@ -110,11 +110,11 @@ fn the_virtual_set_s_strips_and_screen_light_it_as_rect_lights_that_normalize_th
         let DrawnLightKind::Rect { width, height } = fixture.kind else {
             panic!("{fixture:?} is no rect light");
         };
-        // Each sends its strip's own glow: a radiance of at most 4, its colour's brightest channel.
+        // Each sends its strip's own glow: a radiance of at most 12, its colour's brightest channel.
         let brightest = fixture.color.iter().copied().fold(0.0_f32, f32::max);
         assert!(width * height > 0.0 && brightest == 1.0, "{fixture:?}");
         assert!(
-            fixture.intensity > 0.5 && fixture.intensity <= 4.0 + 1e-3,
+            fixture.intensity > 2.0 && fixture.intensity <= 12.0 + 1e-2,
             "{fixture:?}"
         );
     }
