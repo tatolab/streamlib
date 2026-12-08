@@ -161,3 +161,45 @@ assert len(sent) == 1 and [d["kernel_id"] for d in sent[0]["draws"]] == ["kernel
 "#,
     );
 }
+
+#[test]
+fn a_batch_refuses_a_second_entry_and_a_draw_missing_a_declared_binding() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    draw_into(frame, first, "middle")
+    try:
+        with batch_0:
+            pass
+    except RuntimeError as refusal:
+        assert "already entered" in str(refusal), refusal
+    else:
+        raise AssertionError("a batch was entered twice")
+    assert sent == [], "the refused inner scope ran nothing"
+    try:
+        frame.draw(second, bindings={}, color_targets=["target"], extent=(64, 64), vertex_count=3)
+    except ValueError as refusal:
+        assert "source_image" in str(refusal), refusal
+    else:
+        raise AssertionError("a draw binding nothing to a declared binding was recorded")
+assert len(sent) == 1 and [d["kernel_id"] for d in sent[0]["draws"]] == ["kernel-first"], sent
+"#,
+    );
+}
+
+#[test]
+fn a_batch_takes_its_colour_targets_from_an_iterator() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    frame.draw(
+        first,
+        bindings={"source_image": "source"},
+        color_targets=iter(["target"]),
+        extent=(64, 64),
+        vertex_count=3,
+    )
+assert sent[0]["draws"][0]["color_target_uuids"] == ["target"], sent
+"#,
+    );
+}

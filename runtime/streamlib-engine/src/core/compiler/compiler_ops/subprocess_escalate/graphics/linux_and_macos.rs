@@ -7,7 +7,7 @@ use super::super::handle_lifecycle::{EscalateHandleRegistry, IndexBytesKeptOnThe
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
-    DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
+    DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
     bound_surface_layout_publish_pairs, plan_supplied_surface_bound_kernel_bindings,
     publish_bound_surface_layouts_to_surface_share, reflected_kernel_binding_response,
     resolve_planned_surface_bound_kernel_bindings,
@@ -254,7 +254,10 @@ pub(in super::super) fn handle_register_graphics_kernel(
 
 /// Draw a batch of offscreen passes: every draw resolved and checked, then all
 /// of them recorded into one command buffer, submitted once and waited on once.
-/// A single draw is a batch of one, and pays one submission and one wait.
+/// A single draw is a batch of one, and pays one submission and one wait. The
+/// exception is a surface imported from another process in a layout other
+/// than UNDEFINED: resolving it takes ownership of it from the other queue
+/// family, which adds one submission and one wait before the batch's own.
 ///
 /// Every refusal — a decode, an unknown kernel, a binding that does not match
 /// the shaders, a surface this graph cannot resolve, geometry out of bounds,
@@ -299,6 +302,7 @@ fn draw_the_graphics_batch(
     let mut geometry_held_with_index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
     let mut batch = Vec::with_capacity(req.draws.len());
     let mut bound_surfaces: Vec<(String, TextureRegistration)> = Vec::new();
+    let mut textures_resolved = TexturesResolvedOnce::default();
     for (index, draw) in req.draws.iter().enumerate() {
         let in_this_batch = |e: Error| {
             if req.draws.len() == 1 {
@@ -312,6 +316,7 @@ fn draw_the_graphics_batch(
             registry,
             &mut geometry_held_with_index_bytes_kept_on_the_host,
             draw,
+            &mut textures_resolved,
             &mut bound_surfaces,
         )
         .map_err(in_this_batch)?;
@@ -327,7 +332,9 @@ fn draw_the_graphics_batch(
 
 /// Resolve one draw of a batch: its kernel, every named binding, its geometry
 /// checked against the kernel's vertex input, and its attachments. Adds each
-/// texture it names to `bound_surfaces`, for the layout publish.
+/// texture it names to `bound_surfaces`, for the layout publish. Textures
+/// resolve through `textures_resolved`, shared by the whole batch, so a
+/// surface two draws name is one image the recording can track.
 ///
 /// Nothing is staged on the kernel here: that happens as the batch records,
 /// under the context's draw recorder.
@@ -336,6 +343,7 @@ fn resolve_one_graphics_draw(
     registry: &EscalateHandleRegistry,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     req: &EscalateRequestRunGraphicsDraw,
+    textures_resolved: &mut TexturesResolvedOnce,
     bound_surfaces: &mut Vec<(String, TextureRegistration)>,
 ) -> crate::core::error::Result<BatchedGraphicsKernelDraw> {
     use crate::core::error::Error;
@@ -383,15 +391,19 @@ fn resolve_one_graphics_draw(
         kernel.vertex_input(),
         req,
     )?;
-    let bound_inputs = resolve_planned_surface_bound_kernel_bindings(host_gpu_context, planned)?;
+    let bound_inputs = resolve_planned_surface_bound_kernel_bindings(
+        host_gpu_context,
+        planned,
+        textures_resolved,
+    )?;
 
     // An attachment enters the pass from UNDEFINED, which discards what it
     // held — so a binding reading the very image this draw renders into reads
     // discarded pixels. A target carrying no image is its own error, raised
     // where the attachment is recorded.
-    let resolve_attachment_target = |surface_id: &str, role: &str| {
-        let registration = host_gpu_context
-            .resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)
+    let mut resolve_attachment_target = |surface_id: &str, role: &str| {
+        let registration = textures_resolved
+            .resolve(host_gpu_context, surface_id)
             .map_err(|e| {
                 Error::GpuError(format!(
                     "{role} target {surface_id:?} is not something this graph can resolve to a \

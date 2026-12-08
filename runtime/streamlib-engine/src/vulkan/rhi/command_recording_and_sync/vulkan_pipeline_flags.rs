@@ -28,6 +28,7 @@ impl VulkanStage {
     pub const COPY: Self = Self(vk::PipelineStageFlags2::COPY.bits());
     pub const BLIT: Self = Self(vk::PipelineStageFlags2::BLIT.bits());
     pub const COMPUTE_SHADER: Self = Self(vk::PipelineStageFlags2::COMPUTE_SHADER.bits());
+    pub const VERTEX_INPUT: Self = Self(vk::PipelineStageFlags2::VERTEX_INPUT.bits());
     pub const VERTEX_SHADER: Self = Self(vk::PipelineStageFlags2::VERTEX_SHADER.bits());
     pub const FRAGMENT_SHADER: Self = Self(vk::PipelineStageFlags2::FRAGMENT_SHADER.bits());
     pub const COLOR_ATTACHMENT_OUTPUT: Self =
@@ -70,6 +71,8 @@ impl VulkanAccess {
     /// flag and the documented intent travels with the barrier.
     pub const SHADER_SAMPLED_READ: Self = Self(vk::AccessFlags2::SHADER_SAMPLED_READ.bits());
     pub const SHADER_WRITE: Self = Self(vk::AccessFlags2::SHADER_WRITE.bits());
+    pub const VERTEX_ATTRIBUTE_READ: Self = Self(vk::AccessFlags2::VERTEX_ATTRIBUTE_READ.bits());
+    pub const INDEX_READ: Self = Self(vk::AccessFlags2::INDEX_READ.bits());
     pub const TRANSFER_READ: Self = Self(vk::AccessFlags2::TRANSFER_READ.bits());
     pub const TRANSFER_WRITE: Self = Self(vk::AccessFlags2::TRANSFER_WRITE.bits());
     pub const HOST_READ: Self = Self(vk::AccessFlags2::HOST_READ.bits());

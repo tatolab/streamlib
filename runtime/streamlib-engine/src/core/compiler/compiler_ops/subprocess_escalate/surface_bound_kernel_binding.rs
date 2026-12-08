@@ -181,21 +181,22 @@ pub(super) fn resolve_surface_bound_kernel_binding_resource(
     kind: SurfaceBoundKernelBindingKind,
     binding_name: &str,
     surface_id: &str,
+    textures_resolved: &mut TexturesResolvedOnce,
 ) -> crate::core::error::Result<SurfaceBoundKernelBindingResource> {
     use crate::core::error::Error;
 
-    let resolve_texture = || {
+    let mut resolve_texture = || {
         // Zero extent: a kernel binding names a surface the graph already has
         // as a device texture, which resolves from the same-process cache or
         // the surface-share service. The pixel-buffer fallback is the one path
         // that consults the extent, and it refuses a zero one — a pixel buffer
         // is not something a kernel can bind as an image.
-        host_gpu_context
-            .resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)
+        textures_resolved
+            .resolve(host_gpu_context, surface_id)
             .map_err(|e| {
                 Error::GpuError(format!(
                     "binding `{binding_name}` names surface {surface_id:?}, which this graph \
-                     cannot resolve to a device texture: {e}"
+                 cannot resolve to a device texture: {e}"
                 ))
             })
     };
@@ -210,6 +211,35 @@ pub(super) fn resolve_surface_bound_kernel_binding_resource(
             resolve_tensor_storage_buffer(host_gpu_context, binding_name, surface_id)
                 .map(SurfaceBoundKernelBindingResource::StorageBuffer)
         }
+    }
+}
+
+/// The textures one run has resolved, by surface id, so a surface it names
+/// twice is one registration and one image. A surface imported from another
+/// process is a fresh image at each resolve; two images over one allocation
+/// would hide from a recording that one pass wrote what a later pass reads,
+/// and from the check that refuses a pass reading its own target.
+#[derive(Default)]
+pub(super) struct TexturesResolvedOnce {
+    by_surface_id: std::collections::HashMap<String, TextureRegistration>,
+}
+
+impl TexturesResolvedOnce {
+    /// The texture `surface_id` names, resolved the first time it is asked
+    /// for and the same registration after.
+    pub(super) fn resolve(
+        &mut self,
+        host_gpu_context: &crate::core::context::GpuContext,
+        surface_id: &str,
+    ) -> crate::core::error::Result<TextureRegistration> {
+        if let Some(registration) = self.by_surface_id.get(surface_id) {
+            return Ok(registration.clone());
+        }
+        let registration =
+            host_gpu_context.resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)?;
+        self.by_surface_id
+            .insert(surface_id.to_string(), registration.clone());
+        Ok(registration)
     }
 }
 
@@ -238,6 +268,7 @@ fn resolve_tensor_storage_buffer(
 pub(super) fn resolve_planned_surface_bound_kernel_bindings<'a>(
     host_gpu_context: &crate::core::context::GpuContext,
     planned: Vec<PlannedSurfaceBoundKernelBinding<'a>>,
+    textures_resolved: &mut TexturesResolvedOnce,
 ) -> crate::core::error::Result<Vec<ResolvedSurfaceBoundKernelBinding<'a>>> {
     let mut resolved = Vec::with_capacity(planned.len());
     for binding in planned {
@@ -246,6 +277,7 @@ pub(super) fn resolve_planned_surface_bound_kernel_bindings<'a>(
             binding.kind,
             binding.name,
             binding.target_id,
+            textures_resolved,
         )?;
         resolved.push(ResolvedSurfaceBoundKernelBinding {
             binding_slot: binding.binding_slot,

@@ -98,9 +98,9 @@ impl GpuContext {
     /// descriptors require, and each attachment enters its pass behind a
     /// barrier on every prior stage and write, so a draw reads what an earlier
     /// draw in the batch rendered. Layouts are tracked by image as the
-    /// recording proceeds, since a cross-process import synthesizes a fresh
-    /// registration per resolve and two draws over one surface would otherwise
-    /// each read a stale layout cell.
+    /// recording proceeds, so two draws over one image must hold that one
+    /// image: a caller resolving a surface imported from another process
+    /// resolves it once per batch, since each import is a fresh image.
     ///
     /// A graphics kernel stages its bindings on itself and binds them through
     /// one descriptor set, and the kernel cache hands one kernel to every
@@ -116,7 +116,7 @@ impl GpuContext {
         for (index, draw) in batch.iter().enumerate() {
             if let Some(earlier) = batch[..index]
                 .iter()
-                .position(|prior| Arc::ptr_eq(&prior.kernel, &draw.kernel))
+                .position(|prior| std::ptr::eq(prior.kernel.host_inner(), draw.kernel.host_inner()))
             {
                 return Err(Error::GpuError(format!(
                     "draw {index} of this batch names the kernel draw {earlier} already names; a \
@@ -189,25 +189,33 @@ impl GpuContext {
         let mut layout_during_recording: HashMap<vulkanalia::vk::Image, VulkanLayout> =
             HashMap::new();
         for (draw_index, draw) in batch.iter().enumerate() {
-            Self::record_one_graphics_draw(recorder, draw, &mut layout_during_recording).map_err(
-                |refusal| {
-                    if batch.len() == 1 {
-                        refusal
-                    } else {
-                        Error::GpuError(format!("draw {draw_index} of this batch: {refusal}"))
-                    }
-                },
-            )?;
+            let an_earlier_draw_recorded = draw_index > 0;
+            Self::record_one_graphics_draw(
+                recorder,
+                draw,
+                an_earlier_draw_recorded,
+                &mut layout_during_recording,
+            )
+            .map_err(|refusal| {
+                if batch.len() == 1 {
+                    refusal
+                } else {
+                    Error::GpuError(format!("draw {draw_index} of this batch: {refusal}"))
+                }
+            })?;
         }
         Ok(layout_during_recording)
     }
 
     /// Record `draw`'s input barriers, its staged state and its pass, with
     /// `layout_during_recording` holding the layout each image is in so far.
+    /// `an_earlier_draw_recorded` says whether a pass of this recording runs
+    /// before this one, whose writes a vertex or index fetch must wait on.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn record_one_graphics_draw(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         draw: &BatchedGraphicsKernelDraw,
+        an_earlier_draw_recorded: bool,
         layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
     ) -> Result<()> {
         use crate::vulkan::rhi::{
@@ -291,6 +299,28 @@ impl GpuContext {
                 SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
                     kernel.set_storage_buffer(draw.frame_index, binding.binding, buffer)?
                 }
+            }
+        }
+        // Geometry an earlier pass of this recording wrote through a storage
+        // binding reaches the vertex fetch only behind a barrier of its own.
+        if an_earlier_draw_recorded {
+            for vertex_buffer in &draw.vertex_buffers {
+                recorder.record_buffer_barrier(
+                    &vertex_buffer.buffer,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::VERTEX_INPUT,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::VERTEX_ATTRIBUTE_READ,
+                )?;
+            }
+            if let Some(index_buffer) = &draw.index_buffer {
+                recorder.record_buffer_barrier(
+                    &index_buffer.buffer,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::VERTEX_INPUT,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::INDEX_READ,
+                )?;
             }
         }
         for vertex_buffer in &draw.vertex_buffers {

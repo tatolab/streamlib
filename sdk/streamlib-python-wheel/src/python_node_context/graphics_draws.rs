@@ -11,9 +11,7 @@ use pyo3::exceptions::PyRuntimeError;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use pyo3::types::PyList;
+use pyo3::types::{PyDict, PyList};
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -152,6 +150,15 @@ impl PythonGraphicsKernel {
             call.bindings,
             "surface_uuid",
         )?;
+        for declared in &self.reflected_binding_kinds {
+            if !call.bindings.contains(&declared.name)? {
+                return Err(PyValueError::new_err(format!(
+                    "the shaders declare binding `{}` and this draw binds nothing to it; pass \
+                     it in `bindings`",
+                    declared.name
+                )));
+            }
+        }
         graphics_draw_wire_entry(
             python,
             &HelperProcessGraphicsDraw {
@@ -211,6 +218,12 @@ struct RecordedGraphicsDraw {
     /// between the two.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     bound_surface_handles: Vec<Py<PythonGpuSurfaceHandle>>,
+    /// The targets and geometry buffers the entry names by id, held until the
+    /// batch runs or is discarded: a buffer whose last reference went would
+    /// otherwise be released in the parent before the batch names it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[expect(dead_code, reason = "held for its references, never read")]
+    held_until_the_batch_runs: Vec<Py<PyAny>>,
 }
 
 /// What a batch has recorded, and where its scope stands.
@@ -252,9 +265,23 @@ const THIS_BATCH_HAS_ALREADY_RUN: &str = "this batch has already run; open a new
 
 #[pymethods]
 impl PythonGraphicsDrawBatch {
-    fn __enter__(python_self: PyRef<'_, Self>) -> PyRef<'_, Self> {
-        python_self.recording.lock().entered = true;
-        python_self
+    fn __enter__(python_self: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
+        {
+            let mut recording = python_self.recording.lock();
+            if recording.closed {
+                return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
+            }
+            if recording.entered {
+                // An inner scope's exit would run the outer scope's draws,
+                // which the outer scope could then no longer discard.
+                return Err(PyRuntimeError::new_err(
+                    "this batch is already entered; a batch is one `with` scope, so open a new \
+                     `graphics_draw_batch()` for a second",
+                ));
+            }
+            recording.entered = true;
+        }
+        Ok(python_self)
     }
 
     /// Run everything recorded, unless the block was left by a raise.
@@ -324,25 +351,43 @@ impl PythonGraphicsDrawBatch {
         first_vertex: u32,
         first_instance: u32,
         push_constants: Option<&[u8]>,
-        vertex_buffers: Vec<PyRef<'_, PythonGeometryBuffer>>,
-        index_buffer: Option<PyRef<'_, PythonGeometryBuffer>>,
+        vertex_buffers: Vec<Bound<'_, PythonGeometryBuffer>>,
+        index_buffer: Option<Bound<'_, PythonGeometryBuffer>>,
         index_type: &str,
         index_count: Option<u32>,
         first_index: u32,
         vertex_offset: i32,
         depth_target: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
+        // Taken into a list once, so the targets validated are the targets
+        // held, even when the caller passed an iterator.
+        let color_targets = PyList::new(
+            python,
+            color_targets.try_iter()?.collect::<PyResult<Vec<_>>>()?,
+        )?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let held_until_the_batch_runs: Vec<Py<PyAny>> = color_targets
+            .iter()
+            .chain(depth_target.cloned())
+            .chain(
+                vertex_buffers
+                    .iter()
+                    .map(|buffer| buffer.clone().into_any()),
+            )
+            .chain(index_buffer.iter().map(|buffer| buffer.clone().into_any()))
+            .map(Bound::unbind)
+            .collect();
         let call = GraphicsDrawCall {
             bindings,
-            color_targets,
+            color_targets: color_targets.as_any(),
             extent,
             vertex_count,
             instance_count,
             first_vertex,
             first_instance,
             push_constants,
-            vertex_buffers,
-            index_buffer,
+            vertex_buffers: vertex_buffers.iter().map(Bound::borrow).collect(),
+            index_buffer: index_buffer.as_ref().map(Bound::borrow),
             index_type,
             index_count,
             first_index,
@@ -388,12 +433,13 @@ impl PythonGraphicsDrawBatch {
                 kernel: kernel.clone().unbind(),
                 wire_entry: wire_entry.unbind(),
                 bound_surface_handles: bound_surface_handles(bindings),
+                held_until_the_batch_runs,
             });
             Ok(())
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
-            let _ = (python, kernel, call, PyRuntimeError::new_err);
+            let _ = (python, kernel, call);
             Err(gpu_unreachable_from_a_helper_process_error())
         }
     }
