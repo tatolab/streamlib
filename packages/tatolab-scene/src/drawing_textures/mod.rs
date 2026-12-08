@@ -105,8 +105,10 @@ pub const MATERIAL_INPUTS: usize = 7;
 pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL_INPUT;
 
 /// How many texels a light takes in the records texture: its kind and size, its colour and
-/// whether it is lit from the environment's image, where it is and which way it faces.
-pub const TEXELS_PER_LIGHT: usize = 4;
+/// whether it is lit from the environment's image, where it is, which way it faces, the two
+/// half sides of a rect or disk light's face with whether its image is sRGB, and where that
+/// image sits in the atlas.
+pub const TEXELS_PER_LIGHT: usize = 7;
 
 /// The most rows a float texture may have: the longest side every GPU the runtime draws on
 /// takes, so a scene with more records than fit is refused rather than failing on the GPU.
@@ -907,6 +909,26 @@ impl DrawingTextures {
                 .transform_dir([0.0, 0.0, -1.0].into())
                 .normalize();
             records.push([facing.x as f32, facing.y as f32, facing.z as f32, 0.0]);
+            // The face a rect or disk light shines from, by the halves of its sides along the
+            // light's +X and +Y: a disk's are its radius.
+            let half_sides = match light.kind {
+                DrawnLightKind::Rect { width, height } => [width / 2.0, height / 2.0],
+                DrawnLightKind::Disk { radius } => [radius, radius],
+                _ => [0.0, 0.0],
+            };
+            let image = light.texture.and_then(|texture| {
+                Some((drawing.textures.get(texture)?, *rectangles.get(texture)?))
+            });
+            let srgb = image.is_some_and(|(texture, _)| !texture.texels.is_float());
+            let across = light
+                .world
+                .transform_dir([f64::from(half_sides[0]), 0.0, 0.0].into());
+            records.push([across.x as f32, across.y as f32, across.z as f32, flag(srgb)]);
+            let up = light
+                .world
+                .transform_dir([0.0, f64::from(half_sides[1]), 0.0].into());
+            records.push([up.x as f32, up.y as f32, up.z as f32, 0.0]);
+            records.push(image.map_or([0.0; 4], |(_, rectangle)| rectangle));
         }
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {

@@ -8,8 +8,10 @@ Scene Render is graded against these pictures. Run it with Blender 5.2:
     blender -b --factory-startup --python scripts/render_virtual_set_reference.py -- OUT_DIR
 
 It imports `examples/virtual-set/scenes/virtual_set.usda` and puts back what Blender's USD import
-leaves out: the dome light, as a world showing the same HDRI at the dome's intensity, and the
-cone of each `SphereLight` the scene shapes into a spot. It then renders every shot in `SHOTS`
+leaves out: the dome light, as a world showing the same HDRI at the dome's intensity, the cone of
+each `SphereLight` the scene shapes into a spot, and the power each `RectLight` and `DiskLight`
+sends from its face. The set's glowing surfaces show but light nothing, as in Scene Render: the
+rect lights in front of its LED strips and screen light it. It then renders every shot in `SHOTS`
 in Cycles and in EEVEE at every size in `RESOLUTIONS`, with the Khronos PBR Neutral view
 transform Scene Render tone maps with, and a mask of the presenter's card for each shot and size:
 white where the card shows, black elsewhere. The set is rendered without the presenter, so a
@@ -28,7 +30,7 @@ import time
 from pathlib import Path
 
 import bpy
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 SET_USD = REPOSITORY / "examples" / "virtual-set" / "scenes" / "virtual_set.usda"
@@ -190,6 +192,59 @@ def shape_the_spots(stage, notes):
         "blend the cone softness, with the import's power and radius"
         + (f"; rebuilt from the point light the import made of {rebuilt}" if rebuilt else "")
     )
+
+
+def power_the_area_lights(stage, notes):
+    """Give each `RectLight` and `DiskLight` the power its radiance sends from its face. A USD
+    light's radiance is its intensity times two to the power of its exposure, over its area where
+    it normalizes its power; a Blender area light of power P sends P / (pi * A) from each point of
+    its area A."""
+    powered = []
+    for prim in stage.Traverse():
+        if prim.IsA(UsdLux.RectLight):
+            rect = UsdLux.RectLight(prim)
+            area = (rect.GetWidthAttr().Get() or 1.0) * (rect.GetHeightAttr().Get() or 1.0)
+        elif prim.IsA(UsdLux.DiskLight):
+            area = math.pi * (UsdLux.DiskLight(prim).GetRadiusAttr().Get() or 0.5) ** 2
+        else:
+            continue
+        light = UsdLux.LightAPI(prim)
+        radiance = (light.GetIntensityAttr().Get() or 1.0) * 2.0 ** (light.GetExposureAttr().Get() or 0.0)
+        if light.GetNormalizeAttr().Get():
+            radiance /= area
+        light_object = bpy.data.objects[prim.GetName()]
+        if light_object.data.type != "AREA":
+            raise SystemExit(f"{prim.GetPath()} imported as a {light_object.data.type} light")
+        light_object.data.energy = math.pi * radiance * area
+        powered.append(str(prim.GetPath()))
+    notes.append(
+        "each RectLight and DiskLight has the power pi times its radiance times its area, its "
+        f"radiance its intensity over its area where it normalizes: {len(powered)} lights"
+    )
+
+
+def keep_the_glowing_surfaces_from_lighting(stage, notes):
+    """Show each mesh whose material glows but let it light nothing: the camera sees it and it
+    casts shadows, while diffuse, glossy, transmission and volume rays pass it by. Scene Render
+    lights a scene from its lights alone, and the set puts a rect light in front of each glowing
+    strip and its screen."""
+    kept = []
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdGeom.Mesh):
+            continue
+        material, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+        surface = material.ComputeSurfaceSource()[0] if material else None
+        emissive = surface.GetInput("emissiveColor") if surface else None
+        glow = emissive.Get() if emissive else None
+        if glow is None or max(glow) <= 0.0:
+            continue
+        mesh_object = bpy.data.objects[prim.GetName()]
+        mesh_object.visible_diffuse = False
+        mesh_object.visible_glossy = False
+        mesh_object.visible_transmission = False
+        mesh_object.visible_volume_scatter = False
+        kept.append(str(prim.GetPath()))
+    notes.append(f"the glowing meshes {kept} show to the camera and cast shadows but light nothing")
 
 
 def the_lights_as_rendered():
@@ -465,6 +520,8 @@ def main():
     notes = []
     dome = light_the_world_from_the_dome(stage, notes)
     shape_the_spots(stage, notes)
+    power_the_area_lights(stage, notes)
+    keep_the_glowing_surfaces_from_lighting(stage, notes)
     lights = the_lights_as_rendered()
     card = add_the_card(stage)
     camera_object = bpy.data.objects[Path(CAMERA_PRIM).name]

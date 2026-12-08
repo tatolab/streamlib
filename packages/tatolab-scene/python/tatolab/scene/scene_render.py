@@ -13,7 +13,8 @@ the whole scene in one draw for each pass of a picture, its passes submitted tog
 `scene_render_frame_passes` lays them out. Its most powerful lights cast soft shadows, read from
 an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
 a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
-`scene_render_occlusion` finds after the depth and normals pass.
+`scene_render_occlusion` finds after the depth and normals pass. A rect or disk light lights
+from its whole face, through the table `scene_render_area_lights` holds.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -54,6 +55,7 @@ from tatolab.stream import (
 )
 
 from . import _native
+from .scene_render_area_lights import AreaLightTable
 from .scene_render_atlas import AtlasKernels
 from .scene_render_environment import (
     SPECULAR_BINDING,
@@ -536,6 +538,7 @@ def SceneRender(
         )
     )
     atlas_kernels = AtlasKernels(ctx.gpu_full_access)
+    area_light_table = AreaLightTable(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
@@ -613,6 +616,7 @@ def SceneRender(
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
                 shadowed_by = shadows.take_up(ctx.gpu_limited_access, textures)
+                area_lit_by = area_light_table.binding(ctx.gpu_limited_access)
             except Exception:
                 # The upload may have written part of the new drawing over what the last one
                 # reads, so that is written again from the last one.
@@ -632,6 +636,7 @@ def SceneRender(
         lit_by = {
             **environment_light.bindings(ctx.gpu_limited_access, textures),
             **shadowed_by,
+            **area_lit_by,
         }
         opened.framed = framed
         for texture, reason in textures.unreadable_textures:
@@ -761,7 +766,8 @@ def SceneRender(
         occluded_by: "dict[str, Any]",
     ) -> FramePass:
         """The pass drawing the scene's light into `targets`, with the dome light's light, the
-        shadows and the ambient occlusion `occluded_by` holds bound beside `draw_arguments`."""
+        shadows, the area lights' table and the ambient occlusion `occluded_by` holds bound
+        beside `draw_arguments`."""
         return FramePass(
             "colour",
             colour_kernel,

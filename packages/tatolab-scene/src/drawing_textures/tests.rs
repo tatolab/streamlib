@@ -73,6 +73,7 @@ fn a_drawing() -> SceneDrawing {
             color: [1.0, 0.5, 0.25],
             intensity: 3.0,
             cone_angle_degrees: None,
+            texture: None,
         }],
         ..SceneDrawing::default()
     }

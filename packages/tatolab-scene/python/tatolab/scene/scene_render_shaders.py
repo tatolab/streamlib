@@ -16,6 +16,7 @@ import struct
 
 from . import _native
 from .scene_render_frame_passes import HDR_BRIGHTEST
+from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_shadows import (
     SHADOW_ATLAS_TILES,
@@ -80,6 +81,8 @@ SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
 SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
 #: The binding of the ambient occlusion the colour pass dims the dome's light by.
 AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
+#: The binding of the table the colour pass lights a rect or disk light's face with.
+AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
 
 _CARD_BINDINGS_SLANG = "\n".join(
     f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
@@ -759,6 +762,7 @@ float3 fresnel_schlick(float cosine, float3 f0) {
 static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
 THE_SHADOW_READ
 THE_AMBIENT_OCCLUSION_READ
+THE_AREA_LIGHT_READ
 
 // The light a dome reflects towards the eye and scatters off the surface, by the split sum
 // Filament lights an image with: the light around the reflected direction, prefiltered for the
@@ -896,21 +900,29 @@ Drawn main(VertexToFragment fragment) {
             continue;
         }
         float3 l = -facing;
+        // A rect or disk light sends its radiance from every point of its face.
+        bool area = kind_intensity_cone_size.x > 1.5;
         if (kind_intensity_cone_size.x > 0.5) {
             float3 to_light = position - fragment.world_position;
             float distance_squared = max(dot(to_light, to_light), 1e-6);
             l = to_light * rsqrt(distance_squared);
-            radiance /= distance_squared;
+            if (!area) radiance /= distance_squared;
             if (kind_intensity_cone_size.z > -1.5) {
                 float spread = 1.0 - kind_intensity_cone_size.z;
                 radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + spread * 0.1, dot(-l, facing));
             }
         }
-        // A shadow is read only where the light lands, as reading one costs the most here.
-        if (dot(n, l) > 0.0 && any(radiance > 0.0)) {
+        // A shadow is read only where the light lands, as reading one costs the most here: a
+        // light with a face may land past the horizon of its centre.
+        if ((area || dot(n, l) > 0.0) && any(radiance > 0.0)) {
             radiance *= shadow_reaching(light, fragment.world_position, surface_normal, l, position);
         }
-        colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
+        if (area) {
+            colour += area_light_reflected(at, kind_intensity_cone_size.x > 2.5, fragment.world_position,
+                                           n, v, radiance, diffuse, f0, roughness);
+        } else {
+            colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
+        }
     }
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     return drawn(colour + emissive, 0.0, blended_opacity(fragment));
@@ -933,6 +945,9 @@ Drawn main(VertexToFragment fragment) {
     AMBIENT_OCCLUSION_READ_SLANG.replace(
         "THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER)
     ),
+).replace(
+    "THE_AREA_LIGHT_READ",
+    AREA_LIGHT_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER)),
 )
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """

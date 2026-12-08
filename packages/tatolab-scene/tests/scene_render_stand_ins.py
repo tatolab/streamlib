@@ -271,9 +271,10 @@ class RecordingKernel:
                 # As the engine refuses a binding its shaders do not read.
                 raise ValueError(f"no binding named {name!r}; these shaders declare {self.binding_names}")
         self.draws.append(arguments)
-        copied = arguments["bindings"].get("staged_atlas")
+        copied = arguments["bindings"].get("staged_atlas", arguments["bindings"].get("written_area_light_table"))
         if copied is not None:
-            # The atlas copy draws the written atlas into its chain's first level.
+            # The atlas copy draws the written atlas into its chain's first level, and the area
+            # lights' table copy draws the written table into the texture it is read through.
             (target,) = arguments["color_targets"]
             target.pixels[:] = copied.pixels
             target.copied_from = copied.surface_id

@@ -74,7 +74,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "ambient_occlusion"}
+            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "ambient_occlusion", "area_light_table"}
             if kernel is colour_kernel
             else set()
         )

@@ -4,7 +4,7 @@
 //! The virtual-set example's news studio, which Scene Render is graded against, opens and draws
 //! with every texture read, the presenter's card, the shot's camera and its studio lights: the
 //! key first, so the card's shadow falls from it, then the fill, the spots with their cones and
-//! the dome.
+//! the dome; and its LED strips and screen light it as rect lights.
 
 use std::path::{Path, PathBuf};
 
@@ -82,5 +82,32 @@ fn the_virtual_set_draws_its_studio_with_the_key_light_first() {
             "{spot:?}"
         );
         assert!(spot.cone_angle_degrees.is_some(), "{spot:?}");
+    }
+}
+
+#[test]
+fn the_virtual_set_s_strips_and_screen_light_it_as_rect_lights_that_normalize_their_power() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage =
+        SceneStage::open(&the_virtual_set_scene(), "", &folder.path().join("scratch")).unwrap();
+    let drawing = stage.drawing().unwrap();
+    let fixtures: Vec<_> = drawing
+        .lights
+        .iter()
+        .filter(|light| {
+            ["/Set/SlatLed", "/Set/ScreenLight", "/Set/DeskLed", "/Set/RiserLed"]
+                .iter()
+                .any(|name| light.path.starts_with(name))
+        })
+        .collect();
+    assert_eq!(fixtures.len(), 25, "{fixtures:?}");
+    for fixture in fixtures {
+        let DrawnLightKind::Rect { width, height } = fixture.kind else {
+            panic!("{fixture:?} is no rect light");
+        };
+        // Each sends its strip's own glow: a radiance of at most 4, its colour's brightest channel.
+        let brightest = fixture.color.iter().copied().fold(0.0_f32, f32::max);
+        assert!(width * height > 0.0 && brightest == 1.0, "{fixture:?}");
+        assert!(fixture.intensity > 0.5 && fixture.intensity <= 4.0 + 1e-3, "{fixture:?}");
     }
 }

@@ -44,7 +44,9 @@ The links:
   can on the truss (`Can2`) lights you from behind, the other cans light the
   riser, four `Wash` spots light the back wall from above the frame, and the
   dome light shows `studio_small_09` dimly all around. `Key` is the first
-  light, so your shadow falls from it.
+  light, so your shadow falls from it. Each LED strip and the screen has a
+  rect light just in front of it, with the strip's own glow, so they light
+  the slats, the floor and the desk around them.
 
 ## Run it
 

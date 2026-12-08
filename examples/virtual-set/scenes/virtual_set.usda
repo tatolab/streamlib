@@ -12,6 +12,7 @@ def Xform "Set"
     {
         float inputs:width = 1
         float inputs:height = 1
+        bool inputs:normalize = 1
         float inputs:intensity = 24
         color3f inputs:color = (1, 0.97, 0.92)
         double3 xformOp:translate = (-1.7, 3, 2)
@@ -22,6 +23,7 @@ def Xform "Set"
     {
         float inputs:width = 1.4
         float inputs:height = 1
+        bool inputs:normalize = 1
         float inputs:intensity = 6
         color3f inputs:color = (0.96, 0.98, 1)
         double3 xformOp:translate = (2, 2, 2.6)
@@ -149,6 +151,256 @@ def Xform "Set"
         double3 xformOp:translate = (3.9, 3, -2.5)
         float3 xformOp:rotateXYZ = (-76.6, 0, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+    def RectLight "SlatLed0"
+    {
+        float inputs:width = 3.94
+        float inputs:height = 0.03
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.4728
+        color3f inputs:color = (1, 0.65, 0.325)
+        matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (-2.65, 3.395, -3.058, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "SlatLed1"
+    {
+        float inputs:width = 0.03
+        float inputs:height = 3.16
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.3792
+        color3f inputs:color = (1, 0.65, 0.325)
+        matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (-4.635, 1.83, -3.058, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "SlatLed2"
+    {
+        float inputs:width = 0.03
+        float inputs:height = 3.16
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.3792
+        color3f inputs:color = (1, 0.65, 0.325)
+        matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (-0.665, 1.83, -3.058, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "SlatLed3"
+    {
+        float inputs:width = 1.24
+        float inputs:height = 0.03
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1488
+        color3f inputs:color = (1, 0.65, 0.325)
+        matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (4.2, 3.395, -3.058, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "SlatLed4"
+    {
+        float inputs:width = 0.03
+        float inputs:height = 3.16
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.3792
+        color3f inputs:color = (1, 0.65, 0.325)
+        matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (3.565, 1.83, -3.058, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "SlatLed5"
+    {
+        float inputs:width = 0.03
+        float inputs:height = 3.16
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.3792
+        color3f inputs:color = (1, 0.65, 0.325)
+        matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (4.835, 1.83, -3.058, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "ScreenLight"
+    {
+        float inputs:width = 2.46
+        float inputs:height = 1.37
+        bool inputs:normalize = 1
+        float inputs:intensity = 2.8647
+        color3f inputs:color = (0.1412, 0.4941, 1)
+        matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, 1, -0, 0), (-0, -0, -1, 0), (2.15, 1.875, -2.988, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed0"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (0.973878, 0, -0.22707, 0), (0, 1, 0, 0), (0.22707, -0, 0.973878, 0), (-0.532954, 0.0125, -1.78925, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed1"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.11019
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (0.729862, 0, -0.683594, 0), (0, 1, 0, 0), (0.683594, -0, 0.729862, 0), (-1.45617, 0.0125, -1.25626, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed2"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (0.29028, 0, -0.956942, 0), (0, 1, 0, 0), (0.956942, -0, 0.29028, 0), (-1.98921, 0.0125, -0.333081, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed3"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.22707, 0, -0.973878, 0), (0, 1, 0, 0), (0.973878, -0, -0.22707, 0), (-1.98925, 0.0125, 0.732954, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed4"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.11019
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.683594, 0, -0.729862, 0), (0, 1, 0, 0), (0.729862, -0, -0.683594, 0), (-1.45626, 0.0125, 1.65617, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed5"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.956942, 0, -0.29028, 0), (0, 1, 0, 0), (0.29028, -0, -0.956942, 0), (-0.533081, 0.0125, 2.18921, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed6"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.973878, 0, 0.22707, 0), (0, 1, -0, 0), (-0.22707, -0, -0.973878, 0), (0.532954, 0.0125, 2.18925, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed7"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.11019
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.729862, 0, 0.683594, 0), (0, 1, -0, 0), (-0.683594, -0, -0.729862, 0), (1.45617, 0.0125, 1.65626, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed8"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.29028, 0, 0.956942, 0), (0, 1, -0, 0), (-0.956942, -0, -0.29028, 0), (1.98921, 0.0125, 0.733081, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed9"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (0.22707, -0, 0.973878, 0), (0, 1, 0, 0), (-0.973878, -0, 0.22707, 0), (1.98925, 0.0125, -0.332954, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed10"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.11019
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (0.683594, -0, 0.729862, 0), (0, 1, 0, 0), (-0.729862, -0, 0.683594, 0), (1.45626, 0.0125, -1.25617, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "RiserLed11"
+    {
+        float inputs:width = 1.102
+        float inputs:height = 0.025
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1102
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (0.956942, -0, 0.29028, 0), (0, 1, 0, 0), (-0.29028, -0, 0.956942, 0), (0.533081, 0.0125, -1.78921, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "DeskLed0"
+    {
+        float inputs:width = 0.6535
+        float inputs:height = 0.04
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.10456
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.914961, 0, -0.403541, 0), (0, 1, 0, 0), (0.403541, -0, -0.914961, 0), (-0.653307, 0.84, 0.29278, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "DeskLed1"
+    {
+        float inputs:width = 0.7031
+        float inputs:height = 0.04
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.1125
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.99989, 0, -0.0148345, 0), (0, 1, 0, 0), (0.0148345, -0, -0.99989, 0), (-2.9669e-05, 0.84, 0.4204, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "DeskLed2"
+    {
+        float inputs:width = 0.6535
+        float inputs:height = 0.04
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.10456
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.926531, 0, 0.376219, 0), (0, 1, -0, 0), (-0.376219, -0, -0.926531, 0), (0.653252, 0.84, 0.292803, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "DeskLed3"
+    {
+        float inputs:width = 0.6535
+        float inputs:height = 0.02
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.052279
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.914961, 0, -0.403541, 0), (0, 1, 0, 0), (0.403541, -0, -0.914961, 0), (-0.653307, 0.17, 0.29278, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "DeskLed4"
+    {
+        float inputs:width = 0.7031
+        float inputs:height = 0.02
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.05625
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.99989, 0, -0.0148345, 0), (0, 1, 0, 0), (0.0148345, -0, -0.99989, 0), (-2.9669e-05, 0.17, 0.4204, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def RectLight "DeskLed5"
+    {
+        float inputs:width = 0.6535
+        float inputs:height = 0.02
+        bool inputs:normalize = 1
+        float inputs:intensity = 0.052279
+        color3f inputs:color = (0.15, 0.4, 1)
+        matrix4d xformOp:transform = ( (-0.926531, 0, 0.376219, 0), (0, 1, -0, 0), (-0.376219, -0, -0.926531, 0), (0.653252, 0.17, 0.292803, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
     }
     def Camera "Shot"
     {
