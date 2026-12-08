@@ -14,6 +14,8 @@ mod external_handle;
 mod graphics_kernel;
 mod host_timeline_semaphore;
 mod kernel_binding_names;
+#[cfg(test)]
+mod kernel_binding_sampler_choice_tests;
 pub(crate) mod leaked_arc_strong_count;
 mod pixel_buffer;
 mod pixel_buffer_pool;

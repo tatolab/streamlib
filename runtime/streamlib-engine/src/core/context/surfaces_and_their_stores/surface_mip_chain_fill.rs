@@ -21,7 +21,6 @@ impl GpuContext {
         &self,
         surface_id: &str,
     ) -> Result<(String, TextureRegistration)> {
-        self.refuse_a_retired_frame_id(surface_id)?;
         let registration =
             self.resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)?;
         let texture = registration.texture();

@@ -9,7 +9,7 @@ use super::{
     parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
     refuse_a_mip_chain_the_acquire_cannot_take,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::TextureCrossProcessImportability;
 use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages, texture_usages_to_wire};
 
@@ -473,6 +473,27 @@ fn a_mip_chained_texture_is_not_importable_on_any_device() {
             TextureCrossProcessImportability::NotImportable,
         );
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mip_chained_texture_is_no_iosurface_even_where_metal_interop_serves_one() {
+    assert_eq!(
+        super::macos::derive_texture_cross_process_importability(
+            TextureFormat::Rgba8Unorm,
+            1,
+            true
+        ),
+        TextureCrossProcessImportability::IOSurface,
+    );
+    assert_eq!(
+        super::macos::derive_texture_cross_process_importability(
+            TextureFormat::Rgba8Unorm,
+            9,
+            true
+        ),
+        TextureCrossProcessImportability::NotImportable,
+    );
 }
 
 #[test]

@@ -97,14 +97,24 @@ impl BatchedGraphicsKernelDrawTarget {
         clear_value: V,
     ) -> crate::vulkan::rhi::OffscreenAttachmentStart<V> {
         use crate::vulkan::rhi::OffscreenAttachmentStart;
+        // A chain is never an IOSurface, so the reader's view of an UNDEFINED
+        // macOS surface as GENERAL would name a layout its image is not in.
+        let chained = self.registration.texture().mip_level_count() > 1;
+        let layout_at_the_start = || {
+            if chained {
+                self.registration.current_layout()
+            } else {
+                self.registration.layout_a_reader_barriers_from()
+            }
+        };
         let layout_now = match self.registration.texture().vulkan_inner().image() {
             Some(image) => *layout_during_recording
                 .entry(image)
-                .or_insert_with(|| self.registration.layout_a_reader_barriers_from()),
-            None => self.registration.layout_a_reader_barriers_from(),
+                .or_insert_with(layout_at_the_start),
+            None => layout_at_the_start(),
         };
         if !self.keeps_what_it_holds || layout_now == VulkanLayout::UNDEFINED {
-            if self.registration.texture().mip_level_count() > 1 {
+            if chained {
                 return OffscreenAttachmentStart::ClearLevelTo {
                     value: clear_value,
                     layout_now,

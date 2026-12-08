@@ -435,6 +435,21 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
     let refusal = refusal_message(fill_mip_chain(&sandbox, &registry, &never_drawn));
     assert!(refusal.contains("never been written"), "{refusal}");
 
+    let checks = full_screen_kernel(
+        &sandbox,
+        &registry,
+        "checkerboard-refusals",
+        CHECKERBOARD_FRAGMENT_SLANG,
+        0,
+        Vec::new(),
+    );
+    let mut levels_for_two_targets = make_run_req("draw", &checks, &never_drawn);
+    levels_for_two_targets.extent_width = 8;
+    levels_for_two_targets.extent_height = 8;
+    levels_for_two_targets.color_target_mip_levels = vec![3, 0];
+    let refusal = refusal_message(draw(&sandbox, &registry, levels_for_two_targets));
+    assert!(refusal.contains("color_target_mip_levels"), "{refusal}");
+
     let acquire = |mip_level_count: u32, from_a_pool: bool| {
         answered(
             &sandbox,

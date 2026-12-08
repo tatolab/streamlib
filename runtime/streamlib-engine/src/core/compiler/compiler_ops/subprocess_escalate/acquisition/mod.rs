@@ -308,6 +308,7 @@ fn allocate_registered_node_output_slot(
                 texture_descriptor.height,
                 texture_descriptor.format,
                 texture_descriptor.usage,
+                1,
             )
         }
         NodeOutputSlotDescriptor::StorageBuffer(tensor_layout) => {

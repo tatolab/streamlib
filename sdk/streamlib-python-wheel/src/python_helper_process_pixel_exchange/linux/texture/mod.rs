@@ -399,8 +399,7 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("height", height)?;
         op.set_item("format", wire_format_name)?;
         op.set_item("usage", usage)?;
-        // One level is the field's absence, the document a helper has always
-        // sent.
+        // The wire reads an absent mip_level_count as one level.
         if mip_level_count != 1 {
             op.set_item("mip_level_count", mip_level_count)?;
         }
