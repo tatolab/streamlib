@@ -15,7 +15,7 @@ Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's
 A camera card's or background's video takes nothing from the frames before, since it is live and
 the camera's motion says nothing of how it moves.
 
-Bloom halves the light the camera sees down five times and adds each level back up the chain,
+Bloom halves the light the camera sees down four times and adds each level back up the chain,
 blurring each with a tent as it goes up, as Jimenez lays out ("Next Generation Post Processing in
 Call of Duty: Advanced Warfare", 2014) and Filament draws it. Only the light brighter than the
 threshold, after exposure, goes down the chain, its first level averaged by brightness so a
@@ -58,7 +58,7 @@ BLOOM_LOWER_BINDING = "bloom_lower"
 BLOOM_HERE_BINDING = "bloom_here"
 
 #: How many times bloom halves the picture.
-BLOOM_LEVELS = 5
+BLOOM_LEVELS = 4
 #: How many frames the jitter runs through before it repeats.
 JITTER_PHASES = 8
 #: The share of this frame's light in each anti-aliased pixel, where the frames before are kept.
@@ -201,6 +201,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     // it drew, moved by the jitter, lies to that centre, as a Blackman-Harris filter fitted by a
     // Gaussian weighs it, and by its brightness, so a bright edge is smoothed as it is seen.
     float4 sum = 0.0;
+    float4 lowest = float4(1e30, 1e30, 1e30, 1e30);
+    float4 highest = float4(-1e30, -1e30, -1e30, -1e30);
     float4 squares = 0.0;
     float4 filtered = 0.0;
     float filtered_weight = 0.0;
@@ -211,6 +213,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
             float4 seen = float4(to_ycocg(there.rgb), there.a);
             sum += seen;
             squares += seen * seen;
+            lowest = min(lowest, seen);
+            highest = max(highest, seen);
             float2 apart_here = float2(float(x), float(y)) - before.jitter.xy;
             float weight = exp(-2.29 * dot(apart_here, apart_here)) / (1.0 + brightness(there.rgb) * exposure);
             filtered += there * weight;
@@ -244,6 +248,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float4 units = abs(apart / max(spread * widening, 1e-5));
     float most = max(max(units.x, units.y), max(units.z, units.w));
     if (most > 1.0) seen_kept = mean + apart / most;
+    // Nor past the darkest and brightest around it: the Catmull-Rom read rings past a sharp
+    // edge, and that ring would otherwise be kept as a dark fringe along the edge as it moves.
+    seen_kept = clamp(seen_kept, lowest, highest);
     kept = float4(from_ycocg(seen_kept.xyz), seen_kept.w);
     // A camera card's video, live, takes none of the frames before.
     float shown = saturate({FINISH_SHOWN_BINDING}.Load(int3(pixel, 0)).r);
