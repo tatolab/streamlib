@@ -42,3 +42,15 @@ fn a_camera_prim_that_is_no_absolute_prim_path_is_refused() {
         assert!(clip_camera_layer(&clip(), prim).is_err(), "{prim:?}");
     }
 }
+
+#[test]
+fn a_clip_with_no_duration_is_refused() {
+    for (frames_per_second, seconds) in [(0, 1), (2, 0)] {
+        let clip = MovingClipPlan {
+            frames_per_second,
+            seconds,
+            ..clip()
+        };
+        assert!(clip_camera_layer(&clip, "/Set/Shot").is_err());
+    }
+}
