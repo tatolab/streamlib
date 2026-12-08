@@ -88,8 +88,19 @@ class TextureStandIn:
         "r32_float": numpy.float32,
     }
 
-    def __init__(self, width: int, height: int, texture_format: str, usage: "list[str]") -> None:
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        texture_format: str,
+        usage: "list[str]",
+        mip_level_count: int = 1,
+        cube: bool = False,
+    ) -> None:
         self.width, self.height, self.format, self.usage = width, height, texture_format, usage
+        self.mip_level_count, self.cube = mip_level_count, cube
+        # How many times the engine filled its chain.
+        self.fills = 0
         # A one-channel texture reads as rows of single numbers, as the runtime hands it over.
         shape = (height, width) if texture_format == "r32_float" else (height, width, 4)
         self.pixels = numpy.zeros(shape, self.DTYPES.get(texture_format, numpy.float32))
@@ -102,6 +113,7 @@ class TextureStandIn:
         self.copied_from: "str | None" = None
 
     def lock(self, read_only: bool = True) -> None:
+        assert self.mip_level_count == 1 and not self.cube, "a chained texture or cube has no CPU doors"
         self.locked, self.locked_for_writing = True, not read_only
         self.writes += 0 if read_only else 1
 
@@ -197,13 +209,26 @@ class GpuStandIn:
         self.storage_buffers.append(buffer)
         return buffer
 
-    def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> TextureStandIn:
+    def acquire_texture(
+        self,
+        width: int,
+        height: int,
+        texture_format: str,
+        usage: "list[str]",
+        mip_level_count: int = 1,
+        cube: bool = False,
+    ) -> TextureStandIn:
         if texture_format == self.refusing:
             self.refusing = None
             raise RuntimeError(f"the GPU refused a {texture_format} texture")
-        texture = TextureStandIn(width, height, texture_format, usage)
+        assert not cube or width == height, "a cube's faces are square"
+        texture = TextureStandIn(width, height, texture_format, usage, mip_level_count, cube)
         self.acquired.append(texture)
         return texture
+
+    def fill_mip_chain(self, texture: TextureStandIn) -> None:
+        assert texture.mip_level_count > 1, "a texture of one level has no chain to fill"
+        texture.fills += 1
 
     def acquire_texture_from_node_output_pool(
         self, pool_key: str, depth: int, width: int, height: int, texture_format: str, usage: "list[str]"
@@ -230,6 +255,12 @@ class RecordingKernel:
 
     def draw(self, **arguments: Any) -> None:
         self.draws.append(arguments)
+        copied = arguments["bindings"].get("staged_atlas")
+        if copied is not None:
+            # The atlas copy draws the written atlas into its chain's first level.
+            (target,) = arguments["color_targets"]
+            target.pixels[:] = copied.pixels
+            target.copied_from = copied.surface_id
         if self.painting is not None:
             (target,) = arguments["color_targets"]
             target.pixels[:] = self.painting
@@ -343,3 +374,19 @@ def a_camera_at(eye: "tuple[float, float, float]", target: "tuple[float, float, 
     world = numpy.identity(4)
     world[:3, 0], world[:3, 1], world[:3, 2], world[:3, 3] = right, up, back, eye_at
     return Transform(tuple(world.flatten().tolist()))
+
+
+def atlas_copy_draws(ctx: ContextStandIn) -> "list[dict[str, Any]]":
+    """Every draw of the written atlas into its chain's first level, in order."""
+    return [
+        draw
+        for kernel in ctx.gpu_full_access.kernels
+        if kernel.arguments["label"].startswith("scene-render-atlas-copy")
+        for draw in kernel.draws
+    ]
+
+
+def the_written_atlas(ctx: ContextStandIn) -> TextureStandIn:
+    """The texture the drawing's atlas was last written into, before it was drawn into the
+    chain."""
+    return atlas_copy_draws(ctx)[-1]["bindings"]["staged_atlas"]

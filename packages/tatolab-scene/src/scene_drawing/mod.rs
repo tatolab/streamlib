@@ -139,6 +139,17 @@ pub struct SceneDrawing {
     /// file or a format other than PNG, JPEG, OpenEXR and Radiance HDR, with why; the inputs it
     /// feeds take their own values.
     pub unreadable_textures: Vec<UnreadableTexture>,
+    /// The image the stage's first dome light with a readable one lights the scene from.
+    pub environment: Option<DrawnEnvironment>,
+}
+
+/// A dome light's image, which lights the scene from every direction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnEnvironment {
+    /// The index in `lights` of the dome light it is of.
+    pub light: usize,
+    /// Its latitude-longitude image, decoded.
+    pub texture: DrawnTexture,
 }
 
 /// One mesh, as triangles: three corners each, every corner with its own position, normal and
@@ -337,8 +348,9 @@ pub enum DrawnLightKind {
     Rect { width: f32, height: f32 },
     /// Light from a disk facing the light's -Z.
     Disk { radius: f32 },
-    /// Light from every direction, as a sky's.
-    Dome,
+    /// Light from every direction, as a sky's; its image's top pole along its own +Z where
+    /// `pole_is_z`, along its +Y otherwise.
+    Dome { pole_is_z: bool },
 }
 
 /// One light: its kind, where it is and which way it faces, and how bright and what colour it
@@ -533,6 +545,19 @@ pub(crate) fn drawing_of_the_stage(
             }
             light_type => {
                 if let Some(light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
+                    if drawing.environment.is_none()
+                        && matches!(light.kind, DrawnLightKind::Dome { .. })
+                    {
+                        drawing.environment = lights_and_camera::dome_image(
+                            &prim,
+                            decoded,
+                            &mut drawing.unreadable_textures,
+                        )
+                        .map(|texture| DrawnEnvironment {
+                            light: drawing.lights.len(),
+                            texture,
+                        });
+                    }
                     drawing.lights.push(light);
                 }
             }

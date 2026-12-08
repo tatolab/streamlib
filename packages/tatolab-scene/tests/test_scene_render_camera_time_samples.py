@@ -35,7 +35,7 @@ def a_room_seen_through(tmp_path: Path, camera: str) -> Path:
 
 
 def push_constants_of_each_colour_draw(ctx: Any) -> "list[bytes]":
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     return [draw["push_constants"] for draw in colour_kernel.draws]
 
 

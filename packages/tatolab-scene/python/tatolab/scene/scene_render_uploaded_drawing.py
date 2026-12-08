@@ -11,26 +11,12 @@ from typing import Any, Callable
 import numpy
 
 from . import _native
+from .scene_render_atlas import AtlasKernels, ChainedAtlas, write_texels_into
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
 
 #: The records texture: four floats a texel.
 DATA_TEXTURE_FORMAT = "rgba32_float"
-#: The numpy type of each channel of the atlas, by the texture format the drawing names for it:
-#: eight bits while every texture is, 16-bit floats once any is.
-ATLAS_CHANNEL_TYPES = {"rgba8_unorm": numpy.uint8, "rgba16_float": numpy.float16}
 SAMPLED_USAGE = ["texture_binding"]
-
-
-def write_texels_into(handle: Any, data: bytes, width: int, rows: int, dtype: Any) -> None:
-    """Write `data`, `rows` rows of `width` four-component texels of `dtype`, into `handle`."""
-    handle.lock(read_only=False)
-    try:
-        handle.as_numpy()[:rows, :width] = numpy.frombuffer(data, dtype=dtype).reshape(
-            rows, width, 4
-        )
-    finally:
-        handle.unlock()
-
 
 #: The index buffers a drawing is drawn through: the render's, and the editor view's, which
 #: its pick pass draws through too.
@@ -42,10 +28,10 @@ class UploadedDrawing:
     into, each kept while the next drawing's fits the same size, and written again only when
     what it holds changed: a moved prim writes the records alone."""
 
-    def __init__(self) -> None:
+    def __init__(self, atlas_kernels: AtlasKernels) -> None:
+        self._atlas = ChainedAtlas(atlas_kernels)
         self._held: "dict[str, Any]" = {}
-        # What each held texture or buffer was last written with: its bytes, or the atlas's
-        # generation.
+        # What each held texture or buffer was last written with: its bytes, or a generation.
         self._written: "dict[str, Any]" = {}
 
     def _texture(self, gpu: Any, name: str, width: int, height: int, texture_format: str) -> Any:
@@ -97,6 +83,7 @@ class UploadedDrawing:
         """Write everything again at the next upload, as after one that failed part way
         through writing over what the drawing before reads."""
         self._written.clear()
+        self._atlas.forget_what_was_written()
 
     def _float_texture(self, gpu: Any, name: str, texels: bytes, rows: int) -> Any:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
@@ -160,14 +147,7 @@ class UploadedDrawing:
                 "index",
             )
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
-        width, height = textures.atlas_width, textures.atlas_height
-        atlas_format = textures.atlas_format
-        atlas = self._texture(gpu, "atlas", width, height, atlas_format)
-        if self._written.get("atlas") != textures.atlas_generation:
-            write_texels_into(
-                atlas, textures.atlas, width, height, ATLAS_CHANNEL_TYPES[atlas_format]
-            )
-            self._written["atlas"] = textures.atlas_generation
+        atlas = self._atlas.atlas(gpu, textures)
         return {
             "bindings": {
                 "records": records,

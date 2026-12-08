@@ -5,6 +5,11 @@
 //! textures, tallest first, each texture shrunk until the whole fits a texture the GPU takes.
 //! The atlas is eight bits a channel while every texture is, and 16-bit floats once any is, so
 //! a float texture keeps its values above 1.
+//!
+//! Each texture sits on a whole block of `ATLAS_GUTTER` texels, ringed by a gutter that
+//! carries on its texels as they repeat past its edges, so each of the atlas's first
+//! `ATLAS_MIP_LEVELS` mip levels averages no texture with its neighbour, and a read near an
+//! edge of a repeating texture blends in its other side.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,6 +21,14 @@ const LONGEST_TEXTURE_SIDE: u32 = 2048;
 
 /// The longest side the atlas may have, which every GPU the runtime draws on takes.
 const LONGEST_ATLAS_SIDE: u32 = 8192;
+
+/// How many texels wide the ring around each texture is, and the block every texture starts
+/// on.
+pub const ATLAS_GUTTER: u32 = 16;
+
+/// The most mip levels the atlas is read through: down to the level where a block of
+/// `ATLAS_GUTTER` texels is one, so no level blends a texture with its neighbour.
+pub const ATLAS_MIP_LEVELS: u32 = ATLAS_GUTTER.trailing_zeros() + 1;
 
 /// Counts the atlases packed, so each has a number no other atlas in the process has.
 static ATLASES_PACKED: AtomicU64 = AtomicU64::new(0);
@@ -92,9 +105,20 @@ fn shrunk_sizes(textures: &[DrawnTexture], longest: u32) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// `sizes` laid out in rows, tallest first, in an atlas as wide as the widest texture or the
-/// square their areas make, whichever is wider.
-fn laid_out(sizes: &[(u32, u32)]) -> Layout {
+/// The side a texture of `length` texels takes with its gutter on both sides, a whole number of
+/// gutters.
+fn with_gutters(length: u32) -> u32 {
+    (length + 2 * ATLAS_GUTTER).div_ceil(ATLAS_GUTTER) * ATLAS_GUTTER
+}
+
+/// `sizes` laid out in rows, tallest first, each with its gutters, in an atlas as wide as the
+/// widest texture or the square their areas make, whichever is wider; each place is the
+/// texture's own, inside its gutters.
+fn laid_out(inner: &[(u32, u32)]) -> Layout {
+    let sizes: Vec<(u32, u32)> = inner
+        .iter()
+        .map(|&(width, height)| (with_gutters(width), with_gutters(height)))
+        .collect();
     let area: u64 = sizes
         .iter()
         .map(|&(width, height)| u64::from(width) * u64::from(height))
@@ -115,7 +139,13 @@ fn laid_out(sizes: &[(u32, u32)]) -> Layout {
             x = 0;
             row_height = 0;
         }
-        places[index] = (x, y, texture_width, texture_height);
+        let (inner_width, inner_height) = inner[index];
+        places[index] = (
+            x + ATLAS_GUTTER,
+            y + ATLAS_GUTTER,
+            inner_width,
+            inner_height,
+        );
         x += texture_width;
         row_height = row_height.max(texture_height);
     }
@@ -229,12 +259,22 @@ struct Place {
 }
 
 impl Place {
-    /// `placed`, the texture's RGBA rows at its size in the atlas, copied into `atlas`.
+    /// `placed`, the texture's RGBA rows at its size in the atlas, copied into `atlas`, with the
+    /// gutter around it carrying them on as they repeat.
     fn copy_rows<T: Copy>(&self, atlas: &mut [T], placed: &[T]) {
-        let row_channels = self.width as usize * 4;
-        for (row, pixels) in placed.chunks_exact(row_channels).enumerate() {
-            let to = ((self.y as usize + row) * self.atlas_width as usize + self.x as usize) * 4;
-            atlas[to..to + row_channels].copy_from_slice(pixels);
+        let (width, gutter) = (self.width as usize, ATLAS_GUTTER as usize);
+        let height = placed.len() / (width * 4);
+        let atlas_width = self.atlas_width as usize;
+        for row in 0..height + 2 * gutter {
+            let from_row = (row + height * gutter - gutter) % height;
+            let source = &placed[from_row * width * 4..(from_row + 1) * width * 4];
+            let start =
+                ((self.y as usize + row - gutter) * atlas_width + self.x as usize - gutter) * 4;
+            let to = &mut atlas[start..start + (width + 2 * gutter) * 4];
+            for (column, texel) in to.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let from = ((column + width * gutter - gutter) % width) * 4;
+                texel.copy_from_slice(&source[from..from + 4]);
+            }
         }
     }
 }

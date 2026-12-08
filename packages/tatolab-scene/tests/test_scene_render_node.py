@@ -23,6 +23,7 @@ from scene_render_stand_ins import (
     ValueInput,
     a_camera_at,
     a_scene_render,
+    atlas_copy_draws,
     geometry,
     the_room,
     uploaded,
@@ -58,7 +59,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     assert colour_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float"]
     (vertices,) = geometry(ctx, "vertex")
@@ -71,9 +72,14 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
+        lit_by = (
+            {"environment_specular", "environment_irradiance", "environment_dfg"}
+            if kernel is colour_kernel
+            else set()
+        )
         assert set(draw["bindings"]) == {"records", "atlas", "deformations", "face_points"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
-        }
+        } | lit_by
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
         near, far = unpacked[25], unpacked[26]
         assert 0 < near < far
@@ -94,7 +100,7 @@ def test_a_stage_with_nothing_to_draw_draws_three_corners_the_vertex_stage_puts_
     states.waiting.append(SceneState(str(empty)))
     each_frame(ctx)
 
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     (draw,) = colour_kernel.draws
     assert draw["index_count"] == 3
     corner_count = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[-3]
@@ -133,7 +139,7 @@ def test_each_frame_draws_its_colour_and_depth_passes_in_one_batch(tmp_path: Pat
     each_frame(ctx)
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     assert ctx.gpu_limited_access.batches == [[colour_kernel, depth_kernel]] * 2, (
         "each frame hands the engine its colour then its depth pass as one batch"
     )
@@ -155,7 +161,7 @@ def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_stora
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    _, depth_kernel, _ = ctx.gpu_full_access.kernels
+    _, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     (draw,) = depth_kernel.draws
     (drawn,) = draw["color_targets"]
     assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
@@ -198,7 +204,7 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
     assert len(opened) == 1, "the override layer is replaced on the open stage"
     assert len(render.writes) == 2
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     eyes = [
         struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[16:19]
         for draw in colour_kernel.draws
@@ -239,19 +245,9 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     (vertices,) = geometry(ctx, "vertex")
     indices, _ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)
-    # The atlas is acquired as the stage opens, before the stand-in a card slot with no video
-    # is bound to, which has the atlas's format too.
-    atlas, card_video_stand_in = [
-        texture for texture in ctx.gpu_limited_access.acquired if texture.format == "rgba8_unorm"
-    ]
-    assert card_video_stand_in.width == 1
-    assert (vertices.writes, indices.writes, records.writes, atlas.writes, deformations.writes) == (
-        1,
-        1,
-        2,
-        1,
-        1,
-    )
+    (atlas_written,) = atlas_copy_draws(ctx)
+    assert atlas_written["bindings"]["staged_atlas"].writes == 1
+    assert (vertices.writes, indices.writes, records.writes, deformations.writes) == (1, 1, 2, 1)
 
 
 class DrawingRefused:
@@ -291,7 +287,7 @@ def test_a_new_scene_that_cannot_be_drawn_leaves_the_last_one_drawn_whole(
     each_frame(ctx)
 
     assert ctx.not_ready and "the drawing is refused" in ctx.not_ready[-1]
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     _, raised_draw, refused_draw = colour_kernel.draws
     assert refused_draw["bindings"] == raised_draw["bindings"]
     assert refused_draw["push_constants"] == raised_draw["push_constants"], (
@@ -583,7 +579,7 @@ def test_without_a_view_camera_no_editor_view_is_drawn_or_reported(tmp_path: Pat
     each_frame(ctx)
     each_frame(ctx)
 
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     assert len(colour_kernel.draws) == 2 and len(render.writes) == 2
     assert editor.editor_view.writes == []
     assert ctx.contents_reports == [], "nothing was reported, so there is nothing to take away"
@@ -597,7 +593,7 @@ def test_a_view_camera_draws_the_editor_view_from_it_and_leaves_render_as_it_was
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels
+    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     without, with_render, with_editor = colour_kernel.draws
     assert with_render["push_constants"] == without["push_constants"], "render keeps the stage's view"
     assert with_render["extent"] == (64, 32) and with_editor["extent"] == (48, 36)
@@ -618,7 +614,7 @@ def test_the_reported_matrices_put_a_point_at_the_pixel_the_shader_draws_it_at(t
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, colour_kernel.draws[-1]["push_constants"])
     columns = numpy.array(unpacked[:16]).reshape(4, 4)
     ((row,),) = ctx.contents_reports
@@ -638,7 +634,7 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
     pivot_pixel = pixel_through(row, (0.0, 0.0, 0.0))
     assert numpy.allclose(pivot_pixel, (24.0, 18.0), atol=1e-6), "the camera looks at the floor's pivot"
 
-    *_, pick_kernel = ctx.gpu_full_access.kernels
+    *_, pick_kernel = ctx.gpu_full_access.kernels[:3]
     assert pick_kernel.arguments["color_attachment_formats"] == ["r32_float"]
     assert "discard_what_is_not_drawn(fragment)" in pick_kernel.arguments["fragment_source"], (
         "the pick pass drops what the colour pass drops"
@@ -647,7 +643,7 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
     editor.pick_at.value = Vector3(*pivot_pixel, 1)
     each_frame(ctx)
     (draw,) = pick_kernel.draws
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels
+    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     assert draw["push_constants"] == colour_kernel.draws[-1]["push_constants"], "drawn as the editor view is"
     assert draw["extent"] == (48, 36)
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
@@ -761,7 +757,7 @@ def test_a_pick_reads_the_mesh_drawn_at_its_pixel_and_draws_once_for_each_new_pi
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     editor.pick_at.value = Vector3(40.9, 30.2, 3)
     each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
-    *_, pick_kernel = ctx.gpu_full_access.kernels
+    *_, pick_kernel = ctx.gpu_full_access.kernels[:3]
     original_draw = pick_kernel.draw
 
     def drawing_the_floor_at_one_pixel(**arguments: Any) -> None:

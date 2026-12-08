@@ -58,7 +58,21 @@ fn the_virtual_set_draws_its_studio_with_the_key_light_first() {
         light("/Set/Fill").kind,
         DrawnLightKind::Rect { .. }
     ));
-    assert_eq!(light("/Set/Environment").kind, DrawnLightKind::Dome);
+    assert_eq!(
+        light("/Set/Environment").kind,
+        DrawnLightKind::Dome { pole_is_z: false }
+    );
+    let environment = drawing
+        .environment
+        .as_ref()
+        .expect("the set's dome light lights it from its HDRI");
+    assert_eq!(drawing.lights[environment.light].path, "/Set/Environment");
+    assert!(
+        environment.texture.path.ends_with("studio_small_09_2k.hdr"),
+        "{}",
+        environment.texture.path
+    );
+    assert!(environment.texture.texels.is_float());
     for spot in [
         "Can0", "Can1", "Can2", "Can3", "Can4", "Wash0", "Wash1", "Wash2", "Wash3",
     ] {

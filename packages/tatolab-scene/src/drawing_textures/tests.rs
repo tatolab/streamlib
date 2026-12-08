@@ -232,7 +232,15 @@ fn a_texture_too_large_for_the_atlas_is_shrunk() {
         texels: TextureTexels::Rgba8(vec![7; 4096 * 16 * 4].into()),
     };
     let packed = atlas::packed(std::slice::from_ref(&large));
-    assert_eq!((packed.width, packed.height), (2048, 8));
+    let [_, _, width, height] = packed.rectangles[0];
+    // A rectangle runs from the centre of a texture's first texel to that of its last.
+    assert_eq!(
+        (
+            (width * packed.width as f32).round() + 1.0,
+            (height * packed.height as f32).round() + 1.0
+        ),
+        (2048.0, 8.0)
+    );
 }
 
 #[test]
@@ -930,8 +938,11 @@ fn a_float_texture_shrunk_to_fit_keeps_its_values_above_one() {
     let AtlasTexels::Rgba16Float(halves) = &packed.texels else {
         panic!("a float atlas")
     };
-    assert_eq!((packed.width, packed.height), (2048, 8));
-    let texel: Vec<f32> = halves[..4]
+    let [left, top, _, _] = packed.rectangles[0];
+    let x = (left * packed.width as f32 - 0.5).round() as usize;
+    let y = (top * packed.height as f32 - 0.5).round() as usize;
+    let at = (y * packed.width as usize + x) * 4;
+    let texel: Vec<f32> = halves[at..at + 4]
         .iter()
         .map(|&bits| half::f16::from_bits(bits).to_f32())
         .collect();

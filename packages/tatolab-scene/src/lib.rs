@@ -21,6 +21,7 @@ use crate::drawing_textures::{
     DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
 };
 
+use crate::scene_drawing::TextureTexels;
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::{MaterialInputValue, MaterialValue};
 
@@ -335,6 +336,13 @@ impl PyDrawingTextures {
     const TEXELS_PER_SKINNED_POINT: usize = drawing_textures::TEXELS_PER_SKINNED_POINT;
     #[classattr]
     const TEXELS_PER_JOINT: usize = drawing_textures::TEXELS_PER_JOINT;
+    /// How many mip levels the atlas is read through: its gutters keep each texture apart down
+    /// to the last.
+    #[classattr]
+    const ATLAS_MIP_LEVELS: u32 = drawing_textures::ATLAS_MIP_LEVELS;
+    /// How many texels wide the gutter round each texture in the atlas is.
+    #[classattr]
+    const ATLAS_GUTTER: u32 = drawing_textures::ATLAS_GUTTER;
 
     /// Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
     /// vertex buffer holds them.
@@ -455,6 +463,51 @@ impl PyDrawingTextures {
     #[getter]
     fn atlas_generation(&self) -> u64 {
         self.textures.atlas.generation
+    }
+
+    /// The latitude-longitude image a dome light lights the scene from, or `None` for a stage
+    /// with none: `(path, width, height, format, into_the_image)`, its format `rgba8_unorm`,
+    /// sRGB-encoded, or `rgba16_float`, and `into_the_image` the nine numbers, row by row, of
+    /// the matrix taking a direction in the stage's space into the image's frame, OpenEXR's:
+    /// +Y its top row, +Z the middle of its image and +X a quarter of the way across.
+    #[getter]
+    #[allow(
+        clippy::type_complexity,
+        reason = "one tuple a Python caller unpacks, as `see_through` hands its own"
+    )]
+    fn environment(&self) -> Option<(String, u32, u32, &'static str, Vec<f32>)> {
+        self.textures.environment.as_ref().map(|environment| {
+            let texture = &environment.texture;
+            (
+                texture.path.clone(),
+                texture.width,
+                texture.height,
+                if texture.texels.is_float() {
+                    "rgba16_float"
+                } else {
+                    "rgba8_unorm"
+                },
+                environment.into_the_image.concat(),
+            )
+        })
+    }
+
+    /// The environment's texels, row by row from the top, in the format `environment` names, a
+    /// float's little-endian; empty for a stage with none.
+    fn environment_texels<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        let Some(environment) = &self.textures.environment else {
+            return PyBytes::new(python, &[]);
+        };
+        match &environment.texture.texels {
+            TextureTexels::Rgba8(rgba) => PyBytes::new(python, rgba),
+            TextureTexels::Rgba16Float(halves) => PyBytes::new(
+                python,
+                &halves
+                    .iter()
+                    .flat_map(|half| half.to_le_bytes())
+                    .collect::<Vec<u8>>(),
+            ),
+        }
     }
 
     /// Whether the stage's up axis is Z rather than Y.
