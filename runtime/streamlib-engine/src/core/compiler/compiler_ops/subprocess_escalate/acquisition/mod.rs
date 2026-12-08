@@ -308,6 +308,7 @@ fn allocate_registered_node_output_slot(
                 texture_descriptor.height,
                 texture_descriptor.format,
                 texture_descriptor.usage,
+                // A node output pool refuses a chain, so its slots have one level.
                 1,
             )
         }

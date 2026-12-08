@@ -290,6 +290,10 @@ pub(crate) fn a_texture_that_never_crosses_has_no_pixels(surface_id: &str) -> Py
 }
 
 impl HelperProcessGpuExchangeClient {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one field of the acquire the wire carries"
+    )]
     pub(crate) fn acquire_texture(
         self: &Arc<Self>,
         python: Python<'_>,

@@ -383,6 +383,10 @@ impl Drop for HelperCheckedOutTextureSurface {
 }
 
 impl HelperProcessGpuExchangeClient {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one field of the acquire the wire carries"
+    )]
     pub(crate) fn acquire_texture(
         self: &Arc<Self>,
         python: Python<'_>,
