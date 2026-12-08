@@ -173,7 +173,11 @@ impl GpuContext {
         let mut recorder_slot = self.graphics_draw_recorder.lock();
         let recorder = match recorder_slot.as_mut() {
             Some(recorder) => recorder,
-            None => recorder_slot.insert(self.create_command_recorder("batched_graphics_draw")?),
+            None => {
+                let mut recorder = self.create_command_recorder("batched_graphics_draw")?;
+                recorder.time_each_recording_on_the_gpu()?;
+                recorder_slot.insert(recorder)
+            }
         };
         recorder.begin()?;
         let layout_each_image_landed_in = Self::record_graphics_kernel_batch(recorder, batch)
@@ -199,13 +203,22 @@ impl GpuContext {
         let submitted = std::time::Instant::now();
         recorder.wait_for_completion_on_the_queue_completion_timeline()?;
 
-        // Up to the submit is the CPU's own cost of the batch; the wait is the
-        // GPU's work and its queue, so the two are reported apart.
+        // Up to the submit is the CPU's own cost of the batch. The wait is the
+        // GPU's own execution plus whatever is not: the queue ahead of it and
+        // waking this thread. The GPU's part is read from the recording's own
+        // timestamps, so the three are reported apart. An idle GPU clocks
+        // down, so a short batch's execution stretches with the clock and not
+        // with what it draws; a wait close to its execution is that, not a
+        // stall.
+        let waited = submitted.elapsed();
         tracing::debug!(
             rhi_op = "draw_graphics_kernel_batch",
             draws = batch.len(),
             before_the_wait_ms = submitted.duration_since(started).as_secs_f64() * 1000.0,
-            waited_ms = submitted.elapsed().as_secs_f64() * 1000.0,
+            waited_ms = waited.as_secs_f64() * 1000.0,
+            gpu_execution_ms = recorder
+                .gpu_time_of_the_latest_submission()
+                .map(|gpu| gpu.as_secs_f64() * 1000.0),
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
         );
         Ok(())

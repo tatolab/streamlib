@@ -21,6 +21,7 @@ use crate::vulkan::rhi::{
 mod command_recorder_barriers_and_layout_transitions;
 mod command_recorder_copies;
 mod command_recorder_dispatch_and_submission;
+mod command_recorder_gpu_timing;
 mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
@@ -150,6 +151,8 @@ pub(crate) struct RhiCommandRecorderInner {
     /// The queue completion timeline value the latest accepted submission
     /// signals.
     latest_submission: HostVulkanQueueSubmissionsSnapshot,
+    /// Set by [`Self::time_each_recording_on_the_gpu`].
+    gpu_timestamps: Option<command_recorder_gpu_timing::RecorderGpuTimestamps>,
     state: Mutex<RecorderState>,
 }
 
@@ -214,6 +217,7 @@ impl RhiCommandRecorderInner {
             completion_fence,
             submission_in_flight: false,
             latest_submission: HostVulkanQueueSubmissionsSnapshot::default(),
+            gpu_timestamps: None,
             state: Mutex::new(RecorderState::Idle),
         })
     }
@@ -298,6 +302,8 @@ impl RhiCommandRecorderInner {
         }
 
         *state = RecorderState::Recording;
+        drop(state);
+        self.record_the_opening_gpu_timestamp();
         Ok(())
     }
 
@@ -344,6 +350,7 @@ impl Drop for RhiCommandRecorderInner {
             self.device.destroy_fence(self.completion_fence, None);
             self.device.destroy_command_pool(self.command_pool, None);
         }
+        self.destroy_the_gpu_timestamps();
     }
 }
 
