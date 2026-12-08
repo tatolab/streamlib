@@ -963,6 +963,8 @@ impl DrawingTextures {
 }
 
 #[cfg(test)]
+mod atlas_gutter_tests;
+#[cfg(test)]
 mod face_grid_tests;
 #[cfg(test)]
 mod see_through_tests;
