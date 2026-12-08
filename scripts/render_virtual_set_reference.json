@@ -1,0 +1,426 @@
+{
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/reference.json",
+  "blender": {
+    "version": "5.2.2 LTS",
+    "build_hash": "d13f752e3b9c",
+    "build_date": "2026-09-15",
+    "usd": "0.26.3"
+  },
+  "scene": {
+    "file": "examples/virtual-set/scenes/virtual_set.usda",
+    "sha256": "1da362fb1cbbc48aa9168a52807a90fe91559c4373194eff4e920488f5e76376",
+    "import": {
+      "import_lights": true,
+      "light_intensity_scale": 1.0,
+      "scale": 1.0
+    }
+  },
+  "script": {
+    "file": "scripts/render_virtual_set_reference.py",
+    "sha256": "0d41d2dca7847f6fb8650cfe66e94c6b5a12f0569cd8a363a865deae69f2ac7e"
+  },
+  "camera": {
+    "prim": "/Set/Shot",
+    "focal_length_mm": 32.0,
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 20.25,
+    "clipping_range": [
+      0.10000000149011612,
+      100.0
+    ]
+  },
+  "shots": {
+    "default": {
+      "pose": {
+        "translate": [
+          0.2,
+          1.95,
+          4.4
+        ],
+        "rotateXYZ": [
+          -9.0,
+          2.5,
+          0.0
+        ]
+      },
+      "overrides": null
+    },
+    "close": {
+      "pose": {
+        "translate": [
+          0.05,
+          1.5,
+          2.3
+        ],
+        "rotateXYZ": [
+          -5.0,
+          1.0,
+          0.0
+        ]
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        double3 xformOp:translate = (0.05, 1.5, 2.3)\n        float3 xformOp:rotateXYZ = (-5, 1, 0)\n    }\n}\n"
+    }
+  },
+  "clip": {
+    "frames_per_second": 60,
+    "seconds": 4,
+    "start": {
+      "translate": [
+        -0.4,
+        1.95,
+        4.4
+      ],
+      "rotateXYZ": [
+        -9.0,
+        -5.2,
+        0.0
+      ]
+    },
+    "end": {
+      "translate": [
+        0.8,
+        1.95,
+        4.4
+      ],
+      "rotateXYZ": [
+        -9.0,
+        10.3,
+        0.0
+      ]
+    },
+    "easing": "smoothstep: t * t * (3 - 2 * t), t = frame / (frames_per_second * seconds)"
+  },
+  "presenter_card": {
+    "prim": "/Set/Presenter",
+    "height": 0.7200000286102295,
+    "width": 1.2800000508626301,
+    "video_aspect": 1.7777777777777777
+  },
+  "restored_after_import": {
+    "dome": {
+      "prim": "/Set/Environment",
+      "texture": "studio_small_09_2k.hdr",
+      "texture_sha256": "36724313c0fc66dab126ff90f081b85a0b1ef47be65eda1417bd20b033f0573f",
+      "strength": 0.30000001192092896,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotation_z_degrees": -90.0
+    },
+    "notes": [
+      "/Set/Environment is rebuilt as the world: studio_small_09_2k.hdr at strength 0.3, tinted (1.0, 1.0, 1.0), turned -90 degrees about Z to UsdLux's orientation",
+      "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius"
+    ]
+  },
+  "lights": {
+    "Can0": {
+      "type": "SPOT",
+      "energy": 94.2478,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 76.0,
+      "spot_blend": 0.4
+    },
+    "Can1": {
+      "type": "SPOT",
+      "energy": 94.2478,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 76.0,
+      "spot_blend": 0.4
+    },
+    "Can2": {
+      "type": "SPOT",
+      "energy": 376.9911,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 76.0,
+      "spot_blend": 0.4
+    },
+    "Can3": {
+      "type": "SPOT",
+      "energy": 94.2478,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 76.0,
+      "spot_blend": 0.4
+    },
+    "Can4": {
+      "type": "SPOT",
+      "energy": 94.2478,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 76.0,
+      "spot_blend": 0.4
+    },
+    "Fill": {
+      "type": "AREA",
+      "energy": 18.8496,
+      "color": [
+        0.96,
+        0.98,
+        1.0
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.4,
+        1.0
+      ]
+    },
+    "Key": {
+      "type": "AREA",
+      "energy": 75.3982,
+      "color": [
+        1.0,
+        0.97,
+        0.92
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "Wash0": {
+      "type": "SPOT",
+      "energy": 942.4778,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 70.0,
+      "spot_blend": 0.7
+    },
+    "Wash1": {
+      "type": "SPOT",
+      "energy": 942.4778,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 70.0,
+      "spot_blend": 0.7
+    },
+    "Wash2": {
+      "type": "SPOT",
+      "energy": 942.4778,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 70.0,
+      "spot_blend": 0.7
+    },
+    "Wash3": {
+      "type": "SPOT",
+      "energy": 942.4778,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "radius": 0.08,
+      "spot_size_degrees": 70.0,
+      "spot_blend": 0.7
+    }
+  },
+  "colour_management": {
+    "display_device": "sRGB",
+    "view_transform": "Khronos PBR Neutral",
+    "look": "None",
+    "exposure": 0.0,
+    "gamma": 1.0,
+    "dither": 0.0,
+    "file": "PNG, RGB, 8 bit, sRGB"
+  },
+  "engines": {
+    "cycles": {
+      "engine": "CYCLES",
+      "device": "OptiX NVIDIA GeForce RTX 3090",
+      "samples": 1024,
+      "adaptive_sampling": false,
+      "seed": 0,
+      "denoiser": "OPTIX, RGB + albedo + normal",
+      "bounces": {
+        "total": 12,
+        "diffuse": 4,
+        "glossy": 4,
+        "transmission": 12,
+        "transparent": 8
+      },
+      "clamp": {
+        "direct": 0.0,
+        "indirect": 10.0
+      },
+      "caustics": false,
+      "filter_glossy": 1.0,
+      "pixel_filter_width": 1.5
+    },
+    "eevee": {
+      "engine": "BLENDER_EEVEE",
+      "samples": 64,
+      "shadows": {
+        "rays": 2,
+        "steps": 8
+      },
+      "raytracing": "screen, full resolution, denoised",
+      "fast_gi": "global illumination",
+      "pixel_filter_width": 1.5
+    },
+    "mask": {
+      "engine": "BLENDER_WORKBENCH",
+      "lighting": "flat",
+      "anti_aliasing": "off",
+      "view_transform": "Standard",
+      "card": "white (255)",
+      "everything else": "black (0)"
+    }
+  },
+  "pictures": [
+    {
+      "file": "cycles-default-1280x720.png",
+      "kind": "cycles",
+      "shot": "default",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 17.18,
+      "sha256": "bf9b0776db34a28c00d1152c3ad21a2f99f1ed6c0283f19558e4069645792ef2",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/cycles-default-1280x720.png"
+    },
+    {
+      "file": "cycles-default-1920x1080.png",
+      "kind": "cycles",
+      "shot": "default",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 37.58,
+      "sha256": "7d1e920ddf92dc0c4a1c3a3ad6e809806fb7b23dce37f8080cc030199905df9b",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/cycles-default-1920x1080.png"
+    },
+    {
+      "file": "cycles-close-1280x720.png",
+      "kind": "cycles",
+      "shot": "close",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 16.76,
+      "sha256": "8f0bb9cdb1efdd420d930c41e4cf1ad88bdf86b252325cc4f9bde7439e516210",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/cycles-close-1280x720.png"
+    },
+    {
+      "file": "cycles-close-1920x1080.png",
+      "kind": "cycles",
+      "shot": "close",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 37.03,
+      "sha256": "d6bcce703104a0370c0e15e0023adc217d696bc66a1f680ed344550b6df54d8a",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/cycles-close-1920x1080.png"
+    },
+    {
+      "file": "eevee-default-1280x720.png",
+      "kind": "eevee",
+      "shot": "default",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 1.41,
+      "sha256": "f3c715fa87841d48b8615ba27b0a52c5e387e2395879e2f7166da50aef513bc0",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/eevee-default-1280x720.png"
+    },
+    {
+      "file": "eevee-default-1920x1080.png",
+      "kind": "eevee",
+      "shot": "default",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 1.16,
+      "sha256": "bc897f157d1f1285afd7ad08bafacd2bc4039c7eba4c0e59107e4479164fe7bc",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/eevee-default-1920x1080.png"
+    },
+    {
+      "file": "eevee-close-1280x720.png",
+      "kind": "eevee",
+      "shot": "close",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 0.64,
+      "sha256": "c429ec7112a0f0371e92846704f46f7379fc2b6c00f5550d886ac01be1370551",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/eevee-close-1280x720.png"
+    },
+    {
+      "file": "eevee-close-1920x1080.png",
+      "kind": "eevee",
+      "shot": "close",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 1.02,
+      "sha256": "1e6c8ab6edc390f9ef9b93b32ae1ca7ccdcfb4ce3ae7cedb307e3c0a8e25c91a",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/eevee-close-1920x1080.png"
+    },
+    {
+      "file": "mask-default-1280x720.png",
+      "kind": "mask",
+      "shot": "default",
+      "width": 1280,
+      "height": 720,
+      "sha256": "33151148a0c67cf96c22d037e07497500d48eecce4843ec6b615bcf5a3ff9290",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/mask-default-1280x720.png"
+    },
+    {
+      "file": "mask-default-1920x1080.png",
+      "kind": "mask",
+      "shot": "default",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "449c1a313bdd8de487210b8dc776280ee70f612650b68eadf72ad552b41f7855",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/mask-default-1920x1080.png"
+    },
+    {
+      "file": "mask-close-1280x720.png",
+      "kind": "mask",
+      "shot": "close",
+      "width": 1280,
+      "height": 720,
+      "sha256": "4a1e0b4e1e4dcde6e84a29cbfd184eec69eb09a8f8bba31ebed2fca234900d75",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/mask-close-1280x720.png"
+    },
+    {
+      "file": "mask-close-1920x1080.png",
+      "kind": "mask",
+      "shot": "close",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "a416211925388922abee2b9ace011c9132c2a3257f3b304eaddaf6f08c12c6ac",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-923/virtual-set-reference-1da362fb1cbb/mask-close-1920x1080.png"
+    }
+  ]
+}
