@@ -536,6 +536,7 @@ mod tests {
                 format: TextureFormat::Rgba8Unorm,
                 usage: TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC,
                 mip_level_count: 1,
+                shape: crate::core::rhi::TextureShape::Flat,
             })
             .expect("RGBA storage target")
     }

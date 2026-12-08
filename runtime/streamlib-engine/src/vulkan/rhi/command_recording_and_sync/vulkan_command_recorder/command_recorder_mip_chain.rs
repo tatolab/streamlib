@@ -88,7 +88,8 @@ impl RhiCommandRecorderInner {
 
     /// Fill every mip level of `texture` below level 0 from level 0: each
     /// level is a linear-filtered blit of the one before, so every texel of
-    /// level i averages a 2x2 block of level i-1.
+    /// level i averages a 2x2 block of level i-1. A cube's six faces are each
+    /// filled from their own level 0, in the same blits.
     ///
     /// `layout_now` is the layout every level of the image is in when the
     /// fill is recorded, with level 0 holding the picture. Every level leaves
@@ -135,7 +136,7 @@ impl RhiCommandRecorderInner {
                 .base_mip_level(base_mip_level)
                 .level_count(level_count)
                 .base_array_layer(0)
-                .layer_count(1)
+                .layer_count(vk::REMAINING_ARRAY_LAYERS)
                 .build()
         };
         let barrier = |subresource_range: vk::ImageSubresourceRange,
@@ -211,7 +212,7 @@ impl RhiCommandRecorderInner {
                     .aspect_mask(vk::ImageAspectFlags::COLOR)
                     .mip_level(mip_level)
                     .base_array_layer(0)
-                    .layer_count(1)
+                    .layer_count(host_texture.array_layer_count())
                     .build()
             };
             let blit = vk::ImageBlit {

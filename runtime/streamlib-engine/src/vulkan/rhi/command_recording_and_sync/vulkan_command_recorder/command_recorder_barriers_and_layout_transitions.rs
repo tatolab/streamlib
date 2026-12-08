@@ -38,7 +38,7 @@ impl RhiCommandRecorderInner {
             .base_mip_level(0)
             .level_count(vk::REMAINING_MIP_LEVELS)
             .base_array_layer(0)
-            .layer_count(1)
+            .layer_count(vk::REMAINING_ARRAY_LAYERS)
             .build();
 
         let barrier = vk::ImageMemoryBarrier2::builder()
@@ -98,7 +98,7 @@ impl RhiCommandRecorderInner {
                     .base_mip_level(0)
                     .level_count(vk::REMAINING_MIP_LEVELS)
                     .base_array_layer(0)
-                    .layer_count(1)
+                    .layer_count(vk::REMAINING_ARRAY_LAYERS)
                     .build(),
             )
             .build();

@@ -171,6 +171,14 @@ impl RhiCommandRecorderInner {
                 destination.mip_level_count()
             )));
         }
+        if source.shape() != destination.shape() {
+            return Err(refusal(format!(
+                "source is {:?} and destination is {:?}; a whole-image copy copies every face \
+                 onto its twin",
+                source.shape(),
+                destination.shape()
+            )));
+        }
         if source_known_layout == VulkanLayout::UNDEFINED {
             return Err(refusal(
                 "the source's known layout is UNDEFINED, so it holds no contents to copy".into(),
@@ -212,8 +220,8 @@ impl RhiCommandRecorderInner {
                 self.label
             )));
         };
-        // One region per mip level, each level onto its twin, so a chain is
-        // copied whole.
+        // One region per mip level, each level of every face onto its twin,
+        // so a chain or a cube is copied whole.
         let source_texture = source.vulkan_inner();
         let regions: Vec<vk::ImageCopy> = (0..source_texture.mip_level_count())
             .map(|level| {
@@ -222,7 +230,7 @@ impl RhiCommandRecorderInner {
                     .aspect_mask(vk::ImageAspectFlags::COLOR)
                     .mip_level(level)
                     .base_array_layer(0)
-                    .layer_count(1)
+                    .layer_count(source_texture.array_layer_count())
                     .build();
                 vk::ImageCopy::builder()
                     .src_subresource(color_layer_of_the_level)

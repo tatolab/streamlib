@@ -650,6 +650,7 @@ mod hardware_tests {
                     usage: TextureUsages::COPY_SRC | TextureUsages::COPY_DST,
                     label: Some("validation-clean-round-trip"),
                     mip_level_count: 1,
+                    shape: crate::core::rhi::TextureShape::Flat,
                 },
             )
             .expect("texture"),

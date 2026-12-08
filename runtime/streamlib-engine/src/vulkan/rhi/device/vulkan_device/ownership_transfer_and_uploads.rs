@@ -183,7 +183,7 @@ impl HostVulkanDevice {
                 base_mip_level: 0,
                 level_count: vk::REMAINING_MIP_LEVELS,
                 base_array_layer: 0,
-                layer_count: 1,
+                layer_count: vk::REMAINING_ARRAY_LAYERS,
             });
         let barriers_to_dst = [barrier_to_dst];
         let dep_to_dst = vk::DependencyInfo::builder().image_memory_barriers(&barriers_to_dst);
@@ -237,7 +237,7 @@ impl HostVulkanDevice {
                 base_mip_level: 0,
                 level_count: vk::REMAINING_MIP_LEVELS,
                 base_array_layer: 0,
-                layer_count: 1,
+                layer_count: vk::REMAINING_ARRAY_LAYERS,
             });
         let barriers_to_read = [barrier_to_read];
         let dep_to_read = vk::DependencyInfo::builder().image_memory_barriers(&barriers_to_read);

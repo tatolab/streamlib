@@ -143,13 +143,17 @@ pub struct HostVulkanTexture {
     imported_memory_size: vk::DeviceSize,
     /// Lazy-cached image view for this texture, over every mip level.
     cached_image_view: OnceLock<vk::ImageView>,
-    /// Lazy-cached single-level views, one slot per mip level, for rendering
-    /// into or storage-writing one level. Empty for a one-level texture,
-    /// whose whole-image view is already its level-0 view.
+    /// Lazy-cached views of one mip level of one array layer, a slot per
+    /// layer and level, layer-major, for rendering into or storage-writing
+    /// one level of one face. Empty for a flat one-level texture, whose
+    /// whole-image view is already its level-0 view.
     cached_level_views: Box<[OnceLock<vk::ImageView>]>,
     /// How many mip levels the image has; 1 for every texture but a
     /// device-local one created with a chain.
     mip_level_count: u32,
+    /// Whether the image is flat or a cube of six array layers; flat for
+    /// every texture but a device-local one created as a cube.
+    shape: crate::core::rhi::TextureShape,
     /// The private IOSurface this image's storage is, when it was allocated
     /// to cross to a helper process.
     #[cfg(target_os = "macos")]
@@ -193,6 +197,7 @@ impl Clone for HostVulkanTexture {
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
             mip_level_count: self.mip_level_count,
+            shape: self.shape,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             #[cfg(target_os = "linux")]
@@ -248,12 +253,17 @@ unsafe impl Send for HostVulkanTexture {}
 unsafe impl Sync for HostVulkanTexture {}
 
 /// The empty single-level view cache a texture of `mip_level_count` levels
-/// starts with: one slot per level for a chain, none for one level.
-fn level_view_slots_for(mip_level_count: u32) -> Box<[OnceLock<vk::ImageView>]> {
-    if mip_level_count <= 1 {
+/// and `array_layer_count` layers starts with: one slot per level of each
+/// layer, none for a flat one-level texture.
+fn level_view_slots_for(
+    mip_level_count: u32,
+    array_layer_count: u32,
+) -> Box<[OnceLock<vk::ImageView>]> {
+    let slot_count = mip_level_count * array_layer_count;
+    if slot_count <= 1 {
         return Box::new([]);
     }
-    (0..mip_level_count).map(|_| OnceLock::new()).collect()
+    (0..slot_count).map(|_| OnceLock::new()).collect()
 }
 
 impl HostVulkanTexture {

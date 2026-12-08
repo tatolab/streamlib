@@ -45,8 +45,8 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
-        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
-        desc.refuse_a_mip_chain_on_a_shared_texture(
+        desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
+        desc.refuse_a_mip_chain_or_cube_on_a_shared_texture(
             "the default DMA-BUF exportable allocation; create it device-local instead",
         )?;
         let vk_format = texture_format_to_vk(desc.format);
@@ -117,6 +117,7 @@ impl HostVulkanTexture {
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
             mip_level_count: 1,
+            shape: crate::core::rhi::TextureShape::Flat,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             #[cfg(target_os = "linux")]
@@ -139,18 +140,23 @@ impl HostVulkanTexture {
     /// VMA allocator with no external memory info. For same-process textures that
     /// don't need cross-process sharing.
     ///
-    /// The one constructor that makes a mip chain: the image has the
-    /// descriptor's `mip_level_count` levels, refused when that is 0 or more
-    /// than the full chain.
+    /// The one constructor that makes a mip chain or a cube: the image has
+    /// the descriptor's `mip_level_count` levels, refused when that is 0 or
+    /// more than the full chain, and six square faces when the descriptor's
+    /// shape is a cube.
     pub fn new_device_local(
         vulkan_device: &Arc<HostVulkanDevice>,
         desc: &TextureDescriptor,
     ) -> Result<Self> {
-        desc.refuse_a_mip_level_count_the_texture_cannot_have()?;
+        desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
         let vk_format = texture_format_to_vk(desc.format);
         let usage_flags = texture_usages_to_vk(desc.usage);
 
         let image_info = vk::ImageCreateInfo::builder()
+            .flags(match desc.shape {
+                crate::core::rhi::TextureShape::Flat => vk::ImageCreateFlags::empty(),
+                crate::core::rhi::TextureShape::Cube => vk::ImageCreateFlags::CUBE_COMPATIBLE,
+            })
             .image_type(vk::ImageType::_2D)
             .format(vk_format)
             .extent(vk::Extent3D {
@@ -159,7 +165,7 @@ impl HostVulkanTexture {
                 depth: 1,
             })
             .mip_levels(desc.mip_level_count)
-            .array_layers(1)
+            .array_layers(desc.shape.array_layer_count())
             .samples(vk::SampleCountFlags::_1)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(usage_flags)
@@ -190,8 +196,12 @@ impl HostVulkanTexture {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
-            cached_level_views: level_view_slots_for(desc.mip_level_count),
+            cached_level_views: level_view_slots_for(
+                desc.mip_level_count,
+                desc.shape.array_layer_count(),
+            ),
             mip_level_count: desc.mip_level_count,
+            shape: desc.shape,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
             #[cfg(target_os = "linux")]

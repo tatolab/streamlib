@@ -52,28 +52,28 @@ fn a_full_chain_halves_down_to_one_by_one() {
 #[test]
 fn a_descriptor_asking_for_no_levels_more_than_the_full_chain_or_a_planar_chain_is_refused() {
     let none = chained_descriptor(64, 64, 0)
-        .refuse_a_mip_level_count_the_texture_cannot_have()
+        .refuse_a_mip_level_count_or_shape_the_texture_cannot_have()
         .expect_err("no levels is refused")
         .to_string();
     assert!(none.contains("at least one mip level"), "{none}");
     let too_many = chained_descriptor(64, 64, 8)
-        .refuse_a_mip_level_count_the_texture_cannot_have()
+        .refuse_a_mip_level_count_or_shape_the_texture_cannot_have()
         .expect_err("more than the full chain is refused")
         .to_string();
     assert!(too_many.contains("at most 7 mip levels"), "{too_many}");
     chained_descriptor(64, 64, 7)
-        .refuse_a_mip_level_count_the_texture_cannot_have()
+        .refuse_a_mip_level_count_or_shape_the_texture_cannot_have()
         .expect("the full chain is allowed");
 
     let planar_chain = TextureDescriptor::new(64, 64, TextureFormat::Nv12)
         .with_mip_level_count(2)
-        .refuse_a_mip_level_count_the_texture_cannot_have()
+        .refuse_a_mip_level_count_or_shape_the_texture_cannot_have()
         .expect_err("a chain on a multi-planar format is refused")
         .to_string();
     assert!(planar_chain.contains("multi-planar"), "{planar_chain}");
     assert!(planar_chain.contains("nv12"), "{planar_chain}");
     TextureDescriptor::new(64, 64, TextureFormat::Nv12)
-        .refuse_a_mip_level_count_the_texture_cannot_have()
+        .refuse_a_mip_level_count_or_shape_the_texture_cannot_have()
         .expect("a one-level multi-planar texture is allowed");
 }
 

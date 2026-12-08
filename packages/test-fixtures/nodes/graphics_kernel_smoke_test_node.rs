@@ -135,6 +135,7 @@ fn run_graphics_kernel_smoke(ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
             &[OffscreenColorTarget {
                 texture: texture_handle.texture(),
                 mip_level: 0,
+                array_layer: 0,
                 start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
             }],
             None,

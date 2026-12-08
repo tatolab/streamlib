@@ -119,8 +119,8 @@ struct OffscreenScaffold {
 }
 
 /// One color attachment for [`VulkanGraphicsKernel::offscreen_render`]: one
-/// mip level of a texture of the colour format the pipeline declares at its
-/// position, that level at least the pass's extent.
+/// mip level of one array layer of a texture of the colour format the
+/// pipeline declares at its position, that level at least the pass's extent.
 pub struct OffscreenColorTarget<'a> {
     pub texture: &'a Texture,
     /// The mip level the pass draws into: 0 for the full-size image, or a
@@ -128,6 +128,9 @@ pub struct OffscreenColorTarget<'a> {
     /// moves layout together; see
     /// [`VulkanGraphicsKernelInner::record_offscreen_pass`].
     pub mip_level: u32,
+    /// The array layer the pass draws into: 0 for a flat texture, or one of
+    /// a cube's six faces in the order +X, -X, +Y, -Y, +Z, -Z.
+    pub array_layer: u32,
     /// What the attachment holds when the pass starts drawing.
     pub start: OffscreenAttachmentStart<[f32; 4]>,
 }
