@@ -16,6 +16,7 @@ import struct
 
 from . import _native
 from .scene_render_frame_passes import HDR_BRIGHTEST
+from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_shadows import (
     SHADOW_ATLAS_TILES,
     SHADOW_READ_SLANG,
@@ -77,6 +78,8 @@ ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
 #: The bindings of the shadow views and the shadow atlas, after the environment's three.
 SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
 SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
+#: The binding of the ambient occlusion the colour pass dims the dome's light by.
+AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
 
 _CARD_BINDINGS_SLANG = "\n".join(
     f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
@@ -755,6 +758,7 @@ float3 fresnel_schlick(float cosine, float3 f0) {
 [[vk::binding(THE_DFG_BINDING_NUMBER, 0)]] Sampler2D THE_DFG_BINDING;
 static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
 THE_SHADOW_READ
+THE_AMBIENT_OCCLUSION_READ
 
 // The light a dome reflects towards the eye and scatters off the surface, by the split sum
 // Filament lights an image with: the light around the reflected direction, prefiltered for the
@@ -867,6 +871,8 @@ Drawn main(VertexToFragment fragment) {
     float alpha = max(roughness * roughness, 0.002);
     float3 f0 = lerp(float3(0.04, 0.04, 0.04), base, metallic);
     float3 diffuse = base * (1.0 - metallic);
+    occlusion *= ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth,
+                                            dot(diffuse, float3(0.2126, 0.7152, 0.0722)));
     float3 colour = float3(0.0, 0.0, 0.0);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
@@ -921,6 +927,11 @@ Drawn main(VertexToFragment fragment) {
     "THE_SHADOW_READ",
     SHADOW_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING_NUMBER", str(SHADOW_VIEWS_BINDING_NUMBER)).replace(
         "THE_SHADOW_ATLAS_BINDING_NUMBER", str(SHADOW_ATLAS_BINDING_NUMBER)
+    ),
+).replace(
+    "THE_AMBIENT_OCCLUSION_READ",
+    AMBIENT_OCCLUSION_READ_SLANG.replace(
+        "THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER)
     ),
 )
 

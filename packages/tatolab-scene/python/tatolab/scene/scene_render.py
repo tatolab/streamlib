@@ -11,7 +11,9 @@ scene file again, and each attribute a wire drives is driven the same way. Each 
 stage's drawing out again as the vertices and textures its shaders read, and every frame draws
 the whole scene in one draw for each pass of a picture, its passes submitted together as
 `scene_render_frame_passes` lays them out. Its most powerful lights cast soft shadows, read from
-an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up.
+an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
+a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
+`scene_render_occlusion` finds after the depth and normals pass.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -78,6 +80,7 @@ from .scene_render_frame_passes import (
     tone_map_pass,
 )
 from .scene_render_uploaded_drawing import UploadedDrawing
+from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
@@ -372,6 +375,16 @@ def SceneRender(
             Label("Play camera time samples"),
         ]
     ] = Input(False),
+    ambient_occlusion: Input[
+        Annotated[
+            bool,
+            Description(
+                "Dim the light the dome and the soft all-around light send where the scene "
+                "around a surface hides the sky from it, as in creases and under furniture."
+            ),
+            Label("Ambient occlusion"),
+        ]
+    ] = Input(True),
     view_camera: Input[
         Annotated[
             Transform,
@@ -523,6 +536,7 @@ def SceneRender(
         )
     )
     atlas_kernels = AtlasKernels(ctx.gpu_full_access)
+    occlusion = AmbientOcclusion(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
@@ -711,7 +725,7 @@ def SceneRender(
         draw_the_passes(
             gpu,
             [
-                colour_pass(editor_targets, view_size, constants, draw_arguments),
+                colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, False)),
                 tone_map_pass(tone_map_kernel, editor_targets, target, view_size, exposure.get()),
             ],
         )
@@ -744,15 +758,16 @@ def SceneRender(
         extent: "tuple[int, int]",
         constants: bytes,
         draw_arguments: "dict[str, Any]",
+        occluded_by: "dict[str, Any]",
     ) -> FramePass:
-        """The pass drawing the scene's light into `targets`, with the dome light's light and the
-        shadows bound beside `draw_arguments`."""
+        """The pass drawing the scene's light into `targets`, with the dome light's light, the
+        shadows and the ambient occlusion `occluded_by` holds bound beside `draw_arguments`."""
         return FramePass(
             "colour",
             colour_kernel,
             {
                 **draw_arguments,
-                "bindings": {**draw_arguments["bindings"], **lit_by},
+                "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_by},
                 "color_targets": [targets[HDR_COLOUR], targets[SHOWN_AS_IT_ARRIVES]],
                 "extent": extent,
                 "push_constants": constants,
@@ -852,7 +867,10 @@ def SceneRender(
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
         # Every target is acquired before any is replaced: a refusal leaves them all and skips a
-        # frame.
+        # frame. The occlusion's are let go first when it is off, so their memory is free for these.
+        occluded = ambient_occlusion.get()
+        if not occluded:
+            occlusion.turned_off()
         try:
             frame_targets.fit(gpu, frame_width, frame_height)
         except RuntimeError as refusal:
@@ -882,6 +900,7 @@ def SceneRender(
         # once: the shadows first, only in the frame after a change was taken up. The colour
         # pass clears the depth attachment the depth and normals pass drew, since a surface
         # partly see-through is drawn there and hides nothing behind it.
+        occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view) if occluded else []
         passes = [
             *shadows.pass_if_stale(draw_arguments, constants),
             FramePass(
@@ -895,7 +914,14 @@ def SceneRender(
                     "depth_target": frame_targets[DEPTH_ATTACHMENT],
                 },
             ),
-            colour_pass(frame_targets, extent, constants, draw_arguments),
+            *occlusion_passes,
+            colour_pass(
+                frame_targets,
+                extent,
+                constants,
+                draw_arguments,
+                occlusion.binding(gpu, bool(occlusion_passes)),
+            ),
             tone_map_pass(tone_map_kernel, frame_targets, render_texture, extent, exposure.get()),
         ]
         with timed(ctx, "frame passes"):

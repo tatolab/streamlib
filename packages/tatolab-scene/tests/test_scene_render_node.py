@@ -17,6 +17,7 @@ import numpy
 import pytest
 import tatolab.scene.scene_render
 from scene_render_stand_ins import (
+    kernel_labelled,
     A_ROOM_WITH_A_FLOOR_USDA,
     THE_FLOOR_RAISED,
     EditorViewInputs,
@@ -73,7 +74,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas"}
+            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "ambient_occlusion"}
             if kernel is colour_kernel
             else set()
         )
@@ -121,7 +122,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     first = [name for name, _ in ctx.timings]
     assert first == [
         "take_up", "cards", "view and index buffer", "frame passes", "depth and normals",
-        "colour", "tone map", "depth copy", "whole frame",
+        "occlusion", "occlusion smoothing", "colour", "tone map", "depth copy", "whole frame",
     ]
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
     assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
@@ -129,8 +130,8 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     ctx.timings.clear()
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
-        "cards", "view and index buffer", "frame passes", "depth and normals", "colour",
-        "tone map", "depth copy", "whole frame",
+        "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
+        "occlusion smoothing", "colour", "tone map", "depth copy", "whole frame",
     ], "the scene is taken up once, so later frames report no take_up"
 
 
@@ -141,8 +142,13 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     each_frame(ctx)
 
     colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    assert ctx.gpu_limited_access.batches == [[depth_kernel, colour_kernel, tone_map_kernel]] * 2, (
-        "each frame hands the engine its depth and normals, colour and tone map passes as one batch"
+    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
+    smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
+    assert ctx.gpu_limited_access.batches == [
+        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel]
+    ] * 2, (
+        "each frame hands the engine its depth and normals, occlusion, colour and tone map passes "
+        "as one batch"
     )
 
 
