@@ -333,13 +333,21 @@ class Shadows:
         not been drawn yet; none otherwise. `drawn` marks it drawn once its frame ran."""
         if not self.stale:
             return []
+        # Only what its shaders read: the compiler leaves out what they never reach, as the
+        # masks of the camera cards its fragment stage drops, and the kernel refuses the rest.
+        read = set(self.kernel.binding_names)
+        bindings = {
+            name: surface
+            for name, surface in {**draw_arguments["bindings"], SHADOW_VIEWS_BINDING: self._views}.items()
+            if name in read
+        }
         return [
             FramePass(
                 "shadows",
                 self.kernel,
                 {
                     **draw_arguments,
-                    "bindings": {**draw_arguments["bindings"], SHADOW_VIEWS_BINDING: self._views},
+                    "bindings": bindings,
                     "color_targets": [self._atlas],
                     "extent": (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
                     "push_constants": constants,

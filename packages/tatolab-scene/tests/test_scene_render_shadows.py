@@ -171,6 +171,22 @@ def test_the_shadows_are_drawn_once_for_each_drawing_taken_up_ahead_of_its_other
     assert len(shadow_kernel.draws) == 2, "a change taken up draws them again"
 
 
+def test_the_shadow_pass_binds_only_what_its_shaders_read(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    shadow_kernel = ctx.gpu_full_access.kernels[4]
+    # What the engine reflects of the shadow pass's shaders: its fragment stage drops every
+    # camera card before reading one's mask, so the compiler leaves the masks out.
+    shadow_kernel.binding_names = [
+        name for name in shadow_kernel.binding_names if not name.startswith("card_mask_")
+    ]
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    each_frame(ctx)
+
+    (draw,) = shadow_kernel.draws
+    assert set(draw["bindings"]) <= set(shadow_kernel.binding_names)
+    assert SHADOW_VIEWS_BINDING in draw["bindings"]
+
+
 def test_a_scene_without_lights_casting_a_shadow_draws_none(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     room = tmp_path / "dome_only.usda"
