@@ -25,6 +25,7 @@ mod drawing_view;
 mod environment;
 mod face_grid;
 mod laid_out_vertices;
+mod light_records;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,15 +35,15 @@ use openusd::gf::{Mat4d, Range3d};
 pub use atlas::{ATLAS_GUTTER, ATLAS_MIP_LEVELS, AtlasTexels, PackedAtlas};
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 pub use environment::LaidOutEnvironment;
-use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, FaceProjection, face_grid_count, face_grids};
 use laid_out_vertices::GridCorners;
 pub use laid_out_vertices::Vertices;
+pub use light_records::TEXELS_PER_LIGHT;
 
 use crate::scene_drawing::{
-    DrawnBackground, DrawnCamera, DrawnCard, DrawnLightKind, DrawnMesh, MaterialInput,
-    SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, MaterialInput, SceneDrawing,
+    TextureChannel, TextureRead, TextureWrap, UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -103,13 +104,6 @@ pub const MATERIAL_INPUTS: usize = 7;
 /// How many texels a material takes in the records texture: its opacity threshold, then each
 /// input.
 pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL_INPUT;
-
-/// How many texels a light takes in the records texture: its kind and size, its colour and
-/// whether it is lit from the environment's image, where it is and its cone's softness, which way
-/// it faces, the two
-/// half sides of a rect or disk light's face with whether its image is sRGB, and where that
-/// image sits in the atlas.
-pub const TEXELS_PER_LIGHT: usize = 7;
 
 /// The most rows a float texture may have: the longest side every GPU the runtime draws on
 /// takes, so a scene with more records than fit is refused rather than failing on the GPU.
@@ -368,17 +362,6 @@ fn texture_read_texels(read: Option<&TextureRead>, rectangles: &[[f32; 4]]) -> [
             wrap_number(read.wrap[1]),
         ],
     ]
-}
-
-/// The kind number a light record starts with, and the size it holds beside it.
-fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
-    match kind {
-        DrawnLightKind::Distant => (0.0, 0.0),
-        DrawnLightKind::Sphere { radius } => (1.0, radius),
-        DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0),
-        DrawnLightKind::Disk { radius } => (3.0, radius),
-        DrawnLightKind::Dome { .. } => (4.0, 0.0),
-    }
 }
 
 /// How many cells a camera card's grid has along each side, so its depth picture bends it
@@ -891,52 +874,7 @@ impl DrawingTextures {
         }
 
         let first_light_texel = records.len();
-        let environment = laid_out_environment(drawing);
-        for (index, light) in drawing.lights.iter().enumerate() {
-            let (kind, size) = light_kind_and_size(light.kind);
-            let cone = light
-                .cone_angle_degrees
-                .map_or(-2.0, |degrees| degrees.to_radians().cos());
-            records.push([kind, light.intensity, cone, size]);
-            let [r, g, b] = light.color;
-            // The dome light the environment's image is of is lit from it.
-            let lit_from_the_image = environment.as_ref().is_some_and(|lit| lit.light == index);
-            records.push([r, g, b, flag(lit_from_the_image)]);
-            let at = light.world.transform([0.0; 3].into());
-            // Beside where it is, how softly its cone's edge fades in.
-            records.push([at.x as f32, at.y as f32, at.z as f32, light.cone_softness]);
-            // A light faces its -Z.
-            let facing = light
-                .world
-                .transform_dir([0.0, 0.0, -1.0].into())
-                .normalize();
-            records.push([facing.x as f32, facing.y as f32, facing.z as f32, 0.0]);
-            // The face a rect or disk light shines from, by the halves of its sides along the
-            // light's +X and +Y: a disk's are its radius.
-            let half_sides = match light.kind {
-                DrawnLightKind::Rect { width, height } => [width / 2.0, height / 2.0],
-                DrawnLightKind::Disk { radius } => [radius, radius],
-                _ => [0.0, 0.0],
-            };
-            let image = light.texture.and_then(|texture| {
-                Some((drawing.textures.get(texture)?, *rectangles.get(texture)?))
-            });
-            let srgb = image.is_some_and(|(texture, _)| !texture.texels.is_float());
-            let across = light
-                .world
-                .transform_dir([f64::from(half_sides[0]), 0.0, 0.0].into());
-            records.push([
-                across.x as f32,
-                across.y as f32,
-                across.z as f32,
-                flag(srgb),
-            ]);
-            let up = light
-                .world
-                .transform_dir([0.0, f64::from(half_sides[1]), 0.0].into());
-            records.push([up.x as f32, up.y as f32, up.z as f32, 0.0]);
-            records.push(image.map_or([0.0; 4], |(_, rectangle)| rectangle));
-        }
+        light_records::push_light_records(&mut records, drawing, rectangles);
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
