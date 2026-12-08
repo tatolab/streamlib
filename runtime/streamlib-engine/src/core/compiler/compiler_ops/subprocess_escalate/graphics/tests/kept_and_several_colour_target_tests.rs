@@ -377,5 +377,15 @@ fn one_draw_writes_two_colour_targets_each_with_its_own_format() {
         named_twice.contains("is also this draw's colour target 0"),
         "{named_twice}"
     );
+    // A published frame id and its pool slot are two spellings of one texture.
+    let spelled_twice = refusal_message(answered(
+        &sandbox,
+        &registry,
+        batch_of_one(two_targets("two-outputs-colour", "two-outputs-colour#3")),
+    ));
+    assert!(
+        spelled_twice.contains("\"two-outputs-colour#3\" is also this draw's colour target 0"),
+        "{spelled_twice}"
+    );
     drop((colour, value));
 }
