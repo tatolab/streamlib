@@ -163,8 +163,8 @@ impl PythonGraphicsKernel {
         for declared in &self.reflected_binding_kinds {
             if !call.bindings.contains(&declared.name)? {
                 return Err(PyValueError::new_err(format!(
-                    "the shaders declare binding `{}` and this draw binds nothing to it; pass \
-                     it in `bindings`",
+                    "the shaders declare binding `{}`, and it was not supplied to this draw; \
+                     bindings do not persist between draws, so pass it in `bindings`",
                     declared.name
                 )));
             }
