@@ -26,7 +26,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
     BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawVertexBuffer,
-    GpuContextLimitedAccess, SurfaceBoundKernelBindingResource, TextureRegistration,
+    GpuContextLimitedAccess, TextureRegistration,
 };
 use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;

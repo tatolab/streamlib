@@ -645,14 +645,13 @@ impl GpuContextFullAccess {
         )
     }
 
-    /// [`GpuContext::graphics_kernel_by_id_held_for_one_draw`].
+    /// [`GpuContext::graphics_kernel_by_id`].
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn graphics_kernel_by_id_held_for_one_draw(
+    pub fn graphics_kernel_by_id(
         &self,
         kernel_id: &str,
-    ) -> Option<GraphicsKernelHeldForOneDraw<'_>> {
-        self.host_inner()
-            .graphics_kernel_by_id_held_for_one_draw(kernel_id)
+    ) -> Option<Arc<crate::vulkan::rhi::VulkanGraphicsKernel>> {
+        self.host_inner().graphics_kernel_by_id(kernel_id)
     }
 
     /// Runs the host's [`GpuContext::create_or_reuse_ray_tracing_kernel`].
