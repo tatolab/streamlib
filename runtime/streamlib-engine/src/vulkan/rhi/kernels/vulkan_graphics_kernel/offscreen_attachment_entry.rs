@@ -53,6 +53,22 @@ impl VulkanGraphicsKernelInner {
                 declared.len()
             )));
         }
+        // Each target's entry barrier moves its whole image, so two targets on one
+        // texture would transition the same levels twice in one barrier batch.
+        for (index, target) in color_targets.iter().enumerate() {
+            if color_targets[..index].iter().any(|earlier| {
+                std::sync::Arc::ptr_eq(
+                    earlier.texture.vulkan_inner(),
+                    target.texture.vulkan_inner(),
+                )
+            }) {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': colour target {index} names a texture an earlier \
+                     colour target already draws into; a pass draws into each texture once",
+                    self.label
+                )));
+            }
+        }
         let (width, height) = extent;
         let mut resolved = Vec::with_capacity(color_targets.len());
         for (index, (target, format)) in color_targets.iter().zip(declared).enumerate() {

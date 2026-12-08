@@ -36,15 +36,15 @@ impl RhiCommandRecorderInner {
                  layout the levels rest in once filled"
             )));
         }
-        if texture.mip_level_count() <= 1 {
-            return Ok(image);
-        }
         if texture.format().is_depth() {
             return Err(refusal(format!(
                 "{} is a depth format; the fill blits the colour aspect with linear \
                  filtering, which a depth image does not take",
                 texture.format().wire_name()
             )));
+        }
+        if texture.mip_level_count() <= 1 {
+            return Ok(image);
         }
         if layout_now == VulkanLayout::UNDEFINED {
             return Err(refusal(
