@@ -15,7 +15,7 @@ use crate::core::rhi::{
     CUBE_FACE_COUNT, SamplerDescriptor, SamplerMipmapMode, Texture, TextureDescriptor,
     TextureShape, TextureSourceLayout, TextureUsages, VulkanLayout,
 };
-use crate::vulkan::rhi::{HostVulkanTexture, RhiCommandRecorder};
+use crate::vulkan::rhi::{HostVulkanTexture, RhiCommandRecorder, VulkanAccess, VulkanStage};
 
 /// Every pixel the bound cube sampled along `chosen.direction`, read from
 /// mip level `chosen.level` alone.
@@ -199,7 +199,7 @@ fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_e
     );
     let mut recorder = RhiCommandRecorder::new(&device, "cube-copy").expect("a recorder");
     recorder.begin().expect("the recording begins");
-    recorder
+    let twin_resting_layout = recorder
         .record_copy_image_to_image(
             &cube,
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -207,6 +207,19 @@ fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_e
             VulkanLayout::UNDEFINED,
         )
         .expect("the copy of every face records");
+    // A twin entering from UNDEFINED comes to rest in GENERAL; the draw that
+    // samples it reads it as SHADER_READ_ONLY_OPTIMAL.
+    recorder
+        .record_image_barrier(
+            &twin,
+            twin_resting_layout,
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            VulkanStage::ALL_COMMANDS,
+            VulkanStage::ALL_COMMANDS,
+            VulkanAccess::MEMORY_WRITE,
+            VulkanAccess::MEMORY_READ,
+        )
+        .expect("the twin's move to the sampled layout records");
     recorder.submit_and_wait().expect("the copy runs");
     for level in [0, level_count - 1] {
         for (face, axis) in FACE_AXES.iter().enumerate() {
