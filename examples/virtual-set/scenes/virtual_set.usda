@@ -426,6 +426,9 @@ def Xform "Set"
     {
         float height = 0.72
         float relief = 0.12
+        float exposure = 0
+        float whiteBalance = 6504
+        color3f tint = (1, 1, 1)
         double3 xformOp:translate = (0, 1.055, 0)
         uniform token[] xformOpOrder = ["xformOp:translate"]
     }

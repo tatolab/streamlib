@@ -202,6 +202,8 @@ pub struct DrawnCard {
     pub relief: f32,
     /// Whether it casts a shadow on the ground it stands on.
     pub cast_shadow: bool,
+    /// What its video's linear light is multiplied by: its exposure, white balance and tint.
+    pub video_gain: [f32; 3],
 }
 
 /// A Preview Surface material: each input as a value or a texture read.

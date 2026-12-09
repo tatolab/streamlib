@@ -24,6 +24,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "colour",
     "anti-aliasing",
     "bloom",
+    "light wrap",
     "tone map",
     "depth copy",
     "editor view",

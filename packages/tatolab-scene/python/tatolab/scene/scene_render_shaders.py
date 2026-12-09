@@ -17,6 +17,7 @@ import struct
 from . import _native
 from .scene_render_card_slots import (
     CARD_BINDINGS_SLANG,
+    CARD_EDGE_READ_SLANG,
     CARD_IMAGE_SLOTS,
     CARD_READS_SLANG,
     card_binding_names,
@@ -121,6 +122,11 @@ static const float PI = 3.14159265358979;
 // `ddy`, taken at the top of each fragment stage, where every pixel of a quad runs, so a
 // material's texture read picks its mip level from them wherever it is read.
 static float4 st_slopes;
+
+// The mask value below which a camera card, its shadow or a background is cut away. The depth,
+// pick and shadow passes cut at the mask's middle; the colour pass cuts lower and fades the
+// card in over its mask's edge.
+static float card_mask_cut = 0.5;
 
 float4 texel_of(Sampler2D data, uint index) {
     return data.Load(int3(int(index % DATA_TEXTURE_WIDTH), int(index / DATA_TEXTURE_WIDTH), 0));
@@ -265,7 +271,7 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
     if (fragment.card != 0) {
         // A camera card and its shadow are cut out by the card's mask, as a background is.
         float mask = card_mask(uint(abs(fragment.card)), card_st(fragment.texture_coordinates));
-        if (mask < 0.5) discard;
+        if (mask < card_mask_cut) discard;
         return;
     }
     bool turned_toward = dot(fragment.face_normal, towards_the_eye(fragment)) >= 0.0;
@@ -769,6 +775,8 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
     return ((1.0 - fresnel) * diffuse / PI + specular) * radiance * n_dot_l;
 }
 
+THE_CARD_EDGE_READ
+
 // What the colour pass draws: the light reaching the eye, linear and unscaled by exposure, and
 // how much of it is video shown as it arrives, each premultiplied by the coverage the blend
 // lays it over by, which hides that share of what is behind.
@@ -793,21 +801,29 @@ Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
 
 Drawn main(VertexToFragment fragment) {
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    card_mask_cut = CARD_EDGE_FROM;
     discard_what_is_not_drawn(fragment);
     if (fragment.kind == GRID_KIND_OCCLUDER) {
         // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
         // behind it.
         return drawn(float3(0.0, 0.0, 0.0), 0.0, 0.0);
     }
-    if (fragment.card > 0) {
-        // A camera card or background shows its video as it arrives: the tone map passes it
-        // through, sRGB-encoded again as it came.
-        float3 video = card_video(uint(fragment.card), card_st(fragment.texture_coordinates)).rgb;
-        return drawn(float3(srgb_to_linear(video.r), srgb_to_linear(video.g), srgb_to_linear(video.b)),
-                     1.0, 1.0);
-    }
-    if (fragment.card < 0) {
-        return drawn(float3(0.0, 0.0, 0.0), 0.0, THE_CARD_SHADOW_OPACITY);
+    if (fragment.card != 0) {
+        uint slot = uint(abs(fragment.card));
+        float2 st = card_st(fragment.texture_coordinates);
+        float mask = card_mask(slot, st);
+        // Faded in over the mask's edge rather than cut along it, so the edge has no steps.
+        float coverage = smoothstep(CARD_EDGE_FROM, CARD_EDGE_TO, mask);
+        if (fragment.card < 0) {
+            return drawn(float3(0.0, 0.0, 0.0), 0.0, THE_CARD_SHADOW_OPACITY * coverage);
+        }
+        // A camera card or background shows its video as it arrives, brightened and coloured
+        // by its exposure, white balance and tint: the tone map passes it through, sRGB-encoded
+        // again.
+        float3 video = card_video_within_its_mask(slot, st, mask);
+        float3 light = float3(srgb_to_linear(video.r), srgb_to_linear(video.g), srgb_to_linear(video.b))
+                     * fragment.display_color;
+        return drawn(light, 1.0, coverage);
     }
     float2 st = fragment.texture_coordinates;
     float3 base = fragment.display_color;
@@ -912,6 +928,8 @@ Drawn main(VertexToFragment fragment) {
     return drawn_over(colour + emissive, 0.0, opacity);
 }
 """.replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY)).replace(
+    "THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG
+).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
 ).replace(
     "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)

@@ -78,6 +78,11 @@ remembers is what lets it take back a wall it mistook for you.
 - **Resize, flatten or deepen yourself.** Change the card's `height` (0.72) or
   `relief` (0.12) in `scenes/virtual_set.usda`. At a relief of 0 you're a flat
   cut-out.
+- **Match yourself to the set.** Change the card's `exposure` (0, in stops),
+  `whiteBalance` (6504, the colour temperature your camera's picture was shot
+  under in kelvin; lower cools you, higher warms you) and `tint` (white). The
+  set's light spills onto your outline by `scene_render`'s `light_wrap` (0.5);
+  0 turns it off.
 - **Keep more of the mask.** Lower `smallest_region_kept_share` to keep small
   patches apart from you, such as a raised hand that the segmenter sees apart
   from your body. At 0 it cuts nothing.
