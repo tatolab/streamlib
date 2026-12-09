@@ -21,12 +21,15 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 ";
 
 /// A kernel of its own for the second stream, so the overlap this proves is
-/// between two kernels.
+/// between two kernels. It writes exactly 128/255, which every driver stores as
+/// 128: 0.5 falls halfway between 127 and 128, and Vulkan lets a driver round
+/// it either way.
 const WRITE_AT_ONCE_SLANG: &str = "\
 [[vk::binding(0, 0)]] [format(\"rgba8\")] RWTexture2D<float4> written_image;
 [numthreads(8, 8, 1)]
 void main(uint3 invocation : SV_DispatchThreadID) {
-    written_image[invocation.xy] = float4(0.5, 0.5, 0.5, 1.0);
+    float shade = 128.0 / 255.0;
+    written_image[invocation.xy] = float4(shade, shade, shade, 1.0);
 }
 ";
 
