@@ -120,6 +120,7 @@ impl HostVulkanTexture {
         let view_type = match self.shape {
             crate::core::rhi::TextureShape::Flat => vk::ImageViewType::_2D,
             crate::core::rhi::TextureShape::Cube => vk::ImageViewType::CUBE,
+            crate::core::rhi::TextureShape::Volume { .. } => vk::ImageViewType::_3D,
         };
         let view = self.create_image_view(
             view_type,
@@ -138,18 +139,18 @@ impl HostVulkanTexture {
     /// cube, whose level names no face: see
     /// [`Self::image_view_of_layer_and_level`].
     pub fn image_view_of_level(&self, level: u32) -> Result<vk::ImageView> {
-        if self.shape == crate::core::rhi::TextureShape::Cube {
+        if self.shape.has_several_drawable_layers() {
             return Err(Error::GpuError(format!(
-                "Cannot create a view of mip level {level} of a cube without naming one of its \
-                 six faces"
+                "Cannot create a view of mip level {level} of a cube or a volume without naming \
+                 one of its faces or slices"
             )));
         }
         self.image_view_of_layer_and_level(0, level)
     }
 
     /// Lazy-cached 2D view of mip level `level` of array layer `layer` alone,
-    /// a cube's face in the order +X, -X, +Y, -Y, +Z, -Z: the view a pass
-    /// renders into that face's level through. A flat one-level texture's is
+    /// a cube's face in the order +X, -X, +Y, -Y, +Z, -Z or a volume's slice:
+    /// the view a pass renders into that face's level, or that slice, through. A flat one-level texture's is
     /// [`Self::image_view`]. Refused for a level past the chain or a layer
     /// past the image's.
     pub fn image_view_of_layer_and_level(&self, layer: u32, level: u32) -> Result<vk::ImageView> {
@@ -159,7 +160,7 @@ impl HostVulkanTexture {
                 self.mip_level_count
             )));
         }
-        let layer_count = self.array_layer_count();
+        let layer_count = self.shape.drawable_layer_count();
         if layer >= layer_count {
             return Err(Error::GpuError(format!(
                 "Cannot create a view of array layer {layer}: the texture has {layer_count} \

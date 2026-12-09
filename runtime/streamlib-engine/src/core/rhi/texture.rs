@@ -60,26 +60,48 @@ pub struct TextureDescriptor<'a> {
     pub shape: TextureShape,
 }
 
-/// What a texture's image is: one flat image, or the six square faces of a
-/// cube a shader samples by direction.
+/// What a texture's image is: one flat image, the six square faces of a
+/// cube a shader samples by direction, or a volume of `depth` slices a shader
+/// samples in three dimensions.
 ///
 /// A cube's faces are its array layers in the order +X, -X, +Y, -Y, +Z, -Z,
 /// each with the texture's mip chain, and a pass renders into one face of one
-/// level.
+/// level. A volume, such as a colour transform's 3D lookup table, has one mip
+/// level, and a pass renders into one of its slices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TextureShape {
     #[default]
     Flat,
     Cube,
+    Volume {
+        depth: u32,
+    },
 }
 
 impl TextureShape {
-    /// How many array layers an image of this shape has: 1 flat, 6 for a cube.
+    /// How many array layers an image of this shape has: 1 flat, 6 for a
+    /// cube, 1 for a volume, whose slices are its depth.
     pub fn array_layer_count(self) -> u32 {
+        match self {
+            Self::Flat | Self::Volume { .. } => 1,
+            Self::Cube => CUBE_FACE_COUNT,
+        }
+    }
+
+    /// How many 2D images a pass can render into, each through its own view:
+    /// 1 flat, a cube's 6 faces, a volume's `depth` slices.
+    pub fn drawable_layer_count(self) -> u32 {
         match self {
             Self::Flat => 1,
             Self::Cube => CUBE_FACE_COUNT,
+            Self::Volume { depth } => depth,
         }
+    }
+
+    /// Whether the image is more than one 2D image, so a pass that draws one
+    /// leaves the others alone.
+    pub fn has_several_drawable_layers(self) -> bool {
+        self.drawable_layer_count() > 1 || matches!(self, Self::Volume { .. })
     }
 }
 
@@ -95,7 +117,7 @@ pub fn texture_never_crosses_a_process(
     mip_level_count: u32,
     shape: TextureShape,
 ) -> bool {
-    format.is_depth() || mip_level_count > 1 || shape == TextureShape::Cube
+    format.is_depth() || mip_level_count > 1 || shape != TextureShape::Flat
 }
 
 /// The number of mip levels in a full chain for a `width` x `height`
@@ -128,6 +150,13 @@ impl<'a> TextureDescriptor<'a> {
     /// square.
     pub fn with_cube_faces(mut self) -> Self {
         self.shape = TextureShape::Cube;
+        self
+    }
+
+    /// Make the texture a volume of `depth` slices, each `width` x `height`,
+    /// with one mip level.
+    pub fn with_volume_depth(mut self, depth: u32) -> Self {
+        self.shape = TextureShape::Volume { depth };
         self
     }
 
@@ -185,6 +214,23 @@ impl<'a> TextureDescriptor<'a> {
                 self.format.wire_name(),
                 self.format.plane_count()
             )));
+        }
+        if let TextureShape::Volume { depth } = self.shape {
+            if depth == 0 {
+                return Err(crate::core::Error::GpuError(format!(
+                    "texture {}: a volume has at least one slice, and this descriptor asks for 0",
+                    self.label.unwrap_or("(unlabelled)")
+                )));
+            }
+            if self.mip_level_count != 1 || self.format.plane_count() != 1 {
+                return Err(crate::core::Error::GpuError(format!(
+                    "texture {}: a volume is one single-plane mip level, and this descriptor asks \
+                     for {} levels of {}",
+                    self.label.unwrap_or("(unlabelled)"),
+                    self.mip_level_count,
+                    self.format.wire_name()
+                )));
+            }
         }
         if self.mip_level_count > 1 && self.format.plane_count() != 1 {
             return Err(crate::core::Error::GpuError(format!(

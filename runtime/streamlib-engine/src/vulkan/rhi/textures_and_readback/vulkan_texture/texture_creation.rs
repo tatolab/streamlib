@@ -156,13 +156,23 @@ impl HostVulkanTexture {
             .flags(match desc.shape {
                 crate::core::rhi::TextureShape::Flat => vk::ImageCreateFlags::empty(),
                 crate::core::rhi::TextureShape::Cube => vk::ImageCreateFlags::CUBE_COMPATIBLE,
+                // A pass renders into one slice through a 2D view of it.
+                crate::core::rhi::TextureShape::Volume { .. } => {
+                    vk::ImageCreateFlags::_2D_ARRAY_COMPATIBLE
+                }
             })
-            .image_type(vk::ImageType::_2D)
+            .image_type(match desc.shape {
+                crate::core::rhi::TextureShape::Volume { .. } => vk::ImageType::_3D,
+                _ => vk::ImageType::_2D,
+            })
             .format(vk_format)
             .extent(vk::Extent3D {
                 width: desc.width,
                 height: desc.height,
-                depth: 1,
+                depth: match desc.shape {
+                    crate::core::rhi::TextureShape::Volume { depth } => depth,
+                    _ => 1,
+                },
             })
             .mip_levels(desc.mip_level_count)
             .array_layers(desc.shape.array_layer_count())
@@ -198,7 +208,7 @@ impl HostVulkanTexture {
             cached_image_view: OnceLock::new(),
             cached_level_views: level_view_slots_for(
                 desc.mip_level_count,
-                desc.shape.array_layer_count(),
+                desc.shape.drawable_layer_count(),
             ),
             mip_level_count: desc.mip_level_count,
             shape: desc.shape,

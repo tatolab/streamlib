@@ -79,6 +79,7 @@ fn acquired_with_levels(
         sandbox,
         registry,
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            depth: None,
             request_id: "acquire-chain".to_string(),
             width: side,
             height: side,
@@ -457,6 +458,7 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
             &sandbox,
             &registry,
             EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+                depth: None,
                 request_id: "acquire-refused".to_string(),
                 width: 64,
                 height: 64,

@@ -107,8 +107,8 @@ impl BatchedGraphicsKernelDrawTarget {
         // UNDEFINED macOS surface as GENERAL would name a layout its image is
         // not in.
         let texture = self.registration.texture();
-        let has_levels_or_faces_the_draw_leaves_alone = texture.mip_level_count() > 1
-            || texture.shape() == crate::core::rhi::TextureShape::Cube;
+        let has_levels_or_faces_the_draw_leaves_alone =
+            texture.mip_level_count() > 1 || texture.shape().has_several_drawable_layers();
         let layout_at_the_start = || {
             if has_levels_or_faces_the_draw_leaves_alone {
                 self.registration.current_layout()

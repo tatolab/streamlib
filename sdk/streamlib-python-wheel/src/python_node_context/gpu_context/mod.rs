@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 use crate::python_helper_process_pixel_exchange::{
-    HelperProcessGpuExchangeClient, NodeOutputPoolRequest,
+    AcquiredTextureShape, HelperProcessGpuExchangeClient, NodeOutputPoolRequest,
 };
 
 use super::format_vocabulary::parse_texture_format_name;
@@ -50,7 +50,7 @@ fn acquire_texture_through_the_helper_process_exchange(
     format: &str,
     usage: &[String],
     mip_level_count: u32,
-    cube: bool,
+    shape: AcquiredTextureShape,
     node_output_pool: Option<NodeOutputPoolRequest<'_>>,
 ) -> PyResult<PythonGpuSurfaceHandle> {
     let texture_format = parse_texture_format_name(format)?;
@@ -63,7 +63,7 @@ fn acquire_texture_through_the_helper_process_exchange(
             texture_format,
             usage,
             mip_level_count,
-            cube,
+            shape,
             node_output_pool,
         )?;
         return Ok(PythonGpuSurfaceHandle::from_helper_acquired_texture(
@@ -79,7 +79,7 @@ fn acquire_texture_through_the_helper_process_exchange(
             texture_format,
             usage,
             mip_level_count,
-            cube,
+            shape,
             node_output_pool,
         )?;
         return Ok(PythonGpuSurfaceHandle::from_helper_checked_out_surface(

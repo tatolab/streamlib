@@ -83,7 +83,7 @@ impl VulkanGraphicsKernelInner {
                 )));
             }
             let host_texture = target.texture.vulkan_inner();
-            let layer_count = host_texture.array_layer_count();
+            let layer_count = host_texture.shape().drawable_layer_count();
             if target.array_layer >= layer_count {
                 return Err(Error::GpuError(format!(
                     "Graphics kernel '{}': {site} names array layer {}, and its texture has \
@@ -220,11 +220,11 @@ impl VulkanGraphicsKernelInner {
                 texture.mip_level_count()
             )));
         }
-        if texture.shape() == crate::core::rhi::TextureShape::Cube {
+        if texture.shape().has_several_drawable_layers() {
             return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': {site} is a cube, and a ClearTo start enters every face \
-                 from UNDEFINED, discarding the faces the pass does not draw; start it with \
-                 ClearLevelTo, naming the layout its faces are in now",
+                "Graphics kernel '{}': {site} is a cube or a volume, and a ClearTo start enters \
+                 every face or slice from UNDEFINED, discarding those the pass does not draw; \
+                 start it with ClearLevelTo, naming the layout they are in now",
                 self.label
             )));
         }

@@ -78,14 +78,14 @@ pub(crate) enum OneOffAcquisitionShape {
         height: u32,
         format: TextureFormat,
     },
-    /// A texture with a mip chain or a cube's faces, which stays in the
-    /// engine; counted, never capped.
+    /// A texture with a mip chain, a cube's faces or a volume's slices, which
+    /// stays in the engine; counted, never capped.
     TextureKeptInTheEngine {
         width: u32,
         height: u32,
         format: TextureFormat,
         mip_level_count: u32,
-        cube: bool,
+        shape: crate::core::rhi::TextureShape,
     },
 }
 
@@ -148,13 +148,24 @@ impl std::fmt::Display for OneOffAcquisitionShape {
                 height,
                 format,
                 mip_level_count,
-                cube,
-            } => write!(
-                formatter,
-                "{width}x{height} {} {} of {mip_level_count} mip levels",
-                format.wire_name(),
-                if *cube { "cube" } else { "texture" }
-            ),
+                shape,
+            } => match shape {
+                crate::core::rhi::TextureShape::Volume { depth } => write!(
+                    formatter,
+                    "{width}x{height}x{depth} {} volume",
+                    format.wire_name()
+                ),
+                crate::core::rhi::TextureShape::Cube => write!(
+                    formatter,
+                    "{width}x{height} {} cube of {mip_level_count} mip levels",
+                    format.wire_name()
+                ),
+                crate::core::rhi::TextureShape::Flat => write!(
+                    formatter,
+                    "{width}x{height} {} texture of {mip_level_count} mip levels",
+                    format.wire_name()
+                ),
+            },
         }
     }
 }

@@ -104,6 +104,47 @@ pub(crate) enum GpuSurfaceGeometry {
     TensorStorageBuffer(streamlib::sdk::rhi::TensorStorageBufferLayout),
 }
 
+/// What an acquired texture's image is: one flat image, a cube's six faces,
+/// or a volume of `depth` slices. A cube or a volume stays in the parent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AcquiredTextureShape {
+    Flat,
+    Cube,
+    Volume { depth: u32 },
+}
+
+impl AcquiredTextureShape {
+    /// The shape `cube` and `depth` name, refused when they name both.
+    pub(crate) fn of(cube: bool, depth: Option<u32>) -> pyo3::PyResult<Self> {
+        match (cube, depth) {
+            (false, None) => Ok(Self::Flat),
+            (true, None) => Ok(Self::Cube),
+            (false, Some(depth)) => Ok(Self::Volume { depth }),
+            (true, Some(_)) => Err(pyo3::exceptions::PyValueError::new_err(
+                "a texture is a cube or a volume of `depth` slices, not both",
+            )),
+        }
+    }
+
+    /// Write the shape onto an acquire op: nothing for a flat image, which the
+    /// wire reads as the default.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn write_onto_escalate_op(
+        self,
+        op: &pyo3::Bound<'_, pyo3::types::PyDict>,
+    ) -> pyo3::PyResult<()> {
+        use pyo3::types::PyDictMethods as _;
+        match self {
+            Self::Flat => Ok(()),
+            Self::Cube => op.set_item("texture_shape", "cube"),
+            Self::Volume { depth } => {
+                op.set_item("texture_shape", "volume")?;
+                op.set_item("depth", depth)
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct NodeOutputPoolRequest<'pool_key> {
     pub(crate) pool_key: &'pool_key str,

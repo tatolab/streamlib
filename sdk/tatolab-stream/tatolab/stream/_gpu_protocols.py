@@ -54,6 +54,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         usage: list[str],
         mip_level_count: int = 1,
         cube: bool = False,
+        depth: int | None = None,
     ) -> GpuSurfaceHandle:
         """A one-off device texture, named by the surface id the engine minted.
 
@@ -85,6 +86,12 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `height` must match. A cube stays in the engine the same way: a draw
         renders into one face of one level (`color_target_array_layers`), and
         a kernel samples it by direction through a `SamplerCube`.
+
+        `depth` makes the texture a volume of `depth` slices, each `width` x
+        `height`, with one mip level, such as a colour transform's 3D lookup
+        table. A volume stays in the engine the same way: a draw renders into
+        one slice (`color_target_array_layers`), and a kernel samples it in
+        three dimensions through a `Sampler3D`.
         """
         ...
 

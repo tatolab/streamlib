@@ -54,8 +54,8 @@ impl VulkanCommandBuffer {
         };
         if src.mip_level_count() > 1
             || dst.mip_level_count() > 1
-            || src.array_layer_count() > 1
-            || dst.array_layer_count() > 1
+            || src.shape() != crate::core::rhi::TextureShape::Flat
+            || dst.shape() != crate::core::rhi::TextureShape::Flat
         {
             return;
         }

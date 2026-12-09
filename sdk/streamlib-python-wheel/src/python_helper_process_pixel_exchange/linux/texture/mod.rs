@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
 use std::os::fd::{IntoRawFd as _, OwnedFd, RawFd};
 use std::sync::Arc;
 
@@ -395,7 +396,7 @@ impl HelperProcessGpuExchangeClient {
         wire_format_name: &str,
         usage: &[String],
         mip_level_count: u32,
-        cube: bool,
+        shape: AcquiredTextureShape,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperAcquiredTexture> {
         let op = PyDict::new(python);
@@ -408,10 +409,7 @@ impl HelperProcessGpuExchangeClient {
         if mip_level_count != 1 {
             op.set_item("mip_level_count", mip_level_count)?;
         }
-        // The wire reads an absent texture_shape as one flat image.
-        if cube {
-            op.set_item("texture_shape", "cube")?;
-        }
+        shape.write_onto_escalate_op(&op)?;
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;

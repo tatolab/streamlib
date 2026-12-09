@@ -174,7 +174,7 @@ fn textures_kept_in_the_engine_are_counted_but_never_capped() {
         height: 2048,
         format: TextureFormat::Rgba8Unorm,
         mip_level_count: 12,
-        cube: false,
+        shape: crate::core::rhi::TextureShape::Flat,
     };
     let past_the_cap = ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE * 4;
     for _ in 0..past_the_cap {

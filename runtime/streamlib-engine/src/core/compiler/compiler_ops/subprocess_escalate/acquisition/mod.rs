@@ -117,6 +117,7 @@ pub(super) fn handle_acquire_texture(
         height,
         format,
         mip_level_count,
+        depth,
         node_output_pool,
         texture_shape,
         usage,
@@ -147,9 +148,27 @@ pub(super) fn handle_acquire_texture(
             message,
         });
     }
-    let shape = match texture_shape {
-        None | Some(EscalateRequestAcquireTextureShape::Flat) => TextureShape::Flat,
-        Some(EscalateRequestAcquireTextureShape::Cube) => TextureShape::Cube,
+    let shape = match (texture_shape, depth) {
+        (None | Some(EscalateRequestAcquireTextureShape::Flat), None) => TextureShape::Flat,
+        (Some(EscalateRequestAcquireTextureShape::Cube), None) => TextureShape::Cube,
+        (Some(EscalateRequestAcquireTextureShape::Volume), Some(depth)) => {
+            TextureShape::Volume { depth }
+        }
+        (Some(EscalateRequestAcquireTextureShape::Volume), None) => {
+            return EscalateResponse::Err(EscalateResponseErr {
+                request_id: rid,
+                message: "a volume texture names its depth, how many slices it has".to_string(),
+            });
+        }
+        (_, Some(depth)) => {
+            return EscalateResponse::Err(EscalateResponseErr {
+                request_id: rid,
+                message: format!(
+                    "depth {depth} names a volume's slices, and this texture is no volume; ask \
+                     for texture_shape volume"
+                ),
+            });
+        }
     };
     let mip_level_count = match refuse_a_mip_chain_or_cube_the_acquire_cannot_take(
         mip_level_count,
@@ -168,13 +187,13 @@ pub(super) fn handle_acquire_texture(
         None => registry
             .acquire_a_one_off_for_the_helper_counted_under_its_shape(
                 sandbox,
-                if mip_level_count > 1 || shape == TextureShape::Cube {
+                if mip_level_count > 1 || shape != TextureShape::Flat {
                     OneOffAcquisitionShape::TextureKeptInTheEngine {
                         width,
                         height,
                         format: parsed_format,
                         mip_level_count,
-                        cube: shape == TextureShape::Cube,
+                        shape,
                     }
                 } else {
                     OneOffAcquisitionShape::Texture {
@@ -523,10 +542,10 @@ pub(super) fn refuse_a_mip_chain_or_cube_the_acquire_cannot_take(
              output pool"
         ));
     }
-    if shape == TextureShape::Cube && from_a_node_output_pool {
+    if shape != TextureShape::Flat && from_a_node_output_pool {
         return Err(
-            "a cube texture stays in the parent, where kernels render into its faces and \
-             sample it by direction, and is never published, so it comes from acquire_texture, \
+            "a cube or volume texture stays in the parent, where kernels render into its faces \
+             or slices and sample it, and is never published, so it comes from acquire_texture, \
              not a node output pool"
                 .to_string(),
         );
