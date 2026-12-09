@@ -24,8 +24,8 @@
       },
       "fetch": [
         {
-          "url": "TBD",
-          "sha256": "TBD"
+          "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/scenes/chess-8e0c2e577529.zip",
+          "sha256": "8e0c2e5775296e70986c380d470b4f09da4164effbf96396c110d5e7d97d23be"
         }
       ],
       "wrap": {
@@ -41,19 +41,38 @@
           "focal_length": 35.31,
           "horizontal_aperture": 36.0,
           "vertical_aperture": 20.25,
-          "clipping_range": [0.01, 100.0]
+          "clipping_range": [
+            0.01,
+            100.0
+          ]
         }
       },
       "shots": [
         {
           "name": "board",
-          "translate": [0.62, 0.42, 0.62],
-          "rotateXYZ": [-23.98, 45.0, 0.0]
+          "translate": [
+            0.62,
+            0.42,
+            0.62
+          ],
+          "rotateXYZ": [
+            -23.98,
+            45.0,
+            0.0
+          ]
         },
         {
           "name": "kings",
-          "translate": [0.05, 0.1, 0.5],
-          "rotateXYZ": [-2.79, 13.13, 0.0],
+          "translate": [
+            0.05,
+            0.1,
+            0.5
+          ],
+          "rotateXYZ": [
+            -2.79,
+            13.13,
+            0.0
+          ],
           "focalLength": 37.79
         }
       ],
@@ -84,19 +103,38 @@
           "focal_length": 24.44,
           "horizontal_aperture": 36.0,
           "vertical_aperture": 20.25,
-          "clipping_range": [0.1, 1000.0]
+          "clipping_range": [
+            0.1,
+            1000.0
+          ]
         }
       },
       "shots": [
         {
           "name": "street",
-          "translate": [-29.0, 1.7, -18.0],
-          "rotateXYZ": [3.23, -122.2, 0.0]
+          "translate": [
+            -29.0,
+            1.7,
+            -18.0
+          ],
+          "rotateXYZ": [
+            3.23,
+            -122.2,
+            0.0
+          ]
         },
         {
           "name": "terrace",
-          "translate": [-16.0, 1.6, -9.0],
-          "rotateXYZ": [1.67, -112.83, 0.0],
+          "translate": [
+            -16.0,
+            1.6,
+            -9.0
+          ],
+          "rotateXYZ": [
+            1.67,
+            -112.83,
+            0.0
+          ],
           "focalLength": 21.71
         }
       ],
@@ -120,34 +158,57 @@
         },
         {
           "url": "https://dpel-assets.aswf.io/usd-alab/alab-techvars.v2.2.0.zip",
-          "sha256": "d142891ed4ad2365f8dd6b583e9dac88982131d7709dd8e6f6bc0f1516007ec6"
+          "sha256": "d142891ed4ad2365f8dd6b583e9dac88982131d7709dd8e6f6bc0f1516007ec6",
+          "into": "ALab",
+          "strip_leading_directory": true
         },
         {
           "url": "https://dpel-assets.aswf.io/usd-alab/alab-cameras.v2.2.0.zip",
-          "sha256": "970cc9f69567fb880f48af737e1c06fdd5b2ef14feb40f902173629bc5d4c9f4"
+          "sha256": "970cc9f69567fb880f48af737e1c06fdd5b2ef14feb40f902173629bc5d4c9f4",
+          "into": "ALab"
         }
       ],
       "wrap": {
-        "entry": "entry.usda",
+        "entry": "ALab/entry.usda",
+        "prim": "/root",
         "up_axis": "Y",
         "meters_per_unit": 0.01,
         "camera": {
           "focal_length": 15.06,
           "horizontal_aperture": 36.0,
           "vertical_aperture": 20.25,
-          "clipping_range": [0.05, 500.0]
+          "clipping_range": [
+            0.05,
+            500.0
+          ]
         }
       },
       "shots": [
         {
           "name": "lab",
-          "translate": [2.7842, 1.4301, 1.4564],
-          "rotateXYZ": [-1.847, -4.052, 4.42]
+          "translate": [
+            2.7842,
+            1.4301,
+            1.4564
+          ],
+          "rotateXYZ": [
+            -1.847,
+            -4.052,
+            4.42
+          ]
         },
         {
           "name": "bench",
-          "translate": [1.0337, 1.2868, 0.6974],
-          "rotateXYZ": [-3.759, -30.667, 6.762],
+          "translate": [
+            1.0337,
+            1.2868,
+            0.6974
+          ],
+          "rotateXYZ": [
+            -3.759,
+            -30.667,
+            6.762
+          ],
           "focalLength": 34.97
         }
       ],

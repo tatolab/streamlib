@@ -48,6 +48,7 @@ fn z_up_wrap() -> SceneWrap {
         environment: Some(WrapEnvironment {
             texture: "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr".to_owned(),
             intensity: 1.0,
+            in_scene: false,
         }),
         camera: WrapCamera {
             focal_length: 35.31,
@@ -158,6 +159,7 @@ fn a_later_archive_unpacks_over_an_earlier_ones_files() {
     let archive = |strip_leading_directory| FetchedArchive {
         url: String::new(),
         sha256: String::new(),
+        parts: Vec::new(),
         into: String::new(),
         strip_leading_directory,
     };

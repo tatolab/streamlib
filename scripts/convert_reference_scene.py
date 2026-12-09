@@ -20,6 +20,7 @@ source's SHA-256, this script's SHA-256 and every setting.
 import argparse
 import hashlib
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -71,11 +72,14 @@ def resave_the_dds_images_as_png():
         if not image.filepath.lower().endswith(".dds"):
             continue
         png = folder / (Path(bpy.path.abspath(image.filepath)).stem + ".png")
+        # An image the import has not read yet holds no pixels to save; reading it from its DDS
+        # has to come before its path names the PNG.
+        image.update()
         image.filepath_raw = str(png)
         image.file_format = "PNG"
         image.save()
         resaved.append(png.name)
-    return sorted(resaved)
+    return folder, sorted(resaved)
 
 
 def set_the_suns(strength):
@@ -103,10 +107,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     imported_with = import_the_source(source)
-    resaved = resave_the_dds_images_as_png()
+    scratch, resaved = resave_the_dds_images_as_png()
     suns = set_the_suns(options.sun_strength) if options.sun_strength is not None else None
     usd = out / "scene.usda"
     bpy.ops.wm.usd_export(filepath=str(usd), **USD_EXPORT_SETTINGS)
+    shutil.rmtree(scratch)
 
     record = {
         "blender": {

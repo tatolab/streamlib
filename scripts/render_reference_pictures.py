@@ -185,11 +185,26 @@ def light_the_world_from_the_dome(stage, notes):
         notes.append("the scene has no DomeLight, so the world is black")
         return None
     if len(domes) > 1:
-        raise SystemExit(f"expected at most one DomeLight, found {len(domes)}")
+        notes.append(
+            f"the scene has {len(domes)} DomeLights and Blender one world: the world is "
+            f"{domes[0].GetPath()}, and {[str(dome.GetPath()) for dome in domes[1:]]} are left out"
+        )
     dome = UsdLux.DomeLight(domes[0])
     intensity = dome.GetIntensityAttr().Get() * 2.0 ** (dome.GetExposureAttr().Get() or 0.0)
     color = tuple(dome.GetColorAttr().Get())
     texture = dome.GetTextureFileAttr().Get()
+    if texture is None or not texture.resolvedPath:
+        world = bpy.data.worlds.new("Environment")
+        world.use_nodes = True
+        background = world.node_tree.nodes["Background"]
+        background.inputs["Color"].default_value = (*color, 1.0)
+        background.inputs["Strength"].default_value = intensity
+        bpy.context.scene.world = world
+        notes.append(
+            f"{domes[0].GetPath()} shows no picture, so the world is its colour {color} at "
+            f"strength {intensity:g}"
+        )
+        return {"prim": str(domes[0].GetPath()), "strength": intensity, "color": color}
     texture_path = Path(texture.resolvedPath)
 
     world = bpy.data.worlds.new("Environment")

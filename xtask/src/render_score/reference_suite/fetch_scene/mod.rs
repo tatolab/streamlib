@@ -38,6 +38,10 @@ pub struct RenderScoreFetchSceneArguments {
 pub struct FetchedArchive {
     pub url: String,
     pub sha256: String,
+    /// The parts the archive is published in, joined in order, when it is too big to publish
+    /// whole; `url` then only names it.
+    #[serde(default)]
+    pub parts: Vec<ArchivePart>,
     /// Where under the scene's directory it unpacks; the directory itself when empty.
     #[serde(default)]
     pub into: String,
@@ -45,6 +49,13 @@ pub struct FetchedArchive {
     /// everything in.
     #[serde(default)]
     pub strip_leading_directory: bool,
+}
+
+/// One part of an archive published in parts.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ArchivePart {
+    pub url: String,
+    pub sha256: String,
 }
 
 /// How a fetched scene is wrapped: what the wrapper references, the frame it turns the scene
@@ -65,12 +76,26 @@ pub struct SceneWrap {
     pub camera: WrapCamera,
 }
 
-/// A dome light showing a picture from the tree, copied beside the wrapper.
+/// A dome light showing a picture: one from the tree, copied beside the wrapper, or one the
+/// scene's archives bring.
 #[derive(Debug, Clone, Deserialize)]
 pub struct WrapEnvironment {
-    /// The picture, from the repository root.
+    /// The picture, from the repository root, or from the scene's directory when `in_scene`.
     pub texture: String,
     pub intensity: f64,
+    #[serde(default)]
+    pub in_scene: bool,
+}
+
+impl WrapEnvironment {
+    /// The picture's path from the wrapper.
+    fn path_from_the_wrapper(&self) -> Result<&str> {
+        if self.in_scene {
+            Ok(&self.texture)
+        } else {
+            file_name_of(&self.texture)
+        }
+    }
 }
 
 /// The wrapper camera's lens, in millimetres, and its clipping range in metres.
@@ -134,7 +159,11 @@ pub fn fetch_the_scene(repository_root: &Path, scene: &SuiteScene) -> Result<Pat
         std::fs::write(&record_path, &wanted_record)
             .with_context(|| format!("writing {}", record_path.display()))?;
     }
-    if let Some(environment) = &wrap.environment {
+    if let Some(environment) = wrap
+        .environment
+        .as_ref()
+        .filter(|environment| !environment.in_scene)
+    {
         let texture = repository_root.join(&environment.texture);
         let copy = directory.join(file_name_of(&environment.texture)?);
         std::fs::copy(&texture, &copy)
@@ -165,7 +194,31 @@ fn download_checked(archive: &FetchedArchive, downloads: &Path) -> Result<PathBu
         return Ok(local_path);
     }
     let partial_path = local_path.with_extension("partial");
-    println!("downloading {}", archive.url);
+    if archive.parts.is_empty() {
+        curl(&archive.url, &partial_path)?;
+    } else {
+        let mut joined = std::fs::File::create(&partial_path)
+            .with_context(|| format!("creating {}", partial_path.display()))?;
+        for part in &archive.parts {
+            let part_path = local_path.with_extension("part");
+            curl(&part.url, &part_path)?;
+            ensure_it_hashes_to(&part_path, &part.sha256, &part.url)?;
+            let mut part_file = std::fs::File::open(&part_path)
+                .with_context(|| format!("opening {}", part_path.display()))?;
+            std::io::copy(&mut part_file, &mut joined)
+                .with_context(|| format!("joining {} onto {}", part.url, partial_path.display()))?;
+            std::fs::remove_file(&part_path)
+                .with_context(|| format!("removing {}", part_path.display()))?;
+        }
+    }
+    ensure_it_hashes_to(&partial_path, &archive.sha256, &archive.url)?;
+    std::fs::rename(&partial_path, &local_path)
+        .with_context(|| format!("moving the download to {}", local_path.display()))?;
+    Ok(local_path)
+}
+
+fn curl(url: &str, to: &Path) -> Result<()> {
+    println!("downloading {url}");
     let status = std::process::Command::new("curl")
         .args([
             "--fail",
@@ -176,25 +229,21 @@ fn download_checked(archive: &FetchedArchive, downloads: &Path) -> Result<PathBu
             "3",
             "--output",
         ])
-        .arg(&partial_path)
-        .arg(&archive.url)
+        .arg(to)
+        .arg(url)
         .status()
         .context("running curl")?;
+    anyhow::ensure!(status.success(), "curl could not download {url} ({status})");
+    Ok(())
+}
+
+fn ensure_it_hashes_to(path: &Path, sha256: &str, what: &str) -> Result<()> {
+    let found = sha256_of_file(path)?;
     anyhow::ensure!(
-        status.success(),
-        "curl could not download {} ({status})",
-        archive.url
+        found.eq_ignore_ascii_case(sha256),
+        "{what} hashes to {found}, not the suite's SHA-256 {sha256}"
     );
-    let downloaded_sha256 = sha256_of_file(&partial_path)?;
-    anyhow::ensure!(
-        downloaded_sha256.eq_ignore_ascii_case(&archive.sha256),
-        "{} hashes to {downloaded_sha256}, not the suite's SHA-256 {}",
-        archive.url,
-        archive.sha256
-    );
-    std::fs::rename(&partial_path, &local_path)
-        .with_context(|| format!("moving the download to {}", local_path.display()))?;
-    Ok(local_path)
+    Ok(())
 }
 
 fn unpack(zip_path: &Path, archive: &FetchedArchive, into: &Path) -> Result<()> {
@@ -315,7 +364,7 @@ pub fn wrapper_layer(scene: &SuiteScene, wrap: &SceneWrap) -> Result<String> {
         writeln!(
             layer,
             "        asset inputs:texture:file = @./{}@",
-            file_name_of(&environment.texture)?
+            environment.path_from_the_wrapper()?
         )?;
         writeln!(layer, "    }}")?;
     }
