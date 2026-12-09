@@ -667,11 +667,10 @@ impl DrawingTextures {
     }
 
     /// `drawing` laid out as the vertices and textures the shaders read, keeping `earlier`'s
-    /// deformations when it holds its
-    /// blend shapes' offsets and skins' joints, and its vertices when they hold its corners:
-    /// the deformations without laying them out again when they were laid out from the same
-    /// geometry generation, and the vertices when they were laid out from the same geometry
-    /// generation drawing the same grids.
+    /// deformations when they hold its blend shapes' offsets and skins' joints, and its vertices
+    /// when they hold its corners: the deformations without laying them out again when they were
+    /// laid out from the same geometry generation, and the vertices when they were laid out from
+    /// the same geometry generation drawing the same grids.
     pub fn of(drawing: &SceneDrawing, earlier: EarlierLayout) -> Self {
         let EarlierLayout {
             deformations: earlier_deformations,
@@ -953,7 +952,6 @@ impl DrawingTextures {
     }
 }
 
-#[cfg(test)]
 #[cfg(test)]
 mod face_grid_tests;
 #[cfg(test)]

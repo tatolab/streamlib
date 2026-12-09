@@ -592,47 +592,83 @@ pub(super) fn require_declared_push_constant_size(
     Ok(())
 }
 
-/// One dispatch's bindings as the wire carries them, each resolved by the kind
-/// the shaders declare it.
-///
-/// `wire_target_field_name` is the wire's own name for the bound resource —
-/// `surface_uuid` on a graphics draw, `target_id` everywhere else. An
-/// `acceleration_structure` binding resolves through its own registry rather
-/// than through a surface, so it is the one kind that takes a different handle.
-///
-/// With `texture_arrays`, a binding the shaders declare as an array of textures,
-/// `Sampler2D textures[n]`, takes a list or tuple of textures, one per element in
-/// order, each sent as its own entry naming its `element`; the host refuses a
-/// list of any other length than the array's.
+/// The op a run's bindings are sent in, which names the bound resource's wire
+/// field and says whether a binding may be an array of textures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WireBindingsOf {
+    /// A graphics draw: the resource is its `surface_uuid`, and a binding the
+    /// shaders declare as an array of textures, `Sampler2D textures[n]`, takes
+    /// a list or tuple of textures, one per element in order, each sent as its
+    /// own entry naming its `element`; the host refuses a list of any other
+    /// length than the array's.
+    GraphicsDraw,
+    /// A compute dispatch or a trace: the resource is its `target_id`, and each
+    /// binding takes one resource.
+    DispatchOrTrace,
+}
+
+impl WireBindingsOf {
+    fn target_field_name(self) -> &'static str {
+        match self {
+            Self::GraphicsDraw => "surface_uuid",
+            Self::DispatchOrTrace => "target_id",
+        }
+    }
+}
+
+/// One wire binding entry: the bound resource under `target_field_name`, the
+/// binding's name and kind, and the element of an array it fills, if any.
+fn push_wire_binding(
+    wire_bindings: &Bound<'_, PyList>,
+    target_field_name: &str,
+    target_id: String,
+    name: &str,
+    kind: &str,
+    element: Option<usize>,
+) -> PyResult<()> {
+    let entry = PyDict::new(wire_bindings.py());
+    entry.set_item(target_field_name, target_id)?;
+    entry.set_item("name", name)?;
+    entry.set_item("kind", kind)?;
+    if let Some(element) = element {
+        entry.set_item("element", element)?;
+    }
+    wire_bindings.append(entry)
+}
+
+/// One run's bindings as the wire carries them, each resolved by the kind the
+/// shaders declare it, in the shape `of` names. An `acceleration_structure`
+/// binding resolves through its own registry rather than through a surface, so
+/// it is the one kind that takes a different handle.
 pub(super) fn supplied_kernel_bindings_to_wire<'py>(
     python: Python<'py>,
     reflected: &[ReflectedKernelBinding],
     supplied: &Bound<'py, PyDict>,
-    wire_target_field_name: &str,
-    texture_arrays: bool,
+    of: WireBindingsOf,
 ) -> PyResult<Bound<'py, PyList>> {
     let wire_bindings = PyList::empty(python);
+    let target_field_name = of.target_field_name();
     for (name, bound_to) in supplied.iter() {
         let name: String = name.extract()?;
-        let kind = reflected_kind_of_binding(reflected, &name)?.to_string();
-        if bound_to.is_instance_of::<PyList>() || bound_to.is_instance_of::<pyo3::types::PyTuple>() {
-            if !texture_arrays {
+        let kind = reflected_kind_of_binding(reflected, &name)?;
+        if bound_to.is_instance_of::<PyList>() || bound_to.is_instance_of::<pyo3::types::PyTuple>()
+        {
+            if of != WireBindingsOf::GraphicsDraw {
                 return Err(PyTypeError::new_err(format!(
                     "binding {name:?} was given a list; this kernel binds one resource per \
                      binding, so pass the one resource"
                 )));
             }
             for (element, texture) in bound_to.try_iter()?.enumerate() {
-                let texture = texture?;
-                let entry = PyDict::new(python);
-                entry.set_item(
-                    wire_target_field_name,
-                    bound_surface_id(&format!("{name}[{element}]"), &texture)?,
+                let target_id = bound_surface_id(&format!("{name}[{element}]"), &texture?)?;
+                push_wire_binding(
+                    &wire_bindings,
+                    target_field_name,
+                    target_id,
+                    &name,
+                    kind,
+                    Some(element),
                 )?;
-                entry.set_item("name", &name)?;
-                entry.set_item("kind", &kind)?;
-                entry.set_item("element", element)?;
-                wire_bindings.append(entry)?;
             }
             continue;
         }
@@ -641,11 +677,14 @@ pub(super) fn supplied_kernel_bindings_to_wire<'py>(
         } else {
             bound_surface_id(&name, &bound_to)?
         };
-        let entry = PyDict::new(python);
-        entry.set_item(wire_target_field_name, target_id)?;
-        entry.set_item("name", name)?;
-        entry.set_item("kind", kind)?;
-        wire_bindings.append(entry)?;
+        push_wire_binding(
+            &wire_bindings,
+            target_field_name,
+            target_id,
+            &name,
+            kind,
+            None,
+        )?;
     }
     Ok(wire_bindings)
 }

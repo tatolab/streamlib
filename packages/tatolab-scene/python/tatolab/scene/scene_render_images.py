@@ -49,6 +49,15 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 
 
+def textures_drawn_without(textures: Any) -> "list[tuple[str, str]]":
+    """Every texture `textures` is drawn without, as `(path, why)`: each one that could not be
+    read, and each past the first `MOST_IMAGES` its materials and lights read."""
+    most = _native.DrawingTextures.MOST_IMAGES
+    unreadable = [(texture, f"it cannot read ({reason})") for texture, reason in textures.unreadable_textures]
+    past = [(texture, f"past the first {most} its materials and lights read") for texture in textures.image_paths[most:]]
+    return unreadable + past
+
+
 def full_mip_chain(width: int, height: int) -> int:
     """How many mip levels an image of `width` x `height` has, halving it down to one texel."""
     return max(width, height).bit_length()

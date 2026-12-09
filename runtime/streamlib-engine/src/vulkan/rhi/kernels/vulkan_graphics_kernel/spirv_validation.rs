@@ -8,6 +8,7 @@ use crate::core::rhi::{
     GraphicsShaderStageFlags, reflect_spirv_without_what_rspirv_refuses,
     refuse_a_binding_the_shader_left_unnamed, refuse_a_descriptor_set_other_than_set_0,
     refuse_one_binding_name_that_identifies_two_slots,
+    refuse_one_binding_slot_two_stages_size_differently,
     refuse_one_binding_slot_two_stages_spell_differently, resource_count_of_binding,
 };
 use crate::core::{Error, Result};
@@ -78,13 +79,14 @@ pub(super) fn validate_against_spirv(
                         descriptor.label, entry.0, info.ty, stage.stage
                     )));
                 }
-                if entry.3 != count {
-                    return Err(Error::GpuError(format!(
-                        "Graphics kernel '{}': binding {binding} (`{}`) holds {} resources in one \
-                         stage and {count} in {:?}",
-                        descriptor.label, entry.2, entry.3, stage.stage
-                    )));
-                }
+                refuse_one_binding_slot_two_stages_size_differently(
+                    &kernel_kind_label,
+                    stage.stage,
+                    binding,
+                    &entry.2,
+                    entry.3,
+                    count,
+                )?;
                 refuse_one_binding_slot_two_stages_spell_differently(
                     &kernel_kind_label,
                     stage.stage,
@@ -139,13 +141,7 @@ pub(super) fn validate_against_spirv(
                 descriptor.label, spec.binding, spec.count, merged_entry.2, merged_entry.3
             )));
         }
-        if spec.count != 1 && spec.kind != GraphicsBindingKind::SampledTexture {
-            return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': binding {} is an array of {} {:?} resources; only a \
-                 sampled texture binding may be an array",
-                descriptor.label, spec.binding, spec.count, spec.kind
-            )));
-        }
+        spec.refuse_an_array_of_a_kind_that_cannot_be_one(&kernel_kind_label)?;
         if let Some(declared_name) = spec.name.as_deref()
             && declared_name != merged_entry.2
         {

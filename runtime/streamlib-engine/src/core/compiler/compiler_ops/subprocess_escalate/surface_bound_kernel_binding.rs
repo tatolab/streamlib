@@ -145,22 +145,24 @@ pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
         let Some(name) = declaration.name else {
             continue;
         };
-        if !seen.contains(&(name, 0)) {
-            return Err(Error::GpuError(format!(
+        let Some(missing) =
+            (0..declaration.count).find(|&element| !seen.contains(&(name, element)))
+        else {
+            continue;
+        };
+        return Err(Error::GpuError(if missing == 0 {
+            format!(
                 "binding `{name}` was not supplied; bindings do not persist between \
                  {invocation_noun}s, so every {invocation_noun} supplies all of {}",
                 kernel_declares()
-            )));
-        }
-        if let Some(missing) =
-            (1..declaration.count).find(|&element| !seen.contains(&(name, element)))
-        {
-            return Err(Error::GpuError(format!(
+            )
+        } else {
+            format!(
                 "binding `{name}` is an array of {} and its element {missing} was not supplied; \
                  every {invocation_noun} supplies a texture for each element",
                 declaration.count
-            )));
-        }
+            )
+        }));
     }
 
     let mut planned = Vec::with_capacity(supplied.len());

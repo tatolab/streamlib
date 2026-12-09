@@ -220,12 +220,7 @@ impl VulkanGraphicsKernelInner {
         element: u32,
         texture: &Texture,
     ) -> Result<()> {
-        self.expect_kind(binding, GraphicsBindingKind::SampledTexture)?;
-        let spec = self
-            .bindings
-            .iter()
-            .find(|spec| spec.binding == binding)
-            .expect("expect_kind found it");
+        let spec = self.expect_kind(binding, GraphicsBindingKind::SampledTexture)?;
         if element >= spec.count {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': binding {binding} holds {} textures, so it has no element \
@@ -407,7 +402,13 @@ impl VulkanGraphicsKernelInner {
         format!("Graphics kernel '{}' binding {binding}", self.label)
     }
 
-    fn expect_kind(&self, binding: u32, expected: GraphicsBindingKind) -> Result<()> {
+    /// The spec of `binding`, refused when the kernel declares none there or
+    /// declares it as another kind than `expected`.
+    fn expect_kind(
+        &self,
+        binding: u32,
+        expected: GraphicsBindingKind,
+    ) -> Result<&GraphicsBindingSpec> {
         let spec = self
             .bindings
             .iter()
@@ -424,7 +425,7 @@ impl VulkanGraphicsKernelInner {
                 self.label, spec.kind
             )));
         }
-        Ok(())
+        Ok(spec)
     }
 
     fn with_slot<R>(

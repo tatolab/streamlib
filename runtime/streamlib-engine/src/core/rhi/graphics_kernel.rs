@@ -297,6 +297,19 @@ impl GraphicsBindingSpec {
         self.count = count;
         self
     }
+
+    /// Refuse this binding when it is an array of a kind that cannot be one:
+    /// only a sampled texture binding may be an array.
+    pub fn refuse_an_array_of_a_kind_that_cannot_be_one(&self, kernel_label: &str) -> Result<()> {
+        if self.count == 1 || self.kind == GraphicsBindingKind::SampledTexture {
+            return Ok(());
+        }
+        Err(crate::core::Error::GpuError(format!(
+            "{kernel_label}: binding {} is an array of {} {:?} resources; only a sampled texture \
+             binding may be an array",
+            self.binding, self.count, self.kind
+        )))
+    }
 }
 
 /// Push-constant range declaration. Set `size = 0` to opt out.
@@ -789,16 +802,6 @@ pub fn derive_bindings_from_spirv_multistage(
         stage_to_flag,
         spirv_type_to_kind,
     )?;
-    if let Some(array) = derived
-        .iter()
-        .find(|binding| binding.count != 1 && binding.kind != GraphicsBindingKind::SampledTexture)
-    {
-        return Err(crate::core::Error::GpuError(format!(
-            "Graphics kernel: binding {} (`{}`) is an array of {} {:?} resources; only a sampled \
-             texture binding may be an array",
-            array.binding, array.name, array.count, array.kind
-        )));
-    }
     Ok((
         derived
             .into_iter()
@@ -810,7 +813,11 @@ pub fn derive_bindings_from_spirv_multistage(
                 sampler: None,
                 count: binding.count,
             })
-            .collect(),
+            .map(|spec| {
+                spec.refuse_an_array_of_a_kind_that_cannot_be_one("Graphics kernel")
+                    .map(|()| spec)
+            })
+            .collect::<Result<Vec<_>>>()?,
         GraphicsPushConstants {
             size: push_constants.size,
             stages: push_constants.stages,

@@ -290,15 +290,6 @@ fn float_bytes(floats: &[f32]) -> Vec<u8> {
         .collect()
 }
 
-/// The texture format `texels` are uploaded into: `rgba8_unorm`, or `rgba16_float` for floats.
-fn texture_format_name(texels: &TextureTexels) -> &'static str {
-    if texels.is_float() {
-        "rgba16_float"
-    } else {
-        "rgba8_unorm"
-    }
-}
-
 /// `texels` as the bytes they are uploaded as, a float's little-endian.
 fn texels_as_bytes<'py>(python: Python<'py>, texels: &TextureTexels) -> Bound<'py, PyBytes> {
     match texels {
@@ -487,11 +478,7 @@ impl PyDrawingTextures {
     /// or `rgba16_float`. Raises `IndexError` for an index past the images.
     fn image(&self, index: usize) -> PyResult<(u32, u32, &'static str)> {
         let image = self.image_at(index)?;
-        Ok((
-            image.width,
-            image.height,
-            texture_format_name(&image.texels),
-        ))
+        Ok((image.width, image.height, image.texels.format_name()))
     }
 
     /// Image `index`'s texels, row by row from the top, in the format `image` names, a float's
@@ -521,7 +508,7 @@ impl PyDrawingTextures {
                 texture.path.clone(),
                 texture.width,
                 texture.height,
-                texture_format_name(&texture.texels),
+                texture.texels.format_name(),
                 environment.into_the_image.concat(),
             )
         })

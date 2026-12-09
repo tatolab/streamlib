@@ -55,7 +55,7 @@ from tatolab.stream import (
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
-from .scene_render_images import IMAGES_BINDING, ImageKernels
+from .scene_render_images import IMAGES_BINDING, ImageKernels, textures_drawn_without
 from .scene_render_environment import (
     SPECULAR_BINDING,
     TRILINEAR,
@@ -640,20 +640,10 @@ def SceneRender(
             **area_lit_by,
         }
         opened.framed = framed
-        for texture, reason in textures.unreadable_textures:
+        for texture, why in textures_drawn_without(textures):
             if texture not in warned_unreadable:
                 warned_unreadable.add(texture)
-                log.warning(
-                    f"Scene Render draws without the texture it cannot read: {texture}: {reason}"
-                )
-        most_images = _native.DrawingTextures.MOST_IMAGES
-        for texture in list(textures.image_paths)[most_images:]:
-            if texture not in warned_unreadable:
-                warned_unreadable.add(texture)
-                log.warning(
-                    f"Scene Render draws without the texture past the first {most_images} its "
-                    f"materials and lights read: {texture}"
-                )
+                log.warning(f"Scene Render draws without the texture {why}: {texture}")
 
     def mesh_drawn_at(
         gpu: Any,

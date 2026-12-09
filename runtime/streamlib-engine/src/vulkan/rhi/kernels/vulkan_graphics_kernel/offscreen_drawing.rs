@@ -324,20 +324,21 @@ impl VulkanGraphicsKernelInner {
         };
 
         for spec in &self.bindings {
-            if !pending.bindings.contains_key(&(spec.binding, 0)) {
-                return Err(Error::GpuError(format!(
-                    "Graphics kernel '{}': binding {} ({:?}) not set before draw",
-                    self.label, spec.binding, spec.kind
-                )));
-            }
-            if let Some(unset) = (1..spec.count)
+            if let Some(unset) = (0..spec.count)
                 .find(|&element| !pending.bindings.contains_key(&(spec.binding, element)))
             {
-                return Err(Error::GpuError(format!(
-                    "Graphics kernel '{}': element {unset} of binding {}, an array of {} \
-                     textures, not set before draw; every element is set",
-                    self.label, spec.binding, spec.count
-                )));
+                return Err(Error::GpuError(if unset == 0 {
+                    format!(
+                        "Graphics kernel '{}': binding {} ({:?}) not set before draw",
+                        self.label, spec.binding, spec.kind
+                    )
+                } else {
+                    format!(
+                        "Graphics kernel '{}': element {unset} of binding {}, an array of {} \
+                         textures, not set before draw; every element is set",
+                        self.label, spec.binding, spec.count
+                    )
+                }));
             }
         }
         if self.push_constant_size > 0 && pending.push_constants.is_empty() {
@@ -636,7 +637,11 @@ impl VulkanGraphicsKernelInner {
                         let Some(BindingResource::SampledImage { view, sampler }) =
                             pending.bindings.get(&(spec.binding, element))
                         else {
-                            unreachable!("every element was checked set to a sampled image")
+                            return Err(Error::GpuError(format!(
+                                "Graphics kernel '{}': element {element} of binding {} holds no \
+                                 sampled texture",
+                                self.label, spec.binding
+                            )));
                         };
                         image_infos.push(
                             vk::DescriptorImageInfo::builder()

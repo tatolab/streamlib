@@ -22,7 +22,8 @@ use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::graphics_draws::GraphicsDrawCall;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
-    encode_lowercase_hex, require_declared_push_constant_size, supplied_kernel_bindings_to_wire,
+    WireBindingsOf, encode_lowercase_hex, require_declared_push_constant_size,
+    supplied_kernel_bindings_to_wire,
 };
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
@@ -220,8 +221,7 @@ impl PythonComputeKernel {
             python,
             &self.reflected_binding_kinds,
             bindings,
-            "target_id",
-            false,
+            WireBindingsOf::DispatchOrTrace,
         )?;
         Ok((wire_bindings, encode_lowercase_hex(push_constants)))
     }
@@ -665,8 +665,7 @@ impl PythonRayTracingKernel {
                 python,
                 &self.reflected_binding_kinds,
                 bindings,
-                "target_id",
-                false,
+                WireBindingsOf::DispatchOrTrace,
             )?;
             self.helper_process_exchange_client.run_ray_tracing_kernel(
                 python,

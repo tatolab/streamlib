@@ -431,6 +431,26 @@ pub(crate) fn resource_count_of_binding<Stage: std::fmt::Debug>(
     }
 }
 
+/// Refuse one binding slot two stages declare as arrays of different lengths,
+/// or one as an array and the other not: the descriptor set layout has one
+/// count for it.
+pub(crate) fn refuse_one_binding_slot_two_stages_size_differently<Stage: std::fmt::Debug>(
+    kernel_kind_label: &str,
+    stage: Stage,
+    binding: u32,
+    name: &str,
+    count_so_far: u32,
+    count: u32,
+) -> Result<()> {
+    if count_so_far == count {
+        return Ok(());
+    }
+    Err(Error::GpuError(format!(
+        "{kernel_kind_label}: binding {binding} (`{name}`) holds {count_so_far} resources in one \
+         stage and {count} in {stage:?}"
+    )))
+}
+
 /// One binding the multi-stage reflection merge found, carrying the shader's
 /// own name for it, every stage that reads it, and how many resources it
 /// holds: 1 for a single resource, `n` for an array `t[n]`.
@@ -525,13 +545,14 @@ where
                     info.name.clone(),
                     count,
                 ));
-                if entry.3 != count {
-                    return Err(Error::GpuError(format!(
-                        "{kernel_kind_label}: binding {binding} (`{}`) holds {} resources in one \
-                         stage and {count} in {stage:?}",
-                        entry.2, entry.3
-                    )));
-                }
+                refuse_one_binding_slot_two_stages_size_differently(
+                    kernel_kind_label,
+                    stage,
+                    binding,
+                    &entry.2,
+                    entry.3,
+                    count,
+                )?;
                 if entry.0 != kind {
                     return Err(Error::GpuError(format!(
                         "{kernel_kind_label}: binding {binding} kind conflict — {:?} vs {kind:?} \
