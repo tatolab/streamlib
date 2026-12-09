@@ -311,6 +311,9 @@ SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
 // The depth a camera background is drawn at: behind everything the far plane keeps.
 static const float BACKGROUND_DEPTH = 0.999999;
 
+// How far below a card's bottom edge its shadow's caster reaches, in the card's units.
+static const float CARD_CASTER_REACH = 1.0;
+
 // The face points wired into Scene Render, three numbers to a point: across and down the video
 // from its top left, as shares of its width and height, and depth from the middle of the points
 // on the scale of across. `flags` counts them.
@@ -563,6 +566,11 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         card_video_size(slot, video_width, video_height);
         position.x *= float(video_width) / float(max(video_height, 1u));
         position += normal * (drawn_as.w * saturate(card_depth(slot, st)));
+        if (drawn_as.z < 0.0 && corner.texture_coordinates.y < 1e-4) {
+            // A shadow's caster carries its bottom row on down, as the person goes on below
+            // where the video cuts them off, so the shadow does not end in the frame's edge.
+            position -= up * CARD_CASTER_REACH;
+        }
         output.card = drawn_as.z > 0.0 ? int(slot) : -int(slot);
     }
     // Row vectors, as USD: a point lands at `p * M`.
