@@ -68,6 +68,7 @@ def test_a_card_s_shadow_is_drawn_every_frame_through_each_tile_from_its_caster_
     colour_kernel = ctx.gpu_full_access.kernels[0]
 
     assert card_shadow_kernel.arguments["color_attachment_formats"] == [CARD_SHADOW_ATLAS_FORMAT]
+    assert card_shadow_kernel.arguments["samplers"] == {}, "its shaders read no material atlas"
     assert len(card_shadow_kernel.draws) == 2, "drawn again each frame, as the video changes"
     draw = card_shadow_kernel.draws[-1]
     assert draw["instance_count"] == 6, "the bulb's six views"

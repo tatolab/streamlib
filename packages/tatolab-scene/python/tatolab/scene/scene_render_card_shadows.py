@@ -35,7 +35,8 @@ class CardShadows:
             color_attachment_formats=[CARD_SHADOW_ATLAS_FORMAT],
             fragment_source=SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG,
             label="scene-render-card-shadows",
-            **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
+            # A caster reads no material, so its shaders declare no `atlas` for a sampler to bind.
+            **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG, "samplers": {}},
         )
         self._atlas: Any = None
         self._depth_attachment: Any = None
