@@ -716,9 +716,10 @@ class GraphicsKernel(Protocol):
 
         `color_target_array_layers` names, one per colour target, the face of
         a cube target the draw renders into, 0 to 5 in the order +X, -X, +Y,
-        -Y, +Z, -Z; without it every target is drawn at layer 0. A target not
-        in `keep` has only that face cleared, and the draw leaves the cube's
-        other faces as they were.
+        -Y, +Z, -Z, or the slice of a volume target, 0 to its depth less one;
+        without it every target is drawn at layer 0. A target not in `keep`
+        has only that face or slice cleared, and the draw leaves the others as
+        they were.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises

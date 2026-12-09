@@ -40,6 +40,12 @@ TABLE_USAGE = ["texture_binding"]
 VOLUME_USAGE = ["render_attachment", "texture_binding"]
 #: The binding the volume copy reads a 3D table's slices through, stacked one under another.
 STACKED_SLICES_BINDING = "ocio_stacked_slices"
+#: The most rows one stack of slices takes: every GPU the runtime draws on makes a 2D texture
+#: this tall, so a 129-edge table, OCIO's largest, is staged a stack at a time.
+MOST_STACKED_ROWS = 4096
+#: The most bytes of live values a kernel's push constants hold: what every Vulkan device takes,
+#: as the engine's shader nodes keep to.
+MOST_LIVE_VALUE_BYTES = 128
 
 FULL_SCREEN_TRIANGLE_SLANG = """
 float4 main(uint corner : SV_VulkanVertexID) : SV_Position {
@@ -164,6 +170,12 @@ def shader_of(shader_text: str) -> OcioShader:
 
     text = _UNIFORM_DECLARATION.sub(live, text)
     placed, size, fields = _push_constant_layout(uniforms)
+    if size > MOST_LIVE_VALUE_BYTES:
+        raise OcioShaderRefused(
+            f"the transform's live values take {size} bytes, more than the {MOST_LIVE_VALUE_BYTES} a "
+            f"kernel's push constants hold ({', '.join(name for name, _ in uniforms)}); make one of "
+            "its dynamic transforms non-dynamic"
+        )
     live_block = ""
     if fields:
         live_block = (
@@ -232,12 +244,12 @@ def shader_description(config: Any, transform: Any) -> Any:
     return description
 
 
-def _write_rows(handle: Any, rows: numpy.ndarray) -> None:
-    handle.lock(read_only=False)
+def _write_rows(table_texture: Any, rows: numpy.ndarray) -> None:
+    table_texture.lock(read_only=False)
     try:
-        handle.as_numpy()[: rows.shape[0], : rows.shape[1]] = rows.astype(numpy.float16)
+        table_texture.as_numpy()[: rows.shape[0], : rows.shape[1]] = rows.astype(numpy.float16)
     finally:
-        handle.unlock()
+        table_texture.unlock()
 
 
 class OcioGpuTransform:
@@ -269,7 +281,7 @@ class OcioGpuTransform:
             for name, texture in textures.items():
                 self._tables[name] = self._upload_table(gpu_full, texture)
             if volumes:
-                copy = gpu_full.create_graphics_kernel(
+                volume_slice_copy_kernel = gpu_full.create_graphics_kernel(
                     color_attachment_formats=[TABLE_FORMAT],
                     vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                     fragment_source=_VOLUME_SLICE_COPY_SLANG,
@@ -277,7 +289,7 @@ class OcioGpuTransform:
                     label=f"{label}-volume-copy",
                 )
                 for name, texture in volumes.items():
-                    self._tables[name] = self._upload_volume(gpu_full, copy, texture)
+                    self._tables[name] = self._upload_volume(gpu_full, volume_slice_copy_kernel, texture)
         except BaseException:
             self.close()
             raise
@@ -292,27 +304,34 @@ class OcioGpuTransform:
             raise
         return handle
 
-    def _upload_volume(self, gpu: Any, copy: Any, texture: Any) -> Any:
+    def _upload_volume(self, gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any:
+        """A 3D table as a volume, each slice drawn from its rows of the table's values, staged a
+        stack of at most `MOST_STACKED_ROWS` rows at a time."""
         edge = texture.edgeLen
-        stacked = gpu.acquire_texture(edge, edge * edge, TABLE_FORMAT, TABLE_USAGE)
+        # OCIO's values run along the texture's x fastest, then y, then its slices.
+        rows = rgba_rows(texture.getValues(), OCIO.GpuShaderDesc.TEXTURE_RGB_CHANNEL, edge, edge * edge)
+        slices_per_stack = max(1, MOST_STACKED_ROWS // edge)
         volume = gpu.acquire_texture(edge, edge, TABLE_FORMAT, VOLUME_USAGE, depth=edge)
         try:
-            # OCIO's values run along the texture's x fastest, then y, then its slices.
-            _write_rows(stacked, rgba_rows(texture.getValues(), OCIO.GpuShaderDesc.TEXTURE_RGB_CHANNEL, edge, edge * edge))
-            for index in range(edge):
-                copy.draw(
-                    bindings={STACKED_SLICES_BINDING: stacked},
-                    color_targets=[volume],
-                    extent=(edge, edge),
-                    vertex_count=3,
-                    push_constants=struct.pack("<II", index, edge),
-                    color_target_array_layers=[index],
-                )
+            for first in range(0, edge, slices_per_stack):
+                count = min(slices_per_stack, edge - first)
+                stacked = gpu.acquire_texture(edge, count * edge, TABLE_FORMAT, TABLE_USAGE)
+                try:
+                    _write_rows(stacked, rows[first * edge : (first + count) * edge])
+                    for index in range(count):
+                        volume_slice_copy_kernel.draw(
+                            bindings={STACKED_SLICES_BINDING: stacked},
+                            color_targets=[volume],
+                            extent=(edge, edge),
+                            vertex_count=3,
+                            push_constants=struct.pack("<II", index, edge),
+                            color_target_array_layers=[first + index],
+                        )
+                finally:
+                    stacked.close()
         except BaseException:
             volume.close()
             raise
-        finally:
-            stacked.close()
         return volume
 
     def dynamic_property(self, kind: Any) -> Any:

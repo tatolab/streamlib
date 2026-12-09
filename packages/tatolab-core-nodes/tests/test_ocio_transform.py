@@ -125,3 +125,16 @@ def test_a_3d_tables_values_stack_its_slices_one_under_another(tmp_path: Path):
     assert stacked.shape == (edge * edge, edge, 4)
     values = numpy.asarray(volume.getValues(), dtype=numpy.float32).reshape(edge, edge, edge, 3)
     assert numpy.array_equal(stacked[edge + 2, 3, :3], values[1, 2, 3]), "slice 1, row 2, column 3"
+
+
+def test_live_values_past_what_push_constants_hold_are_refused_naming_their_size():
+    primary = OCIO.GradingPrimaryTransform(OCIO.GRADING_LOG)
+    primary.makeDynamic()
+    tone = OCIO.GradingToneTransform(OCIO.GRADING_LOG)
+    tone.makeDynamic()
+    group = OCIO.GroupTransform()
+    group.appendTransform(primary)
+    group.appendTransform(tone)
+    description = ocio_transform.shader_description(OCIO.Config.CreateRaw(), group)
+    with pytest.raises(ocio_transform.OcioShaderRefused, match=r"take \d+ bytes, more than the 128"):
+        ocio_transform.shader_of(description.getShaderText())
