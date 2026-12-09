@@ -152,27 +152,25 @@ impl HostVulkanTexture {
         let vk_format = texture_format_to_vk(desc.format);
         let usage_flags = texture_usages_to_vk(desc.usage);
 
+        use crate::core::rhi::TextureShape;
+        let (flags, image_type, depth) = match desc.shape {
+            TextureShape::Flat => (vk::ImageCreateFlags::empty(), vk::ImageType::_2D, 1),
+            TextureShape::Cube => (vk::ImageCreateFlags::CUBE_COMPATIBLE, vk::ImageType::_2D, 1),
+            // A pass renders into one slice through a 2D view of it.
+            TextureShape::Volume { depth } => (
+                vk::ImageCreateFlags::_2D_ARRAY_COMPATIBLE,
+                vk::ImageType::_3D,
+                depth,
+            ),
+        };
         let image_info = vk::ImageCreateInfo::builder()
-            .flags(match desc.shape {
-                crate::core::rhi::TextureShape::Flat => vk::ImageCreateFlags::empty(),
-                crate::core::rhi::TextureShape::Cube => vk::ImageCreateFlags::CUBE_COMPATIBLE,
-                // A pass renders into one slice through a 2D view of it.
-                crate::core::rhi::TextureShape::Volume { .. } => {
-                    vk::ImageCreateFlags::_2D_ARRAY_COMPATIBLE
-                }
-            })
-            .image_type(match desc.shape {
-                crate::core::rhi::TextureShape::Volume { .. } => vk::ImageType::_3D,
-                _ => vk::ImageType::_2D,
-            })
+            .flags(flags)
+            .image_type(image_type)
             .format(vk_format)
             .extent(vk::Extent3D {
                 width: desc.width,
                 height: desc.height,
-                depth: match desc.shape {
-                    crate::core::rhi::TextureShape::Volume { depth } => depth,
-                    _ => 1,
-                },
+                depth,
             })
             .mip_levels(desc.mip_level_count)
             .array_layers(desc.shape.array_layer_count())

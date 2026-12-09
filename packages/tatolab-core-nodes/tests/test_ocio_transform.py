@@ -29,16 +29,16 @@ def a_cube_file(folder: Path, size: int = 5) -> Path:
     return cube
 
 
-def a_grade_then_a_cube(folder: Path) -> "tuple[OCIO.Processor, OCIO.GradingPrimaryTransform]":
+def a_grade_then_a_cube(folder: Path) -> "tuple[OCIO.Config, OCIO.GroupTransform]":
     grade = OCIO.GradingPrimaryTransform(OCIO.GRADING_LOG)
     grade.makeDynamic()
     group = OCIO.GroupTransform()
     group.appendTransform(grade)
     group.appendTransform(OCIO.FileTransform(str(a_cube_file(folder)), interpolation=OCIO.INTERP_LINEAR))
-    return OCIO.Config.CreateRaw().getProcessor(group), grade
+    return OCIO.Config.CreateRaw(), group
 
 
-def the_aces_display_transform() -> OCIO.Processor:
+def the_aces_display_transform() -> "tuple[OCIO.Config, OCIO.GroupTransform]":
     config = OCIO.Config.CreateFromBuiltinConfig("studio-config-latest")
     exposure = OCIO.ExposureContrastTransform()
     exposure.makeExposureDynamic()
@@ -46,11 +46,13 @@ def the_aces_display_transform() -> OCIO.Processor:
     group.appendTransform(exposure)
     group.appendTransform(OCIO.ColorSpaceTransform("sRGB - Texture", "ACEScg"))
     group.appendTransform(OCIO.DisplayViewTransform("ACEScg", "sRGB - Display", "ACES 2.0 - SDR 100 nits (Rec.709)"))
-    return config.getProcessor(group)
+    return config, group
 
 
-def shader_and_description(processor: OCIO.Processor) -> "tuple[ocio_transform.OcioShader, object]":
-    description = ocio_transform.shader_description(processor.getDefaultGPUProcessor())
+def shader_and_description(
+    config_and_transform: "tuple[OCIO.Config, OCIO.Transform]",
+) -> "tuple[ocio_transform.OcioShader, object]":
+    description = ocio_transform.shader_description(*config_and_transform)
     return ocio_transform.shader_of(description.getShaderText()), description
 
 
@@ -67,14 +69,14 @@ def test_each_texture_becomes_a_combined_sampler_read_without_its_sampler():
 
 
 def test_a_3d_table_becomes_a_volume_sampler(tmp_path: Path):
-    shader, description = shader_and_description(a_grade_then_a_cube(tmp_path)[0])
+    shader, description = shader_and_description(a_grade_then_a_cube(tmp_path))
     (volume,) = description.get3DTextures()
     assert shader.volumes == (volume.textureName,)
     assert f"Sampler3D {volume.textureName};" in shader.fragment_source
 
 
 def test_live_values_are_push_constants_laid_out_alike_under_std430_and_scalar_layout(tmp_path: Path):
-    shader, description = shader_and_description(a_grade_then_a_cube(tmp_path)[0])
+    shader, description = shader_and_description(a_grade_then_a_cube(tmp_path))
     offsets = {value.name: (value.kind, value.offset) for value in shader.live_values}
     uniforms = dict(description.getUniforms())
     assert set(offsets) == set(uniforms)
@@ -88,8 +90,7 @@ def test_live_values_are_push_constants_laid_out_alike_under_std430_and_scalar_l
 
 
 def test_a_change_to_a_dynamic_property_changes_the_packed_live_values(tmp_path: Path):
-    processor, _ = a_grade_then_a_cube(tmp_path)
-    shader, description = shader_and_description(processor)
+    shader, description = shader_and_description(a_grade_then_a_cube(tmp_path))
     before = ocio_transform.pack_live_values(shader, dict(description.getUniforms()))
     grade = description.getDynamicProperty(OCIO.DYNAMIC_PROPERTY_GRADING_PRIMARY)
     values = grade.getGradingPrimary()
@@ -104,9 +105,7 @@ def test_a_change_to_a_dynamic_property_changes_the_packed_live_values(tmp_path:
 def test_a_live_value_that_is_an_array_is_refused_naming_it():
     curve = OCIO.GradingRGBCurveTransform(OCIO.GRADING_LOG)
     curve.makeDynamic()
-    description = ocio_transform.shader_description(
-        OCIO.Config.CreateRaw().getProcessor(curve).getDefaultGPUProcessor()
-    )
+    description = ocio_transform.shader_description(OCIO.Config.CreateRaw(), curve)
     with pytest.raises(ocio_transform.OcioShaderRefused, match="is an array"):
         ocio_transform.shader_of(description.getShaderText())
 
@@ -119,7 +118,7 @@ def test_a_red_table_spreads_over_rgb_and_an_rgb_table_keeps_its_three():
 
 
 def test_a_3d_tables_values_stack_its_slices_one_under_another(tmp_path: Path):
-    _, description = shader_and_description(a_grade_then_a_cube(tmp_path)[0])
+    _, description = shader_and_description(a_grade_then_a_cube(tmp_path))
     (volume,) = description.get3DTextures()
     edge = volume.edgeLen
     stacked = ocio_transform.rgba_rows(volume.getValues(), OCIO.GpuShaderDesc.TEXTURE_RGB_CHANNEL, edge, edge * edge)

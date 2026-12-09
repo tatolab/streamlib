@@ -220,14 +220,15 @@ def rgba_rows(values: Sequence[float], channel: Any, width: int, rows: int) -> n
     return rgba.reshape(rows, width, 4)
 
 
-def shader_description(gpu_processor: Any) -> Any:
-    """`gpu_processor`'s shader as OCIO writes it for this module: HLSL, its function named
-    `FUNCTION_NAME`, and its 1D tables as 2D textures, the shape a kernel binds."""
+def shader_description(config: Any, transform: Any) -> Any:
+    """`transform`'s shader in `config` as OCIO writes it for this module: HLSL, its function
+    named `FUNCTION_NAME`, and its 1D tables as 2D textures, the shape a kernel binds."""
     description = OCIO.GpuShaderDesc.CreateShaderDesc(
         language=OCIO.GPU_LANGUAGE_HLSL_DX11, functionName=FUNCTION_NAME, resourcePrefix=RESOURCE_PREFIX
     )
     description.setAllowTexture1D(False)
-    gpu_processor.extractGpuShaderInfo(description)
+    # OCIO's own API names the transform as built for a device this way.
+    config.getProcessor(transform).getDefaultGPUProcessor().extractGpuShaderInfo(description)
     return description
 
 
@@ -240,13 +241,14 @@ def _write_rows(handle: Any, rows: numpy.ndarray) -> None:
 
 
 class OcioGpuTransform:
-    """An OCIO processor's transform as a kernel that draws a picture into a target of
+    """OCIO `transform` in `config` as a kernel that draws a picture into a target of
     `output_format`, with its lookup tables uploaded. Built with full GPU access, as a node's
     computed value; `draw_arguments` is what each frame's draw takes."""
 
-    def __init__(self, gpu_full: Any, processor: Any, output_format: str, label: str = "ocio-transform") -> None:
-        self._gpu_processor = processor.getDefaultGPUProcessor()
-        self._description = shader_description(self._gpu_processor)
+    def __init__(
+        self, gpu_full: Any, config: Any, transform: Any, output_format: str, label: str = "ocio-transform"
+    ) -> None:
+        self._description = shader_description(config, transform)
         self.shader = shader_of(self._description.getShaderText())
         samplers = {PICTURE_BINDING: {"filter": "nearest"}}
         textures = {texture.textureName: texture for texture in self._description.getTextures()}

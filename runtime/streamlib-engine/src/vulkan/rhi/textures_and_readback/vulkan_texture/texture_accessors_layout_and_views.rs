@@ -139,7 +139,7 @@ impl HostVulkanTexture {
     /// cube, whose level names no face: see
     /// [`Self::image_view_of_layer_and_level`].
     pub fn image_view_of_level(&self, level: u32) -> Result<vk::ImageView> {
-        if self.shape.has_several_drawable_layers() {
+        if !self.shape.is_flat() {
             return Err(Error::GpuError(format!(
                 "Cannot create a view of mip level {level} of a cube or a volume without naming \
                  one of its faces or slices"
@@ -150,9 +150,9 @@ impl HostVulkanTexture {
 
     /// Lazy-cached 2D view of mip level `level` of array layer `layer` alone,
     /// a cube's face in the order +X, -X, +Y, -Y, +Z, -Z or a volume's slice:
-    /// the view a pass renders into that face's level, or that slice, through. A flat one-level texture's is
-    /// [`Self::image_view`]. Refused for a level past the chain or a layer
-    /// past the image's.
+    /// the view a pass renders into that face's level, or that slice, through.
+    /// A flat one-level texture's is [`Self::image_view`]. Refused for a level
+    /// past the chain or a layer past the image's.
     pub fn image_view_of_layer_and_level(&self, layer: u32, level: u32) -> Result<vk::ImageView> {
         if level >= self.mip_level_count {
             return Err(Error::GpuError(format!(

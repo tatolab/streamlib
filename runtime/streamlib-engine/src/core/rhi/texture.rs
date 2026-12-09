@@ -98,10 +98,10 @@ impl TextureShape {
         }
     }
 
-    /// Whether the image is more than one 2D image, so a pass that draws one
-    /// leaves the others alone.
-    pub fn has_several_drawable_layers(self) -> bool {
-        self.drawable_layer_count() > 1 || matches!(self, Self::Volume { .. })
+    /// Whether the image is one flat 2D image, rather than a cube's faces or
+    /// a volume's slices.
+    pub fn is_flat(self) -> bool {
+        matches!(self, Self::Flat)
     }
 }
 
@@ -117,7 +117,7 @@ pub fn texture_never_crosses_a_process(
     mip_level_count: u32,
     shape: TextureShape,
 ) -> bool {
-    format.is_depth() || mip_level_count > 1 || shape != TextureShape::Flat
+    format.is_depth() || mip_level_count > 1 || !shape.is_flat()
 }
 
 /// The number of mip levels in a full chain for a `width` x `height`

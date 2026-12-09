@@ -220,7 +220,7 @@ impl VulkanGraphicsKernelInner {
                 texture.mip_level_count()
             )));
         }
-        if texture.shape().has_several_drawable_layers() {
+        if !texture.shape().is_flat() {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': {site} is a cube or a volume, and a ClearTo start enters \
                  every face or slice from UNDEFINED, discarding those the pass does not draw; \

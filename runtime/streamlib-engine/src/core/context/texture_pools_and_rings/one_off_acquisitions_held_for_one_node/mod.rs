@@ -38,8 +38,8 @@ use std::collections::HashMap;
 use crate::core::context::texture_pools_and_rings::node_output_surface_pool::NODE_OUTPUT_SURFACE_POOL_CAPACITY;
 use crate::core::context::texture_pools_and_rings::texture_pool::TexturePoolDescriptor;
 use crate::core::rhi::{
-    BufferUsages, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureUsages,
-    texture_usages_to_wire,
+    BufferUsages, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureShape,
+    TextureUsages, texture_usages_to_wire,
 };
 use crate::core::{Error, Result};
 
@@ -85,7 +85,7 @@ pub(crate) enum OneOffAcquisitionShape {
         height: u32,
         format: TextureFormat,
         mip_level_count: u32,
-        shape: crate::core::rhi::TextureShape,
+        shape: TextureShape,
     },
 }
 
@@ -150,20 +150,20 @@ impl std::fmt::Display for OneOffAcquisitionShape {
                 mip_level_count,
                 shape,
             } => match shape {
-                crate::core::rhi::TextureShape::Volume { depth } => write!(
+                TextureShape::Volume { depth } => write!(
                     formatter,
                     "{width}x{height}x{depth} {} volume",
                     format.wire_name()
                 ),
-                crate::core::rhi::TextureShape::Cube => write!(
+                TextureShape::Cube | TextureShape::Flat => write!(
                     formatter,
-                    "{width}x{height} {} cube of {mip_level_count} mip levels",
-                    format.wire_name()
-                ),
-                crate::core::rhi::TextureShape::Flat => write!(
-                    formatter,
-                    "{width}x{height} {} texture of {mip_level_count} mip levels",
-                    format.wire_name()
+                    "{width}x{height} {} {} of {mip_level_count} mip levels",
+                    format.wire_name(),
+                    if *shape == TextureShape::Cube {
+                        "cube"
+                    } else {
+                        "texture"
+                    }
                 ),
             },
         }
