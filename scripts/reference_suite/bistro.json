@@ -1,6 +1,6 @@
 {
-  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/",
-  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/reference.json",
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/reference.json",
   "blender": {
     "version": "5.2.2 LTS",
     "build_hash": "d13f752e3b9c",
@@ -28,7 +28,7 @@
   },
   "script": {
     "file": "scripts/render_reference_pictures.py",
-    "sha256": "87772294f56f9ab5e7bd7c5b337cf3a1c571ca975ee215629cc06564c4d11c95"
+    "sha256": "57b74f236153e1d7e87d42d42a9db684ad1e2a5022ad7081c6f447769997f20a"
   },
   "camera": {
     "prim": "/Set/Shot",
@@ -86,10 +86,10 @@
         1.0,
         1.0
       ],
-      "rotation_z_degrees": -90.0
+      "rotation_z_degrees": 90.0
     },
     "notes": [
-      "/Set/Environment is rebuilt as the world: san_giuseppe_bridge_4k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned -90 degrees about Z to UsdLux's orientation",
+      "/Set/Environment is rebuilt as the world: san_giuseppe_bridge_4k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned 90 degrees about Z to UsdLux's orientation",
       "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius",
       "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 0 lights",
       "132 blended materials drawn dithered in EEVEE"
@@ -158,9 +158,9 @@
       "shot": "street",
       "width": 1280,
       "height": 720,
-      "render_seconds": 35.6,
-      "sha256": "513a0795be656bf2aa5ade6caee9fecc153af84c2ebb0978f4df80edbc76ea9a",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-street-1280x720.png"
+      "render_seconds": 35.25,
+      "sha256": "7730d011d67babf5c35502ce1e298be29cb453d1898687a2c3844c66e5373434",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-street-1280x720.png"
     },
     {
       "file": "cycles-street-1920x1080.png",
@@ -168,9 +168,9 @@
       "shot": "street",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 74.83,
-      "sha256": "333603bd825489da43be0b0d96a3221bbb5484397b84b6801da0c585132c077a",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-street-1920x1080.png"
+      "render_seconds": 74.15,
+      "sha256": "82386e23aed2535911cc9a5dc35a4b3cb4da6f4ee4310787b9ee9a8a0d471c8e",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-street-1920x1080.png"
     },
     {
       "file": "cycles-terrace-1280x720.png",
@@ -178,9 +178,9 @@
       "shot": "terrace",
       "width": 1280,
       "height": 720,
-      "render_seconds": 33.4,
-      "sha256": "a9add8cadb10a6d4259110ed3d2518765d45c8fcc56d2d0117485f07893d76c7",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-terrace-1280x720.png"
+      "render_seconds": 33.59,
+      "sha256": "4f818a4e5f5172426b6eb234b4ee0b142cf2cce3db5fafd47f9903f93dd9eece",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-terrace-1280x720.png"
     },
     {
       "file": "cycles-terrace-1920x1080.png",
@@ -188,9 +188,9 @@
       "shot": "terrace",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 70.93,
-      "sha256": "aaaf0c39bf48a2cd3a76362a7387404b431c16750bafaebe6e599da86e1b49bb",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-terrace-1920x1080.png"
+      "render_seconds": 71.35,
+      "sha256": "8a9a073e0ff5ac6672de1ca0964f8fd3b605c1c8a5feb45290323a12169115ff",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-terrace-1920x1080.png"
     },
     {
       "file": "eevee-street-1280x720.png",
@@ -198,9 +198,9 @@
       "shot": "street",
       "width": 1280,
       "height": 720,
-      "render_seconds": 7.15,
-      "sha256": "6573b9c97b8bc5d5be471372da1a9eef5741bedda6f62e064c93c5669d7e8e51",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-street-1280x720.png"
+      "render_seconds": 6.9,
+      "sha256": "6cc556cc22372c75508cf279a7b4daa118c17da9c9b9dfc97a15669631df2b4e",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-street-1280x720.png"
     },
     {
       "file": "eevee-street-1920x1080.png",
@@ -208,9 +208,9 @@
       "shot": "street",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 5.0,
-      "sha256": "ff7b11a858eb20b8d2dbe1069147e0533f6b9056b545acc02831b87e5cfa292f",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-street-1920x1080.png"
+      "render_seconds": 4.72,
+      "sha256": "b9726f91d899b78240374a9e7660b6f5403ead038c6d91527db932e29e60e100",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-street-1920x1080.png"
     },
     {
       "file": "eevee-terrace-1280x720.png",
@@ -218,9 +218,9 @@
       "shot": "terrace",
       "width": 1280,
       "height": 720,
-      "render_seconds": 3.85,
-      "sha256": "f9c087ca197765cfee842293b2cec0bdb0044cfb5c36eca4d5d8aa332332c2b6",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-terrace-1280x720.png"
+      "render_seconds": 3.94,
+      "sha256": "36fe3940a29fe84cbc1bf4dcc8194e1d6677eebcbd56a4a78570946b029791d2",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-terrace-1280x720.png"
     },
     {
       "file": "eevee-terrace-1920x1080.png",
@@ -228,9 +228,9 @@
       "shot": "terrace",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 4.15,
-      "sha256": "223bc2ae741155edc4d578f4bafa9af07577cd6125775046a3874977825d0c87",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-terrace-1920x1080.png"
+      "render_seconds": 4.26,
+      "sha256": "b9fbecd6bd20e4f76879771fcc05e3bf9cfc2b1756c07d319263fc9c88c3ca2c",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-terrace-1920x1080.png"
     }
   ]
 }
