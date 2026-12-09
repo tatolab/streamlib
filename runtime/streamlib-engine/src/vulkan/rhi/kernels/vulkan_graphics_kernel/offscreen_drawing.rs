@@ -323,22 +323,14 @@ impl VulkanGraphicsKernelInner {
             }
         };
 
+        // An array's elements past those set read element 0's texture, so only
+        // element 0 of each binding is required.
         for spec in &self.bindings {
-            if let Some(unset) = (0..spec.count)
-                .find(|&element| !pending.bindings.contains_key(&(spec.binding, element)))
-            {
-                return Err(Error::GpuError(if unset == 0 {
-                    format!(
-                        "Graphics kernel '{}': binding {} ({:?}) not set before draw",
-                        self.label, spec.binding, spec.kind
-                    )
-                } else {
-                    format!(
-                        "Graphics kernel '{}': element {unset} of binding {}, an array of {} \
-                         textures, not set before draw; every element is set",
-                        self.label, spec.binding, spec.count
-                    )
-                }));
+            if !pending.bindings.contains_key(&(spec.binding, 0)) {
+                return Err(Error::GpuError(format!(
+                    "Graphics kernel '{}': binding {} ({:?}) not set before draw",
+                    self.label, spec.binding, spec.kind
+                )));
             }
         }
         if self.push_constant_size > 0 && pending.push_constants.is_empty() {
@@ -634,8 +626,9 @@ impl VulkanGraphicsKernelInner {
                 (GraphicsBindingKind::SampledTexture, BindingResource::SampledImage { .. }) => {
                     let idx = image_infos.len();
                     for element in 0..spec.count {
+                        // An element left unset reads element 0's texture.
                         let Some(BindingResource::SampledImage { view, sampler }) =
-                            pending.bindings.get(&(spec.binding, element))
+                            pending.bindings.get(&(spec.binding, element)).or(Some(res))
                         else {
                             return Err(Error::GpuError(format!(
                                 "Graphics kernel '{}': element {element} of binding {} holds no \

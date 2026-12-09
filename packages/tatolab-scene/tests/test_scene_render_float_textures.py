@@ -13,7 +13,7 @@ import zlib
 from pathlib import Path
 
 import numpy
-from scene_render_stand_ins import a_scene_render, image_copy_draws, the_bound_images
+from scene_render_stand_ins import a_scene_render, image_copy_draws, the_bound_images, the_room
 from tatolab.scene import SceneState, _native
 from tatolab.scene.scene_render_images import textures_drawn_without
 
@@ -97,21 +97,22 @@ def test_a_float_texture_is_drawn_from_a_float_image_keeping_values_above_one(
 
     assert not ctx.not_ready, ctx.not_ready
     images = the_bound_images(ctx)
-    assert len(images) == _native.DrawingTextures.MOST_IMAGES
+    assert len(images) == 1, "a draw binds the drawing's images alone"
     bright = images[0]
     assert (bright.format, bright.width, bright.height) == ("rgba16_float", 1, 1)
     assert bright.pixels.dtype == numpy.float16
     assert bright.pixels[0, 0].tolist() == [4.0, 2.0, 1.0, 1.0]
     (copied,) = image_copy_draws(ctx)
     assert copied["bindings"]["staged_image"].writes == 1
-    # Past the drawing's one image, every element is one white texel.
-    white = images[1]
-    assert all(image is white for image in images[1:])
-    assert (white.width, white.height, white.pixels[0, 0].tolist()) == (
-        1,
-        1,
-        [255, 255, 255, 255],
-    )
+
+
+def test_a_drawing_of_no_image_binds_one_white_texel(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    (white,) = the_bound_images(ctx)
+    assert (white.width, white.height, white.pixels[0, 0].tolist()) == (1, 1, [255, 255, 255, 255])
 
 
 def test_an_eight_bit_texture_is_drawn_from_an_eight_bit_image(tmp_path: Path):

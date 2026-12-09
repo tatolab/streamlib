@@ -140,7 +140,8 @@ pub enum GraphicsBindingKind {
 /// `count` is how many resources the binding holds: 1 for a single resource,
 /// `n` for a [`GraphicsBindingKind::SampledTexture`] array the shader declares
 /// as `Sampler2D textures[n]`, every element read through the binding's one
-/// sampler. Only a sampled texture binding may be an array.
+/// sampler, an element a draw leaves unset reading element 0's texture. Only a
+/// sampled texture binding may be an array.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphicsBindingSpec {
     pub binding: u32,

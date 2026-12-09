@@ -660,8 +660,9 @@ pub(crate) struct EscalateRequestRunGraphicsDrawBinding {
 
     /// The element of an array of textures this entry binds, the shaders'
     /// `textures[element]`: 0, and left out, for a binding of one resource.
-    /// An array binding is supplied as one entry per element, every element
-    /// once.
+    /// An array binding is supplied as one entry per element, element 0 and
+    /// any after it, each once; an element left out reads element 0's
+    /// texture.
     #[serde(default, skip_serializing_if = "is_the_first_element")]
     pub(crate) element: u32,
 }

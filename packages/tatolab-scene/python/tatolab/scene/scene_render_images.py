@@ -10,7 +10,8 @@ far away or at a grazing angle is read from the level its pixels cover and does 
 image is uploaded once, the first time a drawing reads its path, and kept while drawings go on
 reading it. The shaders read the images as an array of `MOST_IMAGES` textures, each element the
 image the records name by that index, bound twice: through a sampler that repeats and one that
-clamps. The elements past the drawing's images hold one white texel.
+clamps. A draw binds only the drawing's images, or one white texel for a drawing of none, and
+the engine fills the elements past them with the first, which no record names.
 """
 
 from __future__ import annotations
@@ -118,10 +119,10 @@ class UploadedImages:
         self._white: Any = None
 
     def array(self, gpu: Any, textures: Any) -> "list[Any]":
-        """The `MOST_IMAGES` textures the shaders read for `textures`: its images in the order
-        its records name them, each uploaded where it is new, then white. An image no longer
-        read is let go. Raises `RuntimeError` when the GPU refuses a texture, keeping the images
-        uploaded before it."""
+        """The textures a draw binds for `textures`: its images in the order its records name
+        them, up to `MOST_IMAGES`, each uploaded where it is new, or one white texel for a drawing
+        of none. An image no longer read is let go. Raises `RuntimeError` when the GPU refuses a
+        texture, keeping the images uploaded before it."""
         paths = list(textures.image_paths)[: _native.DrawingTextures.MOST_IMAGES]
         for path in set(self._by_path) - set(paths):
             self._by_path.pop(path).close()
@@ -132,8 +133,7 @@ class UploadedImages:
                 held = self._upload(gpu, textures, index)
                 self._by_path[path] = held
             images.append(held)
-        white = self._the_white_texel(gpu)
-        return images + [white] * (_native.DrawingTextures.MOST_IMAGES - len(images))
+        return images or [self._the_white_texel(gpu)]
 
     def _upload(self, gpu: Any, textures: Any, index: int) -> Any:
         """Image `index` of `textures` drawn into level 0 of a texture with its full chain, the

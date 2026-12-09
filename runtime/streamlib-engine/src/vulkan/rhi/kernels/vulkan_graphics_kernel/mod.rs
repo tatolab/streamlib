@@ -211,8 +211,8 @@ impl VulkanGraphicsKernelInner {
 
     /// Bind a sampled texture as element `element` of the array at
     /// `(frame_index, binding)`, read through the binding's sampler; element 0
-    /// of a binding of one texture is that texture. Every element of an array
-    /// is set before a draw.
+    /// of a binding of one texture is that texture. Element 0 is set before a
+    /// draw, and an element left unset reads element 0's texture.
     pub(crate) fn set_sampled_texture_element(
         &self,
         frame_index: u32,
@@ -588,7 +588,8 @@ impl VulkanGraphicsKernel {
     }
 
     /// Bind `texture` as element `element` of the texture array at
-    /// `(frame_index, binding)`; every element is set before a draw.
+    /// `(frame_index, binding)`. Element 0 is set before a draw, and an element
+    /// left unset reads element 0's texture.
     pub fn set_sampled_texture_element(
         &self,
         frame_index: u32,

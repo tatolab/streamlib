@@ -54,7 +54,8 @@ pub(super) struct DeclaredKernelBindingUnderPlanning<'a> {
     /// through its own registry.
     pub(super) surface_bound_kind: Option<SurfaceBoundKernelBindingKind>,
     /// How many resources the binding holds: 1, or the length of the array
-    /// the shaders declare, every element of which a run supplies.
+    /// the shaders declare. A run supplies element 0 and any after it; an
+    /// element it leaves out reads element 0's texture.
     pub(super) count: u32,
 }
 
@@ -145,24 +146,15 @@ pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
         let Some(name) = declaration.name else {
             continue;
         };
-        let Some(missing) =
-            (0..declaration.count).find(|&element| !seen.contains(&(name, element)))
-        else {
-            continue;
-        };
-        return Err(Error::GpuError(if missing == 0 {
-            format!(
+        // An array binding's elements past those supplied read element 0's
+        // texture, so only element 0 is required.
+        if !seen.contains(&(name, 0)) {
+            return Err(Error::GpuError(format!(
                 "binding `{name}` was not supplied; bindings do not persist between \
                  {invocation_noun}s, so every {invocation_noun} supplies all of {}",
                 kernel_declares()
-            )
-        } else {
-            format!(
-                "binding `{name}` is an array of {} and its element {missing} was not supplied; \
-                 every {invocation_noun} supplies a texture for each element",
-                declaration.count
-            )
-        }));
+            )));
+        }
     }
 
     let mut planned = Vec::with_capacity(supplied.len());

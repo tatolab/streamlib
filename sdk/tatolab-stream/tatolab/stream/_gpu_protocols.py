@@ -679,8 +679,9 @@ class GraphicsKernel(Protocol):
         """Render one offscreen pass, binding each declared resource by name.
 
         A binding the shaders declare as an array of textures, `Sampler2D
-        textures[n]`, takes a list or tuple of exactly `n` surfaces, one per
-        element in order; every other binding takes one surface.
+        textures[n]`, takes a list or tuple of 1 to `n` surfaces, one per
+        element in order; an element past them reads the first. Every other
+        binding takes one surface.
 
         One colour target per entry of the kernel's
         `color_attachment_formats`, in that order and each of that format, at

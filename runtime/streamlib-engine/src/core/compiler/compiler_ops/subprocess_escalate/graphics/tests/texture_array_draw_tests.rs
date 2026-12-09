@@ -3,8 +3,9 @@
 
 //! A binding the shaders declare as an array of textures: each element is
 //! supplied as its own entry naming it, a fragment reads the element its own
-//! index picks, and a run that leaves an element out, or names one past the
-//! array, is refused before anything is submitted.
+//! index picks, an element a run leaves out reads element 0's texture, and a
+//! run that names an element past the array, or one twice, is refused before
+//! anything is submitted.
 
 use super::*;
 
@@ -128,9 +129,9 @@ fn each_fragment_reads_the_element_of_a_texture_array_its_index_picks() {
 }
 
 #[test]
-fn a_draw_that_leaves_an_element_of_a_texture_array_out_is_refused() {
+fn an_element_of_a_texture_array_a_draw_leaves_out_reads_element_0() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_draw_that_leaves_an_element_out: no GPU — skipping");
+        println!("an_element_a_draw_leaves_out_reads_element_0: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();
@@ -139,11 +140,27 @@ fn a_draw_that_leaves_an_element_of_a_texture_array_out_is_refused() {
 
     let mut run = make_run_req("run-array-short", &kernel_id, "array-target");
     run.bindings = entries_for(&[0, 1]);
-    let refusal = refusal_message(draw(&sandbox, &registry, run));
+    run.extent_width = SIDE;
+    run.extent_height = SIDE;
+    let response = draw(&sandbox, &registry, run);
     assert!(
-        refusal.contains("binding `textures` is an array of 3 and its element 2 was not supplied"),
-        "the refusal must name the element left out: {refusal}"
+        matches!(response, EscalateResponse::Ok(_)),
+        "the draw failed: {response:?}"
     );
+
+    let rendered = every_pixel_of(&sandbox, held[3].texture(), SIDE);
+    for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
+        let column = pixel_index as u32 % SIDE;
+        let read = match column * 3 / SIDE {
+            1 => 1,
+            // Element 2 was left out, so it reads element 0's texture.
+            _ => 0,
+        };
+        assert_eq!(
+            *pixel, ELEMENT_RGBA[read],
+            "pixel {pixel_index}, in column {column}, must read element {read}'s texture"
+        );
+    }
     drop(held);
 }
 
