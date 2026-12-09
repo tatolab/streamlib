@@ -547,7 +547,8 @@ enum Commands {
     #[command(subcommand)]
     Psnr(psnr::PsnrCommand),
 
-    /// Grade captured frames of the virtual set against its Blender references: FLIP, SSIM and
+    /// Grade captured frames of the virtual set, or with `--suite` of every reference-suite
+    /// scene, against their Blender references: FLIP, SSIM and
     /// LPIPS per shot against Cycles and EEVEE with the presenter left out, a moving clip's
     /// still-region change and ColorVideoVDP, and the run's frame times. Writes `scores.json`,
     /// a FLIP error map per shot and a contact sheet. See [`render_score`].
@@ -557,6 +558,13 @@ enum Commands {
     /// time sample per frame, for the Scene node to override the set with while Scene Render
     /// plays the camera's time samples. See [`render_score::clip_camera`].
     RenderScoreClipCamera(render_score::clip_camera::RenderScoreClipCameraArguments),
+
+    /// Fetch one reference-suite scene by name into `target/reference-scenes/<name>/`: download
+    /// and check its archives, unpack them and write the wrapper that frames and lights it. See
+    /// [`render_score::reference_suite::fetch_scene`].
+    RenderScoreFetchScene(
+        render_score::reference_suite::fetch_scene::RenderScoreFetchSceneArguments,
+    ),
 
     /// Regenerate `tatolab/stream/_built_in_nodes.py` — one Python class per
     /// built-in, each setting a field and each port a pin — from the runtime's own
@@ -693,6 +701,9 @@ fn main() -> Result<()> {
         Commands::Psnr(psnr_command) => psnr::run(psnr_command)?,
         Commands::RenderScore(arguments) => render_score::run(arguments)?,
         Commands::RenderScoreClipCamera(arguments) => render_score::clip_camera::run(arguments)?,
+        Commands::RenderScoreFetchScene(arguments) => {
+            render_score::reference_suite::fetch_scene::run(arguments)?
+        }
         Commands::GenerateBuiltInNodeClasses { check } => {
             generate_built_in_node_classes::run(&workspace_root()?, check)?
         }

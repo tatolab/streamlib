@@ -1,0 +1,748 @@
+{
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/reference.json",
+  "blender": {
+    "version": "5.2.2 LTS",
+    "build_hash": "d13f752e3b9c",
+    "build_date": "2026-09-15",
+    "usd": "0.26.3"
+  },
+  "suite_scene": {
+    "name": "alab",
+    "credit": {
+      "title": "Netflix Animation Studios ALab",
+      "notice": "Netflix Animation Studios ALab Copyright 2025 Netflix, Inc. All rights reserved.",
+      "source": "https://github.com/DigitalProductionExampleLibrary/ALab",
+      "licence": "ASWF Digital Assets License v1.1",
+      "licence_url": "https://github.com/DigitalProductionExampleLibrary/ALab/blob/main/LICENSE.md"
+    }
+  },
+  "scene": {
+    "file": "target/reference-scenes/alab/alab.usda",
+    "sha256": "1bf7d08c6c99fb11c77e74d7b8e0d055988f1e9c0e0d622e2f838892e90fcb85",
+    "import": {
+      "import_lights": true,
+      "light_intensity_scale": 1.0,
+      "scale": 1.0
+    }
+  },
+  "script": {
+    "file": "scripts/render_reference_pictures.py",
+    "sha256": "87772294f56f9ab5e7bd7c5b337cf3a1c571ca975ee215629cc06564c4d11c95"
+  },
+  "camera": {
+    "prim": "/Set/Shot",
+    "focal_length_mm": 15.0600004196167,
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 20.25,
+    "clipping_range": [
+      0.05000000074505806,
+      500.0
+    ]
+  },
+  "shots": {
+    "lab": {
+      "pose": {
+        "translate": [
+          2.7842,
+          1.4301,
+          1.4564
+        ],
+        "rotateXYZ": [
+          -1.847,
+          -4.052,
+          4.42
+        ]
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        double3 xformOp:translate = (2.7842, 1.4301, 1.4564)\n        float3 xformOp:rotateXYZ = (-1.847, -4.052, 4.42)\n    }\n}\n"
+    },
+    "bench": {
+      "pose": {
+        "translate": [
+          1.0337,
+          1.2868,
+          0.6974
+        ],
+        "rotateXYZ": [
+          -3.759,
+          -30.667,
+          6.762
+        ],
+        "focalLength": 34.97
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        float focalLength = 34.97\n        double3 xformOp:translate = (1.0337, 1.2868, 0.6974)\n        float3 xformOp:rotateXYZ = (-3.759, -30.667, 6.762)\n    }\n}\n"
+    }
+  },
+  "clip": null,
+  "presenter_card": null,
+  "restored_after_import": {
+    "dome": {
+      "prim": "/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/debug/lgt_LightDome",
+      "strength": 0.10000000149011612,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "notes": [
+      "the scene has 2 DomeLights and Blender one world: the world is /Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/debug/lgt_LightDome, and ['/Set/Scene/lightrig01/lights/set/exterior/lgt_env_dome'] are left out",
+      "/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/debug/lgt_LightDome shows no picture, so the world is its colour (1.0, 1.0, 1.0) at strength 0.1",
+      "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius; rebuilt from the point light the import made of ['/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/lights/lgt_owl_light_sphere', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl01_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl02_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl03_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl04_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl05_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl06_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl07_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl08_M_geo', '/Set/Scene/alab_set01/lab_workbench01_0001/wall_dressing01/toy_curly_surgery_0001/lightrig01/lights/lgt_red_light', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_audio_generator01_0001/lightrig01/lights/lgt_powerButtonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_audio_generator01_0001/lightrig01/lights/lgt_noiseButtonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight04', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight02', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight']; left as imported, their names shared: ['/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_miniLight', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_miniLight01', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment03_0001/lightrig01/lights/lgt_redLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_miniLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_miniLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment03_0002/lightrig01/lights/lgt_redLight']",
+      "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 5 lights; left as imported, their names shared: ['/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment03_0001/lightrig01/lights/lgt_screenLights', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment03_0001/lightrig01/lights/lgt_screenLights01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment03_0002/lightrig01/lights/lgt_screenLights', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment03_0002/lightrig01/lights/lgt_screenLights01', '/Set/Scene/lightrig01/lights/set/interior/lgt_fill_window_01', '/Set/Scene/lightrig01/lights/set/interior/lgt_bounce_01', '/Set/Scene/lightrig01/lights/set/interior/lgt_turntable_bounce']",
+      "78 blended materials drawn dithered in EEVEE"
+    ]
+  },
+  "lights": {
+    "lgt_LightAreaDisk": {
+      "type": "AREA",
+      "energy": 0.0012,
+      "color": [
+        0.6878,
+        1.0,
+        0.6507
+      ],
+      "shape": "DISK",
+      "size": [
+        2.2,
+        0.25
+      ]
+    },
+    "lgt_TV_Inner_Components": {
+      "type": "AREA",
+      "energy": 6.2832,
+      "color": [
+        1.0,
+        0.7074,
+        0.236
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "lgt_TV_Screen_Inner": {
+      "type": "AREA",
+      "energy": 125.6637,
+      "color": [
+        1.0,
+        0.9793,
+        0.836
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "lgt_TV_Screen_Outer": {
+      "type": "AREA",
+      "energy": 628.3185,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "lgt_bounce_goggles": {
+      "type": "AREA",
+      "energy": 0.1608,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        16.0,
+        16.0
+      ]
+    },
+    "lgt_buttonLight": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        1.0,
+        0.2971,
+        0.2589
+      ],
+      "radius": 0.0
+    },
+    "lgt_buttonLight.001": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        1.0,
+        0.2971,
+        0.2589
+      ],
+      "radius": 0.0
+    },
+    "lgt_buttonLight01": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        1.0,
+        0.8908,
+        0.347
+      ],
+      "radius": 0.0
+    },
+    "lgt_buttonLight01.001": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        1.0,
+        0.8908,
+        0.347
+      ],
+      "radius": 0.0
+    },
+    "lgt_buttonLight02": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        0.4097,
+        1.0,
+        0.9809
+      ],
+      "radius": 0.0
+    },
+    "lgt_buttonLight02.001": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        0.4097,
+        1.0,
+        0.9809
+      ],
+      "radius": 0.0
+    },
+    "lgt_buttonLight03": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        0.3619,
+        1.0,
+        0.3852
+      ],
+      "radius": 0.0
+    },
+    "lgt_buttonLight03.001": {
+      "type": "POINT",
+      "energy": 12.5664,
+      "color": [
+        0.3619,
+        1.0,
+        0.3852
+      ],
+      "radius": 0.0
+    },
+    "lgt_fill_top": {
+      "type": "AREA",
+      "energy": 12.5664,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        400.0,
+        400.0
+      ]
+    },
+    "lgt_greenStatusLight": {
+      "type": "SPOT",
+      "energy": 31.4159,
+      "color": [
+        0.312,
+        1.0,
+        0.3411
+      ],
+      "radius": 0.2,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_greenStatusLight01": {
+      "type": "SPOT",
+      "energy": 31.4159,
+      "color": [
+        0.312,
+        1.0,
+        0.3411
+      ],
+      "radius": 0.2,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_greenStatusLight02": {
+      "type": "SPOT",
+      "energy": 31.4159,
+      "color": [
+        0.312,
+        1.0,
+        0.3411
+      ],
+      "radius": 0.2,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_greenStatusLight03": {
+      "type": "SPOT",
+      "energy": 31.4159,
+      "color": [
+        0.312,
+        1.0,
+        0.3411
+      ],
+      "radius": 0.2,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_greenStatusLight04": {
+      "type": "SPOT",
+      "energy": 31.4159,
+      "color": [
+        0.312,
+        1.0,
+        0.3411
+      ],
+      "radius": 0.2,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_miniLight": {
+      "type": "POINT",
+      "energy": 18.8496,
+      "color": [
+        0.3699,
+        1.0,
+        0.4325
+      ],
+      "radius": 0.5
+    },
+    "lgt_miniLight.001": {
+      "type": "POINT",
+      "energy": 18.8496,
+      "color": [
+        0.3699,
+        1.0,
+        0.4325
+      ],
+      "radius": 0.5
+    },
+    "lgt_miniLight01": {
+      "type": "POINT",
+      "energy": 18.8496,
+      "color": [
+        0.3699,
+        1.0,
+        0.4325
+      ],
+      "radius": 0.5
+    },
+    "lgt_miniLight01.001": {
+      "type": "POINT",
+      "energy": 18.8496,
+      "color": [
+        0.3699,
+        1.0,
+        0.4325
+      ],
+      "radius": 0.5
+    },
+    "lgt_noiseButtonLight": {
+      "type": "SPOT",
+      "energy": 9.4248,
+      "color": [
+        0.7524,
+        1.0,
+        0.8211
+      ],
+      "radius": 0.5,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl01_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl02_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl03_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl04_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl05_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl06_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl07_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_owl_light_sphere_owl08_M_geo": {
+      "type": "SPOT",
+      "energy": 3.1416,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius": 5.0,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_powerButtonLight": {
+      "type": "SPOT",
+      "energy": 9.4248,
+      "color": [
+        1.0,
+        0.1099,
+        0.1195
+      ],
+      "radius": 0.5,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_redBigButton": {
+      "type": "POINT",
+      "energy": 10.472,
+      "color": [
+        1.0,
+        0.219,
+        0.2572
+      ],
+      "radius": 0.0
+    },
+    "lgt_redButton": {
+      "type": "POINT",
+      "energy": 15.708,
+      "color": [
+        1.0,
+        0.219,
+        0.2572
+      ],
+      "radius": 0.0
+    },
+    "lgt_redButton01": {
+      "type": "POINT",
+      "energy": 15.708,
+      "color": [
+        1.0,
+        0.219,
+        0.2572
+      ],
+      "radius": 0.0
+    },
+    "lgt_redButton02": {
+      "type": "POINT",
+      "energy": 15.708,
+      "color": [
+        1.0,
+        0.219,
+        0.2572
+      ],
+      "radius": 0.0
+    },
+    "lgt_redButton03": {
+      "type": "POINT",
+      "energy": 15.708,
+      "color": [
+        1.0,
+        0.219,
+        0.2572
+      ],
+      "radius": 0.0
+    },
+    "lgt_redLight": {
+      "type": "POINT",
+      "energy": 31.4159,
+      "color": [
+        1.0,
+        0.0587,
+        0.1064
+      ],
+      "radius": 0.4
+    },
+    "lgt_redLight.001": {
+      "type": "POINT",
+      "energy": 31.4159,
+      "color": [
+        1.0,
+        0.0587,
+        0.1064
+      ],
+      "radius": 0.4
+    },
+    "lgt_red_light": {
+      "type": "SPOT",
+      "energy": 25.1327,
+      "color": [
+        1.0,
+        0.1391,
+        0.1773
+      ],
+      "radius": 0.6,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
+    },
+    "lgt_screenLights": {
+      "type": "AREA",
+      "energy": 15.708,
+      "color": [
+        0.2259,
+        0.2885,
+        0.211
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "lgt_screenLights.001": {
+      "type": "AREA",
+      "energy": 15.708,
+      "color": [
+        0.2259,
+        0.2885,
+        0.211
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "lgt_screenLights01": {
+      "type": "AREA",
+      "energy": 15.708,
+      "color": [
+        0.2259,
+        0.2885,
+        0.211
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "lgt_screenLights01.001": {
+      "type": "AREA",
+      "energy": 15.708,
+      "color": [
+        0.2259,
+        0.2885,
+        0.211
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        1.0,
+        1.0
+      ]
+    },
+    "lgt_sun_area_01": {
+      "type": "AREA",
+      "energy": 363.9609,
+      "color": [
+        1.3,
+        0.9,
+        0.4
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        10.0,
+        10.0
+      ]
+    },
+    "lgt_sun_area_02": {
+      "type": "AREA",
+      "energy": 128.6796,
+      "color": [
+        1.3,
+        0.9,
+        0.4
+      ],
+      "shape": "RECTANGLE",
+      "size": [
+        10.0,
+        10.0
+      ]
+    },
+    "lgt_sun_distant": {
+      "type": "SUN",
+      "energy": 1025.9309,
+      "color": [
+        1.3,
+        0.9,
+        0.4
+      ],
+      "angle_degrees": 40.0
+    }
+  },
+  "colour_management": {
+    "display_device": "sRGB",
+    "view_transform": "Khronos PBR Neutral",
+    "look": "None",
+    "exposure": 0.0,
+    "gamma": 1.0,
+    "dither": 0.0,
+    "file": "PNG, RGB, 8 bit, sRGB"
+  },
+  "engines": {
+    "cycles": {
+      "engine": "CYCLES",
+      "device": "OptiX NVIDIA GeForce RTX 3090",
+      "samples": 1024,
+      "adaptive_sampling": false,
+      "seed": 0,
+      "denoiser": "OPTIX, RGB + albedo + normal",
+      "bounces": {
+        "total": 12,
+        "diffuse": 4,
+        "glossy": 4,
+        "transmission": 12,
+        "transparent": 8
+      },
+      "clamp": {
+        "direct": 0.0,
+        "indirect": 10.0
+      },
+      "caustics": false,
+      "filter_glossy": 1.0,
+      "pixel_filter_width": 1.5
+    }
+  },
+  "not_rendered": {
+    "eevee": "EEVEE not rendered: exceeds 60 GB host memory"
+  },
+  "pictures": [
+    {
+      "file": "cycles-lab-1280x720.png",
+      "kind": "cycles",
+      "shot": "lab",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 48.36,
+      "sha256": "fc167f803f214989f41cc6be96699f198a86072bcb60fa55ac35da8655abd77c",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-lab-1280x720.png"
+    },
+    {
+      "file": "cycles-lab-1920x1080.png",
+      "kind": "cycles",
+      "shot": "lab",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 92.41,
+      "sha256": "33cefa88ace8bfe9a988f3973651b4f5939be59629293000562cd730c57175d9",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-lab-1920x1080.png"
+    },
+    {
+      "file": "cycles-bench-1280x720.png",
+      "kind": "cycles",
+      "shot": "bench",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 44.42,
+      "sha256": "824c30cb8beaee4f964130c1bc765767ee1fda084934a50a6e8f5088faeb3f2e",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-bench-1280x720.png"
+    },
+    {
+      "file": "cycles-bench-1920x1080.png",
+      "kind": "cycles",
+      "shot": "bench",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 88.03,
+      "sha256": "3f19080f21fe1a6cc0d825807acbaa6a5ca6df3409e99d9fb7700fec65b9599c",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-bench-1920x1080.png"
+    }
+  ]
+}

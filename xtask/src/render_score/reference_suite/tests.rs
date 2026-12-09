@@ -1,0 +1,163 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+use crate::render_score::StillScore;
+
+fn repository_suite() -> ReferenceSuite {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    ReferenceSuite::read(&root.join(DEFAULT_SUITE_MANIFEST)).unwrap()
+}
+
+#[test]
+fn the_repositorys_suite_credits_every_scene_and_frames_every_fetched_one() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let suite = repository_suite();
+
+    assert!(
+        suite.scenes.len() >= 4,
+        "the suite holds the virtual set and at least three more scenes"
+    );
+    for scene in &suite.scenes {
+        let credit = &scene.credit;
+        for (what, text) in [
+            ("title", &credit.title),
+            ("notice", &credit.notice),
+            ("source", &credit.source),
+            ("licence", &credit.licence),
+        ] {
+            assert!(!text.trim().is_empty(), "{} has no {what}", scene.name);
+        }
+        let licence = credit.licence.to_ascii_lowercase();
+        let non_commercial = licence.contains("noncommercial")
+            || licence.contains("non-commercial")
+            || licence
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|word| word == "nc");
+        assert!(
+            !non_commercial,
+            "{} is under a non-commercial licence: {}",
+            scene.name, credit.licence
+        );
+        assert!(
+            root.join(&scene.references).is_file(),
+            "{}'s reference manifest {} is not in the tree",
+            scene.name,
+            scene.references
+        );
+        match &scene.wrap {
+            Some(wrap) => {
+                assert!(
+                    !scene.fetch.is_empty(),
+                    "{} is wrapped but fetches nothing",
+                    scene.name
+                );
+                assert!(
+                    scene.shots.len() >= 2,
+                    "{} has fewer than two shots",
+                    scene.name
+                );
+                if let Some(environment) = wrap
+                    .environment
+                    .as_ref()
+                    .filter(|environment| !environment.in_scene)
+                {
+                    assert!(
+                        root.join(&environment.texture).is_file(),
+                        "{}'s environment {} is not in the tree",
+                        scene.name,
+                        environment.texture
+                    );
+                }
+            }
+            None => {
+                let in_tree = scene.scene.as_deref().unwrap_or_default();
+                assert!(
+                    root.join(in_tree).is_file(),
+                    "{} is neither fetched nor in the tree at {in_tree:?}",
+                    scene.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_scene_is_found_by_name_and_an_unknown_name_lists_the_suites() {
+    let suite = repository_suite();
+
+    assert_eq!(suite.scene("virtual-set").unwrap().name, "virtual-set");
+    let refusal = suite.scene("sponza").unwrap_err().to_string();
+    assert!(refusal.contains("virtual-set"), "{refusal}");
+}
+
+fn graded_report(median_ms: Option<f64>) -> RenderScoreReport {
+    let still = |shot: &str, against: &str, flip: f64| StillScore {
+        shot: shot.to_owned(),
+        against: against.to_owned(),
+        flip,
+        ssim: 0.8,
+        lpips: Some(0.2),
+    };
+    RenderScoreReport {
+        reference_set_manifest_sha256: String::new(),
+        width: 1280,
+        height: 720,
+        stills: vec![
+            still("board", "cycles", 0.2),
+            still("board", "eevee", 0.9),
+            still("kings", "cycles", 0.4),
+            still("kings", "eevee", 0.9),
+        ],
+        moving_clip: None,
+        frame_times: median_ms.map(|median_ms| FrameTimeSpread {
+            frame_count: 300,
+            median_ms,
+            ninety_ninth_percentile_ms: median_ms,
+            worst_ms: median_ms,
+        }),
+        node_timings: Vec::new(),
+    }
+}
+
+#[test]
+fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_sixty_fps() {
+    let suite = repository_suite();
+    let scene = &suite.scenes[0];
+
+    let slow = SuiteRow::graded(scene, &graded_report(Some(65.0)));
+    let fast = SuiteRow::graded(scene, &graded_report(Some(14.0)));
+
+    assert_eq!(slow.outcome, SceneOutcome::Graded);
+    assert!((slow.flip_against_cycles.unwrap() - 0.3).abs() < 1e-9);
+    assert!((slow.lpips_against_cycles.unwrap() - 0.2).abs() < 1e-9);
+    assert_eq!(slow.stills_graded, 4);
+    assert_eq!(slow.holds_sixty_fps, Some(false));
+    assert!(
+        slow.reason.as_deref().unwrap().contains("65.00 ms"),
+        "{:?}",
+        slow.reason
+    );
+    assert_eq!(fast.holds_sixty_fps, Some(true));
+    assert_eq!(fast.reason, None);
+}
+
+#[test]
+fn the_suite_summary_keeps_a_refused_scene_with_its_reason() {
+    let suite = repository_suite();
+    let rows = vec![
+        SuiteRow::graded(&suite.scenes[0], &graded_report(Some(14.0))),
+        SuiteRow::without_grades(
+            &suite.scenes[1],
+            SceneOutcome::Refused,
+            "the scene has 2829226 triangles, more than the 2000000 the Scene Render draws",
+        ),
+    ];
+
+    let summary = suite_summary(&rows);
+
+    assert!(summary.contains("graded"), "{summary}");
+    assert!(summary.contains("refused"), "{summary}");
+    assert!(summary.contains("2829226 triangles"), "{summary}");
+    assert!(summary.contains(&suite.scenes[1].name), "{summary}");
+}

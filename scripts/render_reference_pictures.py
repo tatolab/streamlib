@@ -1,19 +1,24 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Render the virtual-set example's reference pictures in Blender, headless.
+"""Render a reference-suite scene's reference pictures in Blender, headless.
 
 Scene Render is graded against these pictures. Run it with Blender 5.2:
 
-    blender -b --factory-startup --python scripts/render_virtual_set_reference.py -- OUT_DIR
+    blender -b --factory-startup --python scripts/render_reference_pictures.py -- OUT_DIR \
+        [--scene NAME] [--engine cycles|eevee]
 
-It imports `examples/virtual-set/scenes/virtual_set.usda` and puts back what Blender's USD import
-leaves out: the dome light, as a world showing the same HDRI at the dome's intensity, the cone of
-each `SphereLight` the scene shapes into a spot, and the power each `RectLight` and `DiskLight`
-sends from its face. The set's glowing surfaces show but light nothing, as in Scene Render: the
-rect lights in front of its LED strips and screen light it. It then renders every shot in `SHOTS`
-in Cycles and in EEVEE at every size in `RESOLUTIONS`, with the Khronos PBR Neutral view
-transform Scene Render tone maps with, and a mask of the presenter's card for each shot and size:
+NAME is a scene of `scripts/render_reference_suite.json`, the virtual set by default. A scene
+other than the virtual set is first fetched and wrapped with
+`cargo xtask render-score-fetch-scene NAME`, and this script opens that wrapper.
+
+It imports the scene and puts back what Blender's USD import leaves out: the dome light, as a
+world showing the same HDRI at the dome's intensity, the cone of each `SphereLight` the scene
+shapes into a spot, and the power each `RectLight` and `DiskLight` sends from its face. The
+virtual set's glowing surfaces show but light nothing, as in Scene Render: the rect lights in
+front of its LED strips and screen light it. It then renders every shot in Cycles and in EEVEE at
+every size in `RESOLUTIONS`, with the Khronos PBR Neutral view transform Scene Render tone maps
+with. For the virtual set it also renders a mask of the presenter's card for each shot and size:
 white where the card shows, black elsewhere. The set is rendered without the presenter, so a
 grader leaves the mask's white out of its score.
 
@@ -33,7 +38,9 @@ import bpy
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-SET_USD = REPOSITORY / "examples" / "virtual-set" / "scenes" / "virtual_set.usda"
+SUITE = REPOSITORY / "scripts" / "render_reference_suite.json"
+FETCHED_SCENES = REPOSITORY / "target" / "reference-scenes"
+VIRTUAL_SET = "virtual-set"
 
 CAMERA_PRIM = "/Set/Shot"
 CARD_PRIM = "/Set/Presenter"
@@ -41,16 +48,17 @@ CARD_PRIM = "/Set/Presenter"
 #: The card is as wide as its video: the example's webcam is capped at 1280x720.
 CARD_VIDEO_ASPECT = 1280 / 720
 
-#: Each shot is the scene's camera, moved by the `overrides` a Scene node takes to frame it.
-#: `None` keeps the camera where the scene puts it.
-SHOTS = {
+#: Each of the virtual set's shots is the scene's camera, moved by the `overrides` a Scene node
+#: takes to frame it. `None` keeps the camera where the scene puts it. Every other scene's shots
+#: are in the suite.
+VIRTUAL_SET_SHOTS = {
     "default": None,
     "close": {"translate": (0.05, 1.5, 2.3), "rotateXYZ": (-5.0, 1.0, 0.0)},
 }
 
 RESOLUTIONS = ((1280, 720), (1920, 1080))
 
-#: A short clip for a grader to capture with the camera moving, which a still cannot show
+#: A short clip of the virtual set for a grader to capture with the camera moving, which a still cannot show
 #: shimmer, ghosting or a stutter in: the camera trucks from left of the default shot to its
 #: right, turning to keep the desk in the middle, eased in and out. Its path goes in
 #: reference.json for the capture to follow; `--clip` also renders it in EEVEE, with a mask per
@@ -81,28 +89,85 @@ EEVEE_SAMPLES = 64
 DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES = -90.0
 
 
+class SceneToRender:
+    """One suite scene as this script renders it: its USD, its shots by name, and for the
+    virtual set its presenter card, its moving clip and its glowing surfaces that light nothing."""
+
+    def __init__(self, name):
+        suite = json.loads(SUITE.read_text())
+        entry = next((scene for scene in suite["scenes"] if scene["name"] == name), None)
+        if entry is None:
+            names = [scene["name"] for scene in suite["scenes"]]
+            raise SystemExit(f"the suite has no scene {name!r}; it has {names}")
+        self.name = name
+        self.credit = entry["credit"]
+        if name == VIRTUAL_SET:
+            self.usd = REPOSITORY / entry["scene"]
+            self.shots = VIRTUAL_SET_SHOTS
+            self.card_prim = CARD_PRIM
+            self.clip = CLIP
+            self.glowing_surfaces_light_nothing = True
+        else:
+            self.usd = FETCHED_SCENES / name / f"{name}.usda"
+            if not self.usd.is_file():
+                raise SystemExit(
+                    f"{self.usd} is missing: fetch it with `cargo xtask render-score-fetch-scene "
+                    f"{name}`"
+                )
+            self.shots = {
+                shot["name"]: {
+                    key: tuple(shot[key]) if isinstance(shot[key], list) else shot[key]
+                    for key in ("translate", "rotateXYZ", "focalLength")
+                    if key in shot
+                }
+                for shot in entry["shots"]
+            }
+            self.card_prim = None
+            self.clip = None
+            self.glowing_surfaces_light_nothing = False
+
+
 def shot_overrides(pose):
     """The `overrides` layer a Scene node takes to frame the shot `pose`, or `None` for none."""
     if pose is None:
         return None
     translate = ", ".join(f"{value:g}" for value in pose["translate"])
     rotate = ", ".join(f"{value:g}" for value in pose["rotateXYZ"])
+    lens = f"        float focalLength = {pose['focalLength']:g}\n" if "focalLength" in pose else ""
     return (
         '#usda 1.0\n\nover "Set"\n{\n    over "Shot"\n    {\n'
+        f"{lens}"
         f"        double3 xformOp:translate = ({translate})\n"
         f"        float3 xformOp:rotateXYZ = ({rotate})\n"
         "    }\n}\n"
     )
 
 
+def imported_objects_of(stage, prims):
+    """The object Blender's import made of each prim in `prims`, by the prim's name, leaving out
+    a prim whose name another prim of the stage shares: the import renames all but one of those,
+    so the name no longer says which is which."""
+    names = {}
+    for prim in stage.Traverse():
+        names[prim.GetName()] = names.get(prim.GetName(), 0) + 1
+    found, ambiguous = [], []
+    for prim in prims:
+        blender_object = bpy.data.objects.get(prim.GetName())
+        if names[prim.GetName()] == 1 and blender_object is not None:
+            found.append((prim, blender_object))
+        else:
+            ambiguous.append(str(prim.GetPath()))
+    return found, ambiguous
+
+
 def sha256_of(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def import_the_set():
+def import_the_set(usd):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.usd_import(
-        filepath=str(SET_USD), import_lights=True, light_intensity_scale=1.0, scale=1.0
+        filepath=str(usd), import_lights=True, light_intensity_scale=1.0, scale=1.0
     )
 
 
@@ -113,12 +178,33 @@ def the_set_root():
 
 def light_the_world_from_the_dome(stage, notes):
     domes = [prim for prim in stage.Traverse() if prim.IsA(UsdLux.DomeLight)]
-    if len(domes) != 1:
-        raise SystemExit(f"expected one DomeLight in {SET_USD}, found {len(domes)}")
+    if not domes:
+        world = bpy.data.worlds.new("NoEnvironment")
+        world.color = (0.0, 0.0, 0.0)
+        bpy.context.scene.world = world
+        notes.append("the scene has no DomeLight, so the world is black")
+        return None
+    if len(domes) > 1:
+        notes.append(
+            f"the scene has {len(domes)} DomeLights and Blender one world: the world is "
+            f"{domes[0].GetPath()}, and {[str(dome.GetPath()) for dome in domes[1:]]} are left out"
+        )
     dome = UsdLux.DomeLight(domes[0])
     intensity = dome.GetIntensityAttr().Get() * 2.0 ** (dome.GetExposureAttr().Get() or 0.0)
     color = tuple(dome.GetColorAttr().Get())
     texture = dome.GetTextureFileAttr().Get()
+    if texture is None or not texture.resolvedPath:
+        world = bpy.data.worlds.new("Environment")
+        world.use_nodes = True
+        background = world.node_tree.nodes["Background"]
+        background.inputs["Color"].default_value = (*color, 1.0)
+        background.inputs["Strength"].default_value = intensity
+        bpy.context.scene.world = world
+        notes.append(
+            f"{domes[0].GetPath()} shows no picture, so the world is its colour {color} at "
+            f"strength {intensity:g}"
+        )
+        return {"prim": str(domes[0].GetPath()), "strength": intensity, "color": color}
     texture_path = Path(texture.resolvedPath)
 
     world = bpy.data.worlds.new("Environment")
@@ -166,15 +252,17 @@ def shape_the_spots(stage, notes):
     authored without `ShapingAPI` applied, and a spot of one with it; both end with the cone the
     scene authors."""
     rebuilt = []
-    for prim in stage.Traverse():
-        if not prim.IsA(UsdLux.SphereLight):
-            continue
+    shaped = [
+        prim
+        for prim in stage.Traverse()
+        if prim.IsA(UsdLux.SphereLight)
+        and (UsdLux.ShapingAPI(prim).GetShapingConeAngleAttr().Get() or 180.0) < 180.0
+    ]
+    found, ambiguous = imported_objects_of(stage, shaped)
+    for prim, light_object in found:
         shaping = UsdLux.ShapingAPI(prim)
         angle = shaping.GetShapingConeAngleAttr().Get()
-        if angle is None or angle >= 180.0:
-            continue
         softness = shaping.GetShapingConeSoftnessAttr().Get() or 0.0
-        light_object = bpy.data.objects[prim.GetName()]
         imported = light_object.data
         if imported.type == "POINT":
             spot = bpy.data.lights.new(f"{prim.GetName()}Spot", "SPOT")
@@ -191,6 +279,7 @@ def shape_the_spots(stage, notes):
         "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and "
         "blend the cone softness, with the import's power and radius"
         + (f"; rebuilt from the point light the import made of {rebuilt}" if rebuilt else "")
+        + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
     )
 
 
@@ -198,21 +287,25 @@ def power_the_area_lights(stage, notes):
     """Give each `RectLight` and `DiskLight` the power its radiance sends from its face. A USD
     light's radiance is its intensity times two to the power of its exposure, over its area where
     it normalizes its power; a Blender area light of power P sends P / (pi * A) from each point of
-    its area A."""
+    its area A, measured in the world, so a light in a scene scaled into metres keeps its
+    radiance."""
     powered = []
-    for prim in stage.Traverse():
+    area_lights = [
+        prim for prim in stage.Traverse() if prim.IsA(UsdLux.RectLight) or prim.IsA(UsdLux.DiskLight)
+    ]
+    found, ambiguous = imported_objects_of(stage, area_lights)
+    for prim, light_object in found:
         if prim.IsA(UsdLux.RectLight):
             rect = UsdLux.RectLight(prim)
             area = (rect.GetWidthAttr().Get() or 1.0) * (rect.GetHeightAttr().Get() or 1.0)
-        elif prim.IsA(UsdLux.DiskLight):
-            area = math.pi * (UsdLux.DiskLight(prim).GetRadiusAttr().Get() or 0.5) ** 2
         else:
-            continue
+            area = math.pi * (UsdLux.DiskLight(prim).GetRadiusAttr().Get() or 0.5) ** 2
+        world_scale = light_object.matrix_world.to_scale()
+        area *= abs(world_scale.x * world_scale.y)
         light = UsdLux.LightAPI(prim)
         radiance = (light.GetIntensityAttr().Get() or 1.0) * 2.0 ** (light.GetExposureAttr().Get() or 0.0)
         if light.GetNormalizeAttr().Get():
             radiance /= area
-        light_object = bpy.data.objects[prim.GetName()]
         if light_object.data.type != "AREA":
             raise SystemExit(f"{prim.GetPath()} imported as a {light_object.data.type} light")
         light_object.data.energy = math.pi * radiance * area
@@ -220,6 +313,7 @@ def power_the_area_lights(stage, notes):
     notes.append(
         "each RectLight and DiskLight has the power pi times its radiance times its area, its "
         f"radiance its intensity over its area where it normalizes: {len(powered)} lights"
+        + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
     )
 
 
@@ -245,6 +339,21 @@ def keep_the_glowing_surfaces_from_lighting(stage, notes):
         mesh_object.visible_volume_scatter = False
         kept.append(str(prim.GetPath()))
     notes.append(f"the glowing meshes {kept} show to the camera and cast shadows but light nothing")
+
+
+def dither_the_blended_surfaces(notes):
+    """Draw every blended material dithered. The import blends each material whose opacity is
+    connected, opaque or not, and EEVEE draws a blended surface in a pass of its own, unsorted
+    against its neighbours and without shadows or indirect light: a hedge vanished behind the
+    street. Dithered is depth-tested and lit like any surface; Cycles renders both alike."""
+    dithered = sorted(
+        material.name
+        for material in bpy.data.materials
+        if material.surface_render_method == "BLENDED"
+    )
+    for name in dithered:
+        bpy.data.materials[name].surface_render_method = "DITHERED"
+    notes.append(f"{len(dithered)} blended materials drawn dithered in EEVEE")
 
 
 def the_lights_as_rendered():
@@ -273,10 +382,10 @@ def the_lights_as_rendered():
     return lights
 
 
-def add_the_card(stage):
+def add_the_card(stage, card_prim):
     """A plane where the presenter's card stands, as tall as the card and as wide as its video,
     shown only in the mask pass."""
-    card = stage.GetPrimAtPath(CARD_PRIM)
+    card = stage.GetPrimAtPath(card_prim)
     height = card.GetAttribute("height").Get()
     width = height * CARD_VIDEO_ASPECT
     # A `CameraCard` is no schema USD registers, so its transform is composed from each prim's
@@ -296,7 +405,7 @@ def add_the_card(stage):
     bpy.context.scene.collection.objects.link(plane)
     plane.parent = the_set_root()
     plane.hide_render = True
-    return {"prim": CARD_PRIM, "height": height, "width": width, "video_aspect": CARD_VIDEO_ASPECT}
+    return {"prim": card_prim, "height": height, "width": width, "video_aspect": CARD_VIDEO_ASPECT}
 
 
 def frame_the_shot(camera_object, default_pose, pose):
@@ -304,22 +413,23 @@ def frame_the_shot(camera_object, default_pose, pose):
     camera_object.location = pose["translate"]
     camera_object.rotation_mode = "XYZ"
     camera_object.rotation_euler = [math.radians(value) for value in pose["rotateXYZ"]]
+    camera_object.data.lens = pose.get("focalLength", default_pose["focalLength"])
 
 
-def clip_pose(frame):
-    """The camera's pose at `frame` of `CLIP`."""
-    t = frame / (CLIP["frames_per_second"] * CLIP["seconds"])
+def clip_pose(clip, frame):
+    """The camera's pose at `frame` of `clip`."""
+    t = frame / (clip["frames_per_second"] * clip["seconds"])
     eased = t * t * (3.0 - 2.0 * t)
-    start, end = CLIP["start"], CLIP["end"]
+    start, end = clip["start"], clip["end"]
     return {
         part: tuple(a + (b - a) * eased for a, b in zip(start[part], end[part]))
         for part in ("translate", "rotateXYZ")
     }
 
 
-def clip_frames():
-    """Every frame of `CLIP`, the last one at its end pose."""
-    return range(CLIP["frames_per_second"] * CLIP["seconds"] + 1)
+def clip_frames(clip):
+    """Every frame of `clip`, the last one at its end pose."""
+    return range(clip["frames_per_second"] * clip["seconds"] + 1)
 
 
 def camera_pose(stage):
@@ -327,6 +437,7 @@ def camera_pose(stage):
     return {
         "translate": tuple(camera.GetAttribute("xformOp:translate").Get()),
         "rotateXYZ": tuple(camera.GetAttribute("xformOp:rotateXYZ").Get()),
+        "focalLength": UsdGeom.Camera(camera).GetFocalLengthAttr().Get(),
     }
 
 
@@ -488,10 +599,15 @@ def render(scene, width, height, path):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="render_virtual_set_reference.py",
-        description="Render the virtual-set example's reference pictures.",
+        prog="render_reference_pictures.py",
+        description="Render a reference-suite scene's reference pictures.",
     )
     parser.add_argument("out", type=Path, help="the folder the pictures and reference.json go in")
+    parser.add_argument(
+        "--scene",
+        default=VIRTUAL_SET,
+        help="the suite scene to render, the virtual set by default",
+    )
     parser.add_argument(
         "--draft",
         action="store_true",
@@ -500,30 +616,52 @@ def main():
     parser.add_argument(
         "--clip",
         action="store_true",
-        help="also render the moving clip in EEVEE, with a mask per frame",
+        help="also render the virtual set's moving clip in EEVEE, with a mask per frame",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=("cycles", "eevee"),
+        help="render only this engine, adding its pictures to OUT_DIR/reference.json: a scene"
+        " too big to hold in memory for both is rendered by one Blender per engine",
+    )
+    parser.add_argument(
+        "--not-rendered",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("ENGINE", "REASON"),
+        help="record why an engine's pictures are left out, when it cannot render the scene",
     )
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
+    to_render = SceneToRender(options.scene)
+    if options.clip and to_render.clip is None:
+        raise SystemExit(f"{to_render.name} has no moving clip")
     out = options.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     engines_to_render = {
         "cycles": (use_cycles, CYCLES_SAMPLES),
         "eevee": (use_eevee, EEVEE_SAMPLES),
     }
-    shots, resolutions = SHOTS, RESOLUTIONS
+    shots, resolutions = to_render.shots, RESOLUTIONS
     if options.draft:
         engines_to_render = {"cycles": (use_cycles, CYCLES_DRAFT_SAMPLES)}
-        shots, resolutions = {"default": SHOTS["default"]}, RESOLUTIONS[:1]
+        first_shot = next(iter(shots))
+        shots, resolutions = {first_shot: shots[first_shot]}, RESOLUTIONS[:1]
+    if options.engine:
+        engines_to_render = {options.engine: engines_to_render[options.engine]}
 
-    stage = Usd.Stage.Open(str(SET_USD))
-    import_the_set()
+    stage = Usd.Stage.Open(str(to_render.usd))
+    import_the_set(to_render.usd)
     scene = bpy.context.scene
     notes = []
     dome = light_the_world_from_the_dome(stage, notes)
     shape_the_spots(stage, notes)
     power_the_area_lights(stage, notes)
-    keep_the_glowing_surfaces_from_lighting(stage, notes)
+    if to_render.glowing_surfaces_light_nothing:
+        keep_the_glowing_surfaces_from_lighting(stage, notes)
+    dither_the_blended_surfaces(notes)
     lights = the_lights_as_rendered()
-    card = add_the_card(stage)
+    card = add_the_card(stage, to_render.card_prim) if to_render.card_prim else None
     camera_object = bpy.data.objects[Path(CAMERA_PRIM).name]
     scene.camera = camera_object
     lens = set_the_camera_lens(stage, camera_object)
@@ -555,8 +693,8 @@ def main():
     clip_width, clip_height = CLIP_RESOLUTION
     if options.clip:
         engines["eevee"] = use_eevee(scene, EEVEE_SAMPLES)
-        for frame in clip_frames():
-            frame_the_shot(camera_object, default_pose, clip_pose(frame))
+        for frame in clip_frames(to_render.clip):
+            frame_the_shot(camera_object, default_pose, clip_pose(to_render.clip, frame))
             name = f"eevee-clip-{frame:04d}-{clip_width}x{clip_height}.png"
             seconds = render(scene, clip_width, clip_height, out / name)
             pictures.append(
@@ -572,10 +710,10 @@ def main():
                 }
             )
 
-    mask = use_the_mask_pass(scene)
+    mask = use_the_mask_pass(scene) if card else None
     if options.clip:
-        for frame in clip_frames():
-            frame_the_shot(camera_object, default_pose, clip_pose(frame))
+        for frame in clip_frames(to_render.clip):
+            frame_the_shot(camera_object, default_pose, clip_pose(to_render.clip, frame))
             name = f"mask-clip-{frame:04d}-{clip_width}x{clip_height}.png"
             render(scene, clip_width, clip_height, out / name)
             pictures.append(
@@ -589,7 +727,7 @@ def main():
                     "sha256": sha256_of(out / name),
                 }
             )
-    for shot_name, pose in shots.items():
+    for shot_name, pose in shots.items() if card else ():
         frame_the_shot(camera_object, default_pose, pose)
         for width, height in resolutions:
             name = f"mask-{shot_name}-{width}x{height}.png"
@@ -612,9 +750,10 @@ def main():
             "build_date": bpy.app.build_date.decode(),
             "usd": ".".join(str(part) for part in Usd.GetVersion()),
         },
+        "suite_scene": {"name": to_render.name, "credit": to_render.credit},
         "scene": {
-            "file": str(SET_USD.relative_to(REPOSITORY)),
-            "sha256": sha256_of(SET_USD),
+            "file": str(to_render.usd.relative_to(REPOSITORY)),
+            "sha256": sha256_of(to_render.usd),
             "import": {"import_lights": True, "light_intensity_scale": 1.0, "scale": 1.0},
         },
         "script": {
@@ -626,15 +765,24 @@ def main():
             name: {"pose": pose or default_pose, "overrides": shot_overrides(pose)}
             for name, pose in shots.items()
         },
-        "clip": CLIP,
+        "clip": to_render.clip,
         "presenter_card": card,
         "restored_after_import": {"dome": dome, "notes": notes},
         "lights": lights,
         "colour_management": colour,
-        "engines": {**engines, "mask": mask},
+        "engines": {**engines, **({"mask": mask} if mask else {})},
+        **({"not_rendered": dict(options.not_rendered)} if options.not_rendered else {}),
         "pictures": pictures,
     }
-    (out / "reference.json").write_text(json.dumps(record, indent=2) + "\n")
+    record_path = out / "reference.json"
+    if options.engine and record_path.is_file():
+        earlier = json.loads(record_path.read_text())
+        rendered_now = {picture["file"] for picture in pictures}
+        record["engines"] = {**earlier["engines"], **record["engines"]}
+        record["pictures"] = [
+            picture for picture in earlier["pictures"] if picture["file"] not in rendered_now
+        ] + pictures
+    record_path.write_text(json.dumps(record, indent=2) + "\n")
 
 
 main()
