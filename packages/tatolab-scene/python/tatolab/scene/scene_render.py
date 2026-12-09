@@ -55,7 +55,7 @@ from tatolab.stream import (
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
-from .scene_render_images import IMAGES_BINDING, ImageKernels, textures_drawn_without
+from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
 from .scene_render_environment import (
     SPECULAR_BINDING,
     TRILINEAR,
@@ -145,10 +145,6 @@ DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 #: whose one pixel under the pick is read back.
 PICK_TEXTURE_FORMAT = "r32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
-
-#: How far a texture seen at a grazing angle is filtered along its slope: the most a GPU the
-#: runtime draws on takes.
-IMAGES_ANISOTROPY = 16
 
 #: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
 #: transparent, over what is drawn before it; everything else it draws is opaque. What it draws
@@ -496,9 +492,7 @@ def SceneRender(
         "vertex_input": VERTEX_INPUT,
         "depth_test": "less",
         "cull_mode": "none",
-        # Repeating, so a texture that repeats filters across its seam; the shaders keep a read
-        # of one that does not inside its edge texels.
-        "samplers": {IMAGES_BINDING: {**TRILINEAR, "anisotropy": IMAGES_ANISOTROPY, "address": "repeat"}},
+        "samplers": IMAGE_SAMPLERS,
     }
     colour_kernel = ctx.gpu_full_access.create_graphics_kernel(
         color_attachment_formats=[HDR_COLOUR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],

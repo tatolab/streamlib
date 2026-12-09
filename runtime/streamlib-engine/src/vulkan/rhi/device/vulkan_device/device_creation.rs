@@ -20,7 +20,9 @@ use crate::vulkan::rhi::device::vulkan_device_selection::{
     build_on_the_first_candidate_that_accepts,
 };
 use crate::vulkan::rhi::device::vulkan_instance::HostVulkanInstance;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
+    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+};
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::FrameAllocationDeviceMemoryBudgetGate;
 #[cfg(target_os = "macos")]
 use crate::vulkan::rhi::memory_and_buffers::vulkan_metal_working_set_budget::{
@@ -500,30 +502,16 @@ impl HostVulkanDevice {
             .maintenance4(true)
             .build();
 
-        // A graphics kernel may read an array of sampled textures, each fragment
-        // picking its own element (a material's texture by its index), which
-        // takes shaderSampledImageArrayNonUniformIndexing (core 1.2, through its
-        // standalone struct for the same reason as the features below).
-        // Requested where served: a device without it still runs every kernel
-        // that indexes no texture array per fragment.
-        let mut served_descriptor_indexing_features =
-            vk::PhysicalDeviceDescriptorIndexingFeatures::builder().build();
-        {
-            let mut served_features2 = vk::PhysicalDeviceFeatures2::builder()
-                .push_next(&mut served_descriptor_indexing_features)
-                .build();
-            unsafe {
-                instance.get_physical_device_features2(physical_device, &mut served_features2)
-            };
-        }
+        // shaderSampledImageArrayNonUniformIndexing, requested where served,
+        // through its standalone struct for the same reason as the features below.
+        let texture_array_support = VulkanTextureArraySupport::of_the_physical_device(
+            instance,
+            physical_device,
+            &device_props.limits,
+            &subgroup_operation_support.driver_name,
+        );
         let mut descriptor_indexing_features =
-            vk::PhysicalDeviceDescriptorIndexingFeatures::builder()
-                .shader_sampled_image_array_non_uniform_indexing(
-                    served_descriptor_indexing_features
-                        .shader_sampled_image_array_non_uniform_indexing
-                        == vk::TRUE,
-                )
-                .build();
+            texture_array_support.descriptor_indexing_features_to_enable();
 
         // samplerYcbcrConversion is required to create NV12 image views / samplers
         // with VK_KHR_sampler_ycbcr_conversion (core in 1.1) on the codec layer's path.
@@ -912,6 +900,7 @@ impl HostVulkanDevice {
             has_ray_tracing_pipeline,
             ray_tracing_properties,
             subgroup_operation_support,
+            texture_array_support,
             sampler_anisotropy_limit,
             compute_queue_family_index,
             compute_queue,

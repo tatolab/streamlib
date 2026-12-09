@@ -78,7 +78,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
             if kernel is colour_kernel
             else set()
         )
-        assert set(draw["bindings"]) == {"records", "images", "deformations", "face_points"} | {
+        assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
         } | lit_by
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])

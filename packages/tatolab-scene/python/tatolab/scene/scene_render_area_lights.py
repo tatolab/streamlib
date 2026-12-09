@@ -197,18 +197,17 @@ float3 light_image_colour(float3 c, float3 a, float3 u, uint image, bool srgb) {
     float far_for_its_size = abs(dot(across, c)) / pow(area_squared, 0.75) + past_the_edge;
     uv = lerp(saturate(uv), float2(0.5, 0.5), saturate(far_for_its_size * 0.5));
     if (image >= MOST_IMAGES) return float3(1.0, 1.0, 1.0);
-    Sampler2D read = images[NonUniformResourceIndex(image)];
     uint width;
     uint height;
     uint levels;
-    read.GetDimensions(0, width, height, levels);
+    clamped_images[NonUniformResourceIndex(image)].GetDimensions(0, width, height, levels);
     float texels = float(max(width, height));
     float level = min(log2(1.0 + texels * far_for_its_size), float(levels) - 1.0);
     // USD lays the image's coordinates (0, 0), its bottom left, at the light's +X, +Y corner and
-    // (1, 1) at its -X, -Y corner; an image's rows run from its top. Kept inside its edge texels,
-    // as the sampler repeats.
-    float2 within = float2(inside_its_edges(1.0 - uv.x, float(width)), inside_its_edges(uv.y, float(height)));
-    float3 texel = read.SampleLevel(within, level).rgb;
+    // (1, 1) at its -X, -Y corner; an image's rows run from its top. Read through the sampler that
+    // clamps, so nothing of the far edge is taken in at a coarse level.
+    float2 within = float2(1.0 - uv.x, uv.y);
+    float3 texel = clamped_images[NonUniformResourceIndex(image)].SampleLevel(within, level).rgb;
     if (srgb) texel = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));
     return texel;
 }

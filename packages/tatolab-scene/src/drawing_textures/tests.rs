@@ -191,7 +191,7 @@ fn each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name(
 }
 
 #[test]
-fn an_image_larger_than_the_old_atlas_kept_is_not_shrunk() {
+fn an_image_keeps_its_full_resolution() {
     let mut drawing = a_drawing();
     drawing.textures[1] = DrawnTexture {
         path: "large.png".to_owned(),

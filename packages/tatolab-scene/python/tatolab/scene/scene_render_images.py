@@ -8,9 +8,9 @@ Each image the drawing reads is written into a texture the CPU reaches, drawn in
 texture with a full mip chain, and the engine fills the levels below it, so a texture seen from
 far away or at a grazing angle is read from the level its pixels cover and does not shimmer. An
 image is uploaded once, the first time a drawing reads its path, and kept while drawings go on
-reading it. The shaders read the images as one array of `MOST_IMAGES` textures, each element the
-image the records name by that index; the elements past the drawing's images hold one white
-texel.
+reading it. The shaders read the images as an array of `MOST_IMAGES` textures, each element the
+image the records name by that index, bound twice: through a sampler that repeats and one that
+clamps. The elements past the drawing's images hold one white texel.
 """
 
 from __future__ import annotations
@@ -29,8 +29,24 @@ STAGED_USAGE = ["texture_binding"]
 CHAINED_USAGE = ["render_attachment", "texture_binding"]
 #: The binding the copy into level 0 reads the written image through.
 STAGED_BINDING = "staged_image"
-#: The binding the shaders read the images through, an array of `MOST_IMAGES` textures.
+#: The bindings the shaders read the images through, each an array of `MOST_IMAGES` textures:
+#: the first through a sampler that repeats them, the second through one that clamps.
 IMAGES_BINDING = "images"
+CLAMPED_IMAGES_BINDING = "clamped_images"
+#: How far a texture seen at a grazing angle is filtered along its slope: the most a GPU the
+#: runtime draws on takes.
+IMAGES_ANISOTROPY = 16
+#: The images' samplers: repeating, so an image that repeats filters across its seam, and
+#: clamping, trilinear and anisotropic both.
+IMAGE_SAMPLERS = {
+    IMAGES_BINDING: {"filter": "linear", "mipmap": "linear", "anisotropy": IMAGES_ANISOTROPY, "address": "repeat"},
+    CLAMPED_IMAGES_BINDING: {
+        "filter": "linear",
+        "mipmap": "linear",
+        "anisotropy": IMAGES_ANISOTROPY,
+        "address": "clamp_to_edge",
+    },
+}
 
 #: A vertex stage covering the whole target with one triangle of three corners, for a draw that
 #: shades every pixel once.

@@ -12,7 +12,9 @@ use crate::core::rhi::{
     refuse_one_binding_slot_two_stages_spell_differently, resource_count_of_binding,
 };
 use crate::core::{Error, Result};
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
+    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+};
 
 use super::pipeline_state_conversions::graphics_stage_to_vk;
 
@@ -204,6 +206,40 @@ pub(super) fn validate_against_spirv(
     }
 
     Ok(reconciled)
+}
+
+/// Refuse a kernel any of whose stages reads more sampled textures than the
+/// device lets one stage read, counting every element of an array, or indexes
+/// an array of them non-uniformly on a device that does not serve it.
+pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
+    descriptor: &GraphicsKernelDescriptor<'_>,
+    bindings: &[GraphicsBindingSpec],
+    support: &VulkanTextureArraySupport,
+) -> Result<()> {
+    let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
+    for stage in descriptor.stages {
+        let stage_flag = stage_to_flag(stage.stage);
+        let sampled_textures: u32 = bindings
+            .iter()
+            .filter(|spec| {
+                spec.kind == GraphicsBindingKind::SampledTexture && spec.stages.contains(stage_flag)
+            })
+            .map(|spec| spec.count)
+            .sum();
+        let reflection = reflect_spirv_without_what_rspirv_refuses(stage.spv).map_err(|e| {
+            Error::GpuError(format!(
+                "{kernel_kind_label}: failed to reflect SPIR-V for {:?} stage: {e:?}",
+                stage.stage
+            ))
+        })?;
+        support.refuse_a_stage_the_device_cannot_serve(
+            &kernel_kind_label,
+            graphics_stage_to_vk(stage.stage),
+            sampled_textures,
+            &reflection.0,
+        )?;
+    }
+    Ok(())
 }
 
 fn stage_to_flag(stage: GraphicsShaderStage) -> GraphicsShaderStageFlags {

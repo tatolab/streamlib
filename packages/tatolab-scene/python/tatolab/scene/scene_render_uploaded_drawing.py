@@ -11,7 +11,7 @@ from typing import Any, Callable
 import numpy
 
 from . import _native
-from .scene_render_images import IMAGES_BINDING, ImageKernels, UploadedImages, write_texels_into
+from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKernels, UploadedImages, write_texels_into
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
 
 #: The records texture: four floats a texel.
@@ -152,6 +152,7 @@ class UploadedDrawing:
             "bindings": {
                 "records": records,
                 IMAGES_BINDING: images,
+                CLAMPED_IMAGES_BINDING: images,
                 "deformations": self._deformations(gpu, textures),
             },
             "vertex_buffers": [vertex_buffer],

@@ -18,7 +18,9 @@ use crate::vulkan::rhi::device::drm_modifier_probe::DrmModifierTable;
 use crate::vulkan::rhi::device::vulkan_device_selection::VulkanDevicePassOverReason;
 use crate::vulkan::rhi::device::vulkan_instance::HostVulkanInstance;
 use crate::vulkan::rhi::device::vulkan_validation_messenger::VulkanValidationMessenger;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
+    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+};
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::{
     FrameAllocationDeviceMemoryBudgetGate, FrameDeviceMemoryPlacement, FrameDeviceMemoryRequest,
 };
@@ -150,6 +152,9 @@ pub struct HostVulkanDevice {
     /// The subgroup operations and stages the driver serves, checked against
     /// each kernel's shaders at construction.
     subgroup_operation_support: VulkanSubgroupOperationSupport,
+    /// What the device serves of arrays of sampled textures, checked against
+    /// each graphics kernel's shaders at construction.
+    texture_array_support: VulkanTextureArraySupport,
     /// The most samples an anisotropic kernel sampler may take, 1 when the
     /// device serves no anisotropic filtering.
     sampler_anisotropy_limit: u32,

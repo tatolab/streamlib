@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    VulkanSubgroupOperationSupport, ray_tracing_tier_absent_refusal,
+    VulkanSubgroupOperationSupport, VulkanTextureArraySupport, ray_tracing_tier_absent_refusal,
 };
 
 use super::{HostVulkanDevice, RayTracingPipelineProperties};
@@ -114,6 +114,12 @@ impl HostVulkanDevice {
     /// checked against each kernel stage before anything is built.
     pub(crate) fn subgroup_operation_support(&self) -> &VulkanSubgroupOperationSupport {
         &self.subgroup_operation_support
+    }
+
+    /// What this device serves of arrays of sampled textures, checked against
+    /// each graphics kernel stage before anything is built.
+    pub(crate) fn texture_array_support(&self) -> &VulkanTextureArraySupport {
+        &self.texture_array_support
     }
 
     /// The most samples an anisotropic kernel sampler may take, 1 when the

@@ -215,10 +215,11 @@ def test_each_image_is_drawn_into_a_full_chain_the_engine_fills_once(tmp_path: P
     (copied,) = image_copy_draws(ctx)
     (chained,) = copied["color_targets"]
     assert copied["color_target_mip_levels"] == [0]
-    assert chained is the_colour_bindings(ctx)["images"][0]
+    assert chained is the_colour_bindings(ctx)["images"][0] is the_colour_bindings(ctx)["clamped_images"][0]
     assert copied["bindings"]["staged_image"].closed, "the written image is let go once copied"
     levels = max(chained.width, chained.height).bit_length()
     assert (chained.mip_level_count, chained.fills) == (levels, 0 if levels == 1 else 1)
-    sampler = ctx.gpu_full_access.kernels[0].arguments["samplers"]["images"]
-    assert sampler["mipmap"] == "linear" and sampler["anisotropy"] > 1
-    assert sampler["address"] == "repeat"
+    samplers = ctx.gpu_full_access.kernels[0].arguments["samplers"]
+    for binding, address in (("images", "repeat"), ("clamped_images", "clamp_to_edge")):
+        assert samplers[binding]["mipmap"] == "linear" and samplers[binding]["anisotropy"] > 1
+        assert samplers[binding]["address"] == address

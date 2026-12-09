@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy
 from scene_render_stand_ins import a_scene_render, image_copy_draws, the_bound_images
 from tatolab.scene import SceneState, _native
+from tatolab.scene.scene_render_images import textures_drawn_without
 
 A_FLOOR_READING_A_BRIGHT_TEXTURE_USDA = """#usda 1.0
 (
@@ -150,3 +151,20 @@ def test_an_image_still_read_is_kept_and_one_no_longer_read_is_let_go(tmp_path: 
     assert eight_bit.closed, "the image no drawing reads is let go"
     assert float_image.format == "rgba16_float"
     assert float_image.pixels[0, 0].tolist() == [4.0, 2.0, 1.0, 1.0]
+
+
+class ManyImages:
+    """A drawing's textures as `textures_drawn_without` reads them: one unreadable texture and two
+    images past the first `MOST_IMAGES`."""
+
+    unreadable_textures = [("broken.png", "not a PNG")]
+    image_paths = [f"image {index}.png" for index in range(_native.DrawingTextures.MOST_IMAGES + 2)]
+
+
+def test_a_texture_past_the_images_the_shaders_read_is_drawn_without_and_named():
+    most = _native.DrawingTextures.MOST_IMAGES
+    assert textures_drawn_without(ManyImages()) == [
+        ("broken.png", "it cannot read (not a PNG)"),
+        (f"image {most}.png", f"past the first {most} its materials and lights read"),
+        (f"image {most + 1}.png", f"past the first {most} its materials and lights read"),
+    ]

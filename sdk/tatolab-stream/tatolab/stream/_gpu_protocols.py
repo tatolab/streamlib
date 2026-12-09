@@ -655,7 +655,7 @@ class GraphicsKernel(Protocol):
 
     def draw(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str]],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
@@ -675,6 +675,10 @@ class GraphicsKernel(Protocol):
         color_target_array_layers: Sequence[int] | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
+
+        A binding the shaders declare as an array of textures, `Sampler2D
+        textures[n]`, takes a list or tuple of exactly `n` surfaces, one per
+        element in order; every other binding takes one surface.
 
         One colour target per entry of the kernel's
         `color_attachment_formats`, in that order and each of that format, at
@@ -877,7 +881,7 @@ class GraphicsDrawBatch(Protocol):
     def draw(
         self,
         kernel: GraphicsKernel,
-        bindings: dict[str, GpuSurfaceHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str]],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
