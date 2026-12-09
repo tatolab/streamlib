@@ -11,8 +11,10 @@ make the split-sum approximation Filament lights with: "Image based lights" in F
 "Physically Based Rendering in Filament" (https://google.github.io/filament/Filament.html),
 prefiltered by importance sampling each level from the mip levels of the cube (Křivánek and
 Colbert, "Real-time Shading with Filtered Importance Sampling", 2008), as Filament's own cmgen
-does. The cubes are made when the image or the dome's turn changes, never per frame; the dome's
-colour and intensity scale them as the colour pass reads them.
+does. The cube the image is drawn into is kept too, as the backdrop the camera sees where no
+surface covers the picture. The cubes are made when the image or the dome's turn changes, never
+per frame; the dome's colour and intensity scale them as the colour pass and the tone map read
+them.
 """
 
 from __future__ import annotations
@@ -24,6 +26,9 @@ from typing import Any
 import numpy
 
 from tatolab.stream import log
+
+from .scene_render_frame_passes import Backdrop
+from .scene_render_occlusion import rays_of
 
 #: The format every cube is drawn in: light brighter than 1 kept.
 ENVIRONMENT_FORMAT = "rgba16_float"
@@ -363,9 +368,11 @@ class EnvironmentLight:
         self._kernels = kernels
         self._dfg: Any = None
         self._placeholder: Any = None
-        # The image and turn the cubes held were made from, and the cubes.
+        # The image and turn the cubes held were made from, and the cubes: the reflections,
+        # the irradiance and the backdrop.
         self._made_from: Any = None
-        self._cubes: "tuple[Any, Any] | None" = None
+        self._cubes: "tuple[Any, Any, Any] | None" = None
+        self._radiance: "tuple[float, float, float]" = (0.0, 0.0, 0.0)
         self._warned: "set[str]" = set()
 
     def bindings(self, gpu: Any, textures: Any) -> "dict[str, Any]":
@@ -388,8 +395,21 @@ class EnvironmentLight:
                         log.warning(warning)
             self._let_go_of_the_cubes()
             self._cubes, self._made_from = cubes, made_from
-        specular, irradiance = self._cubes or (self._placeholder_cube(gpu),) * 2
+        self._radiance = (0.0, 0.0, 0.0)
+        if self._cubes is not None and textures.environment_radiance is not None:
+            self._radiance = textures.environment_radiance
+        specular, irradiance, _ = self._cubes or (self._placeholder_cube(gpu),) * 3
         return {SPECULAR_BINDING: specular, IRRADIANCE_BINDING: irradiance, DFG_BINDING: self._dfg}
+
+    def backdrop(self, gpu: Any, view: Any) -> Backdrop:
+        """The dome's image the camera sees behind the scene through `view`, as
+        `DrawingTextures.view` hands it back: a black placeholder with no light while the scene
+        has no image to show."""
+        _, directions = rays_of(view)
+        rays = tuple(tuple(float(number) for number in direction) for direction in directions)
+        if self._cubes is None:
+            return Backdrop(self._placeholder_cube(gpu), (0.0, 0.0, 0.0), rays)
+        return Backdrop(self._cubes[2], self._radiance, rays)
 
     def _let_go_of_the_cubes(self) -> None:
         if self._cubes is not None:
@@ -418,9 +438,9 @@ class EnvironmentLight:
             self._placeholder = cube
         return self._placeholder
 
-    def _cubes_of(self, gpu: Any, textures: Any, environment: Any) -> "tuple[Any, Any]":
-        """The reflections and irradiance cubes of the image `environment` names, drawn from
-        `textures`' texels of it."""
+    def _cubes_of(self, gpu: Any, textures: Any, environment: Any) -> "tuple[Any, Any, Any]":
+        """The reflections, irradiance and backdrop cubes of the image `environment` names, drawn
+        from `textures`' texels of it."""
         _, width, height, texture_format, into_the_image = environment
         source_side = source_side_for(width)
         made: "list[Any]" = []
@@ -497,5 +517,4 @@ class EnvironmentLight:
                 texture.close()
             raise
         image.close()
-        source.close()
-        return specular, irradiance
+        return specular, irradiance, source

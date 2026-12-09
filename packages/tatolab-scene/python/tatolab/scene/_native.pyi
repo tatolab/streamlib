@@ -256,6 +256,10 @@ class DrawingTextures:
         row by row, of the matrix taking a direction in the stage's space into the image's
         frame, OpenEXR's: +Y its top row, +Z the middle of its image and +X a quarter of the way
         across."""
+    @property
+    def environment_radiance(self) -> "tuple[float, float, float] | None":
+        """The light the environment's dome sends where its image is white, its colour times
+        its intensity, as red, green and blue; `None` for a stage with no environment."""
     def environment_texels(self) -> bytes:
         """The environment's texels, row by row from the top, in the format `environment`
         names, a float's little-endian; empty for a stage with none."""
