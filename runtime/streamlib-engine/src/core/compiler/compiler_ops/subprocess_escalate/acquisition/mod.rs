@@ -168,11 +168,21 @@ pub(super) fn handle_acquire_texture(
         None => registry
             .acquire_a_one_off_for_the_helper_counted_under_its_shape(
                 sandbox,
-                OneOffAcquisitionShape::Texture {
-                    width,
-                    height,
-                    format: parsed_format,
-                    usage: parsed_usage,
+                if mip_level_count > 1 || shape == TextureShape::Cube {
+                    OneOffAcquisitionShape::TextureKeptInTheEngine {
+                        width,
+                        height,
+                        format: parsed_format,
+                        mip_level_count,
+                        cube: shape == TextureShape::Cube,
+                    }
+                } else {
+                    OneOffAcquisitionShape::Texture {
+                        width,
+                        height,
+                        format: parsed_format,
+                        usage: parsed_usage,
+                    }
                 },
                 |full| {
                     allocate_registered_texture_for_helper(

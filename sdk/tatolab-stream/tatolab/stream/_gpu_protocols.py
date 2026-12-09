@@ -65,7 +65,9 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         Held until the handle closes. A node holds at most 16
         one-off textures of one width, height, format and usage at once: the
-        17th raises, naming the shape, before anything is allocated. Past the
+        17th raises, naming the shape, before anything is allocated. A texture
+        with a mip chain or a cube's faces is not capped, as it is never
+        published: a node holds one for each image it reads. Past the
         device's memory budget the call raises, naming the heap (on macOS,
         Metal's working set). Neither refusal waits on another holder; the node
         drops that frame. A texture published every frame comes from

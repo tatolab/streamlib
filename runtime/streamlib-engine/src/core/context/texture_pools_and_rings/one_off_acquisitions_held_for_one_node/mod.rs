@@ -43,7 +43,11 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 
-/// The most one-off acquisitions of one shape a node may hold at once.
+/// The most one-off acquisitions of one shape a node may hold at once. A
+/// texture with a mip chain or a cube's faces is not capped: it stays in the
+/// engine and is never published, so it is no per-frame output a node could
+/// leak, and a node holds one for each image it reads, such as a material's.
+/// The device's memory budget bounds it.
 pub(crate) const ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize =
     NODE_OUTPUT_SURFACE_POOL_CAPACITY;
 
@@ -73,6 +77,15 @@ pub(crate) enum OneOffAcquisitionShape {
         width: u32,
         height: u32,
         format: TextureFormat,
+    },
+    /// A texture with a mip chain or a cube's faces, which stays in the
+    /// engine; counted, never capped.
+    TextureKeptInTheEngine {
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        mip_level_count: u32,
+        cube: bool,
     },
 }
 
@@ -130,6 +143,18 @@ impl std::fmt::Display for OneOffAcquisitionShape {
                 "{width}x{height} {} render-target image",
                 format.wire_name()
             ),
+            Self::TextureKeptInTheEngine {
+                width,
+                height,
+                format,
+                mip_level_count,
+                cube,
+            } => write!(
+                formatter,
+                "{width}x{height} {} {} of {mip_level_count} mip levels",
+                format.wire_name(),
+                if *cube { "cube" } else { "texture" }
+            ),
         }
     }
 }
@@ -149,7 +174,8 @@ impl OneOffAcquisitionCountsByShapeOfOneNode {
         shape: &OneOffAcquisitionShape,
     ) -> Result<()> {
         let held_or_reserved_count = self.held_or_reserved_count_of_shape(shape);
-        if held_or_reserved_count >= ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE {
+        let capped = !matches!(shape, OneOffAcquisitionShape::TextureKeptInTheEngine { .. });
+        if capped && held_or_reserved_count >= ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE {
             return Err(
                 Error::EveryOneOffAcquisitionOfThisShapeTheNodeMayHoldIsHeld {
                     acquisition_shape: shape.to_string(),
