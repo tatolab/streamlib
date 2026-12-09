@@ -45,11 +45,22 @@ def card_read_slang(function: str, returns: str, binding: int, read: str) -> str
     return f"{returns} {function}(uint slot, float2 st) {{\n{branches}\n    return {returns}(0);\n}}"
 
 
+_CARD_VIDEO_SIZES = "\n".join(
+    f"    if (slot == {slot + 1}u) {card_binding_names(slot)[0]}.GetDimensions(width, height);"
+    for slot in range(CARD_IMAGE_SLOTS)
+)
+
 CARD_READS_SLANG = "\n\n".join(
     (
         card_read_slang("card_video", "float4", 0, ".SampleLevel(st, 0.0)"),
         card_read_slang("card_mask", "float", 1, ".SampleLevel(st, 0.0).r"),
         card_read_slang("card_depth", "float", 2, ".SampleLevel(st, 0.0).r"),
+        "// The size of image slot `slot`'s video.\n"
+        "void card_video_size(uint slot, out uint width, out uint height) {\n"
+        "    width = 1u;\n"
+        "    height = 1u;\n"
+        f"{_CARD_VIDEO_SIZES}\n"
+        "}",
     )
 )
 

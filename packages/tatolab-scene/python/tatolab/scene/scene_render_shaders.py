@@ -20,7 +20,6 @@ from .scene_render_card_slots import (
     CARD_EDGE_READ_SLANG,
     CARD_IMAGE_SLOTS,
     CARD_READS_SLANG,
-    card_binding_names,
 )
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
@@ -310,13 +309,6 @@ static const float BACKGROUND_DEPTH = 0.999999;
 // How far above the ground a card's shadow is drawn, as a share of its distance from the eye,
 // so the ground never hides it.
 static const float CARD_SHADOW_LIFT = 0.001;
-
-// The size of image slot `slot`'s video.
-void card_video_size(uint slot, out uint width, out uint height) {
-    width = 1u;
-    height = 1u;
-THE_CARD_VIDEO_SIZES
-}
 
 // Which way the light a card's shadow falls from lies from `world`: the scene's first light
 // that is not a dome, or the key light a scene without lights is lit by.
@@ -634,14 +626,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
 """
 
 SCENE_RENDER_VERTEX_SLANG = (
-    SCENE_RENDER_VERTEX_SLANG.replace(
-        "THE_CARD_VIDEO_SIZES",
-        "\n".join(
-            f"    if (slot == {slot + 1}u) {card_binding_names(slot)[0]}.GetDimensions(width, height);"
-            for slot in range(CARD_IMAGE_SLOTS)
-        ),
-    )
-    .replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
+    SCENE_RENDER_VERTEX_SLANG.replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
     .replace("THE_FACE_POINT_COUNT_SHIFT", f"{FACE_POINT_COUNT_SHIFT}u")
     .replace("THE_FACE_GRID_CELLS", f"{_native.DrawingTextures.FACE_GRID_CELLS}.0")
 )
