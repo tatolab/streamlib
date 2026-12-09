@@ -500,6 +500,16 @@ impl PyDrawingTextures {
         })
     }
 
+    /// The light the environment's dome sends where its image is white, its colour times its
+    /// intensity, as red, green and blue; `None` for a stage with no environment.
+    #[getter]
+    fn environment_radiance(&self) -> Option<(f32, f32, f32)> {
+        self.textures
+            .environment
+            .as_ref()
+            .map(|environment| environment.radiance.into())
+    }
+
     /// The environment's texels, row by row from the top, in the format `environment` names, a
     /// float's little-endian; empty for a stage with none.
     fn environment_texels<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {

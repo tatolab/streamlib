@@ -714,10 +714,8 @@ def SceneRender(
                 )
             return None
         editor_size_refused = None
-        camera_numbers = list(camera.numbers)
-        field_of_view = view_field_of_view.get()
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
-            *view_size, camera_numbers, field_of_view
+            *view_size, list(camera.numbers), view_field_of_view.get()
         )
         constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
         draw_arguments = {
@@ -737,6 +735,7 @@ def SceneRender(
                     view_size,
                     exposure.get(),
                     (editor_targets[HDR_COLOUR], editor_targets[HDR_COLOUR], 0.0, editor_targets[HDR_COLOUR], 0.0),
+                    environment_light.backdrop(gpu, view),
                 ),
             ],
         )
@@ -978,6 +977,7 @@ def SceneRender(
                     around if wrap_passes else finished_light,
                     light_wrap.get() if wrap_passes else 0.0,
                 ),
+                environment_light.backdrop(gpu, view),
             ),
         ]
         with timed(ctx, "frame passes"):

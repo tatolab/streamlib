@@ -22,6 +22,7 @@ from scene_render_stand_ins import (
 )
 from test_scene_render_float_textures import a_floor_reading, a_png_texel_of
 from tatolab.scene import SceneState, _native
+from tatolab.scene.scene_render_frame_passes import BACKDROP_BINDING
 from tatolab.scene.scene_render_environment import (
     CUBE_FACES,
     IRRADIANCE_SIDE,
@@ -132,8 +133,15 @@ def test_a_dome_lights_the_colour_pass_from_cubes_prefiltered_from_its_image(tmp
     assert (irradiance.cube, irradiance.width) == (True, IRRADIANCE_SIDE)
     assert len(kernel_labelled(ctx, "irradiance").draws) == CUBE_FACES
     assert len(kernel_labelled(ctx, "dfg").draws) == 1
-    assert image.closed and source.closed, "only the cubes the colour pass reads are kept"
-    assert not specular.closed and not irradiance.closed
+    assert image.closed, "only the cubes the colour pass and the tone map read are kept"
+    assert not specular.closed and not irradiance.closed and not source.closed
+    (tone_map,) = [
+        draw
+        for kernel in ctx.gpu_full_access.kernels
+        if kernel.arguments["label"] == "scene-render-tone-map"
+        for draw in kernel.draws
+    ]
+    assert tone_map["bindings"][BACKDROP_BINDING] is source, "the backdrop is the image's own cube"
     assert "environment_specular" not in ctx.gpu_full_access.kernels[1].draws[-1]["bindings"]
 
 

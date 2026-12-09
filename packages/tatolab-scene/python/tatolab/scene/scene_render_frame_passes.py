@@ -34,22 +34,28 @@ NORMALS_FORMAT = "rgba16_float"
 #: Drawn by one pass and read by a later one.
 DRAWN_AND_READ_USAGE = ["render_attachment", "texture_binding"]
 
-#: The bindings the tone map reads the light, the share of it shown as it arrives, bloom's glow
-#: and the set's light around each pixel for the light wrap through.
+#: The bindings the tone map reads the light, the share of it shown as it arrives, bloom's glow,
+#: the set's light around each pixel for the light wrap, and the dome's image behind the scene
+#: through.
 HDR_COLOUR_BINDING = "hdr_colour"
 SHOWN_AS_IT_ARRIVES_BINDING = "shown_as_it_arrives"
 BLOOM_BINDING = "bloom"
 LIGHT_WRAP_BINDING = "light_wrap"
+BACKDROP_BINDING = "backdrop"
 
-#: `float exposure; float bloom_strength; float light_wrap_strength;`, little-endian.
-TONE_MAP_PUSH_CONSTANT_FORMAT = "<3f"
+#: `float exposure; float bloom_strength; float light_wrap_strength; float unused;
+#: float4 backdrop_radiance; float4 ray[3];`, little-endian: the backdrop's radiance in rgb, and
+#: the way a pixel's ray runs at the picture's centre and for a step of 1 along clip x and along
+#: clip y, each in xyz.
+TONE_MAP_PUSH_CONSTANT_FORMAT = "<20f"
 #: The brightest a 16-bit float holds, short of its largest: brighter light is drawn as this.
 HDR_BRIGHTEST = 60000.0
 
 #: The largest finite 32-bit float.
 FLOAT32_LARGEST = float(numpy.finfo(numpy.float32).max)
 
-#: The tone map: exposure, with bloom's glow added by its strength, then the Khronos PBR Neutral curve, which leaves colours up to 0.76
+#: The tone map: the dome's image laid behind what the colour pass left uncovered, seen along each
+#: pixel's ray, then exposure, with bloom's glow added by its strength, then the Khronos PBR Neutral curve, which leaves colours up to 0.76
 #: as they are and rolls brighter ones off towards white, keeping their hue, then sRGB encoding.
 #: Video is shown as it arrives, with the set's light around it, tone mapped, screened over its
 #: edge by the light wrap's strength. Colour is unpremultiplied around the curve, so an edge the
@@ -59,6 +65,9 @@ struct ToneMapPushConstants {{
     float exposure;
     float bloom_strength;
     float light_wrap_strength;
+    float unused;
+    float4 backdrop_radiance;
+    float4 ray[3];
 }};
 [[vk::push_constant]] ConstantBuffer<ToneMapPushConstants> tone_map;
 
@@ -66,6 +75,7 @@ struct ToneMapPushConstants {{
 [[vk::binding(1, 0)]] Sampler2D {SHOWN_AS_IT_ARRIVES_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {BLOOM_BINDING};
 [[vk::binding(3, 0)]] Sampler2D {LIGHT_WRAP_BINDING};
+[[vk::binding(4, 0)]] SamplerCube {BACKDROP_BINDING};
 
 float3 pbr_neutral(float3 colour) {{
     const float start_compression = 0.8 - 0.04;
@@ -94,6 +104,14 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     uint picture_width, picture_height;
     {HDR_COLOUR_BINDING}.GetDimensions(picture_width, picture_height);
     float2 uv = position.xy / float2(float(picture_width), float(picture_height));
+    if (coverage < 1.0 && any(tone_map.backdrop_radiance.rgb > 0.0)) {{
+        // The dome's image along this pixel's ray, behind what the colour pass drew over it.
+        float2 across = uv * 2.0 - 1.0;
+        float3 ray = normalize(tone_map.ray[0].xyz + across.x * tone_map.ray[1].xyz + across.y * tone_map.ray[2].xyz);
+        float3 behind = {BACKDROP_BINDING}.SampleLevel(ray, 0.0).rgb * tone_map.backdrop_radiance.rgb;
+        light = float4(light.rgb + min(behind, {HDR_BRIGHTEST}) * (1.0 - coverage), 1.0);
+        coverage = 1.0;
+    }}
     // Bloom's glow, already exposed, premultiplied as the light is; none at a strength of 0.
     float3 glow = float3(0.0, 0.0, 0.0);
     if (tone_map.bloom_strength > 0.0) {{
@@ -128,12 +146,40 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 
 
-def tone_map_push_constants(exposure: float, bloom_strength: float = 0.0, light_wrap_strength: float = 0.0) -> bytes:
+@dataclass(frozen=True)
+class Backdrop:
+    """The dome's image the tone map lays behind the scene: its cube, the radiance it is scaled
+    by, none where there is no image, and the way a pixel's ray runs at the picture's centre and
+    for a step of 1 along clip x and along clip y."""
+
+    cube: Any
+    radiance: "tuple[float, float, float]"
+    rays: "tuple[tuple[float, float, float], ...]"
+
+
+def backdrop_push_constants(backdrop: "Backdrop | None") -> "list[float]":
+    """The tone map's `backdrop_radiance` and `ray` for `backdrop`: no radiance where it is
+    `None`, so nothing is laid behind."""
+    if backdrop is None:
+        return [0.0] * 16
+    radiance = [min(max(channel, 0.0), HDR_BRIGHTEST) for channel in backdrop.radiance]
+    return [*radiance, 0.0, *(number for ray in backdrop.rays for number in (*ray, 0.0))]
+
+
+def tone_map_push_constants(
+    exposure: float,
+    bloom_strength: float = 0.0,
+    light_wrap_strength: float = 0.0,
+    backdrop: "Backdrop | None" = None,
+) -> bytes:
     """The block the tone map reads: `exposure`, `bloom_strength` and `light_wrap_strength`,
-    each the brightest a 32-bit float holds where it is larger."""
+    each the brightest a 32-bit float holds where it is larger, and what lays `backdrop` behind
+    the scene."""
     return struct.pack(
         TONE_MAP_PUSH_CONSTANT_FORMAT,
         *(min(max(value, 0.0), FLOAT32_LARGEST) for value in (exposure, bloom_strength, light_wrap_strength)),
+        0.0,
+        *backdrop_push_constants(backdrop),
     )
 
 
@@ -165,11 +211,13 @@ def tone_map_pass(
     extent: "tuple[int, int]",
     exposure: float,
     finished: "tuple[Any, Any, float, Any, float]",
+    backdrop: Backdrop,
 ) -> FramePass:
     """The pass tone mapping the light the colour pass drew into `light` into `picture`, as
     `finished` holds it: the light after anti-aliasing, or the colour pass's own, bloom's glow
     and the strength it is added by, and the set's light around each pixel and the strength the
-    light wrap screens it over a card's edge by."""
+    light wrap screens it over a card's edge by, with `backdrop` laid behind what it leaves
+    uncovered."""
     finished_light, glow, bloom_strength, around, light_wrap_strength = finished
     return FramePass(
         "tone map",
@@ -180,11 +228,12 @@ def tone_map_pass(
                 SHOWN_AS_IT_ARRIVES_BINDING: light[SHOWN_AS_IT_ARRIVES],
                 BLOOM_BINDING: glow,
                 LIGHT_WRAP_BINDING: around,
+                BACKDROP_BINDING: backdrop.cube,
             },
             "color_targets": [picture],
             "extent": extent,
             "vertex_count": 3,
-            "push_constants": tone_map_push_constants(exposure, bloom_strength, light_wrap_strength),
+            "push_constants": tone_map_push_constants(exposure, bloom_strength, light_wrap_strength, backdrop),
         },
     )
 

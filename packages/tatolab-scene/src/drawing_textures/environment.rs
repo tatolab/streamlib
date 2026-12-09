@@ -16,6 +16,9 @@ pub struct LaidOutEnvironment {
     /// frame, OpenEXR's for a latitude-longitude map: +Y its top row, +Z the middle of its
     /// image and +X a quarter of the way across from its left edge.
     pub into_the_image: [[f32; 3]; 3],
+    /// The light the dome sends where its image is white: its colour times its intensity, as
+    /// the colour pass scales the image by and the camera sees it behind the scene.
+    pub radiance: [f32; 3],
 }
 
 /// The environment `drawing` is lit from, if a dome light of it has a readable image: the turn
@@ -42,5 +45,6 @@ pub fn laid_out_environment(drawing: &SceneDrawing) -> Option<LaidOutEnvironment
         light: environment.light,
         texture: environment.texture.clone(),
         into_the_image,
+        radiance: dome.color.map(|channel| channel * dome.intensity),
     })
 }

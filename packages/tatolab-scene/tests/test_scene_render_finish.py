@@ -111,7 +111,7 @@ def test_the_finish_draws_between_the_colour_pass_and_the_tone_map(tmp_path: Pat
     (top,) = ups[0].draws[0]["color_targets"]
     assert tone_map["bindings"][HDR_COLOUR_BINDING] is finished
     assert tone_map["bindings"][BLOOM_BINDING] is top
-    exposure, strength, _ = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])
+    exposure, strength = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[:2]
     assert exposure == 1.0 and math.isclose(strength, 0.3 / BLOOM_LEVELS, rel_tol=1e-6)
 
 
