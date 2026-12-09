@@ -110,6 +110,7 @@ fn a_see_through_mesh_is_drawn_after_each_camera_card_and_its_shadow() {
         height: 1.7,
         relief: 0.15,
         cast_shadow: true,
+        video_gain: [1.0; 3],
     }];
 
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());

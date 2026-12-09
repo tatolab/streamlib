@@ -612,7 +612,8 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
         material: None,
-        display_color: [1.0; 3],
+        // The record's colour, which a card's video is multiplied by.
+        display_color: card.video_gain,
         double_sided: true,
         corner_points: Vec::new().into(),
         blend_shapes: None,

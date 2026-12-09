@@ -553,19 +553,20 @@ fn the_view_and_projection_multiply_to_the_matrix_the_shader_reads() {
 }
 
 /// `a_drawing` with a camera card standing 1 along Z, 2 tall, beside a second card that casts
-/// no shadow.
+/// no shadow and is tinted.
 fn a_drawing_with_cards() -> SceneDrawing {
-    let card = |path: &str, z: f64, cast_shadow: bool| DrawnCard {
+    let card = |path: &str, z: f64, cast_shadow: bool, video_gain: [f32; 3]| DrawnCard {
         path: path.to_owned(),
         world: Mat4d::translation([0.0, 0.0, z]),
         height: 2.0,
         relief: 0.25,
         cast_shadow,
+        video_gain,
     };
     SceneDrawing {
         cards: vec![
-            card("/World/Presenter", 1.0, true),
-            card("/World/Guest", 3.0, false),
+            card("/World/Presenter", 1.0, true, [1.0; 3]),
+            card("/World/Guest", 3.0, false, [0.5, 1.0, 2.0]),
         ],
         ..a_drawing()
     }
@@ -593,6 +594,11 @@ fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
     );
     assert_eq!(mesh_record(&textures, 1, 7), [-1.0, 1.0, 1.0, 0.25]);
     assert_eq!(mesh_record(&textures, 2, 7), [-1.0, 1.0, 2.0, 0.25]);
+    assert_eq!(
+        mesh_record(&textures, 2, 8),
+        [0.5, 1.0, 2.0, 0.0],
+        "a card's colour is what its video is multiplied by"
+    );
     assert_eq!(
         mesh_record(&textures, 3, 7),
         [-1.0, 1.0, -1.0, 0.25],

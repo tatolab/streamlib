@@ -34,14 +34,15 @@ NORMALS_FORMAT = "rgba16_float"
 #: Drawn by one pass and read by a later one.
 DRAWN_AND_READ_USAGE = ["render_attachment", "texture_binding"]
 
-#: The bindings the tone map reads the light, the share of it shown as it arrives and bloom's glow
-#: through.
+#: The bindings the tone map reads the light, the share of it shown as it arrives, bloom's glow
+#: and the set's light around each pixel for the light wrap through.
 HDR_COLOUR_BINDING = "hdr_colour"
 SHOWN_AS_IT_ARRIVES_BINDING = "shown_as_it_arrives"
 BLOOM_BINDING = "bloom"
+LIGHT_WRAP_BINDING = "light_wrap"
 
-#: `float exposure; float bloom_strength;`, little-endian.
-TONE_MAP_PUSH_CONSTANT_FORMAT = "<2f"
+#: `float exposure; float bloom_strength; float light_wrap_strength;`, little-endian.
+TONE_MAP_PUSH_CONSTANT_FORMAT = "<3f"
 #: The brightest a 16-bit float holds, short of its largest: brighter light is drawn as this.
 HDR_BRIGHTEST = 60000.0
 
@@ -50,18 +51,21 @@ FLOAT32_LARGEST = float(numpy.finfo(numpy.float32).max)
 
 #: The tone map: exposure, with bloom's glow added by its strength, then the Khronos PBR Neutral curve, which leaves colours up to 0.76
 #: as they are and rolls brighter ones off towards white, keeping their hue, then sRGB encoding.
-#: Video is shown as it arrives. Colour is unpremultiplied around the curve, so an edge the
+#: Video is shown as it arrives, with the set's light around it, tone mapped, screened over its
+#: edge by the light wrap's strength. Colour is unpremultiplied around the curve, so an edge the
 #: colour pass blended over transparent black keeps its coverage.
 TONE_MAP_FRAGMENT_SLANG = f"""
 struct ToneMapPushConstants {{
     float exposure;
     float bloom_strength;
+    float light_wrap_strength;
 }};
 [[vk::push_constant]] ConstantBuffer<ToneMapPushConstants> tone_map;
 
 [[vk::binding(0, 0)]] Sampler2D {HDR_COLOUR_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {SHOWN_AS_IT_ARRIVES_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {BLOOM_BINDING};
+[[vk::binding(3, 0)]] Sampler2D {LIGHT_WRAP_BINDING};
 
 float3 pbr_neutral(float3 colour) {{
     const float start_compression = 0.8 - 0.04;
@@ -87,12 +91,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int3 at = int3(int2(position.xy), 0);
     float4 light = {HDR_COLOUR_BINDING}.Load(at);
     float coverage = light.a;
+    uint picture_width, picture_height;
+    {HDR_COLOUR_BINDING}.GetDimensions(picture_width, picture_height);
+    float2 uv = position.xy / float2(float(picture_width), float(picture_height));
     // Bloom's glow, already exposed, premultiplied as the light is; none at a strength of 0.
     float3 glow = float3(0.0, 0.0, 0.0);
     if (tone_map.bloom_strength > 0.0) {{
-        uint picture_width, picture_height;
-        {HDR_COLOUR_BINDING}.GetDimensions(picture_width, picture_height);
-        float2 uv = position.xy / float2(float(picture_width), float(picture_height));
         glow = min(max({BLOOM_BINDING}.SampleLevel(uv, 0).rgb, 0.0) * tone_map.bloom_strength, {HDR_BRIGHTEST});
     }}
     if (coverage <= 0.0) {{
@@ -109,20 +113,27 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 straight = light.rgb / coverage;
     float shown_as_it_arrives = saturate({SHOWN_AS_IT_ARRIVES_BINDING}.Load(at).r / coverage);
     float3 exposed = min(max(straight * tone_map.exposure + glow, 0.0), {HDR_BRIGHTEST});
-    float3 mapped = lerp(pbr_neutral(exposed), straight + glow, shown_as_it_arrives);
+    float3 video = straight + glow;
+    if (tone_map.light_wrap_strength > 0.0 && shown_as_it_arrives > 0.0) {{
+        // The set's light around the pixel, its video left out, already weighed by how much of
+        // the set lies around it: nothing inside the card, most along its edge.
+        float3 spilled = {LIGHT_WRAP_BINDING}.SampleLevel(uv, 0).rgb * tone_map.light_wrap_strength;
+        float3 wrap = saturate(pbr_neutral(min(max(spilled * tone_map.exposure, 0.0), {HDR_BRIGHTEST})));
+        video = video + wrap - saturate(video) * wrap;
+    }}
+    float3 mapped = lerp(pbr_neutral(exposed), video, shown_as_it_arrives);
     return float4(linear_to_srgb(mapped.r) * coverage, linear_to_srgb(mapped.g) * coverage,
                   linear_to_srgb(mapped.b) * coverage, coverage);
 }}
 """
 
 
-def tone_map_push_constants(exposure: float, bloom_strength: float = 0.0) -> bytes:
-    """The block the tone map reads: `exposure` and `bloom_strength`, each the brightest a
-    32-bit float holds where it is larger."""
+def tone_map_push_constants(exposure: float, bloom_strength: float = 0.0, light_wrap_strength: float = 0.0) -> bytes:
+    """The block the tone map reads: `exposure`, `bloom_strength` and `light_wrap_strength`,
+    each the brightest a 32-bit float holds where it is larger."""
     return struct.pack(
         TONE_MAP_PUSH_CONSTANT_FORMAT,
-        min(max(exposure, 0.0), FLOAT32_LARGEST),
-        min(max(bloom_strength, 0.0), FLOAT32_LARGEST),
+        *(min(max(value, 0.0), FLOAT32_LARGEST) for value in (exposure, bloom_strength, light_wrap_strength)),
     )
 
 
@@ -153,12 +164,13 @@ def tone_map_pass(
     picture: Any,
     extent: "tuple[int, int]",
     exposure: float,
-    finished: "tuple[Any, Any, float]",
+    finished: "tuple[Any, Any, float, Any, float]",
 ) -> FramePass:
     """The pass tone mapping the light the colour pass drew into `light` into `picture`, as
-    `finished` holds it: the light after anti-aliasing, or the colour pass's own, bloom's glow,
-    and the strength it is added by."""
-    finished_light, glow, bloom_strength = finished
+    `finished` holds it: the light after anti-aliasing, or the colour pass's own, bloom's glow
+    and the strength it is added by, and the set's light around each pixel and the strength the
+    light wrap screens it over a card's edge by."""
+    finished_light, glow, bloom_strength, around, light_wrap_strength = finished
     return FramePass(
         "tone map",
         kernel,
@@ -167,11 +179,12 @@ def tone_map_pass(
                 HDR_COLOUR_BINDING: finished_light,
                 SHOWN_AS_IT_ARRIVES_BINDING: light[SHOWN_AS_IT_ARRIVES],
                 BLOOM_BINDING: glow,
+                LIGHT_WRAP_BINDING: around,
             },
             "color_targets": [picture],
             "extent": extent,
             "vertex_count": 3,
-            "push_constants": tone_map_push_constants(exposure, bloom_strength),
+            "push_constants": tone_map_push_constants(exposure, bloom_strength, light_wrap_strength),
         },
     )
 

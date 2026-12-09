@@ -64,6 +64,7 @@ from .scene_render_environment import (
 )
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import BLOOM_LEVELS, PictureFinish
+from .scene_render_light_wrap import LightWrap
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
     DRAWN_AND_READ_USAGE,
@@ -274,7 +275,9 @@ class CameraCardImages:
         "into relief. The card stands on its origin, its `height` tall (1.7 unless set) and as "
         "wide as its video, facing +Z (-Y in a Z-up stage); its nearest part comes `relief` "
         "toward its front (0.15 unless set), and unless `castShadow` is false it casts a shadow "
-        "on the ground it stands on, from the scene's first light or the key light. Wire those "
+        "on the ground it stands on, from the scene's first light or the key light. Its video is "
+        "matched to the set by its `exposure` in stops (0), `whiteBalance`, the colour "
+        "temperature it was shot under in kelvin (6504, lower cools it), and `tint` (white). Wire those "
         "through the Scene node's `prim_inputs`. The first four elements of `cards` are drawn, "
         "for the first eight camera cards and backgrounds of the stage.\n\n"
         "For a face filter, a `CameraBackground` prim named in an element of `cards` draws its "
@@ -368,6 +371,14 @@ def SceneRender(
             Label("Bloom threshold"),
         ]
     ] = Input(3.0),
+    light_wrap: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0),
+            Description("How strongly the set's light spills onto the edges of a camera card; 0 for none."),
+            Label("Light wrap"),
+        ]
+    ] = Input(0.5),
     view_camera: Input[
         Annotated[
             Transform,
@@ -525,6 +536,7 @@ def SceneRender(
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
+    wrap = LightWrap(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
@@ -722,7 +734,7 @@ def SceneRender(
                     target,
                     view_size,
                     exposure.get(),
-                    (editor_targets[HDR_COLOUR], editor_targets[HDR_COLOUR], 0.0),
+                    (editor_targets[HDR_COLOUR], editor_targets[HDR_COLOUR], 0.0, editor_targets[HDR_COLOUR], 0.0),
                 ),
             ],
         )
@@ -865,13 +877,19 @@ def SceneRender(
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
         # Every target is acquired before any is replaced: a refusal leaves them all and skips a
-        # frame. The occlusion's are let go first when it is off, so their memory is free for these.
+        # frame. The occlusion's and the light wrap's are let go first when they are off, so their
+        # memory is free for these.
         occluded = ambient_occlusion.get()
         if not occluded:
             occlusion.turned_off()
+        if light_wrap.get() <= 0:
+            wrap.turned_off()
         try:
             frame_targets.fit(gpu, frame_width, frame_height)
         except RuntimeError as refusal:
+            # The light wrap's steps are remade from the targets next frame, so they are let go
+            # too, rather than held through every retry.
+            wrap.turned_off()
             frame_targets_refused = True
             ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal}")
             return False
@@ -918,6 +936,9 @@ def SceneRender(
         else:
             finish.turned_off_bloom()
             bloom_passes, glow = [], finished_light
+        wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
+        if not wrap_passes:
+            wrap.turned_off()
         passes = [
             *shadows.pass_if_stale(draw_arguments, constants),
             FramePass(
@@ -941,13 +962,20 @@ def SceneRender(
             ),
             *anti_aliasing_passes,
             *bloom_passes,
+            *wrap_passes,
             tone_map_pass(
                 tone_map_kernel,
                 frame_targets,
                 render_texture,
                 extent,
                 exposure.get(),
-                (finished_light, glow, bloom_strength.get() / BLOOM_LEVELS if bloom_passes else 0.0),
+                (
+                    finished_light,
+                    glow,
+                    bloom_strength.get() / BLOOM_LEVELS if bloom_passes else 0.0,
+                    around if wrap_passes else finished_light,
+                    light_wrap.get() if wrap_passes else 0.0,
+                ),
             ),
         ]
         with timed(ctx, "frame passes"):
