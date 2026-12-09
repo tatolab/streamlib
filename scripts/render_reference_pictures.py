@@ -82,11 +82,12 @@ CYCLES_SAMPLES = 1024
 CYCLES_DRAFT_SAMPLES = 128
 EEVEE_SAMPLES = 64
 
-#: Blender's equirectangular lookup puts an image's centre column at -X of its Z-up world and
-#: its left quarter at -Y. UsdLux maps a dome's latlong image as OpenEXR does: the centre column
+#: Blender's equirectangular lookup puts an image's centre column at +X of its Z-up world and
+#: its left quarter at +Y. UsdLux maps a dome's latlong image as OpenEXR does: the centre column
 #: at +Z of the Y-up stage and the left quarter at +X, which the import turns into -Y and +X.
-#: A quarter turn clockwise about Z lines the two up.
-DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES = -90.0
+#: The Mapping node turns the vector the image is looked up by, so the world turns the other way:
+#: a quarter turn anticlockwise about Z of the lookup lines the two up.
+DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES = 90.0
 
 
 class SceneToRender:

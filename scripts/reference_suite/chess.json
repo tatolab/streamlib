@@ -1,6 +1,6 @@
 {
-  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/",
-  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/reference.json",
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/reference.json",
   "blender": {
     "version": "5.2.2 LTS",
     "build_hash": "d13f752e3b9c",
@@ -28,7 +28,7 @@
   },
   "script": {
     "file": "scripts/render_reference_pictures.py",
-    "sha256": "87772294f56f9ab5e7bd7c5b337cf3a1c571ca975ee215629cc06564c4d11c95"
+    "sha256": "57b74f236153e1d7e87d42d42a9db684ad1e2a5022ad7081c6f447769997f20a"
   },
   "camera": {
     "prim": "/Set/Shot",
@@ -86,10 +86,10 @@
         1.0,
         1.0
       ],
-      "rotation_z_degrees": -90.0
+      "rotation_z_degrees": 90.0
     },
     "notes": [
-      "/Set/Environment is rebuilt as the world: studio_small_09_2k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned -90 degrees about Z to UsdLux's orientation",
+      "/Set/Environment is rebuilt as the world: studio_small_09_2k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned 90 degrees about Z to UsdLux's orientation",
       "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius",
       "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 0 lights",
       "2 blended materials drawn dithered in EEVEE"
@@ -148,8 +148,8 @@
       "width": 1280,
       "height": 720,
       "render_seconds": 8.66,
-      "sha256": "4ef0291faf3b04595515e8877db03b3766d1390b87112e135c7ed6b771178072",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-board-1280x720.png"
+      "sha256": "a41fc25bcb058889b511e81a7d8d42f45eb64d35e3d0c1385fb98ff709cf110f",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/cycles-board-1280x720.png"
     },
     {
       "file": "cycles-board-1920x1080.png",
@@ -157,9 +157,9 @@
       "shot": "board",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 16.82,
-      "sha256": "815abd26010425b659da9c54a5c0d9de3a0b5d8e7d6ed37d9def6a151d3b76c4",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-board-1920x1080.png"
+      "render_seconds": 16.92,
+      "sha256": "db75c08aef591ae9d32e09cf7484706dc563488335185b083dfce555f63a88e9",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/cycles-board-1920x1080.png"
     },
     {
       "file": "cycles-kings-1280x720.png",
@@ -167,9 +167,9 @@
       "shot": "kings",
       "width": 1280,
       "height": 720,
-      "render_seconds": 11.14,
-      "sha256": "9c43bd70bec61694841503030d101ab0697ad573296e3e27d697f84f8058a18a",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-kings-1280x720.png"
+      "render_seconds": 11.23,
+      "sha256": "c53e47b31e2b66ad16db6ba2d75c682fc6e3bb9778bb643edf3e6ba4bdcfb02e",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/cycles-kings-1280x720.png"
     },
     {
       "file": "cycles-kings-1920x1080.png",
@@ -177,9 +177,9 @@
       "shot": "kings",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 23.27,
-      "sha256": "8726b8f37fb0f7c61cf204c38bb666ae7b18ab9255611b09323814514e76e837",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-kings-1920x1080.png"
+      "render_seconds": 23.48,
+      "sha256": "96f12f282b41f8179e31edbec82365f21bf0d2e2c2b7440621f171e0bf8d9da2",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/cycles-kings-1920x1080.png"
     },
     {
       "file": "eevee-board-1280x720.png",
@@ -187,9 +187,9 @@
       "shot": "board",
       "width": 1280,
       "height": 720,
-      "render_seconds": 1.68,
-      "sha256": "5855401b4dc4781961b9d2709541d1e422bd858d4de1d28fc927c5b3399468a4",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-board-1280x720.png"
+      "render_seconds": 1.62,
+      "sha256": "693082c19fc5b9cefbf08a7f537ba40573b41a8e2bb21c209b4594f806b7b743",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/eevee-board-1280x720.png"
     },
     {
       "file": "eevee-board-1920x1080.png",
@@ -198,8 +198,8 @@
       "width": 1920,
       "height": 1080,
       "render_seconds": 0.88,
-      "sha256": "0c5b9035893d2325608338f35aa50f6a7b7493551f50d65606b24cfe614a3aac",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-board-1920x1080.png"
+      "sha256": "1f32fb395951b94422d39200873de55f854a78ed23bd278123a367e1f5625803",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/eevee-board-1920x1080.png"
     },
     {
       "file": "eevee-kings-1280x720.png",
@@ -208,8 +208,8 @@
       "width": 1280,
       "height": 720,
       "render_seconds": 0.66,
-      "sha256": "1800d81a9af7d4e263cc9c64395ac53b74423983b50f5e4f8bd20374073682f5",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-kings-1280x720.png"
+      "sha256": "c662543d240b16436589573db5c7930fa6f73f06e15e93ccbf5957c51d0b6503",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/eevee-kings-1280x720.png"
     },
     {
       "file": "eevee-kings-1920x1080.png",
@@ -217,9 +217,9 @@
       "shot": "kings",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 0.9,
-      "sha256": "7c62d39873227ed84f949a45a0da0778a037b25f17f4343ae28fa2b731b22513",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-kings-1920x1080.png"
+      "render_seconds": 0.94,
+      "sha256": "e3c13daa09570bb0644aad2203311c1c343cb783cd24c7f4ca242fc055b9e473",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/chess-8e0c2e577529/eevee-kings-1920x1080.png"
     }
   ]
 }
