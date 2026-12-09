@@ -110,8 +110,10 @@ float3 about(float3 n, float3 local) {
 // A half vector about +Z drawn from the GGX distribution of roughness `alpha`.
 float3 ggx_half_vector(float2 xi, float alpha) {
     float phi = 2.0 * PI * xi.x;
-    float cos_theta = sqrt((1.0 - xi.y) / (1.0 + (alpha * alpha - 1.0) * xi.y));
-    float sin_theta = sqrt(1.0 - cos_theta * cos_theta);
+    // Clamped, since at a roughness near 0 the quotient rounds to just over 1, and the sine
+    // of that would be NaN.
+    float cos_theta = saturate(sqrt((1.0 - xi.y) / (1.0 + (alpha * alpha - 1.0) * xi.y)));
+    float sin_theta = sqrt(max(1.0 - cos_theta * cos_theta, 0.0));
     return float3(sin_theta * cos(phi), sin_theta * sin(phi), cos_theta);
 }
 
