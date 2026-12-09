@@ -110,6 +110,7 @@ fn a_see_through_mesh_is_drawn_after_each_camera_card_and_its_shadow() {
         height: 1.7,
         relief: 0.15,
         cast_shadow: true,
+        shadow_strength: 1.0,
         video_gain: [1.0; 3],
     }];
 

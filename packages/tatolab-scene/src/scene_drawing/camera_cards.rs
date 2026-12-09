@@ -26,7 +26,7 @@ pub const WHITE_BALANCE_NEUTRAL: f32 = 6504.0;
 const WHITE_BALANCE_RANGE: (f32, f32) = (1667.0, 25000.0);
 
 /// The card `prim`: where it stands, how tall, how much relief its depth gives it, and whether
-/// it casts a shadow, with the defaults for what it leaves unauthored.
+/// and how strongly it casts a shadow, with the defaults for what it leaves unauthored.
 pub fn drawn_card(stage: &usd::Stage, prim: &usd::Prim) -> Result<DrawnCard, SceneRefusal> {
     let number = |name: &str| number_of(&prim.attribute(name)).map(|value| value as f32);
     Ok(DrawnCard {
@@ -38,6 +38,8 @@ pub fn drawn_card(stage: &usd::Stage, prim: &usd::Prim) -> Result<DrawnCard, Sce
         cast_shadow: bool_of(&prim.attribute("castShadow"))
             .or_else(|| number_of(&prim.attribute("castShadow")).map(|on| on >= 0.5))
             .unwrap_or(true),
+        // A person keeps all of a light from what is behind them.
+        shadow_strength: number("shadowStrength").unwrap_or(1.0).clamp(0.0, 1.0),
         video_gain: video_gain(
             number("exposure").unwrap_or(0.0),
             number("whiteBalance").unwrap_or(WHITE_BALANCE_NEUTRAL),

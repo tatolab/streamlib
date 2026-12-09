@@ -370,6 +370,14 @@ impl PyDrawingTextures {
         self.textures.corner_count
     }
 
+    /// The corners of every card shadow's caster, laid out together, as `(first_corner,
+    /// corner_count)`: `(0, 0)` where no card casts a shadow.
+    #[getter]
+    fn card_shadow_casters(&self) -> (usize, usize) {
+        let casters = &self.textures.card_shadow_casters;
+        (casters.start, casters.len())
+    }
+
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:
     /// `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first.
     #[getter]

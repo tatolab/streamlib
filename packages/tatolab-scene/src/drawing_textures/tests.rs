@@ -561,6 +561,7 @@ fn a_drawing_with_cards() -> SceneDrawing {
         height: 2.0,
         relief: 0.25,
         cast_shadow,
+        shadow_strength: 0.75,
         video_gain,
     };
     SceneDrawing {
@@ -603,6 +604,16 @@ fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
         mesh_record(&textures, 3, 7),
         [-1.0, 1.0, -1.0, 0.25],
         "the only shadow is the first card's, as its negated number"
+    );
+    assert_eq!(
+        mesh_record(&textures, 3, 8),
+        [0.75, 0.0, 0.0, 0.0],
+        "a shadow's colour is its strength"
+    );
+    assert_eq!(
+        textures.card_shadow_casters,
+        3 + 2 * CORNERS_PER_CARD..3 + 3 * CORNERS_PER_CARD,
+        "the shadow's caster is laid out after both cards"
     );
     assert_eq!(mesh_record(&textures, 1, 3), [0.0, 0.0, 1.0, 1.0]);
     assert_eq!(textures.first_material_texel, 4 * TEXELS_PER_MESH);

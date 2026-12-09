@@ -198,6 +198,10 @@ class DrawingTextures:
     def corner_count(self) -> int:
         """How many corners there are to draw, three to a triangle."""
     @property
+    def card_shadow_casters(self) -> tuple[int, int]:
+        """The corners of every card shadow's caster, laid out together, as `(first_corner,
+        corner_count)`: `(0, 0)` where no card casts a shadow."""
+    @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
         `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first."""

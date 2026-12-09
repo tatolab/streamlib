@@ -18,6 +18,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "view and index buffer",
     "frame passes",
     "shadows",
+    "card shadows",
     "depth and normals",
     "occlusion",
     "occlusion smoothing",

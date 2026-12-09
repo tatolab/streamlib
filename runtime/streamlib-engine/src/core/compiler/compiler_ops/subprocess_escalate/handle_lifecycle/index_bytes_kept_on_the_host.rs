@@ -7,7 +7,9 @@
 //! A geometry buffer's memory is write-combined for the CPU, so reads of it
 //! are uncached; the check reads this copy in ordinary memory instead. The
 //! refill writes both, and the last range that passed is remembered until the
-//! bytes change.
+//! bytes change. A range inside the one remembered passes without a read and
+//! leaves it remembered, so a frame drawing the whole buffer and a part of it
+//! reads neither again.
 
 use std::collections::HashMap;
 
@@ -30,6 +32,19 @@ pub(crate) struct IndexRangeChecked {
     pub(crate) index_byte_size: u64,
     pub(crate) vertex_offset: i32,
     pub(crate) vertices_readable: u64,
+}
+
+impl IndexRangeChecked {
+    /// Whether every index `range` reads was read by this check, decoded at
+    /// the same size and against the same vertices.
+    fn covers(&self, range: &IndexRangeChecked) -> bool {
+        self.index_byte_size == range.index_byte_size
+            && self.vertex_offset == range.vertex_offset
+            && self.vertices_readable == range.vertices_readable
+            && self.read_start <= range.read_start
+            && range.read_end <= self.read_end
+            && (range.read_start - self.read_start).is_multiple_of(self.index_byte_size)
+    }
 }
 
 /// The host copies of every index buffer one helper holds, by surface id.
@@ -80,8 +95,9 @@ impl IndexBytesKeptOnTheHost {
     }
 
     /// Run `check` on the bytes `range` covers of `surface_id`'s copy, unless
-    /// that range passed since the bytes last changed, and remember it when
-    /// it passes. Refused when no copy is kept or the range does not fit it.
+    /// that range, or one covering it, passed since the bytes last changed,
+    /// and remember it when it passes. Refused when no copy is kept or the
+    /// range does not fit it.
     pub(crate) fn check_unless_already_passed(
         &mut self,
         surface_id: &str,
@@ -93,7 +109,7 @@ impl IndexBytesKeptOnTheHost {
                 "no host copy of index buffer {surface_id:?} is kept to check its indices against"
             ))
         })?;
-        if kept.checked == Some(range) {
+        if kept.checked.is_some_and(|passed| passed.covers(&range)) {
             return Ok(());
         }
         let bytes = usize::try_from(range.read_start)

@@ -451,6 +451,7 @@ def Xform "Set"
         float height = 1.8
         float relief = 0.3
         bool castShadow = 0
+        float shadowStrength = 0.6
         double3 xformOp:translate = (1, 0, 0)
         uniform token[] xformOpOrder = ["xformOp:translate"]
     }
@@ -479,12 +480,19 @@ fn a_camera_card_prim_hands_on_where_it_stands_and_its_height_relief_and_shadow(
         (presenter.height, presenter.relief, presenter.cast_shadow),
         (1.8, 0.3, false)
     );
+    assert_eq!(presenter.shadow_strength, 0.6);
     assert_eq!(guest.path, "/Set/Guest");
     assert_eq!(origin_under(guest.world), [0.0, 0.0, -2.0]);
     assert_eq!(
-        (guest.height, guest.relief, guest.cast_shadow),
-        (1.7, 0.15, true),
-        "a card that authors nothing stands a person's height, in a little relief, casting a shadow"
+        (
+            guest.height,
+            guest.relief,
+            guest.cast_shadow,
+            guest.shadow_strength
+        ),
+        (1.7, 0.15, true, 1.0),
+        "a card that authors nothing stands a person's height, in a little relief, casting a whole \
+         shadow"
     );
 }
 

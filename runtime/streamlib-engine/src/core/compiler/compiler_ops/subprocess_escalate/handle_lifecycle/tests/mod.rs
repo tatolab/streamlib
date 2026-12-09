@@ -10,6 +10,7 @@ use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_unless_this_machine_has,
 };
 
+mod index_bytes_kept_on_the_host_tests;
 mod node_output_pool_slot_tests;
 mod one_off_acquisition_count_and_memory_budget_tests;
 mod tensor_storage_buffer_tests;

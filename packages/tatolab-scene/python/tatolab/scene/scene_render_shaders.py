@@ -25,6 +25,7 @@ from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_shadows import (
+    CARD_SHADOW_TILE_SIZE,
     SHADOW_ATLAS_TILES,
     SHADOW_READ_SLANG,
     SHADOW_TILE_SIZE,
@@ -67,6 +68,8 @@ SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
 AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
 #: The binding of the table the colour pass lights a rect or disk light's face with.
 AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
+#: The binding of the atlas of the shadows camera cards cast, drawn again each frame.
+CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -261,14 +264,16 @@ float3 towards_the_eye(VertexToFragment fragment) {
          : normalize(view.eye - fragment.world_position);
 }
 
-// Drop a fragment of a camera card, its shadow or a camera background outside its mask, a fragment of a
+// Drop every fragment of a card shadow's caster, which only the card shadow pass draws, a
+// fragment of a camera card or a camera background outside its mask, a fragment of a
 // single-sided mesh's triangle that faces away from the eye, as a viewer culls it, one of the
 // faces a double-sided see-through mesh's other layout draws, and one its
 // material cuts away: below its opacity threshold, or, for a blended
 // material whose opacity fades all of its light, where it is wholly transparent.
 void discard_what_is_not_drawn(VertexToFragment fragment) {
+    if (fragment.card < 0) discard;
     if (fragment.card != 0) {
-        // A camera card and its shadow are cut out by the card's mask, as a background is.
+        // A camera card is cut out by its mask, as a background is.
         float mask = card_mask(uint(abs(fragment.card)), card_st(fragment.texture_coordinates));
         if (mask < card_mask_cut) discard;
         return;
@@ -306,23 +311,8 @@ SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
 // The depth a camera background is drawn at: behind everything the far plane keeps.
 static const float BACKGROUND_DEPTH = 0.999999;
 
-// How far above the ground a card's shadow is drawn, as a share of its distance from the eye,
-// so the ground never hides it.
-static const float CARD_SHADOW_LIFT = 0.001;
-
-// Which way the light a card's shadow falls from lies from `world`: the scene's first light
-// that is not a dome, or the key light a scene without lights is lit by.
-float3 towards_the_key_light(float3 world) {
-    for (uint light = 0u; light < view.light_count; light++) {
-        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
-        float kind = texel_of(records, at).x;
-        if (kind > 3.5) continue;
-        if (kind < 0.5) return -texel_of(records, at + 3).xyz;
-        return normalize(texel_of(records, at + 2).xyz - world);
-    }
-    float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
-    return normalize(-view.forward + up * 0.6);
-}
+// How far below a card's bottom edge its shadow's caster reaches, in the card's units.
+static const float CARD_CASTER_REACH = 1.0;
 
 // The face points wired into Scene Render, three numbers to a point: across and down the video
 // from its top left, as shares of its width and height, and depth from the middle of the points
@@ -576,6 +566,11 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         card_video_size(slot, video_width, video_height);
         position.x *= float(video_width) / float(max(video_height, 1u));
         position += normal * (drawn_as.w * saturate(card_depth(slot, st)));
+        if (drawn_as.z < 0.0 && corner.texture_coordinates.y < 1e-4) {
+            // A shadow's caster carries its bottom row on down, as the person goes on below
+            // where the video cuts them off, so the shadow does not end in the frame's edge.
+            position -= up * CARD_CASTER_REACH;
+        }
         output.card = drawn_as.z > 0.0 ? int(slot) : -int(slot);
     }
     // Row vectors, as USD: a point lands at `p * M`.
@@ -586,20 +581,6 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     float3 normal_row_0 = texel_of(records, record + 4).xyz;
     float3 normal_row_1 = texel_of(records, record + 5).xyz;
     float3 normal_row_2 = texel_of(records, record + 6).xyz;
-    if (output.card < 0) {
-        // The card's shadow: the card laid along the light onto the ground it stands on, a
-        // little above it.
-        float3 standing_on = texel_of(records, record + 3).xyz;
-        float3 towards_the_light = towards_the_key_light(world);
-        float rise = dot(towards_the_light, up);
-        if (rise < 0.05) {
-            // A light at or below the horizon casts no shadow on the ground.
-            output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
-            return output;
-        }
-        world -= towards_the_light * (dot(world - standing_on, up) / rise);
-        world += up * CARD_SHADOW_LIFT * length(view.eye - world);
-    }
     output.world_position = world;
     output.world_normal = normal.x * normal_row_0 + normal.y * normal_row_1
                         + normal.z * normal_row_2;
@@ -695,8 +676,19 @@ float main(VertexToFragment fragment) : SV_Target0 {{
 }}
 """
 
-#: How dark a camera card's shadow is: the share of the light behind it it takes away.
-CARD_SHADOW_OPACITY = 0.45
+#: The card shadow pass's fragment stage: a card shadow's caster, cut out by its card's mask, as
+#: its depth along the view as `1 / (1 + d)` and its card's shadow strength, which its record's
+#: colour holds.
+SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG = _SHARED_SLANG + f"""
+float2 main(VertexToFragment fragment) : SV_Target0 {{
+    uint2 tile = uint2(fragment.clip_position.xy) / {CARD_SHADOW_TILE_SIZE}u;
+    if (tile.x != fragment.shadow_tile % {SHADOW_ATLAS_TILES}u
+        || tile.y != fragment.shadow_tile / {SHADOW_ATLAS_TILES}u) discard;
+    if (fragment.card >= 0) discard;
+    if (card_mask(uint(-fragment.card), card_st(fragment.texture_coordinates)) < 0.5) discard;
+    return float2(1.0 / (1.0 + max(fragment.camera_depth, 0.0)), fragment.display_color.r);
+}}
+"""
 
 SCENE_RENDER_COLOUR_FRAGMENT_SLANG = _SHARED_SLANG + """
 float distribution_ggx(float n_dot_h, float alpha) {
@@ -799,9 +791,6 @@ Drawn main(VertexToFragment fragment) {
         float mask = card_mask(slot, st);
         // Faded in over the mask's edge rather than cut along it, so the edge has no steps.
         float coverage = smoothstep(CARD_EDGE_FROM, CARD_EDGE_TO, mask);
-        if (fragment.card < 0) {
-            return drawn(float3(0.0, 0.0, 0.0), 0.0, THE_CARD_SHADOW_OPACITY * coverage);
-        }
         // A camera card or background shows its video as it arrives, brightened and coloured
         // by its exposure, white balance and tint: the tone map passes it through, sRGB-encoded
         // again.
@@ -912,9 +901,7 @@ Drawn main(VertexToFragment fragment) {
     if (fades_all) return drawn(colour + emissive, 0.0, opacity);
     return drawn_over(colour + emissive, 0.0, opacity);
 }
-""".replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY)).replace(
-    "THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG
-).replace(
+""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
 ).replace(
     "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)
@@ -926,7 +913,7 @@ Drawn main(VertexToFragment fragment) {
     "THE_SHADOW_READ",
     SHADOW_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING_NUMBER", str(SHADOW_VIEWS_BINDING_NUMBER)).replace(
         "THE_SHADOW_ATLAS_BINDING_NUMBER", str(SHADOW_ATLAS_BINDING_NUMBER)
-    ),
+    ).replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER)),
 ).replace(
     "THE_AMBIENT_OCCLUSION_READ",
     AMBIENT_OCCLUSION_READ_SLANG.replace(

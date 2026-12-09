@@ -64,6 +64,7 @@ from .scene_render_environment import (
 )
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import BLOOM_LEVELS, PictureFinish
+from .scene_render_card_shadows import CardShadows
 from .scene_render_light_wrap import LightWrap
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
@@ -274,9 +275,9 @@ class CameraCardImages:
         "Segment body parts' `person`, and a `depth` picture, as Estimate depth's, to push it "
         "into relief. The card stands on its origin, its `height` tall (1.7 unless set) and as "
         "wide as its video, facing +Z (-Y in a Z-up stage); its nearest part comes `relief` "
-        "toward its front (0.15 unless set), and unless `castShadow` is false it casts a shadow "
-        "on the ground it stands on, from the scene's first light or the key light. Its video is "
-        "matched to the set by its `exposure` in stops (0), `whiteBalance`, the colour "
+        "toward its front (0.15 unless set), and unless `castShadow` is false it casts a soft "
+        "shadow of its cut-out onto the set from each light that casts one, keeping "
+        "`shadowStrength` (1) of the light. Its video is matched to the set by its `exposure` in stops (0), `whiteBalance`, the colour "
         "temperature it was shot under in kelvin (6504, lower cools it), and `tint` (white). Wire those "
         "through the Scene node's `prim_inputs`. The first four elements of `cards` are drawn, "
         "for the first eight camera cards and backgrounds of the stage.\n\n"
@@ -532,6 +533,7 @@ def SceneRender(
             **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
         )
     )
+    card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     atlas_kernels = AtlasKernels(ctx.gpu_full_access)
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access)
@@ -612,7 +614,7 @@ def SceneRender(
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
-                shadowed_by = shadows.take_up(ctx.gpu_limited_access, textures)
+                shadowed_by = card_shadows.take_up(ctx.gpu_limited_access, textures, shadows)
                 area_lit_by = area_light_table.binding(ctx.gpu_limited_access)
             except Exception:
                 # The upload may have written part of the new drawing over what the last one
@@ -936,11 +938,11 @@ def SceneRender(
         else:
             finish.turned_off_bloom()
             bloom_passes, glow = [], finished_light
+        # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
         wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
-        if not wrap_passes:
-            wrap.turned_off()
         passes = [
             *shadows.pass_if_stale(draw_arguments, constants),
+            *card_shadows.passes(draw_arguments, constants),
             FramePass(
                 "depth and normals",
                 depth_kernel,
