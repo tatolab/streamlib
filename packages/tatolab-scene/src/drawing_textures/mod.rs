@@ -27,6 +27,7 @@ mod face_grid;
 mod laid_out_vertices;
 mod light_records;
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -264,6 +265,8 @@ pub struct DrawingTextures {
     pub card_paths: Vec<String>,
     /// The corners of each see-through mesh, in stage order, the last corners of the vertices.
     pub see_through: Vec<SeeThroughCorners>,
+    /// The corners of every card shadow's caster, laid out together; empty where no card casts.
+    pub card_shadow_casters: Range<usize>,
     /// The image a dome light lights the scene from, if one has a readable image.
     pub environment: Option<LaidOutEnvironment>,
 }
@@ -494,7 +497,7 @@ fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
 
 /// What one drawn grid of triangles is: a mesh of the stage, a head occluder, the grid of a live
 /// face, a camera background or a camera card by its number from 0 among `card_paths`, or the
-/// shadow of a card.
+/// caster of a card's shadow.
 #[derive(Debug, Clone, Copy)]
 enum DrawnGridKind {
     Mesh,
@@ -512,14 +515,17 @@ enum DrawnGridKind {
         number: usize,
         relief: f32,
     },
+    /// Drawn only into the card shadow atlas, where its record's colour holds the card's shadow
+    /// strength.
     Shadow {
         number: usize,
         relief: f32,
+        strength: f32,
     },
 }
 
 /// The kind a mesh record names, in the fourth component of its display colour texel, of a
-/// surface lit and drawn in the scene: a mesh, a camera card or its shadow.
+/// surface lit and drawn in the scene: a mesh, a camera card or its shadow's caster.
 pub const GRID_KIND_SURFACE: usize = 0;
 /// The kind of a camera background, drawn behind everything as tall as the picture.
 pub const GRID_KIND_BACKGROUND: usize = 1;
@@ -531,7 +537,7 @@ pub const GRID_KIND_FACE: usize = 3;
 
 impl DrawnGridKind {
     /// The card and relief its mesh record holds for the shaders: 0 for a mesh or an occluder, a
-    /// card's or background's number from 1, a card's number negated for its shadow, and no card
+    /// card's or background's number from 1, a card's number negated for its shadow's caster, and no card
     /// and the offset of its front plane for a face.
     fn card_and_relief(self) -> [f32; 2] {
         match self {
@@ -539,7 +545,7 @@ impl DrawnGridKind {
             Self::Face { projection } => [0.0, projection.front_plane[3]],
             Self::Background { number } => [number as f32 + 1.0, 0.0],
             Self::Card { number, relief } => [number as f32 + 1.0, relief],
-            Self::Shadow { number, relief } => [-(number as f32 + 1.0), relief],
+            Self::Shadow { number, relief, .. } => [-(number as f32 + 1.0), relief],
         }
     }
 
@@ -563,20 +569,22 @@ impl DrawnGridKind {
         }
     }
 
-    /// The colour its mesh record holds for the shaders: `mesh`'s display colour, or which way a
-    /// face looks.
+    /// The colour its mesh record holds for the shaders: `mesh`'s display colour, which way a
+    /// face looks, or a card shadow's strength.
     fn record_colour(self, mesh: &DrawnMesh) -> [f32; 3] {
         match self {
             Self::Face { projection } => {
                 let [x, y, z, _] = projection.front_plane;
                 [x, y, z]
             }
+            Self::Shadow { strength, .. } => [strength, 0.0, 0.0],
             _ => mesh.display_color,
         }
     }
 
     /// Whether its corners stand in the scene and are framed: a background is spread over the
-    /// picture, a shadow falls where the light lays it, and an occluder or a face is never seen.
+    /// picture, a shadow's caster is drawn only into the card shadow atlas, and an occluder or a
+    /// face is never seen.
     fn is_framed(self) -> bool {
         matches!(self, Self::Mesh | Self::Card { .. })
     }
@@ -699,9 +707,9 @@ impl DrawingTextures {
         let face_grids = face_grids(drawing);
         // Each camera background first, behind everything, as its number from 1 after the
         // cards'; each head occluder and face grid, before what they hide; each mesh; then each
-        // card as its number from 1 and its relief, then the shadow of each card that casts one
-        // as its negated number, so it falls on what is drawn before it; and last each
-        // see-through mesh, laid over everything that shows through it.
+        // card as its number from 1 and its relief, then the caster of each card's shadow, a copy
+        // of the card as its negated number, all together, so the card shadow pass draws them
+        // alone; and last each see-through mesh, laid over everything that shows through it.
         let cards = drawing.cards.iter().zip(&card_grids).enumerate();
         let in_stage_order: Vec<(&DrawnMesh, DrawnGridKind)> =
             background_quads
@@ -737,8 +745,15 @@ impl DrawingTextures {
                 }))
                 .chain(cards.filter(|(_, (card, _))| card.cast_shadow).map(
                     |(number, (card, grid))| {
-                        let relief = card.relief;
-                        (grid, DrawnGridKind::Shadow { number, relief })
+                        let (relief, strength) = (card.relief, card.shadow_strength);
+                        (
+                            grid,
+                            DrawnGridKind::Shadow {
+                                number,
+                                relief,
+                                strength,
+                            },
+                        )
                     },
                 ))
                 .collect();
@@ -788,6 +803,7 @@ impl DrawingTextures {
         let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
+        let mut card_shadow_casters: Option<Range<usize>> = None;
         for (mesh_index, ((&(mesh, grid_kind), [blend_shapes_at, skin_at]), grid_corners)) in
             drawn.into_iter().zip(&vertices.grids).enumerate()
         {
@@ -801,6 +817,12 @@ impl DrawingTextures {
                 && let Some(placed) = placed
             {
                 bounds = bounds.union(placed);
+            }
+            if matches!(grid_kind, DrawnGridKind::Shadow { .. }) {
+                card_shadow_casters = Some(match card_shadow_casters {
+                    Some(casters) => casters.start..corners.end,
+                    None => corners.clone(),
+                });
             }
             if see_through {
                 see_through_corners.push(SeeThroughCorners {
@@ -929,6 +951,7 @@ impl DrawingTextures {
                 )
                 .collect(),
             see_through: see_through_corners,
+            card_shadow_casters: card_shadow_casters.unwrap_or(0..0),
             environment,
         }
     }

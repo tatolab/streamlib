@@ -200,8 +200,10 @@ pub struct DrawnCard {
     pub height: f32,
     /// How far toward its front the nearest part of its depth picture comes.
     pub relief: f32,
-    /// Whether it casts a shadow on the ground it stands on.
+    /// Whether it casts a shadow onto the set from each light that casts one.
     pub cast_shadow: bool,
+    /// How much of a light its shadow keeps from what lies behind it, from 0 to 1.
+    pub shadow_strength: f32,
     /// What its video's linear light is multiplied by: its exposure, white balance and tint.
     pub video_gain: [f32; 3],
 }

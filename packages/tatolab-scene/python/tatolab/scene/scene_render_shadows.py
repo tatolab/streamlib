@@ -16,6 +16,11 @@ the same shadows, and the atlas is drawn again only when a new drawing is taken 
 or something in its view changed. Every tile is drawn by one instanced draw, each instance
 landing in its own tile.
 
+Camera cards cast into a second, coarser atlas of the same tiles instead, drawn every frame,
+since their videos change every frame: each card shadow's caster, a copy of its card cut out by
+its mask and pushed into relief by its depth picture, as each tile's view sees it. A light's
+shadow over a surface is what the two atlases leave of it.
+
 The edges follow percentage-closer soft shadows (Fernando, "Percentage-Closer Soft Shadows",
 NVIDIA 2005), as Filament's and EEVEE's soft shadows do: a blocker search finds how far the
 caster is from the light, which sets the width of the filter over the atlas.
@@ -55,6 +60,14 @@ SHADOW_DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 #: The bindings the shadow pass and the colour pass read the views and the atlas through.
 SHADOW_VIEWS_BINDING = "shadow_views"
 SHADOW_ATLAS_BINDING = "shadow_atlas"
+
+#: The card shadow atlas: the tiles of the shadow atlas again, coarser, holding only the shadows
+#: camera cards cast, drawn each frame as their videos change. Each texel holds the nearest
+#: card's `1 / (1 + d)` and the strength of its shadow; one nothing was drawn into holds 0.
+CARD_SHADOW_TILE_SIZE = 512
+CARD_SHADOW_ATLAS_SIZE = CARD_SHADOW_TILE_SIZE * SHADOW_ATLAS_TILES
+CARD_SHADOW_ATLAS_FORMAT = "rg16_float"
+CARD_SHADOW_ATLAS_BINDING = "card_shadow_atlas"
 #: The atlas's sampler: its depths are read as they are, and compared before they are weighed,
 #: which also keeps it readable where a 32-bit float texture cannot be filtered.
 SHADOW_ATLAS_SAMPLER = {"filter": "nearest"}
@@ -372,8 +385,11 @@ class Shadows:
 SHADOW_READ_SLANG = f"""
 [[vk::binding(THE_SHADOW_VIEWS_BINDING_NUMBER, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
 [[vk::binding(THE_SHADOW_ATLAS_BINDING_NUMBER, 0)]] Sampler2D {SHADOW_ATLAS_BINDING};
+// One texel wide where no card casts a shadow.
+[[vk::binding(THE_CARD_SHADOW_ATLAS_BINDING_NUMBER, 0)]] Sampler2D {CARD_SHADOW_ATLAS_BINDING};
 
 static const float SHADOW_TILE_SIZE = {SHADOW_TILE_SIZE}.0;
+static const float CARD_SHADOW_TILE_SIZE = {CARD_SHADOW_TILE_SIZE}.0;
 static const uint SHADOW_ATLAS_TILES = {SHADOW_ATLAS_TILES}u;
 static const float SHADOW_ATLAS_SIZE = {SHADOW_ATLAS_SIZE}.0;
 static const uint TEXELS_PER_SHADOW_TILE = {TEXELS_PER_SHADOW_TILE}u;
@@ -409,6 +425,71 @@ float lit_at(float2 at, float depth) {{
                         caster_depth(stored.z) >= depth ? 1.0 : 0.0,
                         caster_depth(stored.w) >= depth ? 1.0 : 0.0);
     return lerp(lerp(lit.w, lit.z, across.x), lerp(lit.x, lit.y, across.x), across.y);
+}}
+
+// How lit `depth` is at `texel` of the card shadow atlas: a card in front keeps its shadow's
+// strength of the light.
+float card_texel_lit(int2 texel, float depth) {{
+    float2 stored = {CARD_SHADOW_ATLAS_BINDING}.Load(int3(texel, 0)).rg;
+    return caster_depth(stored.x) >= depth ? 1.0 : 1.0 - saturate(stored.y);
+}}
+
+// How lit `depth` is at `at`, a point of the card shadow atlas in texels, by the four texels
+// around it weighed as `lit_at` weighs them.
+float card_lit_at(float2 at, float depth) {{
+    float2 corner = floor(at - 0.5);
+    float2 across = at - 0.5 - corner;
+    int2 first = int2(corner);
+    float below = lerp(card_texel_lit(first, depth), card_texel_lit(first + int2(1, 0), depth),
+                       across.x);
+    float above = lerp(card_texel_lit(first + int2(0, 1), depth),
+                       card_texel_lit(first + int2(1, 1), depth), across.x);
+    return lerp(below, above, across.y);
+}}
+
+// The depth along its view of the caster at `texel` of the shadow atlas, or with `cards` of the
+// card shadow atlas.
+float caster_at(bool cards, int2 texel) {{
+    if (cards) return caster_depth({CARD_SHADOW_ATLAS_BINDING}.Load(int3(texel, 0)).r);
+    return caster_depth({SHADOW_ATLAS_BINDING}.Load(int3(texel, 0)).r);
+}}
+
+// How much light reaches a receiver at `st` of tile `tile`, `depth` along its view, over the
+// shadow atlas or with `cards` over the card shadow atlas: a blocker search as far as `search`
+// finds how far the casters lie, which sets how wide the filter reads.
+float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float search, float bias,
+                       float texel_span, float slope, float span, float softness,
+                       bool perspective) {{
+    float tile_size = cards ? CARD_SHADOW_TILE_SIZE : SHADOW_TILE_SIZE;
+    float2 origin = float2(float(tile % SHADOW_ATLAS_TILES), float(tile / SHADOW_ATLAS_TILES))
+                  * tile_size;
+    float blocked = 0.0;
+    float blockers = 0.0;
+    for (uint index = 0u; index < BLOCKER_SAMPLES; index++) {{
+        float2 at_st = clamp(st + spiral_sample(index, BLOCKER_SAMPLES) * search, 0.0, 1.0);
+        float caster = caster_at(cards, int2(origin + at_st * (tile_size - 1.0)));
+        if (caster < depth - bias) {{
+            blocked += caster;
+            blockers += 1.0;
+        }}
+    }}
+    if (blockers == 0.0) return 1.0;
+    float caster = blocked / blockers;
+    // The penumbra's width at the receiver, from the light's size and how far the caster is
+    // from each: similar triangles for a light of a size, its angle for a distant one.
+    float penumbra = perspective ? softness * (depth - caster) / max(caster, 1e-3)
+                                 : 2.0 * softness * (depth - caster);
+    float reach = clamp(penumbra * span * 0.5, 1.5 / tile_size, WIDEST_SHADOW_REACH);
+    // A wider filter reads farther along a slope, so its bias grows with it.
+    float filtered_bias = bias + texel_span * slope * reach * tile_size * 0.5;
+    float lit = 0.0;
+    for (uint index = 0u; index < FILTER_SAMPLES; index++) {{
+        float2 at_st = clamp(st + spiral_sample(index, FILTER_SAMPLES) * reach,
+                             0.5 / tile_size, 1.0 - 0.5 / tile_size);
+        float2 at = origin + at_st * tile_size;
+        lit += cards ? card_lit_at(at, depth - filtered_bias) : lit_at(at, depth - filtered_bias);
+    }}
+    return lit / float(FILTER_SAMPLES);
 }}
 
 // How much of light `light`'s light reaches `world`, whose surface's normal is `n`, from
@@ -447,8 +528,6 @@ float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_lig
     float2 st = clip.xy / clip.w * 0.5 + 0.5;
     if (any(st < 0.0) || any(st > 1.0)) return 1.0;
     float depth = dot(receiver, depth_row);
-    float2 origin = float2(float(tile % SHADOW_ATLAS_TILES), float(tile / SHADOW_ATLAS_TILES))
-                  * SHADOW_TILE_SIZE;
     // How many of the tile's coordinates a unit of the scene spans at the receiver.
     float span = perspective ? about.x / max(depth, 1e-4) : about.x;
     float softness = entry.z;
@@ -459,31 +538,17 @@ float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_lig
                                : 2.0 * softness * depth * span;
     search = clamp(search, 2.0 / SHADOW_TILE_SIZE, WIDEST_SHADOW_REACH);
     float bias = texel_span * (1.0 + slope);
-    float blocked = 0.0;
-    float blockers = 0.0;
-    for (uint index = 0u; index < BLOCKER_SAMPLES; index++) {{
-        float2 at_st = clamp(st + spiral_sample(index, BLOCKER_SAMPLES) * search, 0.0, 1.0);
-        float caster = caster_depth({SHADOW_ATLAS_BINDING}.Load(int3(int2(origin + at_st * (SHADOW_TILE_SIZE - 1.0)), 0)).r);
-        if (caster < depth - bias) {{
-            blocked += caster;
-            blockers += 1.0;
-        }}
+    float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
+                                 softness, perspective);
+    uint card_atlas_width, card_atlas_height;
+    {CARD_SHADOW_ATLAS_BINDING}.GetDimensions(card_atlas_width, card_atlas_height);
+    if (card_atlas_width > 1u) {{
+        // The card shadow atlas's texels are wider, and its depths coarser, so its bias is too.
+        float widened = SHADOW_TILE_SIZE / CARD_SHADOW_TILE_SIZE;
+        lit *= soft_shadow_over(true, tile, st, depth, max(search, 2.0 / CARD_SHADOW_TILE_SIZE),
+                                2.0 * bias * widened, texel_span * widened, slope, span,
+                                softness, perspective);
     }}
-    if (blockers == 0.0) return 1.0;
-    float caster = blocked / blockers;
-    // The penumbra's width at the receiver, from the light's size and how far the caster is
-    // from each: similar triangles for a light of a size, its angle for a distant one.
-    float penumbra = perspective ? softness * (depth - caster) / max(caster, 1e-3)
-                                 : 2.0 * softness * (depth - caster);
-    float reach = clamp(penumbra * span * 0.5, 1.5 / SHADOW_TILE_SIZE, WIDEST_SHADOW_REACH);
-    // A wider filter reads farther along a slope, so its bias grows with it.
-    float filtered_bias = bias + texel_span * slope * reach * SHADOW_TILE_SIZE * 0.5;
-    float lit = 0.0;
-    for (uint index = 0u; index < FILTER_SAMPLES; index++) {{
-        float2 at_st = clamp(st + spiral_sample(index, FILTER_SAMPLES) * reach,
-                             0.5 / SHADOW_TILE_SIZE, 1.0 - 0.5 / SHADOW_TILE_SIZE);
-        lit += lit_at(origin + at_st * SHADOW_TILE_SIZE, depth - filtered_bias);
-    }}
-    return lit / float(FILTER_SAMPLES);
+    return lit;
 }}
 """
