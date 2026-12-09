@@ -245,9 +245,15 @@ impl UsdaLayer {
                 }
             }
         }
-        if material.alpha_mode() == AlphaMode::Mask {
-            let cutoff = material.alpha_cutoff().unwrap_or(0.5);
-            inputs.push(format!("float inputs:opacityThreshold = {cutoff}"));
+        match material.alpha_mode() {
+            AlphaMode::Mask => {
+                let cutoff = material.alpha_cutoff().unwrap_or(0.5);
+                inputs.push(format!("float inputs:opacityThreshold = {cutoff}"));
+            }
+            // glTF's blend lays the whole surface, its reflection too, over what is behind it
+            // by its alpha.
+            AlphaMode::Blend => inputs.push("token inputs:opacityMode = \"presence\"".to_owned()),
+            AlphaMode::Opaque => {}
         }
         match pbr.metallic_roughness_texture() {
             Some(info) => {

@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from tatolab.stream import NodeOutputTextureRing
 
-from .scene_render_shaders import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
+from .scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
 
 #: A camera card's images, as the nodes that make them write them: its video, its mask and
 #: its depth picture.

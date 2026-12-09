@@ -5,13 +5,13 @@
 //! an image a .glb carries in its binary chunk is read back from the scratch folder, a normal
 //! map's scale and an occlusion map's strength reach the texture's scale and bias, an opaque
 //! material stays opaque whatever its alpha, a blended one takes its opacity from the base
-//! colour's alpha, a sampler's wrap modes reach each read, and an image beside a .gltf is found by its escaped name.
+//! colour's alpha and fades all of its light by it, a sampler's wrap modes reach each read, and an image beside a .gltf is found by its escaped name.
 
 use std::io::Cursor;
 use std::path::Path;
 
 use _native::scene_drawing::{
-    DrawnMaterial, MaterialInput, SceneDrawing, TextureChannel, TextureWrap,
+    DrawnMaterial, MaterialInput, OpacityMode, SceneDrawing, TextureChannel, TextureWrap,
 };
 use _native::scene_stage::SceneStage;
 
@@ -162,6 +162,8 @@ fn a_glb_image_is_read_back_from_the_scratch_folder_and_each_factor_maps_as_gltf
     };
     assert_eq!(opacity.channel, TextureChannel::A);
     assert_eq!(opacity.texture, 0);
+    assert_eq!(blended.opacity_mode, OpacityMode::Presence);
+    assert_eq!(opaque.opacity_mode, OpacityMode::Transparent);
 }
 
 #[test]

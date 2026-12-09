@@ -11,8 +11,8 @@ use openusd::{gf, sdf, tf, usd};
 
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
-    MaterialInput, TextureChannel, TextureRead, TextureWrap, UnreadableTexture, ancestors_and_self,
-    number_of, triple_of,
+    MaterialInput, OpacityMode, TextureChannel, TextureRead, TextureWrap, UnreadableTexture,
+    ancestors_and_self, number_of, triple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -270,6 +270,7 @@ pub fn drawn_material(
         opacity_threshold: reader
             .value_number("inputs:opacityThreshold")
             .unwrap_or(0.0),
+        opacity_mode: reader.opacity_mode(),
         metallic: reader.number(METALLIC)?,
         roughness: reader.number(ROUGHNESS)?,
         emissive: reader.color(EMISSIVE_COLOR)?,
@@ -296,6 +297,21 @@ struct InputReader<'reading> {
 impl InputReader<'_> {
     fn value_number(&self, input: &str) -> Option<f32> {
         number_of(&self.shader.attribute(input)).map(|value| value as f32)
+    }
+
+    /// What the surface's opacity fades: `presence` fades all of its light, and anything else
+    /// is the fallback, `transparent`.
+    fn opacity_mode(&self) -> OpacityMode {
+        let mode: Option<tf::Token> = self
+            .shader
+            .attribute("inputs:opacityMode")
+            .get()
+            .ok()
+            .flatten();
+        match mode.as_ref().map(tf::Token::as_str) {
+            Some("presence") => OpacityMode::Presence,
+            _ => OpacityMode::Transparent,
+        }
     }
 
     /// A colour input, whose texture is read as sRGB unless it says its colours are raw.

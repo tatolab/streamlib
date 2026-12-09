@@ -215,6 +215,8 @@ pub struct DrawnMaterial {
     pub opacity: MaterialInput<f32>,
     /// The opacity below which a fragment is cut away, or 0 to blend instead.
     pub opacity_threshold: f32,
+    /// What a blended surface's opacity fades: its diffuse light only, or all of it.
+    pub opacity_mode: OpacityMode,
     /// How metallic the surface is, 0 to 1.
     pub metallic: MaterialInput<f32>,
     /// How rough the surface is, 0 to 1.
@@ -228,6 +230,17 @@ pub struct DrawnMaterial {
     /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
     /// another.
     pub texture_coordinates_primvar: String,
+}
+
+/// What a blended Preview Surface's opacity fades, as its `inputs:opacityMode` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpacityMode {
+    /// The diffuse light only: the reflection and the light it gives off stay whole, as clear
+    /// glass still reflects. The Preview Surface's fallback.
+    #[default]
+    Transparent,
+    /// All of its light, so a surface of opacity 0 is not seen at all.
+    Presence,
 }
 
 /// A material input: a value, or a texture read through its scale and bias.

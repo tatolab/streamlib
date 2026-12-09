@@ -15,6 +15,12 @@ from __future__ import annotations
 import struct
 
 from . import _native
+from .scene_render_card_slots import (
+    CARD_BINDINGS_SLANG,
+    CARD_IMAGE_SLOTS,
+    CARD_READS_SLANG,
+    card_binding_names,
+)
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
@@ -48,28 +54,6 @@ FACE_POINT_COUNT_SHIFT = 8
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
 
-#: How many camera cards' images one draw binds: each a video, a mask and a depth picture.
-CARD_IMAGE_SLOTS = 4
-#: How many camera cards, by the number the drawing gives them, the push constants map to an
-#: image slot: a byte each in `card_slots_0` and `card_slots_1`.
-MOST_CARDS_MAPPED = 8
-
-
-def card_binding_names(slot: int) -> "tuple[str, str, str]":
-    """The bindings of image slot `slot`: its video, its mask and its depth picture."""
-    return (f"card_video_{slot}", f"card_mask_{slot}", f"card_depth_{slot}")
-
-
-def pack_card_slots(slot_of_card: "dict[int, int]") -> "tuple[int, int]":
-    """`card_slots_0` and `card_slots_1`: for each card number from 1 to `MOST_CARDS_MAPPED`,
-    a byte holding the image slot it draws from plus one, or 0 for a card not drawn."""
-    packed = 0
-    for number, slot in slot_of_card.items():
-        if 1 <= number <= MOST_CARDS_MAPPED and 0 <= slot < CARD_IMAGE_SLOTS:
-            packed |= (slot + 1) << (8 * (number - 1))
-    return packed & 0xFFFFFFFF, packed >> 32
-
-
 #: The binding of the deformations texture: after the records, the atlas and every image slot's.
 DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
 #: The binding of the face points the vertex stage lays each live face's grid over.
@@ -83,30 +67,6 @@ SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
 AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
 #: The binding of the table the colour pass lights a rect or disk light's face with.
 AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
-
-_CARD_BINDINGS_SLANG = "\n".join(
-    f"[[vk::binding({2 + 3 * slot + index}, 0)]] Sampler2D {name};"
-    for slot in range(CARD_IMAGE_SLOTS)
-    for index, name in enumerate(card_binding_names(slot))
-)
-
-
-def _card_read_slang(function: str, returns: str, binding: int, read: str) -> str:
-    """A Slang function reading image slot `slot`'s binding of index `binding` with `read`."""
-    branches = "\n".join(
-        f"    if (slot == {slot + 1}u) return {card_binding_names(slot)[binding]}{read};"
-        for slot in range(CARD_IMAGE_SLOTS)
-    )
-    return f"{returns} {function}(uint slot, float2 st) {{\n{branches}\n    return {returns}(0);\n}}"
-
-
-_CARD_READS_SLANG = "\n\n".join(
-    (
-        _card_read_slang("card_video", "float4", 0, ".SampleLevel(st, 0.0)"),
-        _card_read_slang("card_mask", "float", 1, ".SampleLevel(st, 0.0).r"),
-        _card_read_slang("card_depth", "float", 2, ".SampleLevel(st, 0.0).r"),
-    )
-)
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -281,6 +241,14 @@ float blended_opacity(VertexToFragment fragment) {
     return saturate(material_input(input_texel(record, 1), fragment.texture_coordinates).x);
 }
 
+// Whether `fragment`'s opacity fades all of its light, as a Preview Surface's `presence` mode
+// does; otherwise it fades the diffuse light only, and the reflection and the light the surface
+// gives off stay whole, as clear glass still reflects.
+bool fades_all_of_its_light(VertexToFragment fragment) {
+    if (fragment.card != 0 || fragment.material < 0) return true;
+    return texel_of(records, material_record(fragment.material)).y > 0.5;
+}
+
 // Which way the eye sees `fragment` from, unit length.
 float3 towards_the_eye(VertexToFragment fragment) {
     return (view.flags & FLAG_ORTHOGRAPHIC) != 0u
@@ -292,7 +260,7 @@ float3 towards_the_eye(VertexToFragment fragment) {
 // single-sided mesh's triangle that faces away from the eye, as a viewer culls it, one of the
 // faces a double-sided see-through mesh's other layout draws, and one its
 // material cuts away: below its opacity threshold, or, for a blended
-// material, where it is wholly transparent.
+// material whose opacity fades all of its light, where it is wholly transparent.
 void discard_what_is_not_drawn(VertexToFragment fragment) {
     if (fragment.card != 0) {
         // A camera card and its shadow are cut out by the card's mask, as a background is.
@@ -310,21 +278,22 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
 }
 
 // Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
-// material, where it is wholly transparent.
+// material whose opacity fades all of its light, where it is wholly transparent. Clear glass is
+// kept, since it still reflects.
 void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     if (fragment.material < 0) return;
     uint record = material_record(fragment.material);
-    float threshold = texel_of(records, record).x;
+    float4 cut_and_fade = texel_of(records, record);
     float opacity = material_input(input_texel(record, 1), fragment.texture_coordinates).x;
-    if (threshold > 0.0) {
-        if (opacity < threshold) discard;
-    } else if (opacity <= 0.0) {
+    if (cut_and_fade.x > 0.0) {
+        if (opacity < cut_and_fade.x) discard;
+    } else if (opacity <= 0.0 && cut_and_fade.y > 0.5) {
         discard;
     }
 }
 """.replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG).replace(
-    "THE_CARD_BINDINGS", _CARD_BINDINGS_SLANG
-).replace("THE_CARD_READS", _CARD_READS_SLANG).replace(
+    "THE_CARD_BINDINGS", CARD_BINDINGS_SLANG
+).replace("THE_CARD_READS", CARD_READS_SLANG).replace(
     "THE_DEFORMATIONS_BINDING", str(DEFORMATIONS_BINDING)
 )
 
@@ -801,17 +770,25 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
 }
 
 // What the colour pass draws: the light reaching the eye, linear and unscaled by exposure, and
-// how much of it is video shown as it arrives, each with the coverage the blend lays it over by.
+// how much of it is video shown as it arrives, each premultiplied by the coverage the blend
+// lays it over by, which hides that share of what is behind.
 struct Drawn {
     float4 light : SV_Target0;
     float4 shown_as_it_arrives : SV_Target1;
 };
 
-Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
+// `light` already scaled by what of it shows, which may be more than `coverage`: clear glass
+// covers nothing and still reflects.
+Drawn drawn_over(float3 light, float shown_as_it_arrives, float coverage) {
     Drawn result;
     result.light = float4(min(light, THE_HDR_BRIGHTEST), coverage);
-    result.shown_as_it_arrives = float4(shown_as_it_arrives, 0.0, 0.0, coverage);
+    result.shown_as_it_arrives = float4(shown_as_it_arrives * coverage, 0.0, 0.0, coverage);
     return result;
+}
+
+// `light` faded with the share of the pixel it covers.
+Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
+    return drawn_over(min(light, THE_HDR_BRIGHTEST) * coverage, shown_as_it_arrives, coverage);
 }
 
 Drawn main(VertexToFragment fragment) {
@@ -877,6 +854,10 @@ Drawn main(VertexToFragment fragment) {
     float3 diffuse = base * (1.0 - metallic);
     occlusion *= ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth,
                                             dot(diffuse, float3(0.2126, 0.7152, 0.0722)));
+    float opacity = blended_opacity(fragment);
+    bool fades_all = fades_all_of_its_light(fragment);
+    // A see-through surface that keeps its reflection scatters light only where it is opaque.
+    if (!fades_all) diffuse *= opacity;
     float3 colour = float3(0.0, 0.0, 0.0);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
@@ -927,7 +908,8 @@ Drawn main(VertexToFragment fragment) {
         }
     }
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
-    return drawn(colour + emissive, 0.0, blended_opacity(fragment));
+    if (fades_all) return drawn(colour + emissive, 0.0, opacity);
+    return drawn_over(colour + emissive, 0.0, opacity);
 }
 """.replace("THE_CARD_SHADOW_OPACITY", repr(CARD_SHADOW_OPACITY)).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)

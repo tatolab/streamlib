@@ -6,7 +6,7 @@
 
 use super::tests::{a_drawing_with_blend_shapes, a_read_of, texel};
 use super::*;
-use crate::scene_drawing::{DrawnCard, DrawnMaterial, DrawnMesh};
+use crate::scene_drawing::{DrawnCard, DrawnMaterial, DrawnMesh, OpacityMode};
 
 fn a_mesh(path: &str, material: usize) -> DrawnMesh {
     DrawnMesh {
@@ -30,6 +30,7 @@ fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) -> DrawnMater
         base_color: MaterialInput::Value([0.5, 0.5, 0.5]),
         opacity,
         opacity_threshold,
+        opacity_mode: OpacityMode::Transparent,
         metallic: MaterialInput::Value(0.0),
         roughness: MaterialInput::Value(0.5),
         emissive: MaterialInput::Value([0.0; 3]),
@@ -270,4 +271,14 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_lays_its_vertices_out_again() {
         before.corner_count - 3,
         "the lenses' corners, laid out once now"
     );
+}
+
+#[test]
+fn a_material_record_says_whether_its_opacity_fades_all_of_its_light() {
+    let mut drawing = glasses();
+    drawing.materials[0].opacity_mode = OpacityMode::Presence;
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = |material: usize| textures.first_material_texel + material * TEXELS_PER_MATERIAL;
+    assert_eq!(texel(&textures.records, record(0))[1], 1.0, "presence");
+    assert_eq!(texel(&textures.records, record(1))[1], 0.0, "transparent");
 }

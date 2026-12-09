@@ -96,8 +96,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         glow = min(max({BLOOM_BINDING}.SampleLevel(uv, 0).rgb, 0.0) * tone_map.bloom_strength, {HDR_BRIGHTEST});
     }}
     if (coverage <= 0.0) {{
-        // Over transparent black, a glow is drawn as much as it shows, as light over nothing.
-        float3 alone = pbr_neutral(glow);
+        // Over transparent black, a glow, or clear glass's reflection, is drawn as much as it
+        // shows, as light over nothing.
+        float3 alone = pbr_neutral(min(max(light.rgb * tone_map.exposure, 0.0) + glow, {HDR_BRIGHTEST}));
         float shows = saturate(max(alone.r, max(alone.g, alone.b)));
         if (shows <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
         alone /= shows;

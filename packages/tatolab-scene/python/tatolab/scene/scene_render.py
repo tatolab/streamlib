@@ -87,8 +87,8 @@ from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
+from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED
 from .scene_render_shaders import (
-    CARD_IMAGE_SLOTS,
     FACE_POINT_COUNT_SHIFT,
     FLAG_ORTHOGRAPHIC,
     FLAG_Z_UP,
@@ -100,7 +100,6 @@ from .scene_render_shaders import (
     SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
     SCENE_RENDER_SHADOW_VERTEX_SLANG,
     SCENE_RENDER_VERTEX_SLANG,
-    MOST_CARDS_MAPPED,
 )
 from .scene_render_card_images import (
     CARD_DEPTH_FORMAT,
@@ -150,9 +149,10 @@ DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 ATLAS_ANISOTROPY = 16
 
 #: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
-#: transparent, over what is drawn before it; everything else it draws is opaque.
+#: transparent, over what is drawn before it; everything else it draws is opaque. What it draws
+#: is premultiplied by its coverage, so clear glass that covers nothing still adds its reflection.
 COLOUR_BLEND = {
-    "src_color_factor": "src_alpha",
+    "src_color_factor": "one",
     "dst_color_factor": "one_minus_src_alpha",
     "src_alpha_factor": "one",
     "dst_alpha_factor": "one_minus_src_alpha",

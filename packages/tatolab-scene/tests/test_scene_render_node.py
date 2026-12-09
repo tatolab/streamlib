@@ -32,11 +32,10 @@ from scene_render_stand_ins import (
 )
 from tatolab.scene import SceneRender, SceneState, _native
 from tatolab.scene.scene_render_timings import SCENE_RENDER_TIMED_PARTS
+from tatolab.scene.scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names
 from tatolab.scene.scene_render_shaders import (
-    CARD_IMAGE_SLOTS,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_VERTEX_SLANG,
-    card_binding_names,
 )
 from tatolab.stream import Vector3
 

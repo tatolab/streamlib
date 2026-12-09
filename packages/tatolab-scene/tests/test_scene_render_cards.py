@@ -18,12 +18,8 @@ from scene_render_stand_ins import (
     a_scene_render,
 )
 from tatolab.scene import SceneRender, SceneState
-from tatolab.scene.scene_render_shaders import (
-    CARD_IMAGE_SLOTS,
-    SCENE_RENDER_PUSH_CONSTANT_FORMAT,
-    card_binding_names,
-    pack_card_slots,
-)
+from tatolab.scene.scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
+from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
 
 A_ROOM_WITH_TWO_CAMERA_CARDS_USDA = """#usda 1.0
 (
@@ -161,7 +157,7 @@ def test_the_colour_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do
     colour_kernel, depth_kernel, pick_kernel = ctx.gpu_full_access.kernels[:3]
 
     assert colour_kernel.arguments["color_blend"] == {
-        "src_color_factor": "src_alpha",
+        "src_color_factor": "one",
         "dst_color_factor": "one_minus_src_alpha",
         "src_alpha_factor": "one",
         "dst_alpha_factor": "one_minus_src_alpha",
