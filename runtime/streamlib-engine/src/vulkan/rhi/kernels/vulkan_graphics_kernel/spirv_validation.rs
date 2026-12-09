@@ -13,7 +13,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+    ResourcesOneStageReads, VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
 };
 
 use super::pipeline_state_conversions::graphics_stage_to_vk;
@@ -217,15 +217,34 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
     support: &VulkanTextureArraySupport,
 ) -> Result<()> {
     let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
+    support.refuse_a_layout_the_device_cannot_hold(
+        &kernel_kind_label,
+        bindings
+            .iter()
+            .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
+            .map(|spec| spec.count)
+            .sum(),
+    )?;
     for stage in descriptor.stages {
         let stage_flag = stage_to_flag(stage.stage);
-        let sampled_textures: u32 = bindings
-            .iter()
-            .filter(|spec| {
-                spec.kind == GraphicsBindingKind::SampledTexture && spec.stages.contains(stage_flag)
-            })
-            .map(|spec| spec.count)
-            .sum();
+        let read_by_the_stage = || {
+            bindings
+                .iter()
+                .filter(|spec| spec.stages.contains(stage_flag))
+        };
+        let colour_attachments = match stage.stage {
+            GraphicsShaderStage::Fragment => {
+                descriptor.pipeline_state.attachment_formats.color.len() as u32
+            }
+            GraphicsShaderStage::Vertex => 0,
+        };
+        let reads = ResourcesOneStageReads {
+            sampled_textures: read_by_the_stage()
+                .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
+                .map(|spec| spec.count)
+                .sum(),
+            resources: read_by_the_stage().map(|spec| spec.count).sum::<u32>() + colour_attachments,
+        };
         let reflection = reflect_spirv_without_what_rspirv_refuses(stage.spv).map_err(|e| {
             Error::GpuError(format!(
                 "{kernel_kind_label}: failed to reflect SPIR-V for {:?} stage: {e:?}",
@@ -235,7 +254,7 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
         support.refuse_a_stage_the_device_cannot_serve(
             &kernel_kind_label,
             graphics_stage_to_vk(stage.stage),
-            sampled_textures,
+            reads,
             &reflection.0,
         )?;
     }

@@ -110,12 +110,12 @@ class ImageKernels:
 
 
 class UploadedImages:
-    """Every image the drawings read, by its path, each with its mip chain, and the one white
-    texel the array's elements past them hold."""
+    """Every image the drawings read, by its stage and path, each with its mip chain, and the
+    one white texel a drawing of no image binds."""
 
     def __init__(self, kernels: ImageKernels) -> None:
         self._kernels = kernels
-        self._by_path: "dict[str, Any]" = {}
+        self._by_path: "dict[tuple[int, str], Any]" = {}
         self._white: Any = None
 
     def array(self, gpu: Any, textures: Any) -> "list[Any]":
@@ -123,15 +123,17 @@ class UploadedImages:
         them, up to `MOST_IMAGES`, each uploaded where it is new, or one white texel for a drawing
         of none. An image no longer read is let go. Raises `RuntimeError` when the GPU refuses a
         texture, keeping the images uploaded before it."""
-        paths = list(textures.image_paths)[: _native.DrawingTextures.MOST_IMAGES]
-        for path in set(self._by_path) - set(paths):
-            self._by_path.pop(path).close()
+        # Keyed by the stage too: another stage decodes its files afresh, so the same path may
+        # hold other texels there.
+        keys = [(textures.stage_number, path) for path in textures.image_paths[: _native.DrawingTextures.MOST_IMAGES]]
+        for key in set(self._by_path) - set(keys):
+            self._by_path.pop(key).close()
         images = []
-        for index, path in enumerate(paths):
-            held = self._by_path.get(path)
+        for index, key in enumerate(keys):
+            held = self._by_path.get(key)
             if held is None:
                 held = self._upload(gpu, textures, index)
-                self._by_path[path] = held
+                self._by_path[key] = held
             images.append(held)
         return images or [self._the_white_texel(gpu)]
 
@@ -139,6 +141,12 @@ class UploadedImages:
         """Image `index` of `textures` drawn into level 0 of a texture with its full chain, the
         engine filling the levels below."""
         width, height, texture_format = textures.image(index)
+        texels = textures.image_texels(index)
+        if (width, height) == (1, 1):
+            # Held as 2x2, so it has a chain of two levels: a texture with a chain stays in the
+            # engine, and a node may hold any number of them, not the 16 of one size it may hold
+            # of others.
+            width, height, texels = 2, 2, texels * 4
         levels = full_mip_chain(width, height)
         chained = gpu.acquire_texture(
             width, height, texture_format, CHAINED_USAGE, mip_level_count=levels
@@ -146,13 +154,7 @@ class UploadedImages:
         try:
             staged = gpu.acquire_texture(width, height, texture_format, STAGED_USAGE)
             try:
-                write_texels_into(
-                    staged,
-                    textures.image_texels(index),
-                    width,
-                    height,
-                    IMAGE_CHANNEL_TYPES[texture_format],
-                )
+                write_texels_into(staged, texels, width, height, IMAGE_CHANNEL_TYPES[texture_format])
                 self._kernels.copy_into[texture_format].draw(
                     bindings={STAGED_BINDING: staged},
                     color_targets=[chained],

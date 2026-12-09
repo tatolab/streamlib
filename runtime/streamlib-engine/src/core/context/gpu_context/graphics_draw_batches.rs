@@ -381,6 +381,10 @@ impl GpuContext {
         }
 
         let kernel = &draw.kernel;
+        // Whatever an earlier draw that failed before it drew left staged on
+        // this slot is dropped, so an array element it set is not read by this
+        // draw in place of element 0.
+        kernel.discard_what_is_staged(draw.frame_index)?;
         for binding in &draw.bindings {
             match &binding.surface_bound_resource {
                 SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel

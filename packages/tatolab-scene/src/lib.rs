@@ -38,7 +38,12 @@ struct PySceneStage {
     /// The deformations and vertices of the last drawing handed over, each kept for the
     /// next while it holds what that one would lay out.
     last_layout: RefCell<EarlierLayout>,
+    /// A number no other stage opened in this process has, which each of its drawings carries.
+    number: u64,
 }
+
+/// How many stages have been opened in this process, which numbers the next.
+static STAGES_OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[pymethods]
 impl PySceneStage {
@@ -50,6 +55,7 @@ impl PySceneStage {
         Ok(Self {
             stage,
             last_layout: RefCell::default(),
+            number: STAGES_OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         })
     }
 
@@ -278,6 +284,7 @@ impl PySceneStage {
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
+            stage_number: self.number,
         })
     }
 }
@@ -310,6 +317,7 @@ fn texels_as_bytes<'py>(python: Python<'py>, texels: &TextureTexels) -> Bound<'p
 struct PyDrawingTextures {
     textures: DrawingTextures,
     unreadable_textures: Vec<scene_drawing::UnreadableTexture>,
+    stage_number: u64,
 }
 
 impl PyDrawingTextures {
@@ -462,6 +470,14 @@ impl PyDrawingTextures {
     #[getter]
     fn light_count(&self) -> usize {
         self.textures.light_count
+    }
+
+    /// A number no other opened stage has, the same for every drawing of one stage: an image
+    /// uploaded for a drawing of this stage holds what the same path does in another of its
+    /// drawings, and not in a drawing of another stage, which decodes its files afresh.
+    #[getter]
+    fn stage_number(&self) -> u64 {
+        self.stage_number
     }
 
     /// The path of every image a material or a light reads, by the index its records name.

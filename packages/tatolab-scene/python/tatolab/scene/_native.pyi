@@ -226,6 +226,11 @@ class DrawingTextures:
     @property
     def light_count(self) -> int: ...
     @property
+    def stage_number(self) -> int:
+        """A number no other opened stage has, the same for every drawing of one stage: an
+        image uploaded for a drawing of this stage holds what the same path does in another of
+        its drawings, and not in a drawing of another stage, which decodes its files afresh."""
+    @property
     def image_paths(self) -> "list[str]":
         """The path of every image a material or a light reads, by the index its records
         name."""

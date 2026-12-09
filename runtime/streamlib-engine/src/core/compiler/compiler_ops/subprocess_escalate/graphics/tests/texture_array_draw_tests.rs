@@ -84,16 +84,38 @@ fn entries_for(elements: &[u32]) -> Vec<EscalateRequestRunGraphicsDrawBinding> {
         .collect()
 }
 
-fn the_array_kernel(
+/// The kernel reading `textures[i]` non-uniformly, or `None` with the skip
+/// printed on a device that does not serve non-uniform indexing, which
+/// refuses it by name.
+fn the_array_kernel_or_skip(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-) -> String {
-    register_graphics_kernel_or_panic(
+    test_name: &str,
+) -> Option<String> {
+    let response = handle_escalate_op(
         sandbox,
         registry,
-        register_from_slang("reg-array", READ_THE_ELEMENT_OF_ITS_COLUMN_FRAGMENT_SLANG),
+        &WhatAHelperPlacedNodeReaches::default(),
+        EscalateRequest::RegisterGraphicsKernel(register_from_slang(
+            "reg-array",
+            READ_THE_ELEMENT_OF_ITS_COLUMN_FRAGMENT_SLANG,
+        )),
     )
-    .handle_id
+    .expect("must produce a response");
+    match response {
+        EscalateResponse::Ok(ok) => Some(ok.handle_id),
+        refused => {
+            let refusal = refusal_message(refused);
+            assert!(
+                refusal.contains("NonUniformResourceIndex"),
+                "only a device without non-uniform indexing may refuse the kernel: {refusal}"
+            );
+            println!(
+                "{test_name}: the device does not index texture arrays non-uniformly — skipping"
+            );
+            None
+        }
+    }
 }
 
 #[test]
@@ -103,7 +125,13 @@ fn each_fragment_reads_the_element_of_a_texture_array_its_index_picks() {
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let kernel_id = the_array_kernel(&sandbox, &registry);
+    let Some(kernel_id) = the_array_kernel_or_skip(
+        &sandbox,
+        &registry,
+        "each_fragment_reads_the_element_of_a_texture_array_its_index_picks",
+    ) else {
+        return;
+    };
     let held = three_filled_textures_and_a_target(&sandbox);
 
     let mut run = make_run_req("run-array", &kernel_id, "array-target");
@@ -135,7 +163,13 @@ fn an_element_of_a_texture_array_a_draw_leaves_out_reads_element_0() {
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let kernel_id = the_array_kernel(&sandbox, &registry);
+    let Some(kernel_id) = the_array_kernel_or_skip(
+        &sandbox,
+        &registry,
+        "an_element_of_a_texture_array_a_draw_leaves_out_reads_element_0",
+    ) else {
+        return;
+    };
     let held = three_filled_textures_and_a_target(&sandbox);
 
     let mut run = make_run_req("run-array-short", &kernel_id, "array-target");
@@ -171,7 +205,13 @@ fn a_draw_that_names_an_element_past_a_texture_array_is_refused() {
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let kernel_id = the_array_kernel(&sandbox, &registry);
+    let Some(kernel_id) = the_array_kernel_or_skip(
+        &sandbox,
+        &registry,
+        "a_draw_that_names_an_element_past_a_texture_array_is_refused",
+    ) else {
+        return;
+    };
     let held = three_filled_textures_and_a_target(&sandbox);
 
     let mut run = make_run_req("run-array-long", &kernel_id, "array-target");
@@ -191,7 +231,13 @@ fn a_draw_that_names_one_element_of_a_texture_array_twice_is_refused() {
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let kernel_id = the_array_kernel(&sandbox, &registry);
+    let Some(kernel_id) = the_array_kernel_or_skip(
+        &sandbox,
+        &registry,
+        "a_draw_that_names_one_element_of_a_texture_array_twice_is_refused",
+    ) else {
+        return;
+    };
     let held = three_filled_textures_and_a_target(&sandbox);
 
     let mut run = make_run_req("run-array-twice", &kernel_id, "array-target");
@@ -201,5 +247,55 @@ fn a_draw_that_names_one_element_of_a_texture_array_twice_is_refused() {
         refusal.contains("element 1 of binding `textures` was supplied twice"),
         "the refusal must name the element supplied twice: {refusal}"
     );
+    drop(held);
+}
+
+/// A draw refused after it staged its array's elements leaves none of them
+/// behind: the next draw, supplying element 0 alone, reads element 0 in every
+/// element.
+#[test]
+fn a_refused_draw_leaves_no_array_element_for_the_next_draw() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_refused_draw_leaves_no_array_element: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let Some(kernel_id) = the_array_kernel_or_skip(
+        &sandbox,
+        &registry,
+        "a_refused_draw_leaves_no_array_element_for_the_next_draw",
+    ) else {
+        return;
+    };
+    let held = three_filled_textures_and_a_target(&sandbox);
+
+    // Push constants on a kernel that declares none: refused after the
+    // bindings are staged.
+    let mut refused = make_run_req("run-array-refused", &kernel_id, "array-target");
+    refused.bindings = entries_for(&[0, 1, 2]);
+    refused.extent_width = SIDE;
+    refused.extent_height = SIDE;
+    refused.push_constants_hex = "00000000".to_string();
+    assert!(
+        matches!(draw(&sandbox, &registry, refused), EscalateResponse::Err(_)),
+        "the draw with push constants its kernel does not declare is refused"
+    );
+
+    let mut run = make_run_req("run-array-after", &kernel_id, "array-target");
+    run.bindings = entries_for(&[0]);
+    run.extent_width = SIDE;
+    run.extent_height = SIDE;
+    let response = draw(&sandbox, &registry, run);
+    assert!(
+        matches!(response, EscalateResponse::Ok(_)),
+        "the draw failed: {response:?}"
+    );
+    let rendered = every_pixel_of(&sandbox, held[3].texture(), SIDE);
+    for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
+        assert_eq!(
+            *pixel, ELEMENT_RGBA[0],
+            "pixel {pixel_index} reads element 0, not an element the refused draw staged"
+        );
+    }
     drop(held);
 }

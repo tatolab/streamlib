@@ -198,6 +198,16 @@ impl VulkanGraphicsKernelInner {
         self.descriptor_sets_in_flight
     }
 
+    /// Drop everything staged on slot `frame_index`, as a draw starts staging
+    /// its own, so nothing a draw that failed before it drew staged is read by
+    /// the next.
+    pub(crate) fn discard_what_is_staged(&self, frame_index: u32) -> Result<()> {
+        self.with_slot(frame_index, |slot| {
+            *slot = PendingState::new();
+            Ok(())
+        })
+    }
+
     /// Bind a sampled texture at `(frame_index, binding)`, read through the
     /// binding's sampler.
     pub(crate) fn set_sampled_texture(
@@ -585,6 +595,12 @@ impl VulkanGraphicsKernel {
     ) -> Result<()> {
         self.host_inner()
             .set_sampled_texture(frame_index, binding, texture)
+    }
+
+    /// Drop everything staged on slot `frame_index`, so a draw stages from
+    /// nothing.
+    pub fn discard_what_is_staged(&self, frame_index: u32) -> Result<()> {
+        self.host_inner().discard_what_is_staged(frame_index)
     }
 
     /// Bind `texture` as element `element` of the texture array at

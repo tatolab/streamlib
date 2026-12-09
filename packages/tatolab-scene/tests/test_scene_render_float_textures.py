@@ -99,7 +99,7 @@ def test_a_float_texture_is_drawn_from_a_float_image_keeping_values_above_one(
     images = the_bound_images(ctx)
     assert len(images) == 1, "a draw binds the drawing's images alone"
     bright = images[0]
-    assert (bright.format, bright.width, bright.height) == ("rgba16_float", 1, 1)
+    assert (bright.format, bright.width, bright.height) == ("rgba16_float", 2, 2)
     assert bright.pixels.dtype == numpy.float16
     assert bright.pixels[0, 0].tolist() == [4.0, 2.0, 1.0, 1.0]
     (copied,) = image_copy_draws(ctx)
@@ -169,3 +169,32 @@ def test_a_texture_past_the_images_the_shaders_read_is_drawn_without_and_named()
         (f"image {most}.png", f"past the first {most} its materials and lights read"),
         (f"image {most + 1}.png", f"past the first {most} its materials and lights read"),
     ]
+
+
+def test_a_one_texel_image_is_held_as_two_by_two_so_it_keeps_a_chain(tmp_path: Path):
+    plain = a_floor_reading(tmp_path, "plain.png", a_png_texel_of((255, 51, 0, 255)))
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(plain)))
+    each_frame(ctx)
+
+    (image,) = the_bound_images(ctx)
+    assert (image.width, image.height, image.mip_level_count) == (2, 2, 2)
+    assert image.pixels.reshape(-1, 4).tolist() == [[255, 51, 0, 255]] * 4
+
+
+def test_the_same_path_in_another_stage_is_uploaded_again(tmp_path: Path):
+    first = a_floor_reading(tmp_path, "plain.png", a_png_texel_of((255, 51, 0, 255)))
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(first)))
+    each_frame(ctx)
+    before = the_bound_images(ctx)[0]
+
+    (tmp_path / "plain.png").write_bytes(a_png_texel_of((0, 0, 255, 255)))
+    second = tmp_path / "another stage.usda"
+    second.write_text(first.read_text())
+    states.waiting.append(SceneState(str(second)))
+    each_frame(ctx)
+
+    after = the_bound_images(ctx)[0]
+    assert after is not before and before.closed
+    assert after.pixels[0, 0].tolist() == [0, 0, 255, 255]
