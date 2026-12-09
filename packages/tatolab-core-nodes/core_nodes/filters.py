@@ -127,22 +127,88 @@ float4 RgbSplit(ImageInput image, float amount, float angle)
 def RgbSplit(image: Texture, amount: float = 0.005, angle: float = 0.0) -> Texture: ...  # noqa: N802
 
 
+def vignette_shade_function(node_name: str) -> str:
+    """The Slang function `<node_name>_vignette_shade`: how much of a pixel's light the vignette
+    takes, from 0 inside `size` to 1 past `size + softness`, measured from the middle out to the
+    frame's far edge. Each node names its own copy, so two of them share one kernel."""
+    return f"""
+float {node_name}_vignette_shade(float2 uv, float size, float softness)
+{{
+    float distance_from_center = length((uv - 0.5) * float2(1.0, 0.5625)) * 2.0;
+    return smoothstep(size, size + max(softness, 0.0001), distance_from_center);
+}}
+"""
+
+
 @node.meta(
     category="Filters",
     description="Darken the corners of a picture to draw the eye to the middle.",
 )
 @node.shader(
-    """
+    vignette_shade_function("Vignette")
+    + """
 float4 Vignette(ImageInput image, float amount, float size, float softness)
 {
-    float distance_from_center = length((image.uv - 0.5) * float2(1.0, 0.5625)) * 2.0;
-    float shade = smoothstep(size, size + max(softness, 0.0001), distance_from_center);
+    float shade = Vignette_vignette_shade(image.uv, size, softness);
     return float4(image.pixel.rgb * (1.0 - shade * saturate(amount)), image.pixel.a);
 }
 """,
 )
 def Vignette(  # noqa: N802
     image: Texture, amount: float = 0.6, size: float = 0.5, softness: float = 0.5
+) -> Texture: ...
+
+
+@node.meta(
+    category="Filters",
+    description="Give a picture a filmed feel: darken its corners with vignette_amount and add moving grain with grain_amount. Both start off, leaving the picture as it was. Wire a Timer into time so the grain moves.",
+)
+@node.shader(
+    vignette_shade_function("FilmFinish")
+    + """
+float FilmFinish_hash(float3 lattice_point)
+{
+    lattice_point = frac(lattice_point * float3(0.1031, 0.1030, 0.0973));
+    lattice_point += dot(lattice_point, lattice_point.yzx + 33.33);
+    return frac((lattice_point.x + lattice_point.y) * lattice_point.z);
+}
+
+float FilmFinish_grain(float2 uv, float grain_size, float frame)
+{
+    float2 position = uv * float2(1920.0, 1080.0) / max(grain_size, 0.25);
+    float2 cell = floor(position);
+    float2 within = frac(position);
+    within = within * within * (3.0 - 2.0 * within);
+    float near = lerp(FilmFinish_hash(float3(cell, frame)), FilmFinish_hash(float3(cell + float2(1.0, 0.0), frame)), within.x);
+    float far = lerp(FilmFinish_hash(float3(cell + float2(0.0, 1.0), frame)), FilmFinish_hash(float3(cell + float2(1.0, 1.0), frame)), within.x);
+    return lerp(near, far, within.y) - 0.5;
+}
+
+float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, float vignette_softness, float grain_amount, float grain_size, float time)
+{
+    float3 color = image.pixel.rgb;
+    if (vignette_amount > 0.0)
+    {
+        color *= 1.0 - FilmFinish_vignette_shade(image.uv, vignette_size, vignette_softness) * saturate(vignette_amount);
+    }
+    if (grain_amount > 0.0)
+    {
+        float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+        float midtones = 1.0 - abs(saturate(luma) * 2.0 - 1.0) * 0.6;
+        color += FilmFinish_grain(image.uv, grain_size, floor(time * 60.0)) * grain_amount * midtones;
+    }
+    return float4(color, image.pixel.a);
+}
+""",
+)
+def FilmFinish(  # noqa: N802
+    image: Texture,
+    vignette_amount: float = 0.0,
+    vignette_size: float = 0.5,
+    vignette_softness: float = 0.5,
+    grain_amount: float = 0.0,
+    grain_size: float = 1.0,
+    time: float = 0.0,
 ) -> Texture: ...
 
 
