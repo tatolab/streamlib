@@ -90,6 +90,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
 
     let mut run = make_run_req("run-draw", &kernel_id, "draw-target");
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+        element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),
         surface_uuid: "draw-source".to_string(),
@@ -233,6 +234,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
 
     let mut run = make_run_req("run-scissored", &kernel_id, "scissored-target");
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+        element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),
         surface_uuid: "scissored-source".to_string(),
@@ -328,6 +330,7 @@ pub(super) fn sampled_pass_draw_req(
 ) -> DrawRequest {
     let mut run = make_run_req(request_id, kernel_id, target_surface_id);
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+        element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),
         surface_uuid: source_surface_id.to_string(),
@@ -467,12 +470,14 @@ fn a_storage_image_already_in_its_layout_is_still_barriered_and_a_settled_sample
 
     let bound_inputs = [
         ResolvedSurfaceBoundKernelBinding {
+            element: 0,
             binding_slot: 0,
             name: "output_image",
             target_id: "settled-storage-image",
             surface_bound_resource: SurfaceBoundKernelBindingResource::StorageImage(storage_image),
         },
         ResolvedSurfaceBoundKernelBinding {
+            element: 0,
             binding_slot: 1,
             name: "source_image",
             target_id: "settled-sampled-texture",

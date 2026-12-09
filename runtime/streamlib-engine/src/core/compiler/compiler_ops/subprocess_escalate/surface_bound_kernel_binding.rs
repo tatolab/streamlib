@@ -37,6 +37,9 @@ pub(super) struct SuppliedKernelBindingUnderPlanning<'a> {
     pub(super) name: &'a str,
     pub(super) target_id: &'a str,
     pub(super) kind_wire_name: &'static str,
+    /// The element of an array binding it fills; 0 for a binding of one
+    /// resource.
+    pub(super) element: u32,
 }
 
 /// One binding a kernel declares, as the planner reads it.
@@ -50,12 +53,16 @@ pub(super) struct DeclaredKernelBindingUnderPlanning<'a> {
     /// trace's storage buffer, and the acceleration structure a trace resolves
     /// through its own registry.
     pub(super) surface_bound_kind: Option<SurfaceBoundKernelBindingKind>,
+    /// How many resources the binding holds: 1, or the length of the array
+    /// the shaders declare, every element of which a run supplies.
+    pub(super) count: u32,
 }
 
-/// What one validated binding resolved to: the slot to write, the kind to write
-/// it as, and the surface to look up.
+/// What one validated binding resolved to: the slot and element to write, the
+/// kind to write it as, and the surface to look up.
 pub(super) struct PlannedSurfaceBoundKernelBinding<'a> {
     pub(super) binding_slot: u32,
+    pub(super) element: u32,
     pub(super) kind: SurfaceBoundKernelBindingKind,
     pub(super) name: &'a str,
     pub(super) target_id: &'a str,
@@ -70,28 +77,36 @@ pub(super) struct PlannedSurfaceBoundKernelBinding<'a> {
 /// waiting to be introduced. The kind is the resource's variant.
 pub(super) struct ResolvedSurfaceBoundKernelBinding<'a> {
     pub(super) binding_slot: u32,
+    pub(super) element: u32,
     pub(super) name: &'a str,
     pub(super) target_id: &'a str,
     pub(super) surface_bound_resource: SurfaceBoundKernelBindingResource,
 }
 
-/// Refuse one binding name supplied twice in a single run's wire array.
+/// Refuse one binding name, or one element of an array binding, supplied
+/// twice in a single run's wire array.
 ///
 /// Shared with the trace path, which runs this over the whole array before
 /// splitting the acceleration structures out of it — the planner never sees
-/// those, and one rule reads as one message wherever it fires. The names it saw
-/// come back, so a caller's missing-binding check does not walk the array again.
+/// those, and one rule reads as one message wherever it fires. The names and
+/// elements it saw come back, so a caller's missing-binding check does not walk
+/// the array again.
 pub(super) fn refuse_a_kernel_binding_name_supplied_twice<'a>(
     invocation_noun: &str,
-    supplied_names: impl IntoIterator<Item = &'a str>,
+    supplied: impl IntoIterator<Item = (&'a str, u32)>,
     declared_names: &[&str],
-) -> crate::core::error::Result<std::collections::HashSet<&'a str>> {
-    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for name in supplied_names {
-        if !seen.insert(name) {
+) -> crate::core::error::Result<std::collections::HashSet<(&'a str, u32)>> {
+    let mut seen: std::collections::HashSet<(&str, u32)> = std::collections::HashSet::new();
+    for (name, element) in supplied {
+        if !seen.insert((name, element)) {
+            let what = if element == 0 {
+                format!("binding `{name}`")
+            } else {
+                format!("element {element} of binding `{name}`")
+            };
             return Err(crate::core::error::Error::GpuError(format!(
-                "binding `{name}` was supplied twice; this kernel declares {}, each supplied \
-                 exactly once per {invocation_noun}",
+                "{what} was supplied twice; this kernel declares {}, each supplied exactly once \
+                 per {invocation_noun}",
                 crate::core::rhi::quote_declared_shader_binding_names(declared_names)
             )));
         }
@@ -122,16 +137,28 @@ pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
 
     let seen = refuse_a_kernel_binding_name_supplied_twice(
         invocation_noun,
-        supplied.iter().map(|entry| entry.name),
+        supplied.iter().map(|entry| (entry.name, entry.element)),
         &declared_names,
     )?;
 
-    for name in &declared_names {
-        if !seen.contains(name) {
+    for declaration in declared {
+        let Some(name) = declaration.name else {
+            continue;
+        };
+        if !seen.contains(&(name, 0)) {
             return Err(Error::GpuError(format!(
                 "binding `{name}` was not supplied; bindings do not persist between \
                  {invocation_noun}s, so every {invocation_noun} supplies all of {}",
                 kernel_declares()
+            )));
+        }
+        if let Some(missing) =
+            (1..declaration.count).find(|&element| !seen.contains(&(name, element)))
+        {
+            return Err(Error::GpuError(format!(
+                "binding `{name}` is an array of {} and its element {missing} was not supplied; \
+                 every {invocation_noun} supplies a texture for each element",
+                declaration.count
             )));
         }
     }
@@ -160,8 +187,15 @@ pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
                 entry.name, declaration.kind_wire_name
             ))
         })?;
+        if entry.element >= declaration.count {
+            return Err(Error::GpuError(format!(
+                "binding `{}` holds {} resources, so it has no element {}",
+                entry.name, declaration.count, entry.element
+            )));
+        }
         planned.push(PlannedSurfaceBoundKernelBinding {
             binding_slot: declaration.binding_slot,
+            element: entry.element,
             kind,
             name: entry.name,
             target_id: entry.target_id,
@@ -288,6 +322,7 @@ pub(super) fn resolve_planned_surface_bound_kernel_bindings<'a>(
         )?;
         resolved.push(ResolvedSurfaceBoundKernelBinding {
             binding_slot: binding.binding_slot,
+            element: binding.element,
             name: binding.name,
             target_id: binding.target_id,
             surface_bound_resource,

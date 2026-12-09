@@ -8,7 +8,7 @@ use crate::core::rhi::{
     GraphicsShaderStageFlags, reflect_spirv_without_what_rspirv_refuses,
     refuse_a_binding_the_shader_left_unnamed, refuse_a_descriptor_set_other_than_set_0,
     refuse_one_binding_name_that_identifies_two_slots,
-    refuse_one_binding_slot_two_stages_spell_differently,
+    refuse_one_binding_slot_two_stages_spell_differently, resource_count_of_binding,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
@@ -26,7 +26,7 @@ pub(super) fn validate_against_spirv(
     use std::collections::BTreeMap;
 
     let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
-    let mut merged: BTreeMap<u32, (RDescriptorType, GraphicsShaderStageFlags, String)> =
+    let mut merged: BTreeMap<u32, (RDescriptorType, GraphicsShaderStageFlags, String, u32)> =
         BTreeMap::new();
     let mut spirv_push_size: u32 = 0;
     let mut spirv_push_stages = GraphicsShaderStageFlags::NONE;
@@ -64,15 +64,25 @@ pub(super) fn validate_against_spirv(
                     info.ty,
                     &info.name,
                 )?;
+                let count =
+                    resource_count_of_binding(&kernel_kind_label, stage.stage, binding, info)?;
                 let entry = merged.entry(binding).or_insert((
                     info.ty,
                     GraphicsShaderStageFlags::NONE,
                     info.name.clone(),
+                    count,
                 ));
                 if entry.0 != info.ty {
                     return Err(Error::GpuError(format!(
                         "Graphics kernel '{}': binding {binding} type conflict — {:?} vs {:?} (in {:?})",
                         descriptor.label, entry.0, info.ty, stage.stage
+                    )));
+                }
+                if entry.3 != count {
+                    return Err(Error::GpuError(format!(
+                        "Graphics kernel '{}': binding {binding} (`{}`) holds {} resources in one \
+                         stage and {count} in {:?}",
+                        descriptor.label, entry.2, entry.3, stage.stage
                     )));
                 }
                 refuse_one_binding_slot_two_stages_spell_differently(
@@ -100,7 +110,7 @@ pub(super) fn validate_against_spirv(
         &kernel_kind_label,
         merged
             .iter()
-            .map(|(&binding, (_, _, name))| (binding, name.as_str())),
+            .map(|(&binding, (_, _, name, _))| (binding, name.as_str())),
     )?;
 
     // Each declared binding must agree with merged shader declaration. The
@@ -120,6 +130,20 @@ pub(super) fn validate_against_spirv(
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': binding {} declared {:?} ({:?}), but SPIR-V has {:?}",
                 descriptor.label, spec.binding, spec.kind, expected, merged_entry.0
+            )));
+        }
+        if spec.count != merged_entry.3 {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': binding {} declared {} resources, but SPIR-V declares `{}` \
+                 as {}",
+                descriptor.label, spec.binding, spec.count, merged_entry.2, merged_entry.3
+            )));
+        }
+        if spec.count != 1 && spec.kind != GraphicsBindingKind::SampledTexture {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': binding {} is an array of {} {:?} resources; only a \
+                 sampled texture binding may be an array",
+                descriptor.label, spec.binding, spec.count, spec.kind
             )));
         }
         if let Some(declared_name) = spec.name.as_deref()
@@ -149,7 +173,7 @@ pub(super) fn validate_against_spirv(
     }
 
     // Conversely, every SPIR-V binding must be declared.
-    for (&binding, (ty, stages, name)) in &merged {
+    for (&binding, (ty, stages, name, _)) in &merged {
         if !descriptor.bindings.iter().any(|s| s.binding == binding) {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': SPIR-V declares binding {} ({:?}, name `{}`, stages {:#b}) but it is missing from the descriptor",

@@ -599,16 +599,43 @@ pub(super) fn require_declared_push_constant_size(
 /// `surface_uuid` on a graphics draw, `target_id` everywhere else. An
 /// `acceleration_structure` binding resolves through its own registry rather
 /// than through a surface, so it is the one kind that takes a different handle.
+///
+/// With `texture_arrays`, a binding the shaders declare as an array of textures,
+/// `Sampler2D textures[n]`, takes a list or tuple of textures, one per element in
+/// order, each sent as its own entry naming its `element`; the host refuses a
+/// list of any other length than the array's.
 pub(super) fn supplied_kernel_bindings_to_wire<'py>(
     python: Python<'py>,
     reflected: &[ReflectedKernelBinding],
     supplied: &Bound<'py, PyDict>,
     wire_target_field_name: &str,
+    texture_arrays: bool,
 ) -> PyResult<Bound<'py, PyList>> {
     let wire_bindings = PyList::empty(python);
     for (name, bound_to) in supplied.iter() {
         let name: String = name.extract()?;
         let kind = reflected_kind_of_binding(reflected, &name)?.to_string();
+        if bound_to.is_instance_of::<PyList>() || bound_to.is_instance_of::<pyo3::types::PyTuple>() {
+            if !texture_arrays {
+                return Err(PyTypeError::new_err(format!(
+                    "binding {name:?} was given a list; this kernel binds one resource per \
+                     binding, so pass the one resource"
+                )));
+            }
+            for (element, texture) in bound_to.try_iter()?.enumerate() {
+                let texture = texture?;
+                let entry = PyDict::new(python);
+                entry.set_item(
+                    wire_target_field_name,
+                    bound_surface_id(&format!("{name}[{element}]"), &texture)?,
+                )?;
+                entry.set_item("name", &name)?;
+                entry.set_item("kind", &kind)?;
+                entry.set_item("element", element)?;
+                wire_bindings.append(entry)?;
+            }
+            continue;
+        }
         let target_id = if kind == ACCELERATION_STRUCTURE_BINDING_KIND_WIRE_NAME {
             bound_acceleration_structure_id(&name, &bound_to)?
         } else {

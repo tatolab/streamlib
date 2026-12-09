@@ -405,14 +405,42 @@ pub(super) struct KernelShaderStageSpirvModule<'a, Stage> {
     pub spirv: &'a [u8],
 }
 
+/// How many resources a reflected binding holds: 1 for a single resource, `n`
+/// for an array `t[n]`. An array of no fixed length is refused: a descriptor
+/// set layout is built with a count, and a kernel declares none for it.
+pub(crate) fn resource_count_of_binding<Stage: std::fmt::Debug>(
+    kernel_kind_label: &str,
+    stage: Stage,
+    binding: u32,
+    info: &rspirv_reflect::DescriptorInfo,
+) -> Result<u32> {
+    match info.binding_count {
+        rspirv_reflect::BindingCount::One => Ok(1),
+        rspirv_reflect::BindingCount::StaticSized(count) => u32::try_from(count).map_err(|_| {
+            Error::GpuError(format!(
+                "{kernel_kind_label}: SPIR-V {stage:?} stage binding {binding} (`{}`) is an \
+                 array of {count}, more than a descriptor set holds",
+                info.name
+            ))
+        }),
+        rspirv_reflect::BindingCount::Unbounded => Err(Error::GpuError(format!(
+            "{kernel_kind_label}: SPIR-V {stage:?} stage binding {binding} (`{}`) is an array of \
+             no fixed length; declare its length, such as `{}[256]`",
+            info.name, info.name
+        ))),
+    }
+}
+
 /// One binding the multi-stage reflection merge found, carrying the shader's
-/// own name for it and every stage that reads it.
+/// own name for it, every stage that reads it, and how many resources it
+/// holds: 1 for a single resource, `n` for an array `t[n]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct KernelBindingDerivedFromShaderReflection<Kind, Stages> {
     pub binding: u32,
     pub kind: Kind,
     pub stages: Stages,
     pub name: String,
+    pub count: u32,
 }
 
 /// The push-constant range the multi-stage reflection merge found.
@@ -452,7 +480,7 @@ where
     Kind: Copy + PartialEq + std::fmt::Debug,
     Stages: KernelShaderStageMask + std::ops::BitOrAssign,
 {
-    let mut merged: BTreeMap<u32, (Kind, Stages, String)> = BTreeMap::new();
+    let mut merged: BTreeMap<u32, (Kind, Stages, String, u32)> = BTreeMap::new();
     let mut push_size: u32 = 0;
     let mut push_stages = Stages::mask_naming_no_stages();
 
@@ -490,11 +518,20 @@ where
                     kind,
                     &info.name,
                 )?;
+                let count = resource_count_of_binding(kernel_kind_label, stage, binding, info)?;
                 let entry = merged.entry(binding).or_insert((
                     kind,
                     Stages::mask_naming_no_stages(),
                     info.name.clone(),
+                    count,
                 ));
+                if entry.3 != count {
+                    return Err(Error::GpuError(format!(
+                        "{kernel_kind_label}: binding {binding} (`{}`) holds {} resources in one \
+                         stage and {count} in {stage:?}",
+                        entry.2, entry.3
+                    )));
+                }
                 if entry.0 != kind {
                     return Err(Error::GpuError(format!(
                         "{kernel_kind_label}: binding {binding} kind conflict — {:?} vs {kind:?} \
@@ -529,11 +566,12 @@ where
     let bindings: Vec<KernelBindingDerivedFromShaderReflection<Kind, Stages>> = merged
         .into_iter()
         .map(
-            |(binding, (kind, stages, name))| KernelBindingDerivedFromShaderReflection {
+            |(binding, (kind, stages, name, count))| KernelBindingDerivedFromShaderReflection {
                 binding,
                 kind,
                 stages,
                 name,
+                count,
             },
         )
         .collect();

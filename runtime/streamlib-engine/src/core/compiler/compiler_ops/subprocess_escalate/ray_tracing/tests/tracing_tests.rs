@@ -243,6 +243,7 @@ fn a_trace_refuses_a_storage_buffer_binding_by_name() {
     use crate::core::rhi::RayTracingBindingKind;
 
     let declared = [DeclaredKernelBindingUnderPlanning {
+        count: 1,
         binding_slot: 0,
         name: Some("scene_parameters"),
         kind_wire_name: EscalateRayTracingBindingKind::StorageBuffer.wire_name(),
@@ -251,6 +252,7 @@ fn a_trace_refuses_a_storage_buffer_binding_by_name() {
         ),
     }];
     let supplied = [SuppliedKernelBindingUnderPlanning {
+        element: 0,
         name: "scene_parameters",
         target_id: "tensor-in",
         kind_wire_name: EscalateRayTracingBindingKind::StorageBuffer.wire_name(),

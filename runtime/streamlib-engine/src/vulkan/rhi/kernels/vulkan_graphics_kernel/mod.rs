@@ -67,7 +67,9 @@ pub(crate) struct VulkanGraphicsKernelInner {
 }
 
 struct PendingState {
-    bindings: HashMap<u32, BindingResource>,
+    /// What each element of each binding is set to, by `(binding, element)`:
+    /// element 0 for a binding of one resource.
+    bindings: HashMap<(u32, u32), BindingResource>,
     push_constants: Vec<u8>,
     vertex_buffers: HashMap<u32, BoundBuffer>,
     index_buffer: Option<BoundIndexBuffer>,
@@ -204,18 +206,41 @@ impl VulkanGraphicsKernelInner {
         binding: u32,
         texture: &Texture,
     ) -> Result<()> {
+        self.set_sampled_texture_element(frame_index, binding, 0, texture)
+    }
+
+    /// Bind a sampled texture as element `element` of the array at
+    /// `(frame_index, binding)`, read through the binding's sampler; element 0
+    /// of a binding of one texture is that texture. Every element of an array
+    /// is set before a draw.
+    pub(crate) fn set_sampled_texture_element(
+        &self,
+        frame_index: u32,
+        binding: u32,
+        element: u32,
+        texture: &Texture,
+    ) -> Result<()> {
         self.expect_kind(binding, GraphicsBindingKind::SampledTexture)?;
-        use crate::host_rhi::HostTextureExt;
-        let view = texture.vulkan_inner().image_view()?;
-        let declared = self
+        let spec = self
             .bindings
             .iter()
             .find(|spec| spec.binding == binding)
-            .and_then(|spec| spec.sampler);
-        let sampler = self.samplers.sampler_for(declared)?;
+            .expect("expect_kind found it");
+        if element >= spec.count {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': binding {binding} holds {} textures, so it has no element \
+                 {element}",
+                self.label, spec.count
+            )));
+        }
+        use crate::host_rhi::HostTextureExt;
+        let view = texture.vulkan_inner().image_view()?;
+        let sampler = self.samplers.sampler_for(spec.sampler)?;
         self.with_slot(frame_index, |slot| {
-            slot.bindings
-                .insert(binding, BindingResource::SampledImage { view, sampler });
+            slot.bindings.insert(
+                (binding, element),
+                BindingResource::SampledImage { view, sampler },
+            );
             Ok(())
         })
     }
@@ -234,7 +259,7 @@ impl VulkanGraphicsKernelInner {
             buffer.vk_buffer_bound_as(BufferUsages::STORAGE, || self.binding_site(binding))?;
         self.with_slot(frame_index, |slot| {
             slot.bindings.insert(
-                binding,
+                (binding, 0),
                 BindingResource::Buffer {
                     buffer: vk_buf,
                     size,
@@ -257,7 +282,7 @@ impl VulkanGraphicsKernelInner {
             buffer.vk_buffer_bound_as(BufferUsages::UNIFORM, || self.binding_site(binding))?;
         self.with_slot(frame_index, |slot| {
             slot.bindings.insert(
-                binding,
+                (binding, 0),
                 BindingResource::Buffer {
                     buffer: vk_buf,
                     size,
@@ -280,7 +305,7 @@ impl VulkanGraphicsKernelInner {
         let view = texture.vulkan_inner().image_view_of_level(0)?;
         self.with_slot(frame_index, |slot| {
             slot.bindings
-                .insert(binding, BindingResource::StorageImage { view });
+                .insert((binding, 0), BindingResource::StorageImage { view });
             Ok(())
         })
     }
@@ -559,6 +584,19 @@ impl VulkanGraphicsKernel {
     ) -> Result<()> {
         self.host_inner()
             .set_sampled_texture(frame_index, binding, texture)
+    }
+
+    /// Bind `texture` as element `element` of the texture array at
+    /// `(frame_index, binding)`; every element is set before a draw.
+    pub fn set_sampled_texture_element(
+        &self,
+        frame_index: u32,
+        binding: u32,
+        element: u32,
+        texture: &Texture,
+    ) -> Result<()> {
+        self.host_inner()
+            .set_sampled_texture_element(frame_index, binding, element, texture)
     }
 
     /// Bind a storage buffer (SSBO) at `(frame_index, binding)`: a

@@ -220,6 +220,7 @@ impl<'a> LevelDraw<'a> {
         run.push_constants_hex = self.push_constants_hex;
         if let Some((binding_name, surface_id)) = self.sampled {
             run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+                element: 0,
                 kind: EscalateGraphicsBindingKind::SampledTexture,
                 name: binding_name.to_string(),
                 surface_uuid: surface_id.to_string(),

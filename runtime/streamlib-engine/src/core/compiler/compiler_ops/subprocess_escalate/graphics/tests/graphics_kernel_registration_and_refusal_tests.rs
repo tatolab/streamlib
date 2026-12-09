@@ -356,6 +356,7 @@ fn a_draw_binding_its_own_colour_target_is_refused() {
 
     let mut run = make_run_req("run-alias", &kernel_id, "alias-surface");
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+        element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),
         surface_uuid: "alias-surface".to_string(),

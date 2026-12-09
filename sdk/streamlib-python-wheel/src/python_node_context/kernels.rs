@@ -221,6 +221,7 @@ impl PythonComputeKernel {
             &self.reflected_binding_kinds,
             bindings,
             "target_id",
+            false,
         )?;
         Ok((wire_bindings, encode_lowercase_hex(push_constants)))
     }
@@ -665,6 +666,7 @@ impl PythonRayTracingKernel {
                 &self.reflected_binding_kinds,
                 bindings,
                 "target_id",
+                false,
             )?;
             self.helper_process_exchange_client.run_ray_tracing_kernel(
                 python,

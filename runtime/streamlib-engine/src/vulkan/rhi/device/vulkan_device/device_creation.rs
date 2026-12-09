@@ -500,6 +500,31 @@ impl HostVulkanDevice {
             .maintenance4(true)
             .build();
 
+        // A graphics kernel may read an array of sampled textures, each fragment
+        // picking its own element (a material's texture by its index), which
+        // takes shaderSampledImageArrayNonUniformIndexing (core 1.2, through its
+        // standalone struct for the same reason as the features below).
+        // Requested where served: a device without it still runs every kernel
+        // that indexes no texture array per fragment.
+        let mut served_descriptor_indexing_features =
+            vk::PhysicalDeviceDescriptorIndexingFeatures::builder().build();
+        {
+            let mut served_features2 = vk::PhysicalDeviceFeatures2::builder()
+                .push_next(&mut served_descriptor_indexing_features)
+                .build();
+            unsafe {
+                instance.get_physical_device_features2(physical_device, &mut served_features2)
+            };
+        }
+        let mut descriptor_indexing_features =
+            vk::PhysicalDeviceDescriptorIndexingFeatures::builder()
+                .shader_sampled_image_array_non_uniform_indexing(
+                    served_descriptor_indexing_features
+                        .shader_sampled_image_array_non_uniform_indexing
+                        == vk::TRUE,
+                )
+                .build();
+
         // samplerYcbcrConversion is required to create NV12 image views / samplers
         // with VK_KHR_sampler_ycbcr_conversion (core in 1.1) on the codec layer's path.
         // Without it, VUID-vkCreateSamplerYcbcrConversion-None-01648 fires every frame.
@@ -556,6 +581,9 @@ impl HostVulkanDevice {
             .shader_int64(served_device_features.shader_int64 == vk::TRUE)
             .shader_float64(served_device_features.shader_float64 == vk::TRUE)
             .sampler_anisotropy(served_device_features.sampler_anisotropy == vk::TRUE)
+            .shader_sampled_image_array_dynamic_indexing(
+                served_device_features.shader_sampled_image_array_dynamic_indexing == vk::TRUE,
+            )
             .build();
         let sampler_anisotropy_limit = if served_device_features.sampler_anisotropy == vk::TRUE {
             device_props.limits.max_sampler_anisotropy as u32
@@ -576,6 +604,7 @@ impl HostVulkanDevice {
                 .push_next(&mut timeline_semaphore_features)
                 .push_next(&mut synchronization2_features)
                 .push_next(&mut maintenance4_features)
+                .push_next(&mut descriptor_indexing_features)
                 .push_next(&mut vulkan_1_1_features);
             #[cfg(target_os = "linux")]
             if has_ray_tracing_pipeline {

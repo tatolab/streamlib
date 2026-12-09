@@ -74,7 +74,7 @@ pub(super) fn create_descriptor_set_layout(
             vk::DescriptorSetLayoutBinding::builder()
                 .binding(spec.binding)
                 .descriptor_type(descriptor_kind_to_vk(spec.kind))
-                .descriptor_count(1)
+                .descriptor_count(spec.count)
                 .stage_flags(shader_stage_flags_to_vk(spec.stages))
                 .build()
         })
@@ -118,7 +118,7 @@ pub(super) fn create_descriptor_pool(
 ) -> Result<vk::DescriptorPool> {
     let mut counts: HashMap<vk::DescriptorType, u32> = HashMap::new();
     for spec in bindings {
-        *counts.entry(descriptor_kind_to_vk(spec.kind)).or_insert(0) += sets_in_flight;
+        *counts.entry(descriptor_kind_to_vk(spec.kind)).or_insert(0) += sets_in_flight * spec.count;
     }
     let pool_sizes: Vec<vk::DescriptorPoolSize> = counts
         .into_iter()

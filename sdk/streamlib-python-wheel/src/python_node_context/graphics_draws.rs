@@ -186,6 +186,7 @@ impl PythonGraphicsKernel {
             &self.reflected_binding_kinds,
             call.bindings,
             "surface_uuid",
+            true,
         )?;
         for declared in &self.reflected_binding_kinds {
             if !call.bindings.contains(&declared.name)? {

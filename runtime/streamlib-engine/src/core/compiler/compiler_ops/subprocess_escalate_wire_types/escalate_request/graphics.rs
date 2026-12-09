@@ -657,6 +657,19 @@ pub(crate) struct EscalateRequestRunGraphicsDrawBinding {
     /// Surface id of the resource to bind, as the host registered it. The host
     /// resolves it through `resolve_texture_registration_by_surface_id`.
     pub(crate) surface_uuid: String,
+
+    /// The element of an array of textures this entry binds, the shaders'
+    /// `textures[element]`: 0, and left out, for a binding of one resource.
+    /// An array binding is supplied as one entry per element, every element
+    /// once.
+    #[serde(default, skip_serializing_if = "is_the_first_element")]
+    pub(crate) element: u32,
+}
+
+/// Whether a binding entry names the first element, which the wire leaves
+/// out.
+fn is_the_first_element(element: &u32) -> bool {
+    *element == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
