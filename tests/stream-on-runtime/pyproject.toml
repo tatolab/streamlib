@@ -37,6 +37,8 @@ dependencies = [
     "tatolab-virtualcamera",
     "pytest>=7.0",
     "numpy>=2.1",
+    # The OCIO probe runs Core Nodes' OCIO transform and checks it against OCIO's CPU result.
+    "opencolorio>=2.5",
     # The official MCP Python SDK, whose streamable-HTTP client drives a
     # node's local API over its Unix socket.
     "mcp==2.3.0",
