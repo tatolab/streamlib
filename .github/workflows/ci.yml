@@ -666,7 +666,7 @@ jobs:
       - name: tatolab-core-nodes suite
         working-directory: packages/tatolab-core-nodes
         run: |
-          VIRTUAL_ENV="$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv" uv pip install pillow
+          VIRTUAL_ENV="$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv" uv pip install pillow opencolorio
           "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
 
       # The Browser and Rive sources on the wheel's node scope, each with its

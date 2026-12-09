@@ -43,7 +43,7 @@ import pytest
 # carries OpenBSD's regex and strlcpy and two Unicode-licensed pieces.
 #
 # The runtime unit carries the CPython build, pip inside it, and the NumPy, numba,
-# llvmlite and Pillow wheels a new project installs offline; their licence files
+# llvmlite, Pillow and OpenColorIO wheels a new project installs offline; their licence files
 # are checked in under `vendor/runtime-unit-carried-package-notices/`.
 NOTICES_CARGO_ABOUT_CANNOT_PRODUCE = (
     "Slang",
@@ -81,6 +81,7 @@ NOTICES_CARGO_ABOUT_CANNOT_PRODUCE = (
     "numba",
     "llvmlite",
     "Pillow",
+    "OpenColorIO",
 )
 
 # A thin sample of the Rust closure, one per link shape: the same-host IPC
