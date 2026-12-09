@@ -262,7 +262,9 @@ class RecordingKernel:
         # test sets here when it matters.
         sources = arguments.get("vertex_source", "") + arguments.get("fragment_source", "")
         self.binding_names: "list[str]" = list(
-            dict.fromkeys(re.findall(r"\[\[vk::binding\(\d+, 0\)\]\]\s*\w+(?:<[^>]*>)?\s+(\w+)\s*;", sources))
+            dict.fromkeys(
+                re.findall(r"\[\[vk::binding\(\d+, 0\)\]\]\s*\w+(?:<[^>]*>)?\s+(\w+)\s*(?:\[[^\]]*\])?\s*;", sources)
+            )
         )
 
     def draw(self, **arguments: Any) -> None:
@@ -271,9 +273,9 @@ class RecordingKernel:
                 # As the engine refuses a binding its shaders do not read.
                 raise ValueError(f"no binding named {name!r}; these shaders declare {self.binding_names}")
         self.draws.append(arguments)
-        copied = arguments["bindings"].get("staged_atlas", arguments["bindings"].get("written_area_light_table"))
+        copied = arguments["bindings"].get("staged_image", arguments["bindings"].get("written_area_light_table"))
         if copied is not None:
-            # The atlas copy draws the written atlas into its chain's first level, and the area
+            # An image's copy draws the written image into its chain's first level, and the area
             # lights' table copy draws the written table into the texture it is read through.
             (target,) = arguments["color_targets"]
             target.pixels[:] = copied.pixels
@@ -412,17 +414,17 @@ def a_camera_at(eye: "tuple[float, float, float]", target: "tuple[float, float, 
     return Transform(tuple(world.flatten().tolist()))
 
 
-def atlas_copy_draws(ctx: ContextStandIn) -> "list[dict[str, Any]]":
-    """Every draw of the written atlas into its chain's first level, in order."""
+def image_copy_draws(ctx: ContextStandIn) -> "list[dict[str, Any]]":
+    """Every draw of a written image into its chain's first level, in order."""
     return [
         draw
         for kernel in ctx.gpu_full_access.kernels
-        if kernel.arguments["label"].startswith("scene-render-atlas-copy")
+        if kernel.arguments["label"].startswith("scene-render-image-copy")
         for draw in kernel.draws
     ]
 
 
-def the_written_atlas(ctx: ContextStandIn) -> TextureStandIn:
-    """The texture the drawing's atlas was last written into, before it was drawn into the
-    chain."""
-    return atlas_copy_draws(ctx)[-1]["bindings"]["staged_atlas"]
+def the_bound_images(ctx: ContextStandIn) -> "list[TextureStandIn]":
+    """The images the colour pass read last, by the index the records name them."""
+    colour_kernel = ctx.gpu_full_access.kernels[0]
+    return colour_kernel.draws[-1]["bindings"]["images"]

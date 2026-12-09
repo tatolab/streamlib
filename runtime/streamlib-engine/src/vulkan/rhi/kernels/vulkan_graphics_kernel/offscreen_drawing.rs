@@ -323,8 +323,10 @@ impl VulkanGraphicsKernelInner {
             }
         };
 
+        // An array's elements past those set read element 0's texture, so only
+        // element 0 of each binding is required.
         for spec in &self.bindings {
-            if !pending.bindings.contains_key(&spec.binding) {
+            if !pending.bindings.contains_key(&(spec.binding, 0)) {
                 return Err(Error::GpuError(format!(
                     "Graphics kernel '{}': binding {} ({:?}) not set before draw",
                     self.label, spec.binding, spec.kind
@@ -575,12 +577,17 @@ impl VulkanGraphicsKernelInner {
             binding: u32,
             ty: vk::DescriptorType,
             buffer_idx: Option<usize>,
+            /// The first of the binding's image infos, which are contiguous.
             image_idx: Option<usize>,
+            count: usize,
         }
         let mut slots: Vec<Slot> = Vec::with_capacity(self.bindings.len());
 
         for spec in &self.bindings {
-            let res = pending.bindings.get(&spec.binding).expect("checked above");
+            let res = pending
+                .bindings
+                .get(&(spec.binding, 0))
+                .expect("checked above");
             match (spec.kind, res) {
                 (GraphicsBindingKind::StorageBuffer, BindingResource::Buffer { buffer, size }) => {
                     let idx = buffer_infos.len();
@@ -596,6 +603,7 @@ impl VulkanGraphicsKernelInner {
                         ty: vk::DescriptorType::STORAGE_BUFFER,
                         buffer_idx: Some(idx),
                         image_idx: None,
+                        count: 1,
                     });
                 }
                 (GraphicsBindingKind::UniformBuffer, BindingResource::Buffer { buffer, size }) => {
@@ -612,25 +620,36 @@ impl VulkanGraphicsKernelInner {
                         ty: vk::DescriptorType::UNIFORM_BUFFER,
                         buffer_idx: Some(idx),
                         image_idx: None,
+                        count: 1,
                     });
                 }
-                (
-                    GraphicsBindingKind::SampledTexture,
-                    BindingResource::SampledImage { view, sampler },
-                ) => {
+                (GraphicsBindingKind::SampledTexture, BindingResource::SampledImage { .. }) => {
                     let idx = image_infos.len();
-                    image_infos.push(
-                        vk::DescriptorImageInfo::builder()
-                            .sampler(*sampler)
-                            .image_view(*view)
-                            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-                            .build(),
-                    );
+                    for element in 0..spec.count {
+                        // An element left unset reads element 0's texture.
+                        let Some(BindingResource::SampledImage { view, sampler }) =
+                            pending.bindings.get(&(spec.binding, element)).or(Some(res))
+                        else {
+                            return Err(Error::GpuError(format!(
+                                "Graphics kernel '{}': element {element} of binding {} holds no \
+                                 sampled texture",
+                                self.label, spec.binding
+                            )));
+                        };
+                        image_infos.push(
+                            vk::DescriptorImageInfo::builder()
+                                .sampler(*sampler)
+                                .image_view(*view)
+                                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                                .build(),
+                        );
+                    }
                     slots.push(Slot {
                         binding: spec.binding,
                         ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        count: spec.count as usize,
                     });
                 }
                 (GraphicsBindingKind::StorageImage, BindingResource::StorageImage { view }) => {
@@ -646,6 +665,7 @@ impl VulkanGraphicsKernelInner {
                         ty: vk::DescriptorType::STORAGE_IMAGE,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        count: 1,
                     });
                 }
                 _ => {
@@ -667,7 +687,7 @@ impl VulkanGraphicsKernelInner {
                 write = write.buffer_info(std::slice::from_ref(&buffer_infos[i]));
             }
             if let Some(i) = slot.image_idx {
-                write = write.image_info(std::slice::from_ref(&image_infos[i]));
+                write = write.image_info(&image_infos[i..i + slot.count]);
             }
             writes.push(write.build());
         }

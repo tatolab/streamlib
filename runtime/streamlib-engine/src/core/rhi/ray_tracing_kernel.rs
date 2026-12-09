@@ -294,6 +294,13 @@ pub fn derive_ray_tracing_bindings_from_spirv_multistage(
         ray_tracing_stage_to_flag,
         ray_tracing_spirv_type_to_kind,
     )?;
+    if let Some(array) = derived.iter().find(|binding| binding.count != 1) {
+        return Err(crate::core::Error::GpuError(format!(
+            "Ray-tracing kernel: binding {} (`{}`) is an array of {}; a ray-tracing kernel binds \
+             one resource per binding",
+            array.binding, array.name, array.count
+        )));
+    }
     Ok((
         derived
             .into_iter()

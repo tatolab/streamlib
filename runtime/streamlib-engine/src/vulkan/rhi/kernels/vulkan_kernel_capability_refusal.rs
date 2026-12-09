@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The refusals a kernel constructor raises for a capability the device's
-//! driver does not serve — the ray-tracing tier, and subgroup operations.
+//! driver does not serve — the ray-tracing tier, subgroup operations, and
+//! arrays of textures.
 
 use rspirv_reflect::rspirv;
 use rspirv_reflect::rspirv::dr::Operand;
 use rspirv_reflect::spirv::{Capability, Op};
 use vulkanalia::vk;
+use vulkanalia::vk::HasBuilder;
 
 use crate::core::{Error, Result};
 
@@ -62,6 +64,170 @@ impl VulkanSubgroupOperationSupport {
             supported_operations: vk::SubgroupFeatureFlags::all(),
         }
     }
+}
+
+/// What one device serves of arrays of sampled textures, read once at device
+/// construction: whether a shader may index one with a value that differs
+/// between the invocations of one draw, and how many sampled textures one
+/// stage may read.
+#[derive(Debug, Clone)]
+pub(crate) struct VulkanTextureArraySupport {
+    pub(crate) driver_name: String,
+    /// `shaderSampledImageArrayNonUniformIndexing`, enabled where served.
+    pub(crate) non_uniform_indexing: bool,
+    /// `shaderSampledImageArrayDynamicIndexing`, enabled where served.
+    pub(crate) dynamic_indexing: bool,
+    /// The lower of `maxPerStageDescriptorSampledImages` and
+    /// `maxPerStageDescriptorSamplers`: each combined image sampler counts
+    /// against both.
+    pub(crate) most_sampled_textures_per_stage: u32,
+    /// The lower of `maxDescriptorSetSampledImages` and
+    /// `maxDescriptorSetSamplers`, across a whole pipeline layout.
+    pub(crate) most_sampled_textures_per_layout: u32,
+    /// `maxPerStageResources`: every descriptor one stage reads, and the
+    /// colour attachments of a fragment stage.
+    pub(crate) most_resources_per_stage: u32,
+}
+
+/// What one kernel stage reads, counted as the device's limits count it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ResourcesOneStageReads {
+    /// Sampled textures, each element of an array counted.
+    pub(crate) sampled_textures: u32,
+    /// Every descriptor, each element counted, plus a fragment stage's colour
+    /// attachments.
+    pub(crate) resources: u32,
+}
+
+impl VulkanTextureArraySupport {
+    /// What `physical_device` serves of arrays of sampled textures: a graphics
+    /// kernel may read one, each fragment picking its own element (a
+    /// material's texture by its index), which takes
+    /// `shaderSampledImageArrayNonUniformIndexing` (core 1.2). A device
+    /// without it still runs every kernel that indexes no array per fragment.
+    pub(crate) fn of_the_physical_device(
+        instance: &vulkanalia::Instance,
+        physical_device: vk::PhysicalDevice,
+        limits: &vk::PhysicalDeviceLimits,
+        driver_name: &str,
+    ) -> Self {
+        use vulkanalia::prelude::v1_4::InstanceV1_1;
+        let mut served = vk::PhysicalDeviceDescriptorIndexingFeatures::builder().build();
+        let mut features2 = vk::PhysicalDeviceFeatures2::builder()
+            .push_next(&mut served)
+            .build();
+        unsafe { instance.get_physical_device_features2(physical_device, &mut features2) };
+        Self {
+            driver_name: driver_name.to_string(),
+            non_uniform_indexing: served.shader_sampled_image_array_non_uniform_indexing
+                == vk::TRUE,
+            dynamic_indexing: features2
+                .features
+                .shader_sampled_image_array_dynamic_indexing
+                == vk::TRUE,
+            most_sampled_textures_per_stage: limits
+                .max_per_stage_descriptor_sampled_images
+                .min(limits.max_per_stage_descriptor_samplers),
+            most_sampled_textures_per_layout: limits
+                .max_descriptor_set_sampled_images
+                .min(limits.max_descriptor_set_samplers),
+            most_resources_per_stage: limits.max_per_stage_resources,
+        }
+    }
+
+    /// The descriptor-indexing features to enable at device creation: the
+    /// non-uniform indexing this device serves, and nothing else.
+    pub(crate) fn descriptor_indexing_features_to_enable(
+        &self,
+    ) -> vk::PhysicalDeviceDescriptorIndexingFeatures {
+        vk::PhysicalDeviceDescriptorIndexingFeatures::builder()
+            .shader_sampled_image_array_non_uniform_indexing(self.non_uniform_indexing)
+            .build()
+    }
+
+    /// Refuse a kernel whose pipeline layout holds more sampled textures,
+    /// counting every element of an array, than the device lets one layout
+    /// hold.
+    pub(crate) fn refuse_a_layout_the_device_cannot_hold(
+        &self,
+        kernel_kind_label: &str,
+        sampled_textures: u32,
+    ) -> Result<()> {
+        if sampled_textures > self.most_sampled_textures_per_layout {
+            return Err(Error::GpuError(format!(
+                "{kernel_kind_label}: its bindings hold {sampled_textures} sampled textures, \
+                 counting each element of an array, and the {} driver lets one pipeline layout \
+                 hold {}",
+                self.driver_name, self.most_sampled_textures_per_layout
+            )));
+        }
+        Ok(())
+    }
+
+    /// Refuse a kernel stage that reads more sampled textures, or more
+    /// resources of every kind, than the device lets one stage read, or that
+    /// indexes an array of textures dynamically or non-uniformly on a device
+    /// that does not serve it.
+    pub(crate) fn refuse_a_stage_the_device_cannot_serve(
+        &self,
+        kernel_kind_label: &str,
+        stage: vk::ShaderStageFlags,
+        reads: ResourcesOneStageReads,
+        shader_module: &rspirv::dr::Module,
+    ) -> Result<()> {
+        let ResourcesOneStageReads {
+            sampled_textures,
+            resources,
+        } = reads;
+        if resources > self.most_resources_per_stage {
+            return Err(Error::GpuError(format!(
+                "{kernel_kind_label}: its {stage:?} stage reads {resources} resources, counting \
+                 each element of an array and each colour attachment, and the {} driver lets one \
+                 stage read {}",
+                self.driver_name, self.most_resources_per_stage
+            )));
+        }
+        if !self.dynamic_indexing
+            && a_spirv_module_declares(shader_module, Capability::SampledImageArrayDynamicIndexing)
+        {
+            return Err(Error::GpuError(format!(
+                "{kernel_kind_label}: its {stage:?} stage indexes an array of textures with a \
+                 value it computes, which the {} driver does not serve on this device",
+                self.driver_name
+            )));
+        }
+        if sampled_textures > self.most_sampled_textures_per_stage {
+            return Err(Error::GpuError(format!(
+                "{kernel_kind_label}: its {stage:?} stage reads {sampled_textures} sampled \
+                 textures, counting each element of an array, and the {} driver lets one stage \
+                 read {}",
+                self.driver_name, self.most_sampled_textures_per_stage
+            )));
+        }
+        if !self.non_uniform_indexing
+            && a_spirv_module_declares(
+                shader_module,
+                Capability::SampledImageArrayNonUniformIndexing,
+            )
+        {
+            return Err(Error::GpuError(format!(
+                "{kernel_kind_label}: its {stage:?} stage indexes an array of textures with a \
+                 value that differs between invocations (NonUniformResourceIndex), which the {} \
+                 driver does not serve on this device",
+                self.driver_name
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Whether a module declares `capability`.
+fn a_spirv_module_declares(shader_module: &rspirv::dr::Module, capability: Capability) -> bool {
+    shader_module
+        .capabilities
+        .iter()
+        .flat_map(|instruction| &instruction.operands)
+        .any(|operand| *operand == Operand::Capability(capability))
 }
 
 /// The refusal every ray-tracing constructor answers on a device without the
@@ -311,5 +477,137 @@ mod tests {
         assert!(refusal.contains("ray-tracing tier is absent"), "{refusal}");
         assert!(refusal.contains("VK_KHR_ray_tracing_pipeline"), "{refusal}");
         assert!(refusal.contains("Apple M1 Max"), "{refusal}");
+    }
+
+    fn a_device_serving(non_uniform_indexing: bool, most: u32) -> VulkanTextureArraySupport {
+        VulkanTextureArraySupport {
+            driver_name: "MoltenVK".to_string(),
+            non_uniform_indexing,
+            dynamic_indexing: non_uniform_indexing,
+            most_sampled_textures_per_stage: most,
+            most_sampled_textures_per_layout: most,
+            most_resources_per_stage: most + 8,
+        }
+    }
+
+    fn reading(sampled_textures: u32) -> ResourcesOneStageReads {
+        ResourcesOneStageReads {
+            sampled_textures,
+            resources: sampled_textures,
+        }
+    }
+
+    #[test]
+    fn a_stage_reading_more_textures_than_the_device_lets_one_stage_read_is_refused() {
+        let refusal = a_device_serving(true, 128)
+            .refuse_a_stage_the_device_cannot_serve(
+                "Graphics kernel 'scene'",
+                vk::ShaderStageFlags::FRAGMENT,
+                reading(129),
+                &a_module_declaring(&[Capability::Shader]),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("reads 129 sampled textures")
+                && refusal.contains("lets one stage read 128"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn non_uniform_indexing_on_a_device_that_does_not_serve_it_is_refused_naming_the_driver() {
+        let module = a_module_declaring(&[
+            Capability::Shader,
+            Capability::ShaderNonUniform,
+            Capability::SampledImageArrayNonUniformIndexing,
+        ]);
+        let refusal = a_device_serving(false, 1024)
+            .refuse_a_stage_the_device_cannot_serve(
+                "Graphics kernel 'scene'",
+                vk::ShaderStageFlags::FRAGMENT,
+                reading(3),
+                &module,
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("NonUniformResourceIndex") && refusal.contains("MoltenVK"),
+            "{refusal}"
+        );
+        a_device_serving(true, 1024)
+            .refuse_a_stage_the_device_cannot_serve(
+                "k",
+                vk::ShaderStageFlags::FRAGMENT,
+                reading(3),
+                &module,
+            )
+            .expect("a device serving it takes the stage");
+    }
+
+    #[test]
+    fn a_stage_indexing_no_array_passes_on_any_device() {
+        a_device_serving(false, 16)
+            .refuse_a_stage_the_device_cannot_serve(
+                "k",
+                vk::ShaderStageFlags::FRAGMENT,
+                reading(16),
+                &a_module_declaring(&[Capability::Shader]),
+            )
+            .expect("sixteen textures, none indexed per invocation");
+    }
+
+    #[test]
+    fn dynamic_indexing_on_a_device_that_does_not_serve_it_is_refused() {
+        let module = a_module_declaring(&[
+            Capability::Shader,
+            Capability::SampledImageArrayDynamicIndexing,
+        ]);
+        let refusal = a_device_serving(false, 64)
+            .refuse_a_stage_the_device_cannot_serve(
+                "k",
+                vk::ShaderStageFlags::FRAGMENT,
+                reading(4),
+                &module,
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(refusal.contains("a value it computes"), "{refusal}");
+    }
+
+    #[test]
+    fn a_stage_reading_more_resources_of_every_kind_than_the_device_allows_is_refused() {
+        let refusal = a_device_serving(true, 64)
+            .refuse_a_stage_the_device_cannot_serve(
+                "k",
+                vk::ShaderStageFlags::FRAGMENT,
+                ResourcesOneStageReads {
+                    sampled_textures: 64,
+                    resources: 73,
+                },
+                &a_module_declaring(&[Capability::Shader]),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("reads 73 resources") && refusal.contains("read 72"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn a_layout_holding_more_sampled_textures_than_the_device_allows_is_refused() {
+        let device = a_device_serving(true, 96);
+        device
+            .refuse_a_layout_the_device_cannot_hold("k", 96)
+            .expect("as many as it holds");
+        let refusal = device
+            .refuse_a_layout_the_device_cannot_hold("k", 128)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("hold 128 sampled textures") && refusal.contains("hold 96"),
+            "{refusal}"
+        );
     }
 }

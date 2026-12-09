@@ -6,7 +6,7 @@
 One draw draws the whole scene. The vertex stage takes each corner from the vertex buffer, its
 mesh's transforms from the records texture, and takes it into clip space. The colour pass shades
 each fragment with its material's Preview Surface inputs, read from the records texture and the
-atlas, lit by the scene's lights; the depth pass writes how near each fragment is. The vertices'
+images, lit by the scene's lights; the depth pass writes how near each fragment is. The vertices'
 and textures' layout is `drawing_textures` in the wheel's Rust.
 """
 
@@ -55,7 +55,7 @@ FACE_POINT_COUNT_SHIFT = 8
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
 
-#: The binding of the deformations texture: after the records, the atlas and every image slot's.
+#: The binding of the deformations texture: after the records, the images and every image slot's.
 DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
 #: The binding of the face points the vertex stage lays each live face's grid over.
 FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
@@ -70,6 +70,8 @@ AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
 AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
 #: The binding of the atlas of the shadows camera cards cast, drawn again each frame.
 CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
+#: The binding of the images again, read through a sampler that clamps at their edges.
+CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -86,6 +88,7 @@ _LAYOUT_SLANG = "\n".join(
         "GRID_KIND_BACKGROUND",
         "GRID_KIND_OCCLUDER",
         "GRID_KIND_FACE",
+        "MOST_IMAGES",
     )
 )
 
@@ -111,7 +114,11 @@ struct SceneRenderPushConstants {
 [[vk::push_constant]] ConstantBuffer<SceneRenderPushConstants> view;
 
 [[vk::binding(0, 0)]] Sampler2D records;
-[[vk::binding(1, 0)]] Sampler2D atlas;
+// Every image a material or a light reads, by the index its records name, white past them:
+// through a sampler that repeats them, and through one that clamps at their edges, so a read of
+// an image that does not repeat takes in nothing of its other edge at any mip level.
+[[vk::binding(1, 0)]] Sampler2D images[MOST_IMAGES];
+[[vk::binding(THE_CLAMPED_IMAGES_BINDING, 0)]] Sampler2D clamped_images[MOST_IMAGES];
 THE_CARD_BINDINGS
 [[vk::binding(THE_DEFORMATIONS_BINDING, 0)]] Sampler2D deformations;
 
@@ -198,15 +205,15 @@ float wrapped(float t, float wrap) {
     return saturate(t);
 }
 
-// One material input at the record texel `at`: its value, or its texture read through the
-// atlas at `st`, made linear where it is sRGB, then scaled and biased, the channel it takes
-// spread over three components. The fourth component is the texel's alpha.
+// One material input at the record texel `at`: its value, or its image read at `st`, made linear
+// where it is sRGB, then scaled and biased, the channel it takes spread over three components.
+// The fourth component is the texel's alpha.
 float4 material_input(uint at, float2 st) {
     float4 value = texel_of(records, at);
     if (value.w < 0.5) {
         return float4(value.xyz, 1.0);
     }
-    float4 rectangle = texel_of(records, at + 1);
+    uint image = uint(texel_of(records, at + 1).x + 0.5);
     float4 scale = texel_of(records, at + 2);
     float4 bias = texel_of(records, at + 3);
     float4 read_mode = texel_of(records, at + 4);
@@ -215,12 +222,24 @@ float4 material_input(uint at, float2 st) {
     bool black_down = (st.y < 0.0 || st.y > 1.0) && read_mode.w > 2.5;
     float4 texel = float4(0.0, 0.0, 0.0, 0.0);
     if (!black_across && !black_down) {
-        // USD's coordinates start at an image's bottom, the atlas's rows at its top.
-        float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
-        // Read through the mip level the coordinates' slopes call for, which the gutter round
-        // each texture in the atlas keeps from blending in its neighbour.
-        texel = atlas.SampleGrad(rectangle.xy + within * rectangle.zw, st_slopes.xy * rectangle.zw,
-                                 st_slopes.zw * rectangle.zw);
+        if (image < MOST_IMAGES) {
+            // Read through the mip level the coordinates' slopes call for. USD's coordinates
+            // start at an image's bottom, its rows at its top.
+            if (read_mode.z < 0.5 && read_mode.w < 0.5) {
+                // Repeating both ways, as the sampler does, filtering across the seam.
+                texel = images[NonUniformResourceIndex(image)].SampleGrad(
+                    float2(st.x, 1.0 - st.y), st_slopes.xy, st_slopes.zw);
+            } else {
+                // Clamped, mirrored or black along either axis: wrapped here and read through
+                // the sampler that clamps, so nothing of the other edge is taken in.
+                float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
+                texel = clamped_images[NonUniformResourceIndex(image)].SampleGrad(
+                    within, st_slopes.xy, st_slopes.zw);
+            }
+        } else {
+            // Past the images the shaders read: white, as an image that cannot be read is.
+            texel = float4(1.0, 1.0, 1.0, 1.0);
+        }
     }
     if (read_mode.y > 0.5) {
         texel.rgb = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));
@@ -305,7 +324,7 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     "THE_CARD_BINDINGS", CARD_BINDINGS_SLANG
 ).replace("THE_CARD_READS", CARD_READS_SLANG).replace(
     "THE_DEFORMATIONS_BINDING", str(DEFORMATIONS_BINDING)
-)
+).replace("THE_CLAMPED_IMAGES_BINDING", str(CLAMPED_IMAGES_BINDING_NUMBER))
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
 // The depth a camera background is drawn at: behind everything the far plane keeps.

@@ -138,8 +138,11 @@ fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
     assert_eq!(texel(&textures.records, first), [0.5, 0.0, 0.0, 0.0]);
     // The base colour is read from the second texture, sRGB, clamped across and mirrored down.
     assert_eq!(input(0, 0)[3], 1.0);
-    let rectangle = input(0, 1);
-    assert!(rectangle[2] > 0.0 && rectangle[3] > 0.0, "{rectangle:?}");
+    assert_eq!(
+        input(0, 1),
+        [1.0, 0.0, 0.0, 0.0],
+        "it names the second image"
+    );
     assert_eq!(input(0, 2), [1.0, 0.5, 0.25, 1.0]);
     assert_eq!(input(0, 3), [0.0, 0.0, -1.0, 0.0]);
     assert_eq!(input(0, 4), [0.0, 1.0, 1.0, 2.0]);
@@ -149,6 +152,11 @@ fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
     // No normal map: a flat normal; the occlusion map reads the red channel of the first.
     assert_eq!(input(5, 0), [0.0, 0.0, 1.0, 0.0]);
     assert_eq!(input(6, 0)[3], 1.0);
+    assert_eq!(
+        input(6, 1),
+        [0.0, 0.0, 0.0, 0.0],
+        "it names the first image"
+    );
     assert_eq!(input(6, 4)[0], 1.0);
     assert_eq!(
         textures.first_light_texel,
@@ -170,86 +178,43 @@ fn a_light_record_says_where_the_light_faces() {
 }
 
 #[test]
-fn the_atlas_holds_every_texture_apart_and_reads_inside_each() {
-    let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
-    let (width, height) = (textures.atlas.width, textures.atlas.height);
-    let AtlasTexels::Rgba8(rgba) = &textures.atlas.texels else {
-        panic!("an atlas of eight-bit textures is eight bits a channel");
-    };
-    assert_eq!(rgba.len(), (width * height * 4) as usize);
-    let rectangles = atlas::packed(&a_drawing().textures).rectangles;
-    let pixel_box = |[left, top, wide, tall]: [f32; 4]| {
-        let x = (left * width as f32 - 0.5).round() as u32;
-        let y = (top * height as f32 - 0.5).round() as u32;
-        let w = (wide * width as f32 + 1.0).round() as u32;
-        let h = (tall * height as f32 + 1.0).round() as u32;
-        (x, y, w, h)
-    };
-    let (_, _, w, h) = pixel_box(rectangles[0]);
-    assert_eq!((w, h), (4, 2));
-    let (x, y, w, h) = pixel_box(rectangles[1]);
-    assert_eq!((w, h), (2, 4));
-    for row in y..y + h {
-        for column in x..x + w {
-            let at = ((row * width + column) * 4) as usize;
-            assert_eq!(rgba[at], 200, "({column}, {row})");
-        }
-    }
-    let (x, y, w, h) = pixel_box(rectangles[0]);
-    for row in y..y + h {
-        for column in x..x + w {
-            assert_eq!(rgba[((row * width + column) * 4) as usize], 10);
-        }
-    }
+fn each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name() {
+    let drawing = a_drawing();
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    assert_eq!(textures.images, drawing.textures);
+    let sizes: Vec<(u32, u32)> = textures
+        .images
+        .iter()
+        .map(|image| (image.width, image.height))
+        .collect();
+    assert_eq!(sizes, [(4, 2), (2, 4)]);
 }
 
 #[test]
-fn a_drawing_of_the_same_textures_keeps_the_earlier_atlas_and_one_of_others_packs_anew() {
-    let first = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
-    let again = DrawingTextures::of(
-        &a_drawing(),
-        EarlierLayout {
-            atlas: Some(Arc::clone(&first.atlas)),
-            ..EarlierLayout::default()
-        },
-    );
-    assert!(Arc::ptr_eq(&first.atlas, &again.atlas));
-    let mut other = a_drawing();
-    other.textures.pop();
-    let repacked = DrawingTextures::of(
-        &other,
-        EarlierLayout {
-            atlas: Some(Arc::clone(&first.atlas)),
-            ..EarlierLayout::default()
-        },
-    );
-    assert_ne!(repacked.atlas.generation, first.atlas.generation);
-}
-
-#[test]
-fn a_texture_too_large_for_the_atlas_is_shrunk() {
-    let large = DrawnTexture {
+fn an_image_keeps_its_full_resolution() {
+    let mut drawing = a_drawing();
+    drawing.textures[1] = DrawnTexture {
         path: "large.png".to_owned(),
         width: 4096,
         height: 16,
         texels: TextureTexels::Rgba8(vec![7; 4096 * 16 * 4].into()),
     };
-    let packed = atlas::packed(std::slice::from_ref(&large));
-    let [_, _, width, height] = packed.rectangles[0];
-    // A rectangle runs from the centre of a texture's first texel to that of its last.
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     assert_eq!(
-        (
-            (width * packed.width as f32).round() + 1.0,
-            (height * packed.height as f32).round() + 1.0
-        ),
-        (2048.0, 8.0)
+        (textures.images[1].width, textures.images[1].height),
+        (4096, 16)
+    );
+    assert_eq!(
+        textures.images[1].texels.as_rgba8().map(<[u8]>::len),
+        Some(4096 * 16 * 4)
     );
 }
 
 #[test]
-fn a_float_texture_makes_the_atlas_float_and_keeps_its_values_above_one() {
+fn a_float_image_stays_float_beside_an_eight_bit_one() {
     let half = |value: f32| half::f16::from_f32(value).to_bits();
-    let bright = DrawnTexture {
+    let mut drawing = a_drawing();
+    drawing.textures[0] = DrawnTexture {
         path: "bright.exr".to_owned(),
         width: 1,
         height: 1,
@@ -257,32 +222,9 @@ fn a_float_texture_makes_the_atlas_float_and_keeps_its_values_above_one() {
             vec![half(6.5), half(0.25), half(40.0), half(1.0)].into(),
         ),
     };
-    let plain = DrawnTexture {
-        path: "plain.png".to_owned(),
-        width: 1,
-        height: 1,
-        texels: TextureTexels::Rgba8(vec![255, 51, 0, 255].into()),
-    };
-    let packed = atlas::packed(&[bright, plain]);
-    assert_eq!(packed.texels.format_name(), "rgba16_float");
-    let AtlasTexels::Rgba16Float(halves) = &packed.texels else {
-        panic!("an atlas holding a float texture is float");
-    };
-    let texel_at = |rectangle: [f32; 4]| {
-        let x = (rectangle[0] * packed.width as f32 - 0.5).round() as usize;
-        let y = (rectangle[1] * packed.height as f32 - 0.5).round() as usize;
-        let at = (y * packed.width as usize + x) * 4;
-        halves[at..at + 4]
-            .iter()
-            .map(|&bits| half::f16::from_bits(bits).to_f32())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(texel_at(packed.rectangles[0]), [6.5, 0.25, 40.0, 1.0]);
-    let plain_texel = texel_at(packed.rectangles[1]);
-    for (got, want) in plain_texel.iter().zip([1.0, 0.2, 0.0, 1.0]) {
-        assert!((got - want).abs() < 1e-3, "{plain_texel:?}");
-    }
-    assert_eq!(packed.texels.bytes().len(), halves.len() * 2);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    assert!(textures.images[0].texels.is_float());
+    assert!(!textures.images[1].texels.is_float());
 }
 
 /// Where `point` lands in normalized device coordinates under `view`.
@@ -941,30 +883,4 @@ fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
         drawing_view(&framed, 600, 400, None, Some(placed)),
         drawing_view(&framed, 600, 400, None, None)
     );
-}
-
-#[test]
-fn a_float_texture_shrunk_to_fit_keeps_its_values_above_one() {
-    let half = |value: f32| half::f16::from_f32(value).to_bits();
-    let bright = DrawnTexture {
-        path: "bright.exr".to_owned(),
-        width: 4096,
-        height: 16,
-        texels: TextureTexels::Rgba16Float(
-            [6.5, 0.25, 40.0, 1.0].map(half).repeat(4096 * 16).into(),
-        ),
-    };
-    let packed = atlas::packed(std::slice::from_ref(&bright));
-    let AtlasTexels::Rgba16Float(halves) = &packed.texels else {
-        panic!("a float atlas")
-    };
-    let [left, top, _, _] = packed.rectangles[0];
-    let x = (left * packed.width as f32 - 0.5).round() as usize;
-    let y = (top * packed.height as f32 - 0.5).round() as usize;
-    let at = (y * packed.width as usize + x) * 4;
-    let texel: Vec<f32> = halves[at..at + 4]
-        .iter()
-        .map(|&bits| half::f16::from_bits(bits).to_f32())
-        .collect();
-    assert_eq!(texel, [6.5, 0.25, 40.0, 1.0]);
 }

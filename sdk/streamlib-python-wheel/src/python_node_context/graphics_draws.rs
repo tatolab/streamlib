@@ -24,7 +24,7 @@ use super::geometry_buffer::PythonGeometryBuffer;
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
-    encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
+    WireBindingsOf, encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
     supplied_kernel_bindings_to_wire,
 };
 use super::kernels::PythonGraphicsKernel;
@@ -185,7 +185,7 @@ impl PythonGraphicsKernel {
             python,
             &self.reflected_binding_kinds,
             call.bindings,
-            "surface_uuid",
+            WireBindingsOf::GraphicsDraw,
         )?;
         for declared in &self.reflected_binding_kinds {
             if !call.bindings.contains(&declared.name)? {

@@ -37,7 +37,7 @@ import numpy
 from tatolab.stream import log
 
 from . import _native
-from .scene_render_atlas import write_texels_into
+from .scene_render_images import write_texels_into
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 
 #: How many texels wide and high each tile of the shadow atlas is.

@@ -20,7 +20,9 @@ use crate::vulkan::rhi::device::vulkan_device_selection::{
     build_on_the_first_candidate_that_accepts,
 };
 use crate::vulkan::rhi::device::vulkan_instance::HostVulkanInstance;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
+    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+};
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::FrameAllocationDeviceMemoryBudgetGate;
 #[cfg(target_os = "macos")]
 use crate::vulkan::rhi::memory_and_buffers::vulkan_metal_working_set_budget::{
@@ -500,6 +502,17 @@ impl HostVulkanDevice {
             .maintenance4(true)
             .build();
 
+        // shaderSampledImageArrayNonUniformIndexing, requested where served,
+        // through its standalone struct for the same reason as the features below.
+        let texture_array_support = VulkanTextureArraySupport::of_the_physical_device(
+            instance,
+            physical_device,
+            &device_props.limits,
+            &subgroup_operation_support.driver_name,
+        );
+        let mut descriptor_indexing_features =
+            texture_array_support.descriptor_indexing_features_to_enable();
+
         // samplerYcbcrConversion is required to create NV12 image views / samplers
         // with VK_KHR_sampler_ycbcr_conversion (core in 1.1) on the codec layer's path.
         // Without it, VUID-vkCreateSamplerYcbcrConversion-None-01648 fires every frame.
@@ -556,6 +569,9 @@ impl HostVulkanDevice {
             .shader_int64(served_device_features.shader_int64 == vk::TRUE)
             .shader_float64(served_device_features.shader_float64 == vk::TRUE)
             .sampler_anisotropy(served_device_features.sampler_anisotropy == vk::TRUE)
+            .shader_sampled_image_array_dynamic_indexing(
+                served_device_features.shader_sampled_image_array_dynamic_indexing == vk::TRUE,
+            )
             .build();
         let sampler_anisotropy_limit = if served_device_features.sampler_anisotropy == vk::TRUE {
             device_props.limits.max_sampler_anisotropy as u32
@@ -576,6 +592,7 @@ impl HostVulkanDevice {
                 .push_next(&mut timeline_semaphore_features)
                 .push_next(&mut synchronization2_features)
                 .push_next(&mut maintenance4_features)
+                .push_next(&mut descriptor_indexing_features)
                 .push_next(&mut vulkan_1_1_features);
             #[cfg(target_os = "linux")]
             if has_ray_tracing_pipeline {
@@ -883,6 +900,7 @@ impl HostVulkanDevice {
             has_ray_tracing_pipeline,
             ray_tracing_properties,
             subgroup_operation_support,
+            texture_array_support,
             sampler_anisotropy_limit,
             compute_queue_family_index,
             compute_queue,

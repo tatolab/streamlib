@@ -14,13 +14,12 @@
 //! - the deformations texture, each blend shape's offset of each point of its mesh and of
 //!   that point's normal, two texels a point, then each skinned mesh's joints and weights of
 //!   each point, two texels a point, which changes only when the meshes do;
-//! - the atlas, every texture a material reads packed side by side into one RGBA image, each
-//!   read naming the rectangle its texture fills.
+//! - the images, every texture a material or a light reads, each its own GPU texture at its own
+//!   resolution, read by its index in `images`, which the records name.
 //!
 //! A texel at index `i` of a float texture sits at column `i % DATA_TEXTURE_WIDTH`, row
 //! `i / DATA_TEXTURE_WIDTH`.
 
-mod atlas;
 mod drawing_view;
 mod environment;
 mod face_grid;
@@ -33,7 +32,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Mat4d, Range3d};
 
-pub use atlas::{ATLAS_GUTTER, ATLAS_MIP_LEVELS, AtlasTexels, PackedAtlas};
 pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_view};
 pub use environment::LaidOutEnvironment;
 use environment::laid_out_environment;
@@ -44,8 +42,8 @@ pub use laid_out_vertices::Vertices;
 pub use light_records::TEXELS_PER_LIGHT;
 
 use crate::scene_drawing::{
-    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, MaterialInput, OpacityMode, SceneDrawing,
-    TextureChannel, TextureRead, TextureWrap, UpAxis,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, DrawnTexture, MaterialInput, OpacityMode,
+    SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -96,9 +94,13 @@ pub const TEXELS_PER_JOINT: usize = 3;
 /// float, which counts whole numbers exactly up to here.
 pub const MOST_DEFORMATION_TEXELS: usize = 1 << 24;
 
-/// How many texels one material input takes: its value, then the rectangle its texture fills
-/// in the atlas, the texture's scale, its bias, and how it is read.
+/// How many texels one material input takes: its value, then the index of its texture in
+/// `images`, the texture's scale, its bias, and how it is read.
 pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
+
+/// The most images the shaders read: the length of the array of textures they declare. An image
+/// past it is read as white, as an image that cannot be read is.
+pub const MOST_IMAGES: usize = 256;
 
 /// The material inputs, in the order a material record holds them.
 pub const MATERIAL_INPUTS: usize = 7;
@@ -249,9 +251,9 @@ pub struct DrawingTextures {
     pub first_light_texel: usize,
     /// How many lights the records texture holds.
     pub light_count: usize,
-    /// Every texture a material reads, packed into one image, shared with the drawing before
-    /// it when that read the same textures.
-    pub atlas: Arc<PackedAtlas>,
+    /// Every texture a material or a light reads, by the index its records name, each uploaded
+    /// at its own resolution; its texels are shared with the stage's decoded textures.
+    pub images: Vec<DrawnTexture>,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
     /// The camera the stage holds, which the view looks through, if it holds one.
@@ -271,11 +273,10 @@ pub struct DrawingTextures {
     pub environment: Option<LaidOutEnvironment>,
 }
 
-/// What a drawing may keep of the one laid out before it: its atlas, deformations and
-/// vertices, each kept where it holds what the drawing would lay out.
+/// What a drawing may keep of the one laid out before it: its deformations and vertices, each
+/// kept where it holds what the drawing would lay out.
 #[derive(Debug, Clone, Default)]
 pub struct EarlierLayout {
-    pub atlas: Option<Arc<PackedAtlas>>,
     pub deformations: Option<Arc<Deformations>>,
     pub vertices: Option<Arc<Vertices>>,
 }
@@ -284,7 +285,6 @@ impl DrawingTextures {
     /// What the drawing after this one may keep of it.
     pub fn earlier_layout(&self) -> EarlierLayout {
         EarlierLayout {
-            atlas: Some(Arc::clone(&self.atlas)),
             deformations: Some(Arc::clone(&self.deformations)),
             vertices: Some(Arc::clone(&self.vertices)),
         }
@@ -348,15 +348,14 @@ fn wrap_number(wrap: TextureWrap) -> f32 {
     }
 }
 
-/// The four texels after a material input's value: where its texture sits in the atlas, its
+/// The four texels after a material input's value: the index of its texture in `images`, its
 /// scale, its bias and how it is read, all zero for an input no texture feeds.
-fn texture_read_texels(read: Option<&TextureRead>, rectangles: &[[f32; 4]]) -> [Texel; 4] {
+fn texture_read_texels(read: Option<&TextureRead>) -> [Texel; 4] {
     let Some(read) = read else {
         return [[0.0; 4]; 4];
     };
-    let rectangle = rectangles.get(read.texture).copied().unwrap_or([0.0; 4]);
     [
-        rectangle,
+        [read.texture as f32, 0.0, 0.0, 0.0],
         read.scale,
         read.bias,
         [
@@ -668,18 +667,15 @@ impl DrawingTextures {
     }
 
     /// `drawing` laid out as the vertices and textures the shaders read, keeping `earlier`'s
-    /// atlas when it holds the textures `drawing` reads, its deformations when it holds its
-    /// blend shapes' offsets and skins' joints, and its vertices when they hold its corners:
-    /// the deformations without laying them out again when they were laid out from the same
-    /// geometry generation, and the vertices when they were laid out from the same geometry
-    /// generation drawing the same grids.
+    /// deformations when they hold its blend shapes' offsets and skins' joints, and its vertices
+    /// when they hold its corners: the deformations without laying them out again when they were
+    /// laid out from the same geometry generation, and the vertices when they were laid out from
+    /// the same geometry generation drawing the same grids.
     pub fn of(drawing: &SceneDrawing, earlier: EarlierLayout) -> Self {
         let EarlierLayout {
-            atlas: earlier_atlas,
             deformations: earlier_deformations,
             vertices: earlier_vertices,
         } = earlier;
-        let packed_atlas = atlas::packed_or_kept(&drawing.textures, earlier_atlas);
         let kept_deformations = earlier_deformations.clone().filter(|earlier| {
             drawing.geometry_generation.is_some()
                 && earlier.geometry_generation == drawing.geometry_generation
@@ -877,7 +873,6 @@ impl DrawingTextures {
         }
 
         let first_material_texel = records.len();
-        let rectangles = &packed_atlas.rectangles;
         for material in &drawing.materials {
             // The threshold, and 1 where the opacity fades all of the surface's light.
             let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
@@ -895,13 +890,13 @@ impl DrawingTextures {
             ];
             for (value, read) in inputs {
                 records.push(value);
-                records.extend(texture_read_texels(read, rectangles));
+                records.extend(texture_read_texels(read));
             }
         }
 
         let first_light_texel = records.len();
         let environment = laid_out_environment(drawing);
-        light_records::push_light_records(&mut records, drawing, environment.as_ref(), rectangles);
+        light_records::push_light_records(&mut records, drawing, environment.as_ref());
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
@@ -934,7 +929,7 @@ impl DrawingTextures {
             first_material_texel,
             first_light_texel,
             light_count: drawing.lights.len(),
-            atlas: packed_atlas,
+            images: drawing.textures.clone(),
             bounds: (!bounds.is_empty()).then_some(bounds),
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
@@ -957,8 +952,6 @@ impl DrawingTextures {
     }
 }
 
-#[cfg(test)]
-mod atlas_gutter_tests;
 #[cfg(test)]
 mod face_grid_tests;
 #[cfg(test)]

@@ -621,7 +621,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
         .collect();
     refuse_a_kernel_binding_name_supplied_twice(
         "trace",
-        req.bindings.iter().map(|wire| wire.name.as_str()),
+        req.bindings.iter().map(|wire| (wire.name.as_str(), 0)),
         &declared_names,
     )?;
 
@@ -640,6 +640,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
                 name: wire.name.as_str(),
                 target_id: wire.target_id.as_str(),
                 kind_wire_name: wire.kind.wire_name(),
+                element: 0,
             });
             continue;
         };
@@ -683,6 +684,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
             name: spec.name.as_deref(),
             kind_wire_name: ray_tracing_binding_kind_to_wire(spec.kind).wire_name(),
             surface_bound_kind: surface_bound_ray_tracing_binding_kind(spec.kind),
+            count: 1,
         })
         .collect();
     let planned =

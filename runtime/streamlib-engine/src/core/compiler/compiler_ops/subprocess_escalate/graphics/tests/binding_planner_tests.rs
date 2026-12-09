@@ -14,6 +14,7 @@ fn declared_graphics_bindings(
         .iter()
         .map(
             |(binding_slot, name, kind)| DeclaredKernelBindingUnderPlanning {
+                count: 1,
                 binding_slot: *binding_slot,
                 name: Some(name),
                 kind_wire_name: graphics_binding_kind_to_wire(*kind).wire_name(),
@@ -43,6 +44,7 @@ fn supplied_graphics_bindings<'a>(
         .iter()
         .map(
             |(name, kind, target_id)| SuppliedKernelBindingUnderPlanning {
+                element: 0,
                 name,
                 target_id,
                 kind_wire_name: kind.wire_name(),

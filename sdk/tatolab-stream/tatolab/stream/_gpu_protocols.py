@@ -65,7 +65,9 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         Held until the handle closes. A node holds at most 16
         one-off textures of one width, height, format and usage at once: the
-        17th raises, naming the shape, before anything is allocated. Past the
+        17th raises, naming the shape, before anything is allocated. A texture
+        with a mip chain or a cube's faces is not capped, as it is never
+        published: a node holds one for each image it reads. Past the
         device's memory budget the call raises, naming the heap (on macOS,
         Metal's working set). Neither refusal waits on another holder; the node
         drops that frame. A texture published every frame comes from
@@ -655,7 +657,7 @@ class GraphicsKernel(Protocol):
 
     def draw(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str]],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
@@ -675,6 +677,11 @@ class GraphicsKernel(Protocol):
         color_target_array_layers: Sequence[int] | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
+
+        A binding the shaders declare as an array of textures, `Sampler2D
+        textures[n]`, takes a list or tuple of 1 to `n` surfaces, one per
+        element in order; an element past them reads the first. Every other
+        binding takes one surface.
 
         One colour target per entry of the kernel's
         `color_attachment_formats`, in that order and each of that format, at
@@ -877,7 +884,7 @@ class GraphicsDrawBatch(Protocol):
     def draw(
         self,
         kernel: GraphicsKernel,
-        bindings: dict[str, GpuSurfaceHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str]],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,

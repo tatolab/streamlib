@@ -27,8 +27,7 @@ from typing import Any
 
 import numpy
 
-from . import _native
-from .scene_render_atlas import ATLAS_CHANNEL_TYPES, FULL_SCREEN_TRIANGLE_SLANG, STAGED_USAGE, write_texels_into
+from .scene_render_images import IMAGE_CHANNEL_TYPES, FULL_SCREEN_TRIANGLE_SLANG, STAGED_USAGE, write_texels_into
 from .scene_render_environment import DFG_BINDING
 
 #: How many texels the table has along each side: one column for each roughness from 0 to 1,
@@ -89,7 +88,7 @@ class AreaLightTable:
                         area_light_table().tobytes(),
                         side,
                         side,
-                        ATLAS_CHANNEL_TYPES[AREA_LIGHT_TABLE_FORMAT],
+                        IMAGE_CHANNEL_TYPES[AREA_LIGHT_TABLE_FORMAT],
                     )
                     self._copy.draw(
                         bindings={WRITTEN_TABLE_BINDING: staged},
@@ -108,13 +107,12 @@ class AreaLightTable:
 
 
 #: The colour pass's reading of a rect or disk light, with `THE_AREA_LIGHT_TABLE_NUMBER` for the
-#: table's binding. It reads the records, the atlas and the DFG table the colour pass declares
+#: table's binding. It reads the records, the images and the DFG table the colour pass declares
 #: before it.
 AREA_LIGHT_SLANG = (
     """
 [[vk::binding(THE_AREA_LIGHT_TABLE_BINDING_NUMBER, 0)]] Sampler2D THE_AREA_LIGHT_TABLE_BINDING;
 static const uint DISK_CORNERS = THE_DISK_CORNERS;
-static const float ATLAS_MOST_LEVEL = THE_ATLAS_MOST_LEVEL;
 
 // The edge from `from` to `to`, two directions to its ends, as its share of the vector form
 // factor: their cross product times Hill and Heitz's fit of the arc over its sine, over 2 pi.
@@ -180,11 +178,11 @@ float3 disk_form_factor(float3 c, float3 a, float3 u, float4 m) {
     return f + edge_form_factor(previous, first);
 }
 
-// The colour of a rect light's image, `rectangle` in the atlas, as the light that reaches the
+// The colour of a rect light's image, `image` of the images, as the light that reaches the
 // shaded point at the origin carries it, the light's face given by its centre `c` and half
 // sides `a` and `u`: its texel where the face's plane is nearest the point, blurred, and drawn
 // towards the image's middle, the farther the point is from the face for the face's size.
-float3 light_image_colour(float3 c, float3 a, float3 u, float4 rectangle, bool srgb) {
+float3 light_image_colour(float3 c, float3 a, float3 u, uint image, bool srgb) {
     float3 across = cross(a, u);
     float area_squared = max(dot(across, across), 1e-12);
     // The point's offset from the centre in the plane, by the half sides.
@@ -198,15 +196,18 @@ float3 light_image_colour(float3 c, float3 a, float3 u, float4 rectangle, bool s
     float past_the_edge = length(uv - saturate(uv));
     float far_for_its_size = abs(dot(across, c)) / pow(area_squared, 0.75) + past_the_edge;
     uv = lerp(saturate(uv), float2(0.5, 0.5), saturate(far_for_its_size * 0.5));
-    uint atlas_width;
-    uint atlas_height;
-    atlas.GetDimensions(atlas_width, atlas_height);
-    float texels = max(rectangle.z * float(atlas_width), rectangle.w * float(atlas_height));
-    float level = min(log2(1.0 + texels * far_for_its_size), ATLAS_MOST_LEVEL);
+    if (image >= MOST_IMAGES) return float3(1.0, 1.0, 1.0);
+    uint width;
+    uint height;
+    uint levels;
+    clamped_images[NonUniformResourceIndex(image)].GetDimensions(0, width, height, levels);
+    float texels = float(max(width, height));
+    float level = min(log2(1.0 + texels * far_for_its_size), float(levels) - 1.0);
     // USD lays the image's coordinates (0, 0), its bottom left, at the light's +X, +Y corner and
-    // (1, 1) at its -X, -Y corner; the atlas's rows run from an image's top.
+    // (1, 1) at its -X, -Y corner; an image's rows run from its top. Read through the sampler that
+    // clamps, so nothing of the far edge is taken in at a coarse level.
     float2 within = float2(1.0 - uv.x, uv.y);
-    float3 texel = atlas.SampleLevel(rectangle.xy + within * rectangle.zw, level).rgb;
+    float3 texel = clamped_images[NonUniformResourceIndex(image)].SampleLevel(within, level).rgb;
     if (srgb) texel = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));
     return texel;
 }
@@ -254,12 +255,13 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     float4 image = texel_of(records, at + 6);
     if (!disk && image.z > 0.0) {
         bool srgb = across_and_srgb.w > 0.5;
-        scattered_light *= light_image_colour(c, a, u, image, srgb);
+        uint index = uint(image.x + 0.5);
+        scattered_light *= light_image_colour(c, a, u, index, srgb);
         // Linear, so the face taken to the cosine's space is its centre and half sides taken.
         float3 mc = float3(m.x * c.x + m.y * c.z, c.y, m.z * c.x + m.w * c.z);
         float3 ma = float3(m.x * a.x + m.y * a.z, a.y, m.z * a.x + m.w * a.z);
         float3 mu = float3(m.x * u.x + m.y * u.z, u.y, m.z * u.x + m.w * u.z);
-        reflected_light *= light_image_colour(mc, ma, mu, image, srgb);
+        reflected_light *= light_image_colour(mc, ma, mu, index, srgb);
     }
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
@@ -272,5 +274,4 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     .replace("THE_AREA_LIGHT_TABLE_BINDING", AREA_LIGHT_TABLE_BINDING)
     .replace("THE_DFG_BINDING", DFG_BINDING)
     .replace("THE_DISK_CORNERS", f"{DISK_CORNERS}u")
-    .replace("THE_ATLAS_MOST_LEVEL", f"{_native.DrawingTextures.ATLAS_MIP_LEVELS - 1}.0")
 )

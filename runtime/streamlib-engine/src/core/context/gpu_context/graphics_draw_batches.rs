@@ -59,6 +59,9 @@ pub struct BatchedGraphicsKernelDrawTarget {
 pub struct BatchedGraphicsKernelDrawBinding {
     /// Descriptor binding number the kernel declares this resource at.
     pub binding: u32,
+    /// The element of an array binding this resource fills; 0 for a binding
+    /// of one resource.
+    pub element: u32,
     /// The surface bound there, as the kind the shader declares it.
     pub surface_bound_resource: SurfaceBoundKernelBindingResource,
 }
@@ -378,12 +381,17 @@ impl GpuContext {
         }
 
         let kernel = &draw.kernel;
+        // Whatever an earlier draw that failed before it drew left staged on
+        // this slot is dropped, so an array element it set is not read by this
+        // draw in place of element 0.
+        kernel.discard_what_is_staged(draw.frame_index)?;
         for binding in &draw.bindings {
             match &binding.surface_bound_resource {
                 SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel
-                    .set_sampled_texture(
+                    .set_sampled_texture_element(
                         draw.frame_index,
                         binding.binding,
+                        binding.element,
                         registration.texture(),
                     )?,
                 SurfaceBoundKernelBindingResource::StorageImage(registration) => kernel

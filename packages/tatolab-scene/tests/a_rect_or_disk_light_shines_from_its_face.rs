@@ -3,8 +3,8 @@
 
 //! A rect or disk light's record holds the face it shines from, as the halves of its sides
 //! along the light's +X and +Y in the stage's space; one that normalizes its power holds its
-//! intensity over its area; and a rect light's image is read into the atlas, its record naming
-//! where, or named with why where it cannot be read. A sphere light's record holds how much it
+//! intensity over its area; and a rect light's image is read into the images, its record naming
+//! it by its index, or named with why where it cannot be read. A sphere light's record holds how much it
 //! shines in each direction, as USD and Cycles light it.
 
 use std::io::Cursor;
@@ -14,9 +14,7 @@ use _native::drawing_textures::{DrawingTextures, EarlierLayout, TEXELS_PER_LIGHT
 use _native::scene_drawing::{DrawnLightKind, SceneDrawing};
 use _native::scene_stage::SceneStage;
 
-/// A 2x2 image, its left column red and its right one blue: two rows, since the atlas names a
-/// texture from the centre of its first texel to the centre of its last, which one row leaves
-/// no height between.
+/// A 2x2 image, its left column red and its right one blue.
 fn a_red_and_blue_png() -> Vec<u8> {
     let red_then_blue = [255, 0, 0, 255, 0, 0, 255, 255];
     let image = image::RgbaImage::from_raw(2, 2, red_then_blue.repeat(2)).unwrap();
@@ -116,7 +114,7 @@ fn a_light_that_normalizes_its_power_holds_its_intensity_over_its_area() {
 }
 
 #[test]
-fn a_rect_light_s_image_is_read_into_the_atlas_and_its_record_says_where() {
+fn a_rect_light_s_image_is_named_by_its_index_in_its_record() {
     let folder = tempfile::tempdir().unwrap();
     let drawing = drawing_of(
         folder.path(),
@@ -135,8 +133,12 @@ fn a_rect_light_s_image_is_read_into_the_atlas_and_its_record_says_where() {
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let record = record_of(&textures, 0);
     assert_eq!(record[4][3], 1.0, "an eight-bit image is sRGB");
-    assert_eq!(record[6], textures.atlas.rectangles[texture]);
-    assert!(record[6][2] > 0.0 && record[6][3] > 0.0, "{:?}", record[6]);
+    assert_eq!(
+        record[6],
+        [texture as f32, 0.0, 1.0, 0.0],
+        "the record names the image by its index and says the light has one"
+    );
+    assert!(textures.images[texture].path.ends_with("screen.png"));
 }
 
 #[test]

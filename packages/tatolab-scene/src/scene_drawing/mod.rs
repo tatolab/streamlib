@@ -336,6 +336,15 @@ impl TextureTexels {
     pub fn is_float(&self) -> bool {
         matches!(self, Self::Rgba16Float(_))
     }
+
+    /// The texture format the texels are uploaded into: `rgba8_unorm`, or `rgba16_float` for
+    /// floats.
+    pub fn format_name(&self) -> &'static str {
+        match self {
+            Self::Rgba8(_) => "rgba8_unorm",
+            Self::Rgba16Float(_) => "rgba16_float",
+        }
+    }
 }
 
 /// A texture a material reads that could not be read or decoded.

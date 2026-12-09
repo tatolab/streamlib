@@ -22,7 +22,9 @@ use super::pipeline_creation::{
     destroy_shader_modules,
 };
 use super::pipeline_state_conversions::shader_stage_flags_to_vk;
-use super::spirv_validation::validate_against_spirv;
+use super::spirv_validation::{
+    refuse_texture_arrays_the_device_cannot_serve, validate_against_spirv,
+};
 
 impl VulkanGraphicsKernelInner {
     /// Create a new graphics kernel from a multi-stage SPIR-V set + binding
@@ -92,6 +94,11 @@ impl VulkanGraphicsKernelInner {
 
         let reconciled_bindings =
             validate_against_spirv(descriptor, vulkan_device.subgroup_operation_support())?;
+        refuse_texture_arrays_the_device_cannot_serve(
+            descriptor,
+            &reconciled_bindings,
+            vulkan_device.texture_array_support(),
+        )?;
         refuse_samplers_the_kernel_cannot_take(
             &format!("Graphics kernel '{}'", descriptor.label),
             reconciled_bindings.iter().map(|spec| SamplerOfABinding {

@@ -158,7 +158,7 @@ class SceneStage:
 @final
 class DrawingTextures:
     """A stage's drawing as the vertices and textures the Scene Render node's shaders read: the
-    vertices, the records and the atlas."""
+    vertices, the records and the images."""
 
     DATA_TEXTURE_WIDTH: ClassVar[int]
     """How many texels wide the records texture is."""
@@ -181,11 +181,8 @@ class DrawingTextures:
     TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]
     TEXELS_PER_SKINNED_POINT: ClassVar[int]
     TEXELS_PER_JOINT: ClassVar[int]
-    #: How many mip levels the atlas is read through: its gutters keep each texture apart down
-    #: to the last.
-    ATLAS_MIP_LEVELS: ClassVar[int]
-    #: How many texels wide the gutter round each texture in the atlas is.
-    ATLAS_GUTTER: ClassVar[int]
+    #: The most images the shaders read: the length of the array of textures they declare.
+    MOST_IMAGES: ClassVar[int]
 
     @property
     def vertices(self) -> bytes:
@@ -229,25 +226,24 @@ class DrawingTextures:
     @property
     def light_count(self) -> int: ...
     @property
-    def atlas(self) -> bytes:
-        """The atlas's RGBA pixels, row by row from the top, in `atlas_format`: eight bits a
-        channel, or little-endian 16-bit floats once any texture is float."""
+    def stage_number(self) -> int:
+        """A number no other opened stage has, the same for every drawing of one stage: an
+        image uploaded for a drawing of this stage holds what the same path does in another of
+        its drawings, and not in a drawing of another stage, which decodes its files afresh."""
     @property
-    def atlas_format(self) -> str:
-        """The texture format the atlas is uploaded into: `rgba8_unorm`, or `rgba16_float` once
-        any texture is float."""
-    @property
-    def atlas_width(self) -> int: ...
-    @property
-    def atlas_height(self) -> int: ...
+    def image_paths(self) -> "list[str]":
+        """The path of every image a material or a light reads, by the index its records
+        name."""
+    def image(self, index: int) -> "tuple[int, int, str]":
+        """Image `index` of `image_paths` as `(width, height, format)`, its format
+        `rgba8_unorm` or `rgba16_float`. Raises `IndexError` for an index past the images."""
+    def image_texels(self, index: int) -> bytes:
+        """Image `index`'s texels, row by row from the top, in the format `image` names, a
+        float's little-endian. Raises `IndexError` for an index past the images."""
     @property
     def vertices_generation(self) -> int:
         """A number no other vertices have, the same as the drawing before's when this drawing
         kept its vertices, so a reader that uploaded those need not upload them again."""
-    @property
-    def atlas_generation(self) -> int:
-        """A number no other atlas has, the same as the drawing before's when this drawing kept
-        its atlas, so a reader that uploaded that one need not upload it again."""
     @property
     def environment(self) -> "tuple[str, int, int, str, list[float]] | None":
         """The latitude-longitude image a dome light lights the scene from, or `None` for a

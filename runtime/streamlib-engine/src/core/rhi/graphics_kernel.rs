@@ -136,6 +136,12 @@ pub enum GraphicsBindingKind {
 /// `sampler` is how a [`GraphicsBindingKind::SampledTexture`] binding samples,
 /// [`SamplerDescriptor::LINEAR_CLAMP`] when `None`; a kernel refuses one on
 /// any other kind.
+///
+/// `count` is how many resources the binding holds: 1 for a single resource,
+/// `n` for a [`GraphicsBindingKind::SampledTexture`] array the shader declares
+/// as `Sampler2D textures[n]`, every element read through the binding's one
+/// sampler, an element a draw leaves unset reading element 0's texture. Only a
+/// sampled texture binding may be an array.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphicsBindingSpec {
     pub binding: u32,
@@ -143,6 +149,7 @@ pub struct GraphicsBindingSpec {
     pub stages: GraphicsShaderStageFlags,
     pub name: Option<Cow<'static, str>>,
     pub sampler: Option<SamplerDescriptor>,
+    pub count: u32,
 }
 
 /// What a caller asserts about one graphics binding before reflection has
@@ -233,6 +240,7 @@ impl GraphicsBindingSpec {
             stages,
             name: None,
             sampler: None,
+            count: 1,
         }
     }
 
@@ -243,6 +251,7 @@ impl GraphicsBindingSpec {
             stages,
             name: None,
             sampler: None,
+            count: 1,
         }
     }
 
@@ -253,6 +262,7 @@ impl GraphicsBindingSpec {
             stages,
             name: None,
             sampler: None,
+            count: 1,
         }
     }
 
@@ -263,6 +273,7 @@ impl GraphicsBindingSpec {
             stages,
             name: None,
             sampler: None,
+            count: 1,
         }
     }
 
@@ -278,6 +289,27 @@ impl GraphicsBindingSpec {
     pub const fn with_sampler(mut self, sampler: SamplerDescriptor) -> Self {
         self.sampler = Some(sampler);
         self
+    }
+
+    /// Declare this binding an array of `count` resources, as the shader's
+    /// `textures[count]`.
+    #[must_use]
+    pub const fn with_count(mut self, count: u32) -> Self {
+        self.count = count;
+        self
+    }
+
+    /// Refuse this binding when it is an array of a kind that cannot be one:
+    /// only a sampled texture binding may be an array.
+    pub fn refuse_an_array_of_a_kind_that_cannot_be_one(&self, kernel_label: &str) -> Result<()> {
+        if self.count == 1 || self.kind == GraphicsBindingKind::SampledTexture {
+            return Ok(());
+        }
+        Err(crate::core::Error::GpuError(format!(
+            "{kernel_label}: binding {} is an array of {} {:?} resources; only a sampled texture \
+             binding may be an array",
+            self.binding, self.count, self.kind
+        )))
     }
 }
 
@@ -780,8 +812,13 @@ pub fn derive_bindings_from_spirv_multistage(
                 stages: binding.stages,
                 name: Some(Cow::Owned(binding.name)),
                 sampler: None,
+                count: binding.count,
             })
-            .collect(),
+            .map(|spec| {
+                spec.refuse_an_array_of_a_kind_that_cannot_be_one("Graphics kernel")
+                    .map(|()| spec)
+            })
+            .collect::<Result<Vec<_>>>()?,
         GraphicsPushConstants {
             size: push_constants.size,
             stages: push_constants.stages,

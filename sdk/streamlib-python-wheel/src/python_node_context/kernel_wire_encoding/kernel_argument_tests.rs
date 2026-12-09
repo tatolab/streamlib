@@ -482,3 +482,82 @@ fn a_sampler_with_an_unknown_key_or_spelling_is_refused_naming_what_it_accepts()
         );
     });
 }
+
+fn reflected_texture_array_and_records() -> Vec<ReflectedKernelBinding> {
+    vec![
+        ReflectedKernelBinding {
+            name: "records".to_string(),
+            kind: "sampled_texture".to_string(),
+        },
+        ReflectedKernelBinding {
+            name: "images".to_string(),
+            kind: "sampled_texture".to_string(),
+        },
+    ]
+}
+
+/// A list or a tuple given to a draw's binding is one wire entry per element,
+/// each naming its element in order; a single resource names none.
+#[test]
+fn a_list_or_tuple_given_to_a_draw_binding_is_one_entry_per_element_in_order() {
+    Python::initialize();
+    Python::attach(|python| {
+        for elements in [
+            PyList::new(python, ["surface-a", "surface-b", "surface-c"])
+                .unwrap()
+                .into_any(),
+            pyo3::types::PyTuple::new(python, ["surface-a", "surface-b", "surface-c"])
+                .unwrap()
+                .into_any(),
+        ] {
+            let supplied = PyDict::new(python);
+            supplied.set_item("records", "surface-records").unwrap();
+            supplied.set_item("images", elements).unwrap();
+            let wire = supplied_kernel_bindings_to_wire(
+                python,
+                &reflected_texture_array_and_records(),
+                &supplied,
+                WireBindingsOf::GraphicsDraw,
+            )
+            .unwrap();
+            let entries = wire_entries(&wire);
+            assert_eq!(entries.len(), 4);
+            assert_eq!(wire_text(&entries[0], "surface_uuid"), "surface-records");
+            assert!(
+                entries[0].get_item("element").is_err(),
+                "one resource names no element"
+            );
+            for (element, entry) in entries[1..].iter().enumerate() {
+                assert_eq!(wire_text(entry, "name"), "images");
+                assert_eq!(wire_text(entry, "kind"), "sampled_texture");
+                assert_eq!(wire_number(entry, "element"), element as u32);
+                assert_eq!(
+                    wire_text(entry, "surface_uuid"),
+                    ["surface-a", "surface-b", "surface-c"][element]
+                );
+            }
+        }
+    });
+}
+
+/// A dispatch or a trace binds one resource per binding, so a list is refused
+/// before anything is sent.
+#[test]
+fn a_list_given_to_a_dispatch_binding_is_refused() {
+    Python::initialize();
+    Python::attach(|python| {
+        let supplied = PyDict::new(python);
+        supplied
+            .set_item("images", PyList::new(python, ["surface-a"]).unwrap())
+            .unwrap();
+        let refusal = supplied_kernel_bindings_to_wire(
+            python,
+            &reflected_texture_array_and_records(),
+            &supplied,
+            WireBindingsOf::DispatchOrTrace,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(refusal.contains("was given a list"), "{refusal}");
+    });
+}

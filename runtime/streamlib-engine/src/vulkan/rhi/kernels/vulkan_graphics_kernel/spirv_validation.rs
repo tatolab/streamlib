@@ -8,10 +8,13 @@ use crate::core::rhi::{
     GraphicsShaderStageFlags, reflect_spirv_without_what_rspirv_refuses,
     refuse_a_binding_the_shader_left_unnamed, refuse_a_descriptor_set_other_than_set_0,
     refuse_one_binding_name_that_identifies_two_slots,
-    refuse_one_binding_slot_two_stages_spell_differently,
+    refuse_one_binding_slot_two_stages_size_differently,
+    refuse_one_binding_slot_two_stages_spell_differently, resource_count_of_binding,
 };
 use crate::core::{Error, Result};
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
+    ResourcesOneStageReads, VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+};
 
 use super::pipeline_state_conversions::graphics_stage_to_vk;
 
@@ -26,7 +29,7 @@ pub(super) fn validate_against_spirv(
     use std::collections::BTreeMap;
 
     let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
-    let mut merged: BTreeMap<u32, (RDescriptorType, GraphicsShaderStageFlags, String)> =
+    let mut merged: BTreeMap<u32, (RDescriptorType, GraphicsShaderStageFlags, String, u32)> =
         BTreeMap::new();
     let mut spirv_push_size: u32 = 0;
     let mut spirv_push_stages = GraphicsShaderStageFlags::NONE;
@@ -64,10 +67,13 @@ pub(super) fn validate_against_spirv(
                     info.ty,
                     &info.name,
                 )?;
+                let count =
+                    resource_count_of_binding(&kernel_kind_label, stage.stage, binding, info)?;
                 let entry = merged.entry(binding).or_insert((
                     info.ty,
                     GraphicsShaderStageFlags::NONE,
                     info.name.clone(),
+                    count,
                 ));
                 if entry.0 != info.ty {
                     return Err(Error::GpuError(format!(
@@ -75,6 +81,14 @@ pub(super) fn validate_against_spirv(
                         descriptor.label, entry.0, info.ty, stage.stage
                     )));
                 }
+                refuse_one_binding_slot_two_stages_size_differently(
+                    &kernel_kind_label,
+                    stage.stage,
+                    binding,
+                    &entry.2,
+                    entry.3,
+                    count,
+                )?;
                 refuse_one_binding_slot_two_stages_spell_differently(
                     &kernel_kind_label,
                     stage.stage,
@@ -100,7 +114,7 @@ pub(super) fn validate_against_spirv(
         &kernel_kind_label,
         merged
             .iter()
-            .map(|(&binding, (_, _, name))| (binding, name.as_str())),
+            .map(|(&binding, (_, _, name, _))| (binding, name.as_str())),
     )?;
 
     // Each declared binding must agree with merged shader declaration. The
@@ -122,6 +136,14 @@ pub(super) fn validate_against_spirv(
                 descriptor.label, spec.binding, spec.kind, expected, merged_entry.0
             )));
         }
+        if spec.count != merged_entry.3 {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': binding {} declared {} resources, but SPIR-V declares `{}` \
+                 as {}",
+                descriptor.label, spec.binding, spec.count, merged_entry.2, merged_entry.3
+            )));
+        }
+        spec.refuse_an_array_of_a_kind_that_cannot_be_one(&kernel_kind_label)?;
         if let Some(declared_name) = spec.name.as_deref()
             && declared_name != merged_entry.2
         {
@@ -149,7 +171,7 @@ pub(super) fn validate_against_spirv(
     }
 
     // Conversely, every SPIR-V binding must be declared.
-    for (&binding, (ty, stages, name)) in &merged {
+    for (&binding, (ty, stages, name, _)) in &merged {
         if !descriptor.bindings.iter().any(|s| s.binding == binding) {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': SPIR-V declares binding {} ({:?}, name `{}`, stages {:#b}) but it is missing from the descriptor",
@@ -184,6 +206,63 @@ pub(super) fn validate_against_spirv(
     }
 
     Ok(reconciled)
+}
+
+/// Refuse a kernel any of whose stages reads more sampled textures than the
+/// device lets one stage read, counting every element of an array, or indexes
+/// an array of them non-uniformly on a device that does not serve it.
+pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
+    descriptor: &GraphicsKernelDescriptor<'_>,
+    bindings: &[GraphicsBindingSpec],
+    support: &VulkanTextureArraySupport,
+) -> Result<()> {
+    let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
+    support.refuse_a_layout_the_device_cannot_hold(
+        &kernel_kind_label,
+        bindings
+            .iter()
+            .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
+            .map(|spec| spec.count)
+            .fold(0, u32::saturating_add),
+    )?;
+    for stage in descriptor.stages {
+        let stage_flag = stage_to_flag(stage.stage);
+        let read_by_the_stage = || {
+            bindings
+                .iter()
+                .filter(|spec| spec.stages.contains(stage_flag))
+        };
+        let colour_attachments = match stage.stage {
+            GraphicsShaderStage::Fragment => {
+                descriptor.pipeline_state.attachment_formats.color.len() as u32
+            }
+            GraphicsShaderStage::Vertex => 0,
+        };
+        // Saturating: a count past `u32::MAX` is refused as past every limit, never wrapped.
+        let reads = ResourcesOneStageReads {
+            sampled_textures: read_by_the_stage()
+                .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
+                .map(|spec| spec.count)
+                .fold(0, u32::saturating_add),
+            resources: read_by_the_stage()
+                .map(|spec| spec.count)
+                .fold(colour_attachments, u32::saturating_add),
+        };
+
+        let reflection = reflect_spirv_without_what_rspirv_refuses(stage.spv).map_err(|e| {
+            Error::GpuError(format!(
+                "{kernel_kind_label}: failed to reflect SPIR-V for {:?} stage: {e:?}",
+                stage.stage
+            ))
+        })?;
+        support.refuse_a_stage_the_device_cannot_serve(
+            &kernel_kind_label,
+            graphics_stage_to_vk(stage.stage),
+            reads,
+            &reflection.0,
+        )?;
+    }
+    Ok(())
 }
 
 fn stage_to_flag(stage: GraphicsShaderStage) -> GraphicsShaderStageFlags {

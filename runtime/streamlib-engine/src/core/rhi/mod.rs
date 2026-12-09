@@ -82,7 +82,8 @@ pub(crate) use kernel_binding_names::{
 pub(crate) use kernel_binding_names::{
     refuse_a_binding_the_shader_left_unnamed, refuse_a_descriptor_set_other_than_set_0,
     refuse_one_binding_name_that_identifies_two_slots,
-    refuse_one_binding_slot_two_stages_spell_differently,
+    refuse_one_binding_slot_two_stages_size_differently,
+    refuse_one_binding_slot_two_stages_spell_differently, resource_count_of_binding,
 };
 pub use pixel_buffer::PixelBuffer;
 pub use pixel_buffer_pool::{

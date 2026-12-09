@@ -423,6 +423,7 @@ fn resolve_one_graphics_draw(
             name: spec.name.as_deref(),
             kind_wire_name: graphics_binding_kind_to_wire(spec.kind).wire_name(),
             surface_bound_kind: surface_bound_graphics_binding_kind(spec.kind),
+            count: spec.count,
         })
         .collect();
     let supplied: Vec<SuppliedKernelBindingUnderPlanning<'_>> = req
@@ -432,6 +433,7 @@ fn resolve_one_graphics_draw(
             name: wire.name.as_str(),
             target_id: wire.surface_uuid.as_str(),
             kind_wire_name: wire.kind.wire_name(),
+            element: wire.element,
         })
         .collect();
     let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)?;
@@ -592,6 +594,7 @@ fn resolve_one_graphics_draw(
             .into_iter()
             .map(|binding| BatchedGraphicsKernelDrawBinding {
                 binding: binding.binding_slot,
+                element: binding.element,
                 surface_bound_resource: binding.surface_bound_resource,
             })
             .collect(),

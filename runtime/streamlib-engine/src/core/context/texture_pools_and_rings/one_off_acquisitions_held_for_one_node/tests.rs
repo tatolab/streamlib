@@ -164,3 +164,26 @@ fn a_one_off_shape_reads_its_extent_format_and_usage() {
         "1280x720 bgra8_unorm render-target image"
     );
 }
+
+#[test]
+fn textures_kept_in_the_engine_are_counted_but_never_capped() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<&'static str> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let chained = OneOffAcquisitionShape::TextureKeptInTheEngine {
+        width: 2048,
+        height: 2048,
+        format: TextureFormat::Rgba8Unorm,
+        mip_level_count: 12,
+        cube: false,
+    };
+    let past_the_cap = ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE * 4;
+    for _ in 0..past_the_cap {
+        held.reserve_one_more_of_shape(&chained)
+            .expect("a material's images are held one each, however many share a size");
+    }
+    assert_eq!(held.held_or_reserved_count_of_shape(&chained), past_the_cap);
+    assert_eq!(
+        chained.to_string(),
+        "2048x2048 rgba8_unorm texture of 12 mip levels"
+    );
+}

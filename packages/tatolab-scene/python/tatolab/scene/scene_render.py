@@ -55,7 +55,7 @@ from tatolab.stream import (
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
-from .scene_render_atlas import AtlasKernels
+from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
 from .scene_render_environment import (
     SPECULAR_BINDING,
     TRILINEAR,
@@ -145,10 +145,6 @@ DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 #: whose one pixel under the pick is read back.
 PICK_TEXTURE_FORMAT = "r32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
-
-#: How far a texture seen at a grazing angle is filtered along its slope: the most a GPU the
-#: runtime draws on takes.
-ATLAS_ANISOTROPY = 16
 
 #: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
 #: transparent, over what is drawn before it; everything else it draws is opaque. What it draws
@@ -496,7 +492,7 @@ def SceneRender(
         "vertex_input": VERTEX_INPUT,
         "depth_test": "less",
         "cull_mode": "none",
-        "samplers": {"atlas": {**TRILINEAR, "anisotropy": ATLAS_ANISOTROPY}},
+        "samplers": IMAGE_SAMPLERS,
     }
     colour_kernel = ctx.gpu_full_access.create_graphics_kernel(
         color_attachment_formats=[HDR_COLOUR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],
@@ -534,7 +530,7 @@ def SceneRender(
         )
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
-    atlas_kernels = AtlasKernels(ctx.gpu_full_access)
+    image_kernels = ImageKernels(ctx.gpu_full_access)
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
@@ -570,7 +566,7 @@ def SceneRender(
     picked: "tuple[float, str | None] | None" = None
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
-    uploaded = UploadedDrawing(atlas_kernels)
+    uploaded = UploadedDrawing(image_kernels)
     opened: "OpenedStage | None" = None
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
@@ -638,12 +634,10 @@ def SceneRender(
             **area_lit_by,
         }
         opened.framed = framed
-        for texture, reason in textures.unreadable_textures:
+        for texture, why in textures_drawn_without(textures):
             if texture not in warned_unreadable:
                 warned_unreadable.add(texture)
-                log.warning(
-                    f"Scene Render draws without the texture it cannot read: {texture}: {reason}"
-                )
+                log.warning(f"Scene Render draws without the texture {why}: {texture}")
 
     def mesh_drawn_at(
         gpu: Any,
