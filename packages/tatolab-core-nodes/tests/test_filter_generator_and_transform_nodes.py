@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from core_nodes.filters import ChromaKey
+from core_nodes.filters import ChromaKey, FilmFinish, Vignette
 from core_nodes.generators import Checkerboard, Circle, Gradient, RadialGradient, Rectangle
 from core_nodes.transform import Tile, Transform
 
@@ -58,3 +58,17 @@ def test_no_input_of_a_retired_number_is_left(declared: Any):
     retired_endings = ("_red", "_green", "_blue", "_x", "_y")
     names = [port["name"] for port in declared.__tatolab_node_input_ports__]
     assert not [name for name in names if name.endswith(retired_endings) or name in {"red", "green", "blue"}]
+
+
+def test_film_finish_starts_with_its_vignette_and_grain_off():
+    assert the_input(FilmFinish, "vignette_amount")["pin_default"] == 0.0
+    assert the_input(FilmFinish, "grain_amount")["pin_default"] == 0.0
+
+
+def test_film_finish_darkens_its_corners_as_vignette_does():
+    def shade_body(declared: Any, node_name: str) -> str:
+        source = declared.__tatolab_node_shader_source__
+        start = source.index(f"float {node_name}_vignette_shade(")
+        return source[source.index("{", start) : source.index("}", start) + 1]
+
+    assert shade_body(FilmFinish, "FilmFinish") == shade_body(Vignette, "Vignette")
