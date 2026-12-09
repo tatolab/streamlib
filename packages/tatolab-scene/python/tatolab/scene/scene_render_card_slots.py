@@ -66,9 +66,10 @@ CARD_READS_SLANG = "\n\n".join(
 
 #: The mask values a camera card fades in over in the colour pass, from nothing shown to wholly
 #: shown. A segmentation mask is the model's likelihood, soft across a few of the video's
-#: pixels, so its middle half is the edge.
-CARD_EDGE_FROM = 0.25
-CARD_EDGE_TO = 0.75
+#: pixels. The band sits above its middle: lower, the likelihood still holds the wall behind the
+#: person, which shows as a pale halo around the hair.
+CARD_EDGE_FROM = 0.4
+CARD_EDGE_TO = 0.7
 #: How far in, in video pixels, the outermost edge of a card's mask reads its video from, past
 #: the band where the background the person stood against still shows through.
 CARD_FRINGE_TEXELS = 4.0

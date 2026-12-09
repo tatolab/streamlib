@@ -877,13 +877,19 @@ def SceneRender(
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
         # Every target is acquired before any is replaced: a refusal leaves them all and skips a
-        # frame. The occlusion's are let go first when it is off, so their memory is free for these.
+        # frame. The occlusion's and the light wrap's are let go first when they are off, so their
+        # memory is free for these.
         occluded = ambient_occlusion.get()
         if not occluded:
             occlusion.turned_off()
+        if light_wrap.get() <= 0:
+            wrap.turned_off()
         try:
             frame_targets.fit(gpu, frame_width, frame_height)
         except RuntimeError as refusal:
+            # The light wrap's steps are remade from the targets next frame, so they are let go
+            # too, rather than held through every retry.
+            wrap.turned_off()
             frame_targets_refused = True
             ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal}")
             return False

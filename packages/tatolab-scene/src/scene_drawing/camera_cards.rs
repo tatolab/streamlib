@@ -41,7 +41,10 @@ pub fn drawn_card(stage: &usd::Stage, prim: &usd::Prim) -> Result<DrawnCard, Sce
         video_gain: video_gain(
             number("exposure").unwrap_or(0.0),
             number("whiteBalance").unwrap_or(WHITE_BALANCE_NEUTRAL),
-            triple_of(&prim.attribute("tint")).map_or([1.0; 3], |tint| tint.map(|c| c as f32)),
+            // A wire into a card that authors no `tint` drives it as one number for all three.
+            triple_of(&prim.attribute("tint"))
+                .or_else(|| number_of(&prim.attribute("tint")).map(|gain| [gain; 3]))
+                .map_or([1.0; 3], |tint| tint.map(|c| c as f32)),
         ),
     })
 }

@@ -104,3 +104,14 @@ fn a_wire_into_a_cards_exposure_changes_its_gain_live() {
 
     assert_near(darker, [0.5; 3], "one stop darker");
 }
+
+#[test]
+fn a_wire_into_a_card_that_authors_no_tint_tints_all_three_channels() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = opened(folder.path());
+
+    stage.drive("/Set/AsItArrives", "tint", 0.5).unwrap();
+    let tinted = gain_of(&stage.drawing().unwrap(), "/Set/AsItArrives");
+
+    assert_near(tinted, [0.5; 3], "a number tints every channel by it");
+}
