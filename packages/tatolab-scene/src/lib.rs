@@ -35,7 +35,7 @@ impl From<SceneRefusal> for PyErr {
 #[pyclass(name = "SceneStage", module = "tatolab.scene._native", unsendable)]
 struct PySceneStage {
     stage: scene_stage::SceneStage,
-    /// The atlas, deformations and vertices of the last drawing handed over, each kept for the
+    /// The deformations and vertices of the last drawing handed over, each kept for the
     /// next while it holds what that one would lay out.
     last_layout: RefCell<EarlierLayout>,
 }
@@ -290,12 +290,47 @@ fn float_bytes(floats: &[f32]) -> Vec<u8> {
         .collect()
 }
 
+/// The texture format `texels` are uploaded into: `rgba8_unorm`, or `rgba16_float` for floats.
+fn texture_format_name(texels: &TextureTexels) -> &'static str {
+    if texels.is_float() {
+        "rgba16_float"
+    } else {
+        "rgba8_unorm"
+    }
+}
+
+/// `texels` as the bytes they are uploaded as, a float's little-endian.
+fn texels_as_bytes<'py>(python: Python<'py>, texels: &TextureTexels) -> Bound<'py, PyBytes> {
+    match texels {
+        TextureTexels::Rgba8(rgba) => PyBytes::new(python, rgba),
+        TextureTexels::Rgba16Float(halves) => PyBytes::new(
+            python,
+            &halves
+                .iter()
+                .flat_map(|half| half.to_le_bytes())
+                .collect::<Vec<u8>>(),
+        ),
+    }
+}
+
 /// A stage's drawing as the vertices and textures the Scene Render node's shaders read: the
-/// vertices, the records and the atlas.
+/// vertices, the records and the images.
 #[pyclass(name = "DrawingTextures", module = "tatolab.scene._native", frozen)]
 struct PyDrawingTextures {
     textures: DrawingTextures,
     unreadable_textures: Vec<scene_drawing::UnreadableTexture>,
+}
+
+impl PyDrawingTextures {
+    /// Image `index` of the drawing's images, or the `IndexError` naming how many there are.
+    fn image_at(&self, index: usize) -> PyResult<&scene_drawing::DrawnTexture> {
+        self.textures.images.get(index).ok_or_else(|| {
+            pyo3::exceptions::PyIndexError::new_err(format!(
+                "the drawing reads {} images, so it has no image {index}",
+                self.textures.images.len()
+            ))
+        })
+    }
 }
 
 #[pymethods]
@@ -336,13 +371,9 @@ impl PyDrawingTextures {
     const TEXELS_PER_SKINNED_POINT: usize = drawing_textures::TEXELS_PER_SKINNED_POINT;
     #[classattr]
     const TEXELS_PER_JOINT: usize = drawing_textures::TEXELS_PER_JOINT;
-    /// How many mip levels the atlas is read through: its gutters keep each texture apart down
-    /// to the last.
+    /// The most images the shaders read: the length of the array of textures they declare.
     #[classattr]
-    const ATLAS_MIP_LEVELS: u32 = drawing_textures::ATLAS_MIP_LEVELS;
-    /// How many texels wide the gutter round each texture in the atlas is.
-    #[classattr]
-    const ATLAS_GUTTER: u32 = drawing_textures::ATLAS_GUTTER;
+    const MOST_IMAGES: usize = drawing_textures::MOST_IMAGES;
 
     /// Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
     /// vertex buffer holds them.
@@ -442,35 +473,35 @@ impl PyDrawingTextures {
         self.textures.light_count
     }
 
-    /// The atlas's RGBA pixels, row by row from the top, in `atlas_format`: eight bits a
-    /// channel, or little-endian 16-bit floats once any texture is float.
+    /// The path of every image a material or a light reads, by the index its records name.
     #[getter]
-    fn atlas<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(python, &self.textures.atlas.texels.bytes())
+    fn image_paths(&self) -> Vec<String> {
+        self.textures
+            .images
+            .iter()
+            .map(|image| image.path.clone())
+            .collect()
     }
 
-    /// The texture format the atlas is uploaded into: `rgba8_unorm`, or `rgba16_float` once any
-    /// texture is float.
-    #[getter]
-    fn atlas_format(&self) -> &'static str {
-        self.textures.atlas.texels.format_name()
+    /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`
+    /// or `rgba16_float`. Raises `IndexError` for an index past the images.
+    fn image(&self, index: usize) -> PyResult<(u32, u32, &'static str)> {
+        let image = self.image_at(index)?;
+        Ok((
+            image.width,
+            image.height,
+            texture_format_name(&image.texels),
+        ))
     }
 
-    #[getter]
-    fn atlas_width(&self) -> u32 {
-        self.textures.atlas.width
-    }
-
-    #[getter]
-    fn atlas_height(&self) -> u32 {
-        self.textures.atlas.height
-    }
-
-    /// A number no other atlas has, the same as the drawing before's when this drawing kept its
-    /// atlas, so a reader that uploaded that one need not upload it again.
-    #[getter]
-    fn atlas_generation(&self) -> u64 {
-        self.textures.atlas.generation
+    /// Image `index`'s texels, row by row from the top, in the format `image` names, a float's
+    /// little-endian. Raises `IndexError` for an index past the images.
+    fn image_texels<'py>(
+        &self,
+        python: Python<'py>,
+        index: usize,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(texels_as_bytes(python, &self.image_at(index)?.texels))
     }
 
     /// The latitude-longitude image a dome light lights the scene from, or `None` for a stage
@@ -490,11 +521,7 @@ impl PyDrawingTextures {
                 texture.path.clone(),
                 texture.width,
                 texture.height,
-                if texture.texels.is_float() {
-                    "rgba16_float"
-                } else {
-                    "rgba8_unorm"
-                },
+                texture_format_name(&texture.texels),
                 environment.into_the_image.concat(),
             )
         })
@@ -516,16 +543,7 @@ impl PyDrawingTextures {
         let Some(environment) = &self.textures.environment else {
             return PyBytes::new(python, &[]);
         };
-        match &environment.texture.texels {
-            TextureTexels::Rgba8(rgba) => PyBytes::new(python, rgba),
-            TextureTexels::Rgba16Float(halves) => PyBytes::new(
-                python,
-                &halves
-                    .iter()
-                    .flat_map(|half| half.to_le_bytes())
-                    .collect::<Vec<u8>>(),
-            ),
-        }
+        texels_as_bytes(python, &environment.texture.texels)
     }
 
     /// Whether the stage's up axis is Z rather than Y.

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The GPU buffers and textures a Scene Render draws one drawing from: its vertices, its index
-buffers, its records and deformations textures and its atlas."""
+buffers, its records and deformations textures and its images."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any, Callable
 import numpy
 
 from . import _native
-from .scene_render_atlas import AtlasKernels, ChainedAtlas, write_texels_into
+from .scene_render_images import IMAGES_BINDING, ImageKernels, UploadedImages, write_texels_into
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
 
 #: The records texture: four floats a texel.
@@ -24,12 +24,13 @@ INDEX_BUFFERS = ("indices", "editor indices")
 
 
 class UploadedDrawing:
-    """The vertex and index buffers and the records and atlas textures one drawing is uploaded
+    """The vertex and index buffers, the records texture and the images one drawing is uploaded
     into, each kept while the next drawing's fits the same size, and written again only when
-    what it holds changed: a moved prim writes the records alone."""
+    what it holds changed: a moved prim writes the records alone, and an image is uploaded once
+    while drawings go on reading it."""
 
-    def __init__(self, atlas_kernels: AtlasKernels) -> None:
-        self._atlas = ChainedAtlas(atlas_kernels)
+    def __init__(self, image_kernels: ImageKernels) -> None:
+        self._images = UploadedImages(image_kernels)
         self._held: "dict[str, Any]" = {}
         # What each held texture or buffer was last written with: its bytes, or a generation.
         self._written: "dict[str, Any]" = {}
@@ -83,7 +84,6 @@ class UploadedDrawing:
         """Write everything again at the next upload, as after one that failed part way
         through writing over what the drawing before reads."""
         self._written.clear()
-        self._atlas.forget_what_was_written()
 
     def _float_texture(self, gpu: Any, name: str, texels: bytes, rows: int) -> Any:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
@@ -147,11 +147,11 @@ class UploadedDrawing:
                 "index",
             )
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
-        atlas = self._atlas.atlas(gpu, textures)
+        images = self._images.array(gpu, textures)
         return {
             "bindings": {
                 "records": records,
-                "atlas": atlas,
+                IMAGES_BINDING: images,
                 "deformations": self._deformations(gpu, textures),
             },
             "vertex_buffers": [vertex_buffer],

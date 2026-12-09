@@ -25,7 +25,7 @@ from scene_render_stand_ins import (
     ValueInput,
     a_camera_at,
     a_scene_render,
-    atlas_copy_draws,
+    image_copy_draws,
     geometry,
     the_room,
     uploaded,
@@ -78,7 +78,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
             if kernel is colour_kernel
             else set()
         )
-        assert set(draw["bindings"]) == {"records", "atlas", "deformations", "face_points"} | {
+        assert set(draw["bindings"]) == {"records", "images", "deformations", "face_points"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
         } | lit_by
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
@@ -252,8 +252,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     (vertices,) = geometry(ctx, "vertex")
     indices, _ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)[:2]
-    (atlas_written,) = atlas_copy_draws(ctx)
-    assert atlas_written["bindings"]["staged_atlas"].writes == 1
+    assert not image_copy_draws(ctx), "the room reads no image, and a move uploads none"
     assert (vertices.writes, indices.writes, records.writes, deformations.writes) == (1, 1, 2, 1)
 
 
@@ -465,7 +464,8 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     assert ctx.not_ready and "refused" in ctx.not_ready[-1]
     assert len(render.writes) == 2, "the node keeps drawing"
     draws = ctx.gpu_full_access.kernels[0].draws
-    assert all(not texture.closed for texture in draws[-1]["bindings"].values())
+    bound = draws[-1]["bindings"].values()
+    assert all(not texture.closed for each in bound for texture in (each if isinstance(each, list) else [each]))
     assert draws[-1]["bindings"]["records"] is not held_records, "the closed texture is not handed out again"
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 

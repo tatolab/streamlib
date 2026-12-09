@@ -1,9 +1,10 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A Scene Render node uploads a stage whose material reads a float texture into a 16-bit float
-atlas, which keeps the texture's values above 1, and a stage of eight-bit textures into an
-eight-bit one."""
+"""A Scene Render node uploads each image its materials read into a texture of its own, at its own
+resolution: a float texture into a 16-bit float one, which keeps its values above 1, and an
+eight-bit texture into an eight-bit one. An image is uploaded once while drawings go on reading
+it, and let go when none does."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import zlib
 from pathlib import Path
 
 import numpy
-from scene_render_stand_ins import a_scene_render, the_room, the_written_atlas
+from scene_render_stand_ins import a_scene_render, image_copy_draws, the_bound_images
 from tatolab.scene import SceneState, _native
 
 A_FLOOR_READING_A_BRIGHT_TEXTURE_USDA = """#usda 1.0
@@ -85,16 +86,7 @@ def a_floor_reading(tmp_path: Path, texture_name: str, texture: bytes) -> Path:
     return scene
 
 
-#: Where a lone texture's first texel lands in the atlas: inside its gutter.
-FIRST_TEXEL = (_native.DrawingTextures.ATLAS_GUTTER, _native.DrawingTextures.ATLAS_GUTTER)
-
-
-def the_bound_atlas(ctx) -> object:
-    colour_kernel = ctx.gpu_full_access.kernels[0]
-    return colour_kernel.draws[-1]["bindings"]["atlas"]
-
-
-def test_a_stage_reading_a_float_texture_is_drawn_from_a_float_atlas_keeping_values_above_one(
+def test_a_float_texture_is_drawn_from_a_float_image_keeping_values_above_one(
     tmp_path: Path,
 ):
     scene = a_floor_reading(tmp_path, "bright.hdr", a_radiance_hdr_texel_of_four_two_and_one())
@@ -103,45 +95,58 @@ def test_a_stage_reading_a_float_texture_is_drawn_from_a_float_atlas_keeping_val
     each_frame(ctx)
 
     assert not ctx.not_ready, ctx.not_ready
-    atlas = the_bound_atlas(ctx)
-    assert atlas.format == "rgba16_float"
-    assert atlas.pixels.dtype == numpy.float16
-    assert the_written_atlas(ctx).writes == 1
-    assert atlas.pixels[FIRST_TEXEL].tolist() == [4.0, 2.0, 1.0, 1.0]
+    images = the_bound_images(ctx)
+    assert len(images) == _native.DrawingTextures.MOST_IMAGES
+    bright = images[0]
+    assert (bright.format, bright.width, bright.height) == ("rgba16_float", 1, 1)
+    assert bright.pixels.dtype == numpy.float16
+    assert bright.pixels[0, 0].tolist() == [4.0, 2.0, 1.0, 1.0]
+    (copied,) = image_copy_draws(ctx)
+    assert copied["bindings"]["staged_image"].writes == 1
+    # Past the drawing's one image, every element is one white texel.
+    white = images[1]
+    assert all(image is white for image in images[1:])
+    assert (white.width, white.height, white.pixels[0, 0].tolist()) == (
+        1,
+        1,
+        [255, 255, 255, 255],
+    )
 
 
-def test_a_stage_of_eight_bit_textures_is_drawn_from_an_eight_bit_atlas(tmp_path: Path):
+def test_an_eight_bit_texture_is_drawn_from_an_eight_bit_image(tmp_path: Path):
+    plain = a_floor_reading(tmp_path, "plain.png", a_png_texel_of((255, 51, 0, 255)))
     each_frame, ctx, states, _, _ = a_scene_render()
-    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    states.waiting.append(SceneState(str(plain)))
     each_frame(ctx)
 
-    atlas = the_bound_atlas(ctx)
-    assert atlas.format == "rgba8_unorm"
-    assert atlas.pixels.dtype == numpy.uint8
+    image = the_bound_images(ctx)[0]
+    assert (image.format, image.pixels.dtype) == ("rgba8_unorm", numpy.uint8)
+    assert image.pixels[0, 0].tolist() == [255, 51, 0, 255]
 
 
-def test_an_atlas_that_turns_float_at_the_same_size_is_acquired_anew_in_its_new_format(
-    tmp_path: Path,
-):
+def test_an_image_still_read_is_kept_and_one_no_longer_read_is_let_go(tmp_path: Path):
     plain = a_floor_reading(tmp_path, "plain.png", a_png_texel_of((255, 51, 0, 255)))
     bright = a_floor_reading(tmp_path, "bright.hdr", a_radiance_hdr_texel_of_four_two_and_one())
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(str(plain)))
     each_frame(ctx)
-    eight_bit = the_bound_atlas(ctx)
+    eight_bit = the_bound_images(ctx)[0]
     assert eight_bit.format == "rgba8_unorm"
-    assert eight_bit.pixels[FIRST_TEXEL].tolist() == [255, 51, 0, 255]
+    assert eight_bit.pixels[0, 0].tolist() == [255, 51, 0, 255]
+
+    states.waiting.append(SceneState(str(plain)))
+    each_frame(ctx)
+    assert the_bound_images(ctx)[0] is eight_bit, (
+        "the image the drawing still reads is kept"
+    )
+    assert len(image_copy_draws(ctx)) == 1, "and is not uploaded again"
 
     states.waiting.append(SceneState(str(bright)))
     each_frame(ctx)
 
     assert not ctx.not_ready, ctx.not_ready
-    float_atlas = the_bound_atlas(ctx)
-    assert float_atlas is not eight_bit
-    assert eight_bit.closed
-    assert (float_atlas.format, float_atlas.width, float_atlas.height) == (
-        "rgba16_float",
-        eight_bit.width,
-        eight_bit.height,
-    )
-    assert float_atlas.pixels[FIRST_TEXEL].tolist() == [4.0, 2.0, 1.0, 1.0]
+    float_image = the_bound_images(ctx)[0]
+    assert float_image is not eight_bit
+    assert eight_bit.closed, "the image no drawing reads is let go"
+    assert float_image.format == "rgba16_float"
+    assert float_image.pixels[0, 0].tolist() == [4.0, 2.0, 1.0, 1.0]

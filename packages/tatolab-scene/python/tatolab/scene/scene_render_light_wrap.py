@@ -16,7 +16,7 @@ from typing import Any
 
 from tatolab.stream import log
 
-from .scene_render_atlas import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
     HDR_COLOUR_FORMAT,

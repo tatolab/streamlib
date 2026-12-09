@@ -9,7 +9,7 @@ use crate::scene_drawing::{DrawnLightKind, SceneDrawing};
 /// How many texels a light takes in the records texture: its kind and size, its colour and
 /// whether it is lit from the environment's image, where it is and its cone's softness, which way
 /// it faces, the two half sides of a rect or disk light's face with whether its image is sRGB,
-/// and where that image sits in the atlas.
+/// and that image's index in `images`.
 pub const TEXELS_PER_LIGHT: usize = 7;
 
 /// The kind number a light record starts with, and the size it holds beside it.
@@ -24,13 +24,11 @@ fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
 }
 
 /// Pushes each of the drawing's lights' texels onto `records`, the dome light `environment` is
-/// laid out from lit from its image, and a light's image found by where `rectangles` places it
-/// in the atlas.
+/// laid out from lit from its image, and a light's image named by its index in `images`.
 pub(super) fn push_light_records(
     records: &mut Vec<Texel>,
     drawing: &SceneDrawing,
     environment: Option<&LaidOutEnvironment>,
-    rectangles: &[[f32; 4]],
 ) {
     for (index, light) in drawing.lights.iter().enumerate() {
         let (kind, size) = light_kind_and_size(light.kind);
@@ -60,7 +58,7 @@ pub(super) fn push_light_records(
         };
         let image = light
             .texture
-            .and_then(|texture| Some((drawing.textures.get(texture)?, *rectangles.get(texture)?)));
+            .and_then(|texture| Some((drawing.textures.get(texture)?, texture)));
         let srgb = image.is_some_and(|(texture, _)| !texture.texels.is_float());
         let across = light
             .world
@@ -75,6 +73,7 @@ pub(super) fn push_light_records(
             .world
             .transform_dir([0.0, f64::from(half_sides[1]), 0.0].into());
         records.push([up.x as f32, up.y as f32, up.z as f32, 0.0]);
-        records.push(image.map_or([0.0; 4], |(_, rectangle)| rectangle));
+        // The image's index in `images`, and 1 where the light has one.
+        records.push(image.map_or([0.0; 4], |(_, index)| [index as f32, 0.0, 1.0, 0.0]));
     }
 }

@@ -4,8 +4,8 @@
 """A Scene Render node lights a stage's dome light from its image: it draws the image into a
 cube turned as the dome is, prefilters it on the GPU into the reflections and irradiance cubes
 the colour pass binds, once when the stage is taken up and again only when the image or the
-dome's turn changes, and binds small placeholders while there is none. Its atlas is drawn into
-a texture with a mip chain the engine fills."""
+dome's turn changes, and binds small placeholders while there is none. Each image its materials
+read is drawn into a texture with a mip chain the engine fills."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import tatolab.scene.scene_render_environment
 from scene_render_stand_ins import (
     THE_FLOOR_RAISED,
     a_scene_render,
-    atlas_copy_draws,
+    image_copy_draws,
     the_room,
 )
 from test_scene_render_float_textures import a_floor_reading, a_png_texel_of
@@ -204,7 +204,7 @@ def test_a_dome_image_the_gpu_refuses_is_warned_about_and_the_scene_is_still_dra
     assert the_colour_bindings(ctx)["environment_specular"].width == PLACEHOLDER_SIDE
 
 
-def test_the_atlas_is_drawn_into_a_chain_the_engine_fills_once_for_each_atlas(tmp_path: Path):
+def test_each_image_is_drawn_into_a_full_chain_the_engine_fills_once(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     room = str(a_floor_reading(tmp_path, "plain.png", a_png_texel_of((255, 51, 0, 255))))
     states.waiting.append(SceneState(room))
@@ -212,13 +212,13 @@ def test_the_atlas_is_drawn_into_a_chain_the_engine_fills_once_for_each_atlas(tm
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    (copied,) = atlas_copy_draws(ctx)
+    (copied,) = image_copy_draws(ctx)
     (chained,) = copied["color_targets"]
     assert copied["color_target_mip_levels"] == [0]
-    assert chained is the_colour_bindings(ctx)["atlas"]
-    assert copied["bindings"]["staged_atlas"].closed, "the written atlas is let go once copied"
-    levels = min(_native.DrawingTextures.ATLAS_MIP_LEVELS, max(chained.width, chained.height).bit_length())
-    assert (chained.mip_level_count, chained.fills) == (levels, 1)
-    assert levels > 1
-    sampler = ctx.gpu_full_access.kernels[0].arguments["samplers"]["atlas"]
+    assert chained is the_colour_bindings(ctx)["images"][0]
+    assert copied["bindings"]["staged_image"].closed, "the written image is let go once copied"
+    levels = max(chained.width, chained.height).bit_length()
+    assert (chained.mip_level_count, chained.fills) == (levels, 0 if levels == 1 else 1)
+    sampler = ctx.gpu_full_access.kernels[0].arguments["samplers"]["images"]
     assert sampler["mipmap"] == "linear" and sampler["anisotropy"] > 1
+    assert sampler["address"] == "repeat"

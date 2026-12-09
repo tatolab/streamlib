@@ -20,7 +20,7 @@ import numpy
 
 from tatolab.stream import RuntimeContextLimitedAccess
 
-from .scene_render_atlas import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
 #: The light reaching the camera, linear and unscaled by exposure: values past 1 are kept for the
 #: tone map to roll off.

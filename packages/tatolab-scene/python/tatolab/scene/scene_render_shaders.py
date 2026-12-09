@@ -6,7 +6,7 @@
 One draw draws the whole scene. The vertex stage takes each corner from the vertex buffer, its
 mesh's transforms from the records texture, and takes it into clip space. The colour pass shades
 each fragment with its material's Preview Surface inputs, read from the records texture and the
-atlas, lit by the scene's lights; the depth pass writes how near each fragment is. The vertices'
+images, lit by the scene's lights; the depth pass writes how near each fragment is. The vertices'
 and textures' layout is `drawing_textures` in the wheel's Rust.
 """
 
@@ -55,7 +55,7 @@ FACE_POINT_COUNT_SHIFT = 8
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
 
-#: The binding of the deformations texture: after the records, the atlas and every image slot's.
+#: The binding of the deformations texture: after the records, the images and every image slot's.
 DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
 #: The binding of the face points the vertex stage lays each live face's grid over.
 FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
@@ -86,6 +86,7 @@ _LAYOUT_SLANG = "\n".join(
         "GRID_KIND_BACKGROUND",
         "GRID_KIND_OCCLUDER",
         "GRID_KIND_FACE",
+        "MOST_IMAGES",
     )
 )
 
@@ -111,7 +112,8 @@ struct SceneRenderPushConstants {
 [[vk::push_constant]] ConstantBuffer<SceneRenderPushConstants> view;
 
 [[vk::binding(0, 0)]] Sampler2D records;
-[[vk::binding(1, 0)]] Sampler2D atlas;
+// Every image a material or a light reads, by the index its records name; white past them.
+[[vk::binding(1, 0)]] Sampler2D images[MOST_IMAGES];
 THE_CARD_BINDINGS
 [[vk::binding(THE_DEFORMATIONS_BINDING, 0)]] Sampler2D deformations;
 
@@ -198,15 +200,22 @@ float wrapped(float t, float wrap) {
     return saturate(t);
 }
 
-// One material input at the record texel `at`: its value, or its texture read through the
-// atlas at `st`, made linear where it is sRGB, then scaled and biased, the channel it takes
-// spread over three components. The fourth component is the texel's alpha.
+// A coordinate along a side of `size` texels that does not repeat, kept inside the centres of
+// its edge texels, so the repeating sampler blends no texel of the other edge into it.
+float inside_its_edges(float t, float size) {
+    float half_texel = 0.5 / max(size, 1.0);
+    return clamp(t, half_texel, 1.0 - half_texel);
+}
+
+// One material input at the record texel `at`: its value, or its image read at `st`, made linear
+// where it is sRGB, then scaled and biased, the channel it takes spread over three components.
+// The fourth component is the texel's alpha.
 float4 material_input(uint at, float2 st) {
     float4 value = texel_of(records, at);
     if (value.w < 0.5) {
         return float4(value.xyz, 1.0);
     }
-    float4 rectangle = texel_of(records, at + 1);
+    uint image = uint(texel_of(records, at + 1).x + 0.5);
     float4 scale = texel_of(records, at + 2);
     float4 bias = texel_of(records, at + 3);
     float4 read_mode = texel_of(records, at + 4);
@@ -215,12 +224,21 @@ float4 material_input(uint at, float2 st) {
     bool black_down = (st.y < 0.0 || st.y > 1.0) && read_mode.w > 2.5;
     float4 texel = float4(0.0, 0.0, 0.0, 0.0);
     if (!black_across && !black_down) {
-        // USD's coordinates start at an image's bottom, the atlas's rows at its top.
-        float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
-        // Read through the mip level the coordinates' slopes call for, which the gutter round
-        // each texture in the atlas keeps from blending in its neighbour.
-        texel = atlas.SampleGrad(rectangle.xy + within * rectangle.zw, st_slopes.xy * rectangle.zw,
-                                 st_slopes.zw * rectangle.zw);
+        if (image < MOST_IMAGES) {
+            Sampler2D read = images[NonUniformResourceIndex(image)];
+            uint width;
+            uint height;
+            read.GetDimensions(width, height);
+            // The sampler repeats an image; one that clamps or mirrors is wrapped here. USD's
+            // coordinates start at an image's bottom, its rows at its top.
+            float across = read_mode.z < 0.5 ? st.x : inside_its_edges(wrapped(st.x, read_mode.z), float(width));
+            float down = read_mode.w < 0.5 ? st.y : inside_its_edges(wrapped(st.y, read_mode.w), float(height));
+            // Read through the mip level the coordinates' slopes call for.
+            texel = read.SampleGrad(float2(across, 1.0 - down), st_slopes.xy, st_slopes.zw);
+        } else {
+            // Past the images the shaders read: white, as an image that cannot be read is.
+            texel = float4(1.0, 1.0, 1.0, 1.0);
+        }
     }
     if (read_mode.y > 0.5) {
         texel.rgb = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));

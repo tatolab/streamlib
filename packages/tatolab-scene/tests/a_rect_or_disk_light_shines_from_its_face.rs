@@ -135,8 +135,12 @@ fn a_rect_light_s_image_is_read_into_the_atlas_and_its_record_says_where() {
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let record = record_of(&textures, 0);
     assert_eq!(record[4][3], 1.0, "an eight-bit image is sRGB");
-    assert_eq!(record[6], textures.atlas.rectangles[texture]);
-    assert!(record[6][2] > 0.0 && record[6][3] > 0.0, "{:?}", record[6]);
+    assert_eq!(
+        record[6],
+        [texture as f32, 0.0, 1.0, 0.0],
+        "the record names the image by its index and says the light has one"
+    );
+    assert!(textures.images[texture].path.ends_with("screen.png"));
 }
 
 #[test]
