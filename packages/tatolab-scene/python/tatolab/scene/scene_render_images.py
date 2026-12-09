@@ -121,20 +121,26 @@ class UploadedImages:
     def array(self, gpu: Any, textures: Any) -> "list[Any]":
         """The textures a draw binds for `textures`: its images in the order its records name
         them, up to `MOST_IMAGES`, each uploaded where it is new, or one white texel for a drawing
-        of none. An image no longer read is let go. Raises `RuntimeError` when the GPU refuses a
-        texture, keeping the images uploaded before it."""
+        of none. An image no longer read is let go once every image it reads is uploaded. Raises
+        `RuntimeError` when the GPU refuses a texture, holding the images it held before and none
+        of those it uploaded for `textures`."""
         # Keyed by the stage too: another stage decodes its files afresh, so the same path may
         # hold other texels there.
         keys = [(textures.stage_number, path) for path in textures.image_paths[: _native.DrawingTextures.MOST_IMAGES]]
+        uploaded_now: "dict[tuple[int, str], Any]" = {}
+        try:
+            for index, key in enumerate(keys):
+                if key not in self._by_path and key not in uploaded_now:
+                    uploaded_now[key] = self._upload(gpu, textures, index)
+        except BaseException:
+            # The images held stay held, so the drawing drawn last keeps drawing.
+            for held in uploaded_now.values():
+                held.close()
+            raise
+        self._by_path.update(uploaded_now)
         for key in set(self._by_path) - set(keys):
             self._by_path.pop(key).close()
-        images = []
-        for index, key in enumerate(keys):
-            held = self._by_path.get(key)
-            if held is None:
-                held = self._upload(gpu, textures, index)
-                self._by_path[key] = held
-            images.append(held)
+        images = [self._by_path[key] for key in keys]
         return images or [self._the_white_texel(gpu)]
 
     def _upload(self, gpu: Any, textures: Any, index: int) -> Any:

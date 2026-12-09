@@ -223,7 +223,7 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
             .iter()
             .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
             .map(|spec| spec.count)
-            .sum(),
+            .fold(0, u32::saturating_add),
     )?;
     for stage in descriptor.stages {
         let stage_flag = stage_to_flag(stage.stage);
@@ -238,13 +238,17 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
             }
             GraphicsShaderStage::Vertex => 0,
         };
+        // Saturating: a count past `u32::MAX` is refused as past every limit, never wrapped.
         let reads = ResourcesOneStageReads {
             sampled_textures: read_by_the_stage()
                 .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
                 .map(|spec| spec.count)
-                .sum(),
-            resources: read_by_the_stage().map(|spec| spec.count).sum::<u32>() + colour_attachments,
+                .fold(0, u32::saturating_add),
+            resources: read_by_the_stage()
+                .map(|spec| spec.count)
+                .fold(colour_attachments, u32::saturating_add),
         };
+
         let reflection = reflect_spirv_without_what_rspirv_refuses(stage.spv).map_err(|e| {
             Error::GpuError(format!(
                 "{kernel_kind_label}: failed to reflect SPIR-V for {:?} stage: {e:?}",

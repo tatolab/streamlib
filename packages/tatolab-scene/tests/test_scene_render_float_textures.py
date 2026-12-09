@@ -198,3 +198,20 @@ def test_the_same_path_in_another_stage_is_uploaded_again(tmp_path: Path):
     after = the_bound_images(ctx)[0]
     assert after is not before and before.closed
     assert after.pixels[0, 0].tolist() == [0, 0, 255, 255]
+
+
+def test_a_refused_upload_keeps_the_images_the_last_drawing_reads(tmp_path: Path):
+    plain = a_floor_reading(tmp_path, "plain.png", a_png_texel_of((255, 51, 0, 255)))
+    bright = a_floor_reading(tmp_path, "bright.hdr", a_radiance_hdr_texel_of_four_two_and_one())
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(plain)))
+    each_frame(ctx)
+    held = the_bound_images(ctx)[0]
+
+    ctx.gpu_limited_access.refusing = "rgba16_float"
+    states.waiting.append(SceneState(str(bright)))
+    each_frame(ctx)
+
+    assert ctx.not_ready and "cannot open its scene" in ctx.not_ready[-1]
+    assert not held.closed, "the last drawing's image is held while the new one is refused"
+    assert the_bound_images(ctx)[0] is held
