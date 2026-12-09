@@ -3,7 +3,9 @@
 
 //! `cargo xtask render-score` — the render benchmark's scorer.
 //!
-//! It grades captured frames of the virtual set against the Blender references
+//! With `--suite` it grades every scene of the reference suite, [`reference_suite`], and reports
+//! a row per scene. Without, it grades one scene; by default the virtual set: captured frames
+//! against the Blender references
 //! `scripts/render_virtual_set_reference.json` lists: FLIP, SSIM and LPIPS for each still shot
 //! against Cycles and against EEVEE with the presenter's card left out, and for a moving-camera
 //! clip how much the picture flickers where it should hold still and ColorVideoVDP's JOD. It
@@ -20,6 +22,7 @@ pub mod learned_metrics;
 pub mod moving_clip;
 pub mod picture_scores;
 pub mod reference_set;
+pub mod reference_suite;
 
 use std::path::{Path, PathBuf};
 
@@ -79,15 +82,22 @@ pub struct RenderScoreArguments {
     /// `[{"name": "whole frame", "average_ms": 19.0}, ...]`.
     #[arg(long)]
     node_timings: Option<PathBuf>,
-    /// The reference-set manifest. Defaults to the repository's.
+    /// The reference-set manifest, or with `--suite` the suite's. Defaults to the virtual set's,
+    /// or the repository's suite.
     #[arg(long)]
     manifest: Option<PathBuf>,
-    /// Where downloaded references are kept. Defaults to `target/render-score-references`.
+    /// Where downloaded references are kept, in one directory per scene with `--suite`. Defaults
+    /// to `target/render-score-references`.
     #[arg(long)]
     reference_cache: Option<PathBuf>,
     /// Leave out LPIPS and ColorVideoVDP, which run under `uv` with torch.
     #[arg(long)]
     without_learned_metrics: bool,
+    /// Grade every scene of the reference suite instead of one: `--manifest` names the suite,
+    /// defaulting to `scripts/render_reference_suite.json`, and `--captures` holds one
+    /// directory per scene, as [`reference_suite`] lays out.
+    #[arg(long, conflicts_with_all = ["clip", "frame_times", "node_timings"])]
+    suite: bool,
 }
 
 /// Everything one run measured: the file a PR quotes.
@@ -131,33 +141,81 @@ pub struct NodeTiming {
 
 pub fn run(arguments: RenderScoreArguments) -> Result<()> {
     let repository_root = crate::workspace_root()?;
-    let manifest_path = arguments
-        .manifest
-        .clone()
-        .unwrap_or_else(|| repository_root.join(DEFAULT_MANIFEST));
     let reference_cache = arguments
         .reference_cache
         .clone()
         .unwrap_or_else(|| repository_root.join(DEFAULT_REFERENCE_CACHE));
-    let manifest = ReferenceSetManifest::read(&manifest_path)?;
-    std::fs::create_dir_all(&arguments.out)
-        .with_context(|| format!("creating {}", arguments.out.display()))?;
+    if arguments.suite {
+        let suite_path = arguments
+            .manifest
+            .clone()
+            .unwrap_or_else(|| repository_root.join(reference_suite::DEFAULT_SUITE_MANIFEST));
+        return reference_suite::grade_the_suite(
+            &repository_root,
+            &suite_path,
+            &arguments.captures,
+            &arguments.out,
+            &reference_cache,
+            arguments.without_learned_metrics,
+        )
+        .map(|_| ());
+    }
+    let manifest_path = arguments
+        .manifest
+        .clone()
+        .unwrap_or_else(|| repository_root.join(DEFAULT_MANIFEST));
+    grade_a_scene(
+        &repository_root,
+        &SceneToGrade {
+            manifest: &manifest_path,
+            captures: &arguments.captures,
+            out: &arguments.out,
+            clip: arguments.clip.as_deref(),
+            frame_times: arguments.frame_times.as_deref(),
+            node_timings: arguments.node_timings.as_deref(),
+            reference_cache: &reference_cache,
+            without_learned_metrics: arguments.without_learned_metrics,
+        },
+    )
+    .map(|_| ())
+}
 
-    let graded = grade_the_stills(
-        &manifest,
-        &arguments.captures,
-        &reference_cache,
-        &arguments.out,
-    )?;
-    let moving_clip = arguments
+/// Where one scene's references, captures and run measurements are, and where its grades go.
+pub(crate) struct SceneToGrade<'a> {
+    pub(crate) manifest: &'a Path,
+    pub(crate) captures: &'a Path,
+    pub(crate) out: &'a Path,
+    pub(crate) clip: Option<&'a Path>,
+    pub(crate) frame_times: Option<&'a Path>,
+    pub(crate) node_timings: Option<&'a Path>,
+    pub(crate) reference_cache: &'a Path,
+    pub(crate) without_learned_metrics: bool,
+}
+
+/// Grade one scene's captures against its references, write its `scores.json`, error maps and
+/// contact sheet into its `out`, and print its summary.
+pub(crate) fn grade_a_scene(
+    repository_root: &Path,
+    scene: &SceneToGrade<'_>,
+) -> Result<RenderScoreReport> {
+    let manifest = ReferenceSetManifest::read(scene.manifest)?;
+    std::fs::create_dir_all(scene.out)
+        .with_context(|| format!("creating {}", scene.out.display()))?;
+
+    let graded = grade_the_stills(&manifest, scene.captures, scene.reference_cache, scene.out)?;
+    let moving_clip = scene
         .clip
-        .as_deref()
         .map(|clip_directory| {
-            grade_the_moving_clip(&manifest, clip_directory, graded.extent, &reference_cache)
+            grade_the_moving_clip(
+                &manifest,
+                clip_directory,
+                graded.extent,
+                scene.reference_cache,
+            )
         })
         .transpose()?;
 
-    let learned = if arguments.without_learned_metrics {
+    let learned = if scene.without_learned_metrics {
         None
     } else {
         Some(
@@ -165,14 +223,14 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
                 stills: graded.learned_metrics_stills,
                 clip: moving_clip.as_ref().map(|clip| clip.learned_metrics_clip()),
             }
-            .run(&repository_root, &arguments.out)?,
+            .run(repository_root, scene.out)?,
         )
     };
 
     let report = RenderScoreReport {
         reference_set_manifest_sha256: sha256_hex(
-            &std::fs::read(&manifest_path)
-                .with_context(|| format!("reading {}", manifest_path.display()))?,
+            &std::fs::read(scene.manifest)
+                .with_context(|| format!("reading {}", scene.manifest.display()))?,
         ),
         width: graded.extent.0,
         height: graded.extent.1,
@@ -186,27 +244,25 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
                 .and_then(|learned| learned.clip.as_ref())
                 .map(|clip| clip.color_video_vdp_jod),
         }),
-        frame_times: arguments
+        frame_times: scene
             .frame_times
-            .as_deref()
             .map(|path| FrameTimeSpread::of(&read_json::<Vec<f64>>(path)?))
             .transpose()?,
-        node_timings: arguments
+        node_timings: scene
             .node_timings
-            .as_deref()
             .map(read_json::<Vec<NodeTiming>>)
             .transpose()?
             .unwrap_or_default(),
     };
 
-    let contact_sheet_path = arguments.out.join("contact-sheet.png");
+    let contact_sheet_path = scene.out.join("contact-sheet.png");
     let sheet_rows: Vec<Vec<&Rgba8Image>> = graded
         .contact_sheet_rows
         .iter()
         .map(|row| row.iter().collect())
         .collect();
     contact_sheet(&sheet_rows, CONTACT_SHEET_SHRINK_FACTOR)?.write_png(&contact_sheet_path)?;
-    let scores_path = arguments.out.join("scores.json");
+    let scores_path = scene.out.join("scores.json");
     std::fs::write(&scores_path, serde_json::to_vec_pretty(&report)?)
         .with_context(|| format!("writing {}", scores_path.display()))?;
 
@@ -216,7 +272,7 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
         "contact sheet (Cycles | EEVEE | capture | FLIP vs Cycles): {}",
         contact_sheet_path.display()
     );
-    Ok(())
+    Ok(report)
 }
 
 /// What grading the stills produced.
@@ -253,9 +309,15 @@ fn grade_the_stills(
             capture.pixel_height
         );
         let mask_path = manifest
-            .still(PRESENTER_MASK_KIND, shot, width, height)?
-            .local_copy_in(reference_cache)?;
-        let scored = ScoredPixels::outside_the_presenter_mask(&Rgba8Image::read_png(&mask_path)?);
+            .find_still(PRESENTER_MASK_KIND, shot, width, height)
+            .map(|mask| mask.local_copy_in(reference_cache))
+            .transpose()?;
+        let scored = match &mask_path {
+            Some(mask_path) => {
+                ScoredPixels::outside_the_presenter_mask(&Rgba8Image::read_png(mask_path)?)
+            }
+            None => ScoredPixels::every_pixel(width, height),
+        };
 
         let mut references = Vec::new();
         let mut flip_error_map_against_cycles = None;
@@ -279,7 +341,7 @@ fn grade_the_stills(
                 name: still_name(shot, kind),
                 reference: reference_path,
                 capture: capture_path.clone(),
-                mask: Some(mask_path.clone()),
+                mask: mask_path.clone(),
             });
             if kind == CYCLES_KIND {
                 flip_error_map_against_cycles = Some(scores.flip_error_map);

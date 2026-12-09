@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The virtual set's reference pictures, as `scripts/render_virtual_set_reference.json` lists
-//! them, and the local copy of each one the scorer reads.
+//! One scene's reference pictures, as its manifest lists them (the virtual set's is
+//! `scripts/render_virtual_set_reference.json`), and the local copy of each one the scorer reads.
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,8 @@ pub const CYCLES_KIND: &str = "cycles";
 /// The manifest's kind for an EEVEE picture: the real-time bar.
 pub const EEVEE_KIND: &str = "eevee";
 
-/// The manifest's kind for a shot's presenter mask: white where the presenter's card shows.
+/// The manifest's kind for a shot's presenter mask: white where the presenter's card shows. A
+/// scene with no presenter has none, and every pixel of it is graded.
 pub const PRESENTER_MASK_KIND: &str = "mask";
 
 /// The manifest's shot name for the frames of the moving-camera clip.
@@ -118,17 +119,26 @@ impl ReferenceSetManifest {
         width: u32,
         height: u32,
     ) -> Result<&ReferencePicture> {
-        self.pictures
-            .iter()
-            .find(|picture| {
-                picture.kind == kind
-                    && picture.shot == shot
-                    && picture.frame.is_none()
-                    && (picture.width, picture.height) == (width, height)
-            })
-            .with_context(|| {
-                format!("the manifest has no {kind} picture of the {shot} shot at {width}x{height}")
-            })
+        self.find_still(kind, shot, width, height).with_context(|| {
+            format!("the manifest has no {kind} picture of the {shot} shot at {width}x{height}")
+        })
+    }
+
+    /// The still of `kind` for `shot` at `width × height`, if the manifest rendered one: a
+    /// scene with no presenter has no mask.
+    pub fn find_still(
+        &self,
+        kind: &str,
+        shot: &str,
+        width: u32,
+        height: u32,
+    ) -> Option<&ReferencePicture> {
+        self.pictures.iter().find(|picture| {
+            picture.kind == kind
+                && picture.shot == shot
+                && picture.frame.is_none()
+                && (picture.width, picture.height) == (width, height)
+        })
     }
 
     /// The moving-camera clip's frames of `kind` at `width × height`, in frame order.
