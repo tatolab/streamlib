@@ -185,3 +185,18 @@ fn a_later_archive_unpacks_over_an_earlier_ones_files() {
         "the real desk"
     );
 }
+
+#[test]
+fn a_change_to_where_an_archive_unpacks_or_its_stripping_changes_the_unpacked_record() {
+    let archive = |into: &str, strip_leading_directory| FetchedArchive {
+        url: String::new(),
+        sha256: "8e0c2e57".to_owned(),
+        parts: Vec::new(),
+        into: into.to_owned(),
+        strip_leading_directory,
+    };
+    let record = unpacked_record(&[archive("", false)]);
+    assert_eq!(record, unpacked_record(&[archive("", false)]));
+    assert_ne!(record, unpacked_record(&[archive("", true)]));
+    assert_ne!(record, unpacked_record(&[archive("ALab", false)]));
+}

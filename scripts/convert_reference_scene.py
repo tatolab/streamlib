@@ -29,10 +29,12 @@ import bpy
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 
-#: What `wm.usd_export` is asked for beyond its defaults: textures copied beside the file and
-#: named relative to it, the scene under one root prim the suite's wrapper references.
+#: What `wm.usd_export` is asked for beyond its defaults: textures copied beside the file,
+#: replacing any an earlier conversion left there, and named relative to it, the scene under one
+#: root prim the suite's wrapper references.
 USD_EXPORT_SETTINGS = {
     "export_textures_mode": "NEW",
+    "overwrite_textures": True,
     "relative_paths": True,
     "root_prim_path": "/root",
     "export_materials": True,
@@ -65,13 +67,16 @@ def import_the_source(source):
 
 def resave_the_dds_images_as_png():
     """Save each DDS image as a PNG in a scratch folder and point the image at it, so the export
-    copies the PNG beside the USD."""
+    copies the PNG beside the USD. Each PNG's name carries a hash of its DDS path, so two DDS
+    files sharing a name in different folders stay two textures."""
     folder = Path(tempfile.mkdtemp(prefix="dds-as-png-"))
     resaved = []
     for image in bpy.data.images:
         if not image.filepath.lower().endswith(".dds"):
             continue
-        png = folder / (Path(bpy.path.abspath(image.filepath)).stem + ".png")
+        dds = bpy.path.abspath(image.filepath)
+        path_hash = hashlib.sha256(dds.encode()).hexdigest()[:8]
+        png = folder / f"{Path(dds).stem}-{path_hash}.png"
         # An image the import has not read yet holds no pixels to save; reading it from its DDS
         # has to come before its path names the PNG.
         image.update()

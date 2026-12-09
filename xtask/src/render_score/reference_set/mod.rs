@@ -4,6 +4,7 @@
 //! One scene's reference pictures, as its manifest lists them (the virtual set's is
 //! `scripts/render_virtual_set_reference.json`), and the local copy of each one the scorer reads.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -23,14 +24,18 @@ pub const PRESENTER_MASK_KIND: &str = "mask";
 /// The manifest's shot name for the frames of the moving-camera clip.
 pub const MOVING_CLIP_SHOT: &str = "clip";
 
-/// The part of the manifest the scorer reads: the camera, its shots by name, the moving clip and
-/// every picture.
+/// The part of the manifest the scorer reads: the camera, its shots by name, the moving clip,
+/// every picture, and the engines left out with why.
 #[derive(Debug, Deserialize)]
 pub struct ReferenceSetManifest {
     pub camera: ReferenceCamera,
     pub shots: serde_json::Map<String, serde_json::Value>,
     pub clip: Option<MovingClipPlan>,
     pub pictures: Vec<ReferencePicture>,
+    /// Each engine that could not render the scene, by its kind, with the reason: ALab is too big
+    /// for EEVEE on the rig.
+    #[serde(default)]
+    pub not_rendered: BTreeMap<String, String>,
 }
 
 /// The camera every reference was rendered through.

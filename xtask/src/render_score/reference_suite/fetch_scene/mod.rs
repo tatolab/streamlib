@@ -140,11 +140,7 @@ pub fn fetch_the_scene(repository_root: &Path, scene: &SuiteScene) -> Result<Pat
     std::fs::create_dir_all(&downloads)
         .with_context(|| format!("creating {}", downloads.display()))?;
     let record_path = directory.join(UNPACKED_RECORD);
-    let wanted_record: String = scene
-        .fetch
-        .iter()
-        .map(|archive| format!("{}\n", archive.sha256))
-        .collect();
+    let wanted_record = unpacked_record(&scene.fetch);
     let already_unpacked =
         std::fs::read_to_string(&record_path).is_ok_and(|unpacked| unpacked == wanted_record);
     if !already_unpacked {
@@ -180,6 +176,21 @@ pub fn fetch_the_scene(repository_root: &Path, scene: &SuiteScene) -> Result<Pat
     std::fs::write(&wrapper, wrapper_layer(scene, wrap)?)
         .with_context(|| format!("writing {}", wrapper.display()))?;
     Ok(wrapper)
+}
+
+/// What the scene's directory records once `archives` are unpacked into it: each archive's
+/// SHA-256 with where it goes and whether its leading directory is stripped, so a change to
+/// any of them unpacks the archives again.
+fn unpacked_record(archives: &[FetchedArchive]) -> String {
+    archives
+        .iter()
+        .map(|archive| {
+            format!(
+                "{} into {:?} strip_leading_directory {}\n",
+                archive.sha256, archive.into, archive.strip_leading_directory
+            )
+        })
+        .collect()
 }
 
 /// The archive's local copy under `downloads`, downloaded when it is missing or its bytes do
