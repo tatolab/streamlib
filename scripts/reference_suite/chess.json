@@ -1,0 +1,225 @@
+{
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/reference.json",
+  "blender": {
+    "version": "5.2.2 LTS",
+    "build_hash": "d13f752e3b9c",
+    "build_date": "2026-09-15",
+    "usd": "0.26.3"
+  },
+  "suite_scene": {
+    "name": "chess",
+    "credit": {
+      "title": "A Beautiful Game",
+      "notice": "© 2020, ASWF (MaterialX Project, original model); © 2022, Ed Mackey (conversion to glTF)",
+      "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d733/Models/ABeautifulGame",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/"
+    }
+  },
+  "scene": {
+    "file": "target/reference-scenes/chess/chess.usda",
+    "sha256": "9219929b1545785048ff820a245fd84bbe72303a83140edbbf8604e189304fa0",
+    "import": {
+      "import_lights": true,
+      "light_intensity_scale": 1.0,
+      "scale": 1.0
+    }
+  },
+  "script": {
+    "file": "scripts/render_reference_pictures.py",
+    "sha256": "87772294f56f9ab5e7bd7c5b337cf3a1c571ca975ee215629cc06564c4d11c95"
+  },
+  "camera": {
+    "prim": "/Set/Shot",
+    "focal_length_mm": 35.310001373291016,
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 20.25,
+    "clipping_range": [
+      0.009999999776482582,
+      100.0
+    ]
+  },
+  "shots": {
+    "board": {
+      "pose": {
+        "translate": [
+          0.62,
+          0.42,
+          0.62
+        ],
+        "rotateXYZ": [
+          -23.98,
+          45.0,
+          0.0
+        ]
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        double3 xformOp:translate = (0.62, 0.42, 0.62)\n        float3 xformOp:rotateXYZ = (-23.98, 45, 0)\n    }\n}\n"
+    },
+    "kings": {
+      "pose": {
+        "translate": [
+          0.05,
+          0.1,
+          0.5
+        ],
+        "rotateXYZ": [
+          -2.79,
+          13.13,
+          0.0
+        ],
+        "focalLength": 37.79
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        float focalLength = 37.79\n        double3 xformOp:translate = (0.05, 0.1, 0.5)\n        float3 xformOp:rotateXYZ = (-2.79, 13.13, 0)\n    }\n}\n"
+    }
+  },
+  "clip": null,
+  "presenter_card": null,
+  "restored_after_import": {
+    "dome": {
+      "prim": "/Set/Environment",
+      "texture": "studio_small_09_2k.hdr",
+      "texture_sha256": "36724313c0fc66dab126ff90f081b85a0b1ef47be65eda1417bd20b033f0573f",
+      "strength": 1.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotation_z_degrees": -90.0
+    },
+    "notes": [
+      "/Set/Environment is rebuilt as the world: studio_small_09_2k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned -90 degrees about Z to UsdLux's orientation",
+      "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius",
+      "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 0 lights",
+      "2 blended materials drawn dithered in EEVEE"
+    ]
+  },
+  "lights": {},
+  "colour_management": {
+    "display_device": "sRGB",
+    "view_transform": "Khronos PBR Neutral",
+    "look": "None",
+    "exposure": 0.0,
+    "gamma": 1.0,
+    "dither": 0.0,
+    "file": "PNG, RGB, 8 bit, sRGB"
+  },
+  "engines": {
+    "cycles": {
+      "engine": "CYCLES",
+      "device": "OptiX NVIDIA GeForce RTX 3090",
+      "samples": 1024,
+      "adaptive_sampling": false,
+      "seed": 0,
+      "denoiser": "OPTIX, RGB + albedo + normal",
+      "bounces": {
+        "total": 12,
+        "diffuse": 4,
+        "glossy": 4,
+        "transmission": 12,
+        "transparent": 8
+      },
+      "clamp": {
+        "direct": 0.0,
+        "indirect": 10.0
+      },
+      "caustics": false,
+      "filter_glossy": 1.0,
+      "pixel_filter_width": 1.5
+    },
+    "eevee": {
+      "engine": "BLENDER_EEVEE",
+      "samples": 64,
+      "shadows": {
+        "rays": 2,
+        "steps": 8
+      },
+      "raytracing": "screen, full resolution, denoised",
+      "fast_gi": "global illumination",
+      "pixel_filter_width": 1.5
+    }
+  },
+  "pictures": [
+    {
+      "file": "cycles-board-1280x720.png",
+      "kind": "cycles",
+      "shot": "board",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 8.66,
+      "sha256": "4ef0291faf3b04595515e8877db03b3766d1390b87112e135c7ed6b771178072",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-board-1280x720.png"
+    },
+    {
+      "file": "cycles-board-1920x1080.png",
+      "kind": "cycles",
+      "shot": "board",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 16.82,
+      "sha256": "815abd26010425b659da9c54a5c0d9de3a0b5d8e7d6ed37d9def6a151d3b76c4",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-board-1920x1080.png"
+    },
+    {
+      "file": "cycles-kings-1280x720.png",
+      "kind": "cycles",
+      "shot": "kings",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 11.14,
+      "sha256": "9c43bd70bec61694841503030d101ab0697ad573296e3e27d697f84f8058a18a",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-kings-1280x720.png"
+    },
+    {
+      "file": "cycles-kings-1920x1080.png",
+      "kind": "cycles",
+      "shot": "kings",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 23.27,
+      "sha256": "8726b8f37fb0f7c61cf204c38bb666ae7b18ab9255611b09323814514e76e837",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/cycles-kings-1920x1080.png"
+    },
+    {
+      "file": "eevee-board-1280x720.png",
+      "kind": "eevee",
+      "shot": "board",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 1.68,
+      "sha256": "5855401b4dc4781961b9d2709541d1e422bd858d4de1d28fc927c5b3399468a4",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-board-1280x720.png"
+    },
+    {
+      "file": "eevee-board-1920x1080.png",
+      "kind": "eevee",
+      "shot": "board",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 0.88,
+      "sha256": "0c5b9035893d2325608338f35aa50f6a7b7493551f50d65606b24cfe614a3aac",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-board-1920x1080.png"
+    },
+    {
+      "file": "eevee-kings-1280x720.png",
+      "kind": "eevee",
+      "shot": "kings",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 0.66,
+      "sha256": "1800d81a9af7d4e263cc9c64395ac53b74423983b50f5e4f8bd20374073682f5",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-kings-1280x720.png"
+    },
+    {
+      "file": "eevee-kings-1920x1080.png",
+      "kind": "eevee",
+      "shot": "kings",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 0.9,
+      "sha256": "7c62d39873227ed84f949a45a0da0778a037b25f17f4343ae28fa2b731b22513",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/chess-8e0c2e577529/eevee-kings-1920x1080.png"
+    }
+  ]
+}

@@ -1,0 +1,236 @@
+{
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/reference.json",
+  "blender": {
+    "version": "5.2.2 LTS",
+    "build_hash": "d13f752e3b9c",
+    "build_date": "2026-09-15",
+    "usd": "0.26.3"
+  },
+  "suite_scene": {
+    "name": "bistro",
+    "credit": {
+      "title": "Amazon Lumberyard Bistro (exterior)",
+      "notice": "© 2017 Amazon Lumberyard; from the NVIDIA Open Research Content Archive (ORCA)",
+      "source": "https://developer.nvidia.com/orca/amazon-lumberyard-bistro",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/"
+    }
+  },
+  "scene": {
+    "file": "target/reference-scenes/bistro/bistro.usda",
+    "sha256": "3ae6ad7866b0e916456e35efcaf2a664c099e5287dc46bbb0193ade33ac104fb",
+    "import": {
+      "import_lights": true,
+      "light_intensity_scale": 1.0,
+      "scale": 1.0
+    }
+  },
+  "script": {
+    "file": "scripts/render_reference_pictures.py",
+    "sha256": "87772294f56f9ab5e7bd7c5b337cf3a1c571ca975ee215629cc06564c4d11c95"
+  },
+  "camera": {
+    "prim": "/Set/Shot",
+    "focal_length_mm": 24.440000534057617,
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 20.25,
+    "clipping_range": [
+      0.10000000149011612,
+      1000.0
+    ]
+  },
+  "shots": {
+    "street": {
+      "pose": {
+        "translate": [
+          -29.0,
+          1.7,
+          -18.0
+        ],
+        "rotateXYZ": [
+          3.23,
+          -122.2,
+          0.0
+        ]
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        double3 xformOp:translate = (-29, 1.7, -18)\n        float3 xformOp:rotateXYZ = (3.23, -122.2, 0)\n    }\n}\n"
+    },
+    "terrace": {
+      "pose": {
+        "translate": [
+          -16.0,
+          1.6,
+          -9.0
+        ],
+        "rotateXYZ": [
+          1.67,
+          -112.83,
+          0.0
+        ],
+        "focalLength": 21.71
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        float focalLength = 21.71\n        double3 xformOp:translate = (-16, 1.6, -9)\n        float3 xformOp:rotateXYZ = (1.67, -112.83, 0)\n    }\n}\n"
+    }
+  },
+  "clip": null,
+  "presenter_card": null,
+  "restored_after_import": {
+    "dome": {
+      "prim": "/Set/Environment",
+      "texture": "san_giuseppe_bridge_4k.hdr",
+      "texture_sha256": "5eb82f21bced3f7e901774083cfee1a05fd2bcf22f56ff699f3171c1eec65a50",
+      "strength": 1.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotation_z_degrees": -90.0
+    },
+    "notes": [
+      "/Set/Environment is rebuilt as the world: san_giuseppe_bridge_4k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned -90 degrees about Z to UsdLux's orientation",
+      "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius",
+      "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 0 lights",
+      "132 blended materials drawn dithered in EEVEE"
+    ]
+  },
+  "lights": {
+    "Light": {
+      "type": "SUN",
+      "energy": 12.0,
+      "color": [
+        0.734,
+        0.5828,
+        0.3765
+      ],
+      "angle_degrees": 0.526
+    }
+  },
+  "colour_management": {
+    "display_device": "sRGB",
+    "view_transform": "Khronos PBR Neutral",
+    "look": "None",
+    "exposure": 0.0,
+    "gamma": 1.0,
+    "dither": 0.0,
+    "file": "PNG, RGB, 8 bit, sRGB"
+  },
+  "engines": {
+    "cycles": {
+      "engine": "CYCLES",
+      "device": "OptiX NVIDIA GeForce RTX 3090",
+      "samples": 1024,
+      "adaptive_sampling": false,
+      "seed": 0,
+      "denoiser": "OPTIX, RGB + albedo + normal",
+      "bounces": {
+        "total": 12,
+        "diffuse": 4,
+        "glossy": 4,
+        "transmission": 12,
+        "transparent": 8
+      },
+      "clamp": {
+        "direct": 0.0,
+        "indirect": 10.0
+      },
+      "caustics": false,
+      "filter_glossy": 1.0,
+      "pixel_filter_width": 1.5
+    },
+    "eevee": {
+      "engine": "BLENDER_EEVEE",
+      "samples": 64,
+      "shadows": {
+        "rays": 2,
+        "steps": 8
+      },
+      "raytracing": "screen, full resolution, denoised",
+      "fast_gi": "global illumination",
+      "pixel_filter_width": 1.5
+    }
+  },
+  "pictures": [
+    {
+      "file": "cycles-street-1280x720.png",
+      "kind": "cycles",
+      "shot": "street",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 35.6,
+      "sha256": "513a0795be656bf2aa5ade6caee9fecc153af84c2ebb0978f4df80edbc76ea9a",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-street-1280x720.png"
+    },
+    {
+      "file": "cycles-street-1920x1080.png",
+      "kind": "cycles",
+      "shot": "street",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 74.83,
+      "sha256": "333603bd825489da43be0b0d96a3221bbb5484397b84b6801da0c585132c077a",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-street-1920x1080.png"
+    },
+    {
+      "file": "cycles-terrace-1280x720.png",
+      "kind": "cycles",
+      "shot": "terrace",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 33.4,
+      "sha256": "a9add8cadb10a6d4259110ed3d2518765d45c8fcc56d2d0117485f07893d76c7",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-terrace-1280x720.png"
+    },
+    {
+      "file": "cycles-terrace-1920x1080.png",
+      "kind": "cycles",
+      "shot": "terrace",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 70.93,
+      "sha256": "aaaf0c39bf48a2cd3a76362a7387404b431c16750bafaebe6e599da86e1b49bb",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/cycles-terrace-1920x1080.png"
+    },
+    {
+      "file": "eevee-street-1280x720.png",
+      "kind": "eevee",
+      "shot": "street",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 7.15,
+      "sha256": "6573b9c97b8bc5d5be471372da1a9eef5741bedda6f62e064c93c5669d7e8e51",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-street-1280x720.png"
+    },
+    {
+      "file": "eevee-street-1920x1080.png",
+      "kind": "eevee",
+      "shot": "street",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 5.0,
+      "sha256": "ff7b11a858eb20b8d2dbe1069147e0533f6b9056b545acc02831b87e5cfa292f",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-street-1920x1080.png"
+    },
+    {
+      "file": "eevee-terrace-1280x720.png",
+      "kind": "eevee",
+      "shot": "terrace",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 3.85,
+      "sha256": "f9c087ca197765cfee842293b2cec0bdb0044cfb5c36eca4d5d8aa332332c2b6",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-terrace-1280x720.png"
+    },
+    {
+      "file": "eevee-terrace-1920x1080.png",
+      "kind": "eevee",
+      "shot": "terrace",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 4.15,
+      "sha256": "223bc2ae741155edc4d578f4bafa9af07577cd6125775046a3874977825d0c87",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/bistro-b71629f55a74/eevee-terrace-1920x1080.png"
+    }
+  ]
+}

@@ -90,8 +90,26 @@
       },
       "fetch": [
         {
-          "url": "TBD",
-          "sha256": "TBD"
+          "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/scenes/bistro-b71629f55a74.zip",
+          "sha256": "b71629f55a74cb5dad4d427a2d07addffa553f505fa853c0aabc3917e42915a4",
+          "parts": [
+            {
+              "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/scenes/bistro-b71629f55a74.zip.part0",
+              "sha256": "05e07fee49f514007dbebe9ab431637e47d171b261e0946d4c04e1d792c51180"
+            },
+            {
+              "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/scenes/bistro-b71629f55a74.zip.part1",
+              "sha256": "8c7c415941a1289a5c8c541833427088117efa5606a8fc8195c9f934ba5d76be"
+            },
+            {
+              "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/scenes/bistro-b71629f55a74.zip.part2",
+              "sha256": "8863bbbedc1154643100faa4cb1f18df540aaed48cc6b6f61179b436c5b8bab4"
+            },
+            {
+              "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/scenes/bistro-b71629f55a74.zip.part3",
+              "sha256": "f1f63302db92e848b5223ede63504157698aad6bffdb1042bd81a03b795ac221"
+            }
+          ]
         }
       ],
       "wrap": {
@@ -99,6 +117,11 @@
         "prim": "/root",
         "up_axis": "Z",
         "meters_per_unit": 1.0,
+        "environment": {
+          "texture": "san_giuseppe_bridge_4k.hdr",
+          "intensity": 1.0,
+          "in_scene": true
+        },
         "camera": {
           "focal_length": 24.44,
           "horizontal_aperture": 36.0,

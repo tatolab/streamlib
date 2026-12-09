@@ -57,7 +57,11 @@ fn the_repositorys_suite_credits_every_scene_and_frames_every_fetched_one() {
                     "{} has fewer than two shots",
                     scene.name
                 );
-                if let Some(environment) = &wrap.environment {
+                if let Some(environment) = wrap
+                    .environment
+                    .as_ref()
+                    .filter(|environment| !environment.in_scene)
+                {
                     assert!(
                         root.join(&environment.texture).is_file(),
                         "{}'s environment {} is not in the tree",

@@ -6,7 +6,7 @@
 Scene Render is graded against these pictures. Run it with Blender 5.2:
 
     blender -b --factory-startup --python scripts/render_reference_pictures.py -- OUT_DIR \
-        [--scene NAME]
+        [--scene NAME] [--engine cycles|eevee]
 
 NAME is a scene of `scripts/render_reference_suite.json`, the virtual set by default. A scene
 other than the virtual set is first fetched and wrapped with
@@ -341,6 +341,21 @@ def keep_the_glowing_surfaces_from_lighting(stage, notes):
     notes.append(f"the glowing meshes {kept} show to the camera and cast shadows but light nothing")
 
 
+def dither_the_blended_surfaces(notes):
+    """Draw every blended material dithered. The import blends each material whose opacity is
+    connected, opaque or not, and EEVEE draws a blended surface in a pass of its own, unsorted
+    against its neighbours and without shadows or indirect light: a hedge vanished behind the
+    street. Dithered is depth-tested and lit like any surface; Cycles renders both alike."""
+    dithered = sorted(
+        material.name
+        for material in bpy.data.materials
+        if material.surface_render_method == "BLENDED"
+    )
+    for name in dithered:
+        bpy.data.materials[name].surface_render_method = "DITHERED"
+    notes.append(f"{len(dithered)} blended materials drawn dithered in EEVEE")
+
+
 def the_lights_as_rendered():
     """Every light as Blender renders it, after the import and what is put back."""
     lights = {}
@@ -603,6 +618,20 @@ def main():
         action="store_true",
         help="also render the virtual set's moving clip in EEVEE, with a mask per frame",
     )
+    parser.add_argument(
+        "--engine",
+        choices=("cycles", "eevee"),
+        help="render only this engine, adding its pictures to OUT_DIR/reference.json: a scene"
+        " too big to hold in memory for both is rendered by one Blender per engine",
+    )
+    parser.add_argument(
+        "--not-rendered",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("ENGINE", "REASON"),
+        help="record why an engine's pictures are left out, when it cannot render the scene",
+    )
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
     to_render = SceneToRender(options.scene)
     if options.clip and to_render.clip is None:
@@ -618,6 +647,8 @@ def main():
         engines_to_render = {"cycles": (use_cycles, CYCLES_DRAFT_SAMPLES)}
         first_shot = next(iter(shots))
         shots, resolutions = {first_shot: shots[first_shot]}, RESOLUTIONS[:1]
+    if options.engine:
+        engines_to_render = {options.engine: engines_to_render[options.engine]}
 
     stage = Usd.Stage.Open(str(to_render.usd))
     import_the_set(to_render.usd)
@@ -628,6 +659,7 @@ def main():
     power_the_area_lights(stage, notes)
     if to_render.glowing_surfaces_light_nothing:
         keep_the_glowing_surfaces_from_lighting(stage, notes)
+    dither_the_blended_surfaces(notes)
     lights = the_lights_as_rendered()
     card = add_the_card(stage, to_render.card_prim) if to_render.card_prim else None
     camera_object = bpy.data.objects[Path(CAMERA_PRIM).name]
@@ -739,9 +771,18 @@ def main():
         "lights": lights,
         "colour_management": colour,
         "engines": {**engines, **({"mask": mask} if mask else {})},
+        **({"not_rendered": dict(options.not_rendered)} if options.not_rendered else {}),
         "pictures": pictures,
     }
-    (out / "reference.json").write_text(json.dumps(record, indent=2) + "\n")
+    record_path = out / "reference.json"
+    if options.engine and record_path.is_file():
+        earlier = json.loads(record_path.read_text())
+        rendered_now = {picture["file"] for picture in pictures}
+        record["engines"] = {**earlier["engines"], **record["engines"]}
+        record["pictures"] = [
+            picture for picture in earlier["pictures"] if picture["file"] not in rendered_now
+        ] + pictures
+    record_path.write_text(json.dumps(record, indent=2) + "\n")
 
 
 main()
