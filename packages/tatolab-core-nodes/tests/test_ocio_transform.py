@@ -138,3 +138,10 @@ def test_live_values_past_what_push_constants_hold_are_refused_naming_their_size
     description = ocio_transform.shader_description(OCIO.Config.CreateRaw(), group)
     with pytest.raises(ocio_transform.OcioShaderRefused, match=r"take \d+ bytes, more than the 128"):
         ocio_transform.shader_of(description.getShaderText())
+
+
+def test_a_table_value_past_a_half_float_is_refused_rather_than_uploaded_as_infinity():
+    rows = numpy.array([[[70000.0, 1.0, 1.0, 1.0]]], dtype=numpy.float32)
+    with pytest.raises(ocio_transform.OcioShaderRefused, match="values up to 70000"):
+        ocio_transform.as_table_texels(rows)
+    assert ocio_transform.as_table_texels(numpy.ones((1, 1, 4), dtype=numpy.float32)).dtype == numpy.float16

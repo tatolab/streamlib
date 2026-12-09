@@ -140,9 +140,13 @@ impl HostVulkanTexture {
     /// [`Self::image_view_of_layer_and_level`].
     pub fn image_view_of_level(&self, level: u32) -> Result<vk::ImageView> {
         if !self.shape.is_flat() {
+            let what = if self.shape == crate::core::rhi::TextureShape::Cube {
+                "a cube without naming one of its six faces"
+            } else {
+                "a volume without naming one of its slices"
+            };
             return Err(Error::GpuError(format!(
-                "Cannot create a view of mip level {level} of a cube or a volume without naming \
-                 one of its faces or slices"
+                "Cannot create a view of mip level {level} of {what}"
             )));
         }
         self.image_view_of_layer_and_level(0, level)

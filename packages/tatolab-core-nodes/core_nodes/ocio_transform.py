@@ -244,10 +244,25 @@ def shader_description(config: Any, transform: Any) -> Any:
     return description
 
 
+def as_table_texels(rows: numpy.ndarray) -> numpy.ndarray:
+    """A table's rows as the 16-bit floats it is uploaded in. Raises `OcioShaderRefused` for a
+    value past what a 16-bit float holds, which the upload would turn into infinity."""
+    with numpy.errstate(over="ignore"):
+        halves = rows.astype(numpy.float16)
+    if not numpy.isfinite(halves).all():
+        largest = float(numpy.abs(rows[numpy.isfinite(rows)]).max(initial=0.0))
+        raise OcioShaderRefused(
+            f"the transform's lookup table holds values up to {largest:g}, past the "
+            f"{float(numpy.finfo(numpy.float16).max):g} the table's 16-bit floats hold"
+        )
+    return halves
+
+
 def _write_rows(table_texture: Any, rows: numpy.ndarray) -> None:
+    halves = as_table_texels(rows)
     table_texture.lock(read_only=False)
     try:
-        table_texture.as_numpy()[: rows.shape[0], : rows.shape[1]] = rows.astype(numpy.float16)
+        table_texture.as_numpy()[: rows.shape[0], : rows.shape[1]] = halves
     finally:
         table_texture.unlock()
 

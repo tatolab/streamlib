@@ -158,6 +158,10 @@ pub struct HostVulkanDevice {
     /// The most samples an anisotropic kernel sampler may take, 1 when the
     /// device serves no anisotropic filtering.
     sampler_anisotropy_limit: u32,
+    /// Whether the device draws into a volume's slices through 2D views of its
+    /// 3D image: always, but on a portability implementation only with
+    /// imageView2DOn3DImage.
+    serves_2d_views_of_3d_images: bool,
     compute_queue_family_index: Option<u32>,
     compute_queue: Option<vk::Queue>,
     /// VMA allocator for all GPU memory allocation. Option for controlled drop order.

@@ -144,3 +144,37 @@ fn a_volume_without_its_depth_and_a_depth_without_a_volume_are_refused() {
         "{no_volume}"
     );
 }
+
+/// A volume of one slice is still drawn through a 2D view of that slice, never
+/// its whole 3D view, which no pass may draw into.
+#[test]
+fn a_volume_of_one_slice_is_drawn_into_through_a_view_of_the_slice() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_volume_of_one_slice: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let volume = match acquire_volume(
+        &sandbox,
+        &registry,
+        Some(1),
+        Some(EscalateRequestAcquireTextureShape::Volume),
+    ) {
+        EscalateResponse::Ok(ok) => ok.handle_id,
+        other => panic!("acquiring a one-slice volume failed: {other:?}"),
+    };
+    let mut paint = register_from_slang("reg-paint-one-slice", PAINT_THE_SLICE_FRAGMENT_SLANG);
+    paint.push_constant_size = 4;
+    paint.push_constant_stages = 2;
+    let paint_id = register_graphics_kernel_or_panic(&sandbox, &registry, paint).handle_id;
+    let mut run = make_run_req("paint-the-one-slice", &paint_id, &volume);
+    run.color_target_array_layers = vec![0];
+    run.extent_width = SIDE;
+    run.extent_height = SIDE;
+    run.push_constants_hex = hex_of(&1u32.to_le_bytes());
+    let response = draw(&sandbox, &registry, run);
+    assert!(
+        matches!(response, EscalateResponse::Ok(_)),
+        "painting the one slice failed: {response:?}"
+    );
+}

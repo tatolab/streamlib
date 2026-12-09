@@ -253,14 +253,15 @@ unsafe impl Send for HostVulkanTexture {}
 unsafe impl Sync for HostVulkanTexture {}
 
 /// The empty single-level view cache a texture of `mip_level_count` levels
-/// and `array_layer_count` layers starts with: one slot per level of each
-/// layer, none for a flat one-level texture.
+/// and `shape` starts with: one slot per level of each face or slice, none for
+/// a flat one-level texture, whose whole view is its only one. A volume of one
+/// slice still has its slot: its whole view is 3D, which no pass draws into.
 fn level_view_slots_for(
     mip_level_count: u32,
-    array_layer_count: u32,
+    shape: crate::core::rhi::TextureShape,
 ) -> Box<[OnceLock<vk::ImageView>]> {
-    let slot_count = mip_level_count * array_layer_count;
-    if slot_count <= 1 {
+    let slot_count = mip_level_count * shape.drawable_layer_count();
+    if slot_count <= 1 && shape.is_flat() {
         return Box::new([]);
     }
     (0..slot_count).map(|_| OnceLock::new()).collect()

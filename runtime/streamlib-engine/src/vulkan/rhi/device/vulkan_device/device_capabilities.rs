@@ -122,6 +122,12 @@ impl HostVulkanDevice {
         &self.texture_array_support
     }
 
+    /// Whether a volume texture can be made: its slices are drawn through 2D
+    /// views of its 3D image.
+    pub(crate) fn serves_2d_views_of_3d_images(&self) -> bool {
+        self.serves_2d_views_of_3d_images
+    }
+
     /// The most samples an anisotropic kernel sampler may take, 1 when the
     /// device serves no anisotropic filtering.
     pub(crate) fn sampler_anisotropy_limit(&self) -> u32 {
