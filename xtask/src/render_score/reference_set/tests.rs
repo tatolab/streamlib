@@ -101,3 +101,18 @@ fn the_clips_camera_eases_from_its_start_to_its_end_pose() {
     assert!((quarter.rotate_xyz_degrees[1] - (-4.0 + 8.0 * 0.15625)).abs() < 1e-12);
     assert_eq!(clip.pose_at(2).translate, [0.5, 1.0, 4.0]);
 }
+
+#[test]
+fn the_engines_a_manifest_left_out_are_read_with_their_reason() {
+    assert!(manifest().not_rendered.is_empty());
+    let alab: ReferenceSetManifest = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/reference_suite/alab.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(alab.not_rendered.contains_key(EEVEE_KIND));
+    assert!(alab.find_still(EEVEE_KIND, "lab", 1280, 720).is_none());
+    assert!(alab.find_still(CYCLES_KIND, "lab", 1280, 720).is_some());
+}

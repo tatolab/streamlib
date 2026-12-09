@@ -319,9 +319,13 @@ fn grade_the_stills(
             None => ScoredPixels::every_pixel(width, height),
         };
 
-        let mut references = Vec::new();
+        let mut cycles = None;
+        let mut eevee = None;
         let mut flip_error_map_against_cycles = None;
         for kind in GRADING_REFERENCE_KINDS {
+            if kind != CYCLES_KIND && manifest.not_rendered.contains_key(kind) {
+                continue;
+            }
             let reference_path = manifest
                 .still(kind, shot, width, height)?
                 .local_copy_in(reference_cache)?;
@@ -345,14 +349,24 @@ fn grade_the_stills(
             });
             if kind == CYCLES_KIND {
                 flip_error_map_against_cycles = Some(scores.flip_error_map);
+                cycles = Some(reference);
+            } else {
+                eevee = Some(reference);
             }
-            references.push(reference);
         }
-        let [cycles, eevee]: [Rgba8Image; 2] = references
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("a shot is graded against exactly two references"))?;
+        let cycles = cycles
+            .ok_or_else(|| anyhow::anyhow!("the {shot} shot was not graded against Cycles"))?;
         let flip_error_map = flip_error_map_against_cycles
             .ok_or_else(|| anyhow::anyhow!("the {shot} shot was not graded against Cycles"))?;
+        // An engine the manifest left out shows as a black picture in its column.
+        let eevee = match eevee {
+            Some(eevee) => eevee,
+            None => Rgba8Image::from_rgba_bytes(
+                width,
+                height,
+                vec![0; width as usize * height as usize * 4],
+            )?,
+        };
         graded
             .contact_sheet_rows
             .push([cycles, eevee, capture, flip_error_map]);

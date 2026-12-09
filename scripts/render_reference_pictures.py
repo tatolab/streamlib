@@ -597,6 +597,25 @@ def render(scene, width, height, path):
     return time.monotonic() - started
 
 
+def refuse_an_earlier_record_of_another_render(earlier, to_render):
+    """Stop before rendering when OUT_DIR's record is of another scene file, script or set of
+    shots: one engine's pictures join another's only when both rendered the same thing."""
+    differences = [
+        what
+        for what, then, now in (
+            ("scene", earlier["scene"]["sha256"], sha256_of(to_render.usd)),
+            ("script", earlier["script"]["sha256"], sha256_of(__file__)),
+            ("shots", sorted(earlier["shots"]), sorted(to_render.shots)),
+        )
+        if then != now
+    ]
+    if differences:
+        raise SystemExit(
+            f"the reference.json already in OUT_DIR records another {', '.join(differences)}:"
+            " render into an empty folder, or render every engine again"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="render_reference_pictures.py",
@@ -633,11 +652,18 @@ def main():
         help="record why an engine's pictures are left out, when it cannot render the scene",
     )
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
+    if options.draft and options.engine == "eevee":
+        parser.error("--draft renders Cycles alone, so it cannot go with --engine eevee")
     to_render = SceneToRender(options.scene)
     if options.clip and to_render.clip is None:
         raise SystemExit(f"{to_render.name} has no moving clip")
     out = options.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    record_path = out / "reference.json"
+    earlier = None
+    if options.engine and record_path.is_file():
+        earlier = json.loads(record_path.read_text())
+        refuse_an_earlier_record_of_another_render(earlier, to_render)
     engines_to_render = {
         "cycles": (use_cycles, CYCLES_SAMPLES),
         "eevee": (use_eevee, EEVEE_SAMPLES),
@@ -774,14 +800,23 @@ def main():
         **({"not_rendered": dict(options.not_rendered)} if options.not_rendered else {}),
         "pictures": pictures,
     }
-    record_path = out / "reference.json"
-    if options.engine and record_path.is_file():
-        earlier = json.loads(record_path.read_text())
+    if earlier is not None:
         rendered_now = {picture["file"] for picture in pictures}
         record["engines"] = {**earlier["engines"], **record["engines"]}
         record["pictures"] = [
             picture for picture in earlier["pictures"] if picture["file"] not in rendered_now
         ] + pictures
+        not_rendered = {
+            engine: reason
+            for engine, reason in {
+                **earlier.get("not_rendered", {}),
+                **dict(options.not_rendered),
+            }.items()
+            if engine not in record["engines"]
+        }
+        record.pop("not_rendered", None)
+        if not_rendered:
+            record["not_rendered"] = not_rendered
     record_path.write_text(json.dumps(record, indent=2) + "\n")
 
 
