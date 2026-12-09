@@ -523,3 +523,245 @@ fn test_ring_texture_lifecycle() {
     drop(t1);
     println!("Ring textures dropped cleanly");
 }
+
+/// A node output pool's worth of 1080p DMA-BUF render targets, each cleared
+/// to its own colour and imported onto a consumer device that holds every
+/// import at once — as the encoder's per-slot import cache does — reads
+/// back on the consumer as the exporter wrote it, never as zeros.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter_wrote_it() {
+    use std::os::fd::{FromRawFd as _, OwnedFd};
+
+    use super::opaque_fd_export_and_import_tests::{
+        submit_one_shot_commands_and_wait, whole_colour_image_barrier,
+    };
+    use crate::vulkan::rhi::HostVulkanBuffer;
+    use crate::vulkan::rhi::device::drm_modifier_probe::fourcc;
+    use streamlib_consumer_rhi::{
+        ConsumerVulkanBuffer, ConsumerVulkanDevice, ConsumerVulkanTexture,
+    };
+
+    const WIDTH: u32 = 1920;
+    const HEIGHT: u32 = 1080;
+    const POOL_SLOTS: u8 = 32;
+    const READBACK_BYTE_SIZE: u64 = WIDTH as u64 * HEIGHT as u64 * 4;
+
+    let device = match HostVulkanDevice::new() {
+        Ok(d) => d,
+        Err(e) => {
+            println!("Skipping — no Vulkan device: {e}");
+            return;
+        }
+    };
+    let modifiers = device
+        .drm_modifier_table()
+        .rt_modifiers(fourcc::DRM_FORMAT_ABGR8888)
+        .to_vec();
+    if skip_unless_this_machine_has(
+        RigOnlyCapability::DmaBufModifiers,
+        !modifiers.is_empty() && device.dma_buf_image_pool_tiled().is_some(),
+    ) {
+        return;
+    }
+    let consumer_device = match ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
+        device.physical_device_uuid(),
+    ) {
+        Ok(d) => Arc::new(d),
+        Err(e) => {
+            println!("Skipping - ConsumerVulkanDevice unavailable: {e}");
+            return;
+        }
+    };
+
+    let readback_exported_by_the_host =
+        HostVulkanBuffer::new_opaque_fd_export(&device, READBACK_BYTE_SIZE)
+            .expect("a host-visible readback buffer the host exports");
+    let readback_fd = readback_exported_by_the_host
+        .export_opaque_fd_memory()
+        .expect("the readback buffer's fd");
+    let readback_on_the_consumer =
+        ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+            &consumer_device,
+            // SAFETY: a fresh fd the export just returned; nothing else holds it.
+            unsafe { OwnedFd::from_raw_fd(readback_fd) },
+            READBACK_BYTE_SIZE as vk::DeviceSize,
+            readback_exported_by_the_host
+                .vma_allocation_memory_type_index()
+                .expect("the readback buffer states its memory type index"),
+        )
+        .expect("the readback buffer imports onto the consumer");
+
+    let descriptor = TextureDescriptor::new(WIDTH, HEIGHT, TextureFormat::Rgba8Unorm).with_usage(
+        TextureUsages::RENDER_ATTACHMENT
+            | TextureUsages::TEXTURE_BINDING
+            | TextureUsages::COPY_SRC
+            | TextureUsages::COPY_DST,
+    );
+    let slot_colour = |slot: u8| [slot.wrapping_mul(7).wrapping_add(40), 200, 255 - slot, 255];
+    let mut held_pool = Vec::new();
+    for slot in 0..POOL_SLOTS {
+        let exported =
+            HostVulkanTexture::new_render_target_dma_buf(&device, &descriptor, &modifiers)
+                .expect("a DMA-BUF render target");
+        let exported_image = exported.image().expect("an allocated image");
+        let [red, green, blue, alpha] = slot_colour(slot).map(|channel| f32::from(channel) / 255.0);
+        submit_one_shot_commands_and_wait(
+            device.device(),
+            device.queue(),
+            device.queue_family_index(),
+            |command_buffer| unsafe {
+                device.device().cmd_pipeline_barrier(
+                    command_buffer,
+                    vk::PipelineStageFlags::TOP_OF_PIPE,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[] as &[vk::MemoryBarrier],
+                    &[] as &[vk::BufferMemoryBarrier],
+                    &[whole_colour_image_barrier(
+                        exported_image,
+                        vk::ImageLayout::UNDEFINED,
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    )],
+                );
+                device.device().cmd_clear_color_image(
+                    command_buffer,
+                    exported_image,
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    &vk::ClearColorValue {
+                        float32: [red, green, blue, alpha],
+                    },
+                    &[vk::ImageSubresourceRange::builder()
+                        .aspect_mask(vk::ImageAspectFlags::COLOR)
+                        .level_count(1)
+                        .layer_count(1)
+                        .build()],
+                );
+                device.device().cmd_pipeline_barrier(
+                    command_buffer,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::DependencyFlags::empty(),
+                    &[] as &[vk::MemoryBarrier],
+                    &[] as &[vk::BufferMemoryBarrier],
+                    &[whole_colour_image_barrier(
+                        exported_image,
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                    )],
+                );
+            },
+        );
+        let plane_layout = exported
+            .dma_buf_plane_layout()
+            .expect("the render target's plane layout");
+        let (plane_offsets, plane_strides): (Vec<u64>, Vec<u64>) = plane_layout.into_iter().unzip();
+        let memory_fd = exported
+            .export_dma_buf_fd()
+            .expect("the render target's DMA-BUF");
+        let imported = ConsumerVulkanTexture::import_render_target_dma_buf(
+            &consumer_device,
+            &[memory_fd],
+            &plane_offsets,
+            &plane_strides,
+            exported.chosen_drm_format_modifier(),
+            WIDTH,
+            HEIGHT,
+            TextureFormat::Rgba8Unorm,
+            exported.vma_allocation_size(),
+        )
+        .unwrap_or_else(|failure| panic!("slot {slot} imports onto the consumer: {failure}"));
+        held_pool.push((slot, exported, imported));
+    }
+
+    let mut slots_read_back_wrong = Vec::new();
+    for (slot, _exported, imported) in &held_pool {
+        imported
+            .acquire_from_foreign_layout(
+                streamlib_consumer_rhi::VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            )
+            .expect("the consumer acquires the image");
+        let consumer = consumer_device.device();
+        submit_one_shot_commands_and_wait(
+            consumer,
+            consumer_device.queue(),
+            consumer_device.queue_family_index(),
+            |command_buffer| unsafe {
+                consumer.cmd_pipeline_barrier(
+                    command_buffer,
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[] as &[vk::MemoryBarrier],
+                    &[] as &[vk::BufferMemoryBarrier],
+                    &[whole_colour_image_barrier(
+                        imported.image(),
+                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    )],
+                );
+                consumer.cmd_copy_image_to_buffer(
+                    command_buffer,
+                    imported.image(),
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    readback_on_the_consumer.buffer(),
+                    &[vk::BufferImageCopy::builder()
+                        .image_subresource(
+                            vk::ImageSubresourceLayers::builder()
+                                .aspect_mask(vk::ImageAspectFlags::COLOR)
+                                .layer_count(1)
+                                .build(),
+                        )
+                        .image_extent(vk::Extent3D {
+                            width: WIDTH,
+                            height: HEIGHT,
+                            depth: 1,
+                        })
+                        .build()],
+                );
+                consumer.cmd_pipeline_barrier(
+                    command_buffer,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::DependencyFlags::empty(),
+                    &[] as &[vk::MemoryBarrier],
+                    &[] as &[vk::BufferMemoryBarrier],
+                    &[whole_colour_image_barrier(
+                        imported.image(),
+                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                    )],
+                );
+            },
+        );
+        // SAFETY: the copy above completed, and the readback buffer is the
+        // host's own host-visible coherent export of the same memory.
+        let read_back = unsafe {
+            std::slice::from_raw_parts(
+                readback_exported_by_the_host.mapped_ptr(),
+                READBACK_BYTE_SIZE as usize,
+            )
+        };
+        let expected = slot_colour(*slot);
+        let (pixels_read_back, _) = read_back.as_chunks::<4>();
+        let pixels_read_back_wrong = pixels_read_back
+            .iter()
+            .filter(|pixel| **pixel != expected)
+            .count();
+        if pixels_read_back_wrong > 0 {
+            slots_read_back_wrong.push(format!(
+                "slot {slot}: {pixels_read_back_wrong} of {} pixels differ from {expected:?}, \
+                 first pixel {:?}",
+                WIDTH * HEIGHT,
+                &read_back[..4]
+            ));
+        }
+    }
+    assert!(
+        slots_read_back_wrong.is_empty(),
+        "every held import must read back the exporter's pixels: {slots_read_back_wrong:#?}"
+    );
+}

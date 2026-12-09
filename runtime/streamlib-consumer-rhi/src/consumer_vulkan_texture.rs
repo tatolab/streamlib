@@ -201,11 +201,12 @@ impl ConsumerVulkanTexture {
         // VkBindImagePlaneMemoryInfo is added when a multi-plane
         // consumer surfaces.
         let memory = vulkan_device
-            .import_dma_buf_memory(
+            .import_dma_buf_memory_dedicated_to_image(
                 fds[0],
                 alloc_size,
                 mem_requirements.memory_type_bits,
                 vk::MemoryPropertyFlags::DEVICE_LOCAL,
+                image,
             )
             .inspect_err(|_| {
                 unsafe { device.destroy_image(image, None) };

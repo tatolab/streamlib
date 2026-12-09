@@ -62,6 +62,45 @@ impl ConsumerVulkanDevice {
         memory_type_bits: u32,
         preferred_flags: vk::MemoryPropertyFlags,
     ) -> Result<vk::DeviceMemory> {
+        self.import_dma_buf_memory_dedicated_to(
+            fd,
+            allocation_size,
+            memory_type_bits,
+            preferred_flags,
+            None,
+        )
+    }
+
+    /// [`Self::import_dma_buf_memory`] imported dedicated to `image`, the
+    /// image it will bind. Same fd ownership rules.
+    ///
+    /// An image import that is not dedicated binds as a plain allocation,
+    /// and on NVIDIA some such imports sample as all zeros.
+    pub fn import_dma_buf_memory_dedicated_to_image(
+        &self,
+        fd: i32,
+        allocation_size: vk::DeviceSize,
+        memory_type_bits: u32,
+        preferred_flags: vk::MemoryPropertyFlags,
+        image: vk::Image,
+    ) -> Result<vk::DeviceMemory> {
+        self.import_dma_buf_memory_dedicated_to(
+            fd,
+            allocation_size,
+            memory_type_bits,
+            preferred_flags,
+            Some(image),
+        )
+    }
+
+    fn import_dma_buf_memory_dedicated_to(
+        &self,
+        fd: i32,
+        allocation_size: vk::DeviceSize,
+        memory_type_bits: u32,
+        preferred_flags: vk::MemoryPropertyFlags,
+        dedicated_to_image: Option<vk::Image>,
+    ) -> Result<vk::DeviceMemory> {
         self.refuse_unless_device_extension_is_enabled(
             "ConsumerVulkanDevice::import_dma_buf_memory",
             vk::EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION,
@@ -73,12 +112,18 @@ impl ConsumerVulkanDevice {
             .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
             .fd(fd)
             .build();
+        let mut dedicated_allocation_info = vk::MemoryDedicatedAllocateInfo::builder()
+            .image(dedicated_to_image.unwrap_or_default())
+            .build();
 
-        let alloc_info = vk::MemoryAllocateInfo::builder()
+        let mut alloc_info_builder = vk::MemoryAllocateInfo::builder()
             .allocation_size(allocation_size)
             .memory_type_index(memory_type_index)
-            .push_next(&mut import_info)
-            .build();
+            .push_next(&mut import_info);
+        if dedicated_to_image.is_some() {
+            alloc_info_builder = alloc_info_builder.push_next(&mut dedicated_allocation_info);
+        }
+        let alloc_info = alloc_info_builder.build();
 
         let memory = unsafe { self.device.allocate_memory(&alloc_info, None) }.map_err(|e| {
             ConsumerRhiError::Gpu(format!(
