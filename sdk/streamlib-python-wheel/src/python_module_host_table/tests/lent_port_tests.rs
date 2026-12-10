@@ -496,6 +496,31 @@ fn groups_native_code_declares_given_up_reach_the_next_reader_as_lost_since_its_
     );
 }
 
+/// The module SDK numbers and names every texture format as the engine does, and holds the same
+/// ones 8 bits a channel, as an 8-bit display input refuses the rest.
+///
+/// Fail-without-fix: add a format to the engine alone, or mark it 8-bit in one list only, and
+/// the two disagree here.
+#[test]
+fn the_module_sdk_numbers_names_and_sizes_every_texture_format_as_the_engine_does() {
+    use streamlib::sdk::rhi::TextureFormat;
+    use tatolab_module_sdk::ModuleHostImageFrame;
+
+    for format in TextureFormat::EVERY_FORMAT {
+        let value = format as u32;
+        assert_eq!(
+            ModuleHostImageFrame::wire_name_of_the_texture_format(value),
+            Some(format.wire_name())
+        );
+        assert_eq!(
+            ModuleHostImageFrame::texture_format_is_8_bit(value),
+            Some(format.is_8_bit_per_channel()),
+            "{}",
+            format.wire_name()
+        );
+    }
+}
+
 /// The module SDK writes the module-facing half of the descriptor wire layout
 /// the engine's own types write; the two agree byte for byte.
 #[test]
@@ -564,13 +589,15 @@ fn the_module_sdks_descriptors_lay_out_as_the_engines() {
         matrix: 6,
         range: 0,
     };
+    // A colour space named, so its two bytes are laid out alike too.
+    const ACESCG_ID: u16 = 13;
     let engine_image_frame = DataChannelPayloadDescriptor::image_frame(ImageFrameDescriptorBody {
         slot,
         width: 640,
         height: 360,
         format: 7,
         colour,
-        colour_space: 0,
+        colour_space: ACESCG_ID,
     });
     let engine_slot = DataChannelPayloadDescriptor::gpu_pool_slot_frame(slot);
     let module_image_frame = ModuleHostImageFrame {
@@ -583,6 +610,7 @@ fn the_module_sdks_descriptors_lay_out_as_the_engines() {
             matrix: 6,
             range: 0,
         },
+        colour_space: ACESCG_ID,
     }
     .payload_descriptor_in_the_slot(&ModuleHostTablePayloadDescriptor {
         kind: engine_slot.kind,

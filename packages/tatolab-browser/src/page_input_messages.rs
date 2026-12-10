@@ -78,8 +78,8 @@ impl PageInputAudioBlock {
 mod tests {
     use super::*;
     use tatolab_module_sdk::{
-        ModuleHostChannelsBlockSampleType, ModuleHostImageFrameH273Colour,
-        records_message_payload_descriptor,
+        MODULE_HOST_NO_COLOUR_SPACE, ModuleHostChannelsBlockSampleType,
+        ModuleHostImageFrameH273Colour, records_message_payload_descriptor,
     };
 
     #[test]
@@ -119,6 +119,7 @@ mod tests {
                 matrix: 0,
                 range: 1,
             },
+            colour_space: MODULE_HOST_NO_COLOUR_SPACE,
         }
         .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
         .unwrap();

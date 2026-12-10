@@ -4,6 +4,7 @@
 //! The Image frame a `BrowserSource` publishes on `video`: a painted page named
 //! by its output-pool slot, in sRGB.
 
+use tatolab_module_sdk::colour_space_names::{AN_8_BIT_PICTURE_S_COLOUR_SPACE, ColourSpaceName};
 use tatolab_module_sdk::{
     ModuleHostImageFrame, ModuleHostImageFrameH273Colour, ModuleHostSurface,
     ModuleHostTablePayloadDescriptor,
@@ -18,6 +19,9 @@ pub const PAINTED_PAGE_H273_COLOUR: ModuleHostImageFrameH273Colour =
         matrix: 0,
         range: 1,
     };
+
+/// The colour space a painted page names: sRGB, for a display.
+pub const PAINTED_PAGE_COLOUR_SPACE: &ColourSpaceName = AN_8_BIT_PICTURE_S_COLOUR_SPACE;
 
 /// The Image frame descriptor of `painted_frame_texture`, an output-pool
 /// texture of `texture_format_wire_name`.
@@ -38,6 +42,7 @@ pub fn image_frame_payload_descriptor_of_a_painted_page(
         height,
         texture_format,
         colour: PAINTED_PAGE_H273_COLOUR,
+        colour_space: PAINTED_PAGE_COLOUR_SPACE.id,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())
