@@ -266,12 +266,15 @@ pub fn drawn_head_occluder(
         None => [0.0; 3],
     };
     let (positions, normals) = head_occluder_corners(centre, radii);
-    let texture_coordinates = vec![[0.0; 2]; positions.len()];
     Ok(DrawnMesh {
         path: prim.path().to_string(),
         world: world_transform(stage, prim.path())?,
-        tangents: super::generated_tangents(&positions, &normals, &texture_coordinates),
-        texture_coordinates: texture_coordinates.into(),
+        // It maps no texture.
+        tangents: normals
+            .iter()
+            .map(|&normal| super::tangent_perpendicular_to(normal))
+            .collect(),
+        texture_coordinates: vec![[0.0; 2]; positions.len()].into(),
         positions: positions.into(),
         normals: normals.into(),
         material: None,

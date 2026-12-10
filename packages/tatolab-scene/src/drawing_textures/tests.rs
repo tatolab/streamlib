@@ -33,7 +33,7 @@ fn a_drawing() -> SceneDrawing {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
             normals: vec![[0.0, 0.0, 1.0]; 3].into(),
             texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
-            tangents: vec![[1.0, 0.0, 0.0, 1.0]; 3].into(),
+            tangents: vec![FLAT_GRID_TANGENT; 3].into(),
             material: Some(0),
             display_color: [0.5, 0.5, 0.5],
             double_sided: true,

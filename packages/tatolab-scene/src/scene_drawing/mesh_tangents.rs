@@ -12,12 +12,23 @@ use std::sync::Arc;
 /// corner's normal, and its `w` `1` where `t` runs along the normal crossed with it and `-1`
 /// where it runs the other way. `positions`, `normals` and `texture_coordinates` hold three
 /// corners a triangle; a corner whose triangle maps no area of its texture takes a tangent at a
-/// right angle to its normal.
+/// right angle to its normal. Only the whole triangles all three hold are read.
 pub fn generated_tangents(
     positions: &[[f32; 3]],
     normals: &[[f32; 3]],
     texture_coordinates: &[[f32; 2]],
 ) -> Arc<[[f32; 4]]> {
+    let corners = positions
+        .len()
+        .min(normals.len())
+        .min(texture_coordinates.len())
+        / 3
+        * 3;
+    let (positions, normals, texture_coordinates) = (
+        &positions[..corners],
+        &normals[..corners],
+        &texture_coordinates[..corners],
+    );
     let mut triangles = Triangles {
         positions,
         normals,
@@ -41,8 +52,13 @@ fn usable_or_perpendicular(tangent: [f32; 4], normal: [f32; 3]) -> [f32; 4] {
     if length_squared.is_finite() && length_squared > 1e-12 && w.is_finite() {
         return [x, y, z, if w < 0.0 { -1.0 } else { 1.0 }];
     }
+    tangent_perpendicular_to(normal)
+}
+
+/// A tangent at a right angle to `normal`, for a surface that maps no texture: `normal` crossed
+/// with +X, or with +Y where it lies nearly along X.
+pub fn tangent_perpendicular_to(normal: [f32; 3]) -> [f32; 4] {
     let [nx, ny, nz] = normal;
-    // Cross the normal with whichever axis it leans least along.
     let [px, py, pz] = if nx.abs() < 0.9 {
         [0.0, nz, -ny]
     } else {

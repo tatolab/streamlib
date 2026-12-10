@@ -27,7 +27,7 @@ fn a_face_filter_drawing(camera: Option<DrawnCamera>) -> SceneDrawing {
         positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
         normals: vec![[0.0, 0.0, 1.0]; 3].into(),
         texture_coordinates: vec![[0.0; 2]; 3].into(),
-        tangents: vec![[1.0, 0.0, 0.0, 1.0]; 3].into(),
+        tangents: vec![FLAT_GRID_TANGENT; 3].into(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,

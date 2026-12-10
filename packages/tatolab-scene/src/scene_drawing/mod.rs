@@ -29,7 +29,7 @@ pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
-pub use mesh_tangents::generated_tangents;
+pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, transform_time_span, world_transform,

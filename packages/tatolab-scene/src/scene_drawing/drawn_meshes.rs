@@ -234,7 +234,8 @@ fn mesh_triangles(
     let mut positions = Vec::new();
     let mut corner_normals = Vec::new();
     let mut corner_coordinates = Vec::new();
-    let mut corner_tangents = Vec::new();
+    // Each corner's authored tangent, where the mesh authors any.
+    let mut corner_tangents = tangents.as_ref().map(|_| Vec::new());
     let mut corner_points = Vec::new();
     let mut first_corner = 0usize;
     for (face, &count) in counts.iter().enumerate() {
@@ -266,7 +267,7 @@ fn mesh_triangles(
                     .as_ref()
                     .and_then(|coordinates| coordinates.at(face, point, corner))
                     .map_or([0.0; 2], |coordinates| [coordinates.x, coordinates.y]);
-                if let Some(tangents) = &tangents {
+                if let (Some(tangents), Some(corner_tangents)) = (&tangents, &mut corner_tangents) {
                     corner_tangents.push(
                         tangents
                             .at(face, point, corner)
@@ -286,9 +287,11 @@ fn mesh_triangles(
     }
     // A mesh's own tangents are taken only where every corner has one; otherwise all are
     // generated, so no surface mixes two ways of finding them.
-    let tangents = match corner_tangents.into_iter().collect::<Option<Vec<_>>>() {
-        Some(authored) if authored.len() == positions.len() => authored.into(),
-        _ => generated_tangents(&positions, &corner_normals, &corner_coordinates),
+    let tangents = match corner_tangents
+        .and_then(|tangents| tangents.into_iter().collect::<Option<Vec<_>>>())
+    {
+        Some(authored) => authored.into(),
+        None => generated_tangents(&positions, &corner_normals, &corner_coordinates),
     };
     Ok(Some(MeshTriangles {
         positions: positions.into(),

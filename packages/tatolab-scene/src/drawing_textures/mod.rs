@@ -55,6 +55,11 @@ pub const DATA_TEXTURE_WIDTH: usize = 4096;
 /// `s` runs along its own +X and `t` along its normal crossed with that.
 pub(crate) const FLAT_GRID_TANGENT: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
 
+/// `corners` corners' tangents of a flat grid.
+fn flat_grid_tangents(corners: usize) -> Arc<[[f32; 4]]> {
+    vec![FLAT_GRID_TANGENT; corners].into()
+}
+
 /// How many floats a corner takes in the vertices: its position and its mesh's index, its
 /// normal, its texture coordinates, its triangle's normal, the faces of its triangle that are
 /// drawn, the index of its mesh's point it is at, and its tangent with which way its `t` runs.
@@ -464,7 +469,7 @@ fn background_quad(background: &DrawnBackground) -> DrawnMesh {
         positions: BACKGROUND_CORNERS.map(|[u, v]| [u, v, 0.0]).to_vec().into(),
         normals: vec![[0.0, 0.0, 1.0]; CORNERS_PER_BACKGROUND].into(),
         texture_coordinates: BACKGROUND_CORNERS.to_vec().into(),
-        tangents: vec![FLAT_GRID_TANGENT; CORNERS_PER_BACKGROUND].into(),
+        tangents: flat_grid_tangents(CORNERS_PER_BACKGROUND),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
@@ -622,7 +627,7 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         path: card.path.clone(),
         world: card.world,
         normals: vec![normal; positions.len()].into(),
-        tangents: vec![FLAT_GRID_TANGENT; positions.len()].into(),
+        tangents: flat_grid_tangents(positions.len()),
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
         material: None,
