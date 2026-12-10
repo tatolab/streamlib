@@ -5,7 +5,7 @@
     "version": "6",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 6,
-    "x-contract-revision": 15
+    "x-contract-revision": 16
   },
   "methods": [
     {
@@ -7033,8 +7033,7 @@
       ],
       "annotations": [
         "meaning",
-        "control",
-        "finish_off"
+        "control"
       ],
       "python_forms": [
         "Color"
@@ -7056,8 +7055,7 @@
       ],
       "annotations": [
         "meaning",
-        "control",
-        "finish_off"
+        "control"
       ],
       "python_forms": [
         "Vector2",
@@ -7081,8 +7079,7 @@
       ],
       "annotations": [
         "meaning",
-        "control",
-        "finish_off"
+        "control"
       ],
       "python_forms": [
         "Rectangle"
@@ -7104,8 +7101,7 @@
       ],
       "annotations": [
         "meaning",
-        "control",
-        "finish_off"
+        "control"
       ],
       "python_forms": [
         "Transform"
@@ -7220,8 +7216,7 @@
       ],
       "annotations": [
         "meaning",
-        "control",
-        "finish_off"
+        "control"
       ],
       "python_forms": [
         "Asset"
@@ -7242,8 +7237,7 @@
       ],
       "annotations": [
         "meaning",
-        "control",
-        "finish_off"
+        "control"
       ],
       "python_forms": [
         "Trigger"
@@ -7262,8 +7256,7 @@
       ],
       "annotations": [
         "meaning",
-        "control",
-        "finish_off"
+        "control"
       ],
       "python_forms": [
         "list"
@@ -17920,10 +17913,11 @@
           {
             "type": "string",
             "const": "finish_off",
-            "description": "That it is part of the picture's finish, with the value that turns it off."
+            "description": "That the input is part of the picture's finish, with the value of the input that turns it off."
           }
         ],
-        "description": "An annotation a pin of a type may state, by its key in [`super::PinAnnotations`]."
+        "description": "An annotation a pin of a type may state, by its key in [`super::PinAnnotations`].\n\nA later runtime may add one, which a client of an earlier revision passes over.",
+        "x-may-grow": true
       },
       "PinTypeConversionListed": {
         "type": "object",

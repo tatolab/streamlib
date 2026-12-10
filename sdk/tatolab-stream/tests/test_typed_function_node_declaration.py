@@ -499,3 +499,44 @@ def test_a_finish_off_value_of_no_pin_form_is_refused() -> None:
         FinishOff([0.0])  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="finite"):
         FinishOff(float("nan"))
+
+
+def BloomOffAsAWord(bloom: Annotated[float, FinishOff("none")] = 0.3) -> float:
+    return bloom
+
+
+def SharpenOffAsANumber(sharpen: Annotated[bool, FinishOff(0.0)] = True) -> float:
+    return 0.0
+
+
+def BloomOffPastItsRange(bloom: Annotated[float, NumberRange(minimum=0.0), FinishOff(-5.0)] = 0.3) -> float:
+    return bloom
+
+
+def WaveOffAsNoOption(shape: Annotated[Literal["sine", "square"], FinishOff("saw")] = "sine") -> float:
+    return 0.0
+
+
+def TintOffAsANumber(tint: Annotated[Color, FinishOff(0.0)] = Color(1.0, 1.0, 1.0, 1.0)) -> float:
+    return 0.0
+
+
+@pytest.mark.parametrize(
+    ("function", "words"),
+    [
+        (BloomOffAsAWord, "`FinishOff('none')`, which is not a Float"),
+        (SharpenOffAsANumber, "`FinishOff(0.0)`, which is not a Boolean"),
+        (BloomOffPastItsRange, "`FinishOff(-5.0)`, outside its `NumberRange(minimum=0.0, maximum=None)`"),
+        (WaveOffAsNoOption, "`FinishOff('saw')`"),
+    ],
+)
+def test_a_finish_off_value_the_pin_does_not_hold_is_refused(function: Any, words: str) -> None:
+    refusal = refusal_of(function)
+    assert refusal.finding_code == "pin_finish_off_not_taken", str(refusal)
+    assert words in str(refusal)
+
+
+def test_a_finish_off_on_a_pin_whose_value_has_parts_is_refused() -> None:
+    refusal = refusal_of(TintOffAsANumber)
+    assert refusal.finding_code == "pin_annotation_not_taken", str(refusal)
+    assert "`FinishOff`, which a Color pin does not take" in str(refusal)

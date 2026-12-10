@@ -24,6 +24,7 @@ type NodeDeclarationFindingCode = Literal[
     "unset_input_with_a_default",
     "pin_default_not_of_its_type",
     "pin_default_outside_its_range",
+    "pin_finish_off_not_taken",
     "parameter_not_a_pin",
     "return_not_read_yet",
     "outputs_not_named",

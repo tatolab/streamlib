@@ -100,7 +100,10 @@ impl PinType {
 }
 
 /// An annotation a pin of a type may state, by its key in [`super::PinAnnotations`].
+///
+/// A later runtime may add one, which a client of an earlier revision passes over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(extend("x-may-grow" = true))]
 #[serde(rename_all = "snake_case")]
 pub enum PinAnnotationName {
     /// The lowest and highest number it holds.
@@ -123,7 +126,7 @@ pub enum PinAnnotationName {
     Residency,
     /// That a String holds the UUID of one of the project's assets.
     ProjectAsset,
-    /// That it is part of the picture's finish, with the value that turns it off.
+    /// That the input is part of the picture's finish, with the value of the input that turns it off.
     FinishOff,
 }
 
@@ -158,7 +161,9 @@ const VALUE_ONLY: &[PinFlow] = &[PinFlow::Value];
 const TRIGGER_ONLY: &[PinFlow] = &[PinFlow::Trigger];
 
 const NUMBER_ANNOTATIONS: &[PinAnnotationName] = &[Range, Step, Unit, Meaning, Control, FinishOff];
-const VALUE_ANNOTATIONS: &[PinAnnotationName] = &[Meaning, Control, FinishOff];
+const VALUE_ANNOTATIONS: &[PinAnnotationName] = &[Meaning, Control];
+/// The annotations of a Boolean or a Menu, whose finish-off value is one of its own values.
+const SWITCHED_VALUE_ANNOTATIONS: &[PinAnnotationName] = &[Meaning, Control, FinishOff];
 const STRING_ANNOTATIONS: &[PinAnnotationName] = &[Meaning, Control, ProjectAsset];
 const MEANING_ONLY: &[PinAnnotationName] = &[Meaning];
 
@@ -190,7 +195,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
             "Boolean",
             "True or false.",
             VALUE_THEN_STREAM,
-            VALUE_ANNOTATIONS,
+            SWITCHED_VALUE_ANNOTATIONS,
             &["bool"],
             "\"boolean\"",
         ),
@@ -224,7 +229,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
             "Menu",
             "One of a fixed list of option names.",
             VALUE_THEN_STREAM,
-            VALUE_ANNOTATIONS,
+            SWITCHED_VALUE_ANNOTATIONS,
             &["Literal"],
             "\"menu\"",
         ),

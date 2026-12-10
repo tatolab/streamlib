@@ -24,6 +24,7 @@ from ._node_reference_class import node_name_a_node_reference_holds
 from ._pin_types import INTEGER_BOUNDS_OF_EACH_SIZE, PIN_VALUE_CLASSES, Asset, PinValueOfParts
 
 __all__ = [
+    "words_refusing_a_finish_off_the_pin_does_not_hold",
     "PIN_TYPE_DESCRIPTION_BY_NAME",
     "PinValueNotTaken",
     "PinValueNotTakenKind",
@@ -78,6 +79,30 @@ def stored_form_of_a_pin_value(
                 pin_type=pin_type,
             )
     return stored
+
+
+def words_refusing_a_finish_off_the_pin_does_not_hold(
+    pin_named: str, pin_type: PinType, annotations: PinAnnotations, python_form: str
+) -> Optional[str]:
+    """Why the `FinishOff` value among `annotations` is one the pin does not hold as it is, which
+    a client sets with no conversion; `None` when it holds it, or none is stated."""
+    if "finish_off" not in annotations:
+        return None
+    finish_off = annotations["finish_off"]
+    try:
+        stored = stored_form_of_a_pin_value(finish_off, pin_type, annotations)
+    except PinValueNotTaken as not_taken:
+        return (
+            f"{pin_named} carries `FinishOff({finish_off!r})`, {not_taken.why}, and a client sets "
+            f"that value on the pin as it is. To fix: give `FinishOff` a value of the pin's own "
+            f"form, {python_form}, that the pin holds."
+        )
+    if stored != finish_off:
+        return (
+            f"{pin_named} carries `FinishOff({finish_off!r})`, which the pin holds as {stored!r}, "
+            f"and a client sets the value on the pin as it is. To fix: write `FinishOff({stored!r})`."
+        )
+    return None
 
 
 def _stored_form_of_its_type(value: object, pin_type: PinType) -> object:

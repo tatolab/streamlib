@@ -314,6 +314,8 @@ export type BuiltInPinTypeName = "boolean" | "integer" | "float" | "string" | "m
 
 /**
  * An annotation a pin of a type may state, by its key in [`super::PinAnnotations`].
+ * 
+ * A later runtime may add one, which a client of an earlier revision passes over.
  */
 export type PinAnnotationName = "range" | "step" | "unit" | "meaning" | "control" | "frame_rate" | "sample_rate" | "sample_type" | "residency" | "project_asset" | "finish_off";
 
