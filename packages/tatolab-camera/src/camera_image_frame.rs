@@ -5,7 +5,8 @@
 //! its output-pool slot, with the colour it was captured in.
 
 use tatolab_module_sdk::{
-    ModuleHostImageFrame, ModuleHostSurface, ModuleHostTablePayloadDescriptor,
+    MODULE_HOST_NO_COLOUR_SPACE, ModuleHostImageFrame, ModuleHostSurface,
+    ModuleHostTablePayloadDescriptor,
 };
 
 use crate::camera_frame_publication::CONVERTED_FRAME_TEXTURE_FORMAT;
@@ -30,6 +31,7 @@ pub fn image_frame_payload_descriptor_of_a_converted_frame(
         height,
         texture_format,
         colour: colour.image_frame_h273_colour(),
+        colour_space: MODULE_HOST_NO_COLOUR_SPACE,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())

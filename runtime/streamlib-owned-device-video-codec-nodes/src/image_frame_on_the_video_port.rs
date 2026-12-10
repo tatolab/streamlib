@@ -6,10 +6,13 @@
 //! by a decoder in the slot of the output-pool texture it converted into.
 
 use streamlib_consumer_rhi::H273ColorVui;
+
+use crate::VIDEO_PORT;
 use streamlib_consumer_rhi::h273_color_vui::{matrix, primaries, transfer};
 use tatolab_module_sdk::{
-    MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrame, ModuleHostImageFrameH273Colour,
-    ModuleHostReadMessage, ModuleHostSurface, ModuleHostTablePayloadDescriptor,
+    MODULE_HOST_H273_UNSPECIFIED, MODULE_HOST_NO_COLOUR_SPACE, ModuleHostImageFrame,
+    ModuleHostImageFrameH273Colour, ModuleHostReadMessage, ModuleHostSurface,
+    ModuleHostTablePayloadDescriptor,
 };
 
 /// One Image frame an encoder reads: its pooled frame lent, claimed until
@@ -30,8 +33,7 @@ impl ImageFrameReadByTheEncoder {
         let payload_descriptor = message
             .payload_descriptor()
             .map_err(|refusal| format!("a `video` message's descriptor: {refusal}"))?;
-        let image_frame = ModuleHostImageFrame::of_the_payload_descriptor(&payload_descriptor)
-            .map_err(|refusal| format!("a `video` message is not an Image frame: {refusal}"))?;
+        let image_frame = image_frame_an_encoder_reads(&payload_descriptor)?;
         let lent_pooled_frame = message
             .lend_pooled_gpu_frame()
             .map_err(|refusal| format!("a `video` message's frame: {refusal}"))?;
@@ -52,6 +54,21 @@ impl ImageFrameReadByTheEncoder {
     /// The frame's surface, lent to convert from.
     pub fn lent_pooled_frame(&self) -> &ModuleHostSurface {
         &self.lent_pooled_frame
+    }
+}
+
+/// The Image frame `payload_descriptor` states, as an encoder reads it: refused when it is no
+/// Image frame, and, as an encoder takes 8-bit display pictures, when it is a float picture or
+/// one in a linear colour space, in the words a Python node's input uses, before its frame is
+/// lent.
+pub fn image_frame_an_encoder_reads(
+    payload_descriptor: &ModuleHostTablePayloadDescriptor,
+) -> Result<ModuleHostImageFrame, String> {
+    let image_frame = ModuleHostImageFrame::of_the_payload_descriptor(payload_descriptor)
+        .map_err(|refusal| format!("a `video` message is not an Image frame: {refusal}"))?;
+    match image_frame.refusal_by_an_8_bit_display_input(VIDEO_PORT) {
+        Some(refusal) => Err(refusal),
+        None => Ok(image_frame),
     }
 }
 
@@ -108,6 +125,7 @@ pub fn image_frame_payload_descriptor_of_a_decoded_picture(
         height,
         texture_format,
         colour: image_frame_colour_of_the_color_vui(color_vui),
+        colour_space: MODULE_HOST_NO_COLOUR_SPACE,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())
@@ -206,6 +224,51 @@ impl H273ColorVuiWireNames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Image frame descriptor of an `rgba8_unorm` picture naming `colour_space`.
+    fn an_8_bit_picture_naming(colour_space: u16) -> ModuleHostTablePayloadDescriptor {
+        use tatolab_module_sdk::module_host_table_abi::{
+            MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES,
+            MODULE_HOST_TABLE_PAYLOAD_KIND_GPU_POOL_SLOT_FRAME,
+        };
+        let slot = ModuleHostTablePayloadDescriptor {
+            kind: MODULE_HOST_TABLE_PAYLOAD_KIND_GPU_POOL_SLOT_FRAME,
+            body: [0u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES],
+        };
+        ModuleHostImageFrame {
+            width: 64,
+            height: 36,
+            texture_format: ModuleHostImageFrame::texture_format_of_the_wire_name("rgba8_unorm")
+                .unwrap(),
+            colour: image_frame_colour_of_the_color_vui(&H273ColorVui::default()),
+            colour_space,
+        }
+        .payload_descriptor_in_the_slot(&slot)
+        .unwrap()
+    }
+
+    /// Fail-without-fix: read the frame without the check, and an encoder encodes light as
+    /// display colour.
+    #[test]
+    fn an_encoder_refuses_a_picture_in_a_linear_colour_space_in_the_words_a_python_input_uses() {
+        let acescg =
+            tatolab_module_sdk::colour_space_names::colour_space_of_name("ACEScg").unwrap();
+
+        let refusal =
+            image_frame_an_encoder_reads(&an_8_bit_picture_naming(acescg.id)).unwrap_err();
+
+        assert!(
+            refusal.contains(
+                "input port \"video\" takes 8-bit display pictures, and a frame arrived in \
+                 \"ACEScg\", a linear colour space"
+            ),
+            "{refusal}"
+        );
+        assert!(
+            image_frame_an_encoder_reads(&an_8_bit_picture_naming(MODULE_HOST_NO_COLOUR_SPACE))
+                .is_ok()
+        );
+    }
 
     #[test]
     fn a_colour_reads_back_through_its_code_points_with_unspecified_axes_kept_absent() {
