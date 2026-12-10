@@ -12,12 +12,15 @@ use pyo3::types::{PyDict, PyModule};
 
 use super::gpu_context::PythonGpuContextLimitedAccess;
 use super::{GraphicsKernelNotReady, GraphicsKernelRefused};
-use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_helper_process_pixel_exchange::{
+    DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, HelperProcessGpuExchangeClient,
+};
 use crate::python_node_scope::add_the_node_scope_to;
 
 /// The parent as the helper's exchange client reaches it: a graphics kernel registration waits
 /// until `let_the_build_finish` is set, then is answered with a kernel named for its label, or
-/// refused for the label `refused`.
+/// refused for the label `refused`. Each registration must ask for a descriptor set for every
+/// draw of the kernel one batch may hold, or the engine would refuse its second draw.
 const STAND_IN_PARENT: &str = r#"
 import threading
 import time
@@ -27,6 +30,7 @@ registered = []
 
 def escalate_request_to_parent(op):
     assert op["op"] == "register_graphics_kernel", op
+    assert op["descriptor_sets_in_flight"] == DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, op
     registered.append((op["label"], threading.get_ident()))
     assert let_the_build_finish.wait(5.0), "the test never let the build finish"
     if op["label"] == "refused":
@@ -68,6 +72,12 @@ fn run_against_a_stand_in_parent(source: &str) {
         add_the_node_scope_to(&module).unwrap();
         let globals = PyDict::new(python);
         globals.update(module.dict().as_mapping()).unwrap();
+        globals
+            .set_item(
+                "DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH",
+                DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH,
+            )
+            .unwrap();
         globals
             .set_item(
                 "GraphicsKernelNotReady",

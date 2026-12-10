@@ -209,7 +209,9 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
 #[test]
 fn a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_batch_naming_one_kernel_twice_is_refused: no GPU — skipping");
+        println!(
+            "a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing: no GPU — skipping"
+        );
         return;
     };
     let registry = EscalateHandleRegistry::new();
@@ -238,7 +240,9 @@ fn a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing
     .expect("must produce a response");
     let message = match response {
         EscalateResponse::Err(err) => err.message,
-        other => panic!("a batch naming one kernel twice must be refused: {other:?}"),
+        other => {
+            panic!("a batch drawing one kernel twice through one set must be refused: {other:?}")
+        }
     };
     assert!(
         message.contains("draw 1 of this batch draws the kernel draw 0 already draws"),
