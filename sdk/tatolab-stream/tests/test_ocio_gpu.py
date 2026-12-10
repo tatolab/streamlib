@@ -146,3 +146,35 @@ def test_a_table_value_past_a_half_float_is_refused_rather_than_uploaded_as_infi
     with pytest.raises(ocio_gpu.OcioShaderRefused, match="values up to 70000"):
         ocio_gpu.as_table_texels(rows)
     assert ocio_gpu.as_table_texels(numpy.ones((1, 1, 4), dtype=numpy.float32)).dtype == numpy.float16
+
+
+def test_a_log_picture_decoded_from_video_levels_is_taken_back_to_its_recorded_code_values():
+    """S-Log3 is defined on the 10-bit code values the camera recorded; a decoder hands on
+    `(code - 64) / 876`, which this takes back exactly before the transform reads it."""
+    from types import SimpleNamespace
+
+    config = OCIO.Config.CreateFromFile("ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6")
+    to_acescg = OCIO.ColorSpaceTransform(src="S-Log3 S-Gamut3.Cine", dst="ACEScg")
+    codes = numpy.array([[95, 420, 420], [600, 512, 300], [940, 940, 940]], dtype=numpy.float32)
+    decoded = numpy.ascontiguousarray((codes - 64) / 876)
+    expected = numpy.ascontiguousarray(codes / 1023)
+    config.getProcessor(to_acescg).getDefaultCPUProcessor().applyRGB(expected)
+
+    taken_back = ocio_gpu.from_the_recorded_code_values(
+        config, "S-Log3 S-Gamut3.Cine", SimpleNamespace(range="limited"), to_acescg
+    )
+    config.getProcessor(taken_back).getDefaultCPUProcessor().applyRGB(decoded)
+
+    assert numpy.allclose(decoded, expected, atol=1e-6)
+    for left_alone in (
+        ocio_gpu.from_the_recorded_code_values(config, "S-Log3 S-Gamut3.Cine", SimpleNamespace(range="full"), to_acescg),
+        ocio_gpu.from_the_recorded_code_values(config, "ACEScg", SimpleNamespace(range="limited"), to_acescg),
+        ocio_gpu.from_the_recorded_code_values(config, "S-Log3 S-Gamut3.Cine", SimpleNamespace(range=None), to_acescg),
+        ocio_gpu.from_the_recorded_code_values(config, "ACEScct", SimpleNamespace(range="limited"), to_acescg),
+        ocio_gpu.from_the_recorded_code_values(
+            config, "DaVinci Intermediate WideGamut", SimpleNamespace(range="limited"), to_acescg
+        ),
+    ):
+        assert left_alone is to_acescg, (
+            "a full-range picture, or one in a space that is not a camera's log curve, holds what the transform reads"
+        )

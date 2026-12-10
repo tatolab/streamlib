@@ -75,6 +75,7 @@ pub struct VulkanVideoDecoder {
     group_entry_gate: EncodedVideoGroupEntryGate,
     picture_buffers: HashMap<(u64, usize), PictureBufferOfTheHost>,
     frames_decoded: u64,
+    settings: VideoDecoderSettings,
 }
 
 impl VulkanVideoDecoder {
@@ -113,6 +114,7 @@ impl VulkanVideoDecoder {
             group_entry_gate: EncodedVideoGroupEntryGate::default(),
             picture_buffers: HashMap::new(),
             frames_decoded: 0,
+            settings,
         })
     }
 
@@ -274,6 +276,7 @@ impl VulkanVideoDecoder {
             picture.width,
             picture.height,
             &picture.color_vui,
+            self.settings.colour_space,
         )
         .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
         video_output

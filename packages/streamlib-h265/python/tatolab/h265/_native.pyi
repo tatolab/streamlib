@@ -79,10 +79,15 @@ class H265DecoderThread:
         session opens."""
 
     def open_session(
-        self, *, max_width: int | None = None, max_height: int | None = None
+        self,
+        *,
+        max_width: int | None = None,
+        max_height: int | None = None,
+        colour_space: str | None = None,
     ) -> H265DecodeSession:
         """Open a session of these settings beside the ones open; the thread moves to it at
-        the next group start."""
+        the next group start. Its pictures name `colour_space`, by its name in OCIO's ACES
+        studio config; `ValueError` for a name the runtime cannot carry."""
 
 @final
 class H265DecodeSession:

@@ -22,6 +22,7 @@ use v4l::v4l_sys::{v4l2_buffer, v4l2_exportbuffer, v4l2_requestbuffers};
 use v4l::v4l2;
 use v4l::video::Capture;
 
+use crate::camera_capture_settings::CameraCaptureSettings;
 use crate::camera_frame_publication::{
     CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
     CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
@@ -136,7 +137,7 @@ struct ZeroCopyCaptureLoop {
     format: NegotiatedCaptureFormat,
     module_host: ModuleHost,
     video_output_port: ModuleHostOutputPort,
-    output_pool_rotation_depth: u32,
+    settings: CameraCaptureSettings,
     adopted_driver_buffers: Vec<DriverBufferAdoptedAsSurface>,
     stop_requested: Arc<AtomicBool>,
     end_of_its_value: ModuleHostEndOfADevicesValue,
@@ -159,9 +160,7 @@ impl V4l2ZeroCopyCameraCapture {
         module_host: ModuleHost,
         video_output_port_name: &str,
         device_path: &str,
-        max_width: u32,
-        max_height: u32,
-        output_pool_rotation_depth: u32,
+        settings: CameraCaptureSettings,
     ) -> Result<Self, CameraCaptureRefusal> {
         let device = v4l::Device::with_path(device_path).map_err(|open_failure| {
             refused_by_the_camera_when_it_says_so(
@@ -173,8 +172,7 @@ impl V4l2ZeroCopyCameraCapture {
             .query_caps()
             .map(|capabilities| capabilities.card)
             .unwrap_or_default();
-        let format =
-            negotiate_nv12_or_yuyv(&device, device_path, card_name, max_width, max_height)?;
+        let format = negotiate_nv12_or_yuyv(&device, device_path, card_name, &settings)?;
         let video_output_port = module_host
             .open_output_port(video_output_port_name)
             .map_err(|refusal| CameraCaptureRefusal::new(refusal.to_string()))?;
@@ -192,7 +190,7 @@ impl V4l2ZeroCopyCameraCapture {
             format: format.clone(),
             module_host,
             video_output_port,
-            output_pool_rotation_depth,
+            settings,
             adopted_driver_buffers,
             stop_requested: Arc::clone(&stop_requested),
             end_of_its_value,
@@ -396,7 +394,7 @@ impl ZeroCopyCaptureLoop {
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
                 pool_key: CONVERTED_FRAME_POOL_KEY,
-                rotation_depth: self.output_pool_rotation_depth,
+                rotation_depth: self.settings.output_pool_rotation_depth,
                 width: self.format.width,
                 height: self.format.height,
                 texture_format: CONVERTED_FRAME_TEXTURE_FORMAT,
@@ -423,6 +421,7 @@ impl ZeroCopyCaptureLoop {
             self.format.width,
             self.format.height,
             &self.format.colour,
+            self.settings.input_colour_space,
         )?;
         self.video_output_port
             .write_described(&[], Some(timestamp_ns), true, &image_frame)
@@ -744,9 +743,9 @@ fn negotiate_nv12_or_yuyv(
     device: &v4l::Device,
     device_path: &str,
     card_name: String,
-    max_width: u32,
-    max_height: u32,
+    settings: &CameraCaptureSettings,
 ) -> Result<NegotiatedCaptureFormat, CameraCaptureRefusal> {
+    let (max_width, max_height) = (settings.max_width, settings.max_height);
     let current_format = device.format().map_err(|query_failure| {
         CameraCaptureRefusal::new(format!(
             "{device_path} refused VIDIOC_G_FMT: {query_failure}"

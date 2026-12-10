@@ -100,6 +100,17 @@ def CameraSource(
             Label("Frame pool size"),
         ]
     ] = Input(4),
+    input_colour_space: Input[
+        Annotated[
+            str,
+            Description(
+                "The colour space the camera shoots in, by its name in OCIO's ACES studio config, "
+                "such as `S-Log3 S-Gamut3.Cine`: each frame names it, so the next transform reads "
+                "it as what it is. Unset, a frame names none"
+            ),
+            Label("Input colour space"),
+        ]
+    ] = Input(""),
     video: OutputPin[
         Annotated[
             Texture,
@@ -115,6 +126,9 @@ def CameraSource(
     opens the camera again while the stream runs, so two captures never publish on `video` at
     once. A camera that fails to open, or stops serving the node after it opened, shows on the
     node, and the runtime opens it again with doubling waits until it is back.
+
+    `input_colour_space` names the colour space the camera shoots in, such as
+    `S-Log3 S-Gamut3.Cine`, on every frame, so the next transform reads it as what it is.
     """
     del video  # Lent to the native half, which publishes on it.
     module_host_table = ctx.open_module_host_table(output_ports=[VIDEO_OUTPUT_PORT])
@@ -122,6 +136,8 @@ def CameraSource(
     open_now: "list[_CameraCapture]" = []
 
     def open_the_camera() -> "_CameraCapture":
+        # A name the table lacks is refused before the capture running now is closed.
+        _native.refuse_a_colour_space_the_table_lacks(input_colour_space.get())
         # The capture this one replaces closes first, so two cameras never publish on `video`.
         while open_now:
             open_now.pop().close()
@@ -132,6 +148,7 @@ def CameraSource(
             max_width.get(),
             max_height.get(),
             output_pool_rotation_depth.get(),
+            input_colour_space.get(),
         )
         open_now.append(capture)
         _log_the_camera_opened(capture)
