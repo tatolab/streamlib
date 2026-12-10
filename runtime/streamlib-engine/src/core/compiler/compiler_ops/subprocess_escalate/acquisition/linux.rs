@@ -330,9 +330,10 @@ impl TextureExportCapabilitiesOfTheDevice {
 /// OPAQUE_FD is offered only for a request the device reports exportable
 /// that way. Where the device exports no DMA-BUF, it is the one flavor that
 /// crosses a process, and every such single-plane request takes it. Where
-/// it does, render-attachment requests need the explicit-modifier DMA-BUF
-/// flavor, and OPAQUE_FD is kept to the CUDA-mappable formats within its
-/// fixed usage set. Only single-plane formats cross either way — a
+/// it does, a render-attachment request takes the explicit-modifier DMA-BUF
+/// flavor, or OPAQUE_FD for a format EGL offers no render-target modifier
+/// for; any other request takes OPAQUE_FD only for the CUDA-mappable formats
+/// within its fixed usage set. Only single-plane formats cross either way — a
 /// multi-plane registration ships one fd against N plane offsets, which
 /// every consumer import rejects. A depth texture never crosses: only the
 /// draw that attaches it reads it, and a mip chain or a cube never crosses:
@@ -359,8 +360,15 @@ pub(super) fn derive_texture_cross_process_importability(
         };
     }
     if usage.contains(TextureUsages::RENDER_ATTACHMENT) {
-        return if device.has_a_render_target_modifier_for_the_format && format_is_single_plane {
+        return if !format_is_single_plane {
+            TextureCrossProcessImportability::NotImportable
+        } else if device.has_a_render_target_modifier_for_the_format {
             TextureCrossProcessImportability::RenderTargetDmaBuf
+        } else if device.allocates_the_request_as_an_opaque_fd_image() {
+            // A format EGL offers no render-target modifier for, as
+            // `rgba16_float` on NVIDIA, still crosses as the optimal image
+            // the device exports as OPAQUE_FD.
+            TextureCrossProcessImportability::OpaqueFd
         } else {
             TextureCrossProcessImportability::NotImportable
         };
