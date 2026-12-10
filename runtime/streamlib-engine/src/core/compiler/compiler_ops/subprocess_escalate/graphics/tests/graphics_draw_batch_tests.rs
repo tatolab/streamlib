@@ -671,10 +671,14 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
         request,
     )
     .expect("must produce a response");
-    assert!(
-        matches!(response, EscalateResponse::Ok(_)),
-        "the batch failed: {response:?}"
-    );
+    match &response {
+        EscalateResponse::Ok(ok) => {
+            if let Some(times) = &ok.gpu_time_of_each_draw_ms {
+                assert_eq!(times.len(), 1, "one GPU time for the one draw: {times:?}");
+            }
+        }
+        other => panic!("the batch failed: {other:?}"),
+    }
 
     let rendered = sandbox
         .escalate(|full| {
@@ -713,8 +717,11 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
 }
 
 /// A batch whose copy reads a surface nothing has written, before the batch
-/// or in it, is refused whole, naming the surface.
+/// or in it, is refused whole, naming the surface: a draw sampling it moves
+/// its layout, and is no write. On macOS an untracked surface reads as
+/// GENERAL, since an IOSurface may hold pixels the CPU or Metal wrote.
 #[test]
+#[cfg(not(target_os = "macos"))]
 fn a_batch_copy_of_a_surface_nothing_wrote_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_batch_copy_of_a_surface_nothing_wrote_is_refused: no GPU — skipping");
@@ -731,7 +738,30 @@ fn a_batch_copy_of_a_surface_nothing_wrote_is_refused() {
         "copy-unwritten-destination",
         TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
     );
-    let mut request = batch_of("copy-nothing", Vec::new());
+    let halving = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang(
+            "reg-batch-copy-unwritten-halve",
+            HALVE_SAMPLED_INPUT_FRAGMENT_SLANG,
+        ),
+    )
+    .handle_id;
+    let (unused_source, target) = registered_draw_source_and_target(
+        &sandbox,
+        "copy-unwritten-unused",
+        "copy-unwritten-target",
+    );
+    // The draw samples the unwritten surface, which moves its layout and writes nothing.
+    let mut request = batch_of(
+        "copy-nothing",
+        vec![sampled_pass_draw_req(
+            "",
+            &halving,
+            "copy-unwritten-source",
+            "copy-unwritten-target",
+        )],
+    );
     if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
         batch
             .copies_after_the_draws
@@ -761,5 +791,5 @@ fn a_batch_copy_of_a_surface_nothing_wrote_is_refused() {
         streamlib_consumer_rhi::VulkanLayout::UNDEFINED,
         "nothing was recorded, so the destination keeps the layout it arrived in"
     );
-    drop((unwritten, destination));
+    drop((unwritten, destination, unused_source, target));
 }

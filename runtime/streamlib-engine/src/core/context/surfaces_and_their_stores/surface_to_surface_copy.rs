@@ -38,17 +38,15 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
 
     /// Refuse a source texture never written, which holds no pixels to copy:
     /// neither before the recording nor, recorded in a draw batch, by what the
-    /// batch records ahead of the copy.
+    /// batch records ahead of the copy, as `written_in_the_batch` answers. A
+    /// read in the batch, which moves the layout too, is no write.
     fn refuse_a_source_never_written(
         &self,
-        during_the_recording: LayoutsDuringTheRecording<'_>,
+        written_in_the_batch: Option<&dyn Fn(&TextureRegistration) -> bool>,
     ) -> Result<()> {
         if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &self.backing
-            && layout_of(
-                registration,
-                registration.layout_a_reader_barriers_from(),
-                during_the_recording,
-            ) == VulkanLayout::UNDEFINED
+            && registration.layout_a_reader_barriers_from() == VulkanLayout::UNDEFINED
+            && !written_in_the_batch.is_some_and(|written| written(registration))
         {
             return Err(Error::GpuError(format!(
                 "surface {} has never been written, so it holds no pixels to copy",
@@ -413,14 +411,16 @@ impl ResolvedSurfaceCopy<'_> {
     /// Record the copy in a draw batch's recording, each texture it names
     /// found where `layout_so_far` says the recording left its image, where
     /// it did; answers the destination texture's settled layout. Refuses a
-    /// source texture nothing has written, before the batch or in it.
+    /// source texture nothing has written, before the batch or, as
+    /// `written_in_the_batch` answers, in it.
     pub(crate) fn record_in_a_batch(
         &self,
         recorder: &mut RhiCommandRecorder,
         layout_so_far: &dyn Fn(&TextureRegistration) -> Option<VulkanLayout>,
+        written_in_the_batch: &dyn Fn(&TextureRegistration) -> bool,
     ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
         self.source
-            .refuse_a_source_never_written(Some(layout_so_far))?;
+            .refuse_a_source_never_written(Some(written_in_the_batch))?;
         record_surface_to_surface_copy(
             recorder,
             &self.source,

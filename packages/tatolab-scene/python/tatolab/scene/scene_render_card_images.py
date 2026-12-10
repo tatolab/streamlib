@@ -70,6 +70,9 @@ class CardImages:
         # its submission has run, and the slots whose video ring this landing took a texture from.
         self._before_this_landing: "tuple[Any, ...] | None" = None
         self._video_textures_taken_by_slot: "list[int]" = []
+        # This landing's source frames, held until the submission copying them has run, so no
+        # producer takes a frame's slot back before its copy reads it.
+        self._source_frames_held: "list[Any]" = []
         self._rings = [
             [
                 NodeOutputTextureRing(
@@ -117,6 +120,7 @@ class CardImages:
         back with `undo_this_landing`."""
         refused: "list[str]" = []
         self.copies = []
+        self._source_frames_held = []
         self._video_textures_taken_by_slot = []
         self._before_this_landing = (
             [list(newest) for newest in self._newest],
@@ -150,6 +154,7 @@ class CardImages:
                     refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
                     continue
                 self.copies.append((frame.surface_id, landing))
+                self._source_frames_held.append(frame)
                 if index == 0:
                     self._video_textures_taken_by_slot.append(slot)
                 self._newest[slot][index] = landing
@@ -166,6 +171,7 @@ class CardImages:
         """Keep this frame's landing: the submission holding its copies has run."""
         self._before_this_landing = None
         self.copies = []
+        self._source_frames_held = []
 
     def undo_this_landing(self) -> None:
         """Put the slots back as they stood before this frame's landing, when the frame failed
@@ -181,6 +187,7 @@ class CardImages:
         self._newest_mask_timestamps_ns, self._landed_for = mask_timestamps_ns, landed_for
         self._before_this_landing = None
         self.copies = []
+        self._source_frames_held = []
 
     def has_video(self, slot: int) -> bool:
         return self._newest[slot][0] is not None
