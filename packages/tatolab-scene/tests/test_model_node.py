@@ -6,6 +6,8 @@ after a Scene node reach Scene Render's stage with the scene's own object and bo
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -192,3 +194,66 @@ def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing
     each_look(ctx)
     opened.follow(stage.writes[2])
     assert opened.stage.drawing_textures().corner_count == 0, "a hidden part is not drawn"
+
+
+def test_a_model_whose_part_is_gone_passes_the_scene_on_names_what_is_there_and_resumes(tmp_path: Path):
+    room = tmp_path / "room.usda"
+    room.write_text(LAMP_ONE_ALONG_X.replace('"Floor"', '"Lamp"'))
+    ctx = NamedProjectContext({}, "Lamp mover")
+    part, stage = ValueInput("/World/Floor"), RecordingOutputPin()
+    the_room = SceneState(str(room))
+    each_look: Any = Model.__wrapped__(
+        scene=ArrivingScenes(the_room),
+        shape=ValueInput(None),
+        part=part,
+        place_at=ValueInput(MOVED),
+        visible=ValueInput(True),
+        stage=stage,
+    )
+
+    each_look(ctx)
+    each_look(ctx)
+    assert stage.writes[0] == the_room, "the scene passes on unchanged"
+    assert len(ctx.not_ready) == 1, "reported once while it stays gone"
+    assert "/World/Floor is not in room.usda" in ctx.not_ready[0]
+    assert "Under /World there is now: Lamp" in ctx.not_ready[0]
+
+    part.value = "/World/Lamp"
+    each_look(ctx)
+    assert stage.writes[-1].added == (AddedObject("Lamp mover", "", tuple(MOVED.numbers), True, "/World/Lamp"),)
+    assert ctx.ready_reports == 1
+
+    room.write_text(LAMP_ONE_ALONG_X)
+    os.utime(room, (time.time() + 5, time.time() + 5))
+    each_look(ctx)
+    assert stage.writes[-1] == the_room and "Under /World there is now: Floor" in ctx.not_ready[-1]
+    room.write_text(LAMP_ONE_ALONG_X.replace('"Floor"', '"Lamp"'))
+    os.utime(room, (time.time() + 10, time.time() + 10))
+    each_look(ctx)
+    assert stage.writes[-1].added[0].part == "/World/Lamp", "it resumes once the file holds the part again"
+    assert ctx.ready_reports == 2
+
+
+def test_a_model_whose_shape_is_missing_or_names_no_default_prim_passes_the_scene_on(tmp_path: Path):
+    nameless = tmp_path / "nameless.usda"
+    nameless.write_text(SHARD.replace('defaultPrim = "Shard"', ""))
+    ctx = NamedProjectContext({SHARD_ASSET.asset: nameless}, "Shard")
+    stage = RecordingOutputPin()
+    the_set = SceneState("/scenes/set.usda")
+    each_look: Any = Model.__wrapped__(
+        scene=ArrivingScenes(the_set),
+        shape=ValueInput(SHARD_ASSET),
+        part=ValueInput(""),
+        place_at=ValueInput(None),
+        visible=ValueInput(True),
+        stage=stage,
+    )
+
+    each_look(ctx)
+    assert stage.writes[-1] == the_set and "names no default prim" in ctx.not_ready[-1]
+    nameless.unlink()
+    each_look(ctx)
+    assert stage.writes[-1] == the_set and "nameless.usda is missing" in ctx.not_ready[-1]
+    nameless.write_text(SHARD)
+    each_look(ctx)
+    assert stage.writes[-1].added[0].shape == str(nameless) and ctx.ready_reports == 1

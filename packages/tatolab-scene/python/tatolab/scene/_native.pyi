@@ -321,3 +321,8 @@ class DrawingTextures:
     def path_of_mesh(self, index: int) -> str | None:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
+
+
+def default_prim_of(path: str) -> "str | None":
+    """The default prim the USD file at `path` names, which a Model adds of it, or `None` where
+    it names none. Raises `ValueError` for a file that does not read."""

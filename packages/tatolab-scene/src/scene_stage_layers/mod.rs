@@ -125,9 +125,7 @@ pub(crate) fn usda_of_the_added_objects(
         let referenced = match (converted.get(&shape), SceneFileKind::of_the_file(&shape)?) {
             (Some(layer), _) => layer.clone(),
             (None, SceneFileKind::Usd) => {
-                let layer = sdf::Layer::open(layer_path(&shape)?)
-                    .map_err(|failure| SceneRefusal::unreadable(&shape, failure))?;
-                if layer.default_prim().is_none() {
+                if default_prim_of(&shape)?.is_none() {
                     return Err(SceneRefusal::unreadable(
                         &shape,
                         "it names no default prim, so nothing of it can be added".to_owned(),
@@ -172,6 +170,13 @@ pub(crate) fn usda_of_the_added_objects(
     }
     usda.push_str("}\n");
     Ok(AddedLayer { usda, prims })
+}
+
+/// The default prim the USD file at `path` names, or `None` where it names none.
+pub fn default_prim_of(path: &Path) -> Result<Option<String>, SceneRefusal> {
+    let layer = sdf::Layer::open(layer_path(path)?)
+        .map_err(|failure| SceneRefusal::unreadable(path, failure))?;
+    Ok(layer.default_prim().map(|token| token.as_str().to_owned()))
 }
 
 /// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
