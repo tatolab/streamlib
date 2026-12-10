@@ -1,0 +1,372 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""An OpenColorIO transform run on the GPU: OCIO writes the transform's shader, and a graphics
+kernel runs it over a picture.
+
+OCIO writes the shader as HLSL, which Slang compiles. Two declarations change shape on the way
+in, and none of OCIO's colour maths does:
+
+- each texture OCIO pairs with a sampler (`Texture2D t; SamplerState tSampler;`, read as
+  `t.Sample(tSampler, uv)`) becomes one combined sampler (`Sampler2D t;`, read as
+  `t.Sample(uv)`), the kind a graphics kernel binds;
+- the live values of a dynamic property (exposure, a grade's controls) become fields of the
+  kernel's push constants, so a change reaches the next frame with no new shader.
+
+A transform's lookup tables are uploaded once: a 1D table as a 2D texture, and a 3D table, such
+as a `.cube` file's, as a volume drawn slice by slice from the table's values.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import struct
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy
+import PyOpenColorIO as OCIO
+
+#: The name OCIO gives the function the shader calls, and the prefix of every resource it declares.
+FUNCTION_NAME = "ocio_transform"
+RESOURCE_PREFIX = "ocio"
+#: The binding the kernel reads the picture through.
+PICTURE_BINDING = "ocio_picture"
+#: The format every lookup table is uploaded in: filterable on every GPU the runtime draws on.
+TABLE_FORMAT = "rgba16_float"
+TABLE_USAGE = ["texture_binding"]
+VOLUME_USAGE = ["render_attachment", "texture_binding"]
+#: The binding the volume copy reads a 3D table's slices through, stacked one under another.
+STACKED_SLICES_BINDING = "ocio_stacked_slices"
+#: The most rows one stack of slices takes: every GPU the runtime draws on makes a 2D texture
+#: this tall, so a 129-edge table, OCIO's largest, is staged a stack at a time.
+MOST_STACKED_ROWS = 4096
+#: The most bytes of live values a kernel's push constants hold: what every Vulkan device takes,
+#: as the engine's shader nodes keep to.
+MOST_LIVE_VALUE_BYTES = 128
+
+FULL_SCREEN_TRIANGLE_SLANG = """
+float4 main(uint corner : SV_VulkanVertexID) : SV_Position {
+    float2 at = float2(float((corner << 1u) & 2u), float(corner & 2u));
+    return float4(at * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+#: Draws one slice of a volume from rows `slice * height` on of the stacked slices.
+_VOLUME_SLICE_COPY_SLANG = f"""
+struct Slice {{ uint index; uint height; }};
+[[vk::push_constant]] ConstantBuffer<Slice> slice;
+[[vk::binding(0, 0)]] Sampler2D {STACKED_SLICES_BINDING};
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    int2 at = int2(position.xy) + int2(0, int(slice.index * slice.height));
+    return {STACKED_SLICES_BINDING}.Load(int3(at, 0));
+}}
+"""
+
+_TEXTURE_DECLARATION = re.compile(r"^(Texture[23]D)\s+(\w+);\s*\nSamplerState\s+(\w+);\s*$", re.MULTILINE)
+_UNIFORM_DECLARATION = re.compile(r"^uniform\s+(\w+)\s+(\w+)\s*(\[\s*\d+\s*\])?\s*;\s*$", re.MULTILINE)
+
+
+class OcioShaderRefused(ValueError):
+    """A transform whose shader this module cannot run, saying why."""
+
+
+@dataclass(frozen=True)
+class LiveValue:
+    """One live value of a transform, as the kernel's push constants hold it: its OCIO uniform
+    name, its type, and where it sits."""
+
+    name: str
+    kind: str
+    offset: int
+
+
+@dataclass(frozen=True)
+class OcioShader:
+    """A transform's shader as a graphics kernel runs it: the fragment source, its live values
+    and the size of the push constants holding them, and the lookup tables it binds by name."""
+
+    fragment_source: str
+    live_values: "tuple[LiveValue, ...]"
+    push_constant_size: int
+    tables: "tuple[str, ...]"
+    volumes: "tuple[str, ...]"
+
+
+#: The largest finite 32-bit float.
+_LARGEST_FLOAT = float(numpy.finfo(numpy.float32).max)
+
+#: The bytes each live value's kind takes, and how it is packed.
+_LIVE_VALUE_SIZES = {"float": 4, "uint": 4, "int": 4, "float3": 12}
+
+
+def _push_constant_layout(uniforms: "Sequence[tuple[str, str]]") -> "tuple[list[LiveValue], int, list[str]]":
+    """Where each of `uniforms`, `(name, kind)`, sits in the push constants, and the struct fields
+    that put it there. Each three-component value starts on 16 bytes and is followed by a scalar
+    or a pad filling its 16, so std430 and scalar layout place every field alike."""
+    vectors = [uniform for uniform in uniforms if uniform[1] == "float3"]
+    scalars = [uniform for uniform in uniforms if uniform[1] != "float3"]
+    placed: "list[LiveValue]" = []
+    fields: "list[str]" = []
+    offset = 0
+    for index, (name, kind) in enumerate(vectors):
+        placed.append(LiveValue(name, kind, offset))
+        fields.append(f"    float3 {name};")
+        if scalars:
+            scalar_name, scalar_kind = scalars.pop(0)
+            placed.append(LiveValue(scalar_name, scalar_kind, offset + 12))
+            fields.append(f"    {scalar_kind} {scalar_name};")
+        else:
+            fields.append(f"    float ocio_pad_{index};")
+        offset += 16
+    for name, kind in scalars:
+        placed.append(LiveValue(name, kind, offset))
+        fields.append(f"    {kind} {name};")
+        offset += 4
+    return placed, offset, fields
+
+
+def shader_of(shader_text: str) -> OcioShader:
+    """The kernel's fragment source for OCIO's HLSL `shader_text`, made with function name
+    `FUNCTION_NAME`. Raises `OcioShaderRefused` for a live value that is an array, which only a
+    dynamic curve has: make the curve non-dynamic, and its values are written into the shader."""
+    tables: "list[str]" = []
+    volumes: "list[str]" = []
+
+    def combined(match: "re.Match[str]") -> str:
+        kind, texture, sampler = match.groups()
+        if sampler != f"{texture}Sampler":
+            raise OcioShaderRefused(f"OCIO paired texture {texture} with sampler {sampler}, not {texture}Sampler")
+        (volumes if kind == "Texture3D" else tables).append(texture)
+        return f"{'Sampler3D' if kind == 'Texture3D' else 'Sampler2D'} {texture};"
+
+    text = _TEXTURE_DECLARATION.sub(combined, shader_text)
+    for texture in (*tables, *volumes):
+        text = re.sub(rf"\b{texture}\.Sample(\w*)\(\s*{texture}Sampler\s*,\s*", rf"{texture}.Sample\1(", text)
+        if f"{texture}Sampler" in text:
+            raise OcioShaderRefused(f"OCIO reads texture {texture} in a way this module does not combine")
+
+    uniforms: "list[tuple[str, str]]" = []
+    defines: "list[str]" = []
+
+    def live(match: "re.Match[str]") -> str:
+        kind, name, array = match.groups()
+        if array is not None:
+            raise OcioShaderRefused(
+                f"the transform's live value {name} is an array, which push constants do not hold; "
+                "make the transform that owns it non-dynamic"
+            )
+        if kind == "bool":
+            uniforms.append((name, "uint"))
+            defines.append(f"#define {name} (ocio_live.{name} != 0u)")
+        elif kind in _LIVE_VALUE_SIZES:
+            uniforms.append((name, kind))
+            defines.append(f"#define {name} ocio_live.{name}")
+        else:
+            raise OcioShaderRefused(f"the transform's live value {name} is a {kind}, which this module does not pack")
+        return ""
+
+    text = _UNIFORM_DECLARATION.sub(live, text)
+    placed, size, fields = _push_constant_layout(uniforms)
+    if size > MOST_LIVE_VALUE_BYTES:
+        raise OcioShaderRefused(
+            f"the transform's live values take {size} bytes, more than the {MOST_LIVE_VALUE_BYTES} a "
+            f"kernel's push constants hold ({', '.join(name for name, _ in uniforms)}); make one of "
+            "its dynamic transforms non-dynamic"
+        )
+    live_block = ""
+    if fields:
+        live_block = (
+            "struct OcioLiveValues {\n"
+            + "\n".join(fields)
+            + "\n};\n[[vk::push_constant]] ConstantBuffer<OcioLiveValues> ocio_live;\n"
+            + "\n".join(defines)
+            + "\n"
+        )
+    fragment = (
+        f"[[vk::binding(0, 0)]] Sampler2D {PICTURE_BINDING};\n"
+        + live_block
+        + text
+        + f"""
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    return {FUNCTION_NAME}({PICTURE_BINDING}.Load(int3(int2(position.xy), 0)));
+}}
+"""
+    )
+    return OcioShader(fragment, tuple(placed), size, tuple(tables), tuple(volumes))
+
+
+def pack_live_values(shader: OcioShader, uniforms: "dict[str, Any]") -> bytes:
+    """The push constants holding each of `shader`'s live values, read from OCIO's uniforms
+    `uniforms` by name, little-endian."""
+    packed = bytearray(shader.push_constant_size)
+    for value in shader.live_values:
+        uniform = uniforms[value.name]
+        if value.kind == "float3":
+            struct.pack_into("<3f", packed, value.offset, *uniform.getFloat3())
+        elif value.kind == "float":
+            # A double past a float's range, such as a clamp left open, is a float's infinity,
+            # as OCIO's own shaders read it.
+            number = uniform.getDouble()
+            if abs(number) > _LARGEST_FLOAT:
+                number = math.copysign(math.inf, number)
+            struct.pack_into("<f", packed, value.offset, number)
+        elif value.kind == "uint":
+            struct.pack_into("<I", packed, value.offset, 1 if uniform.getBool() else 0)
+        else:
+            struct.pack_into("<i", packed, value.offset, int(uniform.getDouble()))
+    return bytes(packed)
+
+
+def rgba_rows(values: Sequence[float], channel: Any, width: int, rows: int) -> numpy.ndarray:
+    """A table's values as `rows` rows of `width` RGBA texels: a red-channel table's value in
+    red, green and blue, an RGB table's three, and alpha 1."""
+    flat = numpy.asarray(values, dtype=numpy.float32)
+    rgba = numpy.ones((rows * width, 4), dtype=numpy.float32)
+    if channel == OCIO.GpuShaderDesc.TEXTURE_RED_CHANNEL:
+        rgba[:, :3] = flat[: rows * width, None]
+    else:
+        rgba[:, :3] = flat[: rows * width * 3].reshape(-1, 3)
+    return rgba.reshape(rows, width, 4)
+
+
+def shader_description(config: Any, transform: Any) -> Any:
+    """`transform`'s shader in `config` as OCIO writes it for this module: HLSL, its function
+    named `FUNCTION_NAME`, and its 1D tables as 2D textures, the shape a kernel binds."""
+    description = OCIO.GpuShaderDesc.CreateShaderDesc(
+        language=OCIO.GPU_LANGUAGE_HLSL_DX11, functionName=FUNCTION_NAME, resourcePrefix=RESOURCE_PREFIX
+    )
+    description.setAllowTexture1D(False)
+    # OCIO's own API names the transform as built for a device this way.
+    config.getProcessor(transform).getDefaultGPUProcessor().extractGpuShaderInfo(description)
+    return description
+
+
+def as_table_texels(rows: numpy.ndarray) -> numpy.ndarray:
+    """A table's rows as the 16-bit floats it is uploaded in. Raises `OcioShaderRefused` for a
+    value past what a 16-bit float holds, which the upload would turn into infinity."""
+    with numpy.errstate(over="ignore"):
+        halves = rows.astype(numpy.float16)
+    if not numpy.isfinite(halves).all():
+        largest = float(numpy.abs(rows[numpy.isfinite(rows)]).max(initial=0.0))
+        raise OcioShaderRefused(
+            f"the transform's lookup table holds values up to {largest:g}, past the "
+            f"{float(numpy.finfo(numpy.float16).max):g} the table's 16-bit floats hold"
+        )
+    return halves
+
+
+def _write_rows(table_texture: Any, rows: numpy.ndarray) -> None:
+    halves = as_table_texels(rows)
+    table_texture.lock(read_only=False)
+    try:
+        table_texture.as_numpy()[: rows.shape[0], : rows.shape[1]] = halves
+    finally:
+        table_texture.unlock()
+
+
+class OcioGpuTransform:
+    """OCIO `transform` in `config` as a kernel that draws a picture into a target of
+    `output_format`, with its lookup tables uploaded. Built with full GPU access, as a node's
+    computed value; `draw_arguments` is what each frame's draw takes."""
+
+    def __init__(
+        self, gpu_full: Any, config: Any, transform: Any, output_format: str, label: str = "ocio-transform"
+    ) -> None:
+        self._description = shader_description(config, transform)
+        self.shader = shader_of(self._description.getShaderText())
+        samplers = {PICTURE_BINDING: {"filter": "nearest"}}
+        textures = {texture.textureName: texture for texture in self._description.getTextures()}
+        volumes = {texture.textureName: texture for texture in self._description.get3DTextures()}
+        for name, texture in (*textures.items(), *volumes.items()):
+            filtering = "nearest" if texture.interpolation == OCIO.INTERP_NEAREST else "linear"
+            samplers[name] = {"filter": filtering}
+        self.kernel = gpu_full.create_graphics_kernel(
+            color_attachment_formats=[output_format],
+            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+            fragment_source=self.shader.fragment_source,
+            push_constant_size=self.shader.push_constant_size,
+            samplers=samplers,
+            label=label,
+        )
+        self._tables: "dict[str, Any]" = {}
+        try:
+            for name, texture in textures.items():
+                self._tables[name] = self._upload_table(gpu_full, texture)
+            if volumes:
+                volume_slice_copy_kernel = gpu_full.create_graphics_kernel(
+                    color_attachment_formats=[TABLE_FORMAT],
+                    vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+                    fragment_source=_VOLUME_SLICE_COPY_SLANG,
+                    push_constant_size=8,
+                    label=f"{label}-volume-copy",
+                )
+                for name, texture in volumes.items():
+                    self._tables[name] = self._upload_volume(gpu_full, volume_slice_copy_kernel, texture)
+        except BaseException:
+            self.close()
+            raise
+
+    def _upload_table(self, gpu: Any, texture: Any) -> Any:
+        rows = rgba_rows(texture.getValues(), texture.channel, texture.width, max(texture.height, 1))
+        handle = gpu.acquire_texture(texture.width, max(texture.height, 1), TABLE_FORMAT, TABLE_USAGE)
+        try:
+            _write_rows(handle, rows)
+        except BaseException:
+            handle.close()
+            raise
+        return handle
+
+    def _upload_volume(self, gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any:
+        """A 3D table as a volume, each slice drawn from its rows of the table's values, staged a
+        stack of at most `MOST_STACKED_ROWS` rows at a time."""
+        edge = texture.edgeLen
+        # OCIO's values run along the texture's x fastest, then y, then its slices.
+        rows = rgba_rows(texture.getValues(), OCIO.GpuShaderDesc.TEXTURE_RGB_CHANNEL, edge, edge * edge)
+        slices_per_stack = max(1, MOST_STACKED_ROWS // edge)
+        volume = gpu.acquire_texture(edge, edge, TABLE_FORMAT, VOLUME_USAGE, depth=edge)
+        try:
+            for first in range(0, edge, slices_per_stack):
+                count = min(slices_per_stack, edge - first)
+                stacked = gpu.acquire_texture(edge, count * edge, TABLE_FORMAT, TABLE_USAGE)
+                try:
+                    _write_rows(stacked, rows[first * edge : (first + count) * edge])
+                    for index in range(count):
+                        volume_slice_copy_kernel.draw(
+                            bindings={STACKED_SLICES_BINDING: stacked},
+                            color_targets=[volume],
+                            extent=(edge, edge),
+                            vertex_count=3,
+                            push_constants=struct.pack("<II", index, edge),
+                            color_target_array_layers=[first + index],
+                        )
+                finally:
+                    stacked.close()
+        except BaseException:
+            volume.close()
+            raise
+        return volume
+
+    def dynamic_property(self, kind: Any) -> Any:
+        """The transform's dynamic property of `kind`, such as `OCIO.DYNAMIC_PROPERTY_EXPOSURE`:
+        set it, and the next `draw_arguments` carries the new value."""
+        return self._description.getDynamicProperty(kind)
+
+    def draw_arguments(self, picture: Any, target: Any, extent: "tuple[int, int]") -> "dict[str, Any]":
+        """The arguments the kernel's draw takes to draw `picture` transformed into `target`,
+        with the dynamic properties' values as they are now."""
+        uniforms = dict(self._description.getUniforms())
+        return {
+            "bindings": {PICTURE_BINDING: picture, **self._tables},
+            "color_targets": [target],
+            "extent": extent,
+            "vertex_count": 3,
+            "push_constants": pack_live_values(self.shader, uniforms) if self.shader.push_constant_size else None,
+        }
+
+    def close(self) -> None:
+        for handle in self._tables.values():
+            handle.close()
+        self._tables = {}

@@ -7,7 +7,7 @@ use super::linux::{
 };
 use super::{
     parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
-    refuse_a_mip_chain_or_cube_the_acquire_cannot_take,
+    refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::TextureCrossProcessImportability;
@@ -526,31 +526,45 @@ fn a_mip_chained_texture_is_no_iosurface_even_where_metal_interop_serves_one() {
 #[test]
 fn an_acquire_naming_no_mip_level_count_takes_one_level() {
     assert_eq!(
-        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(None, TextureShape::Flat, false),
+        refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take(
+            None,
+            TextureShape::Flat,
+            false
+        ),
         Ok(1)
     );
     assert_eq!(
-        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(None, TextureShape::Flat, true),
+        refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take(None, TextureShape::Flat, true),
         Ok(1)
     );
     assert_eq!(
-        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(7), TextureShape::Flat, false),
+        refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take(
+            Some(7),
+            TextureShape::Flat,
+            false
+        ),
         Ok(7)
     );
 }
 
 #[test]
 fn an_acquire_of_no_mip_levels_or_of_a_chain_from_a_node_output_pool_is_refused() {
-    let none_at_all =
-        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(0), TextureShape::Flat, false)
-            .expect_err("no levels at all");
+    let none_at_all = refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take(
+        Some(0),
+        TextureShape::Flat,
+        false,
+    )
+    .expect_err("no levels at all");
     assert!(
         none_at_all.contains("mip_level_count is 0"),
         "{none_at_all}"
     );
-    let from_a_pool =
-        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(4), TextureShape::Flat, true)
-            .expect_err("a chain from a node output pool");
+    let from_a_pool = refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take(
+        Some(4),
+        TextureShape::Flat,
+        true,
+    )
+    .expect_err("a chain from a node output pool");
     assert!(
         from_a_pool.contains("not a node output pool"),
         "{from_a_pool}"
@@ -560,11 +574,15 @@ fn an_acquire_of_no_mip_levels_or_of_a_chain_from_a_node_output_pool_is_refused(
 #[test]
 fn a_cube_comes_from_acquire_texture_and_never_from_a_node_output_pool() {
     assert_eq!(
-        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(Some(7), TextureShape::Cube, false),
+        refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take(
+            Some(7),
+            TextureShape::Cube,
+            false
+        ),
         Ok(7)
     );
     let from_a_pool =
-        refuse_a_mip_chain_or_cube_the_acquire_cannot_take(None, TextureShape::Cube, true)
+        refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take(None, TextureShape::Cube, true)
             .expect_err("a cube from a node output pool");
     assert!(
         from_a_pool.contains("cube") && from_a_pool.contains("not a node output pool"),

@@ -149,20 +149,38 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
     ) -> Result<Self> {
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
+        use crate::core::rhi::TextureShape;
+        if matches!(desc.shape, TextureShape::Volume { .. })
+            && !vulkan_device.serves_2d_views_of_3d_images()
+        {
+            return Err(Error::GpuError(format!(
+                "texture {}: a volume's slices are drawn through 2D views of its 3D image, which \
+                 this device ({}) does not serve (imageView2DOn3DImage)",
+                desc.label.unwrap_or("(unlabelled)"),
+                vulkan_device.name()
+            )));
+        }
         let vk_format = texture_format_to_vk(desc.format);
         let usage_flags = texture_usages_to_vk(desc.usage);
 
+        let (flags, image_type, depth) = match desc.shape {
+            TextureShape::Flat => (vk::ImageCreateFlags::empty(), vk::ImageType::_2D, 1),
+            TextureShape::Cube => (vk::ImageCreateFlags::CUBE_COMPATIBLE, vk::ImageType::_2D, 1),
+            // A pass renders into one slice through a 2D view of it.
+            TextureShape::Volume { depth } => (
+                vk::ImageCreateFlags::_2D_ARRAY_COMPATIBLE,
+                vk::ImageType::_3D,
+                depth,
+            ),
+        };
         let image_info = vk::ImageCreateInfo::builder()
-            .flags(match desc.shape {
-                crate::core::rhi::TextureShape::Flat => vk::ImageCreateFlags::empty(),
-                crate::core::rhi::TextureShape::Cube => vk::ImageCreateFlags::CUBE_COMPATIBLE,
-            })
-            .image_type(vk::ImageType::_2D)
+            .flags(flags)
+            .image_type(image_type)
             .format(vk_format)
             .extent(vk::Extent3D {
                 width: desc.width,
                 height: desc.height,
-                depth: 1,
+                depth,
             })
             .mip_levels(desc.mip_level_count)
             .array_layers(desc.shape.array_layer_count())
@@ -196,10 +214,7 @@ impl HostVulkanTexture {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
-            cached_level_views: level_view_slots_for(
-                desc.mip_level_count,
-                desc.shape.array_layer_count(),
-            ),
+            cached_level_views: level_view_slots_for(desc.mip_level_count, desc.shape),
             mip_level_count: desc.mip_level_count,
             shape: desc.shape,
             #[cfg(target_os = "macos")]

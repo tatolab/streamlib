@@ -284,9 +284,10 @@ impl VulkanTextureReadback {
                 label: self.label.clone(),
             }
         })?;
-        if host_texture.shape() == crate::core::rhi::TextureShape::Cube {
-            return Err(TextureReadbackError::CubeIsNotOneImage {
+        if !host_texture.shape().is_flat() {
+            return Err(TextureReadbackError::NotOneFlatImage {
                 label: self.label.clone(),
+                shape: host_texture.shape(),
             });
         }
 

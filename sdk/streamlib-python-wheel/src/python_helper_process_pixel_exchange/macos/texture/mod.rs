@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
 use std::sync::Arc;
 
 use pyo3::exceptions::PyRuntimeError;
@@ -302,7 +303,7 @@ impl HelperProcessGpuExchangeClient {
         wire_format_name: &str,
         usage: &[String],
         mip_level_count: u32,
-        cube: bool,
+        shape: AcquiredTextureShape,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperCheckedOutSurface> {
         let op = PyDict::new(python);
@@ -315,10 +316,7 @@ impl HelperProcessGpuExchangeClient {
         if mip_level_count != 1 {
             op.set_item("mip_level_count", mip_level_count)?;
         }
-        // The wire reads an absent texture_shape as one flat image.
-        if cube {
-            op.set_item("texture_shape", "cube")?;
-        }
+        shape.write_onto_escalate_op(&op)?;
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
@@ -333,12 +331,12 @@ impl HelperProcessGpuExchangeClient {
         self.note_the_pooled_frame_an_acquire_answered(&handle_id, &response)?;
         let release_to_parent =
             self.release_debt_unless_pooled(python, node_output_pool, &handle_id);
-        // A depth texture, a mip chain and a cube never cross: the engine
-        // allocates none of them over an IOSurface, so there is nothing to
-        // check out.
-        if let Some(format) = TextureFormat::from_wire_name(wire_format_name)
-            .filter(|format| format.is_depth() || mip_level_count > 1 || cube)
-        {
+        // A depth texture, a mip chain, a cube and a volume never cross: the
+        // engine allocates none of them over an IOSurface, so there is nothing
+        // to check out.
+        if let Some(format) = TextureFormat::from_wire_name(wire_format_name).filter(|format| {
+            format.is_depth() || mip_level_count > 1 || shape != AcquiredTextureShape::Flat
+        }) {
             return Ok(HelperCheckedOutSurface::ParentOnlyTexture(
                 HelperParentOnlyTexture {
                     surface_id: handle_id,

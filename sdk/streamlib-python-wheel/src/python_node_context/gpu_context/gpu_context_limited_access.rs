@@ -4,6 +4,7 @@
 //! `GpuContextLimitedAccess`, the non-allocating GPU capability a node holds
 //! for its whole life.
 
+use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
 use std::sync::Arc;
 
 use pyo3::prelude::*;
@@ -160,11 +161,16 @@ impl PythonGpuContextLimitedAccess {
     /// +Y, -Y, +Z, -Z, each with the texture's levels. A cube stays in the
     /// engine the same way: a draw renders into one face of one level, named
     /// by `color_target_array_layers`, and a kernel samples it by direction.
+    ///
+    /// `depth` makes it a volume of `depth` slices, each `width` x `height`,
+    /// with one mip level, such as a colour transform's 3D lookup table. A
+    /// volume stays in the engine too: a draw renders into one slice, named by
+    /// `color_target_array_layers`, and a kernel samples it as a `Sampler3D`.
     #[allow(
         clippy::too_many_arguments,
         reason = "pyo3 maps each Python keyword argument to its own parameter"
     )]
-    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1, cube = false))]
+    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1, cube = false, depth = None))]
     fn acquire_texture(
         &self,
         python: Python<'_>,
@@ -174,6 +180,7 @@ impl PythonGpuContextLimitedAccess {
         usage: Vec<String>,
         mip_level_count: u32,
         cube: bool,
+        depth: Option<u32>,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         acquire_texture_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -183,7 +190,7 @@ impl PythonGpuContextLimitedAccess {
             format,
             &usage,
             mip_level_count,
-            cube,
+            AcquiredTextureShape::of(cube, depth)?,
             None,
         )
     }
@@ -218,7 +225,7 @@ impl PythonGpuContextLimitedAccess {
             format,
             &usage,
             1,
-            false,
+            AcquiredTextureShape::Flat,
             Some(NodeOutputPoolRequest {
                 pool_key,
                 rotation_depth,

@@ -268,6 +268,7 @@ fn handle_escalate_op_end_to_end() {
     assert_eq!(registry.handle_count(), 1);
 
     let acquire_tex = EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+        depth: None,
         mip_level_count: None,
         request_id: "req-tex".to_string(),
         width: 256,

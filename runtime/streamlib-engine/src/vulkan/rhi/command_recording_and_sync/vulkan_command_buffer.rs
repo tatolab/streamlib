@@ -54,8 +54,8 @@ impl VulkanCommandBuffer {
         };
         if src.mip_level_count() > 1
             || dst.mip_level_count() > 1
-            || src.array_layer_count() > 1
-            || dst.array_layer_count() > 1
+            || !src.shape().is_flat()
+            || !dst.shape().is_flat()
         {
             return;
         }

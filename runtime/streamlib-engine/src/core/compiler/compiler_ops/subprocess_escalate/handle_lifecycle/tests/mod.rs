@@ -96,6 +96,7 @@ fn next_node_output_frame_of_width_over_the_escalate_op(
         registry,
         &WhatAHelperPlacedNodeReaches::default(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            depth: None,
             mip_level_count: None,
             texture_shape: None,
             request_id: "req-pooled".to_string(),

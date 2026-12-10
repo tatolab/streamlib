@@ -122,9 +122,34 @@ impl HostVulkanDevice {
         &self.texture_array_support
     }
 
+    /// Whether a volume texture can be made: its slices are drawn through 2D
+    /// views of its 3D image.
+    pub(crate) fn serves_2d_views_of_3d_images(&self) -> bool {
+        self.serves_2d_views_of_3d_images
+    }
+
     /// The most samples an anisotropic kernel sampler may take, 1 when the
     /// device serves no anisotropic filtering.
     pub(crate) fn sampler_anisotropy_limit(&self) -> u32 {
         self.sampler_anisotropy_limit
     }
+}
+
+/// The portability-subset features to enable on a portability implementation:
+/// imageView2DOn3DImage where it is served, which a volume's slice views need.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub(super) fn portability_subset_features(
+    instance: &vulkanalia::Instance,
+    physical_device: vulkanalia::vk::PhysicalDevice,
+) -> vulkanalia::vk::PhysicalDevicePortabilitySubsetFeaturesKHR {
+    use vulkanalia::prelude::v1_4::InstanceV1_1;
+    use vulkanalia::vk::{self, HasBuilder};
+    let mut served = vk::PhysicalDevicePortabilitySubsetFeaturesKHR::builder().build();
+    let mut features2 = vk::PhysicalDeviceFeatures2::builder()
+        .push_next(&mut served)
+        .build();
+    unsafe { instance.get_physical_device_features2(physical_device, &mut features2) };
+    vk::PhysicalDevicePortabilitySubsetFeaturesKHR::builder()
+        .image_view_2d_on_3d_image(served.image_view_2d_on_3d_image == vk::TRUE)
+        .build()
 }

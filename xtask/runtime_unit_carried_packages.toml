@@ -34,11 +34,19 @@ sha256 = "7de5e5d00e6c8967fc861be2a015eb8ad701ab3cf65d7f4a2c4d950990cf65d3"
 
 [[wheels]]
 name = "numpy"
-version = "2.5.4"
+version = "2.5.5"
 target_triple = "aarch64-apple-darwin"
-path_in_the_unit = "numpy-2.5.4-cp312-cp312-macosx_14_0_arm64.whl"
-url = "https://files.pythonhosted.org/packages/31/2f/5ea3570fcb8ccd0882bea99436a513b2c85dad8f774a2057849130a8fb99/numpy-2.5.4-cp312-cp312-macosx_14_0_arm64.whl"
-sha256 = "9cb18a327b49c5c337f972b03682f6a49855525faaf3c0d3e9c96cd0fd8880a8"
+path_in_the_unit = "numpy-2.5.5-cp312-cp312-macosx_14_0_arm64.whl"
+url = "https://files.pythonhosted.org/packages/8a/92/6de34324a266b73c04ba977db5864b9016500076b26f09078a565f527d34/numpy-2.5.5-cp312-cp312-macosx_14_0_arm64.whl"
+sha256 = "a3856a97e48ed8371c680fb04120b99fbcc29f2076ebe6dc3deb34f77947c5ca"
+
+[[wheels]]
+name = "opencolorio"
+version = "2.6.0"
+target_triple = "aarch64-apple-darwin"
+path_in_the_unit = "opencolorio-2.6.0-cp312-cp312-macosx_11_0_arm64.whl"
+url = "https://files.pythonhosted.org/packages/ae/38/d85956b6d39c1c04a563621cce897b2135b46c2e0a179fdec5da15c301e4/opencolorio-2.6.0-cp312-cp312-macosx_11_0_arm64.whl"
+sha256 = "8cdf54595a1b6d9843aee7b4a5bf58b8e9b16436ef207adfc8677cbe1000ecb1"
 
 [[wheels]]
 name = "pillow"
@@ -66,11 +74,19 @@ sha256 = "8b33fee239194b9b6cb9b176f3c2563b94e5882fd846748ad0cf960daeee5406"
 
 [[wheels]]
 name = "numpy"
-version = "2.5.4"
+version = "2.5.5"
 target_triple = "x86_64-unknown-linux-gnu"
-path_in_the_unit = "numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
-url = "https://files.pythonhosted.org/packages/43/a3/c799c62e19c337e6d3770b08e475887fb30ce8477d3c09efca6b2f0228a6/numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
-sha256 = "fbde6962867ee75b48b0ee29b2b9372ec5d617799dbaf38e82dc0596f2f7738a"
+path_in_the_unit = "numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/99/61/522b973ba38987b22a4a71beaed2ea6ac9fd4f687baaa2bc9a45100625e0/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507"
+
+[[wheels]]
+name = "opencolorio"
+version = "2.6.0"
+target_triple = "x86_64-unknown-linux-gnu"
+path_in_the_unit = "opencolorio-2.6.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/72/3d/1f7c81e2fabe0dd64057c8daeea5218ed77b74c3d32320ad979b45b84737/opencolorio-2.6.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "a012ebd9bec55a7994870de6231a46a486476b527c5cb5c3b0c4d66bd34965fa"
 
 [[wheels]]
 name = "pillow"

@@ -61,6 +61,7 @@ fn a_helpers_texture_and_image_carry_timeline_edges_exactly_where_the_device_exp
         &registry,
         &WhatAHelperPlacedNodeReaches::default(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            depth: None,
             mip_level_count: None,
             texture_shape: None,
             request_id: "req-texture-edges".to_string(),
@@ -164,6 +165,7 @@ fn a_helpers_render_target_texture_registers_the_flavour_its_device_can_carry() 
         &registry,
         &WhatAHelperPlacedNodeReaches::default(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            depth: None,
             mip_level_count: None,
             texture_shape: None,
             request_id: "req-render-target-texture".to_string(),
@@ -247,6 +249,7 @@ fn a_texture_no_opaque_fd_image_can_carry_is_refused_at_the_acquisition_where_dm
         &registry,
         &WhatAHelperPlacedNodeReaches::default(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            depth: None,
             mip_level_count: None,
             texture_shape: None,
             request_id: "req-multi-plane-texture".to_string(),

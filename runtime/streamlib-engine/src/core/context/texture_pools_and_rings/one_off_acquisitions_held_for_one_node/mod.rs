@@ -38,8 +38,8 @@ use std::collections::HashMap;
 use crate::core::context::texture_pools_and_rings::node_output_surface_pool::NODE_OUTPUT_SURFACE_POOL_CAPACITY;
 use crate::core::context::texture_pools_and_rings::texture_pool::TexturePoolDescriptor;
 use crate::core::rhi::{
-    BufferUsages, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureUsages,
-    texture_usages_to_wire,
+    BufferUsages, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureShape,
+    TextureUsages, texture_usages_to_wire,
 };
 use crate::core::{Error, Result};
 
@@ -78,14 +78,14 @@ pub(crate) enum OneOffAcquisitionShape {
         height: u32,
         format: TextureFormat,
     },
-    /// A texture with a mip chain or a cube's faces, which stays in the
-    /// engine; counted, never capped.
+    /// A texture with a mip chain, a cube's faces or a volume's slices, which
+    /// stays in the engine; counted, never capped.
     TextureKeptInTheEngine {
         width: u32,
         height: u32,
         format: TextureFormat,
         mip_level_count: u32,
-        cube: bool,
+        shape: TextureShape,
     },
 }
 
@@ -148,13 +148,24 @@ impl std::fmt::Display for OneOffAcquisitionShape {
                 height,
                 format,
                 mip_level_count,
-                cube,
-            } => write!(
-                formatter,
-                "{width}x{height} {} {} of {mip_level_count} mip levels",
-                format.wire_name(),
-                if *cube { "cube" } else { "texture" }
-            ),
+                shape,
+            } => match shape {
+                TextureShape::Volume { depth } => write!(
+                    formatter,
+                    "{width}x{height}x{depth} {} volume",
+                    format.wire_name()
+                ),
+                TextureShape::Cube | TextureShape::Flat => write!(
+                    formatter,
+                    "{width}x{height} {} {} of {mip_level_count} mip levels",
+                    format.wire_name(),
+                    if *shape == TextureShape::Cube {
+                        "cube"
+                    } else {
+                        "texture"
+                    }
+                ),
+            },
         }
     }
 }

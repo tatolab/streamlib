@@ -59,6 +59,7 @@ mod graphics_kernel_registration_and_refusal_tests;
 mod kept_and_several_colour_target_tests;
 mod mip_chain_draw_fill_and_sampler_tests;
 mod texture_array_draw_tests;
+mod volume_texture_tests;
 mod wire_pipeline_state_to_rhi_tests;
 
 /// Graphics is an always-present capability now, so there is no bridge

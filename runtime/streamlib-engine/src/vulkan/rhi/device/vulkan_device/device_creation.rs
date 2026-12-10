@@ -579,10 +579,23 @@ impl HostVulkanDevice {
             1
         };
 
+        // A volume's slices are drawn through 2D views of its 3D image (imageView2DOn3DImage).
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let mut portability_subset_features = available_device_ext_names
+            .contains(&c"VK_KHR_portability_subset")
+            .then(|| {
+                super::device_capabilities::portability_subset_features(instance, physical_device)
+            });
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let serves_2d_views_of_3d_images = portability_subset_features
+            .as_ref()
+            .is_none_or(|features| features.image_view_2d_on_3d_image == vk::TRUE);
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let serves_2d_views_of_3d_images = true;
         let device_create_info = {
             #[cfg_attr(
-                not(target_os = "linux"),
-                allow(unused_mut, reason = "only the Linux build mutates it")
+                not(any(target_os = "linux", target_os = "macos", target_os = "ios")),
+                allow(unused_mut, reason = "only the Linux and Apple builds mutate it")
             )]
             let mut builder = vk::DeviceCreateInfo::builder()
                 .queue_create_infos(&queue_create_infos)
@@ -600,6 +613,10 @@ impl HostVulkanDevice {
                     .push_next(&mut buffer_device_address_features)
                     .push_next(&mut acceleration_structure_features)
                     .push_next(&mut ray_tracing_pipeline_features);
+            }
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if let Some(features) = portability_subset_features.as_mut() {
+                builder = builder.push_next(features);
             }
             builder.build()
         };
@@ -902,6 +919,7 @@ impl HostVulkanDevice {
             subgroup_operation_support,
             texture_array_support,
             sampler_anisotropy_limit,
+            serves_2d_views_of_3d_images,
             compute_queue_family_index,
             compute_queue,
             allocator: Some(allocator),

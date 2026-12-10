@@ -80,16 +80,21 @@ pub(crate) struct EscalateRequestAcquireTexture {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) mip_level_count: Option<u32>,
 
+    /// How many slices a `volume` texture has, each `width` x `height`; absent
+    /// for every other shape, and required for a volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) depth: Option<u32>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) node_output_pool: Option<EscalateRequestNodeOutputPool>,
 
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
-    /// Whether the texture is one flat image or a cube's six square faces;
-    /// absent means flat. A cube stays in the parent, like a chain: kernels
-    /// render into its faces and sample it by direction, and it never comes
-    /// from a node output pool.
+    /// Whether the texture is one flat image, a cube's six square faces, or a
+    /// volume of `depth` slices; absent means flat. A cube or a volume stays in
+    /// the parent, like a chain: kernels render into its faces or slices and
+    /// sample it, and it never comes from a node output pool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) texture_shape: Option<EscalateRequestAcquireTextureShape>,
 
@@ -103,8 +108,9 @@ pub(crate) struct EscalateRequestAcquireTexture {
     pub(crate) width: u32,
 }
 
-/// What an acquired texture's image is: one flat image, or the six square
-/// faces of a cube, in the order +X, -X, +Y, -Y, +Z, -Z.
+/// What an acquired texture's image is: one flat image, the six square
+/// faces of a cube, in the order +X, -X, +Y, -Y, +Z, -Z, or a volume of
+/// slices a shader samples in three dimensions.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum EscalateRequestAcquireTextureShape {
     #[serde(rename = "flat")]
@@ -112,6 +118,9 @@ pub(crate) enum EscalateRequestAcquireTextureShape {
 
     #[serde(rename = "cube")]
     Cube,
+
+    #[serde(rename = "volume")]
+    Volume,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -54,6 +54,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         usage: list[str],
         mip_level_count: int = 1,
         cube: bool = False,
+        depth: int | None = None,
     ) -> GpuSurfaceHandle:
         """A one-off device texture, named by the surface id the engine minted.
 
@@ -85,6 +86,12 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `height` must match. A cube stays in the engine the same way: a draw
         renders into one face of one level (`color_target_array_layers`), and
         a kernel samples it by direction through a `SamplerCube`.
+
+        `depth` makes the texture a volume of `depth` slices, each `width` x
+        `height`, with one mip level, such as a colour transform's 3D lookup
+        table. A volume stays in the engine the same way: a draw renders into
+        one slice (`color_target_array_layers`), and a kernel samples it in
+        three dimensions through a `Sampler3D`.
         """
         ...
 
@@ -709,9 +716,10 @@ class GraphicsKernel(Protocol):
 
         `color_target_array_layers` names, one per colour target, the face of
         a cube target the draw renders into, 0 to 5 in the order +X, -X, +Y,
-        -Y, +Z, -Z; without it every target is drawn at layer 0. A target not
-        in `keep` has only that face cleared, and the draw leaves the cube's
-        other faces as they were.
+        -Y, +Z, -Z, or the slice of a volume target, 0 to its depth less one;
+        without it every target is drawn at layer 0. A target not in `keep`
+        has only that face or slice cleared, and the draw leaves the others as
+        they were.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises

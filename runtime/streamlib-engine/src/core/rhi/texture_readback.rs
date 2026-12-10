@@ -140,13 +140,16 @@ pub enum TextureReadbackError {
     /// texture was constructed for a non-Vulkan backend).
     #[error("texture readback '{label}': texture has no Vulkan image handle")]
     TextureMissingVulkanImage { label: String },
-    /// Texture handed to submit() is a cube: a readback reads one flat
-    /// image, and a cube's six faces are not one.
+    /// Texture handed to submit() is a cube or a volume: a readback reads one
+    /// flat image, and a cube's faces or a volume's slices are not one.
     #[error(
-        "texture readback '{label}': texture is a cube, and a readback reads one flat image; \
-         draw the face to read into a flat texture and read that"
+        "texture readback '{label}': texture is {shape:?}, and a readback reads one flat image; \
+         draw the face or slice to read into a flat texture and read that"
     )]
-    CubeIsNotOneImage { label: String },
+    NotOneFlatImage {
+        label: String,
+        shape: super::TextureShape,
+    },
     /// submit() called while a prior submit's ticket hasn't been waited.
     /// The handle is single-in-flight: hold N handles for N parallel
     /// readbacks, mirroring `VulkanComputeKernel`.

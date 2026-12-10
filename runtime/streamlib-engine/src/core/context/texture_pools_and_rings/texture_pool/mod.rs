@@ -763,8 +763,10 @@ impl TexturePool {
         let mut texture_desc = TextureDescriptor::new(desc.width, desc.height, desc.format)
             .with_usage(desc.usage)
             .with_mip_level_count(desc.mip_level_count);
-        if desc.shape == TextureShape::Cube {
-            texture_desc = texture_desc.with_cube_faces();
+        match desc.shape {
+            TextureShape::Flat => {}
+            TextureShape::Cube => texture_desc = texture_desc.with_cube_faces(),
+            TextureShape::Volume { depth } => texture_desc = texture_desc.with_volume_depth(depth),
         }
 
         let texture = match desc.cross_process_importability {
