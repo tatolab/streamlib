@@ -30,7 +30,7 @@
       "width": 1920,
       "height": 1080,
       "sha256": "dfb940a0b120253dd6e725b24adff77dfdff77f349dec12e271d5e6463d40b8e",
-      "url": "unpublished: make it with `uv run --with colour-science --with opencolorio --with numpy --with pillow scripts/render_slog3_reference.py`"
+      "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
     },
     {
       "file": "aces-frame-0150-1920x1080.png",
@@ -39,7 +39,7 @@
       "width": 1920,
       "height": 1080,
       "sha256": "8503eb42ee604f091458d94334717eccf06081ec3069f3045592f092e57bbaf7",
-      "url": "unpublished: make it with `uv run --with colour-science --with opencolorio --with numpy --with pillow scripts/render_slog3_reference.py`"
+      "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
     },
     {
       "file": "aces-frame-0270-1920x1080.png",
@@ -48,7 +48,7 @@
       "width": 1920,
       "height": 1080,
       "sha256": "21ecf82d134727ad2ab2406adba529256f6aca79831c3aa17d4d18a974db1221",
-      "url": "unpublished: make it with `uv run --with colour-science --with opencolorio --with numpy --with pillow scripts/render_slog3_reference.py`"
+      "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
     }
   ],
   "reference": {
@@ -60,7 +60,12 @@
       "display": "Rec.1886 Rec.709 - Display",
       "view": "ACES 2.0 - SDR 100 nits (Rec.709)"
     },
-    "colour_science": "0.4.7",
-    "opencolorio": "2.6.0"
+    "tools": {
+      "colour_science": "0.4.7",
+      "opencolorio": "2.6.0",
+      "numpy": "2.5.5",
+      "pillow": "13.0.0",
+      "ffmpeg": "8.0"
+    }
   }
 }

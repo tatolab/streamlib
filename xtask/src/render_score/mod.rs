@@ -7,7 +7,8 @@
 //! a row per scene. Without, it grades one scene; by default the virtual set: captured frames
 //! against the Blender references
 //! `scripts/render_virtual_set_reference.json` lists: FLIP, SSIM and LPIPS for each still shot
-//! against Cycles and against EEVEE with the presenter's card left out, and for a moving-camera
+//! against Cycles and against EEVEE with the presenter's card left out, or for camera footage
+//! against its ACES reference, as `scripts/render_slog3_clip_reference.json` lists, and for a moving-camera
 //! clip how much the picture flickers where it should hold still and ColorVideoVDP's JOD. It
 //! writes the scores, the run's frame times and node timings into one `scores.json` a PR quotes
 //! and a later run compares with, a FLIP error map per shot and reference, and a contact sheet.

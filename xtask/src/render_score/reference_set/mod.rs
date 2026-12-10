@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-/// The manifest's kind for a Cycles picture: the ceiling a capture is graded against.
+/// The manifest's kind for a Cycles picture: the ceiling a capture of a scene is graded against.
 pub const CYCLES_KIND: &str = "cycles";
 
 /// The manifest's kind for an EEVEE picture: the real-time bar.

@@ -9,8 +9,11 @@ lets it be used, not handed on. `scripts/render_slog3_clip_reference.json` names
 is downloaded from and the SHA-256 it and each frame must have; this script makes both in the
 reference cache:
 
-    uv run --with colour-science --with opencolorio --with numpy --with pillow \\
-        scripts/render_slog3_reference.py [--cache target/render-score-references]
+    uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 \\
+        --with pillow==13.0.0 scripts/render_slog3_reference.py [--cache target/render-score-references]
+
+with ffmpeg 8.0 on the PATH. The frames are made, never downloaded, so those versions are the
+ones the manifest's SHA-256s hold for: another can round a pixel or pack a PNG differently.
 
 Each frame the manifest's shots name is decoded with ffmpeg from the clip's 8-bit 4:2:0 video
 levels, taken back to the S-Log3 code values the camera recorded, and converted to ACES2065-1
@@ -39,6 +42,8 @@ from PIL import Image
 REPOSITORY = Path(__file__).resolve().parents[1]
 MANIFEST = REPOSITORY / "scripts" / "render_slog3_clip_reference.json"
 DEFAULT_CACHE = REPOSITORY / "target" / "render-score-references"
+#: The tools the frames' SHA-256s hold for, as `uv run` takes them.
+PINNED_TOOLS = "--with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0"
 
 
 def sha256_of(path: Path) -> str:
@@ -120,13 +125,18 @@ def main() -> None:
                 "width": width,
                 "height": height,
                 "sha256": sha256_of(parsed.cache / file),
-                "url": "unpublished: make it with `uv run --with colour-science --with opencolorio --with numpy "
-                "--with pillow scripts/render_slog3_reference.py`",
+                "url": f"unpublished: make it with `uv run {PINNED_TOOLS} scripts/render_slog3_reference.py`, "
+                "ffmpeg 8.0 on the PATH",
             }
         )
     if parsed.write_manifest:
-        manifest["reference"]["colour_science"] = colour.__version__
-        manifest["reference"]["opencolorio"] = OCIO.__version__
+        manifest["reference"]["tools"] = {
+            "colour_science": colour.__version__,
+            "opencolorio": OCIO.__version__,
+            "numpy": numpy.__version__,
+            "pillow": Image.__version__,
+            "ffmpeg": subprocess.run(["ffmpeg", "-version"], check=True, capture_output=True, text=True).stdout.split()[2],
+        }
         manifest["pictures"] = pictures
         MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
         print(f"wrote {len(pictures)} frames' SHA-256s into {MANIFEST}")
