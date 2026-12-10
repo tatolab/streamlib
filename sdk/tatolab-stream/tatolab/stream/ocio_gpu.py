@@ -13,12 +13,16 @@ in, and none of OCIO's colour maths does:
 - the live values of a dynamic property (exposure, a grade's controls) become fields of the
   kernel's push constants, so a change reaches the next frame with no new shader.
 
+It needs NumPy and OpenColorIO, which a package that runs OCIO transforms brings; nothing else
+in `tatolab.stream` imports this module.
+
 A transform's lookup tables are uploaded once: a 1D table as a 2D texture, and a 3D table, such
 as a `.cube` file's, as a volume drawn slice by slice from the table's values.
 """
 
 from __future__ import annotations
 
+import importlib
 import math
 import re
 import struct
@@ -27,8 +31,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy
-import PyOpenColorIO as OCIO
-from tatolab.stream import ColorInfo, TextureToWrite, log
+
+from . import log
+from .color_info import ColorInfo
+from .image_frame import TextureToWrite
+
+#: OpenColorIO, a compiled module with no type information, so typed as `Any`.
+OCIO: Any = importlib.import_module("PyOpenColorIO")
 
 #: The name OCIO gives the function the shader calls, and the prefix of every resource it declares.
 FUNCTION_NAME = "ocio_transform"

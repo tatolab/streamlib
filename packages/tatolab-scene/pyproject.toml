@@ -28,6 +28,8 @@ dependencies = [
     "numpy>=2.1",
     # MaterialX writes the shader of each material drawn through it.
     "materialx>=1.39.6",
+    # OpenColorIO writes the inverse of the view a camera card's video is taken back through.
+    "opencolorio>=2.5",
 ]
 
 [project.entry-points."tatolab.nodes"]

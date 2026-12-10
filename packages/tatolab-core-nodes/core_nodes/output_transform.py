@@ -32,14 +32,12 @@ from tatolab.stream import (
     node,
 )
 
-from tatolab.stream.colour_config import FollowedColourConfig
+from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW, FollowedColourConfig
 
-from . import ocio_transform
+from tatolab.stream import ocio_gpu
 
 __all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform"]
 
-DEFAULT_DISPLAY = "sRGB - Display"
-DEFAULT_VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
 #: The colour space a picture that names none is read as: Scene Render's working space.
 UNNAMED_PICTURE_SPACE = "Linear Rec.709 (sRGB)"
 
@@ -129,7 +127,7 @@ def OutputTransform(
     """Takes each frame of `picture` to `display` through `view` into `displayed`, once the
     transform from the colour space the frame names is built."""
     followed = FollowedColourConfig(ctx.stream_project_directory)
-    transforms = ocio_transform.TransformsDrawnFromTheFrame(
+    transforms = ocio_gpu.TransformsDrawnFromTheFrame(
         "Output transform", DISPLAY_FORMAT, "output-transform", MOST_TRANSFORMS_KEPT
     )
     output_ring = NodeOutputTextureRing(DISPLAY_FORMAT, _DRAWN_AND_SAMPLED_USAGE)

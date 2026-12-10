@@ -15,11 +15,11 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 
-from tatolab.stream import colour_config
+from tatolab.stream import colour_config, ocio_gpu
 from tatolab.stream.colour_config import STUDIO_CONFIG
 from tatolab.stream.colour_config import open_colour_config as config_named
 
-from core_nodes import colour_grade, colour_transform, ocio_transform
+from core_nodes import colour_grade, colour_transform
 from core_nodes.colour_transform import ColourTransform, colour_transform_of
 from test_colour_grade import NamingTextureRing, PictureInputPin, RecordingOutputPin, ValueInput
 from test_output_transform import RequestingGpu
@@ -203,7 +203,7 @@ def test_a_colour_space_the_runtime_cannot_name_is_handed_on_naming_none_and_sai
     running_node.inputs["config"].value = "colour/config.ocio"
     running_node.inputs["destination"].value = "log"
     warnings: "list[str]" = []
-    monkeypatch.setattr(ocio_transform.log, "warning", warnings.append)
+    monkeypatch.setattr(ocio_gpu.log, "warning", warnings.append)
     written: "list[Any]" = []
 
     def write(texture: Any, timestamp_ns: "int | None" = None) -> None:

@@ -16,7 +16,9 @@ import pytest
 
 from tatolab.stream.colour_config import STUDIO_CONFIG
 
-from core_nodes import colour_grade, ocio_transform, output_transform
+from tatolab.stream import ocio_gpu
+
+from core_nodes import colour_grade, output_transform
 from core_nodes.output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, OutputTransform, display_view_transform
 from test_colour_grade import (
     NamingTextureRing,
@@ -110,7 +112,7 @@ def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_col
     assert (output, timestamp) == ("output-64x36", 7)
     assert colour.space == "sRGB - Display" and colour.transfer == "srgb"
     (label, arguments), = [draw for draw in running_node.gpu.draws if draw[0] == "output-transform"]
-    assert arguments["bindings"][ocio_transform.PICTURE_BINDING] == "light-1"
+    assert arguments["bindings"][ocio_gpu.PICTURE_BINDING] == "light-1"
     assert running_node.ready == [True]
 
 
@@ -152,7 +154,7 @@ def test_the_transform_is_occios_from_the_named_space_through_the_view():
 
 def test_a_requested_transform_with_a_3d_table_is_ready_once_the_kernel_drawing_the_table_in_is_built(tmp_path: Path):
     gpu = RequestingGpu()
-    transform = ocio_transform.RequestedOcioTransform(
+    transform = ocio_gpu.RequestedOcioTransform(
         gpu, OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
     )
     main, volume_copy = gpu.requests
@@ -193,11 +195,11 @@ def test_a_transform_the_gpu_refuses_says_why_and_hands_nothing_on(running_node)
 
 def test_the_output_transforms_shader_transforms_each_pixel_as_the_colour_it_is_of_and_keeps_its_coverage():
     config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
-    description = ocio_transform.shader_description(
+    description = ocio_gpu.shader_description(
         config, display_view_transform(config, "ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
     )
-    premultiplied = ocio_transform.shader_of(description.getShaderText(), premultiplied=True).fragment_source
-    straight = ocio_transform.shader_of(description.getShaderText()).fragment_source
+    premultiplied = ocio_gpu.shader_of(description.getShaderText(), premultiplied=True).fragment_source
+    straight = ocio_gpu.shader_of(description.getShaderText()).fragment_source
 
     assert "picture = float4(picture.rgb / coverage, 1.0);" in premultiplied
     assert "return float4(transformed.rgb * coverage, coverage);" in premultiplied
@@ -206,15 +208,15 @@ def test_the_output_transforms_shader_transforms_each_pixel_as_the_colour_it_is_
 
 def test_a_volume_that_fails_to_upload_is_tried_again_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     gpu = RequestingGpu()
-    transform = ocio_transform.RequestedOcioTransform(
+    transform = ocio_gpu.RequestedOcioTransform(
         gpu, OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
     )
     gpu.build_them_all()
-    real = ocio_transform._upload_volume
-    monkeypatch.setattr(ocio_transform, "_upload_volume", lambda *arguments: (_ for _ in ()).throw(RuntimeError("refused")))
+    real = ocio_gpu._upload_volume
+    monkeypatch.setattr(ocio_gpu, "_upload_volume", lambda *arguments: (_ for _ in ()).throw(RuntimeError("refused")))
     with pytest.raises(RuntimeError):
         transform.ready(gpu)
-    monkeypatch.setattr(ocio_transform, "_upload_volume", real)
+    monkeypatch.setattr(ocio_gpu, "_upload_volume", real)
     assert transform.ready(gpu)
 
 

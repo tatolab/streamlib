@@ -152,8 +152,8 @@ def test_a_gpu_refusing_the_occlusion_draws_the_picture_without_it_warning_once(
     monkeypatch.setattr(scene_render_occlusion.log, "warning", lambda message, **attrs: warned.append(message))
     each_frame, ctx, states, render, _ = a_scene_render()
     acquire_texture = ctx.gpu_limited_access.acquire_texture
-    # The frame's normals and light are the first two of the format at its size.
-    granted = [2]
+    # The frame's normals, light and card light are the first three of the format at its size.
+    granted = [3]
 
     def refusing_the_occlusion(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
         if (width, height, texture_format) == (64, 32, OCCLUSION_FORMAT):

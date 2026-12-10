@@ -31,6 +31,9 @@ SHOWN_AS_IT_ARRIVES_FORMAT = "rgba8_unorm"
 #: Each pixel's surface normal in world space, facing the eye, with 1 in alpha where a surface is
 #: drawn, for the passes that shade from the scene's shape.
 NORMALS_FORMAT = "rgba16_float"
+#: A camera card's video taken back through the inverse of the view the scene-linear picture is
+#: shown through: light, premultiplied by coverage as the picture it was read from.
+CARD_LIGHT_FORMAT = "rgba16_float"
 #: Drawn by one pass and read by a later one.
 DRAWN_AND_READ_USAGE = ["render_attachment", "texture_binding"]
 
@@ -42,8 +45,11 @@ SHOWN_AS_IT_ARRIVES_BINDING = "shown_as_it_arrives"
 BLOOM_BINDING = "bloom"
 LIGHT_WRAP_BINDING = "light_wrap"
 BACKDROP_BINDING = "backdrop"
+#: The binding the scene-linear tone map reads a camera card's light through, taken back through
+#: the view; the SDR tone map declares none.
+CARD_LIGHT_BINDING = "card_light"
 
-#: `float exposure; float bloom_strength; float light_wrap_strength; float unused;
+#: `float exposure; float bloom_strength; float light_wrap_strength; float card_through_the_view;
 #: float4 backdrop_radiance; float4 ray[3];`, little-endian: the backdrop's radiance in rgb, and
 #: the way a pixel's ray runs at the picture's centre and for a step of 1 along clip x and along
 #: clip y, each in xyz.
@@ -65,7 +71,7 @@ struct ToneMapPushConstants {{
     float exposure;
     float bloom_strength;
     float light_wrap_strength;
-    float unused;
+    float card_through_the_view;
     float4 backdrop_radiance;
     float4 ray[3];
 }};
@@ -80,6 +86,8 @@ struct ToneMapPushConstants {{
 // Whether the picture is handed on scene-linear, for an output transform to take to a display:
 // then the curve and the encoding leave the light as it is.
 static const bool SCENE_LINEAR = THE_SCENE_LINEAR;
+
+THE_CARD_LIGHT_READ
 
 float3 pbr_neutral(float3 colour) {{
     if (SCENE_LINEAR) return colour;
@@ -98,7 +106,10 @@ float3 pbr_neutral(float3 colour) {{
 }}
 
 float linear_to_srgb(float c) {{
-    if (SCENE_LINEAR) return max(c, 0.0);
+    // Light past what Rec.709 holds is kept as the negative channel it is: a card's saturated
+    // video taken back through the view needs it to come out of the view as it arrived. The
+    // set's light is never negative.
+    if (SCENE_LINEAR) return c;
     c = saturate(c);
     return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }}
@@ -146,6 +157,13 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         video = video + wrap - saturate(video) * wrap;
     }}
     float3 mapped = lerp(pbr_neutral(exposed), video, shown_as_it_arrives);
+    if (SCENE_LINEAR && tone_map.card_through_the_view > 0.0 && shown_as_it_arrives > 0.0) {{
+        // The pixel as Scene Render's own picture shows it, taken back through the inverse of
+        // the view this picture is shown through: whole, with the set behind a soft edge and the
+        // light wrap over it, so the view gives back exactly what that picture shows.
+        float4 card = card_light_at(at);
+        if (card.a > 0.0) mapped = card.rgb / card.a;
+    }}
     return float4(linear_to_srgb(mapped.r) * coverage, linear_to_srgb(mapped.g) * coverage,
                   linear_to_srgb(mapped.b) * coverage, coverage);
 }}
@@ -177,16 +195,28 @@ def tone_map_push_constants(
     bloom_strength: float = 0.0,
     light_wrap_strength: float = 0.0,
     backdrop: "Backdrop | None" = None,
+    card_through_the_view: bool = False,
 ) -> bytes:
     """The block the tone map reads: `exposure`, `bloom_strength` and `light_wrap_strength`,
-    each the brightest a 32-bit float holds where it is larger, and what lays `backdrop` behind
-    the scene."""
+    each the brightest a 32-bit float holds where it is larger, what lays `backdrop` behind the
+    scene, and whether the scene-linear tone map reads a card's light taken through the view."""
     return struct.pack(
         TONE_MAP_PUSH_CONSTANT_FORMAT,
         *(min(max(value, 0.0), FLOAT32_LARGEST) for value in (exposure, bloom_strength, light_wrap_strength)),
-        0.0,
+        1.0 if card_through_the_view else 0.0,
         *backdrop_push_constants(backdrop),
     )
+
+
+#: The scene-linear tone map's read of a card's light taken through the view, at binding 5.
+_SCENE_LINEAR_CARD_LIGHT_READ = f"""
+[[vk::binding(5, 0)]] Sampler2D {CARD_LIGHT_BINDING};
+float4 card_light_at(int3 at) {{ return {CARD_LIGHT_BINDING}.Load(at); }}
+"""
+#: The SDR tone map's, which shows a card's video as it arrives and reads none.
+_NO_CARD_LIGHT_READ = """
+float4 card_light_at(int3 at) { return float4(0.0, 0.0, 0.0, 0.0); }
+"""
 
 
 def create_tone_map_kernel(gpu: Any, output_format: str, scene_linear: bool = False) -> Any:
@@ -196,7 +226,8 @@ def create_tone_map_kernel(gpu: Any, output_format: str, scene_linear: bool = Fa
     return gpu.create_graphics_kernel(
         color_attachment_formats=[output_format],
         vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
-        fragment_source=TONE_MAP_FRAGMENT_SLANG.replace("THE_SCENE_LINEAR", "true" if scene_linear else "false"),
+        fragment_source=TONE_MAP_FRAGMENT_SLANG.replace("THE_SCENE_LINEAR", "true" if scene_linear else "false")
+        .replace("THE_CARD_LIGHT_READ", _SCENE_LINEAR_CARD_LIGHT_READ if scene_linear else _NO_CARD_LIGHT_READ),
         push_constant_size=struct.calcsize(TONE_MAP_PUSH_CONSTANT_FORMAT),
         label="scene-render-scene-linear" if scene_linear else "scene-render-tone-map",
     )
@@ -246,6 +277,31 @@ def tone_map_pass(
     )
 
 
+
+def scene_linear_tone_map_pass(kernel: Any, tone_mapped: FramePass, picture: Any, card_light: Any) -> FramePass:
+    """The scene-linear picture's pass into `picture`, drawn as `tone_mapped` draws Scene
+    Render's own picture: with a card's video read from `card_light`, the video taken through
+    the inverse of the view, where it is drawn this frame, or decoded to light where it is
+    `None`."""
+    arguments = tone_mapped.arguments
+    values = list(struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, arguments["push_constants"]))
+    values[3] = 0.0 if card_light is None else 1.0
+    return FramePass(
+        "tone map",
+        kernel,
+        {
+            **arguments,
+            "bindings": {
+                **arguments["bindings"],
+                # Bound either way; read only when a card's light is drawn this frame.
+                CARD_LIGHT_BINDING: arguments["bindings"][HDR_COLOUR_BINDING] if card_light is None else card_light,
+            },
+            "color_targets": [picture],
+            "push_constants": struct.pack(TONE_MAP_PUSH_CONSTANT_FORMAT, *values),
+        },
+    )
+
+
 def draw_the_passes(
     gpu: Any,
     passes: Sequence[FramePass],
@@ -284,6 +340,7 @@ NEARNESS = "nearness"
 NORMALS = "normals"
 HDR_COLOUR = "hdr colour"
 SHOWN_AS_IT_ARRIVES = "shown as it arrives"
+CARD_LIGHT = "card light"
 
 
 class PassTargets:

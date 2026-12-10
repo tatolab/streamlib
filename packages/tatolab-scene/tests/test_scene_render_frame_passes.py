@@ -215,7 +215,9 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     assert "static const bool SCENE_LINEAR = false;" in tone_map.arguments["fragment_source"]
     (linear_draw,) = scene_linear.draws
     (mapped_draw,) = tone_map.draws
+    card_light = linear_draw["bindings"].pop("card_light")
     assert linear_draw["bindings"] == mapped_draw["bindings"], "the same light, glow, backdrop and light wrap"
+    assert card_light is mapped_draw["bindings"]["hdr_colour"], "bound, and unread, while no card light is drawn"
     assert linear_draw["push_constants"] == mapped_draw["push_constants"], "at the same exposure"
     (written,) = ctx.scene_linear.writes
     (picture,) = linear_draw["color_targets"]
@@ -241,7 +243,7 @@ def test_the_scene_linear_variant_leaves_the_light_neither_tone_mapped_nor_encod
     )
     (fragment,) = [arguments["fragment_source"] for arguments in made]
     assert "    if (SCENE_LINEAR) return colour;\n" in fragment, "the curve leaves the light"
-    assert "    if (SCENE_LINEAR) return max(c, 0.0);\n" in fragment, "the encoding leaves the light"
+    assert "    if (SCENE_LINEAR) return c;\n" in fragment, "the encoding leaves the light, negative channels too"
     assert f"static const bool SCENE_LINEAR = {'true' if scene_linear else 'false'};" in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
@@ -254,3 +256,4 @@ def test_the_scene_linear_variant_leaves_the_light_neither_tone_mapped_nor_encod
         text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
+
