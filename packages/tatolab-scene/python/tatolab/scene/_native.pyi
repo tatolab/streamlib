@@ -151,8 +151,8 @@ class SceneStage:
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
     def replace_added(self, objects: "list[tuple[str, str, tuple[float, ...], bool]]") -> None:
         """Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
-        file, placement as the 16 numbers of a USD matrix4d row by row, visible)`, each a prim
-        under `/Added` referencing its file. Raises `ValueError` for a shape that does not open."""
+        file, placement as a `Transform`'s 16 numbers, visible)`, each a prim under `/Added`
+        referencing its file. Raises `ValueError` for a shape that does not open."""
 
     def drawing_textures(self) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as the vertices and textures the Scene
