@@ -150,10 +150,11 @@ class SceneStage:
         """Replace the override layer with `overrides_usda` without reading the scene file again.
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
     def replace_added(
-        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None]]"
+        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool]]"
     ) -> None:
         """Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
-        file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`)`: each
+        file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
+        instanced)`, an instanced one drawn as copies in draws of their own: each
         with no part a prim under `/Added` referencing its file, at the origin with no
         placement, and each naming a part the object already in the scene it drives instead,
         stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
@@ -207,6 +208,10 @@ class DrawingTextures:
     def card_shadow_casters(self) -> tuple[int, int]:
         """The corners of every card shadow's caster, laid out together, as `(first_corner,
         corner_count)`: `(0, 0)` where no card casts a shadow."""
+    @property
+    def instanced(self) -> list[tuple[str, int, int]]:
+        """Each object drawn as many copies, as `(prim path, first_corner, corner_count)`, its
+        meshes' corners laid out together, in the order `replace_added` named them."""
     @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:

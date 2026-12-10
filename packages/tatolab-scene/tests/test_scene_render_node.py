@@ -63,15 +63,16 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     assert colour_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float"]
-    (vertices,) = geometry(ctx, "vertex")
+    vertices, instances = geometry(ctx, "vertex")
     indices, editor_indices = geometry(ctx, "index")
     for kernel in (colour_kernel, depth_kernel):
-        (binding,) = kernel.arguments["vertex_input"]
+        binding, instance_rows = kernel.arguments["vertex_input"]
+        assert instance_rows["input_rate"] == "instance", "then each instance's row"
         assert binding["stride"] == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
         assert binding["attributes"][-1] == {"location": 6, "format": "rgba32_float", "offset": 56}, "the tangent closes each corner"
         (draw,) = kernel.draws
         assert draw["index_count"] == 6, "the floor is two triangles"
-        assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
+        assert draw["vertex_buffers"] == [vertices, instances] and draw["index_buffer"] is indices
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
@@ -250,7 +251,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    (vertices,) = geometry(ctx, "vertex")
+    vertices, _ = geometry(ctx, "vertex")
     indices, _ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)[:2]
     assert not image_copy_draws(ctx), "the room reads no image, and a move uploads none"
@@ -378,7 +379,7 @@ def test_a_geometry_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_th
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    (held_vertices,) = geometry(ctx, "vertex")
+    held_vertices, instances = geometry(ctx, "vertex")
     ctx.gpu_limited_access.refusing = "geometry"
     # More corners than the vertex buffer held: the buffer made for them is refused.
     states.waiting.append(SceneState(room, a_crowd_of_triangles(4)))
@@ -387,7 +388,7 @@ def test_a_geometry_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_th
     assert ctx.not_ready and "refused" in ctx.not_ready[-1]
     assert len(render.writes) == 2, "the node keeps drawing"
     draws = ctx.gpu_full_access.kernels[0].draws
-    assert draws[-1]["vertex_buffers"] == [held_vertices] and draws[-1]["index_count"] == 6
+    assert draws[-1]["vertex_buffers"] == [held_vertices, instances] and draws[-1]["index_count"] == 6
     assert held_vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "it still holds the floor"
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
@@ -643,11 +644,11 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
     assert numpy.allclose(pivot_pixel, (24.0, 18.0), atol=1e-6), "the camera looks at the floor's pivot"
 
     *_, pick_kernel = ctx.gpu_full_access.kernels[:3]
-    assert pick_kernel.arguments["color_attachment_formats"] == ["r32_float"]
+    assert pick_kernel.arguments["color_attachment_formats"] == ["rgba32_float"]
     assert "discard_what_is_not_drawn(fragment)" in pick_kernel.arguments["fragment_source"], (
         "the pick pass drops what the colour pass drops"
     )
-    pick_kernel.painting = 1.0  # the floor, mesh 0, drawn over the whole view
+    pick_kernel.painting = (1.0, 0.0, 0.0, 0.0)  # the floor, mesh 0, drawn over the whole view
     editor.pick_at.value = Vector3(*pivot_pixel, 1)
     each_frame(ctx)
     (draw,) = pick_kernel.draws
@@ -662,7 +663,7 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
         "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     }
 
-    pick_kernel.painting = 0.0  # nothing drawn there
+    pick_kernel.painting = (0.0, 0.0, 0.0, 0.0)  # nothing drawn there
     editor.pick_at.value = Vector3(1.0, 1.0, 2)
     each_frame(ctx)
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
@@ -674,7 +675,7 @@ def test_a_picked_prim_moved_by_its_scene_reports_its_new_pivot(tmp_path: Path):
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     editor.pick_at.value = Vector3(24.0, 18.0, 7)
     each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
-    ctx.gpu_full_access.kernels[2].painting = 1.0
+    ctx.gpu_full_access.kernels[2].painting = (1.0, 0.0, 0.0, 0.0)
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)

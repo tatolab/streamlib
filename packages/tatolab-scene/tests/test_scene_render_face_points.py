@@ -62,7 +62,7 @@ def drawn_with(tmp_path: Path, *arriving: "Tensor | None") -> "tuple[list[dict[s
 def test_with_no_points_wired_the_draw_binds_a_buffer_of_none_and_counts_none(tmp_path: Path):
     draws, ctx = drawn_with(tmp_path, None, None)
 
-    (nothing_held,) = ctx.gpu_limited_access.storage_buffers
+    (nothing_held,) = [buffer for buffer in ctx.gpu_limited_access.storage_buffers if buffer.shape[1] == 3]
     assert (nothing_held.shape, nothing_held.dtype) == ([1, 3], "float32")
     for draw in draws:
         assert draw["bindings"]["face_points"] is nothing_held

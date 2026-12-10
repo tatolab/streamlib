@@ -88,14 +88,18 @@ pub struct AddedObject {
     pub placement: [[f64; 4]; 4],
     /// Whether it is drawn.
     pub visible: bool,
+    /// Whether it is drawn as many copies, as an Instances node's shape is, rather than once
+    /// where it is placed.
+    pub instanced: bool,
 }
 
-/// The added layer's text, and the path of each object's prim in it with its file and whether
-/// it is drawn.
+/// The added layer's text, the path of each object's prim in it with its file and whether it
+/// is drawn, and the path of each drawn as many copies.
 #[derive(Debug)]
 pub(crate) struct AddedLayer {
     pub(crate) usda: String,
     pub(crate) prims: Vec<(String, PathBuf, bool)>,
+    pub(crate) instanced: Vec<String>,
 }
 
 /// The added layer holding `objects`, each file among them read the first time it is added and
@@ -109,10 +113,12 @@ pub(crate) fn usda_of_the_added_objects(
     converted: &mut HashMap<PathBuf, PathBuf>,
 ) -> Result<AddedLayer, SceneRefusal> {
     let mut prims = Vec::with_capacity(objects.len());
+    let mut instanced = Vec::new();
     if objects.is_empty() {
         return Ok(AddedLayer {
             usda: AN_EMPTY_ADDED_LAYER.to_owned(),
             prims,
+            instanced,
         });
     }
     let mut usda = format!("#usda 1.0\n\ndef Xform \"{ADDED_PRIM_NAME}\"\n{{\n");
@@ -162,14 +168,18 @@ pub(crate) fn usda_of_the_added_objects(
             usda.push_str("        token visibility = \"invisible\"\n");
         }
         usda.push_str("    }\n");
-        prims.push((
-            format!("/{ADDED_PRIM_NAME}/{name}"),
-            object.shape.clone(),
-            object.visible,
-        ));
+        let path = format!("/{ADDED_PRIM_NAME}/{name}");
+        if object.instanced {
+            instanced.push(path.clone());
+        }
+        prims.push((path, object.shape.clone(), object.visible));
     }
     usda.push_str("}\n");
-    Ok(AddedLayer { usda, prims })
+    Ok(AddedLayer {
+        usda,
+        prims,
+        instanced,
+    })
 }
 
 /// The default prim the USD file at `path` names, or `None` where it names none.

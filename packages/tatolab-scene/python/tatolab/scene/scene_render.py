@@ -25,7 +25,6 @@ node's metrics averaged over the last second.
 
 from __future__ import annotations
 
-import struct
 import time
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable
@@ -88,18 +87,13 @@ from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED
 from .scene_render_shaders import (
-    FACE_POINT_COUNT_SHIFT,
-    FLAG_ORTHOGRAPHIC,
-    FLAG_Z_UP,
     SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
     SCENE_RENDER_PICK_FRAGMENT_SLANG,
-    SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
-    SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
-    SCENE_RENDER_SHADOW_VERTEX_SLANG,
     SCENE_RENDER_VERTEX_SLANG,
 )
+from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import (
     CARD_DEPTH_FORMAT,
     CARD_MASK_FORMAT,
@@ -107,6 +101,8 @@ from .scene_render_card_images import (
     CardImages,
     card_slots_of,
 )
+from .scene_render_instances import INSTANCE_INPUT, CopiesDrawn
+from .scene_render_push_constants import push_constants
 from .scene_state import SceneState
 
 __all__ = ["SceneRender"]
@@ -114,7 +110,8 @@ __all__ = ["SceneRender"]
 RENDER_TEXTURE_FORMAT = "rgba8_unorm"
 DEPTH_TEXTURE_FORMAT = "r32_float"
 #: One corner as `DrawingTextures.vertices` lays it out: its position and mesh's index, normal,
-#: texture coordinates, triangle's front, the index of its mesh's point, and its tangent.
+#: texture coordinates, triangle's front, the index of its mesh's point, and its tangent; then
+#: each instance's row of the instances buffer.
 VERTEX_INPUT = [
     {
         "stride": 4 * _native.DrawingTextures.FLOATS_PER_CORNER,
@@ -128,7 +125,8 @@ VERTEX_INPUT = [
             {"location": 6, "format": "rgba32_float", "offset": 56},
         ],
         "input_rate": "vertex",
-    }
+    },
+    INSTANCE_INPUT,
 ]
 #: Drawn into, then read by the next node in its own process.
 DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
@@ -138,9 +136,9 @@ DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 DEPTH_DRAWN_USAGE = ["render_attachment", "texture_binding"]
 DEPTH_HANDED_ON_USAGE = ["storage_binding", "texture_binding"]
 DEPTH_ATTACHMENT_FORMAT = "depth32_float"
-#: The pick pass draws each pixel's mesh, its index plus one, into a target of this format,
-#: whose one pixel under the pick is read back.
-PICK_TEXTURE_FORMAT = "r32_float"
+#: The pick pass draws each pixel's mesh, its index plus one, and the copy of an instanced object
+#: it is, plus one, into a target of this format, whose one pixel under the pick is read back.
+PICK_TEXTURE_FORMAT = "rgba32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 
 #: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
@@ -163,38 +161,6 @@ SCENE_RENDER_INTERVAL_MS = 16
 #: gizmo over that view with.
 EDITOR_VIEW_ROW_PATH = "/EditorView"
 EDITOR_VIEW_ROW_KIND = "EditorView"
-
-
-def push_constants(
-    textures: Any,
-    view: Any,
-    card_slots: "tuple[int, int]" = (0, 0),
-    face_point_count: int = 0,
-) -> bytes:
-    """The block every pass drawing the scene reads for a picture of `textures` drawn through
-    `view`, as `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands
-    it back, with `card_slots` mapping each camera card to the image slot it draws from and
-    `face_point_count` the face points bound."""
-    clip_columns, eye, forward, near, far, orthographic = view
-    flags = (
-        (FLAG_ORTHOGRAPHIC if orthographic else 0)
-        | (FLAG_Z_UP if textures.z_up else 0)
-        | (face_point_count << FACE_POINT_COUNT_SHIFT)
-    )
-    return struct.pack(
-        SCENE_RENDER_PUSH_CONSTANT_FORMAT,
-        *clip_columns,
-        *eye,
-        textures.light_count,
-        *forward,
-        textures.first_material_texel,
-        textures.first_light_texel,
-        near,
-        far,
-        flags,
-        textures.corner_count,
-        *card_slots,
-    )
 
 
 @dataclass(frozen=True)
@@ -559,9 +525,10 @@ def SceneRender(
     pick_target: Any = None
     # The editor view's size the GPU last refused a depth target at, which the node warned about.
     editor_size_refused: "tuple[int, int] | None" = None
-    # The last `pick_at` taken, and what it picked: its request number and the path drawn there.
+    # The last `pick_at` taken, and what it picked: its request number, the path drawn there and
+    # the copy of an instanced object it is.
     pick_taken: "Vector3 | None" = None
-    picked: "tuple[float, str | None] | None" = None
+    picked: "tuple[float, str | None, int | None] | None" = None
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
     uploaded = UploadedDrawing(image_kernels)
@@ -570,6 +537,7 @@ def SceneRender(
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
     card_images = CardImages()
+    instanced_copies = CopiesDrawn()
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -643,9 +611,10 @@ def SceneRender(
         constants: bytes,
         pick: Vector3,
         draw_arguments: "dict[str, Any]",
-    ) -> "str | None":
+    ) -> "tuple[str | None, int | None]":
         """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, drawn
-        with `draw_arguments` as the colour pass draws it there; `None` where none is. Raises `RuntimeError` when the GPU
+        with `draw_arguments` as the colour pass draws it there, and which copy of an instanced
+        object it is, from 0; `None` for each where none is. Raises `RuntimeError` when the GPU
         refuses the pick target."""
         nonlocal pick_target
         if pick_target is None or (pick_target.width, pick_target.height) != view_size:
@@ -653,23 +622,34 @@ def SceneRender(
             if pick_target is not None:
                 pick_target.close()
             pick_target = target
-        pick_kernel.draw(
-            **draw_arguments,
-            color_targets=[pick_target],
-            extent=view_size,
-            push_constants=constants,
-            depth_target=editor_targets[DEPTH_ATTACHMENT],
+        draw_the_passes(
+            gpu,
+            instanced_copies.with_the_copies(
+                FramePass(
+                    "pick",
+                    pick_kernel,
+                    {
+                        **draw_arguments,
+                        "color_targets": [pick_target],
+                        "extent": view_size,
+                        "push_constants": constants,
+                        "depth_target": editor_targets[DEPTH_ATTACHMENT],
+                    },
+                )
+            ),
         )
         column = min(max(int(pick.x), 0), view_size[0] - 1)
         row = min(max(int(pick.y), 0), view_size[1] - 1)
         pick_target.lock(read_only=True)
         try:
-            # A one-channel texture reads as rows of single numbers.
-            drawn = float(pick_target.as_numpy()[row, column])
+            # The mesh drawn there plus one, then the copy of it plus one.
+            drawn, copy = (float(number) for number in pick_target.as_numpy()[row, column][:2])
         finally:
             pick_target.unlock()
         index = round(drawn) - 1
-        return drawing_textures.path_of_mesh(index) if index >= 0 else None
+        if index < 0:
+            return None, None
+        return drawing_textures.path_of_mesh(index), (round(copy) - 1 if copy >= 1.0 else None)
 
     def placement_of(path: "str | None") -> "dict[str, Any]":
         """The prim at `path` with its pivot and axes as the open stage places it; `None` for
@@ -719,7 +699,9 @@ def SceneRender(
         draw_the_passes(
             gpu,
             [
-                colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, False)),
+                *instanced_copies.with_the_copies(
+                    colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, False))
+                ),
                 tone_map_pass(
                     tone_map_kernel,
                     editor_targets,
@@ -735,12 +717,12 @@ def SceneRender(
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
-                path = mesh_drawn_at(gpu, view_size, constants, pick, draw_arguments)
+                path, copy = mesh_drawn_at(gpu, view_size, constants, pick, draw_arguments)
             except RuntimeError as refusal:
                 # Not taken, so the next frame picks again.
                 log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
             else:
-                pick_taken, picked = pick, (pick.z, path)
+                pick_taken, picked = pick, (pick.z, path, copy)
         properties: "dict[str, Any]" = {
             "view": view_matrix,
             "projection": projection_matrix,
@@ -748,8 +730,12 @@ def SceneRender(
             "height": view_size[1],
         }
         if picked is not None:
-            request, path = picked
-            properties["picked"] = {"request": request, **placement_of(path)}
+            request, path, copy = picked
+            properties["picked"] = {
+                "request": request,
+                **placement_of(path),
+                **({"copy": copy} if copy is not None else {}),
+            }
         shown_path = view_prim.get()
         if shown_path is not None:
             properties["shown"] = placement_of(shown_path)
@@ -898,6 +884,12 @@ def SceneRender(
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
+            placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies, shadows.tiles)
+            if placed and shadows.tiles:
+                # The copies cast their shadows where they are now.
+                shadows.stale = True
+            # Every draw of the scene reads its instance's row after its corners.
+            drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             camera_world = played_camera.camera_world_for_this_frame(
                 play_camera_time_samples.get(), opened.stage, drawing_textures.camera_path
             )
@@ -936,27 +928,36 @@ def SceneRender(
             bloom_passes, glow = [], finished_light
         # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
         wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
+        # Each pass drawing the scene draws each instanced object's copies after it.
         passes = [
-            *shadows.pass_if_stale(draw_arguments, constants),
+            *(
+                drawn
+                for shadow_pass in shadows.pass_if_stale(draw_arguments, constants)
+                for drawn in instanced_copies.with_the_copies(shadow_pass, shadows.tiles)
+            ),
             *card_shadows.passes(draw_arguments, constants),
-            FramePass(
-                "depth and normals",
-                depth_kernel,
-                {
-                    **draw_arguments,
-                    "color_targets": [frame_targets[NEARNESS], frame_targets[NORMALS]],
-                    "extent": extent,
-                    "push_constants": constants,
-                    "depth_target": frame_targets[DEPTH_ATTACHMENT],
-                },
+            *instanced_copies.with_the_copies(
+                FramePass(
+                    "depth and normals",
+                    depth_kernel,
+                    {
+                        **draw_arguments,
+                        "color_targets": [frame_targets[NEARNESS], frame_targets[NORMALS]],
+                        "extent": extent,
+                        "push_constants": constants,
+                        "depth_target": frame_targets[DEPTH_ATTACHMENT],
+                    },
+                )
             ),
             *occlusion_passes,
-            colour_pass(
-                frame_targets,
-                extent,
-                colour_constants,
-                draw_arguments,
-                occlusion.binding(gpu, bool(occlusion_passes)),
+            *instanced_copies.with_the_copies(
+                colour_pass(
+                    frame_targets,
+                    extent,
+                    colour_constants,
+                    draw_arguments,
+                    occlusion.binding(gpu, bool(occlusion_passes)),
+                )
             ),
             *materialx.passes(gpu, drawing_textures, draw_arguments, frame_targets, extent, colour_constants, lit_by, view[1]),
             *anti_aliasing_passes,

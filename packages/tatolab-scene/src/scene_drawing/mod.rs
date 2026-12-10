@@ -146,6 +146,23 @@ pub struct SceneDrawing {
     pub unreadable_textures: Vec<UnreadableTexture>,
     /// The image the stage's first dome light with a readable one lights the scene from.
     pub environment: Option<DrawnEnvironment>,
+    /// The prim of each object added to be drawn as many copies, such as an Instances node's
+    /// shape: every mesh under one is drawn once for each copy, in a draw of its own, and in no
+    /// other draw.
+    pub instanced: Vec<String>,
+}
+
+impl SceneDrawing {
+    /// Which of `instanced` the mesh at `path` is under, by its index there; `None` for a mesh
+    /// drawn once.
+    pub fn instanced_object_of(&self, path: &str) -> Option<usize> {
+        self.instanced.iter().position(|prim| {
+            path == prim
+                || path
+                    .strip_prefix(prim.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
 }
 
 /// A dome light's image, which lights the scene from every direction.

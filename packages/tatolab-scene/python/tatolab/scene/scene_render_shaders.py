@@ -24,14 +24,7 @@ from .scene_render_card_slots import (
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
-from .scene_render_shadows import (
-    CARD_SHADOW_TILE_SIZE,
-    SHADOW_ATLAS_TILES,
-    SHADOW_READ_SLANG,
-    SHADOW_TILE_SIZE,
-    SHADOW_VIEWS_BINDING,
-    TEXELS_PER_SHADOW_TILE,
-)
+from .scene_render_shadows import SHADOW_READ_SLANG
 from .scene_render_environment import (
     DFG_BINDING,
     IRRADIANCE_BINDING,
@@ -171,6 +164,11 @@ struct VertexToFragment {
     nointerpolation uint kind : KIND;
     // The shadow atlas's tile the shadow pass draws the corner into; 0 in every other pass.
     nointerpolation uint shadow_tile : SHADOW_TILE;
+    // What a copy of an instanced object multiplies its surface's colour by; white for
+    // anything else.
+    nointerpolation float3 tint : TINT;
+    // Which copy of an instanced object the corner is of, plus one; 0 for anything else.
+    nointerpolation float copy : COPY;
 };
 
 // Whether a fragment is of what stands in the scene: no background or occluder, which no depth
@@ -438,6 +436,13 @@ struct Corner {
     [[vk::location(5)]] float faces : FACES;
     // The way its texture's s runs, in its mesh's space, and in w which way t runs.
     [[vk::location(6)]] float4 tangent : TANGENT;
+    // What the instance drawing it is, from its row of the instances buffer, as
+    // `scene_render_instances` writes it: where the copy it draws is, and in w the shadow
+    // atlas's tile it draws into; the copy's size along each axis, and in w which copy of an
+    // instanced object it is plus one, 0 for an instance drawing the scene; and its colour.
+    [[vk::location(7)]] float4 copy_at_and_tile : COPY_AT;
+    [[vk::location(8)]] float4 copy_size_and_number : COPY_SIZE;
+    [[vk::location(9)]] float4 copy_colour : COPY_COLOUR;
 };
 
 // Move `position` and turn `normal` by each blend shape of the mesh whose record is at
@@ -505,6 +510,8 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.card = 0;
     output.kind = 0u;
     output.shadow_tile = 0u;
+    output.tint = float3(1.0, 1.0, 1.0);
+    output.copy = 0.0;
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -513,6 +520,23 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     float3 position = corner.position_and_mesh.xyz;
     float3 normal = corner.normal;
     uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
+    // The shadow atlas's tile the shadow pass draws this instance into.
+    uint tile = uint(corner.copy_at_and_tile.w + 0.5);
+    // Where a copy of an instanced object is and its size along each axis: the corner as its
+    // mesh places it is scaled by the size and moved to where the copy is. An instance drawing
+    // the scene is at the origin at size 1.
+    float3 copy_at = corner.copy_at_and_tile.xyz;
+    float3 copy_size = corner.copy_size_and_number.xyz;
+    bool drawing_a_copy = corner.copy_size_and_number.w > 0.5;
+    uint instanced_object = uint(texel_of(records, record + 10).w + 0.5);
+    if ((instanced_object != 0u) != drawing_a_copy) {
+        // An instanced mesh in a draw of the scene, which the draw of its copies draws instead,
+        // or a mesh drawn once in a draw of copies: behind the near plane.
+        output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
+        return output;
+    }
+    output.tint = corner.copy_colour.rgb;
+    output.copy = corner.copy_size_and_number.w;
     uint point = uint(corner.point + 0.5);
     apply_the_blend_shapes(record, point, position, normal);
     // The front a single-sided triangle is culled by turns with its corners: the provoking
@@ -606,23 +630,28 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     float3 normal_row_0 = texel_of(records, record + 4).xyz;
     float3 normal_row_1 = texel_of(records, record + 5).xyz;
     float3 normal_row_2 = texel_of(records, record + 6).xyz;
+    world = world * copy_size + copy_at;
+    // A normal is scaled by the size's inverse, so it stays square to a surface stretched more
+    // along one axis than another.
+    float3 normal_scale = 1.0 / max(abs(copy_size), float3(1e-12, 1e-12, 1e-12)) * sign(copy_size);
     output.world_position = world;
-    output.world_normal = normal.x * normal_row_0 + normal.y * normal_row_1
-                        + normal.z * normal_row_2;
+    output.world_normal = (normal.x * normal_row_0 + normal.y * normal_row_1
+                        + normal.z * normal_row_2) * normal_scale;
     // A tangent lies along the surface, so it is placed as a direction is, and a transform that
     // mirrors turns the way t runs over.
     float3 place_row_0 = texel_of(records, record).xyz;
     float3 place_row_1 = texel_of(records, record + 1).xyz;
     float3 place_row_2 = texel_of(records, record + 2).xyz;
     float mirrors = dot(place_row_0, cross(place_row_1, place_row_2)) < 0.0 ? -1.0 : 1.0;
-    output.world_tangent = float4(tangent.x * place_row_0 + tangent.y * place_row_1
-                                  + tangent.z * place_row_2,
-                                  handedness * mirrors);
+    float copy_mirrors = copy_size.x * copy_size.y * copy_size.z < 0.0 ? -1.0 : 1.0;
+    output.world_tangent = float4((tangent.x * place_row_0 + tangent.y * place_row_1
+                                   + tangent.z * place_row_2) * copy_size,
+                                  handedness * mirrors * copy_mirrors);
     // The triangle's front, so a face is culled whole or not at all, whatever way its corners'
     // normals lean at a silhouette or a crease. Taken as a normal is, it stays on the side its
     // corners wind counter-clockwise around, a transform that mirrors or not.
-    output.face_normal = front.x * normal_row_0 + front.y * normal_row_1
-                       + front.z * normal_row_2;
+    output.face_normal = (front.x * normal_row_0 + front.y * normal_row_1
+                        + front.z * normal_row_2) * normal_scale;
     output.texture_coordinates = corner.texture_coordinates;
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;
@@ -645,84 +674,6 @@ SCENE_RENDER_VERTEX_SLANG = (
     .replace("THE_FACE_POINT_COUNT_SHIFT", f"{FACE_POINT_COUNT_SHIFT}u")
     .replace("THE_FACE_GRID_CELLS", f"{_native.DrawingTextures.FACE_GRID_CELLS}.0")
 )
-
-#: Where every pass drawing the scene puts a corner on its picture, which the shadow pass puts
-#: in its tile of the shadow atlas instead.
-_THROUGH_THE_VIEW_SLANG = """    float4 at = float4(world, 1.0);
-    output.clip_position = float4(dot(at, view.clip_column_0), dot(at, view.clip_column_1),
-                                  dot(at, view.clip_column_2), dot(at, view.clip_column_3));
-    // A perspective clip w is the distance ahead; an orthographic clip z runs 0 at near to 1 at
-    // far.
-    output.camera_depth = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
-                        ? view.near + output.clip_position.z * (view.far - view.near)
-                        : output.clip_position.w;
-    return output;
-}"""
-_MAIN_SIGNATURE_SLANG = "VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {"
-assert SCENE_RENDER_VERTEX_SLANG.count(_THROUGH_THE_VIEW_SLANG) == 1
-assert SCENE_RENDER_VERTEX_SLANG.count(_MAIN_SIGNATURE_SLANG) == 1
-
-#: The shadow pass's vertex stage: the scene's corners as every pass places them, each instance
-#: drawing them through its tile's view into that tile of the shadow atlas, with their depth
-#: along the view.
-SCENE_RENDER_SHADOW_VERTEX_SLANG = SCENE_RENDER_VERTEX_SLANG.replace(
-    _MAIN_SIGNATURE_SLANG,
-    f"""[[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
-
-// `output` at `at` through tile `tile`'s view, squeezed into that tile of the atlas; the
-// fragment stage drops what lands outside it.
-VertexToFragment into_its_shadow_tile(VertexToFragment output, float4 at, uint tile) {{
-    uint first = view.light_count + tile * {TEXELS_PER_SHADOW_TILE}u;
-    float4 clip = float4(dot(at, texel_of({SHADOW_VIEWS_BINDING}, first)),
-                         dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 1u)),
-                         dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 2u)),
-                         dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 3u)));
-    float tiles = {SHADOW_ATLAS_TILES}.0;
-    float2 placed = float2(float(tile % {SHADOW_ATLAS_TILES}u), float(tile / {SHADOW_ATLAS_TILES}u));
-    clip.xy = (clip.xy + clip.w) / tiles + clip.w * (2.0 * placed / tiles - 1.0);
-    output.clip_position = clip;
-    output.camera_depth = dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 4u));
-    output.shadow_tile = tile;
-    return output;
-}}
-
-VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
-                      uint instance : SV_VulkanInstanceID) {{""",
-).replace(
-    _THROUGH_THE_VIEW_SLANG,
-    """    return into_its_shadow_tile(output, float4(world, 1.0), instance);
-}""",
-)
-
-#: The shadow pass's fragment stage: what casts a shadow, its depth along the view as
-#: `1 / (1 + d)`. A camera card, a background, an occluder and a surface below half opacity cast
-#: none, and a surface casts from either side.
-SCENE_RENDER_SHADOW_FRAGMENT_SLANG = _SHARED_SLANG + f"""
-float main(VertexToFragment fragment) : SV_Target0 {{
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
-    uint2 tile = uint2(fragment.clip_position.xy) / {SHADOW_TILE_SIZE}u;
-    if (tile.x != fragment.shadow_tile % {SHADOW_ATLAS_TILES}u
-        || tile.y != fragment.shadow_tile / {SHADOW_ATLAS_TILES}u) discard;
-    if (!stands_in_the_scene(fragment) || fragment.card != 0) discard;
-    discard_what_its_material_cuts_away(fragment);
-    if (blended_opacity(fragment) < 0.5) discard;
-    return 1.0 / (1.0 + max(fragment.camera_depth, 0.0));
-}}
-"""
-
-#: The card shadow pass's fragment stage: a card shadow's caster, cut out by its card's mask, as
-#: its depth along the view as `1 / (1 + d)` and its card's shadow strength, which its record's
-#: colour holds.
-SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG = _SHARED_SLANG + f"""
-float2 main(VertexToFragment fragment) : SV_Target0 {{
-    uint2 tile = uint2(fragment.clip_position.xy) / {CARD_SHADOW_TILE_SIZE}u;
-    if (tile.x != fragment.shadow_tile % {SHADOW_ATLAS_TILES}u
-        || tile.y != fragment.shadow_tile / {SHADOW_ATLAS_TILES}u) discard;
-    if (fragment.card >= 0) discard;
-    if (card_mask(uint(-fragment.card), card_st(fragment.texture_coordinates)) < 0.5) discard;
-    return float2(1.0 / (1.0 + max(fragment.camera_depth, 0.0)), fragment.display_color.r);
-}}
-"""
 
 #: What every stage of the passes shares: the push constants, the bindings and the drops.
 SCENE_RENDER_SHARED_SLANG = _SHARED_SLANG
@@ -875,6 +826,7 @@ Drawn main(VertexToFragment fragment) {
             }
         }
     }
+    base *= fragment.tint;
     float alpha = max(roughness * roughness, 0.002);
     float3 f0 = lerp(float3(0.04, 0.04, 0.04), base, metallic);
     float3 diffuse = base * (1.0 - metallic);
@@ -990,11 +942,12 @@ DepthAndNormal main(VertexToFragment fragment) {
 
 SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
 // Which mesh is drawn at each pixel, as the colour pass draws it: its index in the drawing plus
-// one, and 0 where none is.
-float main(VertexToFragment fragment) : SV_Target0 {
+// one, and 0 where none is; then which copy of an instanced object it is of, plus one, and 0
+// for a mesh drawn once.
+float4 main(VertexToFragment fragment) : SV_Target0 {
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     if (!stands_in_the_scene(fragment)) discard;
-    return fragment.mesh;
+    return float4(fragment.mesh, fragment.copy, 0.0, 0.0);
 }
 """

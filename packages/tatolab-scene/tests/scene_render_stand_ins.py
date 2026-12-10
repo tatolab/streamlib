@@ -69,6 +69,23 @@ class StorageBufferStandIn:
         self.shape, self.dtype = list(shape), dtype
         self.surface_id = f"storage-{dtype}{self.shape}"
         self.closed = False
+        self.values = numpy.zeros(self.shape, dtype)
+        self.locked = False
+        self.writes = 0
+
+    def lock(self, read_only: bool = True) -> None:
+        self.locked = True
+        self.writes += 0 if read_only else 1
+
+    def as_numpy(self) -> Any:
+        assert self.locked
+        return self.values
+
+    def unlock(self) -> None:
+        self.locked = False
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class RecordingOutputPin:
@@ -155,6 +172,8 @@ class GraphicsDrawBatchStandIn:
     records the kernels it drew; then each draw took the GPU `DRAW_MS`."""
 
     DRAW_MS = 0.25
+    #: The most draws of one kernel a batch holds, as the engine counts them.
+    DRAWS_OF_ONE_KERNEL = 8
 
     def __init__(self, gpu: "GpuStandIn") -> None:
         self.gpu = gpu
@@ -168,7 +187,8 @@ class GraphicsDrawBatchStandIn:
         return self
 
     def draw(self, kernel: Any, **arguments: Any) -> None:
-        assert all(kernel is not drawn for drawn, _ in self.recorded), "one kernel twice in a batch"
+        drawn_before = sum(kernel is drawn for drawn, _ in self.recorded)
+        assert drawn_before < self.DRAWS_OF_ONE_KERNEL, "one kernel drawn more often than a batch holds"
         self.recorded.append((kernel, arguments))
 
     def copy_before_the_draws(self, source: Any, destination: Any) -> None:
@@ -215,11 +235,13 @@ class GpuStandIn:
     def graphics_draw_batch(self) -> "GraphicsDrawBatchStandIn":
         return GraphicsDrawBatchStandIn(self)
 
-    def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
+    def create_geometry_buffer(
+        self, data: bytes, usage: "list[str]", byte_size: "int | None" = None
+    ) -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:
             self.refusing = None
             raise RuntimeError(f"the GPU refused a {usage[0]} geometry buffer")
-        buffer = GeometryBufferStandIn(data, usage)
+        buffer = GeometryBufferStandIn(data.ljust(byte_size or len(data), b"\0"), usage)
         self.buffers.append(buffer)
         return buffer
 
@@ -281,7 +303,7 @@ class RecordingKernel:
     def __init__(self, arguments: "dict[str, Any]") -> None:
         self.arguments = arguments
         self.draws: "list[dict[str, Any]]" = []
-        self.painting: "float | None" = None
+        self.painting: "float | tuple[float, ...] | None" = None
         # Every binding its shaders declare; the engine reflects only those they read, which a
         # test sets here when it matters.
         sources = arguments.get("vertex_source", "") + arguments.get("fragment_source", "")

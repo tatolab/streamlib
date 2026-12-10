@@ -83,6 +83,8 @@ pub struct SceneStage {
     /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
     /// added and driven layers last held them.
     added_prims: RefCell<Vec<(String, PathBuf, bool)>>,
+    /// The prim of each added object drawn as many copies, as the added layer last held them.
+    instanced_prims: RefCell<Vec<String>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -238,6 +240,7 @@ impl SceneStage {
             override_layer_file,
             added_gltf_layers: RefCell::default(),
             added_prims: RefCell::default(),
+            instanced_prims: RefCell::default(),
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
@@ -292,9 +295,12 @@ impl SceneStage {
                 .iter()
                 .map(|part| (part.path.clone(), PathBuf::new(), part.visible)),
         );
-        if *self.added_prims.borrow() != drawn {
+        // Drawing an object as copies, or no longer, moves its meshes in the layout.
+        if *self.added_prims.borrow() != drawn || *self.instanced_prims.borrow() != added.instanced
+        {
             self.geometry_generation.set(a_new_geometry_generation());
             self.added_prims.replace(drawn);
+            self.instanced_prims.replace(added.instanced);
         }
         Ok(())
     }
@@ -302,12 +308,14 @@ impl SceneStage {
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first
     /// camera. Each texture is decoded the first time a drawing reads it, and kept.
     pub fn drawing(&self) -> Result<SceneDrawing, SceneRefusal> {
-        drawing_of_the_stage(
+        let mut drawing = drawing_of_the_stage(
             &self.stage,
             &mut self.decoded_textures.borrow_mut(),
             &mut self.bound_geometry.borrow_mut(),
             self.geometry_generation.get(),
-        )
+        )?;
+        drawing.instanced = self.instanced_prims.borrow().clone();
+        Ok(drawing)
     }
 
     /// The transform the prim at `prim_path` composes to through its parents.

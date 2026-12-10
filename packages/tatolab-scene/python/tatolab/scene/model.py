@@ -139,7 +139,7 @@ def scene_with_the_object_added(
     if added is None:
         return scene
     others = tuple(object_ for object_ in scene.added if object_.name != added.name)
-    return SceneState(scene.source, scene.overrides, scene.driven, (*others, added))
+    return SceneState(scene.source, scene.overrides, scene.driven, (*others, added), scene.copies)
 
 
 @node.meta(
