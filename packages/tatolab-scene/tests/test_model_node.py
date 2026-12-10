@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from tatolab.scene.model import Model, scene_with_the_object_added
+from tatolab.scene.model import Model, ScenePrims, missing_part, scene_with_the_object_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject, SceneState
 from tatolab.stream import Asset, Transform
@@ -65,9 +65,18 @@ class ArrivingScenes:
 
 
 class NamedProjectContext(ProjectContext):
+    """A Model's context: its node's name, and a project that, as the runtime does, refuses an
+    asset whose file is missing."""
+
     def __init__(self, files: "dict[str, Path]", node_name: str) -> None:
         super().__init__(files)
         self.node_name = node_name
+
+    def asset_content_path(self, asset: str, from_project: "str | None" = None) -> str:
+        path = super().asset_content_path(asset, from_project)
+        if not Path(path).is_file():
+            raise LookupError(f"the asset {asset} is missing: it needs the file {path}")
+        return path
 
 
 def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at_puts_it(tmp_path: Path):
@@ -253,7 +262,27 @@ def test_a_model_whose_shape_is_missing_or_names_no_default_prim_passes_the_scen
     assert stage.writes[-1] == the_set and "names no default prim" in ctx.not_ready[-1]
     nameless.unlink()
     each_look(ctx)
-    assert stage.writes[-1] == the_set and "nameless.usda is missing" in ctx.not_ready[-1]
+    assert stage.writes[-1] == the_set and "it needs the file" in ctx.not_ready[-1]
+    assert str(nameless) in ctx.not_ready[-1]
     nameless.write_text(SHARD)
     each_look(ctx)
     assert stage.writes[-1].added[0].shape == str(nameless) and ctx.ready_reports == 1
+
+
+def test_a_part_that_is_no_path_from_the_top_is_named_as_such_and_never_looked_for():
+    prims = ["/World", "/World/Lamp"]
+    for part in ["World/Lamp", "W", "/"]:
+        why = missing_part(SceneState("/scenes/room.usda"), part, prims)
+        assert why is not None and "not a path from the top" in why, part
+    assert missing_part(SceneState("/scenes/room.usda"), "/World/Lamp/", prims) is not None
+
+
+def test_a_part_the_override_layer_defines_or_lets_go_of_is_looked_for_again(tmp_path: Path):
+    room = tmp_path / "room.usda"
+    room.write_text(LAMP_ONE_ALONG_X)
+    defines_it = 'over "World"\n{\n    def Xform "Extra"\n    {\n    }\n}\n'
+    prims = ScenePrims()
+
+    assert "/World/Extra" not in prims.of(SceneState(str(room)))
+    assert "/World/Extra" in prims.of(SceneState(str(room), "#usda 1.0\n" + defines_it))
+    assert "/World/Extra" not in prims.of(SceneState(str(room), "#usda 1.0\n"))

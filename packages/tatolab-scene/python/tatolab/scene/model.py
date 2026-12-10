@@ -47,27 +47,73 @@ def _changed_at(path: str) -> "float | None":
         return None
 
 
+#: How many of the objects under a missing part's parent its reason names.
+MOST_CANDIDATES_NAMED = 12
+
+
 def missing_part(scene: SceneState, part: str, prims: "list[str]") -> "str | None":
     """Why `part` is not driven in `scene`, whose prims are `prims` by path, naming the objects
     now under its nearest parent the scene holds; `None` where the scene holds it."""
+    if not part.startswith("/") or part == "/":
+        return f"`part` {part!r} is not a path from the top of the scene, such as /World/Lamp"
     held = set(prims)
     if part in held:
         return None
-    parent = part.rsplit("/", 1)[0] or "/"
+    parent = part.rstrip("/").rsplit("/", 1)[0] or "/"
     while parent != "/" and parent not in held:
         parent = parent.rsplit("/", 1)[0] or "/"
     depth = 1 if parent == "/" else parent.count("/") + 1
     under = [path for path in prims if path.startswith(parent.rstrip("/") + "/") and path.count("/") == depth]
     file = Path(scene.source).name if scene.source else "the scene"
-    there = ", ".join(path.rsplit("/", 1)[1] for path in under) or "nothing"
+    names = [path.rsplit("/", 1)[1] for path in under]
+    there = ", ".join(names[:MOST_CANDIDATES_NAMED]) or "nothing"
+    if len(names) > MOST_CANDIDATES_NAMED:
+        there += f" and {len(names) - MOST_CANDIDATES_NAMED} more"
     return (
         f"{part} is not in {file}. Under {parent} there is now: {there}. To fix: set `part` to "
         "one of them, or put the object back in the file"
     )
 
 
+class ScenePrims:
+    """The prims of the scenes a Model looks for its part in: one stage open per scene file and
+    its change time, its override layer replaced as the scene's changes, and a scene that does
+    not open read once for each change."""
+
+    def __init__(self) -> None:
+        self._opened: "OpenedStage | None" = None
+        self._file: "tuple[str, float | None] | None" = None
+        self._overrides: "str | None" = None
+        self._prims: "list[str] | None" = None
+        self._failure: "str | None" = None
+
+    def of(self, scene: SceneState) -> "list[str]":
+        """`scene`'s prims by path. Raises `ValueError` for a scene that does not open."""
+        file = (scene.source, _changed_at(scene.source))
+        if file != self._file or (self._opened is None and scene.overrides != self._overrides):
+            self._file, self._overrides, self._prims, self._failure = file, scene.overrides, None, None
+            self._opened = None
+            try:
+                self._opened = OpenedStage(SceneState(scene.source, scene.overrides))
+            except ValueError as failure:
+                self._failure = str(failure)
+        elif scene.overrides != self._overrides and self._opened is not None:
+            self._overrides, self._prims, self._failure = scene.overrides, None, None
+            try:
+                self._opened.stage.replace_overrides(scene.overrides)
+            except ValueError as failure:
+                self._failure = str(failure)
+        if self._failure is not None:
+            raise ValueError(self._failure)
+        if self._prims is None:
+            assert self._opened is not None
+            self._prims = [path for path, _ in self._opened.stage.prims()]
+        return self._prims
+
+
 def missing_shape(path: str) -> "str | None":
     """Why the file at `path` adds nothing, or `None` where it adds its default prim."""
+    # The project finds a missing asset's file first; this covers one removed since.
     if _changed_at(path) is None:
         return f"its shape {Path(path).name} is missing. To fix: import it again or pick another"
     if not path.lower().endswith(_USD_EXTENSIONS):
@@ -159,20 +205,10 @@ def Model(
     scene arrived as it is while neither is picked. Until a scene arrives the scene starts
     here; after one has, the newest one that arrived is kept, even once `scene` is unlinked."""
     newest: "SceneState | None" = None
-    # The prims of the scene a Part is looked for in, by the scene file, its change time and
-    # the override layer they were read from.
-    read_prims: "tuple[tuple[str, float | None, str], list[str]] | None" = None
+    scene_prims = ScenePrims()
     # Why the shape adds nothing, by the file and its change time it was read from.
     read_shape: "tuple[tuple[str, float | None], str | None] | None" = None
     not_ready: "str | None" = None
-
-    def prims_of(scene_now: SceneState) -> "list[str]":
-        nonlocal read_prims
-        key = (scene_now.source, _changed_at(scene_now.source), scene_now.overrides)
-        if read_prims is None or read_prims[0] != key:
-            opened = OpenedStage(SceneState(scene_now.source, scene_now.overrides))
-            read_prims = (key, [path for path, _ in opened.stage.prims()])
-        return read_prims[1]
 
     def why_shape_adds_nothing(path: str) -> "str | None":
         nonlocal read_shape
@@ -188,9 +224,11 @@ def Model(
         placement = None if placed is None else tuple(placed.numbers)
         driven = part.get().strip() or None
         if driven is not None:
-            scene_now = newest if newest is not None else SceneState("")
+            if newest is None:
+                # A part is looked for once the scene it is in arrives.
+                return None, None
             try:
-                why = missing_part(scene_now, driven, prims_of(scene_now))
+                why = missing_part(newest, driven, scene_prims.of(newest))
             except ValueError as failure:
                 why = f"the scene it drives {driven} in does not open: {failure}"
             if why is not None:

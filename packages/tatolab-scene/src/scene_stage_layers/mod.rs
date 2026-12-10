@@ -173,7 +173,7 @@ pub(crate) fn usda_of_the_added_objects(
 }
 
 /// The default prim the USD file at `path` names, or `None` where it names none.
-pub fn default_prim_of(path: &Path) -> Result<Option<String>, SceneRefusal> {
+pub(crate) fn default_prim_of(path: &Path) -> Result<Option<String>, SceneRefusal> {
     let layer = sdf::Layer::open(layer_path(path)?)
         .map_err(|failure| SceneRefusal::unreadable(path, failure))?;
     Ok(layer.default_prim().map(|token| token.as_str().to_owned()))
