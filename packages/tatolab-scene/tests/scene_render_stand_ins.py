@@ -69,6 +69,23 @@ class StorageBufferStandIn:
         self.shape, self.dtype = list(shape), dtype
         self.surface_id = f"storage-{dtype}{self.shape}"
         self.closed = False
+        self.values = numpy.zeros(self.shape, dtype)
+        self.locked = False
+        self.writes = 0
+
+    def lock(self, read_only: bool = True) -> None:
+        self.locked = True
+        self.writes += 0 if read_only else 1
+
+    def as_numpy(self) -> Any:
+        assert self.locked
+        return self.values
+
+    def unlock(self) -> None:
+        self.locked = False
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class RecordingOutputPin:

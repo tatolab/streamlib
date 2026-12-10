@@ -122,7 +122,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     each_frame(ctx)
     first = [name for name, _ in ctx.timings]
     assert first == [
-        "take_up", "cards", "view and index buffer", "frame passes", "depth and normals",
+        "take_up", "copies", "cards", "view and index buffer", "frame passes", "depth and normals",
         "occlusion", "occlusion smoothing", "colour", "tone map", "whole frame",
     ]
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
@@ -131,7 +131,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     ctx.timings.clear()
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
-        "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
+        "copies", "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
         "occlusion smoothing", "colour", "tone map", "whole frame",
     ], "the scene is taken up once, so later frames report no take_up"
 

@@ -430,10 +430,10 @@ float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 pr
                   (1.0 - place.y * 2.0) * projection.y * ahead, -ahead);
 }
 
-// Each instanced object's copies: a texel for each object, in the order the drawing names them,
-// holding where its copies' texels start and how many copies it has, then three texels for each
-// copy: where it is, its size along each axis, and its colour.
-[[vk::binding(THE_INSTANCES_BINDING, 0)]] Sampler2D instances;
+// Each instanced object's copies: an element for each object, in the order the drawing names
+// them, holding where its copies' elements start and how many copies it has, then three elements
+// for each copy: where it is, its size along each axis, and its colour.
+[[vk::binding(THE_INSTANCES_BINDING, 0)]] StructuredBuffer<float4> instances;
 static const uint FIRST_COPY_INSTANCE = THE_FIRST_COPY_INSTANCE;
 static const uint TEXELS_PER_COPY = 3u;
 
@@ -544,7 +544,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
         return output;
     }
     if (instanced_object != 0u) {
-        float4 held = texel_of(instances, instanced_object - 1u);
+        float4 held = instances[instanced_object - 1u];
         uint copies = uint(held.y + 0.5);
         uint drawn = instance - FIRST_COPY_INSTANCE;
         if (copies == 0u) {
@@ -555,9 +555,9 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
         uint copy = drawn % copies;
         tile = drawn / copies;
         uint at = uint(held.x + 0.5) + copy * TEXELS_PER_COPY;
-        copy_at = texel_of(instances, at).xyz;
-        copy_size = texel_of(instances, at + 1u).xyz;
-        output.tint = texel_of(instances, at + 2u).rgb;
+        copy_at = instances[at].xyz;
+        copy_size = instances[at + 1u].xyz;
+        output.tint = instances[at + 2u].rgb;
         output.copy = float(copy) + 1.0;
     }
     uint point = uint(corner.point + 0.5);

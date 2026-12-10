@@ -81,7 +81,7 @@ def test_copies_that_move_rewrite_their_texture_and_lay_nothing_out_again(tmp_pa
 
     assert colour.draws[-1]["instance_count"] == 3, "the count follows the copies"
     assert texture.writes == writes + 1
-    assert texture.pixels[0, 1, :3].tolist() == [5, 0, 0], "the first copy's place, after the one object's texel"
+    assert texture.values[1, :3].tolist() == [5, 0, 0], "the first copy's place, after the one object's element"
     assert [name for name, _ in ctx.timings].count("take_up") == 1, "the scene is laid out once"
 
 

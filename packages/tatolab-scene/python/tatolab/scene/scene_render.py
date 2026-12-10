@@ -802,10 +802,6 @@ def SceneRender(
                 log.warning(warning)
         card_slots = card_slots_of(card_paths, elements, card_images.has_video)
         held_face_points.take_up(face_points.read())
-        assert opened is not None and newest is not None
-        if copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies) and shadows.tiles:
-            # The copies cast their shadows where they are now.
-            shadows.stale = True
         drawn_this_frame = {
             **drawn_from,
             "bindings": {
@@ -884,6 +880,10 @@ def SceneRender(
             frame_targets_refused = False
             if refused is None:
                 ctx.report_ready()
+        with timed(ctx, "copies"):
+            if copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies) and shadows.tiles:
+                # The copies cast their shadows where they are now.
+                shadows.stale = True
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
