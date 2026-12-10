@@ -131,10 +131,12 @@ def _push_constant_layout(uniforms: "Sequence[tuple[str, str]]") -> "tuple[list[
     return placed, offset, fields
 
 
-def shader_of(shader_text: str, with_strength: bool = False) -> OcioShader:
+def shader_of(shader_text: str, with_strength: bool = False, premultiplied: bool = False) -> OcioShader:
     """The kernel's fragment source for OCIO's HLSL `shader_text`, made with function name
     `FUNCTION_NAME`. `with_strength` adds the live value `STRENGTH_LIVE_VALUE`, which mixes the
-    picture as it came with the picture transformed. Raises `OcioShaderRefused` for a live value that is an array, which only a
+    picture as it came with the picture transformed. `premultiplied`, for a picture whose colour
+    is premultiplied by its alpha: the colour is divided by the alpha before the transform and
+    multiplied by it after, so an edge is transformed as the colour it is of. Raises `OcioShaderRefused` for a live value that is an array, which only a
     dynamic curve has: make the curve non-dynamic, and its values are written into the shader."""
     tables: "list[str]" = []
     volumes: "list[str]" = []
@@ -201,7 +203,11 @@ def shader_of(shader_text: str, with_strength: bool = False) -> OcioShader:
         + f"""
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     float4 picture = {PICTURE_BINDING}.Load(int3(int2(position.xy), 0));
-    return {transformed};
+    {"" if not premultiplied else "float coverage = picture.a;"}
+    {"" if not premultiplied else "if (coverage <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);"}
+    {"" if not premultiplied else "picture = float4(picture.rgb / coverage, 1.0);"}
+    float4 transformed = {transformed};
+    return {"transformed" if not premultiplied else "float4(transformed.rgb * coverage, coverage)"};
 }}
 """
     )
@@ -335,9 +341,17 @@ class RequestedOcioTransform:
     brings, such as the colour space a picture names: its kernel is built off the frame, and it is
     `ready` once that kernel is built and its lookup tables are uploaded."""
 
-    def __init__(self, gpu: Any, config: Any, transform: Any, output_format: str, label: str = "ocio-transform") -> None:
+    def __init__(
+        self,
+        gpu: Any,
+        config: Any,
+        transform: Any,
+        output_format: str,
+        label: str = "ocio-transform",
+        premultiplied: bool = False,
+    ) -> None:
         self._description = shader_description(config, transform)
-        self.shader = shader_of(self._description.getShaderText())
+        self.shader = shader_of(self._description.getShaderText(), premultiplied=premultiplied)
         arguments, textures, volumes = _kernel_arguments(self._description, self.shader, output_format, label)
         self._request = gpu.request_graphics_kernel(**arguments)
         self._volume_request = gpu.request_graphics_kernel(**_volume_slice_copy_arguments(label)) if volumes else None
@@ -363,9 +377,10 @@ class RequestedOcioTransform:
         here once the kernel that draws it in is built."""
         if self._waiting_volumes and self._volume_request is not None and self._volume_request.state == "ready":
             volume_slice_copy_kernel = self._volume_request.kernel()
-            for name, texture in self._waiting_volumes.items():
-                self._tables[name] = _upload_volume(gpu, volume_slice_copy_kernel, texture)
-            self._waiting_volumes = {}
+            # Each let go of as it is uploaded, so one that fails leaves the others held once.
+            for name in list(self._waiting_volumes):
+                self._tables[name] = _upload_volume(gpu, volume_slice_copy_kernel, self._waiting_volumes[name])
+                del self._waiting_volumes[name]
         return not self._waiting_volumes and self._request.state == "ready"
 
     @property

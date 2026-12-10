@@ -18,15 +18,15 @@ import pytest
 import tatolab.scene.scene_render
 import tatolab.scene.scene_render_opened_stage
 from scene_render_stand_ins import (
-    kernel_labelled,
     A_ROOM_WITH_A_FLOOR_USDA,
-    THE_FLOOR_RAISED,
     EditorViewInputs,
+    THE_FLOOR_RAISED,
     ValueInput,
     a_camera_at,
     a_scene_render,
-    image_copy_draws,
     geometry,
+    image_copy_draws,
+    kernel_labelled,
     the_room,
     uploaded,
 )

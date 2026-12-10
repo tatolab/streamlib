@@ -10,15 +10,17 @@ from __future__ import annotations
 import math
 import struct
 from pathlib import Path
+from typing import Any
 
+import pytest
 from scene_render_stand_ins import (
-    kernel_labelled,
     ContextStandIn,
     EditorViewInputs,
     GraphicsDrawBatchStandIn,
     TextureStandIn,
     a_camera_at,
     a_scene_render,
+    kernel_labelled,
     the_room,
 )
 from tatolab.scene import SceneState
@@ -220,3 +222,35 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     assert written.surface_id == picture.surface_id and picture.format == "rgba16_float"
     assert written.colour.space == "Linear Rec.709 (sRGB)" and written.colour.transfer == "linear"
     assert len(render.writes) == 1, "the display picture is handed on as before"
+
+
+@pytest.mark.parametrize("scene_linear", [False, True], ids=["tone mapped", "scene linear"])
+def test_the_scene_linear_variant_leaves_the_light_neither_tone_mapped_nor_encoded_and_both_compile(
+    tmp_path: Path, scene_linear: bool
+):
+    import shutil
+    import subprocess
+
+    from tatolab.scene.scene_render_frame_passes import create_tone_map_kernel
+
+    made: "list[dict[str, Any]]" = []
+    create_tone_map_kernel(
+        type("Gpu", (), {"create_graphics_kernel": lambda self, **arguments: made.append(arguments)})(),
+        "rgba16_float",
+        scene_linear=scene_linear,
+    )
+    (fragment,) = [arguments["fragment_source"] for arguments in made]
+    assert "    if (SCENE_LINEAR) return colour;\n" in fragment, "the curve leaves the light"
+    assert "    if (SCENE_LINEAR) return max(c, 0.0);\n" in fragment, "the encoding leaves the light"
+    assert f"static const bool SCENE_LINEAR = {'true' if scene_linear else 'false'};" in fragment
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragment with")
+    (tmp_path / "fragment.slang").write_text(fragment)
+    compiled = subprocess.run(
+        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr

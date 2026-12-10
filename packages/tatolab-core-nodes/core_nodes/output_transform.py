@@ -91,6 +91,8 @@ def display_colour(config: Any, display: str, view: str) -> ColorInfo:
         "the look of the step to it, by their names in the config: `sRGB - Display` and "
         "`ACES 2.0 - SDR 100 nits (Rec.709)` unless set, or `Un-tone-mapped` to leave the light "
         "as it is.\n\n"
+        "The picture's colour is read as premultiplied by its alpha, as Scene Render writes it: "
+        "each pixel is transformed as the colour it is of, and its coverage kept.\n\n"
         "A new colour space, display or view builds its transform off the frame, and nothing is "
         "handed on until it is ready."
     ),
@@ -131,7 +133,7 @@ def OutputTransform(
     output_ring = NodeOutputTextureRing(DISPLAY_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
     not_ready: "str | None" = None
 
-    def say(ctx: RuntimeContextLimitedAccess, why: "str | None") -> None:
+    def report_why_nothing_is_handed_on(ctx: RuntimeContextLimitedAccess, why: "str | None") -> None:
         nonlocal not_ready
         if why != not_ready:
             if why is None:
@@ -140,39 +142,40 @@ def OutputTransform(
                 ctx.report_not_ready(f"Output transform hands nothing on: {why}")
             not_ready = why
 
-    def transform_for(ctx: RuntimeContextLimitedAccess, key: "tuple[str, str, str]") -> Any:
-        held = transforms.pop(key, None)
-        if held is None:
-            held = ocio_transform.RequestedOcioTransform(
+    def transform_for(ctx: RuntimeContextLimitedAccess, space_display_view: "tuple[str, str, str]") -> Any:
+        kept = transforms.pop(space_display_view, None)
+        if kept is None:
+            kept = ocio_transform.RequestedOcioTransform(
                 ctx.gpu_limited_access,
                 config,
-                display_view_transform(config, *key),
+                display_view_transform(config, *space_display_view),
                 DISPLAY_FORMAT,
                 label="output-transform",
+                premultiplied=True,
             )
             while len(transforms) >= MOST_TRANSFORMS_KEPT:
                 transforms.pop(next(iter(transforms))).close()
-        transforms[key] = held
-        return held
+        transforms[space_display_view] = kept
+        return kept
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         frame = picture.read()
         if frame is None:
             return
-        key = (frame.colour.space or UNNAMED_PICTURE_SPACE, display.get(), view.get())
+        space, wanted_display, wanted_view = frame.colour.space or UNNAMED_PICTURE_SPACE, display.get(), view.get()
         try:
-            transform = transform_for(ctx, key)
+            transform = transform_for(ctx, (space, wanted_display, wanted_view))
         except (ValueError, OCIO.Exception) as why:
-            say(ctx, str(why))
+            report_why_nothing_is_handed_on(ctx, str(why))
             return
         gpu = ctx.gpu_limited_access
         if transform.refusal is not None:
-            say(ctx, f"the GPU refused its transform: {transform.refusal}")
+            report_why_nothing_is_handed_on(ctx, f"the GPU refused its transform: {transform.refusal}")
             return
         if not transform.ready(gpu):
-            say(ctx, f"its transform to {key[1]} through {key[2]} is still being built")
+            report_why_nothing_is_handed_on(ctx, f"its transform to {wanted_display} through {wanted_view} is still being built")
             return
-        say(ctx, None)
+        report_why_nothing_is_handed_on(ctx, None)
         extent = (frame.width, frame.height)
         output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
         with gpu.graphics_draw_batch() as batch:
@@ -181,7 +184,8 @@ def OutputTransform(
         if gpu_times is not None:
             ctx.report_timing("output transform", sum(gpu_times))
         displayed.write(
-            TextureToWrite.of_texture(output, display_colour(config, key[1], key[2])), timestamp_ns=frame.timestamp_ns
+            TextureToWrite.of_texture(output, display_colour(config, wanted_display, wanted_view)),
+            timestamp_ns=frame.timestamp_ns,
         )
 
     return each_frame

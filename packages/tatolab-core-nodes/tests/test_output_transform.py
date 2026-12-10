@@ -157,3 +157,54 @@ def test_a_requested_transform_with_a_3d_table_is_ready_once_the_kernel_drawing_
     assert any(label.endswith("-volume-copy") for label, _ in gpu.draws), "the table drawn in, slice by slice"
     drawn = transform.draw_arguments("light-1", "out", (8, 8))
     assert len(drawn["bindings"]) == 2, "the picture and its table"
+
+
+def test_a_fifth_colour_space_lets_go_of_the_transform_asked_for_longest_ago_and_its_tables(running_node):
+    spaces = ["ACEScg", "Linear Rec.709 (sRGB)", "ACES2065-1", "Linear P3-D65", "Linear Rec.2020"]
+    for space in spaces[:4]:
+        running_node.one_frame(space)
+    first_tables = list(running_node.gpu.acquired[:2])
+    assert first_tables and not any(table.closed for table in first_tables)
+
+    running_node.one_frame(spaces[4])
+
+    assert all(table.closed for table in first_tables), "the ACEScg transform's two tables let go"
+    assert not any(table.closed for table in running_node.gpu.acquired[2:])
+
+
+def test_a_transform_the_gpu_refuses_says_why_and_hands_nothing_on(running_node):
+    running_node.one_frame("ACEScg")
+    (request,) = running_node.gpu.requests
+    request.state, request.refusal = "refused", "slangc: no entry point"
+
+    running_node.one_frame("ACEScg")
+
+    assert running_node.displayed.writes == []
+    assert running_node.not_ready[-1] == "Output transform hands nothing on: the GPU refused its transform: slangc: no entry point"
+
+
+def test_the_output_transforms_shader_transforms_each_pixel_as_the_colour_it_is_of_and_keeps_its_coverage():
+    config = OCIO.Config.CreateFromFile(output_transform.STUDIO_CONFIG)
+    description = ocio_transform.shader_description(
+        config, display_view_transform(config, "ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
+    )
+    premultiplied = ocio_transform.shader_of(description.getShaderText(), premultiplied=True).fragment_source
+    straight = ocio_transform.shader_of(description.getShaderText()).fragment_source
+
+    assert "picture = float4(picture.rgb / coverage, 1.0);" in premultiplied
+    assert "return float4(transformed.rgb * coverage, coverage);" in premultiplied
+    assert "coverage" not in straight, "a grade's straight picture is transformed as it is"
+
+
+def test_a_volume_that_fails_to_upload_is_tried_again_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    gpu = RequestingGpu()
+    transform = ocio_transform.RequestedOcioTransform(
+        gpu, OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
+    )
+    gpu.build_them_all()
+    real = ocio_transform._upload_volume
+    monkeypatch.setattr(ocio_transform, "_upload_volume", lambda *arguments: (_ for _ in ()).throw(RuntimeError("refused")))
+    with pytest.raises(RuntimeError):
+        transform.ready(gpu)
+    monkeypatch.setattr(ocio_transform, "_upload_volume", real)
+    assert transform.ready(gpu)
