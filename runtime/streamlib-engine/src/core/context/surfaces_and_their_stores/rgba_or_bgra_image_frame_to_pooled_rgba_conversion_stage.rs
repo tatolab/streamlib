@@ -229,6 +229,7 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
             height,
             format: TextureFormat::Rgba8Unorm as u32,
             colour: image.colour,
+            colour_space: image.colour_space,
         })
     }
 }

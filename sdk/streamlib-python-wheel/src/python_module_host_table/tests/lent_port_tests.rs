@@ -570,6 +570,7 @@ fn the_module_sdks_descriptors_lay_out_as_the_engines() {
         height: 360,
         format: 7,
         colour,
+        colour_space: 0,
     });
     let engine_slot = DataChannelPayloadDescriptor::gpu_pool_slot_frame(slot);
     let module_image_frame = ModuleHostImageFrame {

@@ -20,7 +20,7 @@ use streamlib::sdk::pin_value_packing::{
 
 use super::{PythonLinkInputDataReader, PythonLinkOutputDataWriter};
 use crate::python_node_link_data_access::{
-    image_frame_descriptor_of_the_image, image_frame_of_the_read,
+    PicturesTheInputTakes, image_frame_descriptor_of_the_image, image_frame_of_the_read,
 };
 
 fn the_bundle_given_as_json(pin_type: &str, what_it_is: &str) -> PyResult<PinType> {
@@ -94,6 +94,7 @@ pub(crate) fn read_the_bundle_frame_at_an_input_port<'py>(
             ImageFrameDescriptorBody::from_descriptor_body(&heavy_member.descriptor.body),
             message.timestamp_ns,
             Some(gpu_limited_access),
+            PicturesTheInputTakes::Any,
         )?;
         members.set_item(&heavy_member.name, image)?;
     }

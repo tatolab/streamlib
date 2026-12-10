@@ -10,6 +10,7 @@
 //! these IDs at their own call sites; the engine does not accept a
 //! wire type in any public method signature.
 
+pub mod colour_space_names;
 pub mod h273_color_vui;
 mod matrix;
 mod resolve;

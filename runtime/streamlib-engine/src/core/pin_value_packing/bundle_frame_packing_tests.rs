@@ -53,6 +53,7 @@ fn an_image_frame(slot: u32, generation: u64) -> DataChannelPayloadDescriptor {
         height: 32,
         format: 2,
         colour: ImageFrameH273Colour::UNSPECIFIED,
+        colour_space: 0,
     })
 }
 

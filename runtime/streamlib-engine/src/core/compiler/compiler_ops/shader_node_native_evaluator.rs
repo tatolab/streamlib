@@ -399,6 +399,7 @@ impl ShaderNodeNativeEvaluator {
                 height: output_height,
                 format: SHADER_NODE_OUTPUT_TEXTURE_FORMAT as u32,
                 colour: waited_on_frame.image.colour,
+                colour_space: waited_on_frame.image.colour_space,
             }),
         )
     }

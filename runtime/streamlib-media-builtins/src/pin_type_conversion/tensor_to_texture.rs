@@ -11,8 +11,8 @@ use streamlib::sdk::descriptors::{PinConversionOutputPicked, PinType, TexturePix
 use streamlib::sdk::error::{Error, Result};
 use streamlib::sdk::iceoryx2::{
     ArrayFrameAttributeResidency, ArrayFrameDescriptorBody, DataChannelPayloadDescriptor,
-    DataChannelPayloadDescriptorKind, ImageFrameDescriptorBody, ImageFrameH273Colour,
-    InputMailboxes, OutputWriter, array_frame_attribute_table_of,
+    DataChannelPayloadDescriptorKind, IMAGE_FRAME_NAMES_NO_COLOUR_SPACE, ImageFrameDescriptorBody,
+    ImageFrameH273Colour, InputMailboxes, OutputWriter, array_frame_attribute_table_of,
 };
 use streamlib::sdk::nodes::{Input, computed};
 use streamlib::sdk::rhi::{PixelFormat, TextureFormat};
@@ -330,6 +330,7 @@ pub fn image_frame_of_the_array_frame(
             height,
             format: image_format as u32,
             colour: ImageFrameH273Colour::UNSPECIFIED,
+            colour_space: IMAGE_FRAME_NAMES_NO_COLOUR_SPACE,
         },
     ))
 }

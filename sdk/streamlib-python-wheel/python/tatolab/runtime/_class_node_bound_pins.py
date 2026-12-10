@@ -128,9 +128,10 @@ def the_reader_of_a_value_at_an_input_port(
     pin_type_name = pin_type["type"]
     if pin_type_name in ("texture", "tensor"):
         kinds = [_MESSAGE_KIND_OF_EACH_STREAM_PIN_TYPE[pin_type_name]]
+        pixel_formats = _the_pixel_formats_of([pin_type])
 
         def read_the_newest_frame() -> Any:
-            return inputs.read(input_port, kinds=kinds)
+            return inputs.read(input_port, kinds=kinds, pixel_formats=pixel_formats)
 
         return read_the_newest_frame
     if pin_type_name in _NUMBER_PIN_TYPES:
@@ -202,7 +203,7 @@ def the_reader_of_a_value_at_an_input_port(
 class BoundInputPin:
     """An `InputPin` of a running class node: reads the messages its port receives."""
 
-    __slots__ = ("_inputs", "_port", "_node_id", "_read_a_value", "_kinds", "_reads_a_fire")
+    __slots__ = ("_inputs", "_port", "_node_id", "_read_a_value", "_kinds", "_pixel_formats", "_reads_a_fire")
 
     def __init__(
         self,
@@ -236,12 +237,13 @@ class BoundInputPin:
         self._kinds = list(dict.fromkeys(kind for kind in kinds if kind is not None)) or [
             "records_message"
         ]
+        self._pixel_formats = _the_pixel_formats_of(pin_types)
 
     def read(self) -> Any:
         """The next value waiting at this pin, or `None` when none is."""
         if self._read_a_value is not None:
             return self._read_a_value()
-        payload = self._inputs.read(self._port, kinds=self._kinds)
+        payload = self._inputs.read(self._port, kinds=self._kinds, pixel_formats=self._pixel_formats)
         if payload is None:
             return None
         return True if self._reads_a_fire else payload
@@ -253,7 +255,7 @@ class BoundInputPin:
                 f"`{self._node_id}`'s pin `{self._port}` carries a value, which arrives as its "
                 f"newest. To fix: read it with `read()`"
             )
-        message = self._inputs.read_message(self._port, kinds=self._kinds)
+        message = self._inputs.read_message(self._port, kinds=self._kinds, pixel_formats=self._pixel_formats)
         if message is None or not self._reads_a_fire:
             return message
         return dataclasses.replace(message, payload=True)
@@ -481,6 +483,15 @@ def _the_writer_of_a_value_on_an_output_port(
 
         return write_a_named_value
     raise TypeError(f"{what_it_is} is a {pin_type_name}, which no value is written as")
+
+
+def _the_pixel_formats_of(pin_types: "list[dict[str, Any]]") -> "list[str] | None":
+    """The pixel formats a pin of `pin_types` declares for the Texture it reads, so a picture it
+    cannot read as display colour is refused as it arrives; `None` for a pin reading no Texture,
+    or more than one type."""
+    if len(pin_types) != 1 or pin_types[0]["type"] != "texture":
+        return None
+    return list(pin_types[0].get("pixel_formats") or []) or None
 
 
 def _the_pin_types_of(

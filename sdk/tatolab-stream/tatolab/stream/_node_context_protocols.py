@@ -650,10 +650,14 @@ class LinkInputDataReader(Protocol):
     casts to a declared port finds it; one casting to nothing raises `ValueError`.
     `kinds` names, by wire name, the kinds of message a read takes: `"image_frame"`,
     `"array_frame"`, `"channels_block"`, `"packets_unit"` or `"records_message"`, the first
-    the one the port's type travels as.
+    the one the port's type travels as. `pixel_formats` names the pixel formats a Texture port
+    declares; when every one is 8-bit, a picture arriving as float, in a linear colour space or
+    in one the runtime cannot name is refused rather than read as display colour.
     """
 
-    def read(self, port_name: str, *, kinds: Sequence[str] | None = None) -> Any:
+    def read(
+        self, port_name: str, *, kinds: Sequence[str] | None = None, pixel_formats: Sequence[str] | None = None
+    ) -> Any:
         """The next message's payload on `port_name`, or `None` when none is waiting.
 
         Naming `kinds`, the payload is the type of the kind it arrived as,
@@ -664,7 +668,7 @@ class LinkInputDataReader(Protocol):
         ...
 
     def read_message(
-        self, port_name: str, *, kinds: Sequence[str] | None = None
+        self, port_name: str, *, kinds: Sequence[str] | None = None, pixel_formats: Sequence[str] | None = None
     ) -> Message[Any] | None:
         """The next message on `port_name` with its stamp, group flag, losses and link, or `None`.
 

@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::types::{PyBytes, PyDict, PyString};
+#[cfg(target_os = "linux")]
+use streamlib::sdk::color::colour_space_names::colour_space_named;
 use streamlib::sdk::error::Error;
 use streamlib::sdk::iceoryx2::{
     ChannelsBlockSampleType, DataChannelPayloadDescriptor, Iceoryx2Node, MessageGroupBoundary,

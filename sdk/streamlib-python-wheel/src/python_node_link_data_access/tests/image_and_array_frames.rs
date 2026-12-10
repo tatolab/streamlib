@@ -222,6 +222,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
                 matrix: 1,
                 range: 1,
             },
+            colour_space: 0,
         };
         let read_image_frame_on = |destination: &PythonNodeLinkDataAccess| {
             destination
@@ -270,6 +271,15 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
             );
         }
         assert!(row_lease.row().is_claimed(), "a read frame holds its slot");
+        assert_eq!(
+            colour
+                .getattr("space")
+                .unwrap()
+                .extract::<String>()
+                .unwrap(),
+            "sRGB - Display",
+            "an 8-bit picture that names no colour space is display-referred sRGB"
+        );
 
         let (source_on, destination_on) = one_wired_link(python, "image-frame-write-on");
         let format_refusal = source_on
@@ -313,7 +323,125 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
                 "{name} survives the write on"
             );
         }
-        drop((frame, frame_written_on));
+        drop(frame_written_on);
+
+        // A float picture in ACEScg crosses two nodes with its values and its name, and an
+        // input taking only 8-bit pictures refuses it as it arrives.
+        let acescg = ImageFrameDescriptorBody {
+            format: TextureFormat::Rgba16Float as u32,
+            colour: ImageFrameH273Colour::UNSPECIFIED,
+            colour_space: colour_space_named("ACEScg").unwrap().id,
+            ..image_frame
+        };
+        let (float_source, float_destination) = one_wired_link(python, "float-frame-read");
+        float_source
+            .write_described_by(
+                python,
+                "frames_to_downstream",
+                PyBytes::new(python, &[]).as_any(),
+                Some(8),
+                true,
+                |_| Ok(DataChannelPayloadDescriptor::image_frame(acescg)),
+            )
+            .unwrap();
+        let float_frame = read_image_frame_on(&float_destination);
+        let space_of = |frame: &Bound<'_, PyAny>| -> Option<String> {
+            frame
+                .getattr("colour")
+                .unwrap()
+                .getattr("space")
+                .unwrap()
+                .extract()
+                .unwrap()
+        };
+        assert_eq!(space_of(&float_frame).as_deref(), Some("ACEScg"));
+        let (float_on, float_destination_on) = one_wired_link(python, "float-frame-write-on");
+        float_on
+            .write_image_frame_to_output_port(
+                python,
+                "frames_to_downstream",
+                &float_frame,
+                &["rgba16_float".to_string()],
+                gpu.get(),
+                None,
+                true,
+            )
+            .unwrap();
+        let float_frame_on = read_image_frame_on(&float_destination_on);
+        for name in ["surface_id", "width", "height", "format", "colour"] {
+            assert!(
+                float_frame_on
+                    .getattr(name)
+                    .unwrap()
+                    .eq(float_frame.getattr(name).unwrap())
+                    .unwrap(),
+                "{name} of the float picture survives the second node"
+            );
+        }
+        // Which frames an input declaring `pixel_formats` reads: a frame described as
+        // `described` is written on a fresh link and read back through that declaration.
+        let read_through =
+            |label: &str, described: ImageFrameDescriptorBody, pixel_formats: &[TextureFormat]| {
+                let (source, destination) = one_wired_link(python, label);
+                source
+                    .write_described_by(
+                        python,
+                        "frames_to_downstream",
+                        PyBytes::new(python, &[]).as_any(),
+                        Some(9),
+                        true,
+                        |_| Ok(DataChannelPayloadDescriptor::image_frame(described)),
+                    )
+                    .unwrap();
+                destination.read_from_input_port_offering_gpu_access(
+                    python,
+                    "frames_from_upstream",
+                    PortPayloadReadShape::OfItsKind(
+                        MessageKindsOfTheRead::of_one(MessageKindOfTheRead::ImageFrame)
+                            .taking_the_pixel_formats(pixel_formats.iter().copied()),
+                    ),
+                    Some(&gpu),
+                )
+            };
+        let eight_bit = [TextureFormat::Rgba8Unorm];
+        let refusal_of = |label: &str, described: ImageFrameDescriptorBody| {
+            read_through(label, described, &eight_bit)
+                .expect_err("an 8-bit input refuses the frame")
+                .to_string()
+        };
+        assert!(
+            refusal_of("refuses-float", acescg).contains("a rgba16_float picture"),
+            "an 8-bit input refuses a float picture"
+        );
+        let linear_8_bit = ImageFrameDescriptorBody {
+            format: TextureFormat::Rgba8Unorm as u32,
+            colour_space: colour_space_named("Linear Rec.709 (sRGB)").unwrap().id,
+            ..acescg
+        };
+        assert!(
+            refusal_of("refuses-linear", linear_8_bit).contains("a linear colour space"),
+            "an 8-bit input refuses an 8-bit picture in a linear colour space"
+        );
+        let unknown = ImageFrameDescriptorBody {
+            format: TextureFormat::Rgba8Unorm as u32,
+            colour_space: u16::MAX,
+            ..acescg
+        };
+        assert!(
+            refusal_of("refuses-unknown", unknown).contains("table of colour spaces lacks"),
+            "an 8-bit input refuses a colour space it cannot name"
+        );
+        for (label, pixel_formats) in [
+            ("takes-any", &[][..]),
+            ("takes-float", &[TextureFormat::Rgba16Float][..]),
+        ] {
+            let read = read_through(label, acescg, pixel_formats)
+                .unwrap()
+                .expect("the frame arrives");
+            assert_eq!(space_of(&read).as_deref(), Some("ACEScg"), "{label}");
+        }
+
+        drop((frame, float_frame, float_frame_on));
         python.run(c"import gc; gc.collect()", None, None).unwrap();
         withdraw_the_lent_typed_read_gpu_offer(python);
     });
@@ -404,6 +532,7 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
                 matrix: 1,
                 range: 1,
             },
+            colour_space: 0,
         });
         let (array_descriptor, array_payload) =
             array_frame_of_the_image_frame(image_frame).expect("a bgra8 frame converts");

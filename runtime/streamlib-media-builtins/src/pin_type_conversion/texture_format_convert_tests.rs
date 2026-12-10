@@ -68,6 +68,7 @@ fn an_image_frame_message_names_its_frame() {
         height: 360,
         format: TextureFormat::Bgra8Unorm as u32,
         colour: ImageFrameH273Colour::UNSPECIFIED,
+        colour_space: 0,
     };
 
     let read = the_image_frame_a_message_carries(DataChannelPayloadDescriptor::image_frame(image))

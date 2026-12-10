@@ -84,6 +84,19 @@ impl TextureFormat {
         }
     }
 
+    /// Whether this format holds 8 bits a channel, as display colour does.
+    pub fn is_8_bit_per_channel(&self) -> bool {
+        matches!(
+            self,
+            Self::Rgba8Unorm
+                | Self::Rgba8UnormSrgb
+                | Self::Bgra8Unorm
+                | Self::Bgra8UnormSrgb
+                | Self::R8Unorm
+                | Self::Nv12
+        )
+    }
+
     /// Whether this format holds depth for a render pass's depth attachment
     /// rather than colour.
     pub fn is_depth(&self) -> bool {
