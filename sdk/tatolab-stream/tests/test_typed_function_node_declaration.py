@@ -517,6 +517,14 @@ def WaveOffAsNoOption(shape: Annotated[Literal["sine", "square"], FinishOff("saw
     return 0.0
 
 
+def CountOffPastAnExactWholeNumber(count: Annotated[int, FinishOff(2**53 + 2)] = 0) -> float:
+    return 0.0
+
+
+def GainOffPastAFloat32(gain: Annotated[Float32, FinishOff(1e100)] = 0.0) -> float:
+    return 0.0
+
+
 def TintOffAsANumber(tint: Annotated[Color, FinishOff(0.0)] = Color(1.0, 1.0, 1.0, 1.0)) -> float:
     return 0.0
 
@@ -528,6 +536,8 @@ def TintOffAsANumber(tint: Annotated[Color, FinishOff(0.0)] = Color(1.0, 1.0, 1.
         (SharpenOffAsANumber, "`FinishOff(0.0)`, which is not a Boolean"),
         (BloomOffPastItsRange, "`FinishOff(-5.0)`, outside its `NumberRange(minimum=0.0, maximum=None)`"),
         (WaveOffAsNoOption, "`FinishOff('saw')`"),
+        (CountOffPastAnExactWholeNumber, "an Integer of no exact size holds"),
+        (GainOffPastAFloat32, "its exact size `float32` holds"),
     ],
 )
 def test_a_finish_off_value_the_pin_does_not_hold_is_refused(function: Any, words: str) -> None:

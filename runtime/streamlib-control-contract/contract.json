@@ -17916,8 +17916,7 @@
             "description": "That the input is part of the picture's finish, with the value of the input that turns it off."
           }
         ],
-        "description": "An annotation a pin of a type may state, by its key in [`super::PinAnnotations`].\n\nA later runtime may add one, which a client of an earlier revision passes over.",
-        "x-may-grow": true
+        "description": "An annotation a pin of a type may state, by its key in [`super::PinAnnotations`]."
       },
       "PinTypeConversionListed": {
         "type": "object",

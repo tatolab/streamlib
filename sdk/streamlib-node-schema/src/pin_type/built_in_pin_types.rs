@@ -100,10 +100,7 @@ impl PinType {
 }
 
 /// An annotation a pin of a type may state, by its key in [`super::PinAnnotations`].
-///
-/// A later runtime may add one, which a client of an earlier revision passes over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[schemars(extend("x-may-grow" = true))]
 #[serde(rename_all = "snake_case")]
 pub enum PinAnnotationName {
     /// The lowest and highest number it holds.

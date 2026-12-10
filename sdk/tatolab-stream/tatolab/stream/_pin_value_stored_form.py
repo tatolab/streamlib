@@ -81,6 +81,13 @@ def stored_form_of_a_pin_value(
     return stored
 
 
+# The largest whole number an Integer of no exact size holds: a JSON number is exact to 2^53.
+_LARGEST_EXACT_WHOLE_NUMBER: Final = 2**53
+
+# The largest magnitude a `float32` holds.
+_FLOAT32_LARGEST: Final = 3.4028234663852886e38
+
+
 def words_refusing_a_finish_off_the_pin_does_not_hold(
     pin_named: str, pin_type: PinType, annotations: PinAnnotations, python_form: str
 ) -> Optional[str]:
@@ -119,15 +126,19 @@ def _stored_form_of_its_type(value: object, pin_type: PinType) -> object:
             if isinstance(value, bool) or not isinstance(value, int):
                 raise not_of_its_type
             exact_size = pin_type.get("exact_size")
-            if exact_size is not None:
-                lowest, highest = INTEGER_BOUNDS_OF_EACH_SIZE[exact_size]
-                if not lowest <= value <= highest:
-                    raise PinValueNotTaken(
-                        value,
-                        f"outside the {lowest} to {highest} its exact size `{exact_size}` holds",
-                        kind="outside_its_exact_size",
-                        pin_type=pin_type,
-                    )
+            lowest, highest = (
+                (-_LARGEST_EXACT_WHOLE_NUMBER, _LARGEST_EXACT_WHOLE_NUMBER)
+                if exact_size is None
+                else INTEGER_BOUNDS_OF_EACH_SIZE[exact_size]
+            )
+            if not lowest <= value <= highest:
+                raise PinValueNotTaken(
+                    value,
+                    f"outside the {lowest} to {highest} "
+                    + ("an Integer of no exact size holds" if exact_size is None else f"its exact size `{exact_size}` holds"),
+                    kind="outside_its_exact_size",
+                    pin_type=pin_type,
+                )
             return value
         case {"type": "float"}:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -135,6 +146,13 @@ def _stored_form_of_its_type(value: object, pin_type: PinType) -> object:
             if not math.isfinite(value):
                 raise PinValueNotTaken(
                     value, "and a stored number is finite", kind="not_finite", pin_type=pin_type
+                )
+            if pin_type.get("exact_size") == "float32" and abs(value) > _FLOAT32_LARGEST:
+                raise PinValueNotTaken(
+                    value,
+                    f"beyond the ±{_FLOAT32_LARGEST} its exact size `float32` holds",
+                    kind="outside_its_exact_size",
+                    pin_type=pin_type,
                 )
             return float(value)
         case {"type": "color" | "vector" | "rectangle" | "transform"}:
