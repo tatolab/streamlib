@@ -13,9 +13,17 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Annotated, Any, Callable
 
-from tatolab.stream import NodeOutputTextureRing
+from tatolab.stream import (
+    Description,
+    InputPin,
+    Label,
+    NodeOutputTextureRing,
+    StreamDelivery,
+    Texture,
+    TexturePixelFormats,
+)
 
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
 
@@ -31,6 +39,54 @@ CARD_IMAGE_USAGE = ["texture_binding"]
 #: How many of a slot's newest video frames are kept for its mask to catch up with: a person
 #: mask arrives a frame or a few after its video frame, and a slower model only further behind.
 CARD_VIDEO_FRAMES_HELD = 8
+
+
+@dataclass(frozen=True)
+class CameraCardImages:
+    """One element of a Scene Render's `cards`: the live images a camera card or camera
+    background prim shows."""
+
+    video: InputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(CARD_VIDEO_FORMAT),
+            StreamDelivery("newest"),
+            Description("The video the card shows, as wide as its shape for the card's height"),
+            Label("Video"),
+        ]
+    ]
+    mask: InputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(CARD_MASK_FORMAT),
+            StreamDelivery("newest"),
+            Description(
+                "What of the video shows: white where it shows and black where it is cut away, "
+                "as Segment body parts writes a person; all of it shows without one. The card "
+                "shows the video frame its newest mask was found in"
+            ),
+            Label("Mask"),
+        ]
+    ]
+    depth: InputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(CARD_DEPTH_FORMAT),
+            StreamDelivery("newest"),
+            Description(
+                "How near each pixel of the video is, 1 nearest, as Estimate depth writes it; "
+                "the card pushes its near parts toward its front by its `relief`"
+            ),
+            Label("Depth"),
+        ]
+    ]
+    prim: Annotated[
+        str,
+        Description(
+            "The camera card or camera background prim the images stand on, by its path, such as "
+            "`/Set/Card`."
+        ),
+    ] = ""
 
 
 @dataclass(frozen=True)

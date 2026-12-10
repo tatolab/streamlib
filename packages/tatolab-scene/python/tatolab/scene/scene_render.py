@@ -26,7 +26,6 @@ node's metrics averaged over the last second.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
 from typing import Annotated, Any, Callable
 
 from tatolab.stream import (
@@ -98,13 +97,7 @@ from .scene_render_shaders import (
     SCENE_RENDER_VERTEX_SLANG,
 )
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
-from .scene_render_card_images import (
-    CARD_DEPTH_FORMAT,
-    CARD_MASK_FORMAT,
-    CARD_VIDEO_FORMAT,
-    CardImages,
-    card_slots_of,
-)
+from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of
 from .scene_render_instances import CopiesDrawn
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
@@ -133,54 +126,6 @@ SCENE_RENDER_INTERVAL_MS = 16
 #: gizmo over that view with.
 EDITOR_VIEW_ROW_PATH = "/EditorView"
 EDITOR_VIEW_ROW_KIND = "EditorView"
-
-
-@dataclass(frozen=True)
-class CameraCardImages:
-    """One element of a Scene Render's `cards`: the live images a camera card or camera
-    background prim shows."""
-
-    video: InputPin[
-        Annotated[
-            Texture,
-            TexturePixelFormats(CARD_VIDEO_FORMAT),
-            StreamDelivery("newest"),
-            Description("The video the card shows, as wide as its shape for the card's height"),
-            Label("Video"),
-        ]
-    ]
-    mask: InputPin[
-        Annotated[
-            Texture,
-            TexturePixelFormats(CARD_MASK_FORMAT),
-            StreamDelivery("newest"),
-            Description(
-                "What of the video shows: white where it shows and black where it is cut away, "
-                "as Segment body parts writes a person; all of it shows without one. The card "
-                "shows the video frame its newest mask was found in"
-            ),
-            Label("Mask"),
-        ]
-    ]
-    depth: InputPin[
-        Annotated[
-            Texture,
-            TexturePixelFormats(CARD_DEPTH_FORMAT),
-            StreamDelivery("newest"),
-            Description(
-                "How near each pixel of the video is, 1 nearest, as Estimate depth writes it; "
-                "the card pushes its near parts toward its front by its `relief`"
-            ),
-            Label("Depth"),
-        ]
-    ]
-    prim: Annotated[
-        str,
-        Description(
-            "The camera card or camera background prim the images stand on, by its path, such as "
-            "`/Set/Card`."
-        ),
-    ] = ""
 
 
 @node.meta(
