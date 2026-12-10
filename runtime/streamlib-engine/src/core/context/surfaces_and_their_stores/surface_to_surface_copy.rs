@@ -172,6 +172,11 @@ fn refuse_a_pair_whose_pixels_differ(
     Ok(())
 }
 
+/// Where a copy finds each texture it names: in the layout its registration
+/// last recorded, or, recorded after a batch's draws, the layout those draws
+/// left its image in.
+type LayoutDuringTheRecording<'a> = &'a dyn Fn(&TextureRegistration, VulkanLayout) -> VulkanLayout;
+
 /// Record the copy the two backings need, answering the destination
 /// texture's settled layout when there is one — a source always comes back
 /// to the layout it was in.
@@ -179,6 +184,7 @@ fn record_surface_to_surface_copy(
     recorder: &mut RhiCommandRecorder,
     source: &SurfaceToSurfaceCopyEndpoint<'_>,
     destination: &SurfaceToSurfaceCopyEndpoint<'_>,
+    layout_of: LayoutDuringTheRecording<'_>,
 ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
     let (pixel_width, pixel_height) = source.pixel_extent;
     let whole_image = ImageCopyRegion::tightly_packed(pixel_width, pixel_height);
@@ -204,7 +210,10 @@ fn record_surface_to_surface_copy(
             recorder.record_buffer_barrier_before_a_transfer_read(source_buffer)?;
             let settled_layout = recorder.record_image_write_as_transfer_destination(
                 destination_texture,
-                destination_registration.current_layout(),
+                layout_of(
+                    destination_registration,
+                    destination_registration.current_layout(),
+                ),
                 |recorder| {
                     recorder.record_copy_buffer_to_image(
                         source_buffer,
@@ -226,7 +235,10 @@ fn record_surface_to_surface_copy(
             let source_texture = source_registration.texture();
             recorder.record_image_read_as_transfer_source(
                 source_texture,
-                source_registration.layout_a_reader_barriers_from(),
+                layout_of(
+                    source_registration,
+                    source_registration.layout_a_reader_barriers_from(),
+                ),
                 |recorder| {
                     recorder.record_copy_image_to_buffer(
                         source_texture,
@@ -245,9 +257,15 @@ fn record_surface_to_surface_copy(
         ) => {
             let settled_layout = recorder.record_copy_image_to_image(
                 source_registration.texture(),
-                source_registration.layout_a_reader_barriers_from(),
+                layout_of(
+                    source_registration,
+                    source_registration.layout_a_reader_barriers_from(),
+                ),
                 destination_registration.texture(),
-                destination_registration.current_layout(),
+                layout_of(
+                    destination_registration,
+                    destination_registration.current_layout(),
+                ),
             )?;
             Ok(Some(TextureLayoutSettledByThisCopy {
                 registration: destination_registration.clone(),
@@ -301,13 +319,15 @@ impl GpuContext {
                 .insert(self.create_command_recorder("surface_to_surface_copy")?),
         };
         recorder.begin()?;
-        let settled = match record_surface_to_surface_copy(recorder, &source, &destination) {
-            Ok(settled) => settled,
-            Err(record_failure) => {
-                recorder.abort_recording();
-                return Err(record_failure);
-            }
-        };
+        let as_registered: LayoutDuringTheRecording<'_> = &|_, registered| registered;
+        let settled =
+            match record_surface_to_surface_copy(recorder, &source, &destination, as_registered) {
+                Ok(settled) => settled,
+                Err(record_failure) => {
+                    recorder.abort_recording();
+                    return Err(record_failure);
+                }
+            };
         recorder.submit()?;
         // Between the submit and the wait: once the queue holds the
         // recording the transitions belong to the GPU, and a failed wait must
@@ -319,6 +339,79 @@ impl GpuContext {
         drop(surface_to_surface_copy_recorder_slot);
 
         Ok(settled.map(|settled| (destination_surface_id.to_string(), settled.registration)))
+    }
+}
+
+/// A surface-to-surface copy resolved for a draw batch to record after its
+/// draws. Its two backings stay resolved while it is held, which keeps both
+/// allocations alive until the batch's wait returns.
+pub(crate) struct SurfaceCopyAfterTheDraws<'a> {
+    source: SurfaceToSurfaceCopyEndpoint<'a>,
+    destination: SurfaceToSurfaceCopyEndpoint<'a>,
+}
+
+impl SurfaceCopyAfterTheDraws<'_> {
+    /// The destination's surface id and texture registration, when the
+    /// destination is a texture, for the layout the batch publishes.
+    pub(crate) fn destination_texture(&self) -> Option<(&str, &TextureRegistration)> {
+        match &self.destination.backing {
+            ResolvedSurfaceBacking::RegisteredTexture(registration) => {
+                Some((self.destination.surface_id, registration))
+            }
+            _ => None,
+        }
+    }
+
+    /// Record the copy after a batch's draws, each texture it names found in
+    /// the layout `layout_during_recording` holds for its image, where the
+    /// draws left one; answers the destination texture's settled layout.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn record(
+        &self,
+        recorder: &mut RhiCommandRecorder,
+        layout_during_recording: &std::collections::HashMap<vulkanalia::vk::Image, VulkanLayout>,
+    ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
+        use crate::host_rhi::HostTextureExt as _;
+
+        let layout_of: LayoutDuringTheRecording<'_> = &|registration, registered| {
+            registration
+                .texture()
+                .vulkan_inner()
+                .image()
+                .and_then(|image| layout_during_recording.get(&image).copied())
+                .unwrap_or(registered)
+        };
+        record_surface_to_surface_copy(recorder, &self.source, &self.destination, layout_of)
+    }
+}
+
+impl GpuContext {
+    /// Resolve a copy of `source_surface_id` into `destination_surface_id`
+    /// for a draw batch to record after its draws, refusing it as
+    /// [`Self::copy_surface_to_surface`] refuses one — except that its source
+    /// may be one only the batch's own draws write.
+    pub(crate) fn resolve_a_copy_after_the_draws<'a>(
+        &self,
+        source_surface_id: &'a str,
+        destination_surface_id: &'a str,
+    ) -> Result<SurfaceCopyAfterTheDraws<'a>> {
+        let source = SurfaceToSurfaceCopyEndpoint::resolve(self, source_surface_id)?;
+        if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &source.backing
+            && !registration.texture().supports_transfer_read()
+        {
+            return Err(Error::GpuError(format!(
+                "surface {source_surface_id}'s texture was allocated without \"copy_src\" usage, \
+                 so no copy may read it"
+            )));
+        }
+        let destination =
+            SurfaceToSurfaceCopyEndpoint::resolve_destination(self, destination_surface_id)?;
+        refuse_a_pair_that_is_one_allocation(&source, &destination)?;
+        refuse_a_pair_whose_pixels_differ(&source, &destination)?;
+        Ok(SurfaceCopyAfterTheDraws {
+            source,
+            destination,
+        })
     }
 }
 

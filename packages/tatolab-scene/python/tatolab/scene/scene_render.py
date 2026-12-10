@@ -976,14 +976,13 @@ def SceneRender(
             ),
         ]
         with timed(ctx, "frame passes"):
-            timed_passes = draw_the_passes(gpu, passes)
+            # The depth picture is copied out in the same submission, after the passes: a copy,
+            # not a draw, since it is handed on to other processes, and a texture drawn into may
+            # have no layout another process can import.
+            timed_passes = draw_the_passes(gpu, passes, [(frame_targets[NEARNESS].surface_id, depth_texture)])
         shadows.drawn()
         finish.drawn()
         report_the_passes(ctx, timed_passes)
-        with timed(ctx, "depth copy"):
-            # A copy, not a draw: the depth picture is handed on to other processes, and a
-            # texture drawn into may have no layout another process can import.
-            gpu.copy_surface_to_surface(frame_targets[NEARNESS].surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:

@@ -160,6 +160,7 @@ class GraphicsDrawBatchStandIn:
         self.gpu = gpu
         self.batches = gpu.batches
         self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
+        self.copies_after: "list[tuple[Any, Any]]" = []
         self.gpu_time_of_each_draw_ms: "list[float] | None" = None
 
     def __enter__(self) -> "GraphicsDrawBatchStandIn":
@@ -168,6 +169,9 @@ class GraphicsDrawBatchStandIn:
     def draw(self, kernel: Any, **arguments: Any) -> None:
         assert all(kernel is not drawn for drawn, _ in self.recorded), "one kernel twice in a batch"
         self.recorded.append((kernel, arguments))
+
+    def copy_after_the_draws(self, source: Any, destination: Any) -> None:
+        self.copies_after.append((source, destination))
 
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
@@ -184,6 +188,9 @@ class GraphicsDrawBatchStandIn:
                 source = getattr(copied, "surface_id", copied)
                 self.gpu.copies.append((source, target))
                 target.copied_from = source
+        for source, destination in self.copies_after:
+            # A copy after the draws, as `copy_surface_to_surface` would have made it.
+            self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
         self.batches.append([kernel for kernel, _ in self.recorded])
         self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)
 

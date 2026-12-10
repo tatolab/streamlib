@@ -889,6 +889,19 @@ class GraphicsDrawBatch(Protocol):
         exception: BaseException | None = None,
         traceback: TracebackType | None = None,
     ) -> Literal[False]: ...
+    def copy_after_the_draws(
+        self, source: GpuSurfaceHandle | str, destination: GpuSurfaceHandle | str
+    ) -> None:
+        """Add a copy of `source`'s pixels into `destination`, run after every
+        draw of this batch in the same submission.
+
+        A copy of one format and extent, as `copy_surface_to_surface` makes
+        one, whose source may be a surface this batch's draws write: a frame's
+        last copy out costs no request of its own. It adds no entry to
+        `gpu_time_of_each_draw_ms`.
+        """
+        ...
+
     def draw(
         self,
         kernel: GraphicsKernel,

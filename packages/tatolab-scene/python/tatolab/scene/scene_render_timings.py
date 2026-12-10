@@ -27,15 +27,13 @@ SCENE_RENDER_TIMED_PARTS = (
     "bloom",
     "light wrap",
     "tone map",
-    "depth copy",
     "editor view",
 )
 """The parts of a frame Scene Render reports a timing for, beside `whole frame`: taking up a
 changed scene, taking up the cards' pictures, laying out the view and its index buffer and taking
 this frame's targets, drawing the frame's passes in one submission as the CPU waits on it, the
 time the GPU spent on each of those passes by its name (the shadows only in a frame that draws
-them again), copying the depth picture out, and
-drawing the editor view."""
+them again), and drawing the editor view."""
 
 
 @contextmanager

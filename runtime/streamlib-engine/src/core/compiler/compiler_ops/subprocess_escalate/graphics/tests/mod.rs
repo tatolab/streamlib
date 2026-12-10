@@ -14,8 +14,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedN
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateGraphicsBindingKind, EscalateRequestAcquirePixelBuffer,
     EscalateRequestAcquireStorageBuffer, EscalateRequestCreateGeometryBuffer,
-    EscalateRequestRefillGeometryBuffer, EscalateRequestRegisterGraphicsKernel,
-    EscalateRequestRegisterGraphicsKernelBinding,
+    EscalateRequestGraphicsBatchCopy, EscalateRequestRefillGeometryBuffer,
+    EscalateRequestRegisterGraphicsKernel, EscalateRequestRegisterGraphicsKernelBinding,
     EscalateRequestRegisterGraphicsKernelPipelineState,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendColorOp,
@@ -224,6 +224,7 @@ fn batch_of_one(run: DrawRequest) -> EscalateRequest {
     EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
         request_id: run.request_id,
         draws: vec![run.wire_draw],
+        copies_after_the_draws: Vec::new(),
     })
 }
 
@@ -232,6 +233,7 @@ fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
     EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
         request_id: request_id.to_string(),
         draws: draws.into_iter().map(|run| run.wire_draw).collect(),
+        copies_after_the_draws: Vec::new(),
     })
 }
 

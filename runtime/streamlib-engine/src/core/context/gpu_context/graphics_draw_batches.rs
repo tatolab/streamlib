@@ -188,7 +188,20 @@ impl GpuContext {
         &self,
         batch: &[BatchedGraphicsKernelDraw],
     ) -> Result<Option<Vec<std::time::Duration>>> {
-        if batch.is_empty() {
+        self.draw_graphics_kernel_batch_then_copy(batch, &[])
+    }
+
+    /// [`Self::draw_graphics_kernel_batch`], then `copies` recorded in the
+    /// same recording after every draw, in order: one submission and one wait
+    /// for the draws and the copies alike. A copy reads what the draws left in
+    /// its source; its time is no draw's, so it adds no GPU time of its own.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn draw_graphics_kernel_batch_then_copy(
+        &self,
+        batch: &[BatchedGraphicsKernelDraw],
+        copies: &[crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::SurfaceCopyAfterTheDraws<'_>],
+    ) -> Result<Option<Vec<std::time::Duration>>> {
+        if batch.is_empty() && copies.is_empty() {
             return Ok(Some(Vec::new()));
         }
         for (index, draw) in batch.iter().enumerate() {
@@ -215,9 +228,29 @@ impl GpuContext {
             }
         };
         recorder.begin()?;
-        let layout_each_image_landed_in = Self::record_graphics_kernel_batch(recorder, batch)
+        let mut layout_each_image_landed_in = Self::record_graphics_kernel_batch(recorder, batch)
             .inspect_err(|_| recorder.abort_recording())?;
+        let mut copied_layouts = Vec::with_capacity(copies.len());
+        for (copy_index, copy) in copies.iter().enumerate() {
+            let settled = copy
+                .record(recorder, &layout_each_image_landed_in)
+                .map_err(|refusal| {
+                    recorder.abort_recording();
+                    Error::GpuError(format!(
+                        "copy {copy_index} after this batch's draws: {refusal}"
+                    ))
+                })?;
+            if let Some(settled) = settled {
+                if let Some(image) = settled.registration.texture().vulkan_inner().image() {
+                    layout_each_image_landed_in.insert(image, settled.settled_layout);
+                }
+                copied_layouts.push(settled);
+            }
+        }
         recorder.submit()?;
+        for settled in &copied_layouts {
+            settled.registration.update_layout(settled.settled_layout);
+        }
 
         // Published between the submit and the wait, as a compute batch does:
         // once the queue has taken the recording the transitions are the

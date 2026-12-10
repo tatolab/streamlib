@@ -303,6 +303,10 @@ struct RecordedGraphicsDraw {
 pub(super) struct GraphicsDrawBatchRecording {
     /// One entry per `draw()`, in the order they will run.
     draws: Vec<RecordedGraphicsDraw>,
+    /// One entry per `copy_after_the_draws()`, run after every draw in this
+    /// order: the source's surface id, the destination's, and both objects,
+    /// held until the batch runs or is discarded.
+    copies_after_the_draws: Vec<(String, String, [Py<PyAny>; 2])>,
     /// Set by `__enter__`: a batch nobody entered would collect draws no
     /// `__exit__` ever sends.
     entered: bool,
@@ -374,19 +378,22 @@ impl PythonGraphicsDrawBatch {
     ) -> PyResult<bool> {
         let _ = (exception, traceback);
         let left_by_a_raise = left_by_a_propagating_exception(exception_type);
-        let recorded = {
+        let (recorded, copies) = {
             let mut recording = self.recording.lock();
             recording.closed = true;
-            std::mem::take(&mut recording.draws)
+            (
+                std::mem::take(&mut recording.draws),
+                std::mem::take(&mut recording.copies_after_the_draws),
+            )
         };
         if left_by_a_raise {
             return Ok(false);
         }
-        if recorded.is_empty() {
+        if recorded.is_empty() && copies.is_empty() {
             self.recording.lock().gpu_time_of_each_draw_ms = Some(Vec::new());
             return Ok(false);
         }
-        let gpu_time_of_each_draw_ms = self.run(python, recorded)?;
+        let gpu_time_of_each_draw_ms = self.run(python, recorded, copies)?;
         self.recording.lock().gpu_time_of_each_draw_ms = gpu_time_of_each_draw_ms;
         Ok(false)
     }
@@ -399,6 +406,44 @@ impl PythonGraphicsDrawBatch {
     #[getter]
     fn gpu_time_of_each_draw_ms(&self) -> Option<Vec<f64>> {
         self.recording.lock().gpu_time_of_each_draw_ms.clone()
+    }
+
+    /// Add a copy of `source`'s pixels into `destination` to this batch, run
+    /// after every draw of it in the same submission: a copy of one format and
+    /// extent, as `copy_surface_to_surface` makes one, whose source may be a
+    /// surface this batch's draws write. Each takes a surface handle or its
+    /// id. A copy adds no entry to `gpu_time_of_each_draw_ms`.
+    fn copy_after_the_draws(
+        &self,
+        source: &Bound<'_, PyAny>,
+        destination: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let source_surface_id = bound_surface_id("the copy's source", source)?;
+            let destination_surface_id = bound_surface_id("the copy's destination", destination)?;
+            let mut recording = self.recording.lock();
+            if recording.closed {
+                return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
+            }
+            if !recording.entered {
+                return Err(PyRuntimeError::new_err(
+                    "this batch was never entered, so nothing would ever run it; use it as \
+                     `with ctx.gpu_limited_access.graphics_draw_batch() as frame:`",
+                ));
+            }
+            recording.copies_after_the_draws.push((
+                source_surface_id,
+                destination_surface_id,
+                [source.clone().unbind(), destination.clone().unbind()],
+            ));
+            Ok(())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = (source, destination);
+            Err(gpu_unreachable_from_a_helper_process_error())
+        }
     }
 
     /// Add a draw of `kernel` to this batch; it takes what `kernel.draw()`
@@ -552,6 +597,7 @@ impl PythonGraphicsDrawBatch {
         &self,
         python: Python<'_>,
         recorded: Vec<RecordedGraphicsDraw>,
+        copies: Vec<(String, String, [Py<PyAny>; 2])>,
     ) -> PyResult<Option<Vec<f64>>> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
@@ -565,9 +611,20 @@ impl PythonGraphicsDrawBatch {
                 python,
                 recorded.iter().map(|entry| entry.wire_entry.bind(python)),
             )?;
-            return exchange_client.run_graphics_draw_batch(python, draws.as_any());
+            let copies_after_the_draws = PyList::empty(python);
+            for (source_surface_id, destination_surface_id, _) in &copies {
+                let copy = PyDict::new(python);
+                copy.set_item("source_surface_id", source_surface_id)?;
+                copy.set_item("destination_surface_id", destination_surface_id)?;
+                copies_after_the_draws.append(copy)?;
+            }
+            return exchange_client.run_graphics_draw_batch(
+                python,
+                draws.as_any(),
+                copies_after_the_draws.as_any(),
+            );
         }
-        let _ = (python, recorded);
+        let _ = (python, recorded, copies);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 }

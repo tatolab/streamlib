@@ -461,3 +461,155 @@ fn a_draw_refused_while_recording_aborts_the_batch_and_the_next_batch_draws() {
     );
     drop((held, intermediate, depth));
 }
+
+/// A 64×64 texture registered as `surface_id` with `usage`.
+fn registered_texture_with(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+    usage: TextureUsages,
+) -> crate::core::context::PooledTextureHandle {
+    sandbox
+        .escalate(|full| {
+            let texture = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(64, 64, TextureFormat::Rgba8Unorm).with_usage(usage),
+            )?;
+            full.register_texture(surface_id, texture.texture().clone());
+            Ok(texture)
+        })
+        .expect("a registered texture")
+}
+
+/// A copy a batch records after its draws reads what the draws rendered, in
+/// the same submission: the destination holds the inverted seed, though its
+/// source was never written before the batch, and its layout is published as
+/// the copy left it.
+#[test]
+fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_copy_after_a_batchs_draws_copies_what_they_rendered: no GPU — skipping");
+        return;
+    };
+    let validation_counts_before = validation_error_count(&sandbox);
+    let registry = EscalateHandleRegistry::new();
+    let inverting = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-batch-copy-invert", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let (source, unused_target) =
+        registered_draw_source_and_target(&sandbox, "copy-batch-source", "copy-batch-unused");
+    seed(&sandbox, source.texture(), "copy-batch-source");
+    let drawn = registered_texture_with(
+        &sandbox,
+        "copy-batch-drawn",
+        TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
+    );
+    let copied = registered_texture_with(
+        &sandbox,
+        "copy-batch-copied",
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::COPY_SRC,
+    );
+
+    let mut request = batch_of(
+        "run-then-copy",
+        vec![sampled_pass_draw_req(
+            "",
+            &inverting,
+            "copy-batch-source",
+            "copy-batch-drawn",
+        )],
+    );
+    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
+        batch
+            .copies_after_the_draws
+            .push(EscalateRequestGraphicsBatchCopy {
+                source_surface_id: "copy-batch-drawn".to_string(),
+                destination_surface_id: "copy-batch-copied".to_string(),
+            });
+    }
+    let response = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        request,
+    )
+    .expect("must produce a response");
+    match response {
+        EscalateResponse::Ok(ok) => {
+            if let Some(times) = &ok.gpu_time_of_each_draw_ms {
+                assert_eq!(
+                    times.len(),
+                    1,
+                    "one GPU time per draw, none for the copy: {times:?}"
+                );
+            }
+        }
+        other => panic!("the batch failed: {other:?}"),
+    }
+    assert_eq!(
+        published_layout(&sandbox, "copy-batch-copied"),
+        streamlib_consumer_rhi::VulkanLayout::GENERAL,
+        "the copy's destination ends the recording where a copy settles it"
+    );
+
+    // A pass sampling the copy halves it into the target, which reads back.
+    let halving = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-batch-copy-halve", HALVE_SAMPLED_INPUT_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let response = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        batch_of(
+            "sample-the-copy",
+            vec![sampled_pass_draw_req(
+                "",
+                &halving,
+                "copy-batch-copied",
+                "copy-batch-unused",
+            )],
+        ),
+    )
+    .expect("must produce a response");
+    assert!(
+        matches!(response, EscalateResponse::Ok(_)),
+        "sampling the copy failed: {response:?}"
+    );
+    let rendered = sandbox
+        .escalate(|full| {
+            let readback = full.create_texture_readback(
+                "copy-batch-readback",
+                64,
+                64,
+                TextureFormat::Rgba8Unorm,
+            )?;
+            let ticket = readback.submit(
+                unused_target.texture(),
+                crate::core::rhi::TextureSourceLayout::ColorAttachment,
+            )?;
+            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+        })
+        .expect("the target reads back");
+    for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
+        for (channel, (got, want)) in pixel.iter().zip(INVERTED_THEN_HALVED_RGBA).enumerate() {
+            assert!(
+                got.abs_diff(want) <= 1,
+                "pixel {pixel_index} channel {channel} is {got}, want {want}: the copy must hold \
+                 what the draw rendered: {pixel:?}"
+            );
+        }
+    }
+    drop((source, unused_target, drawn, copied));
+    if let Some(before) = validation_counts_before {
+        assert_eq!(
+            validation_error_count(&sandbox),
+            Some(before),
+            "the draw-then-copy batch raised a validation error: a missing or mis-scoped barrier \
+             between the draw and the copy"
+        );
+    }
+}

@@ -120,6 +120,30 @@ assert [draw["color_target_uuids"] for draw in draws] == [["middle"], ["target"]
 }
 
 #[test]
+fn a_batchs_copies_go_with_its_draws_in_the_one_op_and_a_batch_of_none_sends_none() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    draw_into(frame, first, "nearness")
+    frame.copy_after_the_draws("nearness", "depth-out")
+with batch_1 as frame:
+    draw_into(frame, second, "target")
+assert [op["op"] for op in sent] == ["run_graphics_draw_batch"] * 2, sent
+assert sent[0]["copies_after_the_draws"] == [
+    {"source_surface_id": "nearness", "destination_surface_id": "depth-out"}
+], sent[0]
+assert "copies_after_the_draws" not in sent[1], "a batch that copies nothing sends no copies"
+try:
+    batch_0.copy_after_the_draws("a", "b")
+except RuntimeError:
+    pass
+else:
+    raise AssertionError("a copy into a batch that has run was taken")
+"#,
+    );
+}
+
+#[test]
 fn a_batch_left_by_a_raise_or_with_no_draws_sends_nothing() {
     run_against_a_stand_in_parent(
         r#"
