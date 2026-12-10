@@ -149,7 +149,7 @@ pub fn bound_material_path(
 }
 
 /// The prim the first connection of `attribute` comes from, and the output it names.
-fn connection_source(attribute: &usd::Attribute) -> Option<(sdf::Path, String)> {
+pub(super) fn connection_source(attribute: &usd::Attribute) -> Option<(sdf::Path, String)> {
     let source = attribute.connections().ok()?.into_iter().next()?;
     // A property path ends `.<property>`, such as `.outputs:rgb`.
     let output = source
@@ -250,8 +250,21 @@ pub fn drawn_material(
     decoded: &mut DecodedTextures,
     unreadable_textures: &mut Vec<UnreadableTexture>,
 ) -> Result<Option<DrawnMaterial>, SceneRefusal> {
+    let materialx = super::materialx_source::drawn_materialx(
+        stage,
+        material_path,
+        textures,
+        textures_by_path,
+        decoded,
+        unreadable_textures,
+    )?;
     let Some(shader) = preview_surface(stage, material_path)? else {
-        return Ok(None);
+        // A material MaterialX alone draws is drawn, where its document's shader cannot be
+        // made, as a Preview Surface of its defaults.
+        return Ok(materialx.map(|materialx| DrawnMaterial {
+            materialx: Some(materialx),
+            ..DrawnMaterial::of_preview_surface_defaults(material_path)
+        }));
     };
     let mut reader = InputReader {
         stage,
@@ -279,7 +292,28 @@ pub fn drawn_material(
         texture_coordinates_primvar: reader
             .texture_coordinates_primvar
             .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
+        materialx,
     }))
+}
+
+impl DrawnMaterial {
+    /// A Preview Surface of every input's fallback, as its specification gives them.
+    fn of_preview_surface_defaults(material_path: &str) -> Self {
+        Self {
+            path: material_path.to_owned(),
+            base_color: MaterialInput::Value([0.18; 3]),
+            opacity: MaterialInput::Value(1.0),
+            opacity_threshold: 0.0,
+            opacity_mode: OpacityMode::default(),
+            metallic: MaterialInput::Value(0.0),
+            roughness: MaterialInput::Value(0.5),
+            emissive: MaterialInput::Value([0.0; 3]),
+            normal: None,
+            occlusion: None,
+            texture_coordinates_primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
+            materialx: None,
+        }
+    }
 }
 
 /// Reads one Preview Surface's inputs, decoding each texture once across the stage.

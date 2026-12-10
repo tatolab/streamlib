@@ -1,0 +1,149 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A material whose `mtlx` render context names a MaterialX document reaches the drawing with
+//! that document, the material in it, and each image it reads decoded with the stage's other
+//! textures, while its universal surface stays what it is drawn with otherwise.
+
+use std::io::Cursor;
+use std::path::Path;
+
+use _native::scene_drawing::MaterialInput;
+use _native::scene_stage::SceneStage;
+
+fn a_png_of(rgba: [u8; 4]) -> Vec<u8> {
+    let image = image::RgbaImage::from_raw(1, 1, rgba.to_vec()).unwrap();
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+const PARQUET_MTLX: &str = r#"<?xml version="1.0"?>
+<materialx version="1.39" fileprefix="./">
+  <standard_surface name="parquet_surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="parquet_colour" />
+  </standard_surface>
+  <surfacematerial name="parquet" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="parquet_surface" />
+  </surfacematerial>
+  <image name="parquet_colour" type="color3">
+    <input name="file" type="filename" value="parquet_diff.png" colorspace="srgb_texture" />
+  </image>
+  <image name="missing_detail" type="float">
+    <input name="file" type="filename" value="no_such_file.png" />
+  </image>
+</materialx>
+"#;
+
+/// A quad bound to `/World/Looks/Parquet`, whose MaterialX source is `parquet.mtlx`, with
+/// `universal` as its universal surface's lines, if any.
+fn a_stage_binding_the_document(universal: &str) -> String {
+    format!(
+        r#"#usda 1.0
+(
+    defaultPrim = "World"
+)
+
+def Xform "World"
+{{
+    def Mesh "Floor" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {{
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        rel material:binding = </World/Looks/Parquet>
+    }}
+
+    def Scope "Looks"
+    {{
+        def Material "Parquet"
+        {{
+            token outputs:mtlx:surface.connect = </World/Looks/Parquet/MaterialX.outputs:surface>
+{universal}
+            def Shader "MaterialX"
+            {{
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./parquet.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "parquet"
+                token outputs:surface
+            }}
+        }}
+    }}
+}}
+"#
+    )
+}
+
+fn opened_with(folder: &Path, universal: &str) -> SceneStage {
+    std::fs::write(folder.join("parquet.mtlx"), PARQUET_MTLX).unwrap();
+    std::fs::write(
+        folder.join("parquet_diff.png"),
+        a_png_of([200, 120, 60, 255]),
+    )
+    .unwrap();
+    let scene = folder.join("floor.usda");
+    std::fs::write(&scene, a_stage_binding_the_document(universal)).unwrap();
+    SceneStage::open(&scene, "", &folder.join("scratch")).unwrap()
+}
+
+#[test]
+fn a_material_drawn_through_materialx_names_its_document_material_and_decoded_images() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = opened_with(folder.path(), "").drawing().unwrap();
+
+    let material = &drawing.materials[drawing.meshes[0].material.expect("the floor is bound")];
+    let materialx = material
+        .materialx
+        .as_ref()
+        .expect("its mtlx render context names a document");
+    assert!(
+        materialx.document.ends_with("parquet.mtlx"),
+        "{materialx:?}"
+    );
+    assert_eq!(materialx.material.as_deref(), Some("parquet"));
+    let [colour] = materialx.images.as_slice() else {
+        panic!("one image decodes: {materialx:?}");
+    };
+    assert_eq!(colour.file, "./parquet_diff.png");
+    assert_eq!(
+        drawing.textures[colour.texture].texels.as_rgba8(),
+        Some(&[200, 120, 60, 255][..])
+    );
+    assert!(
+        drawing
+            .unreadable_textures
+            .iter()
+            .any(|unreadable| unreadable.path.ends_with("no_such_file.png")),
+        "the image that does not read is named: {:?}",
+        drawing.unreadable_textures
+    );
+    assert_eq!(
+        material.base_color,
+        MaterialInput::Value([0.18; 3]),
+        "with no universal surface, its fallback is a Preview Surface's defaults"
+    );
+}
+
+#[test]
+fn a_material_with_a_universal_surface_keeps_it_as_what_it_draws_with_otherwise() {
+    let folder = tempfile::tempdir().unwrap();
+    let universal = r#"            token outputs:surface.connect = </World/Looks/Parquet/Preview.outputs:surface>
+            def Shader "Preview"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.5, 0.25, 0.125)
+                token outputs:surface
+            }"#;
+    let drawing = opened_with(folder.path(), universal).drawing().unwrap();
+
+    let material = &drawing.materials[drawing.meshes[0].material.unwrap()];
+    assert_eq!(
+        material.base_color,
+        MaterialInput::Value([0.5, 0.25, 0.125])
+    );
+    assert!(material.materialx.is_some());
+}

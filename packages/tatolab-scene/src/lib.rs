@@ -422,6 +422,44 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// Each material drawn through MaterialX, as `(material path, document, material name or
+    /// None, [(image file as the document names it, image index)], [(first corner, corner
+    /// count)])`, the corners those of every mesh bound to it.
+    #[getter]
+    #[allow(clippy::type_complexity)]
+    fn materialx_materials(
+        &self,
+    ) -> Vec<(
+        String,
+        String,
+        Option<String>,
+        Vec<(String, usize)>,
+        Vec<(usize, usize)>,
+    )> {
+        self.textures
+            .materialx_corners
+            .iter()
+            .map(|drawn| {
+                (
+                    drawn.path.clone(),
+                    drawn.materialx.document.clone(),
+                    drawn.materialx.material.clone(),
+                    drawn
+                        .materialx
+                        .images
+                        .iter()
+                        .map(|image| (image.file.clone(), image.texture))
+                        .collect(),
+                    drawn
+                        .corners
+                        .iter()
+                        .map(|corners| (corners.start, corners.len()))
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
     /// The records texture's texels, four little-endian floats each, row by row.
     #[getter]
     fn records<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {

@@ -13,6 +13,7 @@ mod drawn_materials;
 mod drawn_meshes;
 mod face_filter;
 mod lights_and_camera;
+mod materialx_source;
 mod mesh_tangents;
 mod prim_transform;
 mod skinning;
@@ -29,6 +30,7 @@ pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
+pub use materialx_source::{DrawnMaterialX, MaterialXImage};
 pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
@@ -239,6 +241,10 @@ pub struct DrawnMaterial {
     /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
     /// another.
     pub texture_coordinates_primvar: String,
+    /// The MaterialX document the material draws through, where its `mtlx` render context names
+    /// one; the inputs above are what it is drawn with where that document's shader cannot be
+    /// made.
+    pub materialx: Option<DrawnMaterialX>,
 }
 
 /// What a blended Preview Surface's opacity fades, as its `inputs:opacityMode` says.

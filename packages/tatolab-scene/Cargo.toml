@@ -38,6 +38,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 exr = { version = "1.74", default-features = false }
 # The tangents of a mesh that authors none, as MikkTSpace generates them for Blender and glTF.
 mikktspace = { version = "0.3", default-features = false, features = ["glam"] }
+# The image files a MaterialX document names, read from its XML.
+quick-xml = "0.37"
 # A .gltf's buffers written into its JSON as `data:` URIs.
 base64 = "0.22"
 thiserror = "2.0.17"

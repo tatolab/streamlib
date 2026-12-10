@@ -203,6 +203,13 @@ class DrawingTextures:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
         `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first."""
     @property
+    def materialx_materials(
+        self,
+    ) -> "list[tuple[str, str, str | None, list[tuple[str, int]], list[tuple[int, int]]]]":
+        """Each material drawn through MaterialX, as `(material path, document, material name or
+        None, [(image file as the document names it, image index)], [(first corner, corner
+        count)])`, the corners those of every mesh bound to it."""
+    @property
     def records(self) -> bytes:
         """The records texture's texels, four little-endian floats each, row by row."""
     @property
