@@ -34,6 +34,9 @@ FUNCTION_NAME = "ocio_transform"
 RESOURCE_PREFIX = "ocio"
 #: The binding the kernel reads the picture through.
 PICTURE_BINDING = "ocio_picture"
+#: The live value a kernel made `with_strength` mixes the transformed picture by: 0 is the
+#: picture as it came, 1 the picture fully transformed.
+STRENGTH_LIVE_VALUE = "ocio_strength"
 #: The format every lookup table is uploaded in: filterable on every GPU the runtime draws on.
 TABLE_FORMAT = "rgba16_float"
 TABLE_USAGE = ["texture_binding"]
@@ -128,9 +131,10 @@ def _push_constant_layout(uniforms: "Sequence[tuple[str, str]]") -> "tuple[list[
     return placed, offset, fields
 
 
-def shader_of(shader_text: str) -> OcioShader:
+def shader_of(shader_text: str, with_strength: bool = False) -> OcioShader:
     """The kernel's fragment source for OCIO's HLSL `shader_text`, made with function name
-    `FUNCTION_NAME`. Raises `OcioShaderRefused` for a live value that is an array, which only a
+    `FUNCTION_NAME`. `with_strength` adds the live value `STRENGTH_LIVE_VALUE`, which mixes the
+    picture as it came with the picture transformed. Raises `OcioShaderRefused` for a live value that is an array, which only a
     dynamic curve has: make the curve non-dynamic, and its values are written into the shader."""
     tables: "list[str]" = []
     volumes: "list[str]" = []
@@ -169,6 +173,8 @@ def shader_of(shader_text: str) -> OcioShader:
         return ""
 
     text = _UNIFORM_DECLARATION.sub(live, text)
+    if with_strength:
+        uniforms.append((STRENGTH_LIVE_VALUE, "float"))
     placed, size, fields = _push_constant_layout(uniforms)
     if size > MOST_LIVE_VALUE_BYTES:
         raise OcioShaderRefused(
@@ -185,24 +191,31 @@ def shader_of(shader_text: str) -> OcioShader:
             + "\n".join(defines)
             + "\n"
         )
+    transformed = f"{FUNCTION_NAME}(picture)"
+    if with_strength:
+        transformed = f"lerp(picture, {transformed}, ocio_live.{STRENGTH_LIVE_VALUE})"
     fragment = (
         f"[[vk::binding(0, 0)]] Sampler2D {PICTURE_BINDING};\n"
         + live_block
         + text
         + f"""
 float4 main(float4 position : SV_Position) : SV_Target0 {{
-    return {FUNCTION_NAME}({PICTURE_BINDING}.Load(int3(int2(position.xy), 0)));
+    float4 picture = {PICTURE_BINDING}.Load(int3(int2(position.xy), 0));
+    return {transformed};
 }}
 """
     )
     return OcioShader(fragment, tuple(placed), size, tuple(tables), tuple(volumes))
 
 
-def pack_live_values(shader: OcioShader, uniforms: "dict[str, Any]") -> bytes:
+def pack_live_values(shader: OcioShader, uniforms: "dict[str, Any]", strength: float = 1.0) -> bytes:
     """The push constants holding each of `shader`'s live values, read from OCIO's uniforms
-    `uniforms` by name, little-endian."""
+    `uniforms` by name, and `strength` for a shader made `with_strength`, little-endian."""
     packed = bytearray(shader.push_constant_size)
     for value in shader.live_values:
+        if value.name == STRENGTH_LIVE_VALUE:
+            struct.pack_into("<f", packed, value.offset, min(max(strength, 0.0), 1.0))
+            continue
         uniform = uniforms[value.name]
         if value.kind == "float3":
             struct.pack_into("<3f", packed, value.offset, *uniform.getFloat3())
@@ -273,10 +286,16 @@ class OcioGpuTransform:
     computed value; `draw_arguments` is what each frame's draw takes."""
 
     def __init__(
-        self, gpu_full: Any, config: Any, transform: Any, output_format: str, label: str = "ocio-transform"
+        self,
+        gpu_full: Any,
+        config: Any,
+        transform: Any,
+        output_format: str,
+        label: str = "ocio-transform",
+        with_strength: bool = False,
     ) -> None:
         self._description = shader_description(config, transform)
-        self.shader = shader_of(self._description.getShaderText())
+        self.shader = shader_of(self._description.getShaderText(), with_strength)
         samplers = {PICTURE_BINDING: {"filter": "nearest"}}
         textures = {texture.textureName: texture for texture in self._description.getTextures()}
         volumes = {texture.textureName: texture for texture in self._description.get3DTextures()}
@@ -354,16 +373,19 @@ class OcioGpuTransform:
         set it, and the next `draw_arguments` carries the new value."""
         return self._description.getDynamicProperty(kind)
 
-    def draw_arguments(self, picture: Any, target: Any, extent: "tuple[int, int]") -> "dict[str, Any]":
+    def draw_arguments(
+        self, picture: Any, target: Any, extent: "tuple[int, int]", strength: float = 1.0
+    ) -> "dict[str, Any]":
         """The arguments the kernel's draw takes to draw `picture` transformed into `target`,
-        with the dynamic properties' values as they are now."""
+        with the dynamic properties' values as they are now, mixed by `strength` when the kernel
+        was made `with_strength`."""
         uniforms = dict(self._description.getUniforms())
         return {
             "bindings": {PICTURE_BINDING: picture, **self._tables},
             "color_targets": [target],
             "extent": extent,
             "vertex_count": 3,
-            "push_constants": pack_live_values(self.shader, uniforms) if self.shader.push_constant_size else None,
+            "push_constants": pack_live_values(self.shader, uniforms, strength) if self.shader.push_constant_size else None,
         }
 
     def close(self) -> None:
