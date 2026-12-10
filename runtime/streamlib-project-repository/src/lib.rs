@@ -80,7 +80,8 @@ pub use project_asset::{
 #[cfg(feature = "history")]
 pub use project_asset_file_bytes::{PROJECT_UPLOADS_DIRECTORY, the_upload_file_of};
 pub use project_file::{
-    PROJECT_FILE_NAME, ProjectImport, THIS_RUNTIME_VERSION, TatolabProjectFile,
+    BUILT_IN_OCIO_SCHEME, OcioName, PROJECT_FILE_NAME, ProjectImport, THIS_RUNTIME_VERSION,
+    TatolabProjectFile,
 };
 pub use project_file_access::{
     ProjectFileListed, ProjectRelativeFilePath, project_files_a_listing_shows,

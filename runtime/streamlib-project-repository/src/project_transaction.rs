@@ -133,7 +133,7 @@ pub enum ProjectSettingsAction {
     /// Take the project's colour spaces, displays, views and looks from the OpenColorIO config
     /// `config`, a built-in one by its `ocio://` name or a file by its path inside the project,
     /// or with `None` from OCIO's ACES studio config.
-    SetProjectColourConfig { config: Option<String> },
+    SetProjectOcio { ocio: Option<String> },
 }
 
 #[cfg(feature = "history")]
@@ -165,12 +165,10 @@ impl ProjectSettingsAction {
                     to: group,
                 }
             }
-            Self::SetProjectColourConfig { config } => {
-                ProjectSettingsOperation::SetProjectColourConfig {
-                    from: project_file.colour_config.clone(),
-                    to: config,
-                }
-            }
+            Self::SetProjectOcio { ocio } => ProjectSettingsOperation::SetProjectOcio {
+                from: project_file.ocio.clone(),
+                to: ocio,
+            },
         }
     }
 }
@@ -560,7 +558,7 @@ pub enum ProjectSettingsOperation {
     },
     /// The OpenColorIO config the project takes its colour from went from `from` to `to`,
     /// `None` for OCIO's ACES studio config.
-    SetProjectColourConfig {
+    SetProjectOcio {
         from: Option<String>,
         to: Option<String>,
     },
@@ -584,9 +582,7 @@ impl ProjectSettingsOperation {
                 from: to,
                 to: from,
             },
-            Self::SetProjectColourConfig { from, to } => {
-                Self::SetProjectColourConfig { from: to, to: from }
-            }
+            Self::SetProjectOcio { from, to } => Self::SetProjectOcio { from: to, to: from },
         }
     }
 
@@ -607,7 +603,7 @@ impl ProjectSettingsOperation {
                     project_file.node_type_groups.remove(node_type);
                 }
             },
-            Self::SetProjectColourConfig { to, .. } => project_file.colour_config = to.clone(),
+            Self::SetProjectOcio { to, .. } => project_file.ocio = to.clone(),
         }
     }
 
@@ -619,7 +615,7 @@ impl ProjectSettingsOperation {
             Self::SetProjectDescription { .. } => "set_project_description".to_owned(),
             Self::SetProjectCover { .. } => "set_project_cover".to_owned(),
             Self::SetNodeTypeGroup { node_type, .. } => format!("set_node_type_group {node_type}"),
-            Self::SetProjectColourConfig { .. } => "set_project_colour_config".to_owned(),
+            Self::SetProjectOcio { .. } => "set_project_ocio".to_owned(),
         }
     }
 }

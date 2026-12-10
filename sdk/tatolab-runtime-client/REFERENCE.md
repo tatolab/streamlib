@@ -2054,14 +2054,14 @@ Example params:
 }
 ```
 
-### `set_project_colour_config`
+### `set_project_ocio`
 
-Name the OpenColorIO config a project takes its colour from, or take OCIO's ACES studio config again, as one transaction on its history.
+Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.
 
-Name the OpenColorIO config the project takes its colour spaces, displays, views and looks from, as one transaction by `author` on its history that undoes like any edit: its `colour_config` in `tatolab-project.json`, one of OCIO's built-in configs by its `ocio://` name or a config file by its path inside the project; `null` or blank takes OCIO's ACES studio config again. Every running Colour transform and Output transform of the project that names no config of its own draws with the new one from its next frame, without restarting; one whose config does not open says why and hands nothing on. `list_colour_config` answers what the config offers. Answers how people see the project now, with `project_colour_config`, the `transaction` and the `commit`. Refused for a path that leaves the project or names no file in it.
+Name the OpenColorIO setup the project takes its colour spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Colour transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_colour_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.
 
 - Since contract version 6, experimental.
-- Params: `SetProjectColourConfigRequest`
+- Params: `SetProjectOcioRequest`
 - Result: `ProjectSettingsTransactionToolResult`
 - Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
 
@@ -2070,19 +2070,19 @@ Example params:
 ```json
 {
   "project_directory": "/home/ada/Tatolab/night-show",
-  "config": "colour/config.ocio"
+  "ocio": "colour/studio.ocio"
 }
 ```
 
-### `list_colour_config`
+### `list_colour_spaces`
 
-List the colour spaces, displays, views and looks of the OpenColorIO config a project takes its colour from.
+List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.
 
-List what the OpenColorIO config the project takes its colour from offers, read in the project's own interpreter: `config`, the config the project names with `set_project_colour_config` or OCIO's ACES studio config by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, its `family` (such as `ACES` or `Utility`), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the config does not open, such as a config file that is not one, or where the project's interpreter cannot run.
+List what the OpenColorIO setup the project takes its colour from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.
 
 - Since contract version 6, experimental.
 - Params: `OneProjectByItsDirectoryRequest`
-- Result: `ListColourConfigToolResult`
+- Result: `ListColourSpacesToolResult`
 - Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
 
 Example params:

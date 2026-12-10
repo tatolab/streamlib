@@ -3252,21 +3252,21 @@
       ]
     },
     {
-      "name": "set_project_colour_config",
-      "summary": "Name the OpenColorIO config a project takes its colour from, or take OCIO's ACES studio config again, as one transaction on its history.",
-      "description": "Name the OpenColorIO config the project takes its colour spaces, displays, views and looks from, as one transaction by `author` on its history that undoes like any edit: its `colour_config` in `tatolab-project.json`, one of OCIO's built-in configs by its `ocio://` name or a config file by its path inside the project; `null` or blank takes OCIO's ACES studio config again. Every running Colour transform and Output transform of the project that names no config of its own draws with the new one from its next frame, without restarting; one whose config does not open says why and hands nothing on. `list_colour_config` answers what the config offers. Answers how people see the project now, with `project_colour_config`, the `transaction` and the `commit`. Refused for a path that leaves the project or names no file in it.",
+      "name": "set_project_ocio",
+      "summary": "Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.",
+      "description": "Name the OpenColorIO setup the project takes its colour spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Colour transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_colour_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "params",
           "required": true,
           "schema": {
-            "$ref": "#/components/schemas/SetProjectColourConfigRequest"
+            "$ref": "#/components/schemas/SetProjectOcioRequest"
           }
         }
       ],
       "result": {
-        "name": "set_project_colour_config_result",
+        "name": "set_project_ocio_result",
         "schema": {
           "$ref": "#/components/schemas/ProjectSettingsTransactionToolResult"
         }
@@ -3313,13 +3313,13 @@
       "x-agent-tool-listing": "reached_through_call_operation",
       "examples": [
         {
-          "name": "set_project_colour_config_example",
+          "name": "set_project_ocio_example",
           "params": [
             {
               "name": "params",
               "value": {
                 "project_directory": "/home/ada/Tatolab/night-show",
-                "config": "colour/config.ocio"
+                "ocio": "colour/studio.ocio"
               }
             }
           ]
@@ -3327,9 +3327,9 @@
       ]
     },
     {
-      "name": "list_colour_config",
-      "summary": "List the colour spaces, displays, views and looks of the OpenColorIO config a project takes its colour from.",
-      "description": "List what the OpenColorIO config the project takes its colour from offers, read in the project's own interpreter: `config`, the config the project names with `set_project_colour_config` or OCIO's ACES studio config by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, its `family` (such as `ACES` or `Utility`), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the config does not open, such as a config file that is not one, or where the project's interpreter cannot run.",
+      "name": "list_colour_spaces",
+      "summary": "List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.",
+      "description": "List what the OpenColorIO setup the project takes its colour from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3341,9 +3341,9 @@
         }
       ],
       "result": {
-        "name": "list_colour_config_result",
+        "name": "list_colour_spaces_result",
         "schema": {
-          "$ref": "#/components/schemas/ListColourConfigToolResult"
+          "$ref": "#/components/schemas/ListColourSpacesToolResult"
         }
       },
       "errors": [
@@ -3388,7 +3388,7 @@
       "x-agent-tool-listing": "reached_through_call_operation",
       "examples": [
         {
-          "name": "list_colour_config_example",
+          "name": "list_colour_spaces_example",
           "params": [
             {
               "name": "params",
@@ -15383,12 +15383,12 @@
             ],
             "description": "The image asset the project is shown by, by its UUID, `null` for no cover."
           },
-          "project_colour_config": {
+          "project_ocio": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The OpenColorIO config the project names, `null` for OCIO's ACES studio config."
+            "description": "The OpenColorIO setup the project names, `null` for OCIO's ACES studio setup."
           },
           "transaction": {
             "type": "string",
@@ -15405,7 +15405,7 @@
           "transaction",
           "commit"
         ],
-        "description": "The result of `rename_project`, `set_project_description`, `set_project_cover` and\n`set_project_colour_config`: how people see the project after the transaction."
+        "description": "The result of `rename_project`, `set_project_description`, `set_project_cover` and\n`set_project_ocio`: how people see the project after the transaction."
       },
       "SetProjectDescriptionRequest": {
         "type": "object",
@@ -15485,7 +15485,7 @@
         ],
         "description": "`set_project_cover`'s params."
       },
-      "SetProjectColourConfigRequest": {
+      "SetProjectOcioRequest": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -15493,12 +15493,12 @@
             "type": "string",
             "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its stream assets' graph documents."
           },
-          "config": {
+          "ocio": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The OpenColorIO config the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in configs by its `ocio://` name, such as `ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6`, or a config file by its path inside the project, such as `colour/config.ocio`; `null` or blank takes OCIO's ACES studio config again."
+            "description": "The OpenColorIO setup the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again."
           },
           "author": {
             "anyOf": [
@@ -15522,14 +15522,14 @@
         "required": [
           "project_directory"
         ],
-        "description": "`set_project_colour_config`'s params."
+        "description": "`set_project_ocio`'s params."
       },
-      "ListColourConfigToolResult": {
+      "ListColourSpacesToolResult": {
         "type": "object",
         "properties": {
-          "config": {
+          "ocio": {
             "type": "string",
-            "description": "The config the project names, or OCIO's ACES studio config by its `ocio://` name where it\nnames none."
+            "description": "The setup the project names, or OCIO's ACES studio setup by its `ocio://` name where it\nnames none."
           },
           "default_display": {
             "type": "string",
@@ -15542,45 +15542,45 @@
           "colour_spaces": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ColourSpaceInAColourConfig"
+              "$ref": "#/components/schemas/ColourSpaceInAnOcio"
             },
-            "description": "Each colour space, in the config's order."
+            "description": "Each colour space, in the setup's order."
           },
           "displays": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/DisplayInAColourConfig"
+              "$ref": "#/components/schemas/DisplayInAnOcio"
             },
             "description": "Each display, with the views onto it."
           },
           "looks": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/LookInAColourConfig"
+              "$ref": "#/components/schemas/LookInAnOcio"
             },
             "description": "Each look."
           }
         },
         "required": [
-          "config",
+          "ocio",
           "default_display",
           "default_view",
           "colour_spaces",
           "displays",
           "looks"
         ],
-        "description": "The `list_colour_config` tool's result: what the OpenColorIO config a project takes its\ncolour from offers, by name."
+        "description": "The `list_colour_spaces` tool's result: what the OpenColorIO setup a project takes its\ncolour from offers, by name."
       },
-      "ColourSpaceInAColourConfig": {
+      "ColourSpaceInAnOcio": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
             "description": "Its name, as a picture names its colour space and a Colour transform takes it."
           },
-          "family": {
+          "category": {
             "type": "string",
-            "description": "The family the config files it under, such as `ACES` or `Utility`; may be empty."
+            "description": "The category OCIO sorts it under, such as `ACES` or `Utility`; may be empty."
           },
           "encoding": {
             "type": "string",
@@ -15591,18 +15591,18 @@
             "items": {
               "type": "string"
             },
-            "description": "The other names the config knows it by."
+            "description": "The other names the setup knows it by."
           }
         },
         "required": [
           "name",
-          "family",
+          "category",
           "encoding",
           "aliases"
         ],
-        "description": "One colour space of an OpenColorIO config."
+        "description": "One colour space of an OpenColorIO setup."
       },
-      "DisplayInAColourConfig": {
+      "DisplayInAnOcio": {
         "type": "object",
         "properties": {
           "name": {
@@ -15621,9 +15621,9 @@
           "name",
           "views"
         ],
-        "description": "One display of an OpenColorIO config."
+        "description": "One display of an OpenColorIO setup."
       },
-      "LookInAColourConfig": {
+      "LookInAnOcio": {
         "type": "object",
         "properties": {
           "name": {
@@ -15639,7 +15639,7 @@
           "name",
           "process_space"
         ],
-        "description": "One look of an OpenColorIO config."
+        "description": "One look of an OpenColorIO setup."
       },
       "DuplicateProjectRequest": {
         "type": "object",

@@ -60,14 +60,14 @@ pub(in crate::control_operations) const SET_PROJECT_COVER: ControlOperationExamp
         refusal: None,
     };
 
-pub(in crate::control_operations) const SET_PROJECT_COLOUR_CONFIG: ControlOperationExample =
+pub(in crate::control_operations) const SET_PROJECT_OCIO: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY, "config": "colour/config.ocio" }),
+        params: || json!({ "project_directory": PROJECT_DIRECTORY, "ocio": "colour/studio.ocio" }),
         answer: None,
         refusal: None,
     };
 
-pub(in crate::control_operations) const LIST_COLOUR_CONFIG: ControlOperationExample =
+pub(in crate::control_operations) const LIST_COLOUR_SPACES: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "project_directory": PROJECT_DIRECTORY }),
         answer: None,

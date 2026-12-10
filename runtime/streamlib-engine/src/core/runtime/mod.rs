@@ -41,7 +41,7 @@ mod projects_and_their_venv;
 mod runtime;
 mod streams_loaded_in_this_runtime;
 
-pub use crate::core::compiler::compiler_ops::project_colour_config_listed_in_the_projects_interpreter::{
+pub use crate::core::compiler::compiler_ops::project_ocio_listed_in_the_projects_interpreter::{
     PROJECT_COLOUR_CONFIG_LISTING_ENTRY_MODULE, list_a_projects_colour_config,
 };
 pub use crate::core::compiler::compiler_ops::project_node_types_listed_from_source::{

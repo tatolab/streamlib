@@ -27,7 +27,7 @@ OCIO = pytest.importorskip("PyOpenColorIO")
 
 def a_project_naming(project: Path, config: "str | None") -> None:
     project.mkdir(parents=True, exist_ok=True)
-    named = {} if config is None else {"colour_config": config}
+    named = {} if config is None else {"ocio": config}
     (project / "tatolab-project.json").write_text(json.dumps({"name": "colour", **named}))
 
 
@@ -106,10 +106,10 @@ def test_the_listing_entry_prints_what_the_studio_config_offers_by_name_and_fami
 
     document = the_listing_of_the_projects_colour_config(str(tmp_path))
 
-    assert document["config"] == STUDIO_CONFIG
+    assert document["ocio"] == STUDIO_CONFIG
     listing = document["listing"]
     spaces = {space["name"]: space for space in listing["colour_spaces"]}
-    assert spaces["ACEScg"]["family"] == "ACES" and spaces["ACEScg"]["encoding"] == "scene-linear"
+    assert spaces["ACEScg"]["category"] == "ACES" and spaces["ACEScg"]["encoding"] == "scene-linear"
     assert "Linear Rec.709 (sRGB)" in spaces
     displays = {display["name"]: display["views"] for display in listing["displays"]}
     assert "ACES 2.0 - SDR 100 nits (Rec.709)" in displays["sRGB - Display"]
@@ -125,6 +125,26 @@ def test_the_listing_entry_lists_the_projects_own_config_or_says_why_it_does_not
 
     a_project_naming(tmp_path, "colour/missing.ocio")
     assert the_listing_of_the_projects_colour_config(str(tmp_path)) == {
-        "config": "colour/missing.ocio",
+        "ocio": "colour/missing.ocio",
         "failed_because": f"there is no OCIO config at {(tmp_path / 'colour' / 'missing.ocio').resolve()}",
     }
+
+
+def test_the_listing_is_what_the_runtime_answers_as_list_colour_spaces(tmp_path: Path):
+    contract = Path(__file__).resolve().parents[3] / "runtime/streamlib-control-contract/contract.json"
+    schemas = json.loads(contract.read_text())["components"]["schemas"]
+    a_project_naming(tmp_path, None)
+    document = the_listing_of_the_projects_colour_config(str(tmp_path))
+    answer = {"ocio": document["ocio"], **document["listing"]}
+
+    def holds_the_fields_of(value: "dict[str, object]", schema_name: str) -> None:
+        schema = schemas[schema_name]
+        assert set(schema["required"]) <= set(value) <= set(schema["properties"]), schema_name
+
+    holds_the_fields_of(answer, "ListColourSpacesToolResult")
+    for space in answer["colour_spaces"]:
+        holds_the_fields_of(space, "ColourSpaceInAnOcio")
+    for display in answer["displays"]:
+        holds_the_fields_of(display, "DisplayInAnOcio")
+    for look in answer["looks"]:
+        holds_the_fields_of(look, "LookInAnOcio")

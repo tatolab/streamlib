@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The OpenColorIO config a project's colour nodes take their colour spaces, displays, views and
-looks from: the one the project names in `tatolab-project.json` as `colour_config`, a built-in
+looks from: the one the project names in `tatolab-project.json` as `ocio`, a built-in
 config by its `ocio://` name or a config file by its path inside the project, or OCIO's ACES
 studio config where it names none.
 
@@ -34,7 +34,7 @@ __all__ = [
 STUDIO_CONFIG = "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6"
 
 #: The key of `tatolab-project.json` naming the project's config.
-PROJECT_COLOUR_CONFIG_KEY = "colour_config"
+PROJECT_COLOUR_CONFIG_KEY = "ocio"
 
 _PROJECT_FILE_NAME = "tatolab-project.json"
 
@@ -157,7 +157,7 @@ def colour_config_listing(config: Any) -> "dict[str, Any]":
     colour_spaces = [
         {
             "name": space.getName(),
-            "family": space.getFamily(),
+            "category": space.getFamily(),
             "encoding": space.getEncoding(),
             "aliases": list(space.getAliases()),
         }

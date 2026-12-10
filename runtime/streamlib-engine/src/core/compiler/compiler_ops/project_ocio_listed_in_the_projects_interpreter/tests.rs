@@ -8,7 +8,10 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 fn the_listing_runs_its_entry_isolated_in_the_projects_venv() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
 
-    let command = project_colour_config_listing_command(project_directory.path());
+    let command = project_ocio_listing_command(
+        &the_projects_venv_interpreter(project_directory.path()),
+        project_directory.path(),
+    );
 
     let arguments: Vec<_> = command
         .get_args()

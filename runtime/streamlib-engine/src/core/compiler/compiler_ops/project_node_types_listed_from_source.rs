@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::entry_run_in_the_projects_interpreter::{
-    EntryRunBounds, entry_command_in_the_projects_interpreter,
-    run_an_entry_in_the_projects_interpreter,
+    EntryAnswerDocument, EntryAnswerWords, EntryRunBounds,
+    entry_command_in_the_projects_interpreter, the_answer_of_an_entry_run,
 };
 use crate::core::error::{Error, Result};
 use crate::core::runtime::the_projects_venv_interpreter;
@@ -67,6 +67,13 @@ struct ProjectNodeTypeListingDocument {
     failed_because: Option<String>,
 }
 
+impl EntryAnswerDocument for ProjectNodeTypeListingDocument {
+    type Answer = Vec<Value>;
+    fn answer_and_why_not(self) -> (Option<Vec<Value>>, Option<String>) {
+        (self.sources, self.failed_because)
+    }
+}
+
 /// The command that lists the node types and graph generators of the project at
 /// `project_directory` in its venv's interpreter.
 fn project_node_type_listing_command(project_directory: &Path) -> Command {
@@ -86,7 +93,6 @@ pub fn list_a_projects_node_types_and_graph_generators_from_source(
     import_sources: &[ImportedProjectPythonSources],
 ) -> Result<Vec<Value>> {
     let interpreter_path = the_projects_venv_interpreter(project_directory);
-    let interpreter = interpreter_path.display();
     let refused = |why: String| {
         Error::Configuration(format!(
             "the node types of the project `{}` were not listed: {why}",
@@ -97,39 +103,19 @@ pub fn list_a_projects_node_types_and_graph_generators_from_source(
         dependencies: import_sources,
     })
     .map_err(|not_written| refused(format!("its request does not write as JSON: {not_written}")))?;
-    let listing = run_an_entry_in_the_projects_interpreter(
+    the_answer_of_an_entry_run::<ProjectNodeTypeListingDocument>(
         &mut project_node_type_listing_command(project_directory),
         request_json,
         &PROJECT_NODE_TYPE_LISTING_RUN_BOUNDS,
+        &interpreter_path,
+        project_directory,
+        &EntryAnswerWords {
+            what_it_prints: "listing",
+            what_an_older_sdk_predates: "the node type listing",
+            what_it_answers: "its sources",
+        },
+        refused,
     )
-    .map_err(|spawn_failure| {
-        refused(format!(
-            "the project's interpreter `{interpreter}` could not be started: {spawn_failure}"
-        ))
-    })?;
-    let quoted_standard_error = &listing.quoted_standard_error;
-    if listing.ran_past_its_bound {
-        return Err(refused(format!(
-            "it ran past {}s in `{interpreter}` and was killed. {quoted_standard_error}",
-            PROJECT_NODE_TYPE_LISTING_BOUND.as_secs()
-        )));
-    }
-    let document: ProjectNodeTypeListingDocument = serde_json::from_slice(&listing.standard_output)
-        .map_err(|not_a_document| {
-            refused(format!(
-                "`{interpreter}` exited with {} and printed no listing ({not_a_document}); its \
-                 `tatolab-stream` may predate the node type listing. {quoted_standard_error}",
-                listing.exit_status_rendered
-            ))
-        })?;
-    match (document.sources, document.failed_because) {
-        (Some(sources), None) => Ok(sources),
-        (_, Some(failed_because)) => Err(refused(failed_because)),
-        (None, None) => Err(refused(format!(
-            "`{interpreter}` printed a listing naming neither its sources nor why. \
-             {quoted_standard_error}"
-        ))),
-    }
 }
 
 #[cfg(test)]

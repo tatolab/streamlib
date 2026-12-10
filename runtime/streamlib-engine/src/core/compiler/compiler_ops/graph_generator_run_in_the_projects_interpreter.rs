@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::entry_run_in_the_projects_interpreter::{
-    EntryRunBounds, entry_command_in_the_projects_interpreter,
-    run_an_entry_in_the_projects_interpreter,
+    EntryAnswerDocument, EntryAnswerWords, EntryRunBounds,
+    entry_command_in_the_projects_interpreter, the_answer_of_an_entry_run,
 };
 use crate::core::error::{Error, Result};
 use crate::core::runtime::StreamEnvironment;
@@ -43,6 +43,13 @@ const GRAPH_GENERATOR_RUN_BOUNDS: EntryRunBounds = EntryRunBounds {
 struct GraphGeneratorRunDocument {
     placed: Option<Value>,
     failed_because: Option<String>,
+}
+
+impl EntryAnswerDocument for GraphGeneratorRunDocument {
+    type Answer = Value;
+    fn answer_and_why_not(self) -> (Option<Value>, Option<String>) {
+        (self.placed, self.failed_because)
+    }
 }
 
 /// The command that runs `generator` over `promoted_inputs` as a fragment named
@@ -86,7 +93,6 @@ pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
     fragment_name: Option<&str>,
     promoted_inputs: &Map<String, Value>,
 ) -> Result<Value> {
-    let interpreter = stream_environment.interpreter.display();
     let refused = |why: String| {
         Error::Configuration(format!("graph generator `{generator}` did not run: {why}"))
     };
@@ -96,41 +102,19 @@ pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
         fragment_name,
         promoted_inputs,
     )?;
-    let run = run_an_entry_in_the_projects_interpreter(
+    the_answer_of_an_entry_run::<GraphGeneratorRunDocument>(
         &mut command,
         Vec::new(),
         &GRAPH_GENERATOR_RUN_BOUNDS,
+        &stream_environment.interpreter,
+        &stream_environment.project_directory,
+        &EntryAnswerWords {
+            what_it_prints: "run document",
+            what_an_older_sdk_predates: "graph generators",
+            what_it_answers: "the fragment",
+        },
+        refused,
     )
-    .map_err(|spawn_failure| {
-        refused(format!(
-            "the project's interpreter `{interpreter}` could not be started in `{}`: \
-             {spawn_failure}",
-            stream_environment.project_directory.display()
-        ))
-    })?;
-    let quoted_standard_error = &run.quoted_standard_error;
-    if run.ran_past_its_bound {
-        return Err(refused(format!(
-            "it ran past {}s in `{interpreter}` and was killed. {quoted_standard_error}",
-            GRAPH_GENERATOR_RUN_BOUND.as_secs()
-        )));
-    }
-    let document: GraphGeneratorRunDocument = serde_json::from_slice(&run.standard_output)
-        .map_err(|not_a_document| {
-            refused(format!(
-                "`{interpreter}` exited with {} and printed no run document ({not_a_document}); \
-                 its `tatolab-stream` may predate graph generators. {quoted_standard_error}",
-                run.exit_status_rendered
-            ))
-        })?;
-    match (document.placed, document.failed_because) {
-        (Some(placed), None) => Ok(placed),
-        (_, Some(failed_because)) => Err(refused(failed_because)),
-        (None, None) => Err(refused(format!(
-            "`{interpreter}` printed a run document naming neither the fragment nor why. \
-             {quoted_standard_error}"
-        ))),
-    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,6 @@
 //! them and every client that calls them.
 
 mod audio_capture_device_wire_types;
-mod colour_config_wire_types;
 mod control_operation_refusal_code;
 mod graph_answer_link_wire_types;
 mod graph_answer_node_component_wire_types;
@@ -16,6 +15,7 @@ mod link_check_wire_types;
 mod log_wire_types;
 mod node_type_wire_types;
 mod node_ui_wire_types;
+mod ocio_wire_types;
 mod project_code_check_wire_types;
 mod project_wire_types;
 mod runtime_health_wire_types;
@@ -27,10 +27,6 @@ mod video_capture_device_wire_types;
 pub use audio_capture_device_wire_types::{
     AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, DEFAULT_OUTPUT_MONITOR_DEVICE_ID,
     ListAudioCaptureDevicesToolResult,
-};
-pub use colour_config_wire_types::{
-    ColourSpaceInAColourConfig, DisplayInAColourConfig, ListColourConfigToolResult,
-    LookInAColourConfig,
 };
 pub use control_operation_refusal_code::ControlOperationRefusalCode;
 pub use graph_answer_link_wire_types::{
@@ -80,6 +76,9 @@ pub use node_ui_wire_types::{
     NodeUiManifestControl, NodeUiManifestNodeBody, ProjectNodeUiElement,
     ProjectNodeUiElementListed, ProjectNodeUiManifestListed, ProjectNodeUiManifestNotRead,
     ProjectNodeUiModule,
+};
+pub use ocio_wire_types::{
+    ColourSpaceInAnOcio, DisplayInAnOcio, ListColourSpacesToolResult, LookInAnOcio,
 };
 pub use project_code_check_wire_types::{
     ProjectCodeCheckFinding, ProjectCodeCheckKind, ProjectCodeCheckResult, ProjectCodeCheckRun,

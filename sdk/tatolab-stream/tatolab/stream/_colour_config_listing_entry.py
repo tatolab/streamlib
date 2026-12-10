@@ -6,8 +6,8 @@ offers by name, for a client to offer as choices.
 
 The runtime starts it as `<venv python> -I -m tatolab.stream._colour_config_listing_entry` with
 the project directory as the working directory. stdout carries exactly one JSON object: the
-config the project names, as `{"config": ..., "listing": {...}}` with `colour_config_listing`'s
-names, or `{"config": ..., "failed_because": ...}` where it does not open. The exit code is 0
+config the project names, as `{"ocio": ..., "listing": {...}}` with `colour_config_listing`'s
+names, or `{"ocio": ..., "failed_because": ...}` where it does not open. The exit code is 0
 either way.
 """
 
@@ -29,8 +29,8 @@ def the_listing_of_the_projects_colour_config(project_directory: str) -> "dict[s
     try:
         config = open_colour_config(named, project_directory)
     except ValueError as why:
-        return {"config": named, "failed_because": str(why)}
-    return {"config": named, "listing": colour_config_listing(config)}
+        return {"ocio": named, "failed_because": str(why)}
+    return {"ocio": named, "listing": colour_config_listing(config)}
 
 
 def main() -> int:

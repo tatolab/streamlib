@@ -166,7 +166,7 @@ impl ControlOperationDispatcher {
                     project_name: project_file.name.clone(),
                     project_description: project_file.description.clone(),
                     project_cover: project_file.cover.map(|cover| cover.to_string()),
-                    project_colour_config: project_file.colour_config.clone(),
+                    project_ocio: project_file.ocio.clone(),
                     transaction: transaction.transaction.to_string(),
                     commit,
                 }

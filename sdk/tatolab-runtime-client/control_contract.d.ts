@@ -3366,7 +3366,7 @@ export interface RenameProjectRequest {
 
 /**
  * The result of `rename_project`, `set_project_description`, `set_project_cover` and
- * `set_project_colour_config`: how people see the project after the transaction.
+ * `set_project_ocio`: how people see the project after the transaction.
  */
 export interface ProjectSettingsTransactionToolResult {
   /**
@@ -3386,9 +3386,9 @@ export interface ProjectSettingsTransactionToolResult {
    */
   project_cover?: string | null;
   /**
-   * The OpenColorIO config the project names, `null` for OCIO's ACES studio config.
+   * The OpenColorIO setup the project names, `null` for OCIO's ACES studio setup.
    */
-  project_colour_config?: string | null;
+  project_ocio?: string | null;
   /**
    * The transaction's UUID.
    */
@@ -3444,17 +3444,17 @@ export interface SetProjectCoverRequest {
 }
 
 /**
- * `set_project_colour_config`'s params.
+ * `set_project_ocio`'s params.
  */
-export interface SetProjectColourConfigRequest {
+export interface SetProjectOcioRequest {
   /**
    * The project, by absolute path: a folder holding `tatolab-project.json` and its stream assets' graph documents.
    */
   project_directory: string;
   /**
-   * The OpenColorIO config the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in configs by its `ocio://` name, such as `ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6`, or a config file by its path inside the project, such as `colour/config.ocio`; `null` or blank takes OCIO's ACES studio config again.
+   * The OpenColorIO setup the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again.
    */
-  config?: string | null;
+  ocio?: string | null;
   /**
    * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
@@ -3466,15 +3466,15 @@ export interface SetProjectColourConfigRequest {
 }
 
 /**
- * The `list_colour_config` tool's result: what the OpenColorIO config a project takes its
+ * The `list_colour_spaces` tool's result: what the OpenColorIO setup a project takes its
  * colour from offers, by name.
  */
-export interface ListColourConfigToolResult {
+export interface ListColourSpacesToolResult {
   /**
-   * The config the project names, or OCIO's ACES studio config by its `ocio://` name where it
+   * The setup the project names, or OCIO's ACES studio setup by its `ocio://` name where it
    * names none.
    */
-  config: string;
+  ocio: string;
   /**
    * The display a picture is shown on unless a node names another.
    */
@@ -3484,45 +3484,45 @@ export interface ListColourConfigToolResult {
    */
   default_view: string;
   /**
-   * Each colour space, in the config's order.
+   * Each colour space, in the setup's order.
    */
-  colour_spaces: Array<ColourSpaceInAColourConfig>;
+  colour_spaces: Array<ColourSpaceInAnOcio>;
   /**
    * Each display, with the views onto it.
    */
-  displays: Array<DisplayInAColourConfig>;
+  displays: Array<DisplayInAnOcio>;
   /**
    * Each look.
    */
-  looks: Array<LookInAColourConfig>;
+  looks: Array<LookInAnOcio>;
 }
 
 /**
- * One colour space of an OpenColorIO config.
+ * One colour space of an OpenColorIO setup.
  */
-export interface ColourSpaceInAColourConfig {
+export interface ColourSpaceInAnOcio {
   /**
    * Its name, as a picture names its colour space and a Colour transform takes it.
    */
   name: string;
   /**
-   * The family the config files it under, such as `ACES` or `Utility`; may be empty.
+   * The category OCIO sorts it under, such as `ACES` or `Utility`; may be empty.
    */
-  family: string;
+  category: string;
   /**
    * How its values are encoded, such as `scene-linear`, `log` or `sdr-video`; may be empty.
    */
   encoding: string;
   /**
-   * The other names the config knows it by.
+   * The other names the setup knows it by.
    */
   aliases: Array<string>;
 }
 
 /**
- * One display of an OpenColorIO config.
+ * One display of an OpenColorIO setup.
  */
-export interface DisplayInAColourConfig {
+export interface DisplayInAnOcio {
   /**
    * Its name, as Output transform and Colour transform take it.
    */
@@ -3534,9 +3534,9 @@ export interface DisplayInAColourConfig {
 }
 
 /**
- * One look of an OpenColorIO config.
+ * One look of an OpenColorIO setup.
  */
-export interface LookInAColourConfig {
+export interface LookInAnOcio {
   /**
    * Its name, as Colour transform takes it.
    */
@@ -6882,11 +6882,11 @@ export interface ControlContractComponents {
   ProjectSettingsTransactionToolResult: ProjectSettingsTransactionToolResult;
   SetProjectDescriptionRequest: SetProjectDescriptionRequest;
   SetProjectCoverRequest: SetProjectCoverRequest;
-  SetProjectColourConfigRequest: SetProjectColourConfigRequest;
-  ListColourConfigToolResult: ListColourConfigToolResult;
-  ColourSpaceInAColourConfig: ColourSpaceInAColourConfig;
-  DisplayInAColourConfig: DisplayInAColourConfig;
-  LookInAColourConfig: LookInAColourConfig;
+  SetProjectOcioRequest: SetProjectOcioRequest;
+  ListColourSpacesToolResult: ListColourSpacesToolResult;
+  ColourSpaceInAnOcio: ColourSpaceInAnOcio;
+  DisplayInAnOcio: DisplayInAnOcio;
+  LookInAnOcio: LookInAnOcio;
   DuplicateProjectRequest: DuplicateProjectRequest;
   DuplicateProjectToolResult: DuplicateProjectToolResult;
   DeleteProjectToolResult: DeleteProjectToolResult;
@@ -7486,26 +7486,26 @@ export interface ControlOperations {
     result: ProjectSettingsTransactionToolResult;
   };
   /**
-   * Name the OpenColorIO config a project takes its colour from, or take OCIO's ACES studio config again, as one transaction on its history.
+   * Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.
    *
-   * Name the OpenColorIO config the project takes its colour spaces, displays, views and looks from, as one transaction by `author` on its history that undoes like any edit: its `colour_config` in `tatolab-project.json`, one of OCIO's built-in configs by its `ocio://` name or a config file by its path inside the project; `null` or blank takes OCIO's ACES studio config again. Every running Colour transform and Output transform of the project that names no config of its own draws with the new one from its next frame, without restarting; one whose config does not open says why and hands nothing on. `list_colour_config` answers what the config offers. Answers how people see the project now, with `project_colour_config`, the `transaction` and the `commit`. Refused for a path that leaves the project or names no file in it.
+   * Name the OpenColorIO setup the project takes its colour spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Colour transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_colour_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.
    *
    * Since contract version 6, experimental.
    */
-  set_project_colour_config: {
-    params: SetProjectColourConfigRequest;
+  set_project_ocio: {
+    params: SetProjectOcioRequest;
     result: ProjectSettingsTransactionToolResult;
   };
   /**
-   * List the colour spaces, displays, views and looks of the OpenColorIO config a project takes its colour from.
+   * List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.
    *
-   * List what the OpenColorIO config the project takes its colour from offers, read in the project's own interpreter: `config`, the config the project names with `set_project_colour_config` or OCIO's ACES studio config by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, its `family` (such as `ACES` or `Utility`), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the config does not open, such as a config file that is not one, or where the project's interpreter cannot run.
+   * List what the OpenColorIO setup the project takes its colour from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.
    *
    * Since contract version 6, experimental.
    */
-  list_colour_config: {
+  list_colour_spaces: {
     params: OneProjectByItsDirectoryRequest;
-    result: ListColourConfigToolResult;
+    result: ListColourSpacesToolResult;
   };
   /**
    * Duplicate a project into a folder that does not exist yet, as a project of its own.

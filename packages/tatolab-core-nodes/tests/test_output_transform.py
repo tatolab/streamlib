@@ -228,7 +228,7 @@ def test_the_output_transform_reads_the_picture_as_premultiplied(running_node):
 def test_a_config_the_project_names_that_does_not_open_says_why_and_hands_nothing_on(running_node, tmp_path: Path):
     import json
 
-    (tmp_path / "tatolab-project.json").write_text(json.dumps({"colour_config": "colour/missing.ocio"}))
+    (tmp_path / "tatolab-project.json").write_text(json.dumps({"ocio": "colour/missing.ocio"}))
     running_node.one_frame("ACEScg")
 
     assert running_node.gpu.requests == []

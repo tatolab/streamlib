@@ -124,3 +124,70 @@ pub(crate) fn run_an_entry_in_the_projects_interpreter(
         quoted_standard_error,
     })
 }
+
+/// The document an entry that answers once prints on standard output: its answer, or why there
+/// is none.
+pub(crate) trait EntryAnswerDocument: serde::de::DeserializeOwned {
+    /// What the entry answers.
+    type Answer;
+    /// The answer and why there is none, as the document holds them.
+    fn answer_and_why_not(self) -> (Option<Self::Answer>, Option<String>);
+}
+
+/// The words a refusal of an entry's run names it by.
+pub(crate) struct EntryAnswerWords {
+    /// What it prints: `listing`, or `run document`.
+    pub(crate) what_it_prints: &'static str,
+    /// What a `tatolab-stream` without the entry predates: `the node type listing`.
+    pub(crate) what_an_older_sdk_predates: &'static str,
+    /// What a document holding neither names neither: `its sources`.
+    pub(crate) what_it_answers: &'static str,
+}
+
+/// The answer of running `command` in `interpreter` for the project in `project_directory`,
+/// within `bounds`: what its document answers. Refused through `refused` with why its document
+/// says it has none, or when the interpreter could not start, ran past its bound or printed no
+/// document.
+pub(crate) fn the_answer_of_an_entry_run<Document: EntryAnswerDocument>(
+    command: &mut Command,
+    standard_input: Vec<u8>,
+    bounds: &EntryRunBounds,
+    interpreter: &Path,
+    project_directory: &Path,
+    words: &EntryAnswerWords,
+    refused: impl Fn(String) -> crate::core::error::Error,
+) -> crate::core::error::Result<Document::Answer> {
+    let interpreter = interpreter.display();
+    let run = run_an_entry_in_the_projects_interpreter(command, standard_input, bounds).map_err(
+        |spawn_failure| {
+            refused(format!(
+                "the project's interpreter `{interpreter}` could not be started in `{}`: \
+                 {spawn_failure}",
+                project_directory.display()
+            ))
+        },
+    )?;
+    let quoted_standard_error = &run.quoted_standard_error;
+    if run.ran_past_its_bound {
+        return Err(refused(format!(
+            "it ran past {}s in `{interpreter}` and was killed. {quoted_standard_error}",
+            bounds.bound.as_secs()
+        )));
+    }
+    let document: Document =
+        serde_json::from_slice(&run.standard_output).map_err(|not_a_document| {
+            refused(format!(
+                "`{interpreter}` exited with {} and printed no {} ({not_a_document}); its \
+             `tatolab-stream` may predate {}. {quoted_standard_error}",
+                run.exit_status_rendered, words.what_it_prints, words.what_an_older_sdk_predates
+            ))
+        })?;
+    match document.answer_and_why_not() {
+        (Some(answer), None) => Ok(answer),
+        (_, Some(failed_because)) => Err(refused(failed_because)),
+        (None, None) => Err(refused(format!(
+            "`{interpreter}` printed a {} naming neither {} nor why. {quoted_standard_error}",
+            words.what_it_prints, words.what_it_answers
+        ))),
+    }
+}

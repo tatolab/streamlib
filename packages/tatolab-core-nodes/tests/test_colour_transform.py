@@ -251,7 +251,7 @@ def test_with_no_config_of_its_own_it_follows_the_projects_without_restarting(ru
     running_node.one_frame("ACEScg")
     a_project_config_with_a_look(tmp_path / "colour" / "config.ocio")
     project_file = tmp_path / "tatolab-project.json"
-    project_file.write_text(json.dumps({"colour_config": "colour/config.ocio"}))
+    project_file.write_text(json.dumps({"ocio": "colour/config.ocio"}))
     os.utime(project_file, (project_file.stat().st_atime, project_file.stat().st_mtime + 5))
     running_node.inputs["source"].value = "lin"
     running_node.inputs["destination"].value = "log"
