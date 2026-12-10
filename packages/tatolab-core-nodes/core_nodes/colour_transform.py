@@ -49,23 +49,35 @@ _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 DEFAULT_DESTINATION = "ACEScg"
 
 
+def config_file(name: str, project_directory: str) -> "Path | None":
+    """The project's config file `name` names by its path inside the project; `None` for one of
+    OCIO's built-in configs, named by its `ocio://` name. Raises `ValueError` for a path that
+    leaves the project or holds no file."""
+    if name.startswith("ocio://"):
+        return None
+    project = Path(project_directory).resolve()
+    path = (project / name).resolve()
+    if not path.is_relative_to(project):
+        raise ValueError(f"the OCIO config {name} is not inside the project")
+    if not path.is_file():
+        raise ValueError(f"there is no OCIO config at {path}")
+    return path
+
+
 def config_named(name: str, project_directory: str) -> Any:
     """The OCIO config `name` names: one of OCIO's built-in configs by its `ocio://` name, or a
-    config file by its path inside the project, or anywhere by an absolute one. Raises
-    `ValueError` saying why where none opens."""
-    if not name.startswith("ocio://"):
-        path = Path(name) if Path(name).is_absolute() else Path(project_directory) / name
-        if not path.is_file():
-            raise ValueError(f"there is no OCIO config at {path}")
-        name = str(path)
+    config file by its path inside the project. Raises `ValueError` saying why where none
+    opens."""
+    path = config_file(name, project_directory)
+    opened = name if path is None else str(path)
     try:
-        return OCIO.Config.CreateFromFile(name)
+        return OCIO.Config.CreateFromFile(opened)
     except OCIO.Exception as why:
-        raise ValueError(f"the OCIO config {name} does not open: {why}") from why
+        raise ValueError(f"the OCIO config {opened} does not open: {why}") from why
 
 
-def _held(config: Any, kind: str, name: str, names: "list[str]") -> None:
-    """Raise `ValueError` naming what `config` holds where `name` is not among `names`."""
+def _raise_unless_the_config_holds(kind: str, name: str, names: "list[str]") -> None:
+    """Raise `ValueError` naming what the config holds where `name` is not among `names`."""
     if name not in names:
         shown = ", ".join(names[:20]) + (f" and {len(names) - 20} more" if len(names) > 20 else "")
         raise ValueError(f"the config has no {kind} {name!r}; it has {shown}")
@@ -78,15 +90,15 @@ def colour_transform_of(
     it hands on: to `destination`; to `display` through `view`; or through `look`, ending in
     `destination`. Raises `ValueError` naming what the config holds for a name it does not."""
     spaces = list(config.getColorSpaceNames())
-    _held(config, "colour space", source, spaces)
+    _raise_unless_the_config_holds("colour space", source, spaces)
     if change == "display and view":
-        _held(config, "display", display, list(config.getDisplays()))
-        _held(config, "view", view, list(config.getViews(display)))
+        _raise_unless_the_config_holds("display", display, list(config.getDisplays()))
+        _raise_unless_the_config_holds("view", view, list(config.getViews(display)))
         named = display_colour(config, display, view).space or display
         return OCIO.DisplayViewTransform(src=source, display=display, view=view), named
-    _held(config, "colour space", destination, spaces)
+    _raise_unless_the_config_holds("colour space", destination, spaces)
     if change == "look":
-        _held(config, "look", look, list(config.getLookNames()))
+        _raise_unless_the_config_holds("look", look, list(config.getLookNames()))
         return OCIO.LookTransform(src=source, dst=destination, looks=look), destination
     return OCIO.ColorSpaceTransform(src=source, dst=destination), destination
 
@@ -105,7 +117,7 @@ def colour_transform_of(
         "the picture handed on names the colour space it is in.\n\n"
         "`config` is OCIO's ACES studio config unless set: name another built-in config by its "
         "`ocio://` name, or a config file by its path in the project, such as "
-        "`colour/config.ocio`.\n\n"
+        "`colour/config.ocio`, read again whenever the file changes.\n\n"
         "The picture handed on is 16-bit float, so nothing is clipped or rounded between "
         "transforms; take it to an 8-bit node through an Output transform. Its colour is read as "
         "premultiplied by its alpha, as Scene Render writes it. A new transform builds off the "
@@ -164,40 +176,52 @@ def ColourTransform(
     project_directory = ctx.stream_project_directory
     transforms = ocio_transform.TransformsDrawnFromTheFrame("Colour transform", OUTPUT_FORMAT, "colour-transform")
     output_ring = NodeOutputTextureRing(OUTPUT_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-    # The config last opened, by its name.
-    opened: "tuple[str, Any] | None" = None
-    # The colour space each transform asked for hands on, by what it was asked for.
-    named_by: "dict[tuple[str, ...], str]" = {}
+    # The config last opened or refused, by its name and its file's change time, and why it was
+    # refused, so a config that does not open is not read again each frame.
+    opened: "tuple[tuple[str, float | None], Any, str | None] | None" = None
     # Colour spaces the runtime cannot name on a picture, warned about once each.
     unnamed: "set[str]" = set()
 
-    def config_of(name: str) -> Any:
+    def config_of(name: str) -> "tuple[tuple[str, float | None], Any]":
+        """The config `name` names, opened again once its file changes, and what it is known by.
+        Raises `ValueError` saying why where it does not open."""
         nonlocal opened
-        if opened is None or opened[0] != name:
-            opened = (name, config_named(name, project_directory))
-        return opened[1]
+        try:
+            path = config_file(name, project_directory)
+        except ValueError:
+            path = None
+        changed_at = path.stat().st_mtime if path is not None else None
+        known_by = (name, changed_at)
+        if opened is None or opened[0] != known_by:
+            try:
+                opened = (known_by, config_named(name, project_directory), None)
+            except ValueError as why:
+                opened = (known_by, None, str(why))
+        if opened[2] is not None:
+            raise ValueError(opened[2])
+        return known_by, opened[1]
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = picture.read()
         if frame is None:
             return
         try:
-            wanted_config = config_of(config.get())
+            config_known_by, wanted_config = config_of(config.get())
         except ValueError as why:
             transforms.report_why_nothing_is_handed_on(frame_ctx, str(why))
             return
         space = source.get() or frame.colour.space or UNNAMED_PICTURE_SPACE
-        asked = (config.get(), change.get(), space, destination.get(), display.get(), view.get(), look.get())
-        def transform_of() -> Any:
-            transform, named_by[asked] = colour_transform_of(wanted_config, *asked[1:])
-            return transform
-
-        transform = transforms.ready_transform(
-            frame_ctx, asked, wanted_config, transform_of, f"its {change.get()} transform is still being built"
+        change_asked = (change.get(), space, destination.get(), display.get(), view.get(), look.get())
+        ready = transforms.ready_transform(
+            frame_ctx,
+            (config_known_by, *change_asked),
+            wanted_config,
+            lambda: colour_transform_of(wanted_config, *change_asked),
+            f"its {change.get()} transform is still being built",
         )
-        if transform is None:
+        if ready is None:
             return
-        named = named_by[asked]
+        transform, named = ready
         output = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
         transforms.draw(frame_ctx, transform, frame, output, "colour transform")
         try:

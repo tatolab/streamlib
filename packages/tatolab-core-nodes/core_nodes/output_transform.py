@@ -137,17 +137,17 @@ def OutputTransform(
         if frame is None:
             return
         space, wanted_display, wanted_view = frame.colour.space or UNNAMED_PICTURE_SPACE, display.get(), view.get()
-        transform = transforms.ready_transform(
+        ready = transforms.ready_transform(
             ctx,
             (space, wanted_display, wanted_view),
             config,
-            lambda: display_view_transform(config, space, wanted_display, wanted_view),
+            lambda: (display_view_transform(config, space, wanted_display, wanted_view), ""),
             f"its transform to {wanted_display} through {wanted_view} is still being built",
         )
-        if transform is None:
+        if ready is None:
             return
         output = output_ring.next_texture_for_this_frame(ctx.gpu_limited_access, frame.width, frame.height)
-        transforms.draw(ctx, transform, frame, output, "output transform")
+        transforms.draw(ctx, ready[0], frame, output, "output transform")
         displayed.write(
             TextureToWrite.of_texture(output, display_colour(config, wanted_display, wanted_view)),
             timestamp_ns=frame.timestamp_ns,

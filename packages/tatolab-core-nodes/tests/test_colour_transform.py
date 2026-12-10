@@ -33,7 +33,7 @@ def applied(config: Any, transform: Any, rgb: "list[float]") -> "list[float]":
     return values.tolist()
 
 
-def test_converting_linear_rec709_to_acescg_is_occios_own_conversion_and_names_acescg(studio):
+def test_converting_linear_rec709_to_acescg_is_ocios_own_conversion_and_names_acescg(studio):
     transform, named = colour_transform_of(studio, "colour space", "Linear Rec.709 (sRGB)", "ACEScg", "", "", "")
 
     assert named == "ACEScg"
@@ -136,3 +136,105 @@ def test_a_missing_config_says_where_it_looked_and_hands_nothing_on(running_node
 
     assert running_node.changed.writes == []
     assert running_node.not_ready[-1].startswith("Colour transform hands nothing on: there is no OCIO config at")
+
+
+def a_project_config_with_a_look(path: Path) -> Path:
+    """A config of two colour spaces and a look, `Warm`, that lifts red by a CDL slope in `lin`."""
+    config = OCIO.Config.CreateRaw()
+    lin = OCIO.ColorSpace(name="lin")
+    config.addColorSpace(lin)
+    log = OCIO.ColorSpace(name="log")
+    log.setTransform(OCIO.LogTransform(base=2.0), OCIO.COLORSPACE_DIR_FROM_REFERENCE)
+    config.addColorSpace(log)
+    warm = OCIO.Look(name="Warm", processSpace="lin", transform=OCIO.CDLTransform(slope=[1.5, 1.0, 1.0]))
+    config.addLook(warm)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(config.serialize())
+    return path
+
+
+def test_a_look_the_config_holds_is_applied_and_ends_in_the_destination(tmp_path: Path):
+    config = config_named(str(a_project_config_with_a_look(tmp_path / "colour" / "config.ocio").relative_to(tmp_path)), str(tmp_path))
+    transform, named = colour_transform_of(config, "look", "lin", "lin", "", "", "Warm")
+
+    assert named == "lin"
+    assert (transform.getSrc(), transform.getDst(), transform.getLooks()) == ("lin", "lin", "Warm")
+    assert applied(config, transform, [0.5, 0.5, 0.5]) == pytest.approx([0.75, 0.5, 0.5])
+
+
+def test_a_config_path_that_leaves_the_project_is_refused(tmp_path: Path):
+    a_project_config_with_a_look(tmp_path / "elsewhere.ocio")
+    with pytest.raises(ValueError, match="is not inside the project"):
+        config_named("../elsewhere.ocio", str(tmp_path / "project"))
+
+
+def test_each_input_that_changes_the_transform_asks_for_a_new_one_and_names_its_space(running_node):
+    running_node.one_frame("Linear Rec.709 (sRGB)")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("Linear Rec.709 (sRGB)")
+    running_node.inputs["destination"].value = "ACES2065-1"
+    running_node.one_frame("Linear Rec.709 (sRGB)")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("Linear Rec.709 (sRGB)")
+
+    assert len(running_node.gpu.requests) == 2, "a new destination is a new transform"
+    assert [colour.space for (_, colour), _ in running_node.changed.writes] == ["ACEScg", "ACES2065-1"]
+    running_node.inputs["change"].value = "display and view"
+    running_node.one_frame("Linear Rec.709 (sRGB)")
+    running_node.inputs["view"].value = "Un-tone-mapped"
+    running_node.one_frame("Linear Rec.709 (sRGB)")
+    assert len(running_node.gpu.requests) == 4, "a change and a view are each part of the transform"
+
+
+def test_every_transform_it_asks_for_reads_the_picture_as_premultiplied(running_node):
+    running_node.one_frame("ACEScg")
+
+    (request,) = running_node.gpu.requests
+    assert "picture = float4(picture.rgb / coverage, 1.0);" in request.arguments["fragment_source"]
+
+
+def test_a_colour_space_the_runtime_cannot_name_is_handed_on_naming_none_and_said_once(
+    running_node, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    a_project_config_with_a_look(tmp_path / "colour" / "config.ocio")
+    running_node.inputs["config"].value = "colour/config.ocio"
+    running_node.inputs["destination"].value = "log"
+    warnings: "list[str]" = []
+    monkeypatch.setattr(colour_transform.log, "warning", warnings.append)
+    written: "list[Any]" = []
+
+    def write(texture: Any, timestamp_ns: "int | None" = None) -> None:
+        (_, colour) = texture
+        if colour.space is not None:
+            raise ValueError(f"no colour space named {colour.space!r}")
+        written.append(colour)
+
+    running_node.changed.write = write
+    for _ in range(3):
+        running_node.one_frame("lin")
+        running_node.gpu.build_them_all()
+
+    assert [colour.space for colour in written] == [None, None]
+    assert warnings == ["Colour transform hands its picture on naming no colour space: the runtime cannot name 'log'"]
+
+
+def test_a_config_that_does_not_open_is_read_once_until_its_file_changes(running_node, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import os
+
+    broken = tmp_path / "colour" / "config.ocio"
+    broken.parent.mkdir()
+    broken.write_text("ocio_profile_version: 2\nnot: a config\n")
+    opened: "list[str]" = []
+    real = colour_transform.config_named
+    monkeypatch.setattr(colour_transform, "config_named", lambda name, project: opened.append(name) or real(name, project))
+    running_node.inputs["config"].value = "colour/config.ocio"
+    running_node.one_frame("ACEScg")
+    running_node.one_frame("ACEScg")
+    assert len(opened) == 1 and "does not open" in running_node.not_ready[-1]
+
+    a_project_config_with_a_look(broken)
+    os.utime(broken, (broken.stat().st_atime, broken.stat().st_mtime + 5))
+    running_node.inputs["source"].value = "lin"
+    running_node.inputs["destination"].value = "lin"
+    running_node.one_frame("ACEScg")
+    assert len(opened) == 2, "read again once the file changed"
