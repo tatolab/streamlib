@@ -32,6 +32,11 @@ impl ImageFrameReadByTheEncoder {
             .map_err(|refusal| format!("a `video` message's descriptor: {refusal}"))?;
         let image_frame = ModuleHostImageFrame::of_the_payload_descriptor(&payload_descriptor)
             .map_err(|refusal| format!("a `video` message is not an Image frame: {refusal}"))?;
+        // An encoder takes 8-bit display pictures: a float one, or one in a linear colour space,
+        // is refused in the words a Python node's input uses, before its frame is lent.
+        if let Some(refusal) = image_frame.refusal_by_an_8_bit_display_input("video") {
+            return Err(refusal);
+        }
         let lent_pooled_frame = message
             .lend_pooled_gpu_frame()
             .map_err(|refusal| format!("a `video` message's frame: {refusal}"))?;
@@ -108,6 +113,8 @@ pub fn image_frame_payload_descriptor_of_a_decoded_picture(
         height,
         texture_format,
         colour: image_frame_colour_of_the_color_vui(color_vui),
+        // Decoded video is named by its H.273 code points alone.
+        colour_space: 0,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())

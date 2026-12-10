@@ -583,6 +583,7 @@ fn the_module_sdks_descriptors_lay_out_as_the_engines() {
             matrix: 6,
             range: 0,
         },
+        colour_space: 0,
     }
     .payload_descriptor_in_the_slot(&ModuleHostTablePayloadDescriptor {
         kind: engine_slot.kind,

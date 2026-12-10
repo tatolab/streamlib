@@ -88,3 +88,38 @@ fn a_message_of_another_kind_is_refused_naming_the_input() {
     assert!(refusal.contains("TextureFormatConvert"), "{refusal}");
     assert!(refusal.contains("`image`"), "{refusal}");
 }
+
+/// Fail-without-fix: read the frame without checking its colour space, and a picture in light
+/// is converted as display colour.
+#[test]
+fn an_8_bit_picture_in_a_linear_colour_space_is_refused_in_the_words_a_python_input_uses() {
+    use streamlib::sdk::color::colour_space_names::colour_space_named;
+
+    let in_linear = ImageFrameDescriptorBody {
+        slot: GpuPoolSlotFrameDescriptorBody {
+            pool: *b"0123456789abcdef",
+            slot: 3,
+            generation: 9,
+            timeline_value: 41,
+            image_layout: 1,
+        },
+        width: 640,
+        height: 360,
+        format: TextureFormat::Rgba8Unorm as u32,
+        colour: ImageFrameH273Colour::UNSPECIFIED,
+        colour_space: colour_space_named("lin_rec709").unwrap().id,
+    };
+
+    let refusal =
+        the_image_frame_a_message_carries(DataChannelPayloadDescriptor::image_frame(in_linear))
+            .expect_err("a picture in light is no display picture")
+            .to_string();
+
+    assert!(
+        refusal.contains(
+            "input port \"image\" takes 8-bit display pictures, and a frame arrived in \"Linear \
+             Rec.709 (sRGB)\", a linear colour space"
+        ),
+        "{refusal}"
+    );
+}

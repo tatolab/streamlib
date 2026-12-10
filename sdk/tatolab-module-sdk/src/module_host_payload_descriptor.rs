@@ -4,8 +4,8 @@
 //! The Image frame, Channels block, Packets unit and Records message a
 //! payload descriptor carries, read and written in the engine's wire layout:
 //! an Image frame's body is its GPU pool slot in bytes 0..40, then width,
-//! height and texture format as little-endian `u32`s and its four H.273 code
-//! points; a Channels block's is its start sample as a little-endian `u64`,
+//! height and texture format as little-endian `u32`s, its four H.273 code
+//! points, and the id of the colour space it names as a little-endian `u16`; a Channels block's is its start sample as a little-endian `u64`,
 //! then sample rate, channel count, samples per channel and sample type as
 //! little-endian `u32`s; a Packets unit's is its codec name, UTF-8 and
 //! zero-padded to 32 bytes; a Records message's is all zero.
@@ -22,6 +22,7 @@ const IMAGE_FRAME_WIDTH_OFFSET: usize = 40;
 const IMAGE_FRAME_HEIGHT_OFFSET: usize = 44;
 const IMAGE_FRAME_TEXTURE_FORMAT_OFFSET: usize = 48;
 const IMAGE_FRAME_COLOUR_OFFSET: usize = 52;
+const IMAGE_FRAME_COLOUR_SPACE_OFFSET: usize = 56;
 const PACKETS_UNIT_CODEC_BYTES: usize = 32;
 const CHANNELS_BLOCK_START_SAMPLE_OFFSET: usize = 0;
 const CHANNELS_BLOCK_SAMPLE_RATE_OFFSET: usize = 8;
@@ -51,6 +52,9 @@ pub struct ModuleHostImageFrame {
     /// The engine's `TextureFormat`, as its `repr(u32)` value.
     pub texture_format: u32,
     pub colour: ModuleHostImageFrameH273Colour,
+    /// The id of the colour space the frame names, as
+    /// [`crate::colour_space_names`] holds it; 0 for a frame that names none.
+    pub colour_space: u16,
 }
 
 /// The sample type of a Channels block, by its wire value.
@@ -180,6 +184,7 @@ const IMAGE_FRAME_TEXTURE_FORMATS: &[(&str, u32)] = &[
     ("r16_float", 8),
     ("r32_float", 9),
     ("rg16_float", 10),
+    ("depth32_float", 11),
 ];
 
 impl ModuleHostImageFrame {
@@ -212,6 +217,10 @@ impl ModuleHostImageFrame {
         )?;
         let body = &payload_descriptor.body;
         let colour = &body[IMAGE_FRAME_COLOUR_OFFSET..IMAGE_FRAME_COLOUR_OFFSET + 4];
+        let colour_space = u16::from_le_bytes([
+            body[IMAGE_FRAME_COLOUR_SPACE_OFFSET],
+            body[IMAGE_FRAME_COLOUR_SPACE_OFFSET + 1],
+        ]);
         Ok(Self {
             width: u32_at(body, IMAGE_FRAME_WIDTH_OFFSET),
             height: u32_at(body, IMAGE_FRAME_HEIGHT_OFFSET),
@@ -222,7 +231,37 @@ impl ModuleHostImageFrame {
                 matrix: colour[2],
                 range: colour[3],
             },
+            colour_space,
         })
+    }
+
+    /// The colour space the frame names; `None` for one that names none, or names an id this
+    /// table lacks.
+    pub fn colour_space_name(&self) -> Option<&'static crate::colour_space_names::ColourSpaceName> {
+        crate::colour_space_names::colour_space_of_id(self.colour_space)
+    }
+
+    /// Why an input on `port_name` whose pixel formats are all 8-bit refuses this frame, in the
+    /// words a Python node's input uses: a float picture, one in a linear colour space, or one
+    /// in a colour space this table lacks; `None` for an 8-bit display picture it reads.
+    pub fn refusal_by_an_8_bit_display_input(&self, port_name: &str) -> Option<String> {
+        let wire_name =
+            Self::wire_name_of_the_texture_format(self.texture_format).unwrap_or("unknown-format");
+        let is_8_bit = matches!(
+            wire_name,
+            "rgba8_unorm"
+                | "rgba8_unorm_srgb"
+                | "bgra8_unorm"
+                | "bgra8_unorm_srgb"
+                | "nv12"
+                | "r8_unorm"
+        );
+        crate::colour_space_names::refusal_of_a_picture_an_8_bit_display_input_cannot_read(
+            port_name,
+            wire_name,
+            is_8_bit,
+            self.colour_space,
+        )
     }
 
     /// The descriptor of this frame in the slot `gpu_pool_slot_frame` names,
@@ -250,6 +289,8 @@ impl ModuleHostImageFrame {
             self.colour.matrix,
             self.colour.range,
         ]);
+        body[IMAGE_FRAME_COLOUR_SPACE_OFFSET..IMAGE_FRAME_COLOUR_SPACE_OFFSET + 2]
+            .copy_from_slice(&self.colour_space.to_le_bytes());
         Ok(ModuleHostTablePayloadDescriptor {
             kind: MODULE_HOST_TABLE_PAYLOAD_KIND_IMAGE_FRAME,
             body,
@@ -447,6 +488,7 @@ mod tests {
                 matrix: 1,
                 range: 1,
             },
+            colour_space: 0,
         };
         let written = frame.payload_descriptor_in_the_slot(&slot).unwrap();
         assert_eq!(written.kind, MODULE_HOST_TABLE_PAYLOAD_KIND_IMAGE_FRAME);
@@ -456,6 +498,57 @@ mod tests {
             ModuleHostImageFrame::of_the_payload_descriptor(&written).unwrap(),
             frame
         );
+    }
+
+    /// Fail-without-fix: leave the id out of the pack or the parse, and the name is lost.
+    #[test]
+    fn an_image_frames_colour_space_travels_at_its_offset_and_names_its_space() {
+        let slot = ModuleHostTablePayloadDescriptor {
+            kind: MODULE_HOST_TABLE_PAYLOAD_KIND_GPU_POOL_SLOT_FRAME,
+            body: [0u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES],
+        };
+        let acescg = crate::colour_space_names::colour_space_of_name("acescg").unwrap();
+        let frame = ModuleHostImageFrame {
+            width: 64,
+            height: 36,
+            texture_format: ModuleHostImageFrame::texture_format_of_the_wire_name("rgba16_float")
+                .unwrap(),
+            colour: ModuleHostImageFrameH273Colour {
+                primaries: MODULE_HOST_H273_UNSPECIFIED,
+                transfer: MODULE_HOST_H273_UNSPECIFIED,
+                matrix: MODULE_HOST_H273_UNSPECIFIED,
+                range: 1,
+            },
+            colour_space: acescg.id,
+        };
+        let written = frame.payload_descriptor_in_the_slot(&slot).unwrap();
+        assert_eq!(&written.body[56..58], &acescg.id.to_le_bytes());
+        let read = ModuleHostImageFrame::of_the_payload_descriptor(&written).unwrap();
+        assert_eq!(
+            read.colour_space_name().map(|space| space.name),
+            Some("ACEScg")
+        );
+        let refused = read.refusal_by_an_8_bit_display_input("video").unwrap();
+        assert!(
+            refused.contains("arrived a rgba16_float picture"),
+            "{refused}"
+        );
+        let in_linear = ModuleHostImageFrame {
+            texture_format: ModuleHostImageFrame::texture_format_of_the_wire_name("rgba8_unorm")
+                .unwrap(),
+            ..read
+        };
+        assert!(
+            in_linear
+                .refusal_by_an_8_bit_display_input("video")
+                .unwrap()
+                .contains("in \"ACEScg\", a linear colour space")
+        );
+        let unnamed = ModuleHostImageFrame {
+            colour_space: 0,
+            ..in_linear
+        };
+        assert_eq!(unnamed.refusal_by_an_8_bit_display_input("video"), None);
     }
 
     #[test]

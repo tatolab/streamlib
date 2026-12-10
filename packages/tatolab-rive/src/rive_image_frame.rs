@@ -33,6 +33,7 @@ pub fn image_frame_payload_descriptor_of_a_rendered_frame(
             matrix: MODULE_HOST_H273_UNSPECIFIED,
             range: MODULE_HOST_H273_UNSPECIFIED,
         },
+        colour_space: 0,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())

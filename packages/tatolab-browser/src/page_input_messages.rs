@@ -119,6 +119,7 @@ mod tests {
                 matrix: 0,
                 range: 1,
             },
+            colour_space: 0,
         }
         .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
         .unwrap();

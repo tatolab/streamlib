@@ -14,6 +14,10 @@ use streamlib::sdk::iceoryx2::{
     InputMailboxes, OutputWriter,
 };
 
+use streamlib::sdk::color::colour_space_names::refusal_of_a_picture_an_8_bit_display_input_cannot_read;
+use streamlib::sdk::error::Error;
+use streamlib::sdk::rhi::TextureFormat;
+
 use super::messages_read_by_a_conversion::refuse_unless_the_descriptor_is;
 
 const IMAGE_INPUT_PORT: &str = "image";
@@ -93,7 +97,17 @@ pub fn the_image_frame_a_message_carries(
         payload_descriptor,
         DataChannelPayloadDescriptorKind::ImageFrame,
     )?;
-    Ok(ImageFrameDescriptorBody::from_descriptor_body(
-        &payload_descriptor.body,
-    ))
+    let image = ImageFrameDescriptorBody::from_descriptor_body(&payload_descriptor.body);
+    // `image` takes 8-bit display pictures: one in a linear colour space, or a float one, is
+    // refused in the words a Python node's input uses.
+    let format = TextureFormat::from_repr_value(image.format);
+    if let Some(refusal) = refusal_of_a_picture_an_8_bit_display_input_cannot_read(
+        IMAGE_INPUT_PORT,
+        format.map_or("unknown", |format| format.wire_name()),
+        format.is_some_and(|format| format.is_8_bit_per_channel()),
+        image.colour_space,
+    ) {
+        return Err(Error::Configuration(refusal));
+    }
+    Ok(image)
 }

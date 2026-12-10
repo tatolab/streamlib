@@ -62,6 +62,8 @@ streamlib-macros = { path = "../../sdk/streamlib-macros", version = "0.68.82" }
 
 # Shared iceoryx2 payload types (for cross-process IPC)
 streamlib-ipc-types = { path = "../streamlib-ipc-types", version = "0.68.82" }
+# The table of colour spaces a picture can name, which a Rust module reads too.
+tatolab-module-sdk = { path = "../../sdk/tatolab-module-sdk", version = "1.17.0", default-features = false }
 
 # What a running runtime leaves on disk for its clients — STREAMLIB_HOME, the
 # runtime directory, the state directory and the JSONL runtime log — defined once

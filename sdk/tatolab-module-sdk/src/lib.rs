@@ -17,6 +17,7 @@
 //! A `#[function_node]` function (feature `function-node`) is a function node
 //! written in Rust: [`function_node`] carries its grammar.
 
+pub mod colour_space_names;
 pub mod function_node;
 #[cfg(feature = "pyo3")]
 mod function_node_python_declaration;

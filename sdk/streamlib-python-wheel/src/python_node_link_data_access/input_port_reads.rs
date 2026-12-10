@@ -9,6 +9,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyTuple, PyType};
 use streamlib::sdk::color::colour_space_names::{
     AN_8_BIT_PICTURE_S_COLOUR_SPACE, ColourSpaceName, colour_space_of_id,
+    refusal_of_a_picture_an_8_bit_display_input_cannot_read,
 };
 use streamlib::sdk::color::h273_color_vui::{
     H273_UNSPECIFIED, H273ColorVui, color_info_axis_names_of_h273_color_vui,
@@ -547,21 +548,20 @@ fn refuse_a_picture_an_8_bit_display_input_cannot_read(
     format: TextureFormat,
     colour_space: ColourSpaceOfTheFrame,
 ) -> PyResult<()> {
-    let what = match colour_space {
-        _ if !format.is_8_bit_per_channel() => format!("a {} picture", format.wire_name()),
-        ColourSpaceOfTheFrame::Named(space) if space.is_linear() => {
-            format!("in {:?}, a linear colour space", space.name)
-        }
-        ColourSpaceOfTheFrame::Unknown(id) => {
-            format!("in colour space {id}, which this runtime's table of colour spaces lacks")
-        }
-        _ => return Ok(()),
+    let colour_space_id = match colour_space {
+        ColourSpaceOfTheFrame::Named(space) => space.id,
+        ColourSpaceOfTheFrame::Unknown(id) => id,
+        ColourSpaceOfTheFrame::Unnamed => IMAGE_FRAME_NAMES_NO_COLOUR_SPACE,
     };
-    Err(PyValueError::new_err(format!(
-        "input port {port_name:?} takes 8-bit display pictures, and a frame arrived {what}. To \
-         fix: convert it to an 8-bit display picture in front of this node, or declare pixel \
-         formats on the port that take it"
-    )))
+    match refusal_of_a_picture_an_8_bit_display_input_cannot_read(
+        port_name,
+        format.wire_name(),
+        format.is_8_bit_per_channel(),
+        colour_space_id,
+    ) {
+        Some(refusal) => Err(PyValueError::new_err(refusal)),
+        None => Ok(()),
+    }
 }
 
 /// The `tatolab.stream.ColorInfo` an Image frame's H.273 codes and colour space spell.

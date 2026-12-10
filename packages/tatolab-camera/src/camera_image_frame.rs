@@ -30,6 +30,8 @@ pub fn image_frame_payload_descriptor_of_a_converted_frame(
         height,
         texture_format,
         colour: colour.image_frame_h273_colour(),
+        // Named by its H.273 code points alone, as an 8-bit picture naming none reads as sRGB.
+        colour_space: 0,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())
