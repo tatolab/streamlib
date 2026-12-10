@@ -1,7 +1,5 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
-# no-print-in-python ignores this file: stdout carries the one JSON document the runtime
-# parses; neither stream is a log event.
 
 """The entry the runtime runs in a project's own interpreter to list what its OpenColorIO config
 offers by name, for a client to offer as choices.
@@ -17,9 +15,9 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from typing import Any
 
+from ._entry_standard_output import carry_every_later_stdout_write_to_stderr
 from .colour_config import colour_config_listing, open_colour_config, the_projects_colour_config
 
 __all__ = ["main", "the_listing_of_the_projects_colour_config"]
@@ -36,9 +34,12 @@ def the_listing_of_the_projects_colour_config(project_directory: str) -> "dict[s
 
 
 def main() -> int:
-    sys.stdout.write(json.dumps(the_listing_of_the_projects_colour_config(os.getcwd())))
-    sys.stdout.write("\n")
-    sys.stdout.flush()
+    """Print the project's listing on the real stdout, anything OpenColorIO itself prints
+    carried to stderr."""
+    entry_stdout_descriptor = carry_every_later_stdout_write_to_stderr()
+    document = the_listing_of_the_projects_colour_config(os.getcwd())
+    with os.fdopen(entry_stdout_descriptor, "wb") as entry_stdout:
+        entry_stdout.write((json.dumps(document) + "\n").encode("utf-8"))
     return 0
 
 

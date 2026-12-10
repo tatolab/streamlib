@@ -12,6 +12,7 @@ nothing.
 
 from __future__ import annotations
 
+import importlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,12 @@ PROJECT_COLOUR_CONFIG_KEY = "colour_config"
 _PROJECT_FILE_NAME = "tatolab-project.json"
 
 
+def _opencolorio() -> Any:
+    """OpenColorIO's module, imported only once a config is opened; a compiled module with no
+    type information, so it is typed as `Any`. Raises `ImportError` where it is not installed."""
+    return importlib.import_module("PyOpenColorIO")
+
+
 def colour_config_file(name: str, project_directory: str) -> "Path | None":
     """The project's config file `name` names by its path inside the project; `None` for one of
     OCIO's built-in configs, named by its `ocio://` name. Raises `ValueError` for a path that
@@ -57,7 +64,7 @@ def open_colour_config(name: str, project_directory: str) -> Any:
     """The OCIO config `name` names: one of OCIO's built-in configs by its `ocio://` name, or a
     config file by its path inside the project. Raises `ValueError` saying why where none opens."""
     try:
-        import PyOpenColorIO as OCIO
+        OCIO = _opencolorio()
     except ImportError as missing:
         raise ValueError(f"OpenColorIO is not installed in this project's environment: {missing}") from missing
     path = colour_config_file(name, project_directory)
@@ -146,8 +153,7 @@ def _changed_at(name: str, project_directory: str) -> "float | None":
 def colour_config_listing(config: Any) -> "dict[str, Any]":
     """What `config` offers by name: its colour spaces with their family, encoding and aliases,
     its displays with their views, and its looks with the colour space each is applied in."""
-    import PyOpenColorIO as OCIO
-
+    OCIO = _opencolorio()
     colour_spaces = [
         {
             "name": space.getName(),

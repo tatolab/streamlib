@@ -50,6 +50,9 @@ test = [
     # The config deriver reads a `typing_extensions.TypedDict` as it reads one
     # from `typing`, and its tests prove it.
     "typing_extensions>=4.6",
+    # The colour config a project names is opened and listed with OpenColorIO, which the
+    # project's colour nodes bring; its tests open real configs.
+    "opencolorio>=2.5",
 ]
 
 [tool.hatch.build.targets.wheel]
