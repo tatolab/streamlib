@@ -23,20 +23,28 @@ use crate::scene_drawing::{
     texture_feeding, transform_time_span, world_transform, world_transform_at,
 };
 use crate::scene_refusal::SceneRefusal;
+use crate::scene_stage_layers::{
+    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedObject,
+    EMPTY_SCENE_FILE_NAME, layer_path, refuse_an_unreadable_override_layer,
+    usda_of_the_added_objects, written_into,
+};
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
 
 /// The override layer's file in the stage's scratch folder, written from the
 /// text the node holds before the stage opens it.
-const OVERRIDE_LAYER_FILE_NAME: &str = "overrides.usda";
+pub const OVERRIDE_LAYER_FILE_NAME: &str = "overrides.usda";
 
 /// The wired layer's file in the stage's scratch folder: the session layer, over the override
 /// layer.
 const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
 
-/// What the wired layer holds as it opens: the override layer beneath it, and no opinions.
+/// What the wired layer holds as it opens: the override layer beneath it, then the added
+/// layer, and no opinions.
 fn a_wired_layer_over_the_override_layer() -> String {
-    format!("#usda 1.0\n(\n    subLayers = [\n        @./{OVERRIDE_LAYER_FILE_NAME}@\n    ]\n)\n")
+    format!(
+        "#usda 1.0\n(\n    subLayers = [\n        @./{OVERRIDE_LAYER_FILE_NAME}@,\n        @./{ADDED_LAYER_FILE_NAME}@\n    ]\n)\n"
+    )
 }
 
 /// A glTF or GLB file, read into this USD layer in the scratch folder.
@@ -193,8 +201,14 @@ impl SceneStage {
         overrides_usda: &str,
         scratch_folder: &Path,
     ) -> Result<Self, SceneRefusal> {
-        let kind = SceneFileKind::of_the_file(source)?;
-        if !source.is_file() {
+        // No file: a scene that starts at a node adding an object.
+        let starts_empty = source.as_os_str().is_empty();
+        let kind = if starts_empty {
+            SceneFileKind::Usd
+        } else {
+            SceneFileKind::of_the_file(source)?
+        };
+        if !starts_empty && !source.is_file() {
             return Err(SceneRefusal::Missing {
                 path: source.to_path_buf(),
             });
@@ -207,6 +221,9 @@ impl SceneStage {
         let scratch_folder = &std::fs::canonicalize(scratch_folder)
             .map_err(|failure| SceneRefusal::scratch_folder(scratch_folder, failure))?;
         let root_layer = match kind {
+            SceneFileKind::Usd if starts_empty => {
+                written_into(scratch_folder, EMPTY_SCENE_FILE_NAME, AN_EMPTY_SCENE)?
+            }
             SceneFileKind::Usd => source.to_path_buf(),
             SceneFileKind::Gltf => {
                 let usda = usda_of_the_gltf_scene(source, scratch_folder)?;
@@ -224,6 +241,7 @@ impl SceneStage {
         )?;
         let override_layer_path = layer_path(&override_layer)?;
         refuse_an_unreadable_override_layer(override_layer_path)?;
+        written_into(scratch_folder, ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER)?;
         let wired_layer = written_into(
             scratch_folder,
             WIRED_LAYER_FILE_NAME,
@@ -268,6 +286,22 @@ impl SceneStage {
         std::fs::rename(&candidate, &self.override_layer_file)
             .map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
         self.override_layer_handle()?
+            .reload(true)
+            .map_err(SceneRefusal::stage)?;
+        self.geometry_generation.set(a_new_geometry_generation());
+        Ok(())
+    }
+
+    /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
+    /// `/Added` referencing its file, without reading the scene file again.
+    pub fn replace_added(&self, objects: &[AddedObject]) -> Result<(), SceneRefusal> {
+        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let usda = usda_of_the_added_objects(objects, folder)?;
+        let added_layer = written_into(folder, ADDED_LAYER_FILE_NAME, &usda)?;
+        self.stage
+            .layer(layer_path(&added_layer)?)
+            .map_err(SceneRefusal::stage)?
+            .ok_or(SceneRefusal::NoOverrideLayer)?
             .reload(true)
             .map_err(SceneRefusal::stage)?;
         self.geometry_generation.set(a_new_geometry_generation());
@@ -960,28 +994,4 @@ where
     T::Error: Into<openusd::Error>,
 {
     attribute.get::<T>().map_err(SceneRefusal::stage)
-}
-
-/// Refuse the override layer at `path` unless it opens on its own, so a broken override layer
-/// is refused as the override layer and not blamed on the scene file. The reason names the
-/// layer by its file name: the scratch folder differs on each opening, and a reason that
-/// changed each time would be reported as new each time.
-fn refuse_an_unreadable_override_layer(path: &str) -> Result<(), SceneRefusal> {
-    usd::Stage::open(path)
-        .map(drop)
-        .map_err(|failure| SceneRefusal::OverridesUnreadable {
-            reason: failure.to_string().replace(path, OVERRIDE_LAYER_FILE_NAME),
-        })
-}
-
-fn written_into(folder: &Path, file_name: &str, text: &str) -> Result<PathBuf, SceneRefusal> {
-    let path = folder.join(file_name);
-    std::fs::write(&path, text).map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
-    Ok(path)
-}
-
-fn layer_path(path: &Path) -> Result<&str, SceneRefusal> {
-    path.to_str().ok_or_else(|| SceneRefusal::PathNotUtf8 {
-        path: path.to_path_buf(),
-    })
 }

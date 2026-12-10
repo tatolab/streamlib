@@ -14,6 +14,29 @@ from typing import Any, Self
 from tatolab.stream import named_pin_type
 
 
+@dataclass(frozen=True)
+class AddedObject:
+    """An object a node down the scene wire adds, such as a Model node: its node's name for it,
+    its file, where it is placed as the 16 numbers of a USD matrix4d row by row, and whether it
+    is drawn."""
+
+    name: str
+    shape: str
+    placement: "tuple[float, ...]"
+    visible: bool = True
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> "AddedObject":
+        name, shape, placement, visible = packed
+        numbers = tuple(float(number) for number in placement)
+        if len(numbers) != 16:
+            raise ValueError(f"an added object's placement is 16 numbers, not {len(numbers)}")
+        return cls(str(name), str(shape), numbers, bool(visible))
+
+    def packed(self) -> "list[Any]":
+        return [self.name, self.shape, list(self.placement), self.visible]
+
+
 def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
     """A wired value as JSON holds it: a number, or a transform's numbers as a list."""
     if isinstance(packed, list):
@@ -23,8 +46,8 @@ def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
 
 @named_pin_type(
     description=(
-        "A Scene node's stage: the scene file it opens, its override layer and the attributes "
-        "its wires drive"
+        "A Scene node's stage: the scene file it opens, its override layer, the attributes "
+        "its wires drive and the objects nodes down the wire add"
     )
 )
 @dataclass(frozen=True)
@@ -36,6 +59,7 @@ class SceneState:
     source: str
     overrides: str = ""
     driven: "tuple[tuple[str, str, float | tuple[float, ...]], ...]" = field(default_factory=tuple)
+    added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -49,11 +73,17 @@ class SceneState:
                 (str(prim), str(attribute), _wired_value_of(value))
                 for prim, attribute, value in packed.get("driven", [])
             ),
+            added=tuple(AddedObject.from_packed(object_) for object_ in packed.get("added", [])),
         )
 
     def to_bytes(self) -> bytes:
         return json.dumps(
-            {"source": self.source, "overrides": self.overrides, "driven": list(self.driven)},
+            {
+                "source": self.source,
+                "overrides": self.overrides,
+                "driven": list(self.driven),
+                **({"added": [object_.packed() for object_ in self.added]} if self.added else {}),
+            },
             separators=(",", ":"),
             allow_nan=False,
         ).encode()

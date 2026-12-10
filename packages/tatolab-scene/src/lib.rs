@@ -8,6 +8,7 @@ pub mod gltf_scene_layer;
 pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
+pub mod scene_stage_layers;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -267,6 +268,26 @@ impl PySceneStage {
     /// Raises `ValueError` for a broken layer, and the stage keeps the one it had.
     fn replace_overrides(&self, overrides_usda: &str) -> PyResult<()> {
         Ok(self.stage.replace_overrides(overrides_usda)?)
+    }
+
+    /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
+    /// file, placement as the 16 numbers of a USD matrix4d row by row, visible)`, each a prim
+    /// under `/Added` referencing its file. Raises `ValueError` for a shape that does not open.
+    fn replace_added(&self, objects: Vec<(String, PathBuf, [f64; 16], bool)>) -> PyResult<()> {
+        let objects: Vec<scene_stage_layers::AddedObject> = objects
+            .into_iter()
+            .map(
+                |(name, shape, numbers, visible)| scene_stage_layers::AddedObject {
+                    name,
+                    shape,
+                    placement: std::array::from_fn(|row| {
+                        std::array::from_fn(|column| numbers[row * 4 + column])
+                    }),
+                    visible,
+                },
+            )
+            .collect();
+        Ok(self.stage.replace_added(&objects)?)
     }
 
     /// What a renderer draws of the stage, laid out as the vertices and textures the Scene

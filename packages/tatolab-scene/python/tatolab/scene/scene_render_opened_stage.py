@@ -39,6 +39,10 @@ class OpenedStage:
 
         A new override layer lets go of every driven value first, so each is driven again over
         what the new layer holds, as the Scene node drives it over a stage it opens again."""
+        if state.added != self.state.added:
+            self.stage.replace_added(
+                [(object_.name, object_.shape, object_.placement, object_.visible) for object_ in state.added]
+            )
         wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
         if state.overrides != self.state.overrides:
             self.stage.replace_overrides(state.overrides)
@@ -59,4 +63,4 @@ class OpenedStage:
                 # The Scene node warns about an attribute no number drives.
                 continue
             driven.append((prim, attribute, value))
-        self.state = SceneState(state.source, state.overrides, tuple(driven))
+        self.state = SceneState(state.source, state.overrides, tuple(driven), state.added)
