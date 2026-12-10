@@ -53,6 +53,7 @@ fn a_drawing() -> SceneDrawing {
             normal: None,
             occlusion: Some(a_read_of(0, TextureChannel::R)),
             texture_coordinates_primvar: "st".to_owned(),
+            materialx: None,
         }],
         textures: vec![
             DrawnTexture {

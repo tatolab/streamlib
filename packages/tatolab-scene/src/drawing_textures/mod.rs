@@ -281,6 +281,22 @@ pub struct DrawingTextures {
     pub card_shadow_casters: Range<usize>,
     /// The image a dome light lights the scene from, if one has a readable image.
     pub environment: Option<LaidOutEnvironment>,
+    /// Each material drawn through MaterialX and the corners of the meshes bound to it, in the
+    /// order the materials are listed.
+    pub materialx_corners: Vec<MaterialXCorners>,
+}
+
+/// The corners of every mesh bound to one material drawn through MaterialX.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaterialXCorners {
+    /// The index of the material in the drawing's materials.
+    pub material: usize,
+    /// The material prim's path.
+    pub path: String,
+    /// What it draws through.
+    pub materialx: crate::scene_drawing::DrawnMaterialX,
+    /// Each mesh's corners, in the order the meshes are laid out.
+    pub corners: Vec<Range<usize>>,
 }
 
 /// What a drawing may keep of the one laid out before it: its deformations and vertices, each
@@ -811,6 +827,7 @@ impl DrawingTextures {
         let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
+        let mut materialx_corners: Vec<MaterialXCorners> = Vec::new();
         let mut card_shadow_casters: Option<Range<usize>> = None;
         for (mesh_index, ((&(mesh, grid_kind), [blend_shapes_at, skin_at]), grid_corners)) in
             drawn.into_iter().zip(&vertices.grids).enumerate()
@@ -831,6 +848,24 @@ impl DrawingTextures {
                     Some(casters) => casters.start..corners.end,
                     None => corners.clone(),
                 });
+            }
+            if matches!(grid_kind, DrawnGridKind::Mesh)
+                && let Some(material) = mesh.material
+                && let Some(drawn_material) = drawing.materials.get(material)
+                && let Some(materialx) = &drawn_material.materialx
+            {
+                match materialx_corners
+                    .iter_mut()
+                    .find(|drawn| drawn.material == material)
+                {
+                    Some(drawn) => drawn.corners.push(corners.clone()),
+                    None => materialx_corners.push(MaterialXCorners {
+                        material,
+                        path: drawn_material.path.clone(),
+                        materialx: materialx.clone(),
+                        corners: vec![corners.clone()],
+                    }),
+                }
             }
             if see_through {
                 see_through_corners.push(SeeThroughCorners {
@@ -958,6 +993,10 @@ impl DrawingTextures {
                 )
                 .collect(),
             see_through: see_through_corners,
+            materialx_corners: {
+                materialx_corners.sort_by_key(|drawn| drawn.material);
+                materialx_corners
+            },
             card_shadow_casters: card_shadow_casters.unwrap_or(0..0),
             environment,
         }

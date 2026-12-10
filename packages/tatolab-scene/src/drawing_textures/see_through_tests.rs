@@ -38,6 +38,7 @@ fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) -> DrawnMater
         normal: None,
         occlusion: None,
         texture_coordinates_primvar: "st".to_owned(),
+        materialx: None,
     }
 }
 
