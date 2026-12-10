@@ -79,6 +79,7 @@ fn face_grid(face: &DrawnFace) -> DrawnMesh {
         path: face.path.clone(),
         world: face.world,
         normals: vec![[0.0, 0.0, 1.0]; positions.len()].into(),
+        tangents: vec![super::FLAT_GRID_TANGENT; positions.len()].into(),
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
         material: None,

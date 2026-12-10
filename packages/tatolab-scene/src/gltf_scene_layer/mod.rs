@@ -3,7 +3,7 @@
 
 //! A glTF or GLB scene read into one USD layer, as USDA text: its node hierarchy as `Xform`
 //! prims with their transforms, each triangle primitive as a `Mesh` with its points, faces,
-//! normals and texture coordinates bound to its material, its metallic-roughness materials as
+//! normals, texture coordinates and tangents bound to its material, its metallic-roughness materials as
 //! Preview Surface materials reading its images, and its cameras and punctual lights.
 
 mod gltf_cameras_and_lights;
@@ -352,6 +352,11 @@ impl UsdaLayer {
             .read_tex_coords(0)
             .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
             .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
+        // A glTF tangent's `w` says which way its texture's `v` runs; `t` runs the other way.
+        let tangents: Option<Vec<[f32; 4]>> = reader
+            .read_tangents()
+            .map(|tangents| tangents.map(|[x, y, z, w]| [x, y, z, -w]).collect())
+            .filter(|tangents: &Vec<[f32; 4]>| tangents.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
         let mesh_path = format!("{}/{name}", holder.node_path);
         let material = primitive.material();
@@ -383,6 +388,11 @@ impl UsdaLayer {
             if let Some(coordinates) = &texture_coordinates {
                 layer.list_with_interpolation(inner, "texCoord2f[] primvars:st", None, "vertex", coordinates, |text, [s, t]| {
                     let _ = write!(text, "({s}, {t})");
+                });
+            }
+            if let Some(tangents) = &tangents {
+                layer.list_with_interpolation(inner, "float4[] primvars:tangents", None, "vertex", tangents, |text, [x, y, z, w]| {
+                    let _ = write!(text, "({x}, {y}, {z}, {w})");
                 });
             }
             layer.line(

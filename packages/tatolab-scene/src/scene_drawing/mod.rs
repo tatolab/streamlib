@@ -13,6 +13,7 @@ mod drawn_materials;
 mod drawn_meshes;
 mod face_filter;
 mod lights_and_camera;
+mod mesh_tangents;
 mod prim_transform;
 mod skinning;
 
@@ -28,6 +29,7 @@ pub(crate) use drawn_materials::{
     EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
 };
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
+pub use mesh_tangents::generated_tangents;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, transform_time_span, world_transform,
@@ -170,6 +172,9 @@ pub struct DrawnMesh {
     /// Each corner's texture coordinates, `(0, 0)` at an image's bottom left; all zero where
     /// the mesh has none.
     pub texture_coordinates: Arc<[[f32; 2]]>,
+    /// Each corner's tangent, the way its texture's `s` runs, with `w` saying which way `t`
+    /// runs: the mesh's own `primvars:tangents`, or MikkTSpace's where it authors none.
+    pub tangents: Arc<[[f32; 4]]>,
     /// The index in `SceneDrawing::materials` of the material the mesh is bound to, or `None`
     /// for one drawn in its display colour.
     pub material: Option<usize>,
@@ -474,6 +479,7 @@ struct MeshTriangles {
     positions: Arc<[[f32; 3]]>,
     normals: Arc<[[f32; 3]]>,
     texture_coordinates: Arc<[[f32; 2]]>,
+    tangents: Arc<[[f32; 4]]>,
     corner_points: Arc<[u32]>,
     display_color: [f32; 3],
     double_sided: bool,

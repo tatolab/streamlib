@@ -152,17 +152,20 @@ fn lay_out_corners(
         let mut corner_points = mesh.corner_points.iter();
         // Each triangle's corners wind counter-clockwise around its front in the mesh's own
         // space, so the normal of that front is the same for all three.
-        for ((triangle, normals), coordinates) in mesh
+        for (((triangle, normals), coordinates), tangents) in mesh
             .positions
             .as_chunks::<3>()
             .0
             .iter()
             .zip(mesh.normals.as_chunks::<3>().0)
             .zip(mesh.texture_coordinates.as_chunks::<3>().0)
+            .zip(mesh.tangents.as_chunks::<3>().0)
         {
             let [a, b, c] = triangle.map(|corner| Vec3d::from(corner.map(f64::from)));
             let front = <[f64; 3]>::from((b - a).cross(c - a)).map(|axis| axis as f32);
-            for ((position, normal), coordinates) in triangle.iter().zip(normals).zip(coordinates) {
+            for (((position, normal), coordinates), tangent) in
+                triangle.iter().zip(normals).zip(coordinates).zip(tangents)
+            {
                 floats.extend(position);
                 floats.push(mesh_index as f32);
                 floats.extend(normal);
@@ -170,6 +173,7 @@ fn lay_out_corners(
                 floats.extend(front);
                 floats.push(faces);
                 floats.push(corner_points.next().copied().unwrap_or_default() as f32);
+                floats.extend(tangent);
                 if layout == 0 {
                     local_bounds.extend_by(position.map(f64::from).into());
                 }

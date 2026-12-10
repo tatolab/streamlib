@@ -50,10 +50,27 @@ fn little_endian(values: &[f32]) -> Vec<u8> {
 /// its material reading the red-and-blue image for its base colour and its metallic-roughness,
 /// beside a node holding a directional light and a camera.
 fn a_lit_textured_triangle_gltf() -> String {
+    a_lit_textured_triangle_gltf_with_tangent(None)
+}
+
+/// `a_lit_textured_triangle_gltf`, each corner of its triangle with `tangent` where it is given.
+fn a_lit_textured_triangle_gltf_with_tangent(tangent: Option<[f32; 4]>) -> String {
     let positions = little_endian(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     let normals = little_endian(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
     let coordinates = little_endian(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
-    let buffer = [positions.as_slice(), &normals, &coordinates].concat();
+    let tangents = tangent.map_or_else(Vec::new, |tangent| little_endian(&tangent.repeat(3)));
+    let buffer = [positions.as_slice(), &normals, &coordinates, &tangents].concat();
+    let (tangent_attribute, tangent_view, tangent_accessor) = if tangent.is_some() {
+        (
+            r#", "TANGENT": 3"#,
+            r#",
+    {"buffer": 0, "byteOffset": 96, "byteLength": 48}"#,
+            r#",
+    {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4"}"#,
+        )
+    } else {
+        ("", "", "")
+    };
     format!(
         r#"{{
   "asset": {{"version": "2.0"}},
@@ -68,7 +85,7 @@ fn a_lit_textured_triangle_gltf() -> String {
     {{"name": "Rig", "camera": 0, "extensions": {{"KHR_lights_punctual": {{"light": 0}}}}}}
   ],
   "cameras": [{{"type": "perspective", "perspective": {{"yfov": 0.9, "aspectRatio": 2.0, "znear": 0.1, "zfar": 50.0}}}}],
-  "meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}}, "material": 0}}]}}],
+  "meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2{tangent_attribute}}}, "material": 0}}]}}],
   "materials": [{{
     "pbrMetallicRoughness": {{
       "baseColorTexture": {{"index": 0}},
@@ -83,12 +100,12 @@ fn a_lit_textured_triangle_gltf() -> String {
   "bufferViews": [
     {{"buffer": 0, "byteOffset": 0, "byteLength": 36}},
     {{"buffer": 0, "byteOffset": 36, "byteLength": 36}},
-    {{"buffer": 0, "byteOffset": 72, "byteLength": 24}}
+    {{"buffer": 0, "byteOffset": 72, "byteLength": 24}}{tangent_view}
   ],
   "accessors": [
     {{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}},
     {{"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"}},
-    {{"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"}}
+    {{"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"}}{tangent_accessor}
   ]
 }}"#,
         image = data_uri("image/png", &a_red_and_blue_png()),
@@ -279,6 +296,11 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
             [0.0, 1.0]
         ],
         "the coordinates come from the primvar the material names"
+    );
+    assert_eq!(
+        *mesh.tangents,
+        vec![[1.0, 0.0, 0.0, 1.0]; 6],
+        "a mesh authoring no tangents takes MikkTSpace's: s runs along +X, t along +Y"
     );
     let material = &drawing.materials[mesh.material.unwrap()];
     assert_eq!(material.texture_coordinates_primvar, "uv");
@@ -510,4 +532,53 @@ fn a_wire_turns_off_the_shadow_of_a_card_that_authors_no_cast_shadow() {
 
     assert!(!wired_off);
     assert!(wired_on);
+}
+
+/// A .usda triangle authoring its own tangents, which run along +Y, `t` the other way.
+const A_TRIANGLE_AUTHORING_TANGENTS_USDA: &str = r#"#usda 1.0
+def Mesh "Shard"
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (
+        interpolation = "vertex"
+    )
+    float4[] primvars:tangents = [(0, 1, 0, -1)] (
+        interpolation = "constant"
+    )
+}
+"#;
+
+#[test]
+fn a_mesh_authoring_its_tangents_keeps_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("shard.usda");
+    std::fs::write(&source, A_TRIANGLE_AUTHORING_TANGENTS_USDA).unwrap();
+
+    let drawing = opened(&source, folder.path()).drawing().unwrap();
+
+    assert_eq!(
+        *the_only_mesh(&drawing).tangents,
+        vec![[0.0, 1.0, 0.0, -1.0]; 3]
+    );
+}
+
+#[test]
+fn a_gltf_primitives_tangents_reach_the_drawing_with_t_running_the_way_usd_reads_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let gltf = folder.path().join("shard.gltf");
+    std::fs::write(
+        &gltf,
+        a_lit_textured_triangle_gltf_with_tangent(Some([1.0, 0.0, 0.0, 1.0])),
+    )
+    .unwrap();
+
+    let drawing = opened(&gltf, folder.path()).drawing().unwrap();
+
+    // glTF's `v` runs down the image and USD's `t` up it, so the tangent's sign turns over.
+    assert_eq!(
+        *the_only_mesh(&drawing).tangents,
+        vec![[1.0, 0.0, 0.0, -1.0]; 3]
+    );
 }

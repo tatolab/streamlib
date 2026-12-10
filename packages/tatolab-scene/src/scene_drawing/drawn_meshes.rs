@@ -11,8 +11,8 @@ use std::hash::Hash;
 use openusd::{gf, sdf, tf, usd};
 
 use super::{
-    BoundGeometry, DrawnMesh, MeshTriangles, ancestors_and_self, blend_shapes, bool_of, skinning,
-    world_transform,
+    BoundGeometry, DrawnMesh, MeshTriangles, ancestors_and_self, blend_shapes, bool_of,
+    generated_tangents, skinning, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -140,6 +140,7 @@ pub fn drawn_mesh(
         positions: triangles.positions,
         normals: triangles.normals,
         texture_coordinates: triangles.texture_coordinates,
+        tangents: triangles.tangents,
         material: None,
         display_color: triangles.display_color,
         double_sided: triangles.double_sided,
@@ -212,6 +213,8 @@ fn mesh_triangles(
         &format!("primvars:{texture_coordinates_primvar}"),
         Interpolation::FaceVarying,
     )?;
+    // USD names no tangent primvar; a glTF scene's tangents are read into `primvars:tangents`.
+    let tangents = primvar::<gf::Vec4f>(prim, "primvars:tangents", Interpolation::Vertex)?;
     let display_color =
         primvar::<gf::Vec3f>(prim, "primvars:displayColor", Interpolation::Constant)?
             .and_then(|colors| colors.values.first().copied())
@@ -231,6 +234,7 @@ fn mesh_triangles(
     let mut positions = Vec::new();
     let mut corner_normals = Vec::new();
     let mut corner_coordinates = Vec::new();
+    let mut corner_tangents = Vec::new();
     let mut corner_points = Vec::new();
     let mut first_corner = 0usize;
     for (face, &count) in counts.iter().enumerate() {
@@ -262,6 +266,13 @@ fn mesh_triangles(
                     .as_ref()
                     .and_then(|coordinates| coordinates.at(face, point, corner))
                     .map_or([0.0; 2], |coordinates| [coordinates.x, coordinates.y]);
+                if let Some(tangents) = &tangents {
+                    corner_tangents.push(
+                        tangents
+                            .at(face, point, corner)
+                            .map(|tangent| [tangent.x, tangent.y, tangent.z, tangent.w]),
+                    );
+                }
                 positions.push(*position);
                 corner_points.push(u32::try_from(point).unwrap_or_default());
                 corner_normals.push(normal);
@@ -273,10 +284,17 @@ fn mesh_triangles(
     if positions.is_empty() {
         return Ok(None);
     }
+    // A mesh's own tangents are taken only where every corner has one; otherwise all are
+    // generated, so no surface mixes two ways of finding them.
+    let tangents = match corner_tangents.into_iter().collect::<Option<Vec<_>>>() {
+        Some(authored) if authored.len() == positions.len() => authored.into(),
+        _ => generated_tangents(&positions, &corner_normals, &corner_coordinates),
+    };
     Ok(Some(MeshTriangles {
         positions: positions.into(),
         normals: corner_normals.into(),
         texture_coordinates: corner_coordinates.into(),
+        tangents,
         corner_points: corner_points.into(),
         display_color,
         double_sided,
