@@ -1,0 +1,224 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The materials a Scene Render draws through the shader MaterialX's own generator writes.
+
+The colour pass shades every surface first. For each material whose surface reads a MaterialX
+document, the generator writes the pixel shader off the frame, the engine builds its kernel off
+the frame, and once it is ready a pass after the colour pass draws that material's meshes again
+through it, at the depth the colour pass left, over the colour the colour pass wrote. Until
+then, and for good where generating or building it fails, the material keeps the colour pass's
+shading, and the failure is named once in the log. The light is the dome light's, from the same
+prefiltered cubes the colour pass reads.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from tatolab.stream import log
+
+from . import _native
+from .materialx_shaders import (
+    ENVIRONMENT_TEXTURES,
+    PIXEL_UNIFORM_BUFFER,
+    GeneratedMaterialShader,
+    SceneRenderBindings,
+    generated_material_shader,
+    scene_render_fragment,
+)
+from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
+from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOUR, HDR_COLOUR_FORMAT, FramePass
+from .scene_render_images import IMAGES_BINDING
+from .scene_render_shaders import (
+    CLAMPED_IMAGES_BINDING_NUMBER,
+    ENVIRONMENT_FIRST_BINDING,
+    SCENE_RENDER_VERTEX_SLANG,
+)
+
+#: Where the colour pass binds what a MaterialX pixel shader reads, its own values after every
+#: binding the vertex stage takes.
+BINDINGS = SceneRenderBindings(
+    images=IMAGES_BINDING,
+    images_binding=1,
+    most_images=_native.DrawingTextures.MOST_IMAGES,
+    specular=SPECULAR_BINDING,
+    specular_binding=ENVIRONMENT_FIRST_BINDING,
+    specular_levels=SPECULAR_LEVELS,
+    irradiance=IRRADIANCE_BINDING,
+    irradiance_binding=ENVIRONMENT_FIRST_BINDING + 1,
+    uniforms_binding=CLAMPED_IMAGES_BINDING_NUMBER + 1,
+)
+
+#: The struct the colour pass's vertex stage hands its fragment stage.
+VERTEX_TO_FRAGMENT = re.search(r"struct VertexToFragment \{.*?\n\};", SCENE_RENDER_VERTEX_SLANG, re.S).group(0)  # type: ignore[union-attr]
+
+#: The draw arguments a MaterialX pass leaves out: it draws its meshes' corners in their own order.
+_INDEXED = ("index_buffer", "index_type", "index_count")
+
+
+def image_of_each_texture(shader: GeneratedMaterialShader, images: "list[tuple[str, int]]") -> "dict[str, int]":
+    """The drawing's image index of each texture `shader` reads, matched by the file the document
+    names, or by its file name alone where the drawing holds it under another path."""
+    by_file = dict(images)
+    by_name = {Path(file).name: index for file, index in images}
+    found: "dict[str, int]" = {}
+    for name, file in shader.textures.items():
+        if name in ENVIRONMENT_TEXTURES:
+            continue
+        index = by_file.get(file, by_name.get(Path(file).name))
+        if index is not None:
+            found[name] = index
+    return found
+
+
+class MaterialXMaterials:
+    """Each MaterialX material a Scene Render has met: its shader generated once, its kernel
+    asked for once, and the passes that draw it once that kernel is ready."""
+
+    def __init__(self, kernel_arguments: "dict[str, Any]") -> None:
+        self._kernel_arguments = {
+            **kernel_arguments,
+            "depth_test": "less_or_equal",
+            "depth_write": False,
+            "samplers": {**kernel_arguments["samplers"], SPECULAR_BINDING: TRILINEAR},
+        }
+        self._generating = ThreadPoolExecutor(max_workers=1, thread_name_prefix="materialx")
+        # By (document, material): the shader being generated, then the kernel asked for.
+        self._generated: "dict[tuple[str, str | None], Future[tuple[GeneratedMaterialShader, float]]]" = {}
+        self._requests: "dict[tuple[str, str | None], Any]" = {}
+        self._asked_at: "dict[tuple[str, str | None], float]" = {}
+        self._warned: "set[str]" = set()
+
+    def _warn_once(self, words: str) -> None:
+        if words not in self._warned:
+            self._warned.add(words)
+            log.warning(words)
+
+    def passes(
+        self,
+        gpu: Any,
+        textures: Any,
+        draw_arguments: "dict[str, Any]",
+        targets: Any,
+        extent: "tuple[int, int]",
+        constants: bytes,
+        lit_by: "dict[str, Any]",
+        eye: "tuple[float, float, float]",
+    ) -> "list[FramePass]":
+        """The passes drawing each MaterialX material of `textures` whose kernel is ready, over
+        `targets`' colour and at its depth, asking for the generation and kernel of each one met
+        for the first time."""
+        materials = textures.materialx_materials
+        if not materials:
+            return []
+        radiance = textures.environment_radiance
+        if radiance is None:
+            self._warn_once(
+                "Scene Render draws its MaterialX materials in its own shading: they are lit by a "
+                "dome light's image, and the scene has none"
+            )
+            return []
+        drawn: "list[FramePass]" = []
+        for path, document, material, images, corners in materials:
+            kernel = self._ready_kernel(gpu, path, document, material, images)
+            if kernel is None:
+                continue
+            shader = self._generated[(document, material)].result()[0]
+            values = shader.uniforms.packed(
+                {
+                    "u_viewPosition": eye,
+                    "u_envLightIntensity": sum(radiance) / 3.0,
+                    "u_envRadianceMips": SPECULAR_LEVELS,
+                }
+            )
+            bindings = {
+                name: binding
+                for name, binding in {**draw_arguments["bindings"], **lit_by}.items()
+                if name in kernel.binding_names
+            }
+            bindings[PIXEL_UNIFORM_BUFFER] = values
+            arguments = {name: value for name, value in draw_arguments.items() if name not in _INDEXED}
+            for first, count in corners:
+                drawn.append(
+                    FramePass(
+                        "materialx",
+                        kernel,
+                        {
+                            **arguments,
+                            "bindings": bindings,
+                            "color_targets": [targets[HDR_COLOUR]],
+                            "extent": extent,
+                            "push_constants": constants,
+                            "depth_target": targets[DEPTH_ATTACHMENT],
+                            "keep": [targets[HDR_COLOUR], targets[DEPTH_ATTACHMENT]],
+                            "first_vertex": first,
+                            "vertex_count": count,
+                        },
+                    )
+                )
+        return drawn
+
+    def _ready_kernel(
+        self, gpu: Any, path: str, document: str, material: "str | None", images: "list[tuple[str, int]]"
+    ) -> Any:
+        """The kernel `path`'s material draws through, once it is ready; `None` meanwhile, and for
+        good once generating or building it failed."""
+        key = (document, material)
+        if key not in self._generated:
+            self._generated[key] = self._generating.submit(self._generate, document, material)
+            return None
+        generating = self._generated[key]
+        if not generating.done():
+            return None
+        if generating.exception() is not None:
+            self._warn_once(
+                f"Scene Render draws the MaterialX material {path} in its own shading: {generating.exception()}"
+            )
+            return None
+        shader, generated_in_ms = generating.result()
+        request = self._requests.get(key)
+        if request is None:
+            try:
+                fragment = scene_render_fragment(shader, image_of_each_texture(shader, images), VERTEX_TO_FRAGMENT, BINDINGS)
+            except Exception as failure:
+                self._warn_once(f"Scene Render draws the MaterialX material {path} in its own shading: {failure}")
+                self._generated[key] = _failed(failure)
+                return None
+            self._asked_at[key] = time.perf_counter()
+            request = gpu.request_graphics_kernel(
+                color_attachment_formats=[HDR_COLOUR_FORMAT],
+                fragment_source=fragment,
+                label=f"materialx {path}",
+                **self._kernel_arguments,
+            )
+            self._requests[key] = request
+            log.info(f"Scene Render generated the MaterialX shader of {path} in {generated_in_ms:.0f} ms")
+            return None
+        if request.state == "refused":
+            self._warn_once(f"Scene Render draws the MaterialX material {path} in its own shading: {request.refusal}")
+            return None
+        if request.state != "ready":
+            return None
+        if key in self._asked_at:
+            log.info(
+                f"Scene Render draws {path} through its MaterialX shader, its kernel ready "
+                f"{(time.perf_counter() - self._asked_at.pop(key)) * 1000.0:.0f} ms after it was asked for"
+            )
+        return request.kernel()
+
+    @staticmethod
+    def _generate(document: str, material: "str | None") -> "tuple[GeneratedMaterialShader, float]":
+        started = time.perf_counter()
+        shader = generated_material_shader(Path(document), material)
+        return shader, (time.perf_counter() - started) * 1000.0
+
+
+def _failed(failure: BaseException) -> "Future[tuple[GeneratedMaterialShader, float]]":
+    failed: "Future[tuple[GeneratedMaterialShader, float]]" = Future()
+    failed.set_exception(failure)
+    return failed

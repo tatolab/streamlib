@@ -57,12 +57,7 @@ from tatolab.stream import (
 from . import _native
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
-from .scene_render_environment import (
-    SPECULAR_BINDING,
-    TRILINEAR,
-    EnvironmentKernels,
-    EnvironmentLight,
-)
+from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import BLOOM_LEVELS, PictureFinish
 from .scene_render_card_shadows import CardShadows
@@ -87,6 +82,7 @@ from .scene_render_frame_passes import (
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_occlusion import AmbientOcclusion
+from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
@@ -531,6 +527,7 @@ def SceneRender(
         )
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
+    materialx = MaterialXMaterials(kernel_arguments)
     image_kernels = ImageKernels(ctx.gpu_full_access)
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access)
@@ -961,6 +958,7 @@ def SceneRender(
                 draw_arguments,
                 occlusion.binding(gpu, bool(occlusion_passes)),
             ),
+            *materialx.passes(gpu, drawing_textures, draw_arguments, frame_targets, extent, colour_constants, lit_by, view[1]),
             *anti_aliasing_passes,
             *bloom_passes,
             *wrap_passes,

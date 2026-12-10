@@ -26,6 +26,10 @@ mod environment;
 mod face_grid;
 mod laid_out_vertices;
 mod light_records;
+mod materialx_corners;
+
+pub use materialx_corners::MaterialXCorners;
+use materialx_corners::note_the_materialx_corners;
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -284,19 +288,6 @@ pub struct DrawingTextures {
     /// Each material drawn through MaterialX and the corners of the meshes bound to it, in the
     /// order the materials are listed.
     pub materialx_corners: Vec<MaterialXCorners>,
-}
-
-/// The corners of every mesh bound to one material drawn through MaterialX.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MaterialXCorners {
-    /// The index of the material in the drawing's materials.
-    pub material: usize,
-    /// The material prim's path.
-    pub path: String,
-    /// What it draws through.
-    pub materialx: crate::scene_drawing::DrawnMaterialX,
-    /// Each mesh's corners, in the order the meshes are laid out.
-    pub corners: Vec<Range<usize>>,
 }
 
 /// What a drawing may keep of the one laid out before it: its deformations and vertices, each
@@ -849,23 +840,8 @@ impl DrawingTextures {
                     None => corners.clone(),
                 });
             }
-            if matches!(grid_kind, DrawnGridKind::Mesh)
-                && let Some(material) = mesh.material
-                && let Some(drawn_material) = drawing.materials.get(material)
-                && let Some(materialx) = &drawn_material.materialx
-            {
-                match materialx_corners
-                    .iter_mut()
-                    .find(|drawn| drawn.material == material)
-                {
-                    Some(drawn) => drawn.corners.push(corners.clone()),
-                    None => materialx_corners.push(MaterialXCorners {
-                        material,
-                        path: drawn_material.path.clone(),
-                        materialx: materialx.clone(),
-                        corners: vec![corners.clone()],
-                    }),
-                }
+            if matches!(grid_kind, DrawnGridKind::Mesh) {
+                note_the_materialx_corners(&mut materialx_corners, drawing, mesh, corners);
             }
             if see_through {
                 see_through_corners.push(SeeThroughCorners {

@@ -12,10 +12,12 @@ its `cbuffer`, becomes a combined `Sampler2D` of its own named as the generator 
 from __future__ import annotations
 
 import hashlib
+import importlib
 import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 #: The `cbuffer` the generator keeps a pixel shader's values in.
 PIXEL_UNIFORM_BUFFER = "pixelCB"
@@ -160,9 +162,10 @@ def vertex_data_struct(source: str) -> str:
 def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
     its first material."""
-    import MaterialX as mx
-    from MaterialX import PyMaterialXGenShader as mx_gen
-    from MaterialX import PyMaterialXGenSlang as mx_slang
+    # MaterialX's Python bindings carry no type stubs.
+    mx: Any = importlib.import_module("MaterialX")
+    mx_gen: Any = importlib.import_module("MaterialX.PyMaterialXGenShader")
+    mx_slang: Any = importlib.import_module("MaterialX.PyMaterialXGenSlang")
 
     libraries = mx.createDocument()
     search_path = mx.getDefaultDataSearchPath()
@@ -191,7 +194,7 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
     generator.setColorManagementSystem(color_management)
     options = context.getOptions()
     options.shaderInterfaceType = mx_gen.ShaderInterfaceType.SHADER_INTERFACE_REDUCED
-    options.hwSpecularEnvironmentMethod = mx_gen.HwSpecularEnvironmentMethod.SPECULAR_ENVIRONMENT_FIS
+    options.hwSpecularEnvironmentMethod = mx_gen.HwSpecularEnvironmentMethod.SPECULAR_ENVIRONMENT_PREFILTER
     options.hwMaxActiveLightSources = 0
     options.targetColorSpaceOverride = "lin_rec709"
     options.fileTextureVerticalFlip = True
@@ -235,3 +238,100 @@ def _number_value(value: object) -> object:
         return tuple(value)  # type: ignore[arg-type]
     except TypeError:
         return None
+
+
+#: The two images MaterialX lights a surface from, which Scene Render's own prefiltered cubes take
+#: the place of.
+ENVIRONMENT_TEXTURES = ("u_envRadiance", "u_envIrradiance")
+
+#: The calls MaterialX's prefiltered environment lighting reads its two images with, as its
+#: generator writes them.
+_RADIANCE_LOOKUP = "mx_latlong_map_lookup(L, u_envMatrix, mx_latlong_alpha_to_lod(avgAlpha), u_envRadiance)"
+_IRRADIANCE_LOOKUP = "mx_latlong_map_lookup(N, u_envMatrix, 0.0, u_envIrradiance)"
+
+
+#: What each field of MaterialX's `VertexData` is, in the colour pass's own `VertexToFragment`.
+_VERTEX_DATA_FROM_THE_COLOUR_PASS = {
+    "SV_Position": "fragment.clip_position",
+    "positionWorld": "fragment.world_position",
+    "normalWorld": "fragment.world_normal",
+    "tangentWorld": "fragment.world_tangent.xyz",
+    "bitangentWorld": "cross(fragment.world_normal, fragment.world_tangent.xyz) * fragment.world_tangent.w",
+    "texcoord_0": "fragment.texture_coordinates",
+}
+
+
+@dataclass(frozen=True)
+class SceneRenderBindings:
+    """Where a Scene Render's colour pass binds what a MaterialX material's pixel shader reads:
+    its images array, its two prefiltered environment cubes, and the slot the material's own
+    values go in, after every binding the pass's vertex stage takes."""
+
+    images: str
+    images_binding: int
+    most_images: int
+    specular: str
+    specular_binding: int
+    specular_levels: int
+    irradiance: str
+    irradiance_binding: int
+    uniforms_binding: int
+
+
+def scene_render_fragment(
+    shader: GeneratedMaterialShader,
+    image_of_texture: "dict[str, int]",
+    vertex_to_fragment: str,
+    bindings: SceneRenderBindings,
+) -> str:
+    """`shader`'s pixel shader as a Scene Render fragment stage: each texture read from the
+    drawing's images at the index `image_of_texture` gives it, the environment read from Scene
+    Render's prefiltered cubes in place of MaterialX's two images, and an entry point taking the
+    colour pass's own `vertex_to_fragment` struct. Raises `MaterialXShaderNotGenerated` where the
+    generator wrote its environment lighting otherwise than this expects."""
+    source = shader.pixel_source
+    for name in ENVIRONMENT_TEXTURES:
+        source = source.replace(f"Sampler2D {name};\n", "", 1)
+    for name in shader.textures:
+        if name in ENVIRONMENT_TEXTURES:
+            continue
+        if name not in image_of_texture:
+            raise MaterialXShaderNotGenerated(f"the drawing holds no image for the texture `{name}`")
+        source = source.replace(
+            f"Sampler2D {name};\n", f"#define {name} {bindings.images}[{image_of_texture[name]}]\n", 1
+        )
+    level = f"{bindings.specular_levels - 1}.0 * sqrt(avgAlpha) * (2.0 - sqrt(avgAlpha))"
+    for lookup, read in (
+        (_RADIANCE_LOOKUP, f"{bindings.specular}.SampleLevel(L, {level}).rgb"),
+        (_IRRADIANCE_LOOKUP, f"{bindings.irradiance}.SampleLevel(N, 0.0).rgb"),
+    ):
+        if source.count(lookup) != 1:
+            raise MaterialXShaderNotGenerated(
+                f"the generated shader reads its environment otherwise than Scene Render expects: no `{lookup}`"
+            )
+        source = source.replace(lookup, read)
+    left = [name for name in ENVIRONMENT_TEXTURES if re.search(rf"\b{name}\b", source)]
+    if left:
+        raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
+    source = source.replace(
+        f"cbuffer {PIXEL_UNIFORM_BUFFER}", f"[[vk::binding({bindings.uniforms_binding}, 0)]] cbuffer {PIXEL_UNIFORM_BUFFER}", 1
+    )
+    # The colour pass's struct comes first: MaterialX's source defines `material` as a macro.
+    declared = (
+        f"{vertex_to_fragment}\n\n"
+        f"[[vk::binding({bindings.images_binding}, 0)]] Sampler2D {bindings.images}[{bindings.most_images}];\n"
+        f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
+        f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
+    )
+    fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
+    unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOUR_PASS]
+    if unfilled:
+        raise MaterialXShaderNotGenerated(f"the shader reads {unfilled} from its vertex, which Scene Render does not hand on")
+    filled = "".join(f"    _vd.{field} = {_VERTEX_DATA_FROM_THE_COLOUR_PASS[field]};\n" for field in fields)
+    # The generator's entry point takes the colour pass's struct in place of its own, filling its
+    # own from it: slangc cannot call the generator's entry point from another.
+    entry = "float4 fragmentMain(VertexData _vd) : SV_Target\n{\n"
+    if source.count(entry) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader's entry point is not `fragmentMain(VertexData _vd)`")
+    source = source.replace(entry, f"float4 main(VertexToFragment fragment) : SV_Target\n{{\n    VertexData _vd;\n{filled}", 1)
+    return declared + source
