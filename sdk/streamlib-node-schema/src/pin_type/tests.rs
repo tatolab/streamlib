@@ -173,6 +173,10 @@ fn annotations_stating(name: PinAnnotationName) -> PinAnnotations {
             project_asset: Some(PinProjectAssetAnnotation::default()),
             ..none
         },
+        PinAnnotationName::FinishOff => PinAnnotations {
+            finish_off: Some(json!(0.0)),
+            ..none
+        },
     }
 }
 
@@ -191,6 +195,7 @@ fn each_annotation_name_is_the_key_of_the_one_field_it_names() {
         sample_type: Some(crate::ChannelsOutputPortSampleType::F32),
         residency: Some(crate::ArrayOutputPortResidency::Gpu),
         project_asset: Some(PinProjectAssetAnnotation::default()),
+        finish_off: Some(json!(false)),
     };
     let every_key: Vec<String> = serde_json::to_value(every_field_stated)
         .expect("writes")

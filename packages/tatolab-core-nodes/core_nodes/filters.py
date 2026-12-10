@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
-from tatolab.stream import Color, Texture, node
+from typing import Annotated
+
+from tatolab.stream import Color, FinishOff, Texture, node
 
 
 @node.meta(
@@ -203,10 +205,10 @@ float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, 
 )
 def FilmFinish(  # noqa: N802
     image: Texture,
-    vignette_amount: float = 0.0,
+    vignette_amount: Annotated[float, FinishOff(0.0)] = 0.0,
     vignette_size: float = 0.5,
     vignette_softness: float = 0.5,
-    grain_amount: float = 0.0,
+    grain_amount: Annotated[float, FinishOff(0.0)] = 0.0,
     grain_size: float = 1.0,
     grain_rate: float = 24.0,
 ) -> Texture: ...

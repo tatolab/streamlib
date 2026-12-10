@@ -15,6 +15,7 @@ import math
 from typing import final
 
 __all__ = [
+    "FinishOff",
     "FrameRate",
     "FrameRateFromInput",
     "NumberStep",
@@ -53,6 +54,43 @@ class NumberStep:
 
     def __repr__(self) -> str:
         return f"NumberStep({self._step!r})"
+
+
+@final
+class FinishOff:
+    """That an input is part of the picture's finish, and the value that turns its part off:
+    `FinishOff(0.0)` on a bloom strength, `FinishOff(False)` on an anti-aliasing switch.
+
+    A client shows the picture with and without its finish by setting each input that states
+    one to its value, live, and back. The value is in the pin's own form: a number, a bool or a
+    menu option's name.
+    """
+
+    __slots__ = ("_value",)
+
+    def __init__(self, value: "bool | int | float | str") -> None:
+        if not isinstance(value, (bool, int, float, str)):
+            raise TypeError(
+                f"FinishOff(...) takes the value that turns the finish off as a bool, a number or "
+                f"a menu option's name, got {value!r}."
+            )
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"FinishOff(...) takes a finite number, got {value!r}.")
+        self._value = value
+
+    @property
+    def value(self) -> "bool | int | float | str":
+        """The value as written."""
+        return self._value
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, FinishOff) and type(other._value) is type(self._value) and other._value == self._value
+
+    def __hash__(self) -> int:
+        return hash((FinishOff, type(self._value), self._value))
+
+    def __repr__(self) -> str:
+        return f"FinishOff({self._value!r})"
 
 
 class _WordAnnotation:

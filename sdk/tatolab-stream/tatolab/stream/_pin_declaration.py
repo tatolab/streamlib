@@ -887,7 +887,7 @@ class _PinReading:
                 raise self._refusal(
                     f"{self._pin_named} carries {entry!r}, which no pin reads. To fix: drop "
                     f"it; a pin reads `NumberRange`, `NumberStep`, `NumberUnit`, `PinMeaning`, "
-                    f"`PinControl`, `FrameRate`, `FrameRateFromInput`, `FormerlyNamed`, "
+                    f"`PinControl`, `FrameRate`, `FrameRateFromInput`, `FinishOff`, `FormerlyNamed`, "
                     f"`Description` and `Label`.",
                     "pin_annotation_not_taken",
                 )

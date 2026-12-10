@@ -33,6 +33,7 @@ from typing import Annotated, Any, Callable
 from tatolab.stream import (
     ColorInfo,
     Description,
+    FinishOff,
     Input,
     InputPin,
     Label,
@@ -333,7 +334,7 @@ def SceneRender(
     ] = Input(False),
     ambient_occlusion: Input[
         Annotated[
-            bool,
+            bool, FinishOff(False),
             Description(
                 "Dim the light the dome and the soft all-around light send where the scene "
                 "around a surface hides the sky from it, as in creases and under furniture."
@@ -343,7 +344,7 @@ def SceneRender(
     ] = Input(True),
     anti_aliasing: Input[
         Annotated[
-            bool,
+            bool, FinishOff(False),
             Description(
                 "Smooth edges and thin shapes by blending each frame, drawn a fraction of a "
                 "pixel apart, into the frames before."
@@ -352,7 +353,7 @@ def SceneRender(
         ]
     ] = Input(True),
     bloom: Input[
-        Annotated[bool, Description("Let light brighter than `bloom_threshold` glow around itself."), Label("Bloom")]
+        Annotated[bool, FinishOff(False), Description("Let light brighter than `bloom_threshold` glow around itself."), Label("Bloom")]
     ] = Input(True),
     bloom_strength: Input[
         Annotated[float, NumberRange(minimum=0.0), Description("How strongly bright light glows."), Label("Bloom strength")]
@@ -370,7 +371,7 @@ def SceneRender(
     ] = Input(3.0),
     light_wrap: Input[
         Annotated[
-            float,
+            float, FinishOff(0.0),
             NumberRange(minimum=0.0),
             Description("How strongly the set's light spills onto the edges of a camera card; 0 for none."),
             Label("Light wrap"),
@@ -979,8 +980,7 @@ def SceneRender(
                 environment_light.backdrop(gpu, view),
             ),
         ]
-        # The depth picture is copied out, not drawn: it is handed on to other processes.
-        depth_out = [(frame_targets[NEARNESS].surface_id, depth_texture)]
+        depth_out = [(frame_targets[NEARNESS].surface_id, depth_texture)]  # copied: other processes read it
         with timed(ctx, "frame passes"):
             timed_passes = draw_the_passes(gpu, passes, card_images.copies, depth_out)
         card_images.landed()

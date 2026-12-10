@@ -236,6 +236,11 @@ export interface PinAnnotations {
    * project's assets to pick from.
    */
   project_asset?: PinProjectAssetAnnotation | null;
+  /**
+   * That the input is part of the picture's finish: the value, in the pin's own form, that
+   * turns its part of the finish off, so a client can show the picture with and without it.
+   */
+  finish_off?: unknown;
 }
 
 /**
@@ -310,7 +315,7 @@ export type BuiltInPinTypeName = "boolean" | "integer" | "float" | "string" | "m
 /**
  * An annotation a pin of a type may state, by its key in [`super::PinAnnotations`].
  */
-export type PinAnnotationName = "range" | "step" | "unit" | "meaning" | "control" | "frame_rate" | "sample_rate" | "sample_type" | "residency" | "project_asset";
+export type PinAnnotationName = "range" | "step" | "unit" | "meaning" | "control" | "frame_rate" | "sample_rate" | "sample_type" | "residency" | "project_asset" | "finish_off";
 
 /**
  * The pin type a port declares, or how it is found.

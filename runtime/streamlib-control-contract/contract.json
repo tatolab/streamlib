@@ -6902,7 +6902,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "bool"
@@ -6927,7 +6928,8 @@
         "step",
         "unit",
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "int",
@@ -6960,7 +6962,8 @@
         "step",
         "unit",
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "float",
@@ -7007,7 +7010,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Literal"
@@ -7029,7 +7033,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Color"
@@ -7051,7 +7056,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Vector2",
@@ -7075,7 +7081,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Rectangle"
@@ -7097,7 +7104,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Transform"
@@ -7212,7 +7220,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Asset"
@@ -7233,7 +7242,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Trigger"
@@ -7252,7 +7262,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "list"
@@ -10642,6 +10653,9 @@
               }
             ],
             "description": "That a String holds the UUID of one of the project's assets, so a client offers the\nproject's assets to pick from."
+          },
+          "finish_off": {
+            "description": "That the input is part of the picture's finish: the value, in the pin's own form, that\nturns its part of the finish off, so a client can show the picture with and without it."
           }
         },
         "description": "What a pin states besides its type. None of it decides a link."
@@ -17902,6 +17916,11 @@
             "type": "string",
             "const": "project_asset",
             "description": "That a String holds the UUID of one of the project's assets."
+          },
+          {
+            "type": "string",
+            "const": "finish_off",
+            "description": "That it is part of the picture's finish, with the value that turns it off."
           }
         ],
         "description": "An annotation a pin of a type may state, by its key in [`super::PinAnnotations`]."

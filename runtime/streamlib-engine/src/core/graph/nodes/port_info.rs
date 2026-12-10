@@ -87,6 +87,7 @@ impl PartialEq for PortAnnotations {
             sample_type,
             residency,
             project_asset,
+            finish_off,
         } = &self.0;
         let crate::core::descriptors::PinAnnotations {
             range: other_range,
@@ -99,6 +100,7 @@ impl PartialEq for PortAnnotations {
             sample_type: other_sample_type,
             residency: other_residency,
             project_asset: other_project_asset,
+            finish_off: other_finish_off,
         } = &other.0;
         range.map(InputNumberRange) == other_range.map(InputNumberRange)
             && step.map(f64::to_bits) == other_step.map(f64::to_bits)
@@ -110,6 +112,7 @@ impl PartialEq for PortAnnotations {
             && sample_type == other_sample_type
             && residency == other_residency
             && project_asset == other_project_asset
+            && finish_off == other_finish_off
     }
 }
 

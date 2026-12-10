@@ -155,6 +155,10 @@ pub struct PinAnnotations {
     /// project's assets to pick from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_asset: Option<PinProjectAssetAnnotation>,
+    /// That the input is part of the picture's finish: the value, in the pin's own form, that
+    /// turns its part of the finish off, so a client can show the picture with and without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_off: Option<serde_json::Value>,
 }
 
 /// The project's assets a String holding an asset's UUID is picked from.

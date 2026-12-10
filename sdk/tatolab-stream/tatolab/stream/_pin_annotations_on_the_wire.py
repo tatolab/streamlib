@@ -11,6 +11,7 @@ from typing import Any, Final
 from ._contract_pin_types import PinAnnotationName, PinTypeDescription
 from ._number_range import NumberRange
 from ._pin_annotations import (
+    FinishOff,
     FrameRate,
     FrameRateFromInput,
     NumberStep,
@@ -34,6 +35,7 @@ ANNOTATION_NAME_OF_EACH_CLASS: Final[dict[type, PinAnnotationName]] = {
     PinControl: "control",
     FrameRate: "frame_rate",
     FrameRateFromInput: "frame_rate",
+    FinishOff: "finish_off",
 }
 
 
@@ -55,6 +57,8 @@ def annotation_on_the_wire(annotation: object) -> Any:
             return {"from_input": {"input": annotation.input}}
         case NumberUnit() | PinMeaning() | PinControl():
             return annotation.text
+        case FinishOff():
+            return annotation.value
         case _:
             raise AssertionError(f"{annotation!r} is not a pin annotation")
 
