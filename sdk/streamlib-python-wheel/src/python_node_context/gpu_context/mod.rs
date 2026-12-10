@@ -24,6 +24,9 @@ mod gpu_context_full_access_surface_exchange_linux;
 mod gpu_context_full_access_surface_exchange_macos;
 mod gpu_context_full_access_surface_exchange_platform_refusals;
 mod gpu_context_limited_access;
+mod graphics_kernel_arguments;
+
+pub(crate) use graphics_kernel_arguments::CREATE_GRAPHICS_KERNEL;
 
 pub(crate) use gpu_context_full_access::PythonGpuContextFullAccess;
 pub(crate) use gpu_context_limited_access::{

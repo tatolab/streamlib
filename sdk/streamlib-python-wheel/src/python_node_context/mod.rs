@@ -15,6 +15,9 @@ mod gpu_surface_handle;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod graphics_draw_batch_tests;
 mod graphics_draws;
+mod graphics_kernel_request;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod graphics_kernel_request_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_wire_encoding;
 mod kernels;
@@ -27,8 +30,8 @@ pub(crate) use geometry_buffer::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
 };
 pub(crate) use gpu_context::{
-    PooledGpuFrameClaimHeldByARead, PythonGpuContextFullAccess, PythonGpuContextLimitedAccess,
-    gpu_operation_error,
+    CREATE_GRAPHICS_KERNEL, PooledGpuFrameClaimHeldByARead, PythonGpuContextFullAccess,
+    PythonGpuContextLimitedAccess, gpu_operation_error,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_surface_check_out_lease::ExportedVkImageCreationRecipe;
@@ -40,6 +43,9 @@ pub(crate) use gpu_surface_check_out_lease::{
 pub(crate) use gpu_surface_device_tensor_scope::PythonGpuSurfaceDeviceTensorScope;
 pub(crate) use gpu_surface_handle::PythonGpuSurfaceHandle;
 pub(crate) use graphics_draws::PythonGraphicsDrawBatch;
+pub(crate) use graphics_kernel_request::{
+    GraphicsKernelNotReady, GraphicsKernelRefused, PythonGraphicsKernelRequest,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use kernels::ReflectedKernelBinding;
 pub(crate) use kernels::{

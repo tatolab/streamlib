@@ -3,7 +3,7 @@
 
 use super::handle_lifecycle::EscalateHandleRegistry;
 use super::{
-    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_BUILDING_A_KERNEL, ESCALATE_REQUEST_RPC,
+    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL, ESCALATE_REQUEST_RPC,
     envelope_request, envelope_response, handle_id_of_an_enveloped_ok_response, parse_op_for_tests,
     request_id, try_parse_escalate_request, *,
 };
@@ -157,7 +157,7 @@ fn log_frame_parses_as_escalate_request_log_variant() {
 fn the_op_built_on_the_kernel_build_worker_parses_as_a_compute_kernel_registration() {
     let build_frame = serde_json::json!({
         "rpc": ESCALATE_REQUEST_RPC,
-        "op": ESCALATE_OP_BUILDING_A_KERNEL,
+        "op": ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
         "request_id": "r-build",
         "source": "[numthreads(1, 1, 1)] void main() {}",
         "bindings": [],

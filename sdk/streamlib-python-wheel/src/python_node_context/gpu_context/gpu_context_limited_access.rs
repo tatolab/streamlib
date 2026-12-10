@@ -5,7 +5,8 @@
 //! for its whole life.
 
 use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -16,6 +17,7 @@ use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 use crate::python_helper_process_pixel_exchange::{
     HelperProcessGpuExchangeClient, NodeOutputPoolRequest,
 };
+use crate::python_node_context::PythonGraphicsKernelRequest;
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
 use crate::python_node_context::gpu_surface_check_out_lease::PythonGpuSurfaceCheckOutLease;
 use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
@@ -32,6 +34,7 @@ use crate::python_node_context::{
 };
 use crate::python_node_scope::raised_while_a_frame_runs;
 
+use super::graphics_kernel_arguments::GraphicsKernelArguments;
 use super::{
     acquire_storage_buffer_through_the_helper_process_exchange,
     acquire_texture_through_the_helper_process_exchange,
@@ -58,6 +61,13 @@ pub(crate) struct PooledGpuFrameClaimHeldByARead(
 #[pyclass(name = "GpuContextLimitedAccess", module = "tatolab.stream", frozen)]
 pub(crate) struct PythonGpuContextLimitedAccess {
     helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
+    /// Each graphics kernel asked for in a frame, by its registration, so asking again hands
+    /// back the same request rather than building it again.
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "only the Linux and macOS builds request kernels")
+    )]
+    graphics_kernel_requests: Mutex<HashMap<String, PythonGraphicsKernelRequest>>,
 }
 
 impl PythonGpuContextLimitedAccess {
@@ -66,6 +76,7 @@ impl PythonGpuContextLimitedAccess {
     ) -> Self {
         Self {
             helper_process_exchange_client,
+            graphics_kernel_requests: Mutex::default(),
         }
     }
 
@@ -364,6 +375,118 @@ impl PythonGpuContextLimitedAccess {
             entry_point,
             samplers,
         );
+        Err(gpu_unreachable_from_a_helper_process_error())
+    }
+
+    /// Ask for a graphics kernel to be built off the frame, with the arguments
+    /// `GpuContextFullAccess.create_graphics_kernel` takes, and get the request
+    /// back at once.
+    ///
+    /// For a kernel a node learns it needs only while it runs, such as a
+    /// material a scene brings: allowed in the per-frame function, where
+    /// `create_graphics_kernel` is refused. The engine compiles and builds it
+    /// on a thread of its own, so neither this frame nor any draw waits for
+    /// it. The request's `state` reads `"building"`, then `"ready"`, when
+    /// `kernel()` hands back a kernel that draws as any other, or `"refused"`,
+    /// when `refusal` says why; a frame draws something else until then.
+    /// Asking again with the same arguments hands back the same request, so a
+    /// frame may ask every time it runs.
+    #[pyo3(signature = (
+        color_attachment_formats,
+        vertex_source = None,
+        vertex_spirv = None,
+        vertex_entry_point = "main",
+        fragment_source = None,
+        fragment_spirv = None,
+        fragment_entry_point = "main",
+        push_constant_size = 0,
+        bindings = None,
+        label = "",
+        topology = "triangle_list",
+        polygon_mode = "fill",
+        cull_mode = "none",
+        front_face = "counter_clockwise",
+        line_width = 1.0,
+        color_write_channels = "rgba",
+        color_blend = None,
+        dynamic_state = "viewport_scissor",
+        vertex_input = None,
+        depth_test = None,
+        depth_write = None,
+        samplers = None,
+    ))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the same keyword arguments as create_graphics_kernel, which mirror the wire"
+    )]
+    fn request_graphics_kernel(
+        &self,
+        python: Python<'_>,
+        color_attachment_formats: Vec<String>,
+        vertex_source: Option<&str>,
+        vertex_spirv: Option<&[u8]>,
+        vertex_entry_point: &str,
+        fragment_source: Option<&str>,
+        fragment_spirv: Option<&[u8]>,
+        fragment_entry_point: &str,
+        push_constant_size: u32,
+        bindings: Option<&Bound<'_, PyDict>>,
+        label: &str,
+        topology: &str,
+        polygon_mode: &str,
+        cull_mode: &str,
+        front_face: &str,
+        line_width: f32,
+        color_write_channels: &str,
+        color_blend: Option<&Bound<'_, PyDict>>,
+        dynamic_state: &str,
+        vertex_input: Option<&Bound<'_, PyAny>>,
+        depth_test: Option<&str>,
+        depth_write: Option<bool>,
+        samplers: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<PythonGraphicsKernelRequest> {
+        let arguments = GraphicsKernelArguments {
+            color_attachment_formats,
+            vertex_source,
+            vertex_spirv,
+            vertex_entry_point,
+            fragment_source,
+            fragment_spirv,
+            fragment_entry_point,
+            push_constant_size,
+            bindings,
+            label,
+            topology,
+            polygon_mode,
+            cull_mode,
+            front_face,
+            line_width,
+            color_write_channels,
+            color_blend,
+            dynamic_state,
+            vertex_input,
+            depth_test,
+            depth_write,
+            samplers,
+        };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(exchange_client) = &self.helper_process_exchange_client {
+            let registration = arguments.registration_op(python)?;
+            let key = registration.repr()?.to_string();
+            let mut requests = self
+                .graphics_kernel_requests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let request = requests.entry(key).or_insert_with(|| {
+                PythonGraphicsKernelRequest::building(
+                    registration.unbind(),
+                    push_constant_size,
+                    Arc::clone(exchange_client),
+                )
+            });
+            return Ok(request.sharing_the_build_of());
+        }
+        let _ = (python, arguments);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 

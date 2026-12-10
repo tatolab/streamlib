@@ -16,7 +16,8 @@ use crate::core::nodes::{
 };
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
-    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches,
+    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
+    ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL, WhatAHelperPlacedNodeReaches,
 };
 
 use crate::core::context::GpuContext;
@@ -56,13 +57,18 @@ mod incoming_frame_routing {
 
     #[test]
     fn a_kernel_build_is_queued_for_the_kernel_build_worker() {
-        assert_eq!(
-            classify_an_incoming_subprocess_frame(&escalate_request_awaiting_an_answer(
-                ESCALATE_OP_BUILDING_A_KERNEL,
-                "r-build"
-            )),
-            IncomingSubprocessFrame::EscalateRequestBuildingAKernel
-        );
+        for op in [
+            ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
+            ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL,
+        ] {
+            assert_eq!(
+                classify_an_incoming_subprocess_frame(&escalate_request_awaiting_an_answer(
+                    op, "r-build"
+                )),
+                IncomingSubprocessFrame::EscalateRequestBuildingAKernel,
+                "{op}"
+            );
+        }
     }
 
     #[test]

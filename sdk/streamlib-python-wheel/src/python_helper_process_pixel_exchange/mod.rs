@@ -56,6 +56,7 @@ pub(crate) use gpu_kernels::{
     HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices,
     HelperProcessGraphicsKernelRegistration, HelperProcessRayTracingKernelRegistration,
     HelperProcessUniformBufferFill, compute_dispatch_wire_entry, graphics_draw_wire_entry,
+    graphics_kernel_registration_op,
 };
 
 #[cfg(target_os = "linux")]

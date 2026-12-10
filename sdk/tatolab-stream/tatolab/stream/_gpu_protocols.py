@@ -22,6 +22,7 @@ from ._gpu_surface_protocols import (
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
+    from ._gpu_kernel_request_protocol import GraphicsKernelRequest
     from .color_info import ColorInfo
 
 _EscalateResult = TypeVar("_EscalateResult")
@@ -296,6 +297,47 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
 
         A shader using subgroup operations the device's driver does not serve
         raises here, naming the driver.
+        """
+        ...
+
+    def request_graphics_kernel(
+        self,
+        color_attachment_formats: Sequence[str],
+        vertex_source: str | None = None,
+        vertex_spirv: bytes | None = None,
+        vertex_entry_point: str = "main",
+        fragment_source: str | None = None,
+        fragment_spirv: bytes | None = None,
+        fragment_entry_point: str = "main",
+        push_constant_size: int = 0,
+        bindings: dict[str, str | tuple[str, Sequence[str]]] | None = None,
+        label: str = "",
+        topology: str = "triangle_list",
+        polygon_mode: str = "fill",
+        cull_mode: str = "none",
+        front_face: str = "counter_clockwise",
+        line_width: float = 1.0,
+        color_write_channels: str = "rgba",
+        color_blend: Mapping[str, str] | None = None,
+        dynamic_state: str = "viewport_scissor",
+        vertex_input: Sequence[Mapping[str, Any]] | None = None,
+        depth_test: str | None = None,
+        depth_write: bool | None = None,
+        samplers: Mapping[str, Mapping[str, str | int]] | None = None,
+    ) -> GraphicsKernelRequest:
+        """Ask for a graphics kernel to be built off the frame, with the
+        arguments `GpuContextFullAccess.create_graphics_kernel` takes, and get
+        the request back at once.
+
+        For a kernel a node learns it needs only while it runs, such as a
+        material a scene brings: allowed in the per-frame function, where
+        `create_graphics_kernel` is refused. The engine compiles and builds it
+        on a thread of its own, so neither this frame nor any draw waits for
+        it. The request's `state` reads `"building"`, then `"ready"`, when
+        `kernel()` hands back a kernel that draws as any other, or
+        `"refused"`, when `refusal` says why; a frame draws something else
+        until then. Asking again with the same arguments hands back the same
+        request, so a frame may ask every time it runs.
         """
         ...
 

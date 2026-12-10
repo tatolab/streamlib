@@ -16,7 +16,8 @@ use crate::core::nodes::{
 };
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
-    envelope_request, handle_id_of_an_enveloped_ok_response, refusal_of_an_escalate_request,
+    a_build_registers_a_counted_kernel, envelope_request, handle_id_of_an_enveloped_ok_response,
+    refusal_of_an_escalate_request,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestReleaseHandle;
@@ -74,7 +75,7 @@ pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
         kernel_builds_rx,
         Arc::clone(&parent_side),
         Arc::clone(&escalate_request_dispatch),
-        AnAnswerMadeAfterTheGiveUp::ReleasesTheKernelItRegistered,
+        AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered,
     )?;
     let frame_demultiplexing_reader_thread =
         spawn_a_bridge_thread("br", &node_run_id, "reader", move || {
@@ -295,10 +296,10 @@ enum AnAnswerMadeAfterTheGiveUp {
     /// Written like any other; on the escalate worker an acquire still running
     /// at the give-up can slip past teardown's drain, which `Drop` accepts.
     IsWrittenLikeAnyOther,
-    /// Dropped, and the kernel it registered released through the helper's
-    /// handle registry: teardown's drain may already have run, and the
+    /// Dropped, and a counted kernel it registered released through the
+    /// helper's handle registry: teardown's drain may already have run, and the
     /// registry's counted release never lets one go twice.
-    ReleasesTheKernelItRegistered,
+    ReleasesACountedKernelItRegistered,
 }
 
 /// Start a worker that dispatches each request queued for it in the order the
@@ -334,14 +335,16 @@ fn spawn_a_worker_answering_each_queued_request_in_order(
                 };
                 if matches!(
                     an_answer_made_after_the_give_up,
-                    AnAnswerMadeAfterTheGiveUp::ReleasesTheKernelItRegistered
+                    AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered
                 ) && parent_side.the_subprocess_was_given_up_on()
                 {
-                    release_the_kernel_an_unanswered_build_registered(
-                        &answer,
-                        &parent_side,
-                        &escalate_request_dispatch,
-                    );
+                    if a_build_registers_a_counted_kernel(&request) {
+                        release_the_kernel_an_unanswered_build_registered(
+                            &answer,
+                            &parent_side,
+                            &escalate_request_dispatch,
+                        );
+                    }
                     continue;
                 }
                 if let Err(write_failure) =

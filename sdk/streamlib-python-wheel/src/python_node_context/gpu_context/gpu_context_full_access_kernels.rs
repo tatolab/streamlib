@@ -12,18 +12,14 @@ use pyo3::types::PyDict;
 use streamlib_scope::CallTooSlowForAFrame;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::python_helper_process_pixel_exchange::{
-    HelperProcessGraphicsKernelRegistration, HelperProcessRayTracingKernelRegistration,
-};
+use crate::python_helper_process_pixel_exchange::HelperProcessRayTracingKernelRegistration;
 use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
-    GRAPHICS_BINDING_KIND_WIRE_NAMES, GRAPHICS_SHADER_STAGE_WIRE_BITS,
-    GraphicsPipelineStateArguments, RAY_TRACING_BINDING_KIND_WIRE_NAMES,
-    RAY_TRACING_SHADER_STAGE_WIRE_BITS, declared_staged_kernel_bindings_to_wire,
-    encode_little_endian_f32_hex, encode_little_endian_u32_hex, encode_lowercase_hex,
-    graphics_pipeline_state_to_wire, kernel_samplers_to_wire, ray_tracing_shader_groups_to_wire,
-    ray_tracing_stages_to_wire, tlas_instances_to_wire,
+    RAY_TRACING_BINDING_KIND_WIRE_NAMES, RAY_TRACING_SHADER_STAGE_WIRE_BITS,
+    declared_staged_kernel_bindings_to_wire, encode_little_endian_f32_hex,
+    encode_little_endian_u32_hex, ray_tracing_shader_groups_to_wire, ray_tracing_stages_to_wire,
+    tlas_instances_to_wire,
 };
 use crate::python_node_context::kernels::{
     PythonAccelerationStructureHandle, PythonGraphicsKernel, PythonRayTracingKernel,
@@ -34,6 +30,7 @@ use crate::python_node_context::{
 use crate::python_node_scope::raised_while_a_frame_runs;
 
 use super::PythonGpuContextFullAccess;
+use super::graphics_kernel_arguments::{CREATE_GRAPHICS_KERNEL, GraphicsKernelArguments};
 
 #[pymethods]
 impl PythonGpuContextFullAccess {
@@ -117,68 +114,8 @@ impl PythonGpuContextFullAccess {
         depth_write: Option<bool>,
         samplers: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PythonGraphicsKernel> {
-        raised_while_a_frame_runs(
-            CallTooSlowForAFrame::CreatesAKernel,
-            "create_graphics_kernel",
-        )?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(exchange_client) = &self.helper_process_exchange_client {
-            let declared = declared_staged_kernel_bindings_to_wire(
-                python,
-                bindings,
-                "graphics binding kind",
-                GRAPHICS_BINDING_KIND_WIRE_NAMES,
-                "graphics stage",
-                GRAPHICS_SHADER_STAGE_WIRE_BITS,
-            )?;
-            let wire_samplers = kernel_samplers_to_wire(python, samplers)?;
-            let pipeline_state = graphics_pipeline_state_to_wire(
-                python,
-                &GraphicsPipelineStateArguments {
-                    color_attachment_formats: &color_attachment_formats,
-                    topology,
-                    polygon_mode,
-                    cull_mode,
-                    front_face,
-                    line_width,
-                    color_write_channels,
-                    color_blend,
-                    dynamic_state,
-                    vertex_input,
-                    depth_test,
-                    depth_write,
-                },
-            )?;
-            // Neither and both are refused engine-side, in the one place the
-            // rule is written; forwarding both fields keeps the wheel from
-            // becoming a second spelling of it that can drift.
-            let vertex_spirv_hex = vertex_spirv.map(encode_lowercase_hex).unwrap_or_default();
-            let fragment_spirv_hex = fragment_spirv.map(encode_lowercase_hex).unwrap_or_default();
-            let (kernel_id, reflected_binding_kinds) = exchange_client.register_graphics_kernel(
-                python,
-                &HelperProcessGraphicsKernelRegistration {
-                    label,
-                    vertex_source: vertex_source.unwrap_or_default(),
-                    vertex_spirv_hex: &vertex_spirv_hex,
-                    vertex_entry_point,
-                    fragment_source: fragment_source.unwrap_or_default(),
-                    fragment_spirv_hex: &fragment_spirv_hex,
-                    fragment_entry_point,
-                    push_constant_size,
-                    declared_bindings: &declared,
-                    samplers: &wire_samplers,
-                    pipeline_state: &pipeline_state,
-                },
-            )?;
-            return Ok(PythonGraphicsKernel {
-                kernel_id,
-                push_constant_size,
-                reflected_binding_kinds,
-                helper_process_exchange_client: Arc::clone(exchange_client),
-            });
-        }
-        let _ = (
-            python,
+        raised_while_a_frame_runs(CallTooSlowForAFrame::CreatesAKernel, CREATE_GRAPHICS_KERNEL)?;
+        let arguments = GraphicsKernelArguments {
             color_attachment_formats,
             vertex_source,
             vertex_spirv,
@@ -201,7 +138,20 @@ impl PythonGpuContextFullAccess {
             depth_test,
             depth_write,
             samplers,
-        );
+        };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(exchange_client) = &self.helper_process_exchange_client {
+            let op = arguments.registration_op(python)?;
+            let (kernel_id, reflected_binding_kinds) =
+                exchange_client.registered_graphics_kernel(python, &op)?;
+            return Ok(PythonGraphicsKernel {
+                kernel_id,
+                push_constant_size,
+                reflected_binding_kinds,
+                helper_process_exchange_client: Arc::clone(exchange_client),
+            });
+        }
+        let _ = (python, arguments);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 

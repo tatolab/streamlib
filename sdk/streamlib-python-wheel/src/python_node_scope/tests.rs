@@ -691,3 +691,22 @@ scope.close()
 "#
     ));
 }
+
+/// Fail-without-fix: drop the graphics kernel's own fix and its refusal names only a computed
+/// value, which cannot build a kernel the frame learns it needs as it runs.
+#[test]
+fn a_graphics_kernel_created_in_a_frame_is_pointed_at_the_request_built_off_it() {
+    let words =
+        super::calls_refused_in_a_frame::python_words_of(&streamlib_scope::CallRefusedInAFrame {
+            does: streamlib_scope::CallTooSlowForAFrame::CreatesAKernel,
+            call: crate::python_node_context::CREATE_GRAPHICS_KERNEL.to_owned(),
+        });
+    assert!(words.contains("computed(lambda"), "{words}");
+    assert!(words.contains("request_graphics_kernel(…)"), "{words}");
+    let compute =
+        super::calls_refused_in_a_frame::python_words_of(&streamlib_scope::CallRefusedInAFrame {
+            does: streamlib_scope::CallTooSlowForAFrame::CreatesAKernel,
+            call: "create_compute_kernel".to_owned(),
+        });
+    assert!(!compute.contains("request_graphics_kernel"), "{compute}");
+}

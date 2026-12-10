@@ -93,6 +93,7 @@ from ._built_in_nodes import TensorToAudio as TensorToAudio
 from ._built_in_nodes import TensorToTexture as TensorToTexture
 from ._built_in_nodes import TextureFormatConvert as TextureFormatConvert
 from ._built_in_nodes import TextureToTensor as TextureToTensor
+from ._gpu_kernel_request_protocol import GraphicsKernelRequest as GraphicsKernelRequest
 from ._gpu_protocols import AccelerationStructureHandle as AccelerationStructureHandle
 from ._gpu_protocols import ComputeKernel as ComputeKernel
 from ._gpu_protocols import GeometryBuffer as GeometryBuffer
@@ -219,6 +220,7 @@ __all__ = [
     "GpuSurfaceHandle",
     "GraphicsDrawBatch",
     "GraphicsKernel",
+    "GraphicsKernelRequest",
     "IOSurfaceMachPortExport",
     "TextureToWrite",
     "IntegerToBoolean",
