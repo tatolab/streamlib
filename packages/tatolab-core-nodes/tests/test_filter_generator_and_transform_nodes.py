@@ -65,6 +65,12 @@ def test_film_finish_starts_with_its_vignette_and_grain_off():
     assert the_input(FilmFinish, "grain_amount")["pin_default"] == 0.0
 
 
+def test_film_finish_seeds_its_grain_from_each_frames_own_time_at_film_rate():
+    assert the_input(FilmFinish, "grain_rate")["pin_default"] == 24.0
+    assert not [port for port in FilmFinish.__tatolab_node_input_ports__ if port["name"] == "time"]
+    assert "floor(image.time * max(grain_rate, 0.0))" in FilmFinish.__tatolab_node_shader_source__
+
+
 def test_film_finish_darkens_its_corners_as_vignette_does():
     def shade_body(declared: Any, node_name: str) -> str:
         source = declared.__tatolab_node_shader_source__

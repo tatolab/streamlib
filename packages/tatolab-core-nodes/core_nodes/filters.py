@@ -161,7 +161,7 @@ def Vignette(  # noqa: N802
 
 @node.meta(
     category="Filters",
-    description="Give a picture a filmed feel: darken its corners with vignette_amount and add moving grain with grain_amount. Both start off, leaving the picture as it was. Wire a Timer into time so the grain moves.",
+    description="Give a picture a filmed feel: darken its corners with vignette_amount and add moving grain with grain_amount. Both start off, leaving the picture as it was. The grain changes grain_rate times a second, by each frame's own time: 24 reads as film, 60 changes it every frame.",
 )
 @node.shader(
     vignette_shade_function("FilmFinish")
@@ -184,7 +184,7 @@ float FilmFinish_grain(float2 uv, float grain_size, float frame)
     return lerp(near, far, within.y) - 0.5;
 }
 
-float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, float vignette_softness, float grain_amount, float grain_size, float time)
+float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, float vignette_softness, float grain_amount, float grain_size, float grain_rate)
 {
     float3 color = image.pixel.rgb;
     if (vignette_amount > 0.0)
@@ -195,7 +195,7 @@ float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, 
     {
         float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
         float midtones = 1.0 - abs(saturate(luma) * 2.0 - 1.0) * 0.6;
-        color += FilmFinish_grain(image.uv, grain_size, floor(time * 60.0)) * grain_amount * midtones;
+        color += FilmFinish_grain(image.uv, grain_size, floor(image.time * max(grain_rate, 0.0))) * grain_amount * midtones;
     }
     return float4(color, image.pixel.a);
 }
@@ -208,7 +208,7 @@ def FilmFinish(  # noqa: N802
     vignette_softness: float = 0.5,
     grain_amount: float = 0.0,
     grain_size: float = 1.0,
-    time: float = 0.0,
+    grain_rate: float = 24.0,
 ) -> Texture: ...
 
 
