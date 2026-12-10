@@ -75,9 +75,13 @@ def load_node_class(import_path: str) -> type:
         try:
             resolved = getattr(resolved, attribute_name)
         except AttributeError as missing:
+            # A module that says why a name is gone, such as a node it retired naming what
+            # replaced it, is quoted; Python's own words add nothing.
+            why = str(missing)
+            said = "" if why.endswith(f"has no attribute {attribute_name!r}") else f": {why}"
             raise HelperProcessProtocolError(
                 f"{import_path!r} does not resolve: {walked} has no attribute "
-                f"{attribute_name!r}"
+                f"{attribute_name!r}{said}"
             ) from missing
         walked = f"{walked}.{attribute_name}"
     return resolved

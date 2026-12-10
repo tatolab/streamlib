@@ -16,7 +16,7 @@ A blur added back on top makes it glow. Nothing leaves the GPU.
 | `estimate_depth` | `EstimateDepth` (`tatolab-ai`) | How far each pixel is (`depth`), from the small model at 518. |
 | `segment_body_parts` | `SegmentBodyParts` (`tatolab-ai`) | A mask of you (`person`). |
 | `depth_to_points` | `DepthToPoints` (core nodes) | Draws a point for each pixel inside the mask, at its depth and in the camera's colour (`points`), up to 400,000 points a frame: a 1080p picture gets one point for every 3×3 pixels. It leaves out points on a sharp depth edge (`edge_cut` 0.05), and looks at the cloud from a virtual camera turned by `orbit` and `tilt`. |
-| `black_backdrop` | `Level` (core nodes) | The camera at contrast 0 and brightness -0.5: a black frame the size of the camera's. |
+| `black_backdrop` | `SolidColor` (core nodes) | A black frame at 1920×1080, the size the camera sends unless set. |
 | `points_on_black` | `Over` (core nodes) | The points over the black frame. |
 | `blur` | `Blur` (core nodes) | Blurs that by `radius` 0.03. |
 | `glow` | `BlendAdd` (core nodes) | Adds the blur back over the points, at `amount` 1.0. |
@@ -24,9 +24,9 @@ A blur added back on top makes it glow. Nothing leaves the GPU.
 
 The links:
 
-- `camera.video` goes to `estimate_depth.video`, `segment_body_parts.video`, `depth_to_points.colour` and `black_backdrop.image`.
+- `camera.video` goes to `estimate_depth.video`, `segment_body_parts.video` and `depth_to_points.colour`.
 - `estimate_depth.depth` goes to `depth_to_points.depth`, and `segment_body_parts.person` to `depth_to_points.mask`.
-- `depth_to_points.points` goes to `points_on_black.foreground` and `glow.a`, and `black_backdrop.result` to `points_on_black.background`.
+- `depth_to_points.points` goes to `points_on_black.foreground` and `glow.a`, and `black_backdrop.image` to `points_on_black.background`.
 - `points_on_black.result` goes to `blur.image`, `blur.result` to `glow.b`, and `glow.result` to `preview.video`.
 
 ## Run it

@@ -238,13 +238,13 @@
       },
       "target": {
         "node": "d9ca7a7f-f68f-50a4-b4af-1769e9fecb09",
-        "port": "image"
+        "port": "video"
       }
     },
     {
       "source": {
         "node": "d9ca7a7f-f68f-50a4-b4af-1769e9fecb09",
-        "port": "result"
+        "port": "graded"
       },
       "target": {
         "node": "3e35c490-fa67-571b-bf15-3b0a7928c173",
@@ -631,7 +631,7 @@
     {
       "id": "d9ca7a7f-f68f-50a4-b4af-1769e9fecb09",
       "name": "colour",
-      "type": "imports/core-nodes/core_nodes.color:HsvAdjust",
+      "type": "imports/core-nodes/core_nodes.colour_grade:ColourGrade",
       "studio": {
         "contract": 1,
         "position": [
@@ -639,10 +639,7 @@
           0
         ]
       },
-      "input_values": {
-        "hue_shift": 0.0,
-        "value": 1.0
-      }
+      "input_values": {}
     },
     {
       "id": "3e35c490-fa67-571b-bf15-3b0a7928c173",

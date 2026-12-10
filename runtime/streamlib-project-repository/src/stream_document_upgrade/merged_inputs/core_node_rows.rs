@@ -9,27 +9,6 @@ use super::{MergedInput, MergedInto, MergedPart};
 
 /// Each input of a node type that became one input.
 pub(in crate::stream_document_upgrade) const MERGED_INPUTS: &[MergedInput] = &[
-    // Tint's three numbers, one Color with the alpha it never had.
-    MergedInput {
-        node_type: "core_nodes.color:Tint",
-        input: "color",
-        merged_into: MergedInto::Color,
-        parts: &[
-            MergedPart::FedBy {
-                old_input: "red",
-                default: 1.0,
-            },
-            MergedPart::FedBy {
-                old_input: "green",
-                default: 0.5,
-            },
-            MergedPart::FedBy {
-                old_input: "blue",
-                default: 0.2,
-            },
-            MergedPart::Fixed(1.0),
-        ],
-    },
     // Duotone's shadow and highlight colours, three numbers each.
     MergedInput {
         node_type: "core_nodes.color:Duotone",
