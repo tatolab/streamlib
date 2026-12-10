@@ -100,6 +100,20 @@ impl TextureRegistration {
         &self.host_inner().texture
     }
 
+    /// Whether another process may import the texture: none can a depth texture, a mip chain,
+    /// a cube or a volume, which stay in the process that allocates them, nor a null handle.
+    pub(crate) fn may_cross_a_process(&self) -> bool {
+        if self.handle.is_null() {
+            return false;
+        }
+        let texture = &self.host_inner().texture;
+        !crate::core::rhi::texture_never_crosses_a_process(
+            texture.format(),
+            texture.mip_level_count(),
+            texture.shape(),
+        )
+    }
+
     /// Last-known `VkImageLayout` the texture is in.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn current_layout(&self) -> VulkanLayout {
