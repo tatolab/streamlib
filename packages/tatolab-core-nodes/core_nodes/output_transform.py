@@ -24,21 +24,20 @@ from tatolab.stream import (
     Label,
     NodeOutputTextureRing,
     OutputPin,
+    RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Texture,
     TexturePixelFormats,
-    TextureToWrite,
     node,
 )
 
+from tatolab.stream.colour_config import FollowedColourConfig
+
 from . import ocio_transform
 
-__all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform", "STUDIO_CONFIG"]
+__all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform"]
 
-#: The config the transform is written from: OCIO's built-in ACES studio config, at the version
-#: the runtime names colour spaces by, so a newer OCIO changes no picture.
-STUDIO_CONFIG = "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6"
 DEFAULT_DISPLAY = "sRGB - Display"
 DEFAULT_VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
 #: The colour space a picture that names none is read as: Scene Render's working space.
@@ -83,7 +82,7 @@ def display_colour(config: Any, display: str, view: str) -> ColorInfo:
     category="Color",
     description=(
         "Take a scene-linear picture to a display: the light a renderer or a camera's footage "
-        "holds, through a view of OCIO's ACES studio config, into an 8-bit picture for a "
+        "holds, through a view of the project's OCIO config, into an 8-bit picture for a "
         "screen. OpenColorIO writes the shader. Link Scene Render's `scene_linear` to "
         "`picture`.\n\n"
         "The picture names the colour space it is in, and the transform converts from there; "
@@ -93,6 +92,8 @@ def display_colour(config: Any, display: str, view: str) -> ColorInfo:
         "as it is.\n\n"
         "The picture's colour is read as premultiplied by its alpha, as Scene Render writes it: "
         "each pixel is transformed as the colour it is of, and its coverage kept.\n\n"
+        "The config is the project's, OCIO's ACES studio config unless the project names "
+        "another, followed as soon as the project names a new one or its file changes.\n\n"
         "A new colour space, display or view builds its transform off the frame, and nothing is "
         "handed on until it is ready."
     ),
@@ -100,6 +101,7 @@ def display_colour(config: Any, display: str, view: str) -> ColorInfo:
 @node(execution="reactive")
 def OutputTransform(
     *,
+    ctx: RuntimeContextFullAccess,
     picture: InputPin[
         Annotated[
             Texture,
@@ -126,31 +128,33 @@ def OutputTransform(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Takes each frame of `picture` to `display` through `view` into `displayed`, once the
     transform from the colour space the frame names is built."""
-    config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
+    followed = FollowedColourConfig(ctx.stream_project_directory)
     transforms = ocio_transform.TransformsDrawnFromTheFrame(
         "Output transform", DISPLAY_FORMAT, "output-transform", MOST_TRANSFORMS_KEPT
     )
     output_ring = NodeOutputTextureRing(DISPLAY_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
 
-    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+    def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = picture.read()
         if frame is None:
             return
+        try:
+            config_known_by, config = followed.opened()
+        except ValueError as why:
+            transforms.report_why_nothing_is_handed_on(frame_ctx, str(why))
+            return
         space, wanted_display, wanted_view = frame.colour.space or UNNAMED_PICTURE_SPACE, display.get(), view.get()
         ready = transforms.ready_transform(
-            ctx,
-            (space, wanted_display, wanted_view),
+            frame_ctx,
+            (config_known_by, space, wanted_display, wanted_view),
             config,
             lambda: (display_view_transform(config, space, wanted_display, wanted_view), ""),
             f"its transform to {wanted_display} through {wanted_view} is still being built",
         )
         if ready is None:
             return
-        output = output_ring.next_texture_for_this_frame(ctx.gpu_limited_access, frame.width, frame.height)
-        transforms.draw(ctx, ready[0], frame, output, "output transform")
-        displayed.write(
-            TextureToWrite.of_texture(output, display_colour(config, wanted_display, wanted_view)),
-            timestamp_ns=frame.timestamp_ns,
-        )
+        output = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
+        transforms.draw(frame_ctx, ready[0], frame, output, "output transform")
+        transforms.hand_on(displayed, output, display_colour(config, wanted_display, wanted_view), frame.timestamp_ns)
 
     return each_frame

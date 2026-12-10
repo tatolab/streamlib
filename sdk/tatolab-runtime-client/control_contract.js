@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 6;
 
-export const CONTROL_CONTRACT_REVISION = 16;
+export const CONTROL_CONTRACT_REVISION = 17;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -47,6 +47,8 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "rename_project",
   "set_project_description",
   "set_project_cover",
+  "set_project_colour_config",
+  "list_colour_config",
   "duplicate_project",
   "delete_project",
   "list_assets",
@@ -99,6 +101,8 @@ export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([
   "list_audio_capture_devices",
   "list_video_capture_devices",
   "graph",
+  "set_project_colour_config",
+  "list_colour_config",
   "read_project_changes",
   "create_node_ui_element",
   "check_project_code",

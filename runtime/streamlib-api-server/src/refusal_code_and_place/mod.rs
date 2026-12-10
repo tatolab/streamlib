@@ -127,6 +127,7 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::BlankProjectName
             | ProjectRepositoryRefusal::BlankNodeTypeMovedIntoAGroup
             | ProjectRepositoryRefusal::NodeTypeGroupIsNotAPath { .. }
+            | ProjectRepositoryRefusal::ColourConfigIsNotInsideTheProject { .. }
             | ProjectRepositoryRefusal::CoverIsNotAMediaAsset { .. }
             | ProjectRepositoryRefusal::AssetIsTheProjectCover(_)
             | ProjectRepositoryRefusal::DuplicateIntoAnExistingPath { .. }

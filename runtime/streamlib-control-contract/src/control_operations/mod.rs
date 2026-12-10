@@ -26,13 +26,13 @@ use crate::control_operation_requests::{
     RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
     RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
     SetAssetSettingsRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
-    SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectCoverRequest,
-    SetProjectDescriptionRequest, SetStreamClockScaleRequest, SetStreamDisplayNameRequest,
-    SetStreamTimeHeldRequest, SetStudioFieldsRequest, SubscribeInputValueChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeStreamActionChangesRequest, SubscribeStreamGraphChangesRequest, TransactRequest,
-    UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyStreamRequest,
-    WriteProjectFileRequest,
+    SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectColourConfigRequest,
+    SetProjectCoverRequest, SetProjectDescriptionRequest, SetStreamClockScaleRequest,
+    SetStreamDisplayNameRequest, SetStreamTimeHeldRequest, SetStudioFieldsRequest,
+    SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
+    SubscribeStreamGraphChangesRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
+    UpdateDependencyRequest, UseDependencyStreamRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_streams;
@@ -71,9 +71,9 @@ pub use project_files_and_views::{
     ListProjectNodeUiElements, ListProjectViews, OpenViewer, ReadProjectFile, WriteProjectFile,
 };
 pub use project_lifecycle::{
-    CloseProject, CreateProject, DeleteProject, DuplicateProject, ImportProject, ListSamples,
-    OpenProject, ReloadProject, RemoveProject, RenameProject, SetProjectCover,
-    SetProjectDescription,
+    CloseProject, CreateProject, DeleteProject, DuplicateProject, ImportProject, ListColourConfig,
+    ListSamples, OpenProject, ReloadProject, RemoveProject, RenameProject, SetProjectColourConfig,
+    SetProjectCover, SetProjectDescription,
 };
 pub use stream_actions::{
     CancelStreamAction, DescribeStreamAction, SetStreamClockScale, SetStreamTimeHeld,
@@ -84,7 +84,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 6;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 16;
+pub const CONTROL_CONTRACT_REVISION: u32 = 17;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -138,6 +138,8 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<RenameProject>(),
     ControlOperationDeclaration::of::<SetProjectDescription>(),
     ControlOperationDeclaration::of::<SetProjectCover>(),
+    ControlOperationDeclaration::of::<SetProjectColourConfig>(),
+    ControlOperationDeclaration::of::<ListColourConfig>(),
     ControlOperationDeclaration::of::<DuplicateProject>(),
     ControlOperationDeclaration::of::<DeleteProject>(),
     ControlOperationDeclaration::of::<ListAssets>(),
@@ -264,6 +266,10 @@ pub enum ControlOperationCall {
     SetProjectDescription(SetProjectDescriptionRequest),
     /// A `set_project_cover` call.
     SetProjectCover(SetProjectCoverRequest),
+    /// A `set_project_colour_config` call.
+    SetProjectColourConfig(SetProjectColourConfigRequest),
+    /// A `list_colour_config` call.
+    ListColourConfig(OneProjectByItsDirectoryRequest),
     /// A `duplicate_project` call.
     DuplicateProject(DuplicateProjectRequest),
     /// A `delete_project` call.
@@ -497,6 +503,12 @@ impl ControlOperationCall {
             SetProjectCover::METHOD_NAME => {
                 the_request_of::<SetProjectCover>(params).map(Self::SetProjectCover)
             }
+            SetProjectColourConfig::METHOD_NAME => {
+                the_request_of::<SetProjectColourConfig>(params).map(Self::SetProjectColourConfig)
+            }
+            ListColourConfig::METHOD_NAME => {
+                the_request_of::<ListColourConfig>(params).map(Self::ListColourConfig)
+            }
             DuplicateProject::METHOD_NAME => {
                 the_request_of::<DuplicateProject>(params).map(Self::DuplicateProject)
             }
@@ -662,6 +674,8 @@ impl ControlOperationCall {
             Self::RenameProject(_) => RenameProject::METHOD_NAME,
             Self::SetProjectDescription(_) => SetProjectDescription::METHOD_NAME,
             Self::SetProjectCover(_) => SetProjectCover::METHOD_NAME,
+            Self::SetProjectColourConfig(_) => SetProjectColourConfig::METHOD_NAME,
+            Self::ListColourConfig(_) => ListColourConfig::METHOD_NAME,
             Self::DuplicateProject(_) => DuplicateProject::METHOD_NAME,
             Self::DeleteProject(_) => DeleteProject::METHOD_NAME,
             Self::ListAssets(_) => ListAssets::METHOD_NAME,

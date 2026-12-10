@@ -15,6 +15,7 @@ pub(crate) mod node_interpreter_shutdown_ladder;
 pub(crate) mod node_interpreter_spawn_host;
 mod open_iceoryx2_service_op;
 mod prepare_node_op;
+pub(crate) mod project_colour_config_listed_in_the_projects_interpreter;
 pub(crate) mod project_node_types_listed_from_source;
 pub(crate) mod python_node_declaration;
 pub(crate) mod python_node_declarations_checked_in_the_projects_interpreter;

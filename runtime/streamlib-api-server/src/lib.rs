@@ -18,6 +18,7 @@ mod control_operations_on_project_files;
 mod control_operations_on_project_node_types;
 mod control_operations_on_project_views;
 mod control_operations_on_stream_graph_history;
+mod control_operations_on_the_projects_colour_config;
 #[cfg(test)]
 mod control_plane_stub_support;
 mod control_rest_adapter;

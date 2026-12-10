@@ -3365,8 +3365,8 @@ export interface RenameProjectRequest {
 }
 
 /**
- * The result of `rename_project`, `set_project_description` and `set_project_cover`: how
- * people see the project after the transaction.
+ * The result of `rename_project`, `set_project_description`, `set_project_cover` and
+ * `set_project_colour_config`: how people see the project after the transaction.
  */
 export interface ProjectSettingsTransactionToolResult {
   /**
@@ -3385,6 +3385,10 @@ export interface ProjectSettingsTransactionToolResult {
    * The image asset the project is shown by, by its UUID, `null` for no cover.
    */
   project_cover?: string | null;
+  /**
+   * The OpenColorIO config the project names, `null` for OCIO's ACES studio config.
+   */
+  project_colour_config?: string | null;
   /**
    * The transaction's UUID.
    */
@@ -3437,6 +3441,110 @@ export interface SetProjectCoverRequest {
    * A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.
    */
   idempotency_key?: string | null;
+}
+
+/**
+ * `set_project_colour_config`'s params.
+ */
+export interface SetProjectColourConfigRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json` and its stream assets' graph documents.
+   */
+  project_directory: string;
+  /**
+   * The OpenColorIO config the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in configs by its `ocio://` name, such as `ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6`, or a config file by its path inside the project, such as `colour/config.ocio`; `null` or blank takes OCIO's ACES studio config again.
+   */
+  config?: string | null;
+  /**
+   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   */
+  author?: ProjectTransactionAuthorArgument | null;
+  /**
+   * A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.
+   */
+  idempotency_key?: string | null;
+}
+
+/**
+ * The `list_colour_config` tool's result: what the OpenColorIO config a project takes its
+ * colour from offers, by name.
+ */
+export interface ListColourConfigToolResult {
+  /**
+   * The config the project names, or OCIO's ACES studio config by its `ocio://` name where it
+   * names none.
+   */
+  config: string;
+  /**
+   * The display a picture is shown on unless a node names another.
+   */
+  default_display: string;
+  /**
+   * The view onto the default display unless a node names another.
+   */
+  default_view: string;
+  /**
+   * Each colour space, in the config's order.
+   */
+  colour_spaces: Array<ColourSpaceInAColourConfig>;
+  /**
+   * Each display, with the views onto it.
+   */
+  displays: Array<DisplayInAColourConfig>;
+  /**
+   * Each look.
+   */
+  looks: Array<LookInAColourConfig>;
+}
+
+/**
+ * One colour space of an OpenColorIO config.
+ */
+export interface ColourSpaceInAColourConfig {
+  /**
+   * Its name, as a picture names its colour space and a Colour transform takes it.
+   */
+  name: string;
+  /**
+   * The family the config files it under, such as `ACES` or `Utility`; may be empty.
+   */
+  family: string;
+  /**
+   * How its values are encoded, such as `scene-linear`, `log` or `sdr-video`; may be empty.
+   */
+  encoding: string;
+  /**
+   * The other names the config knows it by.
+   */
+  aliases: Array<string>;
+}
+
+/**
+ * One display of an OpenColorIO config.
+ */
+export interface DisplayInAColourConfig {
+  /**
+   * Its name, as Output transform and Colour transform take it.
+   */
+  name: string;
+  /**
+   * The views onto it, by name, the default first.
+   */
+  views: Array<string>;
+}
+
+/**
+ * One look of an OpenColorIO config.
+ */
+export interface LookInAColourConfig {
+  /**
+   * Its name, as Colour transform takes it.
+   */
+  name: string;
+  /**
+   * The colour space it is applied in.
+   */
+  process_space: string;
 }
 
 /**
@@ -6774,6 +6882,11 @@ export interface ControlContractComponents {
   ProjectSettingsTransactionToolResult: ProjectSettingsTransactionToolResult;
   SetProjectDescriptionRequest: SetProjectDescriptionRequest;
   SetProjectCoverRequest: SetProjectCoverRequest;
+  SetProjectColourConfigRequest: SetProjectColourConfigRequest;
+  ListColourConfigToolResult: ListColourConfigToolResult;
+  ColourSpaceInAColourConfig: ColourSpaceInAColourConfig;
+  DisplayInAColourConfig: DisplayInAColourConfig;
+  LookInAColourConfig: LookInAColourConfig;
   DuplicateProjectRequest: DuplicateProjectRequest;
   DuplicateProjectToolResult: DuplicateProjectToolResult;
   DeleteProjectToolResult: DeleteProjectToolResult;
@@ -7373,6 +7486,28 @@ export interface ControlOperations {
     result: ProjectSettingsTransactionToolResult;
   };
   /**
+   * Name the OpenColorIO config a project takes its colour from, or take OCIO's ACES studio config again, as one transaction on its history.
+   *
+   * Name the OpenColorIO config the project takes its colour spaces, displays, views and looks from, as one transaction by `author` on its history that undoes like any edit: its `colour_config` in `tatolab-project.json`, one of OCIO's built-in configs by its `ocio://` name or a config file by its path inside the project; `null` or blank takes OCIO's ACES studio config again. Every running Colour transform and Output transform of the project that names no config of its own draws with the new one from its next frame, without restarting; one whose config does not open says why and hands nothing on. `list_colour_config` answers what the config offers. Answers how people see the project now, with `project_colour_config`, the `transaction` and the `commit`. Refused for a path that leaves the project or names no file in it.
+   *
+   * Since contract version 6, experimental.
+   */
+  set_project_colour_config: {
+    params: SetProjectColourConfigRequest;
+    result: ProjectSettingsTransactionToolResult;
+  };
+  /**
+   * List the colour spaces, displays, views and looks of the OpenColorIO config a project takes its colour from.
+   *
+   * List what the OpenColorIO config the project takes its colour from offers, read in the project's own interpreter: `config`, the config the project names with `set_project_colour_config` or OCIO's ACES studio config by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, its `family` (such as `ACES` or `Utility`), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the config does not open, such as a config file that is not one, or where the project's interpreter cannot run.
+   *
+   * Since contract version 6, experimental.
+   */
+  list_colour_config: {
+    params: OneProjectByItsDirectoryRequest;
+    result: ListColourConfigToolResult;
+  };
+  /**
    * Duplicate a project into a folder that does not exist yet, as a project of its own.
    *
    * Duplicate a project into `into`, a folder that does not exist yet, as a project of its own: every file a copy of it carries, its `imports/` included, and its whole history, so its edits can still be undone in the copy, under a new project UUID and the name `<name> copy`, the duplicate recorded as a commit on its history by `author`. Its `.venv` and the rest of its `.tatolab/` stay behind, and the duplicate is not opened: `open_project` opens it. Answers the duplicate's `project_directory`, `project`, `project_name` and `commit`. Refused, nothing left at `into`, for a relative `into`, one that exists, and one inside the project.
@@ -7880,7 +8015,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 16;
+export declare const CONTROL_CONTRACT_REVISION: 17;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

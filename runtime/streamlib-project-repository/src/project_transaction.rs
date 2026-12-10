@@ -130,6 +130,10 @@ pub enum ProjectSettingsAction {
         node_type: String,
         group: Option<String>,
     },
+    /// Take the project's colour spaces, displays, views and looks from the OpenColorIO config
+    /// `config`, a built-in one by its `ocio://` name or a file by its path inside the project,
+    /// or with `None` from OCIO's ACES studio config.
+    SetProjectColourConfig { config: Option<String> },
 }
 
 #[cfg(feature = "history")]
@@ -159,6 +163,12 @@ impl ProjectSettingsAction {
                     from: project_file.node_type_groups.get(&node_type).cloned(),
                     node_type,
                     to: group,
+                }
+            }
+            Self::SetProjectColourConfig { config } => {
+                ProjectSettingsOperation::SetProjectColourConfig {
+                    from: project_file.colour_config.clone(),
+                    to: config,
                 }
             }
         }
@@ -548,6 +558,12 @@ pub enum ProjectSettingsOperation {
         from: Option<String>,
         to: Option<String>,
     },
+    /// The OpenColorIO config the project takes its colour from went from `from` to `to`,
+    /// `None` for OCIO's ACES studio config.
+    SetProjectColourConfig {
+        from: Option<String>,
+        to: Option<String>,
+    },
 }
 
 impl ProjectSettingsOperation {
@@ -568,6 +584,9 @@ impl ProjectSettingsOperation {
                 from: to,
                 to: from,
             },
+            Self::SetProjectColourConfig { from, to } => {
+                Self::SetProjectColourConfig { from: to, to: from }
+            }
         }
     }
 
@@ -588,6 +607,7 @@ impl ProjectSettingsOperation {
                     project_file.node_type_groups.remove(node_type);
                 }
             },
+            Self::SetProjectColourConfig { to, .. } => project_file.colour_config = to.clone(),
         }
     }
 
@@ -599,6 +619,7 @@ impl ProjectSettingsOperation {
             Self::SetProjectDescription { .. } => "set_project_description".to_owned(),
             Self::SetProjectCover { .. } => "set_project_cover".to_owned(),
             Self::SetNodeTypeGroup { node_type, .. } => format!("set_node_type_group {node_type}"),
+            Self::SetProjectColourConfig { .. } => "set_project_colour_config".to_owned(),
         }
     }
 }

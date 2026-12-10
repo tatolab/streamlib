@@ -188,6 +188,7 @@ impl ProjectWithGraphDocuments {
             created_with_runtime: None,
             dependencies: Vec::new(),
             node_type_groups: Default::default(),
+            colour_config: None,
         };
         std::fs::write(
             project_directory.join(PROJECT_FILE_NAME),

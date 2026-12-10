@@ -39,6 +39,11 @@ pub struct TatolabProjectFile {
     /// another, as `Effects/Stylize`. Display only; it never changes what a node does.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub node_type_groups: BTreeMap<String, String>,
+    /// The OpenColorIO config the project's colour nodes take their colour spaces, displays,
+    /// views and looks from: one of OCIO's built-in configs by its `ocio://` name, or a config
+    /// file by its path inside the project. With none, OCIO's ACES studio config.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour_config: Option<String>,
 }
 
 /// Another project copied whole into `imports/<folder>/` and referenced there.
@@ -71,6 +76,7 @@ impl TatolabProjectFile {
             created_with_runtime: Some(THIS_RUNTIME_VERSION.to_owned()),
             dependencies: Vec::new(),
             node_type_groups: BTreeMap::new(),
+            colour_config: None,
         }
     }
 
@@ -108,6 +114,24 @@ impl TatolabProjectFile {
     /// them blank, as `Effects/Stylize`.
     pub fn is_a_node_type_group(group: &str) -> bool {
         group.split('/').all(|name| !name.trim().is_empty())
+    }
+
+    /// Whether `config` can name a project's OpenColorIO config: one of OCIO's built-in configs
+    /// by its `ocio://` name, or a relative path that stays inside the project, as
+    /// `colour/config.ocio`. Whether a file is there is not asked: the project's colour nodes
+    /// say so while it is missing.
+    pub fn is_a_colour_config_name(config: &str) -> bool {
+        if let Some(built_in) = config.strip_prefix("ocio://") {
+            return !built_in.trim().is_empty();
+        }
+        let path = std::path::Path::new(config);
+        !config.trim().is_empty()
+            && path.components().all(|component| {
+                matches!(
+                    component,
+                    std::path::Component::Normal(_) | std::path::Component::CurDir
+                )
+            })
     }
 
     /// The file's canonical bytes, as the runtime writes and history records them.
@@ -158,5 +182,54 @@ mod tests {
         let refusal =
             TatolabProjectFile::read_from_project_directory(project_directory.path()).unwrap_err();
         assert!(refusal.to_string().contains("colour"), "{refusal}");
+    }
+
+    #[test]
+    fn a_colour_config_is_a_built_in_by_its_ocio_name_or_a_path_inside_the_project() {
+        for named in [
+            "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6",
+            "colour/config.ocio",
+            "./config.ocio",
+        ] {
+            assert!(
+                TatolabProjectFile::is_a_colour_config_name(named),
+                "{named}"
+            );
+        }
+        for refused in [
+            "",
+            "  ",
+            "ocio://",
+            "../elsewhere.ocio",
+            "/etc/config.ocio",
+            "colour/../../x.ocio",
+        ] {
+            assert!(
+                !TatolabProjectFile::is_a_colour_config_name(refused),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_colour_config_is_written_only_when_named_and_read_back() {
+        let mut project_file = TatolabProjectFile::of_a_new_project("robot-cell");
+        let unnamed = String::from_utf8(project_file.canonical_bytes().unwrap()).unwrap();
+        assert!(!unnamed.contains("colour_config"), "{unnamed}");
+
+        project_file.colour_config = Some("colour/config.ocio".to_owned());
+        let project_directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            project_directory.path().join(PROJECT_FILE_NAME),
+            project_file.canonical_bytes().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            TatolabProjectFile::read_from_project_directory(project_directory.path())
+                .unwrap()
+                .colour_config
+                .as_deref(),
+            Some("colour/config.ocio")
+        );
     }
 }

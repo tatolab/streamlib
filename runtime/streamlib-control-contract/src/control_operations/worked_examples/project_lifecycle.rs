@@ -60,6 +60,20 @@ pub(in crate::control_operations) const SET_PROJECT_COVER: ControlOperationExamp
         refusal: None,
     };
 
+pub(in crate::control_operations) const SET_PROJECT_COLOUR_CONFIG: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "project_directory": PROJECT_DIRECTORY, "config": "colour/config.ocio" }),
+        answer: None,
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const LIST_COLOUR_CONFIG: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "project_directory": PROJECT_DIRECTORY }),
+        answer: None,
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const DUPLICATE_PROJECT: ControlOperationExample =
     ControlOperationExample {
         params: || {

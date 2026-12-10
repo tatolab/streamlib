@@ -327,6 +327,15 @@ fn refuse_project_settings_the_project_cannot_hold(
             });
         }
     }
+    if let Some(config) = &project_file.colour_config
+        && !TatolabProjectFile::is_a_colour_config_name(config)
+    {
+        return Err(
+            ProjectRepositoryRefusal::ColourConfigIsNotInsideTheProject {
+                config: config.clone(),
+            },
+        );
+    }
     let Some(cover) = project_file.cover else {
         return Ok(());
     };

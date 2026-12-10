@@ -3,8 +3,9 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CreateProjectToolResult, DeleteProjectToolResult, DuplicateProjectToolResult,
-    ImportProjectToolResult, ListSamplesToolResult, ProjectSettingsTransactionToolResult,
-    ProjectStreamActionQueuedToolResult, RemoveProjectToolResult,
+    ImportProjectToolResult, ListColourConfigToolResult, ListSamplesToolResult,
+    ProjectSettingsTransactionToolResult, ProjectStreamActionQueuedToolResult,
+    RemoveProjectToolResult,
 };
 
 use super::EVERY_SURFACE;
@@ -17,7 +18,7 @@ use crate::control_operation::{
 use crate::control_operation_requests::{
     CreateProjectRequest, DuplicateProjectRequest, ImportProjectRequest, ListSamplesRequest,
     OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest, RenameProjectRequest,
-    SetProjectCoverRequest, SetProjectDescriptionRequest,
+    SetProjectColourConfigRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
 };
 
 /// `open_project`: queue the open of a project: its streams are loaded running.
@@ -154,6 +155,47 @@ impl ControlOperation for SetProjectCover {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_PROJECT_COVER);
+}
+
+/// `set_project_colour_config`: name the OpenColorIO config a project takes its colour from, or
+/// take OCIO's ACES studio config again, as one transaction on its history.
+pub struct SetProjectColourConfig;
+
+impl ControlOperation for SetProjectColourConfig {
+    type Request = SetProjectColourConfigRequest;
+    type Result = ProjectSettingsTransactionToolResult;
+    const METHOD_NAME: &'static str = "set_project_colour_config";
+    const ONE_LINE_DOC: &'static str = "Name the OpenColorIO config a project takes its colour from, or take OCIO's ACES studio config again, as one transaction on its history.";
+    const AGENT_USAGE_NOTE: &'static str = "Name the OpenColorIO config the project takes its colour spaces, displays, views and looks from, as one transaction by `author` on its history that undoes like any edit: its `colour_config` in `tatolab-project.json`, one of OCIO's built-in configs by its `ocio://` name or a config file by its path inside the project; `null` or blank takes OCIO's ACES studio config again. Every running Colour transform and Output transform of the project that names no config of its own draws with the new one from its next frame, without restarting; one whose config does not open says why and hands nothing on. `list_colour_config` answers what the config offers. Answers how people see the project now, with `project_colour_config`, the `transaction` and the `commit`. Refused for a path that leaves the project or names no file in it.";
+    const SINCE_CONTRACT_VERSION: u32 = 6;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> =
+        Some(worked_examples::SET_PROJECT_COLOUR_CONFIG);
+}
+
+/// `list_colour_config`: the colour spaces, displays, views and looks the OpenColorIO config a
+/// project takes its colour from offers.
+pub struct ListColourConfig;
+
+impl ControlOperation for ListColourConfig {
+    type Request = OneProjectByItsDirectoryRequest;
+    type Result = ListColourConfigToolResult;
+    const METHOD_NAME: &'static str = "list_colour_config";
+    const ONE_LINE_DOC: &'static str = "List the colour spaces, displays, views and looks of the OpenColorIO config a project takes its colour from.";
+    const AGENT_USAGE_NOTE: &'static str = "List what the OpenColorIO config the project takes its colour from offers, read in the project's own interpreter: `config`, the config the project names with `set_project_colour_config` or OCIO's ACES studio config by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, its `family` (such as `ACES` or `Utility`), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the config does not open, such as a config file that is not one, or where the project's interpreter cannot run.";
+    const SINCE_CONTRACT_VERSION: u32 = 6;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_COLOUR_CONFIG);
 }
 
 /// `duplicate_project`: duplicate a project into a folder that does not exist yet, as a project of its own.

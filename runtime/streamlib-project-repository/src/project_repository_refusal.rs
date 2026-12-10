@@ -106,6 +106,11 @@ pub enum ProjectRepositoryRefusal {
          them blank, as `Effects/Stylize`"
     )]
     NodeTypeGroupIsNotAPath { node_type: String, group: String },
+    #[error(
+        "the OpenColorIO config {config:?} is neither one of OCIO's built-in configs by its \
+         `ocio://` name nor a path inside the project, as `colour/config.ocio`"
+    )]
+    ColourConfigIsNotInsideTheProject { config: String },
     #[error("the cover must be a media asset, and {asset} is a {kind} asset")]
     CoverIsNotAMediaAsset { asset: Uuid, kind: &'static str },
     #[error("the asset {0} cannot be deleted while it is the project's cover")]
