@@ -231,9 +231,18 @@ class GpuStandIn:
         self.refusing: "str | None" = None
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
+        # Each kernel asked for off the frame.
+        self.requested: "list[RequestedKernelStandIn]" = []
 
     def graphics_draw_batch(self) -> "GraphicsDrawBatchStandIn":
         return GraphicsDrawBatchStandIn(self)
+
+    def request_graphics_kernel(self, **arguments: Any) -> "RequestedKernelStandIn":
+        """A kernel asked for off the frame: pending until a test builds it, as the engine
+        builds one later."""
+        request = RequestedKernelStandIn(arguments)
+        self.requested.append(request)
+        return request
 
     def create_geometry_buffer(
         self, data: bytes, usage: "list[str]", byte_size: "int | None" = None
@@ -309,7 +318,11 @@ class RecordingKernel:
         sources = arguments.get("vertex_source", "") + arguments.get("fragment_source", "")
         self.binding_names: "list[str]" = list(
             dict.fromkeys(
-                re.findall(r"\[\[vk::binding\(\d+, 0\)\]\]\s*\w+(?:<[^>]*>)?\s+(\w+)\s*(?:\[[^\]]*\])?\s*;", sources)
+                [
+                    *re.findall(r"\[\[vk::binding\(\d+, 0\)\]\]\s*\w+(?:<[^>]*>)?\s+(\w+)\s*(?:\[[^\]]*\])?\s*;", sources),
+                    # A kernel OCIO's shader is drawn by names each sampler it reads.
+                    *(arguments.get("samplers") or {}),
+                ]
             )
         )
 
@@ -329,6 +342,25 @@ class RecordingKernel:
         if self.painting is not None:
             (target,) = arguments["color_targets"]
             target.pixels[:] = self.painting
+
+
+class RequestedKernelStandIn:
+    """A kernel asked for off the frame, `pending` until `build` makes it `ready`."""
+
+    def __init__(self, arguments: "dict[str, Any]") -> None:
+        self.arguments = arguments
+        self.state = "pending"
+        self.refusal: "str | None" = None
+        self._kernel: "RecordingKernel | None" = None
+
+    def build(self) -> "RecordingKernel":
+        self.state = "ready"
+        self._kernel = RecordingKernel(self.arguments)
+        return self._kernel
+
+    def kernel(self) -> "RecordingKernel":
+        assert self._kernel is not None, "a kernel is drawn with only once it is built"
+        return self._kernel
 
 
 class FullGpuStandIn:
@@ -352,6 +384,8 @@ class ContextStandIn:
         self.timings: "list[tuple[str, float]]" = []
         # A Scene Render's `scene_linear` picture, as each frame writes it.
         self.scene_linear = RecordingOutputPin()
+        # A project holding no project file, so its colour config is OCIO's ACES studio config.
+        self.stream_project_directory = "/a/project/holding/no/project/file"
 
     def report_not_ready(self, reason: str, **keywords: Any) -> None:
         del keywords
@@ -408,6 +442,8 @@ def a_scene_render(
         bloom_strength=ValueInput(0.3),
         bloom_threshold=ValueInput(1.0),
         light_wrap=light_wrap or ValueInput(0.0),
+        shown_on_display=ValueInput("sRGB - Display"),
+        shown_through_view=ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
         view_camera=editor.camera,
         view_field_of_view=editor.field_of_view,
         view_width=editor.width,

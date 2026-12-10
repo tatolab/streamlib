@@ -215,7 +215,9 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     assert "static const bool SCENE_LINEAR = false;" in tone_map.arguments["fragment_source"]
     (linear_draw,) = scene_linear.draws
     (mapped_draw,) = tone_map.draws
+    card_light = linear_draw["bindings"].pop("card_light")
     assert linear_draw["bindings"] == mapped_draw["bindings"], "the same light, glow, backdrop and light wrap"
+    assert card_light is mapped_draw["bindings"]["hdr_colour"], "bound, and unread, while no card light is drawn"
     assert linear_draw["push_constants"] == mapped_draw["push_constants"], "at the same exposure"
     (written,) = ctx.scene_linear.writes
     (picture,) = linear_draw["color_targets"]
@@ -254,3 +256,30 @@ def test_the_scene_linear_variant_leaves_the_light_neither_tone_mapped_nor_encod
         text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
+
+
+def test_once_the_views_inverse_is_built_the_scene_linear_picture_reads_its_cards_through_it(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    (requested,) = [
+        request for request in ctx.gpu_limited_access.requested if request.arguments["label"] == "scene-render-card-view"
+    ]
+    assert "ocio_transform" in requested.arguments["fragment_source"], "the inverse OCIO wrote"
+    assert "picture = float4(picture.rgb / coverage, 1.0);" in requested.arguments["fragment_source"], (
+        "Scene Render's own picture is read as premultiplied"
+    )
+    card_view = requested.build()
+    each_frame(ctx)
+
+    (card_draw,) = card_view.draws
+    (card_light,) = card_draw["color_targets"]
+    assert card_light.format == "rgba16_float"
+    assert card_draw["bindings"]["ocio_picture"].surface_id == render.writes[-1].surface_id, "Scene Render's own picture"
+    linear_draw = kernel_labelled(ctx, "scene-render-scene-linear").draws[-1]
+    assert linear_draw["bindings"]["card_light"] is card_light
+    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, linear_draw["push_constants"])[3] == 1.0
+    (batch,) = ctx.gpu_limited_access.batches[-1:]
+    assert batch.index(card_view) < batch.index(kernel_labelled(ctx, "scene-render-scene-linear")), (
+        "the card's light is drawn before the scene-linear picture reads it"
+    )

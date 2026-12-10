@@ -61,7 +61,10 @@ from .scene_render_face_points import FacePoints
 from .scene_render_finish import BLOOM_LEVELS, PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_light_wrap import LightWrap
+from .scene_render_card_view import DEFAULT_DISPLAY, DEFAULT_VIEW, CardsThroughTheView
 from .scene_render_frame_passes import (
+    CARD_LIGHT,
+    CARD_LIGHT_FORMAT,
     DEPTH_ATTACHMENT,
     DRAWN_AND_READ_USAGE,
     HDR_COLOUR,
@@ -76,6 +79,7 @@ from .scene_render_frame_passes import (
     create_tone_map_kernel,
     draw_the_passes,
     report_the_passes,
+    scene_linear_tone_map_pass,
     tone_map_pass,
 )
 from .scene_render_opened_stage import OpenedStage
@@ -226,7 +230,10 @@ class CameraCardImages:
         "transform moves it from there, turning about the anchor's point. With Face landmarks' "
         "`face_points` wired into `face_points`, it also hides what is behind the face itself, "
         "built on the GPU where the camera sees each point, so a turned head hides the far arm "
-        "behind its cheek and nose."
+        "behind its cheek and nose.\n\n"
+        "`scene_linear` holds a camera card's video as `render` shows it, taken back through the "
+        "inverse of `shown_through_view` on `shown_on_display` in the project's OCIO config, so "
+        "an Output transform through that view gives the presenter back as they arrived."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
@@ -307,6 +314,26 @@ def SceneRender(
             Label("Light wrap"),
         ]
     ] = Input(0.5),
+    shown_on_display: Input[
+        Annotated[
+            str,
+            Description(
+                "The display `scene_linear` is shown on, by its name in the project's OCIO config, "
+                "as the Output transform it is linked to names it"
+            ),
+            Label("Shown on display"),
+        ]
+    ] = Input(DEFAULT_DISPLAY),
+    shown_through_view: Input[
+        Annotated[
+            str,
+            Description(
+                "The view onto that display `scene_linear` is shown through, so a camera card "
+                "comes out of it as its video arrived"
+            ),
+            Label("Shown through view"),
+        ]
+    ] = Input(DEFAULT_VIEW),
     view_camera: Input[
         Annotated[
             Transform,
@@ -481,6 +508,7 @@ def SceneRender(
     wrap = LightWrap(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
+    cards_through_the_view = CardsThroughTheView(ctx.stream_project_directory)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     scene_linear_ring = NodeOutputTextureRing(SCENE_LINEAR_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
@@ -502,6 +530,7 @@ def SceneRender(
             NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
             HDR_COLOUR: light_targets[HDR_COLOUR],
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
+            CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
         }
     )
     pick_target: Any = None
@@ -911,6 +940,9 @@ def SceneRender(
             bloom_passes, glow = [], finished_light
         # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
         wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
+        card_pass = cards_through_the_view.pass_for(
+            gpu, shown_on_display.get(), shown_through_view.get(), render_texture, frame_targets[CARD_LIGHT], extent
+        )
         # Each pass drawing the scene draws each instanced object's copies after it.
         passes = [
             *(
@@ -961,8 +993,13 @@ def SceneRender(
                 ),
                 environment_light.backdrop(gpu, view),
             ),
-            # The same picture, scene-linear: timed with the tone map, which it draws beside.
-            FramePass("tone map", scene_linear_kernel, {**tone_mapped.arguments, "color_targets": [linear_texture]}),
+            # A card's video as that picture shows it, taken through the inverse of the view the
+            # scene-linear picture is shown through: timed with the tone map, as is the
+            # scene-linear picture drawn beside it.
+            *([card_pass] if card_pass is not None else []),
+            scene_linear_tone_map_pass(
+                scene_linear_kernel, tone_mapped, linear_texture, frame_targets[CARD_LIGHT] if card_pass is not None else None
+            ),
         ]
         depth_out = [(frame_targets[NEARNESS].surface_id, depth_texture)]  # copied: other processes read it
         with timed(ctx, "frame passes"):
