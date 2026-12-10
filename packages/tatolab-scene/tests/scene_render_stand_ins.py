@@ -425,6 +425,7 @@ def a_scene_render(
     anti_aliasing: "ValueInput | None" = None,
     bloom: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
+    shown_through_view: "ValueInput | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -443,7 +444,7 @@ def a_scene_render(
         bloom_threshold=ValueInput(1.0),
         light_wrap=light_wrap or ValueInput(0.0),
         shown_on_display=ValueInput("sRGB - Display"),
-        shown_through_view=ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
+        shown_through_view=shown_through_view or ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
         view_camera=editor.camera,
         view_field_of_view=editor.field_of_view,
         view_width=editor.width,

@@ -51,6 +51,7 @@ from tatolab.stream import (
     log,
     node,
 )
+from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
@@ -60,7 +61,7 @@ from .scene_render_face_points import FacePoints
 from .scene_render_finish import BLOOM_LEVELS, PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_light_wrap import LightWrap
-from .scene_render_card_view import DEFAULT_DISPLAY, DEFAULT_VIEW, CardsThroughTheView
+from .scene_render_card_view import CardsThroughTheView
 from .scene_render_frame_passes import (
     CARD_LIGHT,
     CARD_LIGHT_FORMAT,

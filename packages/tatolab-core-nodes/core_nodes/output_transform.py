@@ -32,14 +32,12 @@ from tatolab.stream import (
     node,
 )
 
-from tatolab.stream.colour_config import FollowedColourConfig
+from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW, FollowedColourConfig
 
 from tatolab.stream import ocio_gpu
 
 __all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform"]
 
-DEFAULT_DISPLAY = "sRGB - Display"
-DEFAULT_VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
 #: The colour space a picture that names none is read as: Scene Render's working space.
 UNNAMED_PICTURE_SPACE = "Linear Rec.709 (sRGB)"
 

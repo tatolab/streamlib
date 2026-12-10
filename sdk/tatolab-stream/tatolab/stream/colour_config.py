@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "DEFAULT_DISPLAY",
+    "DEFAULT_VIEW",
     "PROJECT_COLOUR_CONFIG_KEY",
     "STUDIO_CONFIG",
     "ColourConfigOfTheProject",
@@ -32,6 +34,11 @@ __all__ = [
 #: OCIO's built-in ACES studio config, at the version the runtime names colour spaces by, so a
 #: newer OCIO changes no picture.
 STUDIO_CONFIG = "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6"
+
+#: The display and view a scene-linear picture is shown through unless a node names another: the
+#: studio config's sRGB display, through its ACES 2.0 SDR view.
+DEFAULT_DISPLAY = "sRGB - Display"
+DEFAULT_VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
 
 #: The key of `tatolab-project.json` naming the project's config.
 PROJECT_COLOUR_CONFIG_KEY = "ocio"

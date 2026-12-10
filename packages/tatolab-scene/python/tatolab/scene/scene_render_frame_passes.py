@@ -156,13 +156,14 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         float3 wrap = saturate(pbr_neutral(min(max(spilled * tone_map.exposure, 0.0), {HDR_BRIGHTEST})));
         video = video + wrap - saturate(video) * wrap;
     }}
-    if (SCENE_LINEAR && tone_map.card_through_the_view > 0.0 && shown_as_it_arrives > 0.0) {{
-        // The video as Scene Render's own picture shows it, taken back through the inverse of
-        // the view this picture is shown through, so the view gives it back as it arrived.
-        float4 card = card_light_at(at);
-        if (card.a > 0.0) video = card.rgb / card.a;
-    }}
     float3 mapped = lerp(pbr_neutral(exposed), video, shown_as_it_arrives);
+    if (SCENE_LINEAR && tone_map.card_through_the_view > 0.0 && shown_as_it_arrives > 0.0) {{
+        // The pixel as Scene Render's own picture shows it, taken back through the inverse of
+        // the view this picture is shown through: whole, with the set behind a soft edge and the
+        // light wrap over it, so the view gives back exactly what that picture shows.
+        float4 card = card_light_at(at);
+        if (card.a > 0.0) mapped = card.rgb / card.a;
+    }}
     return float4(linear_to_srgb(mapped.r) * coverage, linear_to_srgb(mapped.g) * coverage,
                   linear_to_srgb(mapped.b) * coverage, coverage);
 }}
