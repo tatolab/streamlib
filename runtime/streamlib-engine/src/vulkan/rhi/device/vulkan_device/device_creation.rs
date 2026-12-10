@@ -579,20 +579,12 @@ impl HostVulkanDevice {
             1
         };
 
-        // A volume's slices are drawn through 2D views of its 3D image, which a portability
-        // implementation serves only with imageView2DOn3DImage, enabled where it is served.
+        // A volume's slices are drawn through 2D views of its 3D image (imageView2DOn3DImage).
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let mut portability_subset_features = available_device_ext_names
             .contains(&c"VK_KHR_portability_subset")
             .then(|| {
-                let mut served = vk::PhysicalDevicePortabilitySubsetFeaturesKHR::builder().build();
-                let mut features2 = vk::PhysicalDeviceFeatures2::builder()
-                    .push_next(&mut served)
-                    .build();
-                unsafe { instance.get_physical_device_features2(physical_device, &mut features2) };
-                vk::PhysicalDevicePortabilitySubsetFeaturesKHR::builder()
-                    .image_view_2d_on_3d_image(served.image_view_2d_on_3d_image == vk::TRUE)
-                    .build()
+                super::device_capabilities::portability_subset_features(instance, physical_device)
             });
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let serves_2d_views_of_3d_images = portability_subset_features

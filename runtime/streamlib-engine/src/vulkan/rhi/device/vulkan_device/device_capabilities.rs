@@ -134,3 +134,22 @@ impl HostVulkanDevice {
         self.sampler_anisotropy_limit
     }
 }
+
+/// The portability-subset features to enable on a portability implementation:
+/// imageView2DOn3DImage where it is served, which a volume's slice views need.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub(super) fn portability_subset_features(
+    instance: &vulkanalia::Instance,
+    physical_device: vulkanalia::vk::PhysicalDevice,
+) -> vulkanalia::vk::PhysicalDevicePortabilitySubsetFeaturesKHR {
+    use vulkanalia::prelude::v1_4::InstanceV1_1;
+    use vulkanalia::vk::{self, HasBuilder};
+    let mut served = vk::PhysicalDevicePortabilitySubsetFeaturesKHR::builder().build();
+    let mut features2 = vk::PhysicalDeviceFeatures2::builder()
+        .push_next(&mut served)
+        .build();
+    unsafe { instance.get_physical_device_features2(physical_device, &mut features2) };
+    vk::PhysicalDevicePortabilitySubsetFeaturesKHR::builder()
+        .image_view_2d_on_3d_image(served.image_view_2d_on_3d_image == vk::TRUE)
+        .build()
+}
