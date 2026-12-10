@@ -3,6 +3,7 @@
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyBytes, PyMapping};
 use streamlib::sdk::color::colour_space_names::colour_space_named;
 use streamlib::sdk::color::h273_color_vui::{
@@ -491,43 +492,31 @@ pub(crate) fn image_frame_descriptor_of_the_image(
              the port declares formats={declared_formats:?}"
         )));
     }
+    let (colour, colour_space) = image_frame_colour_the_image_states(image)?;
     Ok(ImageFrameDescriptorBody {
         slot,
         width: image.getattr("width")?.extract()?,
         height: image.getattr("height")?.extract()?,
         format: format as u32,
-        colour: image_frame_colour_the_image_states(image)?,
-        colour_space: image_frame_colour_space_the_image_names(image)?,
+        colour,
+        colour_space,
     })
 }
 
-/// The id of the colour space a `Texture`'s `colour` names in its `space`; none where it names
-/// none, and refused for a name no picture can carry.
-fn image_frame_colour_space_the_image_names(image: &Bound<'_, PyAny>) -> PyResult<u16> {
+/// The H.273 codes a `Texture`'s `colour` spells, and the id of the colour space it names in its
+/// `space`: unspecified and none where it states none, and refused for an axis or a colour space
+/// no picture can carry.
+fn image_frame_colour_the_image_states(
+    image: &Bound<'_, PyAny>,
+) -> PyResult<(ImageFrameH273Colour, u16)> {
     let Some(colour) = image
         .getattr_opt("colour")?
         .filter(|colour| !colour.is_none())
     else {
-        return Ok(IMAGE_FRAME_NAMES_NO_COLOUR_SPACE);
-    };
-    let space: Option<String> = match colour.getattr_opt("space")? {
-        Some(space) => space.extract()?,
-        None => None,
-    };
-    space.map_or(Ok(IMAGE_FRAME_NAMES_NO_COLOUR_SPACE), |name| {
-        colour_space_named(&name)
-            .map(|space| space.id)
-            .map_err(|refusal| PyValueError::new_err(refusal.to_string()))
-    })
-}
-
-/// The H.273 codes a `Texture`'s `colour` spells; unspecified when it states none.
-fn image_frame_colour_the_image_states(image: &Bound<'_, PyAny>) -> PyResult<ImageFrameH273Colour> {
-    let colour = image
-        .getattr_opt("colour")?
-        .filter(|colour| !colour.is_none());
-    let Some(colour) = colour else {
-        return Ok(ImageFrameH273Colour::UNSPECIFIED);
+        return Ok((
+            ImageFrameH273Colour::UNSPECIFIED,
+            IMAGE_FRAME_NAMES_NO_COLOUR_SPACE,
+        ));
     };
     let axis =
         |axis_name: &str| -> PyResult<Option<String>> { colour.getattr(axis_name)?.extract() };
@@ -544,12 +533,28 @@ fn image_frame_colour_the_image_states(image: &Bound<'_, PyAny>) -> PyResult<Ima
         range.as_deref(),
     )
     .map_err(|refusal| PyValueError::new_err(refusal.to_string()))?;
-    Ok(ImageFrameH273Colour {
-        primaries: vui.primaries.unwrap_or(H273_UNSPECIFIED),
-        transfer: vui.transfer.unwrap_or(H273_UNSPECIFIED),
-        matrix: vui.matrix.unwrap_or(H273_UNSPECIFIED),
-        range: vui.full_range.map_or(H273_UNSPECIFIED, u8::from),
-    })
+    let colour_space = match colour
+        .getattr_opt("space")?
+        .map(|space| space.extract::<Option<PyBackedStr>>())
+        .transpose()?
+        .flatten()
+    {
+        None => IMAGE_FRAME_NAMES_NO_COLOUR_SPACE,
+        Some(name) => {
+            colour_space_named(&name)
+                .map_err(|refusal| PyValueError::new_err(refusal.to_string()))?
+                .id
+        }
+    };
+    Ok((
+        ImageFrameH273Colour {
+            primaries: vui.primaries.unwrap_or(H273_UNSPECIFIED),
+            transfer: vui.transfer.unwrap_or(H273_UNSPECIFIED),
+            matrix: vui.matrix.unwrap_or(H273_UNSPECIFIED),
+            range: vui.full_range.map_or(H273_UNSPECIFIED, u8::from),
+        },
+        colour_space,
+    ))
 }
 
 /// The tensor element type a buffer's struct format string names.

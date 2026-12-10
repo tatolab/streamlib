@@ -33,12 +33,12 @@ class InputsRecordingEachRead:
     def __init__(self) -> None:
         self.reads: "list[tuple[str, Any]]" = []
 
-    def read(self, port: str, *, kinds: Any = None, formats: Any = None) -> Any:
-        self.reads.append((port, formats))
+    def read(self, port: str, *, kinds: Any = None, pixel_formats: Any = None) -> Any:
+        self.reads.append((port, pixel_formats))
         return None
 
-    def read_message(self, port: str, *, kinds: Any = None, formats: Any = None) -> Any:
-        self.reads.append((port, formats))
+    def read_message(self, port: str, *, kinds: Any = None, pixel_formats: Any = None) -> Any:
+        self.reads.append((port, pixel_formats))
         return None
 
 

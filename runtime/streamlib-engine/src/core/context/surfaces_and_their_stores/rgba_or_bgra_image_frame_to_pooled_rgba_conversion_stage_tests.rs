@@ -18,6 +18,9 @@ use crate::core::rhi::{
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::vulkan::rhi::ImageCopyRegion;
 
+/// The colour space the frames these tests convert name: sRGB - Display.
+const FRAME_COLOUR_SPACE: u16 = 1;
+
 const FRAME_COLOUR: ImageFrameH273Colour = ImageFrameH273Colour {
     primaries: 1,
     transfer: 13,
@@ -142,7 +145,7 @@ impl ConversionUnderTest {
             height,
             format: format as u32,
             colour: FRAME_COLOUR,
-            colour_space: 0,
+            colour_space: FRAME_COLOUR_SPACE,
         }
     }
 
@@ -155,6 +158,10 @@ impl ConversionUnderTest {
             (image.width, image.height, TextureFormat::Rgba8Unorm as u32)
         );
         assert_eq!(converted.colour, image.colour);
+        assert_eq!(
+            converted.colour_space, image.colour_space,
+            "the converted frame names the colour space the frame it converts names"
+        );
         let converted_surface_id = self
             .gpu
             .published_frame_id_of_the_gpu_pool_slot_frame(&converted.slot)

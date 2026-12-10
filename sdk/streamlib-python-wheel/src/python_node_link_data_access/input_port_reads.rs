@@ -8,17 +8,17 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyTuple, PyType};
 use streamlib::sdk::color::colour_space_names::{
-    AN_8_BIT_PICTURE_S_COLOUR_SPACE, ColourSpaceName, colour_space_named, colour_space_of_id,
+    AN_8_BIT_PICTURE_S_COLOUR_SPACE, ColourSpaceName, colour_space_of_id,
 };
 use streamlib::sdk::color::h273_color_vui::{
-    H273ColorVui, color_info_axis_names_of_h273_color_vui,
+    H273_UNSPECIFIED, H273ColorVui, color_info_axis_names_of_h273_color_vui,
 };
 use streamlib::sdk::iceoryx2::{
     ArrayFrameAttributeResidency, ArrayFrameDescriptorBody, ChannelsBlockDescriptorBody,
     DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind, GpuPoolSlotFrameDescriptorBody,
-    ImageFrameDescriptorBody, ImageFrameH273Colour, InboundLinkName, InputPortMessagePayload,
-    MessageGroupBoundary, MessageReadFromInputPort, PacketsUnitDescriptorBody,
-    array_frame_attribute_table_of,
+    IMAGE_FRAME_NAMES_NO_COLOUR_SPACE, ImageFrameDescriptorBody, ImageFrameH273Colour,
+    InboundLinkName, InputPortMessagePayload, MessageGroupBoundary, MessageReadFromInputPort,
+    PacketsUnitDescriptorBody, array_frame_attribute_table_of,
 };
 use streamlib::sdk::rhi::TextureFormat;
 
@@ -287,9 +287,8 @@ impl MessageKindOfTheRead {
 pub(crate) struct MessageKindsOfTheRead {
     declared_kind: MessageKindOfTheRead,
     is_taken_by_kind: [bool; MessageKindOfTheRead::ALL.len()],
-    /// Whether every pixel format the port declares holds 8-bit display colour, so a float or
-    /// linear picture arriving is refused rather than read as display colour.
-    takes_only_8_bit_display_pictures: bool,
+    /// Which pictures the port reads, by the pixel formats it declares.
+    pictures_the_input_takes: PicturesTheInputTakes,
 }
 
 impl MessageKindsOfTheRead {
@@ -311,15 +310,24 @@ impl MessageKindsOfTheRead {
         Self {
             declared_kind,
             is_taken_by_kind,
-            takes_only_8_bit_display_pictures: false,
+            pictures_the_input_takes: PicturesTheInputTakes::Any,
         }
     }
 
     /// These kinds, a picture arriving read only where it is 8-bit display colour when every
-    /// one of `formats`, the pixel formats the port declares, is 8-bit; an empty list takes any.
-    pub(crate) fn taking_the_pixel_formats(mut self, formats: &[TextureFormat]) -> Self {
-        self.takes_only_8_bit_display_pictures =
-            !formats.is_empty() && formats.iter().all(TextureFormat::is_8_bit_per_channel);
+    /// one of `pixel_formats`, the ones the port declares, is 8-bit; an empty list takes any.
+    pub(crate) fn taking_the_pixel_formats(
+        mut self,
+        pixel_formats: impl IntoIterator<Item = TextureFormat>,
+    ) -> Self {
+        let mut pixel_formats = pixel_formats.into_iter().peekable();
+        let declares_any = pixel_formats.peek().is_some();
+        self.pictures_the_input_takes =
+            if declares_any && pixel_formats.all(|format| format.is_8_bit_per_channel()) {
+                PicturesTheInputTakes::Only8BitDisplay
+            } else {
+                PicturesTheInputTakes::Any
+            };
         self
     }
 
@@ -386,7 +394,7 @@ fn payload_read_as_its_shape<'py>(
                     ImageFrameDescriptorBody::from_descriptor_body(&payload_descriptor.body),
                     timestamp_ns,
                     offered_gpu_limited_access,
-                    kinds.takes_only_8_bit_display_pictures,
+                    kinds.pictures_the_input_takes,
                 );
             }
             Ok(DataChannelPayloadDescriptorKind::ArrayFrame) => {
@@ -472,41 +480,87 @@ fn claimed_pooled_gpu_frame_of_the_read(
     Ok((surface_id, claim))
 }
 
-/// The colour space an Image frame of `format` names by `colour_space`: the one its id names, or
-/// for an 8-bit frame that names none, display-referred sRGB, as every 8-bit picture was before
-/// pictures named their colour space.
-fn colour_space_of_the_image_frame(
-    colour_space: u16,
-    format: TextureFormat,
-) -> Option<&'static ColourSpaceName> {
-    colour_space_of_id(colour_space).or_else(|| {
-        format
-            .is_8_bit_per_channel()
-            .then(|| colour_space_named(AN_8_BIT_PICTURE_S_COLOUR_SPACE).ok())
-            .flatten()
-    })
+/// The H.273 transfer code point of sRGB.
+const H273_TRANSFER_SRGB: u8 = 13;
+
+/// What an Image frame's colour space id names, as a reader takes it.
+#[derive(Clone, Copy, Debug)]
+enum ColourSpaceOfTheFrame {
+    /// A colour space of the table.
+    Named(&'static ColourSpaceName),
+    /// An id this reader's table lacks, from a writer with a newer one.
+    Unknown(u16),
+    /// None named, and none to infer.
+    Unnamed,
+}
+
+impl ColourSpaceOfTheFrame {
+    /// The colour space `image_frame`, of `format`, names: the one its id names, or for an 8-bit
+    /// RGB picture naming none whose transfer is unspecified or sRGB, display-referred sRGB.
+    fn of(image_frame: &ImageFrameDescriptorBody, format: TextureFormat) -> Self {
+        if image_frame.colour_space != IMAGE_FRAME_NAMES_NO_COLOUR_SPACE {
+            return colour_space_of_id(image_frame.colour_space)
+                .map_or(Self::Unknown(image_frame.colour_space), Self::Named);
+        }
+        let rgb_8_bit = matches!(
+            format,
+            TextureFormat::Rgba8Unorm
+                | TextureFormat::Rgba8UnormSrgb
+                | TextureFormat::Bgra8Unorm
+                | TextureFormat::Bgra8UnormSrgb
+        );
+        let display_transfer = matches!(
+            image_frame.colour.transfer,
+            H273_UNSPECIFIED | H273_TRANSFER_SRGB
+        );
+        if rgb_8_bit && display_transfer {
+            Self::Named(AN_8_BIT_PICTURE_S_COLOUR_SPACE)
+        } else {
+            Self::Unnamed
+        }
+    }
+
+    /// Its name, where it has one this reader knows.
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Named(space) => Some(space.name),
+            Self::Unknown(_) | Self::Unnamed => None,
+        }
+    }
+}
+
+/// Which pictures an Image input reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PicturesTheInputTakes {
+    /// Any picture.
+    Any,
+    /// Only 8-bit display pictures, as every pixel format it declares is 8-bit: a float picture,
+    /// one in a linear colour space or one in a colour space this reader cannot name is refused
+    /// rather than read as display colour.
+    Only8BitDisplay,
 }
 
 /// Refuse an Image frame of `format` in `colour_space` arriving on `port_name`, an input that
-/// takes only 8-bit display pictures, where it is not one: a float picture, or one whose colour
-/// is linear, which a node reading display colour would read wrong without a word.
+/// takes only 8-bit display pictures, where it is not one.
 fn refuse_a_picture_an_8_bit_display_input_cannot_read(
     port_name: &str,
     format: TextureFormat,
-    colour_space: Option<&'static ColourSpaceName>,
+    colour_space: ColourSpaceOfTheFrame,
 ) -> PyResult<()> {
-    let linear = colour_space.filter(|space| space.is_linear());
-    if format.is_8_bit_per_channel() && linear.is_none() {
-        return Ok(());
-    }
-    let what = match linear {
-        Some(space) => format!("in {:?}, a linear colour space", space.name),
-        None => format!("a {} picture", format.wire_name()),
+    let what = match colour_space {
+        _ if !format.is_8_bit_per_channel() => format!("a {} picture", format.wire_name()),
+        ColourSpaceOfTheFrame::Named(space) if space.is_linear() => {
+            format!("in {:?}, a linear colour space", space.name)
+        }
+        ColourSpaceOfTheFrame::Unknown(id) => {
+            format!("in colour space {id}, which this runtime's table of colour spaces lacks")
+        }
+        _ => return Ok(()),
     };
     Err(PyValueError::new_err(format!(
         "input port {port_name:?} takes 8-bit display pictures, and a frame arrived {what}. To \
-         fix: convert it to an 8-bit display picture in front of this node, or declare formats \
-         on the port that take it"
+         fix: convert it to an 8-bit display picture in front of this node, or declare pixel \
+         formats on the port that take it"
     )))
 }
 
@@ -514,7 +568,7 @@ fn refuse_a_picture_an_8_bit_display_input_cannot_read(
 fn color_info_of_the_image_frame_colour<'py>(
     python: Python<'py>,
     colour: ImageFrameH273Colour,
-    colour_space: Option<&'static ColourSpaceName>,
+    colour_space: ColourSpaceOfTheFrame,
 ) -> PyResult<Bound<'py, PyAny>> {
     let [primaries, transfer, matrix, range] =
         color_info_axis_names_of_h273_color_vui(&H273ColorVui {
@@ -532,7 +586,7 @@ fn color_info_of_the_image_frame_colour<'py>(
     axes.set_item("transfer", transfer)?;
     axes.set_item("matrix", matrix)?;
     axes.set_item("range", range)?;
-    axes.set_item("space", colour_space.map(|space| space.name))?;
+    axes.set_item("space", colour_space.name())?;
     python
         .import("tatolab.stream.color_info")?
         .getattr("ColorInfo")?
@@ -546,7 +600,7 @@ pub(crate) fn image_frame_of_the_read<'py>(
     image_frame: ImageFrameDescriptorBody,
     timestamp_ns: i64,
     offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
-    takes_only_8_bit_display_pictures: bool,
+    pictures_the_input_takes: PicturesTheInputTakes,
 ) -> PyResult<Bound<'py, PyAny>> {
     let format = TextureFormat::from_repr_value(image_frame.format).ok_or_else(|| {
         PyValueError::new_err(format!(
@@ -555,8 +609,8 @@ pub(crate) fn image_frame_of_the_read<'py>(
             image_frame.format
         ))
     })?;
-    let colour_space = colour_space_of_the_image_frame(image_frame.colour_space, format);
-    if takes_only_8_bit_display_pictures {
+    let colour_space = ColourSpaceOfTheFrame::of(&image_frame, format);
+    if pictures_the_input_takes == PicturesTheInputTakes::Only8BitDisplay {
         refuse_a_picture_an_8_bit_display_input_cannot_read(port_name, format, colour_space)?;
     }
     let (surface_id, _claim_held_while_the_frame_claims) = claimed_pooled_gpu_frame_of_the_read(

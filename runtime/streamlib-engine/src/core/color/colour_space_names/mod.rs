@@ -4,13 +4,13 @@
 //! The colour spaces a picture can name, each by the id its frame carries.
 //!
 //! The names are the colour spaces of OCIO's ACES studio config
-//! (`studio-config-v5.0.0_aces-v2.1_ocio-v2.6`), so a picture named here is
-//! named as Blender, Resolve and every OCIO tool name it. A frame carries the
-//! id beside its H.273 code points; id 0 names none. Ids are never reused or
-//! renumbered: a new name is appended with the next id.
+//! (`studio-config-v5.0.0_aces-v2.1_ocio-v2.6`), spelled as that config spells
+//! them. A frame carries the id beside its H.273 code points; id 0 names none.
+//! Ids are never reused or renumbered: a new name is appended with the next id.
 
 /// How a colour space encodes light, as OCIO's `encoding` attribute names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ColourSpaceEncoding {
     /// Light in proportion to the scene's, such as ACEScg.
     SceneLinear,
@@ -20,8 +20,10 @@ pub enum ColourSpaceEncoding {
     Log,
     /// Display-referred standard dynamic range video, such as sRGB.
     SdrVideo,
-    /// Display-referred high or extended dynamic range video, such as Rec.2100-PQ.
+    /// Display-referred high dynamic range video, such as Rec.2100-PQ.
     HdrVideo,
+    /// Display-referred extended dynamic range video, such as Display P3 HDR.
+    EdrVideo,
     /// Values that are not colour.
     Data,
 }
@@ -48,12 +50,11 @@ impl ColourSpaceName {
     }
 }
 
-/// The colour space an 8-bit picture that names none is in: display-referred sRGB, as every
-/// 8-bit picture was before pictures named their colour space.
-pub const AN_8_BIT_PICTURE_S_COLOUR_SPACE: &str = "sRGB - Display";
+/// The colour space of an 8-bit RGB picture that names none: display-referred sRGB.
+pub const AN_8_BIT_PICTURE_S_COLOUR_SPACE: &ColourSpaceName = &COLOUR_SPACE_NAMES[0];
 
 /// Every colour space a picture can name, by id.
-pub const COLOUR_SPACE_NAMES: [ColourSpaceName; 58] = [
+pub const COLOUR_SPACE_NAMES: &[ColourSpaceName] = &[
     ColourSpaceName {
         id: 1,
         name: "sRGB - Display",
@@ -72,7 +73,7 @@ pub const COLOUR_SPACE_NAMES: [ColourSpaceName; 58] = [
     ColourSpaceName {
         id: 4,
         name: "Display P3 HDR - Display",
-        encoding: ColourSpaceEncoding::HdrVideo,
+        encoding: ColourSpaceEncoding::EdrVideo,
     },
     ColourSpaceName {
         id: 5,
@@ -344,11 +345,16 @@ pub const COLOUR_SPACE_NAMES: [ColourSpaceName; 58] = [
         name: "CIE XYZ-D65 - Display-referred",
         encoding: ColourSpaceEncoding::DisplayLinear,
     },
+    ColourSpaceName {
+        id: 59,
+        name: "CIE XYZ-D65 - Scene-referred",
+        encoding: ColourSpaceEncoding::SceneLinear,
+    },
 ];
 
 /// The colour space a frame's `id` names; `None` for 0, which names none, or an id no name has.
 pub fn colour_space_of_id(id: u16) -> Option<&'static ColourSpaceName> {
-    COLOUR_SPACE_NAMES.iter().find(|space| space.id == id)
+    COLOUR_SPACE_NAMES.get(usize::from(id).checked_sub(1)?)
 }
 
 /// The colour space `name` names, refused for a name the table lacks, listing the ones it has.

@@ -33,9 +33,10 @@ class ColorInfo:
     ``space`` names the colour space a picture's pixels are in, as OCIO's ACES studio config
     names it: ``"ACEScg"``, ``"Linear Rec.709 (sRGB)"``, ``"sRGB - Display"``,
     ``"S-Log3 S-Gamut3.Cine"`` and the rest of that config's colour spaces. A picture written
-    naming another raises, listing the names it can carry. An 8-bit picture that names none
-    reads as ``"sRGB - Display"``. An input whose pixel formats are all 8-bit refuses a float
-    picture, or one in a linear colour space, as it arrives.
+    naming another raises, listing the names it can carry. An 8-bit RGB picture that names
+    none, its transfer sRGB or unspecified, reads as ``"sRGB - Display"``. An input whose pixel
+    formats are all 8-bit refuses a float picture, one in a linear colour space, or one in a
+    colour space this runtime cannot name, as it arrives.
     """
 
     primaries: Primaries | None = None

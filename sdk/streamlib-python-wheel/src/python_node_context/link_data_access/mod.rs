@@ -38,15 +38,15 @@ impl PythonLinkInputDataReader {
     /// The next payload on `port_name`, or `None`: the type of the kind of
     /// message it arrived as among `kinds`, or the raw borrow when `kinds` is
     /// `None`.
-    #[pyo3(signature = (port_name, *, kinds = None, formats = None))]
+    #[pyo3(signature = (port_name, *, kinds = None, pixel_formats = None))]
     fn read<'py>(
         &self,
         python: Python<'py>,
         port_name: &str,
         kinds: Option<Vec<PyBackedStr>>,
-        formats: Option<Vec<PyBackedStr>>,
+        pixel_formats: Option<Vec<PyBackedStr>>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let read_shape = read_shape_of_the_kinds(port_name, kinds, formats)?;
+        let read_shape = read_shape_of_the_kinds(port_name, kinds, pixel_formats)?;
         self.link_data_access
             .get()
             .read_from_input_port_offering_gpu_access(
@@ -60,15 +60,15 @@ impl PythonLinkInputDataReader {
     /// The next message on `port_name` as a `Message` — payload, stamp, group
     /// flag, the messages its link lost since the previous read from it, and
     /// the link — or `None`. Its payload is read as `read` reads it.
-    #[pyo3(signature = (port_name, *, kinds = None, formats = None))]
+    #[pyo3(signature = (port_name, *, kinds = None, pixel_formats = None))]
     fn read_message<'py>(
         &self,
         python: Python<'py>,
         port_name: &str,
         kinds: Option<Vec<PyBackedStr>>,
-        formats: Option<Vec<PyBackedStr>>,
+        pixel_formats: Option<Vec<PyBackedStr>>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let read_shape = read_shape_of_the_kinds(port_name, kinds, formats)?;
+        let read_shape = read_shape_of_the_kinds(port_name, kinds, pixel_formats)?;
         self.link_data_access.get().read_message_from_input_port(
             python,
             port_name,
@@ -148,9 +148,17 @@ impl PythonLinkInputDataReader {
 fn read_shape_of_the_kinds(
     port_name: &str,
     kinds: Option<Vec<PyBackedStr>>,
-    formats: Option<Vec<PyBackedStr>>,
+    pixel_formats: Option<Vec<PyBackedStr>>,
 ) -> PyResult<PortPayloadReadShape> {
-    let formats = formats
+    let Some(kinds) = kinds else {
+        return Ok(PortPayloadReadShape::RawBorrow);
+    };
+    let Some((declared_kind, also_taken_kinds)) = kinds.split_first() else {
+        return Err(PyValueError::new_err(format!(
+            "a read of input port {port_name:?} names no kind of message to read it as"
+        )));
+    };
+    let pixel_formats = pixel_formats
         .unwrap_or_default()
         .iter()
         .map(|format| {
@@ -163,14 +171,6 @@ fn read_shape_of_the_kinds(
             })
         })
         .collect::<PyResult<Vec<_>>>()?;
-    let Some(kinds) = kinds else {
-        return Ok(PortPayloadReadShape::RawBorrow);
-    };
-    let Some((declared_kind, also_taken_kinds)) = kinds.split_first() else {
-        return Err(PyValueError::new_err(format!(
-            "a read of input port {port_name:?} names no kind of message to read it as"
-        )));
-    };
     also_taken_kinds
         .iter()
         .try_fold(
@@ -180,7 +180,7 @@ fn read_shape_of_the_kinds(
             ),
             |kinds, kind| Ok(kinds.also_taking(message_kind_named(port_name, kind)?)),
         )
-        .map(|kinds| PortPayloadReadShape::OfItsKind(kinds.taking_the_pixel_formats(&formats)))
+        .map(|kinds| PortPayloadReadShape::OfItsKind(kinds.taking_the_pixel_formats(pixel_formats)))
 }
 
 /// Refuse each of `stated_keywords` a write as `kind` does not take, naming it

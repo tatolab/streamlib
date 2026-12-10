@@ -378,32 +378,68 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
                 "{name} of the float picture survives the second node"
             );
         }
-        float_on
-            .write_image_frame_to_output_port(
-                python,
-                "frames_to_downstream",
-                &float_frame,
-                &["rgba16_float".to_string()],
-                gpu.get(),
-                None,
-                true,
-            )
-            .unwrap();
-        let refused = float_destination_on
-            .read_from_input_port_offering_gpu_access(
-                python,
-                "frames_from_upstream",
-                PortPayloadReadShape::OfItsKind(
-                    MessageKindsOfTheRead::of_one(MessageKindOfTheRead::ImageFrame)
-                        .taking_the_pixel_formats(&[TextureFormat::Rgba8Unorm]),
-                ),
-                Some(&gpu),
-            )
-            .expect_err("an 8-bit input refuses a float picture");
+        // Which frames an input declaring `pixel_formats` reads: a frame described as
+        // `described` is written on a fresh link and read back through that declaration.
+        let read_through =
+            |label: &str, described: ImageFrameDescriptorBody, pixel_formats: &[TextureFormat]| {
+                let (source, destination) = one_wired_link(python, label);
+                source
+                    .write_described_by(
+                        python,
+                        "frames_to_downstream",
+                        PyBytes::new(python, &[]).as_any(),
+                        Some(9),
+                        true,
+                        |_| Ok(DataChannelPayloadDescriptor::image_frame(described)),
+                    )
+                    .unwrap();
+                destination.read_from_input_port_offering_gpu_access(
+                    python,
+                    "frames_from_upstream",
+                    PortPayloadReadShape::OfItsKind(
+                        MessageKindsOfTheRead::of_one(MessageKindOfTheRead::ImageFrame)
+                            .taking_the_pixel_formats(pixel_formats.iter().copied()),
+                    ),
+                    Some(&gpu),
+                )
+            };
+        let eight_bit = [TextureFormat::Rgba8Unorm];
+        let refusal_of = |label: &str, described: ImageFrameDescriptorBody| {
+            read_through(label, described, &eight_bit)
+                .expect_err("an 8-bit input refuses the frame")
+                .to_string()
+        };
         assert!(
-            refused.to_string().contains("takes 8-bit display pictures"),
-            "{refused}"
+            refusal_of("refuses-float", acescg).contains("a rgba16_float picture"),
+            "an 8-bit input refuses a float picture"
         );
+        let linear_8_bit = ImageFrameDescriptorBody {
+            format: TextureFormat::Rgba8Unorm as u32,
+            colour_space: colour_space_named("Linear Rec.709 (sRGB)").unwrap().id,
+            ..acescg
+        };
+        assert!(
+            refusal_of("refuses-linear", linear_8_bit).contains("a linear colour space"),
+            "an 8-bit input refuses an 8-bit picture in a linear colour space"
+        );
+        let unknown = ImageFrameDescriptorBody {
+            format: TextureFormat::Rgba8Unorm as u32,
+            colour_space: u16::MAX,
+            ..acescg
+        };
+        assert!(
+            refusal_of("refuses-unknown", unknown).contains("table of colour spaces lacks"),
+            "an 8-bit input refuses a colour space it cannot name"
+        );
+        for (label, pixel_formats) in [
+            ("takes-any", &[][..]),
+            ("takes-float", &[TextureFormat::Rgba16Float][..]),
+        ] {
+            let read = read_through(label, acescg, pixel_formats)
+                .unwrap()
+                .expect("the frame arrives");
+            assert_eq!(space_of(&read).as_deref(), Some("ACEScg"), "{label}");
+        }
 
         drop((frame, float_frame, float_frame_on));
         python.run(c"import gc; gc.collect()", None, None).unwrap();

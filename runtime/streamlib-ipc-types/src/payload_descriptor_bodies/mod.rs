@@ -116,10 +116,14 @@ impl ImageFrameDescriptorBody {
                 matrix: colour[2],
                 range: colour[3],
             },
-            colour_space: u16::from_le_bytes([
-                descriptor_body[IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET],
-                descriptor_body[IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET + 1],
-            ]),
+            colour_space: {
+                let mut field = [0u8; 2];
+                field.copy_from_slice(
+                    &descriptor_body
+                        [IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET..IMAGE_FRAME_BODY_USED_BYTES],
+                );
+                u16::from_le_bytes(field)
+            },
         }
     }
 }
