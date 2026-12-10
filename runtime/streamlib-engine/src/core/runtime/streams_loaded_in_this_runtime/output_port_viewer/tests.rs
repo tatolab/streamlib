@@ -823,6 +823,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
                 height: HEIGHT,
                 format: 0,
                 colour: ImageFrameH273Colour::UNSPECIFIED,
+                colour_space: 0,
             }),
         )
         .expect("the camera writes the frame");

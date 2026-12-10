@@ -20,8 +20,13 @@ pub const IMAGE_FRAME_BODY_HEIGHT_OFFSET: usize = 44;
 pub const IMAGE_FRAME_BODY_FORMAT_OFFSET: usize = 48;
 /// Byte offset of [`ImageFrameDescriptorBody::colour`] in a descriptor body.
 pub const IMAGE_FRAME_BODY_COLOUR_OFFSET: usize = 52;
+/// Byte offset of [`ImageFrameDescriptorBody::colour_space`] in a descriptor body.
+pub const IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET: usize = 56;
 /// Bytes of a descriptor body an Image frame uses.
-pub const IMAGE_FRAME_BODY_USED_BYTES: usize = 56;
+pub const IMAGE_FRAME_BODY_USED_BYTES: usize = 58;
+
+/// The [`ImageFrameDescriptorBody::colour_space`] of a frame that names no colour space.
+pub const IMAGE_FRAME_NAMES_NO_COLOUR_SPACE: u16 = 0;
 
 /// An Image frame's colour as its four ITU-T H.273 code points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +66,9 @@ pub struct ImageFrameDescriptorBody {
     pub format: u32,
     /// The frame's colour.
     pub colour: ImageFrameH273Colour,
+    /// The id of the colour space the frame's pixels are in, from the engine's table of colour
+    /// space names; [`IMAGE_FRAME_NAMES_NO_COLOUR_SPACE`] for a frame that names none.
+    pub colour_space: u16,
 }
 
 impl ImageFrameDescriptorBody {
@@ -73,12 +81,16 @@ impl ImageFrameDescriptorBody {
             .copy_from_slice(&self.height.to_le_bytes());
         body[IMAGE_FRAME_BODY_FORMAT_OFFSET..IMAGE_FRAME_BODY_COLOUR_OFFSET]
             .copy_from_slice(&self.format.to_le_bytes());
-        body[IMAGE_FRAME_BODY_COLOUR_OFFSET..IMAGE_FRAME_BODY_USED_BYTES].copy_from_slice(&[
-            self.colour.primaries,
-            self.colour.transfer,
-            self.colour.matrix,
-            self.colour.range,
-        ]);
+        body[IMAGE_FRAME_BODY_COLOUR_OFFSET..IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET].copy_from_slice(
+            &[
+                self.colour.primaries,
+                self.colour.transfer,
+                self.colour.matrix,
+                self.colour.range,
+            ],
+        );
+        body[IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET..IMAGE_FRAME_BODY_USED_BYTES]
+            .copy_from_slice(&self.colour_space.to_le_bytes());
         body
     }
 
@@ -91,7 +103,8 @@ impl ImageFrameDescriptorBody {
             field.copy_from_slice(&descriptor_body[offset..offset + 4]);
             u32::from_le_bytes(field)
         };
-        let colour = &descriptor_body[IMAGE_FRAME_BODY_COLOUR_OFFSET..IMAGE_FRAME_BODY_USED_BYTES];
+        let colour =
+            &descriptor_body[IMAGE_FRAME_BODY_COLOUR_OFFSET..IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET];
         Self {
             slot: GpuPoolSlotFrameDescriptorBody::from_descriptor_body(descriptor_body),
             width: u32_at(IMAGE_FRAME_BODY_WIDTH_OFFSET),
@@ -103,6 +116,10 @@ impl ImageFrameDescriptorBody {
                 matrix: colour[2],
                 range: colour[3],
             },
+            colour_space: u16::from_le_bytes([
+                descriptor_body[IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET],
+                descriptor_body[IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET + 1],
+            ]),
         }
     }
 }

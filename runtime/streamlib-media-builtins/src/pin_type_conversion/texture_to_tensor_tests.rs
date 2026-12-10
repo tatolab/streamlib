@@ -32,6 +32,7 @@ fn image_frame_of(
                 matrix: 1,
                 range: 1,
             },
+            colour_space: 0,
         }),
         slot,
     )

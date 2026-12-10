@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyBytes, PyDict};
 use streamlib::sdk::iceoryx2::{DataChannelPayloadDescriptor, PacketsUnitDescriptorBody};
+use streamlib::sdk::rhi::TextureFormat;
 
 use crate::python_bag_conversion::records_message_payload_of;
 use crate::python_message_kind_read_types::channels_sample_type_of_wire_name;
@@ -37,14 +38,15 @@ impl PythonLinkInputDataReader {
     /// The next payload on `port_name`, or `None`: the type of the kind of
     /// message it arrived as among `kinds`, or the raw borrow when `kinds` is
     /// `None`.
-    #[pyo3(signature = (port_name, *, kinds = None))]
+    #[pyo3(signature = (port_name, *, kinds = None, formats = None))]
     fn read<'py>(
         &self,
         python: Python<'py>,
         port_name: &str,
         kinds: Option<Vec<PyBackedStr>>,
+        formats: Option<Vec<PyBackedStr>>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let read_shape = read_shape_of_the_kinds(port_name, kinds)?;
+        let read_shape = read_shape_of_the_kinds(port_name, kinds, formats)?;
         self.link_data_access
             .get()
             .read_from_input_port_offering_gpu_access(
@@ -58,14 +60,15 @@ impl PythonLinkInputDataReader {
     /// The next message on `port_name` as a `Message` — payload, stamp, group
     /// flag, the messages its link lost since the previous read from it, and
     /// the link — or `None`. Its payload is read as `read` reads it.
-    #[pyo3(signature = (port_name, *, kinds = None))]
+    #[pyo3(signature = (port_name, *, kinds = None, formats = None))]
     fn read_message<'py>(
         &self,
         python: Python<'py>,
         port_name: &str,
         kinds: Option<Vec<PyBackedStr>>,
+        formats: Option<Vec<PyBackedStr>>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let read_shape = read_shape_of_the_kinds(port_name, kinds)?;
+        let read_shape = read_shape_of_the_kinds(port_name, kinds, formats)?;
         self.link_data_access.get().read_message_from_input_port(
             python,
             port_name,
@@ -145,7 +148,21 @@ impl PythonLinkInputDataReader {
 fn read_shape_of_the_kinds(
     port_name: &str,
     kinds: Option<Vec<PyBackedStr>>,
+    formats: Option<Vec<PyBackedStr>>,
 ) -> PyResult<PortPayloadReadShape> {
+    let formats = formats
+        .unwrap_or_default()
+        .iter()
+        .map(|format| {
+            TextureFormat::from_wire_name(format).ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "a read of input port {port_name:?} declares pixel format {:?}, which is no \
+                     texture format",
+                    &**format
+                ))
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
     let Some(kinds) = kinds else {
         return Ok(PortPayloadReadShape::RawBorrow);
     };
@@ -163,7 +180,7 @@ fn read_shape_of_the_kinds(
             ),
             |kinds, kind| Ok(kinds.also_taking(message_kind_named(port_name, kind)?)),
         )
-        .map(PortPayloadReadShape::OfItsKind)
+        .map(|kinds| PortPayloadReadShape::OfItsKind(kinds.taking_the_pixel_formats(&formats)))
 }
 
 /// Refuse each of `stated_keywords` a write as `kind` does not take, naming it

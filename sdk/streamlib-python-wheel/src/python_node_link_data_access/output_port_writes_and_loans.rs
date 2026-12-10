@@ -4,6 +4,7 @@
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyMapping};
+use streamlib::sdk::color::colour_space_names::colour_space_named;
 use streamlib::sdk::color::h273_color_vui::{
     H273_UNSPECIFIED, h273_color_vui_from_color_info_axis_names,
 };
@@ -11,8 +12,9 @@ use streamlib::sdk::error::Error;
 use streamlib::sdk::iceoryx2::{
     ARRAY_FRAME_ATTRIBUTE_ROW_BYTES, ArrayFrameAttributeResidency, ArrayFrameAttributeRow,
     ArrayFrameDescriptorBody, ChannelsBlockDescriptorBody, ChannelsBlockSampleType,
-    DataChannelPayloadDescriptor, ImageFrameDescriptorBody, ImageFrameH273Colour,
-    MessageAFunctionNodeIslandHandsOnUnread, MessageGroupBoundary, array_frame_cpu_data_offsets,
+    DataChannelPayloadDescriptor, IMAGE_FRAME_NAMES_NO_COLOUR_SPACE, ImageFrameDescriptorBody,
+    ImageFrameH273Colour, MessageAFunctionNodeIslandHandsOnUnread, MessageGroupBoundary,
+    array_frame_cpu_data_offsets,
 };
 use streamlib::sdk::rhi::{TensorElementType, TensorStorageBufferLayout, TextureFormat};
 
@@ -495,6 +497,27 @@ pub(crate) fn image_frame_descriptor_of_the_image(
         height: image.getattr("height")?.extract()?,
         format: format as u32,
         colour: image_frame_colour_the_image_states(image)?,
+        colour_space: image_frame_colour_space_the_image_names(image)?,
+    })
+}
+
+/// The id of the colour space a `Texture`'s `colour` names in its `space`; none where it names
+/// none, and refused for a name no picture can carry.
+fn image_frame_colour_space_the_image_names(image: &Bound<'_, PyAny>) -> PyResult<u16> {
+    let Some(colour) = image
+        .getattr_opt("colour")?
+        .filter(|colour| !colour.is_none())
+    else {
+        return Ok(IMAGE_FRAME_NAMES_NO_COLOUR_SPACE);
+    };
+    let space: Option<String> = match colour.getattr_opt("space")? {
+        Some(space) => space.extract()?,
+        None => None,
+    };
+    space.map_or(Ok(IMAGE_FRAME_NAMES_NO_COLOUR_SPACE), |name| {
+        colour_space_named(&name)
+            .map(|space| space.id)
+            .map_err(|refusal| PyValueError::new_err(refusal.to_string()))
     })
 }
 

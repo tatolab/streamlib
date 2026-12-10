@@ -67,9 +67,10 @@ fn the_image_frame_body_packs_the_slot_then_size_format_and_colour_at_their_offs
             IMAGE_FRAME_BODY_HEIGHT_OFFSET,
             IMAGE_FRAME_BODY_FORMAT_OFFSET,
             IMAGE_FRAME_BODY_COLOUR_OFFSET,
+            IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET,
             IMAGE_FRAME_BODY_USED_BYTES,
         ],
-        [40, 44, 48, 52, 56]
+        [40, 44, 48, 52, 56, 58]
     );
     let slot = GpuPoolSlotFrameDescriptorBody {
         pool: *b"0123456789abcdef",
@@ -89,6 +90,7 @@ fn the_image_frame_body_packs_the_slot_then_size_format_and_colour_at_their_offs
             matrix: 9,
             range: 0,
         },
+        colour_space: 0x0203,
     };
     let descriptor = DataChannelPayloadDescriptor::image_frame(frame);
     assert_eq!(
@@ -100,7 +102,12 @@ fn the_image_frame_body_packs_the_slot_then_size_format_and_colour_at_their_offs
     assert_eq!(&descriptor.body[44..48], &1080u32.to_le_bytes());
     assert_eq!(&descriptor.body[48..52], &4u32.to_le_bytes());
     assert_eq!(&descriptor.body[52..56], &[9, 16, 9, 0]);
-    assert!(descriptor.body[56..].iter().all(|&reserved| reserved == 0));
+    assert_eq!(
+        &descriptor.body[56..58],
+        &[0x03, 0x02],
+        "the colour space id, little-endian"
+    );
+    assert!(descriptor.body[58..].iter().all(|&reserved| reserved == 0));
     assert_eq!(
         ImageFrameDescriptorBody::from_descriptor_body(&descriptor.body),
         frame

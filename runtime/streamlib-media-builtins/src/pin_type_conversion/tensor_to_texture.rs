@@ -330,6 +330,7 @@ pub fn image_frame_of_the_array_frame(
             height,
             format: image_format as u32,
             colour: ImageFrameH273Colour::UNSPECIFIED,
+            colour_space: 0,
         },
     ))
 }

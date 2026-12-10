@@ -142,6 +142,7 @@ impl ConversionUnderTest {
             height,
             format: format as u32,
             colour: FRAME_COLOUR,
+            colour_space: 0,
         }
     }
 
@@ -315,6 +316,7 @@ impl ConversionUnderTest {
                 height: frame_height,
                 format: to_register.format_the_frame_states as u32,
                 colour: FRAME_COLOUR,
+                colour_space: 0,
             },
             pool_slot_key: to_register.pool_slot_key,
             _row_lease: row_lease,

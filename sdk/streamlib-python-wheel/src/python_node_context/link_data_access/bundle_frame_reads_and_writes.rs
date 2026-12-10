@@ -94,6 +94,7 @@ pub(crate) fn read_the_bundle_frame_at_an_input_port<'py>(
             ImageFrameDescriptorBody::from_descriptor_body(&heavy_member.descriptor.body),
             message.timestamp_ns,
             Some(gpu_limited_access),
+            false,
         )?;
         members.set_item(&heavy_member.name, image)?;
     }

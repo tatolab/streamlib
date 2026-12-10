@@ -7,6 +7,9 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyTuple, PyType};
+use streamlib::sdk::color::colour_space_names::{
+    AN_8_BIT_PICTURE_S_COLOUR_SPACE, ColourSpaceName, colour_space_named, colour_space_of_id,
+};
 use streamlib::sdk::color::h273_color_vui::{
     H273ColorVui, color_info_axis_names_of_h273_color_vui,
 };
@@ -284,6 +287,9 @@ impl MessageKindOfTheRead {
 pub(crate) struct MessageKindsOfTheRead {
     declared_kind: MessageKindOfTheRead,
     is_taken_by_kind: [bool; MessageKindOfTheRead::ALL.len()],
+    /// Whether every pixel format the port declares holds 8-bit display colour, so a float or
+    /// linear picture arriving is refused rather than read as display colour.
+    takes_only_8_bit_display_pictures: bool,
 }
 
 impl MessageKindsOfTheRead {
@@ -305,7 +311,16 @@ impl MessageKindsOfTheRead {
         Self {
             declared_kind,
             is_taken_by_kind,
+            takes_only_8_bit_display_pictures: false,
         }
+    }
+
+    /// These kinds, a picture arriving read only where it is 8-bit display colour when every
+    /// one of `formats`, the pixel formats the port declares, is 8-bit; an empty list takes any.
+    pub(crate) fn taking_the_pixel_formats(mut self, formats: &[TextureFormat]) -> Self {
+        self.takes_only_8_bit_display_pictures =
+            !formats.is_empty() && formats.iter().all(TextureFormat::is_8_bit_per_channel);
+        self
     }
 
     /// These kinds and `kind` too.
@@ -371,6 +386,7 @@ fn payload_read_as_its_shape<'py>(
                     ImageFrameDescriptorBody::from_descriptor_body(&payload_descriptor.body),
                     timestamp_ns,
                     offered_gpu_limited_access,
+                    kinds.takes_only_8_bit_display_pictures,
                 );
             }
             Ok(DataChannelPayloadDescriptorKind::ArrayFrame) => {
@@ -456,10 +472,49 @@ fn claimed_pooled_gpu_frame_of_the_read(
     Ok((surface_id, claim))
 }
 
-/// The `tatolab.stream.ColorInfo` an Image frame's H.273 codes spell.
+/// The colour space an Image frame of `format` names by `colour_space`: the one its id names, or
+/// for an 8-bit frame that names none, display-referred sRGB, as every 8-bit picture was before
+/// pictures named their colour space.
+fn colour_space_of_the_image_frame(
+    colour_space: u16,
+    format: TextureFormat,
+) -> Option<&'static ColourSpaceName> {
+    colour_space_of_id(colour_space).or_else(|| {
+        format
+            .is_8_bit_per_channel()
+            .then(|| colour_space_named(AN_8_BIT_PICTURE_S_COLOUR_SPACE).ok())
+            .flatten()
+    })
+}
+
+/// Refuse an Image frame of `format` in `colour_space` arriving on `port_name`, an input that
+/// takes only 8-bit display pictures, where it is not one: a float picture, or one whose colour
+/// is linear, which a node reading display colour would read wrong without a word.
+fn refuse_a_picture_an_8_bit_display_input_cannot_read(
+    port_name: &str,
+    format: TextureFormat,
+    colour_space: Option<&'static ColourSpaceName>,
+) -> PyResult<()> {
+    let linear = colour_space.filter(|space| space.is_linear());
+    if format.is_8_bit_per_channel() && linear.is_none() {
+        return Ok(());
+    }
+    let what = match linear {
+        Some(space) => format!("in {:?}, a linear colour space", space.name),
+        None => format!("a {} picture", format.wire_name()),
+    };
+    Err(PyValueError::new_err(format!(
+        "input port {port_name:?} takes 8-bit display pictures, and a frame arrived {what}. To \
+         fix: convert it to an 8-bit display picture in front of this node, or declare formats \
+         on the port that take it"
+    )))
+}
+
+/// The `tatolab.stream.ColorInfo` an Image frame's H.273 codes and colour space spell.
 fn color_info_of_the_image_frame_colour<'py>(
     python: Python<'py>,
     colour: ImageFrameH273Colour,
+    colour_space: Option<&'static ColourSpaceName>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let [primaries, transfer, matrix, range] =
         color_info_axis_names_of_h273_color_vui(&H273ColorVui {
@@ -477,6 +532,7 @@ fn color_info_of_the_image_frame_colour<'py>(
     axes.set_item("transfer", transfer)?;
     axes.set_item("matrix", matrix)?;
     axes.set_item("range", range)?;
+    axes.set_item("space", colour_space.map(|space| space.name))?;
     python
         .import("tatolab.stream.color_info")?
         .getattr("ColorInfo")?
@@ -490,6 +546,7 @@ pub(crate) fn image_frame_of_the_read<'py>(
     image_frame: ImageFrameDescriptorBody,
     timestamp_ns: i64,
     offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
+    takes_only_8_bit_display_pictures: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let format = TextureFormat::from_repr_value(image_frame.format).ok_or_else(|| {
         PyValueError::new_err(format!(
@@ -498,6 +555,10 @@ pub(crate) fn image_frame_of_the_read<'py>(
             image_frame.format
         ))
     })?;
+    let colour_space = colour_space_of_the_image_frame(image_frame.colour_space, format);
+    if takes_only_8_bit_display_pictures {
+        refuse_a_picture_an_8_bit_display_input_cannot_read(port_name, format, colour_space)?;
+    }
     let (surface_id, _claim_held_while_the_frame_claims) = claimed_pooled_gpu_frame_of_the_read(
         python,
         port_name,
@@ -512,7 +573,7 @@ pub(crate) fn image_frame_of_the_read<'py>(
     fields.set_item("format", format.wire_name())?;
     fields.set_item(
         "colour",
-        color_info_of_the_image_frame_colour(python, image_frame.colour)?,
+        color_info_of_the_image_frame_colour(python, image_frame.colour, colour_space)?,
     )?;
     fields.set_item("timestamp_ns", timestamp_ns)?;
     type_of_its_kind_built_offering_gpu_access(

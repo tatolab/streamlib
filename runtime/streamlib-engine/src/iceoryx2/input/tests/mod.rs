@@ -267,6 +267,7 @@ fn an_image_frame(slot: u32, generation: u64) -> streamlib_ipc_types::DataChanne
             height: 32,
             format: 2,
             colour: streamlib_ipc_types::ImageFrameH273Colour::UNSPECIFIED,
+            colour_space: 0,
         },
     )
 }
