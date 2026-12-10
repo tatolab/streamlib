@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import struct
 from pathlib import Path
+from typing import Any
 
 import numpy
-import PyOpenColorIO as OCIO
 import pytest
 
 from tatolab.stream import ocio_gpu
+from tatolab.stream.ocio_gpu import OCIO
 
 
 def a_cube_file(folder: Path, size: int = 5) -> Path:
@@ -29,7 +30,7 @@ def a_cube_file(folder: Path, size: int = 5) -> Path:
     return cube
 
 
-def a_grade_then_a_cube(folder: Path) -> "tuple[OCIO.Config, OCIO.GroupTransform]":
+def a_grade_then_a_cube(folder: Path) -> "tuple[Any, Any]":
     grade = OCIO.GradingPrimaryTransform(OCIO.GRADING_LOG)
     grade.makeDynamic()
     group = OCIO.GroupTransform()
@@ -38,7 +39,7 @@ def a_grade_then_a_cube(folder: Path) -> "tuple[OCIO.Config, OCIO.GroupTransform
     return OCIO.Config.CreateRaw(), group
 
 
-def the_aces_display_transform() -> "tuple[OCIO.Config, OCIO.GroupTransform]":
+def the_aces_display_transform() -> "tuple[Any, Any]":
     config = OCIO.Config.CreateFromBuiltinConfig("studio-config-latest")
     exposure = OCIO.ExposureContrastTransform()
     exposure.makeExposureDynamic()
@@ -50,8 +51,8 @@ def the_aces_display_transform() -> "tuple[OCIO.Config, OCIO.GroupTransform]":
 
 
 def shader_and_description(
-    config_and_transform: "tuple[OCIO.Config, OCIO.Transform]",
-) -> "tuple[ocio_gpu.OcioShader, object]":
+    config_and_transform: "tuple[Any, Any]",
+) -> "tuple[ocio_gpu.OcioShader, Any]":
     description = ocio_gpu.shader_description(*config_and_transform)
     return ocio_gpu.shader_of(description.getShaderText()), description
 
