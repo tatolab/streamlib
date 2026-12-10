@@ -7,7 +7,7 @@ set's lights and casting a shadow. Nothing leaves the GPU.
 
 ## The stream
 
-`streams/main.graph.json` wires six nodes:
+`streams/main.graph.json` wires seven nodes:
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -16,14 +16,16 @@ set's lights and casting a shadow. Nothing leaves the GPU.
 | `estimate_depth` | `EstimateDepth` (`tatolab-ai`) | How far each pixel is (`depth`), from the small model at 518. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/virtual_set.usda`. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the set at 1280×720, with you on the card at `/Set/Presenter`. |
-| `preview` | Preview (core nodes' audio and video preview view) | Shows `scene_render`'s `render`. |
+| `colour_grade` | `ColourGrade` (core nodes) | Gives the render its look: `looks/evening_news.cube`. |
+| `preview` | Preview (core nodes' audio and video preview view) | Shows `colour_grade`'s `graded`. |
 
 The links:
 
 - `camera.video` goes to `segment_body_parts.video`, `estimate_depth.video` and `scene_render.cards.0.video`.
 - `segment_body_parts.person` goes to `scene_render.cards.0.mask`: only you show on the card.
 - `estimate_depth.depth` goes to `scene_render.cards.0.depth`: the card takes your relief.
-- `scene.stage` goes to `scene_render.scene`, and `scene_render.render` to `preview.video`.
+- `scene.stage` goes to `scene_render.scene`, `scene_render.render` to `colour_grade.video`, and
+  `colour_grade.graded` to `preview.video`.
 
 ## The scene
 
@@ -47,6 +49,15 @@ The links:
   light, so your shadow falls from it. Each LED strip and the screen has a
   rect light just in front of it, with the strip's own glow, so they light
   the slats, the floor and the desk around them.
+
+## The looks
+
+`looks/` holds four looks for `colour_grade`'s `look`, each a 33-point `.cube` table:
+`evening_news` (golden and warm), `cool_broadcast` (cold blue with hard contrast),
+`teal_and_orange` (blue-green darks against warm highlights) and `bleach_bypass` (most of the
+colour drained, crushed blacks). `bake_looks.py` bakes them with OpenColorIO from its grading
+transforms. Set `look_strength` below 1 to show less of a look, or clear `look` for the set as it
+is rendered.
 
 ## Run it
 

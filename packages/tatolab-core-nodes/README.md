@@ -23,7 +23,7 @@ tatolab dev
 | --- | --- | --- |
 | Generators | `solid_color.py`, `generators.py` | Solid Color, Gradient, Radial Gradient, Noise, Checkerboard, Stripes, Circle, Rectangle |
 | Sources | `image_file.py` | Image File |
-| Color | `color.py` | Level, Hsv Adjust, Invert, Monochrome, Threshold, Tint, Duotone, Posterize, Lookup |
+| Color | `color.py`, `colour_grade.py` | Level, Hsv Adjust, Invert, Monochrome, Threshold, Tint, Duotone, Posterize, Lookup, Colour Grade |
 | Filters | `filters.py` | Blur, Sharpen, Edge Detect, Pixelate, Displace, Rgb Split, Vignette, Chroma Key, Luma Key |
 | Transform | `transform.py` | Transform, Crop, Flip, Tile, Mirror, Kaleidoscope |
 | Composite | `composite.py` | Mix, Over, Blend Add, Blend Multiply, Blend Screen, Blend Difference, Mask, Wipe |
@@ -33,7 +33,7 @@ tatolab dev
 | Audio | `oscillator.py` | Oscillator |
 | 3D | `depth_to_points.py` | Depth To Points |
 
-Every Color, Filters, Transform and Composite node, and every generator but Solid Color, is a
+Every Color, Filters, Transform and Composite node but Colour Grade, and every generator but Solid Color, is a
 `@node.shader`: Slang the runtime compiles and runs on the GPU, each setting a number input a
 number node can drive.
 

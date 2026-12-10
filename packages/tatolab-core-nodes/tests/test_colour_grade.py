@@ -1,0 +1,368 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Colour Grade draws only the passes whose controls move, carries each control into its pass's
+live values, mixes a look by its strength, and hands a neutral picture on unchanged. These run
+the node's body against a recording GPU; the GPU run is proven on the rig."""
+
+from __future__ import annotations
+
+import struct
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy
+import PyOpenColorIO as OCIO
+import pytest
+
+from core_nodes import colour_grade, ocio_transform
+from core_nodes.colour_grade import ColourGrade, GradeControls, white_balance_gains
+
+
+def test_neutral_white_balance_leaves_every_channel():
+    assert white_balance_gains(0.0, 0.0) == (1.0, 1.0, 1.0)
+
+
+@pytest.mark.parametrize(("temperature", "tint"), [(1.0, 0.0), (-0.6, 0.3), (0.2, -1.0)])
+def test_white_balance_keeps_a_greys_brightness(temperature: float, tint: float):
+    red, green, blue = white_balance_gains(temperature, tint)
+    assert 0.2126 * red + 0.7152 * green + 0.0722 * blue == pytest.approx(1.0)
+
+
+def test_warmer_raises_red_over_blue_and_magenta_lowers_green():
+    red, green, blue = white_balance_gains(0.5, 0.0)
+    assert red > 1.0 > blue
+    assert white_balance_gains(0.0, 0.5)[1] < 1.0
+
+
+@pytest.mark.parametrize("transform", [colour_grade.primary_transform, colour_grade.tone_transform])
+def test_each_grade_pass_fits_its_live_values_in_push_constants(transform):
+    description = ocio_transform.shader_description(OCIO.Config.CreateRaw(), transform())
+    shader = ocio_transform.shader_of(description.getShaderText())
+    assert 0 < shader.push_constant_size <= ocio_transform.MOST_LIVE_VALUE_BYTES
+
+
+def an_8_bit_ramp() -> numpy.ndarray:
+    levels = numpy.arange(256, dtype=numpy.float32) / 255.0
+    return numpy.stack([levels, levels[::-1], numpy.roll(levels, 85), numpy.ones(256, numpy.float32)], axis=-1)
+
+
+@pytest.mark.parametrize("transform", [colour_grade.primary_transform, colour_grade.tone_transform])
+def test_each_grade_pass_at_neutral_returns_every_8_bit_level(transform):
+    pixels = an_8_bit_ramp()
+    OCIO.Config.CreateRaw().getProcessor(transform()).getDefaultCPUProcessor().applyRGBA(pixels)
+    assert numpy.array_equal(numpy.rint(pixels * 255.0), numpy.rint(an_8_bit_ramp() * 255.0))
+
+
+def test_a_shader_with_strength_mixes_the_picture_by_a_live_value(tmp_path: Path):
+    description = ocio_transform.shader_description(
+        OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path)))
+    )
+    shader = ocio_transform.shader_of(description.getShaderText(), with_strength=True)
+    assert "lerp(picture, ocio_transform(picture), ocio_live.ocio_strength)" in shader.fragment_source
+    (strength,) = [value for value in shader.live_values if value.name == ocio_transform.STRENGTH_LIVE_VALUE]
+    packed = ocio_transform.pack_live_values(shader, dict(description.getUniforms()), strength=0.25)
+    assert struct.unpack_from("<f", packed, strength.offset)[0] == 0.25
+    clamped = ocio_transform.pack_live_values(shader, dict(description.getUniforms()), strength=3.0)
+    assert struct.unpack_from("<f", clamped, strength.offset)[0] == 1.0
+
+
+@pytest.mark.parametrize("control", sorted(colour_grade.CONTROL_RANGES))
+@pytest.mark.parametrize("end", [0, 1])
+def test_each_control_at_either_end_of_its_range_is_accepted_and_moves_the_picture(control: str, end: int):
+    if control == "look_strength":
+        pytest.skip("the look's strength is a mix the node clamps, not an OCIO value")
+    value = colour_grade.CONTROL_RANGES[control][end]
+    controls = GradeControls(**{control: value})
+    raw = OCIO.Config.CreateRaw()
+    pixels = an_8_bit_ramp()
+    if not controls.primary_is_neutral:
+        processor = raw.getProcessor(colour_grade.primary_transform()).getDefaultCPUProcessor()
+        colour_grade.set_primary_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
+    else:
+        processor = raw.getProcessor(colour_grade.tone_transform()).getDefaultCPUProcessor()
+        colour_grade.set_tone_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
+    processor.applyRGBA(pixels)
+    assert not numpy.allclose(pixels, an_8_bit_ramp(), atol=1.0 / 255.0), f"{control} at {value} leaves the picture"
+
+
+def test_a_wired_value_past_a_controls_range_is_held_to_it(running_node):
+    running_node.controls["gamma"].value = -1.0
+    running_node.controls["shadows"].value = 5.0
+    running_node.one_frame()
+
+    assert [label for label, _, _ in drawn(running_node)] == [
+        "colour-grade-primary",
+        "colour-grade-tone",
+        "colour-grade-hand-on",
+    ]
+    assert GradeControls.within_range(gamma=-1.0, shadows=5.0) == GradeControls(
+        gamma=colour_grade.CONTROL_RANGES["gamma"][0], shadows=colour_grade.CONTROL_RANGES["shadows"][1]
+    )
+
+
+def test_neutral_controls_are_neutral_and_any_moved_one_is_not():
+    assert GradeControls().primary_is_neutral and GradeControls().tone_is_neutral
+    assert not GradeControls(tint=0.1).primary_is_neutral
+    assert GradeControls(tint=0.1).tone_is_neutral
+    assert not GradeControls(midtones=1.2).tone_is_neutral
+
+
+def a_cube_file(folder: Path, size: int = 5) -> Path:
+    """A 3D LUT that swaps red and blue."""
+    lines = [f"LUT_3D_SIZE {size}"]
+    for blue in range(size):
+        for green in range(size):
+            for red in range(size):
+                lines.append(f"{blue / (size - 1)} {green / (size - 1)} {red / (size - 1)}")
+    cube = folder / "swap.cube"
+    cube.write_text("\n".join(lines) + "\n")
+    return cube
+
+
+class RecordingKernel:
+    def __init__(self, label: str, draws: "list[tuple[str, dict[str, Any]]]") -> None:
+        self.label = label
+        self._draws = draws
+
+    def draw(self, **arguments: Any) -> None:
+        self._draws.append((self.label, arguments))
+
+
+class HostTexture:
+    """A texture a lookup table is written into, held in host memory."""
+
+    def __init__(self, name: str, width: int, height: int) -> None:
+        self.name = name
+        self.pixels = numpy.zeros((height, width, 4), dtype=numpy.float16)
+        self.closed = False
+
+    def lock(self, read_only: bool) -> None:
+        del read_only
+
+    def unlock(self) -> None:
+        pass
+
+    def as_numpy(self) -> numpy.ndarray:
+        return self.pixels
+
+    def close(self) -> None:
+        self.closed = True
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+class RecordingBatch:
+    """A frame's draws recorded together, timed at 0.25 ms each."""
+
+    def __init__(self, draws: "list[tuple[str, dict[str, Any]]]") -> None:
+        self._draws = draws
+        self._count = 0
+        self.gpu_time_of_each_draw_ms: "list[float] | None" = None
+
+    def __enter__(self) -> "RecordingBatch":
+        return self
+
+    def __exit__(self, *_: Any) -> bool:
+        self.gpu_time_of_each_draw_ms = [0.25] * self._count
+        return False
+
+    def draw(self, kernel: RecordingKernel, **arguments: Any) -> None:
+        self._count += 1
+        self._draws.append((kernel.label, arguments))
+
+
+class RecordingGpu:
+    def __init__(self) -> None:
+        self.draws: "list[tuple[str, dict[str, Any]]]" = []
+        self.acquired: "list[HostTexture]" = []
+        self.batches = 0
+
+    def graphics_draw_batch(self) -> RecordingBatch:
+        self.batches += 1
+        return RecordingBatch(self.draws)
+
+    def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
+        return RecordingKernel(arguments["label"], self.draws)
+
+    def acquire_texture(self, width: int, height: int, texture_format: str, usage: list[str], **_: Any) -> HostTexture:
+        texture = HostTexture(f"{texture_format}-{len(self.acquired)}", width, height)
+        self.acquired.append(texture)
+        return texture
+
+
+class ValueInput:
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def get(self) -> Any:
+        return self.value
+
+
+class PictureInputPin:
+    def __init__(self) -> None:
+        self.next_frame: Any = None
+
+    def read(self) -> Any:
+        frame, self.next_frame = self.next_frame, None
+        return frame
+
+
+class RecordingOutputPin:
+    def __init__(self) -> None:
+        self.writes: "list[tuple[Any, int | None]]" = []
+
+    def write(self, value: Any, timestamp_ns: "int | None" = None) -> None:
+        self.writes.append((value, timestamp_ns))
+
+
+class NamingTextureRing:
+    def __init__(self, texture_format: str, usage: list[str], depth: int = 2) -> None:
+        del usage, depth
+        self.texture_format = texture_format
+
+    def next_texture_for_this_frame(self, gpu: Any, width: int, height: int) -> str:
+        del gpu
+        return f"output-{width}x{height}"
+
+
+class BuiltAtFirstRead:
+    """A computed value built when a frame first reads it, after the test has set its inputs."""
+
+    def __init__(self, build: Any) -> None:
+        self._build = build
+        self._value: Any = None
+
+    def get(self) -> Any:
+        if self._value is None:
+            self._value = self._build()
+        return self._value
+
+
+CONTROL_NAMES = [
+    "exposure",
+    "temperature",
+    "tint",
+    "contrast",
+    "saturation",
+    "lift",
+    "gamma",
+    "gain",
+    "shadows",
+    "midtones",
+    "highlights",
+    "look_strength",
+]
+
+
+@pytest.fixture
+def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    """Colour Grade's per-frame function, its body run with recording pins and GPU."""
+    monkeypatch.setattr(colour_grade, "NodeOutputTextureRing", NamingTextureRing)
+    monkeypatch.setattr(colour_grade, "computed", BuiltAtFirstRead)
+    monkeypatch.setattr(colour_grade.TextureToWrite, "of_texture", staticmethod(lambda texture, colour: (texture, colour)))
+    gpu = RecordingGpu()
+    neutral = GradeControls()
+    controls = {name: ValueInput(getattr(neutral, name)) for name in CONTROL_NAMES}
+    look = ValueInput(None)
+    video = PictureInputPin()
+    graded = RecordingOutputPin()
+    cube = a_cube_file(tmp_path)
+    each_frame = ColourGrade.__wrapped__(
+        ctx=SimpleNamespace(gpu_full_access=gpu, asset_content_path=lambda asset, from_project=None: str(cube)),
+        video=video,
+        look=look,
+        graded=graded,
+        **controls,
+    )
+
+    timings: "list[tuple[str, float]]" = []
+
+    def one_frame() -> None:
+        video.next_frame = SimpleNamespace(surface_id="camera-1", width=64, height=36, timestamp_ns=7, colour="srgb")
+        each_frame(SimpleNamespace(gpu_limited_access=gpu, report_timing=lambda name, ms: timings.append((name, ms))))
+
+    return SimpleNamespace(one_frame=one_frame, gpu=gpu, controls=controls, look=look, graded=graded, timings=timings)
+
+
+def frame_draws(running_node: SimpleNamespace) -> "list[tuple[str, dict[str, Any]]]":
+    """The frame's draws, leaving out a look's table drawn into its volume as it is built."""
+    return [(label, arguments) for label, arguments in running_node.gpu.draws if not label.endswith("-volume-copy")]
+
+
+def drawn(running_node: SimpleNamespace) -> "list[tuple[str, Any, Any]]":
+    return [
+        (label, arguments["bindings"].get(ocio_transform.PICTURE_BINDING, arguments["bindings"].get("picture")), arguments["color_targets"][0])
+        for label, arguments in frame_draws(running_node)
+    ]
+
+
+def test_a_neutral_grade_hands_the_picture_on_with_no_grading_pass(running_node):
+    running_node.one_frame()
+
+    assert [(label, str(picture), target) for label, picture, target in drawn(running_node)] == [
+        ("colour-grade-hand-on", "camera-1", "output-64x36")
+    ]
+    assert running_node.graded.writes == [(("output-64x36", "srgb"), 7)]
+
+
+def test_a_moved_primary_control_draws_only_the_primary_pass(running_node):
+    running_node.controls["exposure"].value = 1.0
+    running_node.one_frame()
+
+    labels = [label for label, _, _ in drawn(running_node)]
+    assert labels == ["colour-grade-primary", "colour-grade-hand-on"]
+    (_, primary_picture, between), (_, handed_on, _) = drawn(running_node)
+    assert primary_picture == "camera-1" and handed_on is between
+
+
+def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_node):
+    running_node.controls["saturation"].value = 0.5
+    running_node.controls["highlights"].value = 0.8
+    running_node.look.value = SimpleNamespace(asset="look-asset", from_project=None)
+    running_node.controls["look_strength"].value = 0.4
+    running_node.one_frame()
+
+    steps = drawn(running_node)
+    assert [label for label, _, _ in steps] == [
+        "colour-grade-primary",
+        "colour-grade-tone",
+        "colour-grade-look",
+        "colour-grade-hand-on",
+    ]
+    for (_, _, target), (_, picture, _) in zip(steps, steps[1:]):
+        assert picture is target, "each pass reads what the one before it drew"
+    assert steps[0][2] is not steps[1][2]
+    assert running_node.gpu.batches == 1, "the frame's passes go to the GPU as one batch"
+    assert running_node.timings == [("grade", pytest.approx(1.0))]
+    _, look_draw = frame_draws(running_node)[2]
+    assert struct.unpack_from("<f", look_draw["push_constants"], len(look_draw["push_constants"]) - 4)[0] == pytest.approx(0.4)
+
+
+def test_a_look_at_no_strength_is_not_drawn(running_node):
+    running_node.look.value = SimpleNamespace(asset="look-asset", from_project=None)
+    running_node.controls["look_strength"].value = 0.0
+    running_node.one_frame()
+
+    assert [label for label, _, _ in drawn(running_node)] == ["colour-grade-hand-on"]
+
+
+def test_each_control_reaches_its_passs_live_values(running_node):
+    running_node.controls["temperature"].value = 0.5
+    running_node.controls["saturation"].value = 0.25
+    running_node.controls["midtones"].value = 1.5
+    running_node.one_frame()
+
+    (_, primary_draw), (_, tone_draw), _ = frame_draws(running_node)
+    primary_shader = ocio_transform.shader_of(
+        ocio_transform.shader_description(OCIO.Config.CreateRaw(), colour_grade.primary_transform()).getShaderText()
+    )
+    offset_of = {value.name: value.offset for value in primary_shader.live_values}
+    saturation = struct.unpack_from("<f", primary_draw["push_constants"], offset_of["ocio_grading_primary_saturation"])[0]
+    assert saturation == pytest.approx(0.25)
+    slope = struct.unpack_from("<3f", primary_draw["push_constants"], offset_of["ocio_grading_primary_slope"])
+    red, green, blue = white_balance_gains(0.5, 0.0)
+    assert slope == pytest.approx((red, green, blue), rel=1e-5)
+    assert tone_draw["push_constants"] != b"\0" * len(tone_draw["push_constants"])
