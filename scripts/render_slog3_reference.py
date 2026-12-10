@@ -1,0 +1,142 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Render the S-Log3 reference clip's frames through the ACES reference transforms, for
+`cargo xtask render-score` to grade a capture of the clip against.
+
+The clip and its frames are kept out of the repository and published nowhere: the clip's licence
+lets it be used, not handed on. `scripts/render_slog3_clip_reference.json` names where the clip
+is downloaded from and the SHA-256 it and each frame must have; this script makes both in the
+reference cache:
+
+    uv run --with colour-science --with opencolorio --with numpy --with pillow \\
+        scripts/render_slog3_reference.py [--cache target/render-score-references]
+
+Each frame the manifest's shots name is decoded with ffmpeg from the clip's 8-bit 4:2:0 video
+levels, taken back to the S-Log3 code values the camera recorded, and converted to ACES2065-1
+exactly as the Academy's `CSC.Sony.SLog3_SGamut3Cine_to_ACES` CTL does it: Sony's S-Log3
+curve, then S-Gamut3.Cine's primaries to AP0 through CAT02, computed here by colour-science, a
+library independent of OpenColorIO. OpenColorIO's ACES studio config then takes ACES2065-1
+through the ACES 2.0 SDR view to the Rec.1886 Rec.709 display, the output transform Scene Render's
+references are checked against Blender with. With `--write-manifest` it writes the frames'
+SHA-256s into the manifest instead of checking them, for a new reference.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import colour
+import numpy
+import PyOpenColorIO as OCIO
+from PIL import Image
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+MANIFEST = REPOSITORY / "scripts" / "render_slog3_clip_reference.json"
+DEFAULT_CACHE = REPOSITORY / "target" / "render-score-references"
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def the_clip(manifest: dict[str, Any], cache: Path) -> Path:
+    """The clip in `cache`, downloaded from its source where it is missing or does not hash to
+    the manifest's SHA-256."""
+    source = manifest["footage"]
+    clip = cache / source["file"]
+    if clip.is_file() and sha256_of(clip) == source["sha256"]:
+        return clip
+    cache.mkdir(parents=True, exist_ok=True)
+    partial = clip.with_suffix(clip.suffix + ".partial")
+    subprocess.run(
+        ["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3",
+         "--user-agent", "Mozilla/5.0", "--output", str(partial), source["download_url"]],
+        check=True,
+    )
+    if sha256_of(partial) != source["sha256"]:
+        raise SystemExit(f"{source['download_url']} does not hash to the manifest's SHA-256 {source['sha256']}")
+    partial.rename(clip)
+    return clip
+
+
+def recorded_code_values(clip: Path, frame: int, width: int, height: int) -> numpy.ndarray:
+    """Frame `frame` of `clip` at `width x height`, as the S-Log3 code values the camera recorded,
+    each a 10-bit code over 1023: ffmpeg decodes the video levels to full-range RGB, which is
+    taken back to the legal range they were recorded in."""
+    decoded = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(clip), "-vf",
+         f"select=eq(n\\,{frame}),scale={width}:{height}:flags=bicubic:in_range=tv:out_range=full:in_color_matrix=bt709,format=rgb48le",
+         "-frames:v", "1", "-f", "rawvideo", "-"],
+        check=True, capture_output=True,
+    ).stdout
+    full_range = numpy.frombuffer(decoded, dtype="<u2").reshape(height, width, 3).astype(numpy.float64) / 65535.0
+    return (64.0 + 876.0 * full_range) / 1023.0
+
+
+def aces_of_slog3(code_values: numpy.ndarray) -> numpy.ndarray:
+    """ACES2065-1 from S-Log3 / S-Gamut3.Cine code values, as the Academy's CTL converts them."""
+    linear = colour.models.log_decoding_SLog3(code_values, in_normalised_code_value=True, out_reflection=True)
+    to_ap0 = colour.matrix_RGB_to_RGB(
+        colour.RGB_COLOURSPACES["S-Gamut3.Cine"], colour.RGB_COLOURSPACES["ACES2065-1"],
+        chromatic_adaptation_transform="CAT02",
+    )
+    return linear @ to_ap0.T
+
+
+def displayed(aces: numpy.ndarray, output: dict[str, str]) -> numpy.ndarray:
+    """`aces` through the output transform `output` names, as 8-bit display code values."""
+    config = OCIO.Config.CreateFromFile(output["config"])
+    view = OCIO.DisplayViewTransform(src="ACES2065-1", display=output["display"], view=output["view"])
+    pixels = numpy.ascontiguousarray(aces.astype(numpy.float32).reshape(-1, 3))
+    config.getProcessor(view).getDefaultCPUProcessor().applyRGB(pixels)
+    return numpy.clip(numpy.round(pixels.reshape(aces.shape) * 255.0), 0, 255).astype(numpy.uint8)
+
+
+def main() -> None:
+    arguments = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    arguments.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+    arguments.add_argument("--write-manifest", action="store_true")
+    parsed = arguments.parse_args()
+    manifest = json.loads(MANIFEST.read_text())
+    clip = the_clip(manifest, parsed.cache)
+    reference = manifest["reference"]
+    width, height = reference["width"], reference["height"]
+    pictures = []
+    for shot, plan in manifest["shots"].items():
+        code_values = recorded_code_values(clip, plan["frame"], width, height)
+        file = f"aces-{shot}-{width}x{height}.png"
+        Image.fromarray(displayed(aces_of_slog3(code_values), reference["output"])).save(parsed.cache / file)
+        pictures.append(
+            {
+                "file": file,
+                "kind": "aces",
+                "shot": shot,
+                "width": width,
+                "height": height,
+                "sha256": sha256_of(parsed.cache / file),
+                "url": "unpublished: make it with `uv run --with colour-science --with opencolorio --with numpy "
+                "--with pillow scripts/render_slog3_reference.py`",
+            }
+        )
+    if parsed.write_manifest:
+        manifest["reference"]["colour_science"] = colour.__version__
+        manifest["reference"]["opencolorio"] = OCIO.__version__
+        manifest["pictures"] = pictures
+        MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+        print(f"wrote {len(pictures)} frames' SHA-256s into {MANIFEST}")
+        return
+    recorded = {picture["file"]: picture["sha256"] for picture in manifest["pictures"]}
+    differing = [picture["file"] for picture in pictures if recorded.get(picture["file"]) != picture["sha256"]]
+    if differing:
+        raise SystemExit(f"{', '.join(differing)} came out unlike the manifest records them")
+    print(f"{len(pictures)} frames in {parsed.cache}, each as the manifest records it")
+
+
+if __name__ == "__main__":
+    main()

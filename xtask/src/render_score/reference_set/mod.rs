@@ -17,6 +17,14 @@ pub const CYCLES_KIND: &str = "cycles";
 /// The manifest's kind for an EEVEE picture: the real-time bar.
 pub const EEVEE_KIND: &str = "eevee";
 
+/// The manifest's kind for camera footage through the ACES reference transforms: the ceiling a
+/// capture of footage is graded against, as Cycles is for a scene.
+pub const ACES_REFERENCE_KIND: &str = "aces";
+
+/// What a picture's `url` starts with when it is published nowhere, as footage whose licence
+/// keeps it off the internet: the rest says how to make it into the reference cache.
+pub const UNPUBLISHED_PICTURE_URL_PREFIX: &str = "unpublished:";
+
 /// The manifest's kind for a shot's presenter mask: white where the presenter's card shows. A
 /// scene with no presenter has none, and every pixel of it is graded.
 pub const PRESENTER_MASK_KIND: &str = "mask";
@@ -28,7 +36,9 @@ pub const MOVING_CLIP_SHOT: &str = "clip";
 /// every picture, and the engines left out with why.
 #[derive(Debug, Deserialize)]
 pub struct ReferenceSetManifest {
-    pub camera: ReferenceCamera,
+    /// The camera every reference was rendered through; footage has none.
+    #[serde(default)]
+    pub camera: Option<ReferenceCamera>,
     pub shots: serde_json::Map<String, serde_json::Value>,
     pub clip: Option<MovingClipPlan>,
     pub pictures: Vec<ReferencePicture>,
@@ -110,6 +120,20 @@ impl ReferenceSetManifest {
         })
     }
 
+    /// The kind of picture a still is graded against first: the ACES reference for footage,
+    /// Cycles for a scene.
+    pub fn ceiling_kind(&self) -> &'static str {
+        if self
+            .pictures
+            .iter()
+            .any(|picture| picture.kind == ACES_REFERENCE_KIND)
+        {
+            ACES_REFERENCE_KIND
+        } else {
+            CYCLES_KIND
+        }
+    }
+
     /// The still shots, in the manifest's order.
     pub fn still_shot_names(&self) -> impl Iterator<Item = &str> {
         self.shots.keys().map(String::as_str)
@@ -175,6 +199,14 @@ impl ReferencePicture {
         let local_path = cache_directory.join(&self.file);
         if local_path.is_file() && self.is_the_picture_at(&local_path)? {
             return Ok(local_path);
+        }
+        if let Some(how_to_make_it) = self.url.strip_prefix(UNPUBLISHED_PICTURE_URL_PREFIX) {
+            anyhow::bail!(
+                "{} is published nowhere and is not in {} with the manifest's SHA-256: {}",
+                self.file,
+                cache_directory.display(),
+                how_to_make_it.trim()
+            );
         }
         std::fs::create_dir_all(cache_directory)
             .with_context(|| format!("creating {}", cache_directory.display()))?;

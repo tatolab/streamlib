@@ -116,3 +116,37 @@ fn the_engines_a_manifest_left_out_are_read_with_their_reason() {
     assert!(alab.find_still(EEVEE_KIND, "lab", 1280, 720).is_none());
     assert!(alab.find_still(CYCLES_KIND, "lab", 1280, 720).is_some());
 }
+
+const FOOTAGE_MANIFEST: &str = r#"{
+  "shots": {"frame-0060": {}},
+  "not_rendered": {"eevee": "footage is graded against the ACES reference alone"},
+  "pictures": [
+    {"file": "aces-frame-0060-1920x1080.png", "kind": "aces", "shot": "frame-0060", "width": 1920, "height": 1080, "sha256": "ee", "url": "unpublished: make it with scripts/render_slog3_reference.py"}
+  ]
+}"#;
+
+#[test]
+fn footage_names_no_camera_and_is_graded_against_the_aces_reference() {
+    let footage: ReferenceSetManifest = serde_json::from_str(FOOTAGE_MANIFEST).unwrap();
+
+    assert!(footage.camera.is_none());
+    assert_eq!(footage.ceiling_kind(), ACES_REFERENCE_KIND);
+    assert_eq!(manifest().ceiling_kind(), CYCLES_KIND);
+}
+
+#[test]
+fn a_picture_published_nowhere_is_refused_saying_how_to_make_it() {
+    let footage: ReferenceSetManifest = serde_json::from_str(FOOTAGE_MANIFEST).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+
+    let refusal = footage.pictures[0]
+        .local_copy_in(cache.path())
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        refusal.contains("published nowhere")
+            && refusal.contains("make it with scripts/render_slog3_reference.py"),
+        "{refusal}"
+    );
+}

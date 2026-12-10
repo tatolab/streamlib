@@ -39,8 +39,7 @@ use self::moving_clip::{
 };
 use self::picture_scores::{PictureScores, ScoredPixels};
 use self::reference_set::{
-    CYCLES_KIND, EEVEE_KIND, PRESENTER_MASK_KIND, ReferencePicture, ReferenceSetManifest,
-    sha256_hex,
+    EEVEE_KIND, PRESENTER_MASK_KIND, ReferencePicture, ReferenceSetManifest, sha256_hex,
 };
 use crate::rgba8_image::Rgba8Image;
 
@@ -56,9 +55,6 @@ const CLIP_ALIGNMENT_SHRINK_FACTOR: u32 = 16;
 
 /// How much the contact sheet shrinks each picture: 1280x720 becomes 640x360.
 const CONTACT_SHEET_SHRINK_FACTOR: u32 = 2;
-
-/// The references a still is graded against, in the order the report and the sheet show them.
-const GRADING_REFERENCE_KINDS: [&str; 2] = [CYCLES_KIND, EEVEE_KIND];
 
 #[derive(Args)]
 pub struct RenderScoreArguments {
@@ -269,7 +265,7 @@ pub(crate) fn grade_a_scene(
     print!("{}", report_summary(&report));
     println!("scores: {}", scores_path.display());
     println!(
-        "contact sheet (Cycles | EEVEE | capture | FLIP vs Cycles): {}",
+        "contact sheet (Cycles or the ACES reference | EEVEE | capture | FLIP vs the first): {}",
         contact_sheet_path.display()
     );
     Ok(report)
@@ -280,7 +276,8 @@ struct GradedStills {
     extent: (u32, u32),
     still_scores: Vec<StillScore>,
     learned_metrics_stills: Vec<LearnedMetricsStill>,
-    /// Per shot: Cycles, EEVEE, the capture and the FLIP error map against Cycles.
+    /// Per shot: the ceiling (Cycles, or the ACES reference for footage), EEVEE, the capture and the FLIP
+    /// error map against the ceiling.
     contact_sheet_rows: Vec<[Rgba8Image; 4]>,
 }
 
@@ -319,11 +316,14 @@ fn grade_the_stills(
             None => ScoredPixels::every_pixel(width, height),
         };
 
-        let mut cycles = None;
+        // The ceiling, Cycles or the ACES reference, then EEVEE, in the order the report and the sheet
+        // show them.
+        let ceiling_kind = manifest.ceiling_kind();
+        let mut ceiling = None;
         let mut eevee = None;
-        let mut flip_error_map_against_cycles = None;
-        for kind in GRADING_REFERENCE_KINDS {
-            if kind != CYCLES_KIND && manifest.not_rendered.contains_key(kind) {
+        let mut flip_error_map_against_the_ceiling = None;
+        for kind in [ceiling_kind, EEVEE_KIND] {
+            if kind != ceiling_kind && manifest.not_rendered.contains_key(kind) {
                 continue;
             }
             let reference_path = manifest
@@ -347,17 +347,17 @@ fn grade_the_stills(
                 capture: capture_path.clone(),
                 mask: mask_path.clone(),
             });
-            if kind == CYCLES_KIND {
-                flip_error_map_against_cycles = Some(scores.flip_error_map);
-                cycles = Some(reference);
+            if kind == ceiling_kind {
+                flip_error_map_against_the_ceiling = Some(scores.flip_error_map);
+                ceiling = Some(reference);
             } else {
                 eevee = Some(reference);
             }
         }
-        let cycles = cycles
-            .ok_or_else(|| anyhow::anyhow!("the {shot} shot was not graded against Cycles"))?;
-        let flip_error_map = flip_error_map_against_cycles
-            .ok_or_else(|| anyhow::anyhow!("the {shot} shot was not graded against Cycles"))?;
+        let not_graded =
+            || anyhow::anyhow!("the {shot} shot was not graded against {ceiling_kind}");
+        let ceiling = ceiling.ok_or_else(not_graded)?;
+        let flip_error_map = flip_error_map_against_the_ceiling.ok_or_else(not_graded)?;
         // An engine the manifest left out shows as a black picture in its column.
         let eevee = match eevee {
             Some(eevee) => eevee,
@@ -369,7 +369,7 @@ fn grade_the_stills(
         };
         graded
             .contact_sheet_rows
-            .push([cycles, eevee, capture, flip_error_map]);
+            .push([ceiling, eevee, capture, flip_error_map]);
     }
     graded.extent = extent.ok_or_else(|| anyhow::anyhow!("the manifest lists no shot"))?;
     Ok(graded)
