@@ -14,10 +14,12 @@ from typing import Any
 import pytest
 import tatolab.scene.scene_render
 from scene_render_stand_ins import (
+    GpuStandIn,
     ValueInput,
     a_scene_render,
 )
 from tatolab.scene import SceneRender, SceneState
+from tatolab.scene.scene_render_card_images import CARD_VIDEO_FRAMES_HELD, CardImages
 from tatolab.scene.scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
 
@@ -118,6 +120,44 @@ def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names
     assert colour_kernel.draws[-1]["bindings"]["card_video_0"] is copied["guest-video"]
 
 
+def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batch(tmp_path: Path):
+    cards = ValueInput([CardElement("/World/Guest", video=Frame("guest-video"), mask=Frame("guest-mask"))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    assert len(ctx.gpu_limited_access.batches) == 1, "the copies ride in the frame's one batch"
+    copied = [source for source, _ in ctx.gpu_limited_access.copies]
+    assert copied[:2] == ["guest-video", "guest-mask"], "the cards' frames are copied in first"
+    assert copied[-1] != "guest-video", "and the depth picture is copied out last"
+
+
+@pytest.mark.parametrize("refusing", ["batch", "pool r32_float"], ids=["the batch", "the depth picture's texture"])
+def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_texture_missed_its_copy(
+    tmp_path: Path, refusing: str
+):
+    video = Frame("video-1")
+    cards = ValueInput([CardElement("/World/Guest", video=video)])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    colour_kernel = ctx.gpu_full_access.kernels[0]
+    shown_first = colour_kernel.draws[-1]["bindings"]["card_video_0"]
+    assert shown_first.copied_from == "video-1"
+
+    cards.value = [CardElement("/World/Guest", video=Frame("video-2"))]
+    ctx.gpu_limited_access.refusing = refusing
+    with pytest.raises(RuntimeError):
+        each_frame(ctx)
+    cards.value = [CardElement("/World/Guest")]
+    each_frame(ctx)
+
+    shown = colour_kernel.draws[-1]["bindings"]["card_video_0"]
+    assert shown is shown_first and shown.copied_from == "video-1", (
+        "the frame that failed after its landing is not shown: its texture never received it"
+    )
+
+
 def test_an_element_naming_no_camera_card_is_warned_of_once_and_draws_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -188,27 +228,6 @@ def test_a_slot_with_no_frames_binds_an_empty_video_a_mask_that_shows_all_and_a_
     video, mask, depth = (bound[name] for name in card_binding_names(0))
     assert (video.writes, mask.writes, depth.writes) == (1, 1, 1)
     assert not video.pixels.any() and (mask.pixels == 255).all() and not depth.pixels.any()
-
-
-def test_a_frame_the_gpu_refuses_to_copy_in_is_skipped_with_a_warning_and_the_frame_before_stays(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    warnings: "list[str]" = []
-    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
-    element = CardElement("/World/Guest", video=Frame("first-video"))
-    each_frame, ctx, states, _, _ = a_scene_render(cards=ValueInput([element]))
-    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
-    each_frame(ctx)
-    first = dict(ctx.gpu_limited_access.copies)["first-video"]
-
-    element.video.waiting.append(Frame("second-video"))
-    ctx.gpu_limited_access.refusing = "copy"
-    each_frame(ctx)
-
-    draw = ctx.gpu_full_access.kernels[0].draws[-1]
-    assert draw["bindings"]["card_video_0"] is first
-    assert card_slots_drawn(draw) == (1 << 8, 0)
-    assert warnings == ["Scene Render skips a frame of '/World/Guest''s video: the GPU refused a copy"]
 
 
 def test_a_slot_whose_element_names_another_card_shows_none_of_the_frames_landed_before(tmp_path: Path):
@@ -288,3 +307,19 @@ def test_an_element_naming_a_camera_background_maps_it_to_the_slot_it_draws_its_
         "the background's quad, the occluder, the grid of its live face and the glasses"
     )
     assert warnings == []
+
+
+def test_a_landing_put_back_keeps_one_held_frame_for_each_texture_the_video_ring_handed_out():
+    gpu = GpuStandIn()
+    card_images = CardImages()
+    for number in range(CARD_VIDEO_FRAMES_HELD + 3):
+        card_images.land(gpu, [CardElement("/World/Guest", video=Frame(f"video-{number}"))])
+        if number == 2:
+            card_images.undo_this_landing()
+        else:
+            card_images.landed()
+        held = [frame.texture for frame in card_images._held_videos[0] if frame is not None]
+        assert len({id(texture) for texture in held}) == len(held), (
+            f"after frame {number}, two held frames share one texture of the ring"
+        )
+

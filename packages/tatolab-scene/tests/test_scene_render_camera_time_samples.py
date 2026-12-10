@@ -111,7 +111,7 @@ def test_a_frame_that_is_not_published_keeps_its_time_code_and_logs_nothing(
     width.value = 65
     ctx.gpu_limited_access.refusing = "depth32_float"
     each_frame(ctx)
-    # The depth copy is refused after the draw, so this frame is never published.
+    # The batch holding the depth copy is refused, so this frame is never published.
     ctx.gpu_limited_access.refusing = "copy"
     with pytest.raises(RuntimeError):
         each_frame(ctx)

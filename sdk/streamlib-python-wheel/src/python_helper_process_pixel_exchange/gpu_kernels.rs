@@ -343,10 +343,18 @@ impl HelperProcessGpuExchangeClient {
         &self,
         python: Python<'_>,
         draws: &Bound<'_, PyAny>,
+        copies_before_the_draws: Option<&Bound<'_, PyList>>,
+        copies_after_the_draws: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Option<Vec<f64>>> {
         let op = PyDict::new(python);
         op.set_item("op", "run_graphics_draw_batch")?;
         op.set_item("draws", draws)?;
+        if let Some(copies_before_the_draws) = copies_before_the_draws {
+            op.set_item("copies_before_the_draws", copies_before_the_draws)?;
+        }
+        if let Some(copies_after_the_draws) = copies_after_the_draws {
+            op.set_item("copies_after_the_draws", copies_after_the_draws)?;
+        }
         let run_response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         self.note_the_texture_layouts_a_run_left(&run_response);

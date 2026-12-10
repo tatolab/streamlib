@@ -22,6 +22,7 @@ mod command_recorder_barriers_and_layout_transitions;
 mod command_recorder_copies;
 mod command_recorder_dispatch_and_submission;
 mod command_recorder_gpu_timing;
+pub(crate) use command_recorder_gpu_timing::MOST_GPU_TIMESTAMP_MARKS;
 mod command_recorder_mip_chain;
 mod rhi_command_recorder_handle;
 #[cfg(test)]

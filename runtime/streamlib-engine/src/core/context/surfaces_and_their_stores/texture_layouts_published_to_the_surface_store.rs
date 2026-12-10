@@ -30,17 +30,19 @@ pub(crate) fn publish_the_layouts_these_textures_rest_in(
 ) -> Vec<(String, VulkanLayout)> {
     let mut layouts_published: Vec<(String, VulkanLayout)> =
         Vec::with_capacity(bound_textures.len());
+    let mut surfaces_published: std::collections::HashSet<&str> =
+        std::collections::HashSet::with_capacity(bound_textures.len());
     // Walked back to front: a surface several dispatches of one batch bind ends in the layout its
     // last use required, and a cross-process resolve holds a separate layout cell per occurrence.
     for (surface_id, registration) in bound_textures.iter().rev() {
-        if layouts_published
-            .iter()
-            .any(|(already_published, _)| already_published == surface_id)
-        {
+        if !surfaces_published.insert(surface_id.as_str()) {
             continue;
         }
         let image_layout = registration.current_layout();
-        if let Some(store) = &surface_store
+        // A texture no other process imports is not held by the service, so its layout is
+        // answered and not sent: one round trip to the service saved for each.
+        if registration.may_cross_a_process()
+            && let Some(store) = &surface_store
             && let Err(publish_failure) = store.update_image_layout(surface_id, image_layout)
         {
             tracing::debug!(

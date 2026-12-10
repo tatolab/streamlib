@@ -238,12 +238,22 @@ def tone_map_pass(
     )
 
 
-def draw_the_passes(gpu: Any, passes: Sequence[FramePass]) -> "list[tuple[str, float]]":
-    """Draw `passes` in order as one submission, handing back how long the GPU spent on each,
-    by its name; nothing where the GPU's queue writes no timestamps."""
+def draw_the_passes(
+    gpu: Any,
+    passes: Sequence[FramePass],
+    copies_before: "Sequence[tuple[Any, Any]]" = (),
+    copies_after: "Sequence[tuple[Any, Any]]" = (),
+) -> "list[tuple[str, float]]":
+    """Draw `passes` in order as one submission, with each `(source, destination)` of
+    `copies_before` copied ahead of them and of `copies_after` after them, handing back how long
+    the GPU spent on each pass, by its name; nothing where the GPU's queue writes no timestamps."""
     with gpu.graphics_draw_batch() as frame:
+        for source, destination in copies_before:
+            frame.copy_before_the_draws(source, destination)
         for each in passes:
             frame.draw(each.kernel, **each.arguments)
+        for source, destination in copies_after:
+            frame.copy_after_the_draws(source, destination)
     times = frame.gpu_time_of_each_draw_ms
     if times is None:
         return []

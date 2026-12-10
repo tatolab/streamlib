@@ -156,9 +156,12 @@ class GraphicsDrawBatchStandIn:
 
     DRAW_MS = 0.25
 
-    def __init__(self, batches: "list[list[Any]]") -> None:
-        self.batches = batches
+    def __init__(self, gpu: "GpuStandIn") -> None:
+        self.gpu = gpu
+        self.batches = gpu.batches
         self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
+        self.copies_before: "list[tuple[Any, Any]]" = []
+        self.copies_after: "list[tuple[Any, Any]]" = []
         self.gpu_time_of_each_draw_ms: "list[float] | None" = None
 
     def __enter__(self) -> "GraphicsDrawBatchStandIn":
@@ -168,11 +171,27 @@ class GraphicsDrawBatchStandIn:
         assert all(kernel is not drawn for drawn, _ in self.recorded), "one kernel twice in a batch"
         self.recorded.append((kernel, arguments))
 
+    def copy_before_the_draws(self, source: Any, destination: Any) -> None:
+        self.copies_before.append((source, destination))
+
+    def copy_after_the_draws(self, source: Any, destination: Any) -> None:
+        self.copies_after.append((source, destination))
+
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
+        # As the engine, every copy is checked before anything is recorded: a refused one, or a
+        # refused batch, runs no draw and no copy.
+        copies = self.copies_before or self.copies_after
+        if self.gpu.refusing == "batch" or (self.gpu.refusing == "copy" and copies):
+            refused, self.gpu.refusing = self.gpu.refusing, None
+            raise RuntimeError(f"the GPU refused the {refused}")
+        for source, destination in self.copies_before:
+            self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
         for kernel, arguments in self.recorded:
             kernel.draw(**arguments)
+        for source, destination in self.copies_after:
+            self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
         self.batches.append([kernel for kernel, _ in self.recorded])
         self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)
 
@@ -187,13 +206,14 @@ class GpuStandIn:
         self.pools: "dict[str, tuple[tuple[int, int, str], list[TextureStandIn], list[int]]]" = {}
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
         # `"geometry"` for the next geometry buffer, `"index"` for the next index buffer, or
-        # `"copy"` for the next copy.
+        # `"copy"` for the next copy, `"batch"` for the next batch of draws, or `"pool <format>"`
+        # for the next pool texture of that format.
         self.refusing: "str | None" = None
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
 
     def graphics_draw_batch(self) -> "GraphicsDrawBatchStandIn":
-        return GraphicsDrawBatchStandIn(self.batches)
+        return GraphicsDrawBatchStandIn(self)
 
     def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:
@@ -241,6 +261,10 @@ class GpuStandIn:
     ) -> TextureStandIn:
         """The pool's textures in turn, oldest first, as the engine rotates through `depth` of
         them; a new size or format replaces them."""
+        if self.refusing == f"pool {texture_format}":
+            # As when every slot the pool may grow to is held by a reader.
+            self.refusing = None
+            raise RuntimeError(f"every {texture_format} slot of the pool is held")
         descriptor = (width, height, texture_format)
         if pool_key not in self.pools or self.pools[pool_key][0] != descriptor:
             self.pools[pool_key] = (descriptor, [TextureStandIn(width, height, texture_format, usage) for _ in range(depth)], [0])

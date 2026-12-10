@@ -204,7 +204,7 @@ pub(super) fn assign_texture_handle_id(
     // helper to check out. A mip chain or a cube is the same: only this
     // process's kernels sample and fill it.
     let held = texture.texture();
-    if texture_never_crosses_a_process(held.format(), held.mip_level_count(), held.shape()) {
+    if held.never_crosses_a_process() {
         return Ok((handle_id, None, None));
     }
     if let Some(store) = full.surface_store() {

@@ -832,7 +832,12 @@ def SceneRender(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         began = time.perf_counter()
         with timed(ctx, "whole frame"):
-            if draw_one_frame(ctx):
+            try:
+                published = draw_one_frame(ctx)
+            except BaseException:
+                card_images.undo_this_landing()
+                raise
+            if published:
                 played_camera.the_frame_was_published(began)
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
@@ -974,13 +979,14 @@ def SceneRender(
                 environment_light.backdrop(gpu, view),
             ),
         ]
+        # The depth picture is copied out, not drawn: it is handed on to other processes.
+        depth_out = [(frame_targets[NEARNESS].surface_id, depth_texture)]
         with timed(ctx, "frame passes"):
-            timed_passes = draw_the_passes(gpu, passes)
+            timed_passes = draw_the_passes(gpu, passes, card_images.copies, depth_out)
+        card_images.landed()
         shadows.drawn()
         finish.drawn()
         report_the_passes(ctx, timed_passes)
-        with timed(ctx, "depth copy"):
-            gpu.copy_surface_to_surface(frame_targets[NEARNESS].surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:
