@@ -52,9 +52,10 @@ The links:
 
 ## The looks
 
-`looks/` holds three looks for `colour_grade`'s `look`, each a 33-point `.cube` table:
-`evening_news` (warm and soft), `cool_broadcast` (cool and crisp) and `teal_and_orange` (teal
-shadows, warm highlights). `bake_looks.py` bakes them with OpenColorIO from its grading
+`looks/` holds four looks for `colour_grade`'s `look`, each a 33-point `.cube` table:
+`evening_news` (golden and warm), `cool_broadcast` (cold blue with hard contrast),
+`teal_and_orange` (blue-green darks against warm highlights) and `bleach_bypass` (most of the
+colour drained, crushed blacks). `bake_looks.py` bakes them with OpenColorIO from its grading
 transforms. Set `look_strength` below 1 to show less of a look, or clear `look` for the set as it
 is rendered.
 

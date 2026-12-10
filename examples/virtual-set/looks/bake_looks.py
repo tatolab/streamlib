@@ -18,10 +18,12 @@ import PyOpenColorIO as OCIO
 CUBE_SIZE = 33
 
 
-def _primary(saturation: float = 1.0, lift: float = 0.0, gamma: float = 1.0, gain=(1.0, 1.0, 1.0)) -> OCIO.Transform:
+def _primary(
+    saturation: float = 1.0, lift: float = 0.0, gamma: float = 1.0, gain=(1.0, 1.0, 1.0), lift_tint=(0.0, 0.0, 0.0)
+) -> OCIO.Transform:
     values = OCIO.GradingPrimary(OCIO.GRADING_VIDEO)
     values.saturation = saturation
-    values.lift = OCIO.GradingRGBM(0.0, 0.0, 0.0, lift)
+    values.lift = OCIO.GradingRGBM(*lift_tint, lift)
     values.gamma = OCIO.GradingRGBM(1.0, 1.0, 1.0, gamma)
     values.gain = OCIO.GradingRGBM(*gain, 1.0)
     return OCIO.GradingPrimaryTransform(values, OCIO.GRADING_VIDEO, False)
@@ -44,20 +46,25 @@ def _group(*transforms: OCIO.Transform) -> OCIO.GroupTransform:
 
 #: Each look by its file name.
 LOOKS = {
-    # Warm and soft: a gentle warm cast, blacks lifted a touch, colours a little fuller.
+    # Golden hour: a strong warm cast, warm highlights, soft lifted blacks and fuller colour.
     "evening_news": _group(
-        _primary(saturation=1.08, lift=0.015, gain=(1.05, 1.0, 0.93)),
-        _tone(s_contrast=1.1),
+        _primary(saturation=1.3, lift=0.04, gain=(1.22, 1.0, 0.74)),
+        _tone(highlights=(1.25, 1.05, 0.8, 1.0), s_contrast=1.2),
     ),
-    # Cool and crisp: a slight blue cast, deeper contrast, colours held back.
+    # Cold steel: a strong blue cast, hard contrast and colours held back.
     "cool_broadcast": _group(
-        _primary(saturation=0.94, gain=(0.95, 1.0, 1.06)),
-        _tone(s_contrast=1.25),
+        _primary(saturation=0.8, gain=(0.8, 0.97, 1.25)),
+        _tone(shadows=(0.8, 0.95, 1.3, 1.0), s_contrast=1.5),
     ),
-    # Teal shadows and warm highlights, as a film grade sets skin against its background.
+    # Teal shadows against warm highlights, as a film grade sets skin against its background.
     "teal_and_orange": _group(
-        _primary(saturation=1.1),
-        _tone(shadows=(0.9, 1.0, 1.12, 1.0), highlights=(1.08, 1.0, 0.9, 1.0), s_contrast=1.15),
+        _primary(saturation=1.3, gain=(1.1, 1.0, 0.86), lift_tint=(-0.05, 0.02, 0.08)),
+        _tone(shadows=(0.4, 1.1, 1.7, 1.0), highlights=(1.55, 1.05, 0.5, 1.0), s_contrast=1.35),
+    ),
+    # Bleach bypass: most of the colour gone, crushed blacks and hard contrast.
+    "bleach_bypass": _group(
+        _primary(saturation=0.4, gamma=0.9),
+        _tone(s_contrast=1.7),
     ),
 }
 

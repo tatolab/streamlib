@@ -19,6 +19,6 @@ Every third-party asset this example uses, where it comes from and its licence. 
 | Metal Plate | Material | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/metal_plate) | CC0 |
 | Studio Small 09 | HDRI | Sergej Majboroda | [Poly Haven](https://polyhaven.com/a/studio_small_09) | CC0 |
 
-The looks in `looks/` (Evening News, Cool Broadcast, Teal and Orange) are made for this example by Tatolab, baked with OpenColorIO by `looks/bake_looks.py`, and released under CC0.
+The looks in `looks/` (Evening News, Cool Broadcast, Teal and Orange, Bleach Bypass) are made for this example by Tatolab, baked with OpenColorIO by `looks/bake_looks.py`, and released under CC0.
 
 The set's own shapes (desk, riser, walls, slats, truss, screen) are built for this example from simple geometry, with the materials above.
