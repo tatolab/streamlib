@@ -988,9 +988,9 @@ class GraphicsDrawBatch(Protocol):
         takes. It is checked here, so a mistake raises at this line rather
         than when the scope closes.
 
-        One kernel may appear only once per batch: a kernel binds through one
-        descriptor set, so drawing it again would give its earlier draw these
-        bindings. A batch with any draw the engine refuses is refused whole,
-        before anything is submitted.
+        One kernel may be drawn up to eight times in one batch, each draw with
+        its own bindings and push constants; a ninth draw of it raises. A batch
+        with any draw the engine refuses is refused whole, before anything is
+        submitted.
         """
         ...

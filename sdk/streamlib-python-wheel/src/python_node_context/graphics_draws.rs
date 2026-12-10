@@ -16,7 +16,8 @@ use pyo3::types::{PyDict, PyList};
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::{
-    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices, graphics_draw_wire_entry,
+    DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, HelperProcessGraphicsDraw,
+    HelperProcessGraphicsDrawIndices, graphics_draw_wire_entry,
 };
 
 use super::geometry_buffer::PythonGeometryBuffer;
@@ -277,8 +278,8 @@ fn indices_held_past(indices_held: u64, first_index: u32, index_type: &str) -> P
 
 /// One recorded draw: the wire entry to send, and the kernel it names.
 struct RecordedGraphicsDraw {
-    /// Kept beside the entry, so refusing a repeated kernel cannot drift from
-    /// the entry it refuses against.
+    /// Kept beside the entry, so counting a kernel's draws cannot drift from
+    /// the entries it counts.
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),
         expect(dead_code, reason = "only the Linux and macOS builds use it")
@@ -495,9 +496,8 @@ impl PythonGraphicsDrawBatch {
     /// takes, and is checked here, so a mistake refuses at this line rather
     /// than when the scope closes.
     ///
-    /// One kernel may appear only once per batch: a kernel binds through one
-    /// descriptor set, so drawing it again would hand its earlier draw these
-    /// bindings.
+    /// One kernel may be drawn up to eight times in one batch, each draw
+    /// through a descriptor set of its own; a ninth draw of it raises.
     #[pyo3(signature = (
         kernel,
         bindings,
@@ -597,17 +597,23 @@ impl PythonGraphicsDrawBatch {
             if recording.closed {
                 return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
             }
-            if let Some(earlier) = recording
+            // Each draw of one kernel binds through a descriptor set of its own.
+            let draws_of_this_kernel = recording
                 .draws
                 .iter()
-                .position(|already| already.kernel.get().kernel_id == kernel.get().kernel_id)
-            {
-                return Err(PyValueError::new_err(format!(
-                    "this kernel is already draw {earlier} of this batch; a kernel binds through \
-                     one descriptor set, so drawing it again here would give draw {earlier} \
-                     these bindings. Draw it again in a second batch"
-                )));
-            }
+                .filter(|already| already.kernel.get().kernel_id == kernel.get().kernel_id)
+                .count();
+            let frame_index = u32::try_from(draws_of_this_kernel)
+                .ok()
+                .filter(|frame_index| *frame_index < DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH)
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "this kernel is already drawn {draws_of_this_kernel} times in this \
+                         batch, the most one batch draws a kernel. Draw it again in a second \
+                         batch"
+                    ))
+                })?;
+            wire_entry.set_item("frame_index", frame_index)?;
             recording.draws.push(RecordedGraphicsDraw {
                 kernel: kernel.clone().unbind(),
                 wire_entry: wire_entry.unbind(),
