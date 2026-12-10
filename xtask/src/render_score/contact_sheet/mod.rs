@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The contact sheet a PR shows: one row per shot, each row the shot's Cycles reference, EEVEE
-//! reference, capture and FLIP error map side by side.
+//! The contact sheet a PR shows: one row per shot, each row the shot's Cycles reference (or, for
+//! footage, its ACES reference), EEVEE reference, capture and FLIP error map side by side.
 
 use anyhow::Result;
 

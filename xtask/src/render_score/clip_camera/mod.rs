@@ -37,14 +37,18 @@ pub fn run(arguments: RenderScoreClipCameraArguments) -> Result<()> {
         .clip
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("the manifest plans no moving clip"))?;
-    let layer = clip_camera_layer(clip, &manifest.camera.prim)?;
+    let camera = manifest
+        .camera
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("the manifest names no camera"))?;
+    let layer = clip_camera_layer(clip, &camera.prim)?;
     std::fs::write(&arguments.out, layer)
         .with_context(|| format!("writing {}", arguments.out.display()))?;
     println!(
         "{}: {} frames of {} at {} fps",
         arguments.out.display(),
         clip.frame_count(),
-        manifest.camera.prim,
+        camera.prim,
         clip.frames_per_second
     );
     Ok(())

@@ -1,0 +1,71 @@
+{
+  "footage": {
+    "title": "Sony S-Log3 footage, free download for color grading",
+    "source": "https://www.pexels.com/video/sony-slog-3-footage-free-download-for-color-grading-16270533/",
+    "download_url": "https://www.pexels.com/download/video/16270533/",
+    "file": "pexels-16270533-uhd-60fps.mp4",
+    "sha256": "39eb21afcfe0050e0bb1d1636b6dcf670b117ccd2265bf9b2576e3eaf2b2b699",
+    "licence": "Pexels licence (https://www.pexels.com/license/): used for testing only, never redistributed; neither the clip nor any frame of it is in this repository or published",
+    "camera": "Sony, S-Log3 / S-Gamut3.Cine as published; Pexels re-encodes it as 8-bit 4:2:0 H.264, 3840x2160 at 60 fps, 5.16 s, tagged Rec.709"
+  },
+  "shots": {
+    "frame-0060": {
+      "frame": 60
+    },
+    "frame-0150": {
+      "frame": 150
+    },
+    "frame-0270": {
+      "frame": 270
+    }
+  },
+  "not_rendered": {
+    "eevee": "footage is graded against the ACES reference alone"
+  },
+  "pictures": [
+    {
+      "file": "aces-frame-0060-1920x1080.png",
+      "kind": "aces",
+      "shot": "frame-0060",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "dfb940a0b120253dd6e725b24adff77dfdff77f349dec12e271d5e6463d40b8e",
+      "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
+    },
+    {
+      "file": "aces-frame-0150-1920x1080.png",
+      "kind": "aces",
+      "shot": "frame-0150",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "8503eb42ee604f091458d94334717eccf06081ec3069f3045592f092e57bbaf7",
+      "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
+    },
+    {
+      "file": "aces-frame-0270-1920x1080.png",
+      "kind": "aces",
+      "shot": "frame-0270",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "21ecf82d134727ad2ab2406adba529256f6aca79831c3aa17d4d18a974db1221",
+      "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
+    }
+  ],
+  "reference": {
+    "what": "The Academy's CSC.Sony.SLog3_SGamut3Cine_to_ACES (ACES 2.0), computed with colour-science, then OCIO's ACES studio config through the ACES 2.0 SDR view to the Rec.1886 Rec.709 display",
+    "width": 1920,
+    "height": 1080,
+    "output": {
+      "config": "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6",
+      "display": "Rec.1886 Rec.709 - Display",
+      "view": "ACES 2.0 - SDR 100 nits (Rec.709)"
+    },
+    "tools": {
+      "colour_science": "0.4.7",
+      "opencolorio": "2.6.0",
+      "numpy": "2.5.5",
+      "pillow": "13.0.0",
+      "ffmpeg": "8.0"
+    }
+  }
+}
