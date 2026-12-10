@@ -33,6 +33,8 @@ __all__ = [
     "ComputeKernelReleased",
     "DeviceOpenedInAFrame",
     "FunctionNodeEvaluatedAsAStandaloneNode",
+    "GraphicsKernelNotReady",
+    "GraphicsKernelRefused",
     "KernelCreatedInAFrame",
     "BuildsOfANodeScopeComputedValue",
     "LastBuildOfANodeScopeComputedValue",
@@ -119,6 +121,12 @@ class NodeScopeReadOutsideABuildOrAFrame(RuntimeError):
 
 class NodeScopeReadInTheBody(RuntimeError):
     """`.get()` can't read in the node's body, which runs once; read it in a computed value's build or in the per-frame function."""
+
+class GraphicsKernelNotReady(RuntimeError):
+    """The graphics kernel is still being built; draw with it once `state` is "ready"."""
+
+class GraphicsKernelRefused(RuntimeError):
+    """The engine refused to build the graphics kernel; `refusal` says why."""
 
 class KernelCreatedInAFrame(RuntimeError):
     """A kernel was created in the per-frame function; create it in a computed value instead."""

@@ -53,11 +53,23 @@ pub(crate) const ESCALATE_RESPONSE_RPC: &str = "escalate_response";
 /// than queueing it behind GPU work.
 pub(crate) const ESCALATE_OP_ANSWERED_BY_NOTHING: &str = "log";
 
-/// The `op` tag of the one escalate request that builds a kernel on a helper's
-/// limited capability, [`EscalateRequest::RegisterComputeKernel`] — the bridge
-/// answers it on a worker of its own, so a frame's dispatch never waits out a
-/// shader compile and pipeline build queued ahead of it.
-pub(crate) const ESCALATE_OP_BUILDING_A_KERNEL: &str = "register_compute_kernel";
+/// The `op` tag of the escalate request that builds a compute kernel,
+/// [`EscalateRequest::RegisterComputeKernel`], which a helper's handle registry
+/// counts, so an answer made after the helper was given up on releases it.
+pub(crate) const ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL: &str = "register_compute_kernel";
+
+/// The `op` tag of the escalate request that builds a graphics kernel,
+/// [`EscalateRequest::RegisterGraphicsKernel`], which the context's kernel cache
+/// keeps for its life, so it owes no release.
+pub(crate) const ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL: &str = "register_graphics_kernel";
+
+/// The `op` tags of the escalate requests that build a kernel — the bridge
+/// answers them on a worker of its own, so a frame's dispatch or draw never
+/// waits out a shader compile and pipeline build queued ahead of it.
+pub(crate) const ESCALATE_OPS_BUILDING_A_KERNEL: [&str; 2] = [
+    ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
+    ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL,
+];
 
 /// Extract `request_id` from a request/response-shaped op. Returns `None`
 /// for fire-and-forget ops ([`EscalateRequest::Log`]), which carry no

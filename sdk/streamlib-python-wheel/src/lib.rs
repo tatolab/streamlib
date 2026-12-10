@@ -103,6 +103,19 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
             .get_type::<python_node_context::ComputeKernelReleased>(),
     )?;
     module.add_class::<python_node_context::PythonGraphicsKernel>()?;
+    module.add_class::<python_node_context::PythonGraphicsKernelRequest>()?;
+    module.add(
+        "GraphicsKernelNotReady",
+        module
+            .py()
+            .get_type::<python_node_context::GraphicsKernelNotReady>(),
+    )?;
+    module.add(
+        "GraphicsKernelRefused",
+        module
+            .py()
+            .get_type::<python_node_context::GraphicsKernelRefused>(),
+    )?;
     module.add_class::<python_node_context::PythonRayTracingKernel>()?;
     module.add_class::<python_node_context::PythonAccelerationStructureHandle>()?;
     module.add_class::<python_node_context::PythonGeometryBuffer>()?;

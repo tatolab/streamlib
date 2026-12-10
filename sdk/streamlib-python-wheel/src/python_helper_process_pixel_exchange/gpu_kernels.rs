@@ -316,39 +316,50 @@ impl HelperProcessGpuExchangeClient {
         Ok(())
     }
 
-    /// Build a graphics kernel in the parent and take back its id plus the
-    /// binding shape reflection found across both stages.
-    pub(crate) fn register_graphics_kernel(
+    /// Build a graphics kernel in the parent from `op`, a registration as
+    /// [`graphics_kernel_registration_op`] writes it, and take back its id plus
+    /// the binding shape reflection found across both stages. Waits only the
+    /// calling thread, which may be one other than the frame's.
+    pub(crate) fn registered_graphics_kernel(
         &self,
         python: Python<'_>,
-        registration: &HelperProcessGraphicsKernelRegistration<'_, '_>,
+        op: &Bound<'_, PyDict>,
     ) -> PyResult<(String, Vec<ReflectedKernelBinding>)> {
-        let op = PyDict::new(python);
-        op.set_item("op", "register_graphics_kernel")?;
-        op.set_item("label", registration.label)?;
-        op.set_item("vertex_source", registration.vertex_source)?;
-        op.set_item("vertex_spv_hex", registration.vertex_spirv_hex)?;
-        op.set_item("vertex_entry_point", registration.vertex_entry_point)?;
-        op.set_item("fragment_source", registration.fragment_source)?;
-        op.set_item("fragment_spv_hex", registration.fragment_spirv_hex)?;
-        op.set_item("fragment_entry_point", registration.fragment_entry_point)?;
-        op.set_item("bindings", registration.declared_bindings)?;
-        op.set_item("samplers", registration.samplers)?;
-        op.set_item("pipeline_state", registration.pipeline_state)?;
-        op.set_item("push_constant_size", registration.push_constant_size)?;
-        // An empty stage mask asserts nothing and the host adopts what the
-        // shaders reflect, which is the only source this side has for it.
-        op.set_item("push_constant_stages", 0u32)?;
-        // One descriptor set, drawn at index 0 forever. Dispatch is
-        // synchronous, so a ring of sets buys nothing, and its index is exactly
-        // the kind of slot number this surface keeps out of Python.
-        op.set_item("descriptor_sets_in_flight", 1u32)?;
-        let response =
-            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
+        let response = escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, op)?;
         let kernel_id: String = response_field(&response, "handle_id")?.extract()?;
         Ok((kernel_id, reflected_kernel_bindings_in(&response)?))
     }
+}
 
+/// `registration` as the `register_graphics_kernel` op the wire carries.
+pub(crate) fn graphics_kernel_registration_op<'py>(
+    python: Python<'py>,
+    registration: &HelperProcessGraphicsKernelRegistration<'_, 'py>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let op = PyDict::new(python);
+    op.set_item("op", "register_graphics_kernel")?;
+    op.set_item("label", registration.label)?;
+    op.set_item("vertex_source", registration.vertex_source)?;
+    op.set_item("vertex_spv_hex", registration.vertex_spirv_hex)?;
+    op.set_item("vertex_entry_point", registration.vertex_entry_point)?;
+    op.set_item("fragment_source", registration.fragment_source)?;
+    op.set_item("fragment_spv_hex", registration.fragment_spirv_hex)?;
+    op.set_item("fragment_entry_point", registration.fragment_entry_point)?;
+    op.set_item("bindings", registration.declared_bindings)?;
+    op.set_item("samplers", registration.samplers)?;
+    op.set_item("pipeline_state", registration.pipeline_state)?;
+    op.set_item("push_constant_size", registration.push_constant_size)?;
+    // An empty stage mask asserts nothing and the host adopts what the
+    // shaders reflect, which is the only source this side has for it.
+    op.set_item("push_constant_stages", 0u32)?;
+    // One descriptor set, drawn at index 0 forever. Dispatch is
+    // synchronous, so a ring of sets buys nothing, and its index is exactly
+    // the kind of slot number this surface keeps out of Python.
+    op.set_item("descriptor_sets_in_flight", 1u32)?;
+    Ok(op)
+}
+
+impl HelperProcessGpuExchangeClient {
     /// Render a batch of offscreen passes with registered graphics kernels,
     /// each entry built by [`graphics_draw_wire_entry`]: one submission and one
     /// wait for the lot, a single draw being a batch of one.

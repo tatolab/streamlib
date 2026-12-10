@@ -299,6 +299,46 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         """
         ...
 
+    def request_graphics_kernel(
+        self,
+        color_attachment_formats: Sequence[str],
+        vertex_source: str | None = None,
+        vertex_spirv: bytes | None = None,
+        vertex_entry_point: str = "main",
+        fragment_source: str | None = None,
+        fragment_spirv: bytes | None = None,
+        fragment_entry_point: str = "main",
+        push_constant_size: int = 0,
+        bindings: dict[str, str | tuple[str, Sequence[str]]] | None = None,
+        label: str = "",
+        topology: str = "triangle_list",
+        polygon_mode: str = "fill",
+        cull_mode: str = "none",
+        front_face: str = "counter_clockwise",
+        line_width: float = 1.0,
+        color_write_channels: str = "rgba",
+        color_blend: Mapping[str, str] | None = None,
+        dynamic_state: str = "viewport_scissor",
+        vertex_input: Sequence[Mapping[str, Any]] | None = None,
+        depth_test: str | None = None,
+        depth_write: bool | None = None,
+        samplers: Mapping[str, Mapping[str, str | int]] | None = None,
+    ) -> GraphicsKernelRequest:
+        """Ask for a graphics kernel to be built off the frame, with the
+        arguments `GpuContextFullAccess.create_graphics_kernel` takes, and get
+        the request back at once.
+
+        For a kernel a node learns it needs only while it runs, such as a
+        material a scene brings: allowed in the per-frame function, where
+        `create_graphics_kernel` is refused. The engine compiles and builds it
+        on a thread of its own, so neither this frame nor any draw waits for
+        it. The request's `state` reads `"building"`, then `"ready"`, when
+        `kernel()` hands back a kernel that draws as any other, or
+        `"refused"`, when `refusal` says why; a frame draws something else
+        until then. Asking again with the same arguments builds nothing new.
+        """
+        ...
+
     def graphics_draw_batch(self) -> GraphicsDrawBatch:
         """Open a scope that records a frame's draws and runs them as one.
 
@@ -645,6 +685,33 @@ class ComputeKernel(Protocol):
         Returns when the GPU work has retired and the writes are visible — a
         tensor the dispatch wrote reads back through `torch.from_dlpack`.
         """
+        ...
+
+
+@runtime_backed_protocol
+class GraphicsKernelRequest(Protocol):
+    """A graphics kernel asked for in a frame, built off the frame thread.
+
+    `state` is `"building"` until the engine has built the kernel, then
+    `"ready"`, or `"refused"` with `refusal` saying why. `kernel()` hands back
+    the kernel once it is ready, the same object every time, and raises
+    `GraphicsKernelNotReady` while it is building and `GraphicsKernelRefused`
+    once it was refused. A graphics kernel lives as long as the GPU context, so
+    a request dropped while building owes nothing.
+    """
+
+    @property
+    def state(self) -> Literal["building", "ready", "refused"]:
+        """Where the build is."""
+        ...
+
+    @property
+    def refusal(self) -> str | None:
+        """Why the engine refused to build the kernel, or `None`."""
+        ...
+
+    def kernel(self) -> GraphicsKernel:
+        """The kernel, once it is ready: the same object every time."""
         ...
 
 

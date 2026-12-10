@@ -16,7 +16,8 @@ use crate::core::nodes::{
 };
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
-    envelope_request, handle_id_of_an_enveloped_ok_response, refusal_of_an_escalate_request,
+    ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL, envelope_request, handle_id_of_an_enveloped_ok_response,
+    refusal_of_an_escalate_request,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestReleaseHandle;
@@ -295,9 +296,10 @@ enum AnAnswerMadeAfterTheGiveUp {
     /// Written like any other; on the escalate worker an acquire still running
     /// at the give-up can slip past teardown's drain, which `Drop` accepts.
     IsWrittenLikeAnyOther,
-    /// Dropped, and the kernel it registered released through the helper's
-    /// handle registry: teardown's drain may already have run, and the
-    /// registry's counted release never lets one go twice.
+    /// Dropped, and a compute kernel it registered released through the
+    /// helper's handle registry: teardown's drain may already have run, and the
+    /// registry's counted release never lets one go twice. A graphics kernel
+    /// stays in the context's kernel cache for its life and owes no release.
     ReleasesTheKernelItRegistered,
 }
 
@@ -337,11 +339,15 @@ fn spawn_a_worker_answering_each_queued_request_in_order(
                     AnAnswerMadeAfterTheGiveUp::ReleasesTheKernelItRegistered
                 ) && parent_side.the_subprocess_was_given_up_on()
                 {
-                    release_the_kernel_an_unanswered_build_registered(
-                        &answer,
-                        &parent_side,
-                        &escalate_request_dispatch,
-                    );
+                    if request.get("op").and_then(serde_json::Value::as_str)
+                        == Some(ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL)
+                    {
+                        release_the_kernel_an_unanswered_build_registered(
+                            &answer,
+                            &parent_side,
+                            &escalate_request_dispatch,
+                        );
+                    }
                     continue;
                 }
                 if let Err(write_failure) =

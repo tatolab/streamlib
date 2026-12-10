@@ -332,13 +332,13 @@ fn an_escalate_still_queued_when_its_bridge_gives_up_is_never_dispatched() {
 /// dispatch waits out the whole build, so the read below runs out.
 #[test]
 fn a_kernel_build_never_delays_a_dispatch_sent_behind_it() {
-    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_KERNEL);
+    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL);
     let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
         &dispatch.escalate_request_dispatch,
     ));
 
     bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-        ESCALATE_OP_BUILDING_A_KERNEL,
+        ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
         "r-build",
     ));
     assert_eq!(
@@ -397,7 +397,7 @@ fn kernel_builds_from_one_helper_are_answered_one_at_a_time_in_the_order_they_ar
     let request_ids: Vec<String> = (0..8).map(|index| format!("r-build-{index}")).collect();
     for request_id in &request_ids {
         bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-            ESCALATE_OP_BUILDING_A_KERNEL,
+            ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
             request_id,
         ));
     }
@@ -422,13 +422,13 @@ fn kernel_builds_from_one_helper_are_answered_one_at_a_time_in_the_order_they_ar
 /// request and no release is ever dispatched.
 #[test]
 fn a_kernel_build_finishing_after_its_bridge_gave_up_releases_what_it_registered() {
-    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_KERNEL);
+    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL);
     let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
         &dispatch.escalate_request_dispatch,
     ));
 
     bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-        ESCALATE_OP_BUILDING_A_KERNEL,
+        ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
         "r-build",
     ));
     assert_eq!(
@@ -454,21 +454,102 @@ fn a_kernel_build_finishing_after_its_bridge_gave_up_releases_what_it_registered
     );
 }
 
-/// Fail-without-fix: drop the given-up check in the build worker and the
-/// queued build is dispatched after the bridge gave up.
+/// A frame's draw sent behind a graphics kernel build is answered while the
+/// build still runs, as a dispatch is behind a compute kernel build.
+///
+/// Fail-without-fix: leave `register_graphics_kernel` on the escalate worker
+/// and the draw waits out the whole build, so the read below runs out.
 #[test]
-fn a_kernel_build_still_queued_when_its_bridge_gives_up_is_never_dispatched() {
-    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_KERNEL);
+fn a_graphics_kernel_build_never_delays_a_draw_sent_behind_it() {
+    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL);
     let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
         &dispatch.escalate_request_dispatch,
     ));
 
     bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-        ESCALATE_OP_BUILDING_A_KERNEL,
+        ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL,
+        "r-build",
+    ));
+    assert_eq!(
+        dispatch
+            .request_ids_started
+            .recv_timeout(LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME)
+            .expect("the build reaches its worker"),
+        "r-build"
+    );
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        "run_graphics_draw_batch",
+        "r-draw",
+    ));
+
+    assert_eq!(
+        bridge.request_id_of_the_next_answer_the_helper_reads(),
+        "r-draw",
+        "the draw is answered while the build it was sent behind still runs"
+    );
+    dispatch
+        .let_the_held_request_go
+        .send(())
+        .expect("the build is still running");
+    assert_eq!(
+        bridge.request_id_of_the_next_answer_the_helper_reads(),
+        "r-build"
+    );
+}
+
+/// A graphics kernel stays in the context's kernel cache for its life, so a
+/// graphics build finishing after its bridge gave up releases nothing.
+///
+/// Fail-without-fix: release after every build and a `release_handle` for a
+/// graphics kernel is dispatched, which enters the escalate gate for nothing.
+#[test]
+fn a_graphics_kernel_build_finishing_after_its_bridge_gave_up_releases_nothing() {
+    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL);
+    let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
+        &dispatch.escalate_request_dispatch,
+    ));
+
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL,
+        "r-build",
+    ));
+    assert_eq!(
+        dispatch
+            .request_ids_started
+            .recv_timeout(LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME)
+            .expect("the build reaches its worker"),
+        "r-build"
+    );
+    bridge.parent_side.give_up_on_the_subprocess("is gone");
+    dispatch
+        .let_the_held_request_go
+        .send(())
+        .expect("the build is still running");
+
+    assert!(
+        dispatch
+            .handles_released
+            .recv_timeout(LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME)
+            .is_err(),
+        "a graphics kernel owes no release"
+    );
+}
+
+/// Fail-without-fix: drop the given-up check in the build worker and the
+/// queued build is dispatched after the bridge gave up.
+#[test]
+fn a_kernel_build_still_queued_when_its_bridge_gives_up_is_never_dispatched() {
+    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL);
+    let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
+        &dispatch.escalate_request_dispatch,
+    ));
+
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
         "r-build-held",
     ));
     bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-        ESCALATE_OP_BUILDING_A_KERNEL,
+        ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
         "r-build-queued-behind-it",
     ));
     assert_eq!(

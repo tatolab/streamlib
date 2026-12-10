@@ -1,0 +1,193 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A graphics kernel requested in a node's frame on the limited GPU capability, against a parent
+//! that builds it only when the test lets it, or refuses it.
+
+use std::ffi::CString;
+use std::sync::Arc;
+
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyModule};
+
+use super::gpu_context::PythonGpuContextLimitedAccess;
+use super::{GraphicsKernelNotReady, GraphicsKernelRefused};
+use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_node_scope::add_the_node_scope_to;
+
+/// The parent as the helper's exchange client reaches it: a graphics kernel registration waits
+/// until `let_the_build_finish` is set, then is answered with a kernel named for its label, or
+/// refused for the label `refused`.
+const STAND_IN_PARENT: &str = r#"
+import threading
+import time
+
+let_the_build_finish = threading.Event()
+registered = []
+
+def escalate_request_to_parent(op):
+    assert op["op"] == "register_graphics_kernel", op
+    registered.append((op["label"], threading.get_ident()))
+    assert let_the_build_finish.wait(5.0), "the test never let the build finish"
+    if op["label"] == "refused":
+        raise RuntimeError("the fragment stage does not compile: no entry point `main`")
+    return {
+        "result": "ok",
+        "handle_id": f"kernel-of:{op['label']}",
+        "bindings": [{"name": "albedo", "kind": "sampled_texture"}],
+    }
+
+def release_to_parent_without_waiting(release_op):
+    raise AssertionError(f"a graphics kernel owes no release: {release_op}")
+
+def run_frames_until(scope, done, timeout_seconds=5.0):
+    deadline = time.monotonic() + timeout_seconds
+    answered = []
+    while True:
+        scope.run_frame(lambda: answered.append(done()))
+        if answered and answered[-1]:
+            return
+        assert time.monotonic() < deadline, "the frame loop waited too long"
+        time.sleep(0.002)
+
+def requested_in_a_frame(scope, label):
+    requests = []
+    scope.run_frame(lambda: requests.append(gpu.request_graphics_kernel(
+        ["rgba8_unorm"], vertex_source="vertex", fragment_source="fragment", label=label,
+    )))
+    return requests[0]
+"#;
+
+/// Run `source` with the node scope's names, the two request exceptions, the stand-in parent's
+/// names and `gpu`, a limited GPU capability whose exchange client reaches that parent, in its
+/// globals.
+fn run_against_a_stand_in_parent(source: &str) {
+    Python::initialize();
+    Python::attach(|python| {
+        let module = PyModule::new(python, "graphics_kernel_request_under_test").unwrap();
+        add_the_node_scope_to(&module).unwrap();
+        let globals = PyDict::new(python);
+        globals.update(module.dict().as_mapping()).unwrap();
+        globals
+            .set_item(
+                "GraphicsKernelNotReady",
+                python.get_type::<GraphicsKernelNotReady>(),
+            )
+            .unwrap();
+        globals
+            .set_item(
+                "GraphicsKernelRefused",
+                python.get_type::<GraphicsKernelRefused>(),
+            )
+            .unwrap();
+        python
+            .run(
+                &CString::new(STAND_IN_PARENT).unwrap(),
+                Some(&globals),
+                None,
+            )
+            .unwrap();
+        let exchange_client = Arc::new(HelperProcessGpuExchangeClient::new(
+            globals
+                .get_item("escalate_request_to_parent")
+                .unwrap()
+                .unwrap()
+                .unbind(),
+            globals
+                .get_item("release_to_parent_without_waiting")
+                .unwrap()
+                .unwrap()
+                .unbind(),
+            "/nonexistent/surface-share-of-a-test",
+            Ok([0; 16]),
+            "helper:graphics-kernel-request-test".to_string(),
+        ));
+        let gpu = Bound::new(
+            python,
+            PythonGpuContextLimitedAccess::new_for_helper_process(Some(exchange_client)),
+        )
+        .unwrap();
+        globals.set_item("gpu", gpu).unwrap();
+        if let Err(raised) = python.run(&CString::new(source).unwrap(), Some(&globals), None) {
+            raised.print(python);
+            panic!("the Python under test raised: {raised}");
+        }
+    });
+}
+
+/// Fail-without-fix: build the kernel on the frame's own thread and the frame waits on a parent
+/// that never answers until the test lets it, so the request is never seen building.
+#[test]
+fn a_kernel_requested_in_a_frame_builds_off_it_and_is_drawn_with_once_ready() {
+    run_against_a_stand_in_parent(
+        r#"
+declared = NodeScopeBeingDeclared()
+declared.declare(lambda: None)
+scope = declared.start()
+
+request = requested_in_a_frame(scope, "material")
+assert request.state == "building", request.state
+assert request.refusal is None
+try:
+    request.kernel()
+    raise AssertionError("a kernel still building was handed out")
+except GraphicsKernelNotReady:
+    pass
+
+let_the_build_finish.set()
+run_frames_until(scope, lambda: request.state == "ready")
+kernel = request.kernel()
+assert kernel is request.kernel(), "every frame draws with the same kernel"
+assert kernel.binding_names == ["albedo"]
+assert registered[0][0] == "material"
+assert registered[0][1] != threading.get_ident(), "the kernel was built on the frame's thread"
+"#,
+    );
+}
+
+/// Fail-without-fix: drop the parent's refusal and the request reads as building forever.
+#[test]
+fn a_kernel_the_engine_refuses_reads_as_refused_in_the_engines_words() {
+    run_against_a_stand_in_parent(
+        r#"
+declared = NodeScopeBeingDeclared()
+declared.declare(lambda: None)
+scope = declared.start()
+
+request = requested_in_a_frame(scope, "refused")
+let_the_build_finish.set()
+run_frames_until(scope, lambda: request.state == "refused")
+assert "no entry point `main`" in request.refusal, request.refusal
+try:
+    request.kernel()
+    raise AssertionError("a refused kernel was handed out")
+except GraphicsKernelRefused as refused:
+    assert "no entry point `main`" in str(refused)
+assert request.state == "refused", "reading the refusal leaves it refused"
+"#,
+    );
+}
+
+/// A request dropped while its kernel builds owes the parent nothing.
+///
+/// Fail-without-fix: release the kernel when the request drops and the stand-in parent's release
+/// raises.
+#[test]
+fn a_request_dropped_while_its_kernel_builds_releases_nothing() {
+    run_against_a_stand_in_parent(
+        r#"
+declared = NodeScopeBeingDeclared()
+declared.declare(lambda: None)
+scope = declared.start()
+
+request = requested_in_a_frame(scope, "dropped")
+del request
+let_the_build_finish.set()
+deadline = time.monotonic() + 5.0
+while not registered:
+    assert time.monotonic() < deadline
+    time.sleep(0.002)
+time.sleep(0.05)
+"#,
+    );
+}
