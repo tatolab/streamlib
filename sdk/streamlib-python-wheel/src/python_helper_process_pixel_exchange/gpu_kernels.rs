@@ -50,6 +50,10 @@ pub(crate) struct HelperProcessGraphicsKernelRegistration<'a, 'py> {
     pub(crate) pipeline_state: &'a Bound<'py, PyDict>,
 }
 
+/// The most times one graphics kernel is drawn in one draw batch: a draw binds
+/// through a descriptor set of its own, and a kernel holds this many.
+pub(crate) const DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH: u32 = 8;
+
 /// One graphics draw as the wire carries it.
 ///
 /// A struct rather than six adjacent `u32` arguments: an extent transposed with
@@ -195,8 +199,8 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
     entry.set_item("draw", &draw_call)?;
     entry.set_item("extent_width", draw.extent_width)?;
     entry.set_item("extent_height", draw.extent_height)?;
-    // One descriptor set per kernel, drawn at index 0 forever: a batch
-    // draws each kernel once and waits, so a ring of sets buys nothing.
+    // The first of the kernel's descriptor sets; a batch drawing the kernel
+    // again gives each later draw the next one.
     entry.set_item("frame_index", 0u32)?;
     entry.set_item("keep_color_targets", draw.keep_color_targets)?;
     entry.set_item("keep_depth_target", draw.keep_depth_target)?;
@@ -531,9 +535,11 @@ pub(crate) fn graphics_kernel_registration_op<'py>(
     // An empty stage mask asserts nothing and the host adopts what the
     // shaders reflect, which is the only source this side has for it.
     op.set_item("push_constant_stages", 0u32)?;
-    // One descriptor set, drawn at index 0 forever. Dispatch is
-    // synchronous, so a ring of sets buys nothing, and its index is exactly
-    // the kind of slot number this surface keeps out of Python.
-    op.set_item("descriptor_sets_in_flight", 1u32)?;
+    // A set for each draw of the kernel one batch may hold; the batch picks
+    // each draw's set, so no slot number reaches Python.
+    op.set_item(
+        "descriptor_sets_in_flight",
+        DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH,
+    )?;
     Ok(op)
 }

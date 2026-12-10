@@ -202,13 +202,16 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
     }
 }
 
-/// One kernel drawn twice in a batch would have its second draw's bindings
-/// staged over the first's before either ran, so the batch is refused by name
-/// and nothing is drawn: the target keeps the layout it arrived in.
+/// One kernel drawn twice through one descriptor set would have its second
+/// draw's bindings staged over the first's before either ran, so the batch is
+/// refused by name and nothing is drawn: the target keeps the layout it
+/// arrived in.
 #[test]
-fn a_batch_naming_one_kernel_twice_is_refused_and_draws_nothing() {
+fn a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_batch_naming_one_kernel_twice_is_refused: no GPU — skipping");
+        println!(
+            "a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing: no GPU — skipping"
+        );
         return;
     };
     let registry = EscalateHandleRegistry::new();
@@ -237,10 +240,12 @@ fn a_batch_naming_one_kernel_twice_is_refused_and_draws_nothing() {
     .expect("must produce a response");
     let message = match response {
         EscalateResponse::Err(err) => err.message,
-        other => panic!("a batch naming one kernel twice must be refused: {other:?}"),
+        other => {
+            panic!("a batch drawing one kernel twice through one set must be refused: {other:?}")
+        }
     };
     assert!(
-        message.contains("draw 1 of this batch names the kernel draw 0 already names"),
+        message.contains("draw 1 of this batch draws the kernel draw 0 already draws"),
         "{message}"
     );
     assert_eq!(
@@ -249,6 +254,110 @@ fn a_batch_naming_one_kernel_twice_is_refused_and_draws_nothing() {
         "a refused batch draws nothing, so no target's layout moves"
     );
     drop((held, intermediate));
+}
+
+/// One kernel drawn twice in one batch, each draw through its own descriptor
+/// set, draws each with its own bindings: inverting the seed and then
+/// inverting the first draw's result gives the seed back, which only holds when
+/// the second draw samples the intermediate the first wrote rather than the
+/// first draw's source.
+///
+/// Fail-without-fix: refuse a kernel's second draw in a batch and the response
+/// is an error; stage both draws in one set and the target is the inverted seed.
+#[test]
+fn one_kernel_drawn_twice_in_a_batch_through_two_sets_draws_each_with_its_own_bindings() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("one_kernel_drawn_twice_in_a_batch_through_two_sets: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let inverting = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-batch-two-sets", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let (source, target) =
+        registered_draw_source_and_target(&sandbox, "two-sets-source", "two-sets-target");
+    let intermediate = registered_intermediate(&sandbox, "two-sets-intermediate");
+    seed(&sandbox, source.texture(), "two-sets-source");
+    let first = sampled_pass_draw_req("", &inverting, "two-sets-source", "two-sets-intermediate");
+    let mut second =
+        sampled_pass_draw_req("", &inverting, "two-sets-intermediate", "two-sets-target");
+    second.frame_index = 1;
+
+    let response = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        batch_of("run-two-sets", vec![first, second]),
+    )
+    .expect("must produce a response");
+    assert!(
+        matches!(response, EscalateResponse::Ok(_)),
+        "one kernel drawn through two sets is drawn: {response:?}"
+    );
+
+    let rendered = sandbox
+        .escalate(|full| {
+            let readback = full.create_texture_readback(
+                "two-sets-readback",
+                64,
+                64,
+                TextureFormat::Rgba8Unorm,
+            )?;
+            let ticket = readback.submit(
+                target.texture(),
+                crate::core::rhi::TextureSourceLayout::ColorAttachment,
+            )?;
+            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+        })
+        .expect("the target reads back");
+    for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
+        for (channel, (got, want)) in pixel.iter().zip(SEED_RGBA).enumerate() {
+            assert!(
+                got.abs_diff(want) <= 1,
+                "pixel {pixel_index} channel {channel} is {got}, want {want}: the second draw \
+                 must invert what the first drew: {pixel:?}"
+            );
+        }
+    }
+    drop((source, target, intermediate));
+}
+
+/// A draw through a descriptor set past the kernel's ring is refused by name.
+#[test]
+fn a_draw_through_a_set_past_the_kernels_ring_is_refused() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_draw_through_a_set_past_the_kernels_ring: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let inverting = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-batch-past-ring", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let held = registered_draw_source_and_target(&sandbox, "past-source", "past-target");
+    let mut past = sampled_pass_draw_req("", &inverting, "past-source", "past-target");
+    past.frame_index = 2;
+    let response = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        batch_of("run-past-ring", vec![past]),
+    )
+    .expect("must produce a response");
+    let message = match response {
+        EscalateResponse::Err(err) => err.message,
+        other => panic!("a set past the ring must be refused: {other:?}"),
+    };
+    assert!(
+        message.contains("descriptor set 2, and the kernel holds 2"),
+        "{message}"
+    );
+    drop(held);
 }
 
 /// A batch whose second draw adds a binding the shaders do not declare is

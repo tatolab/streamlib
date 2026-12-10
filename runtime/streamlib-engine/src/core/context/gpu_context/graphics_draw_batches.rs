@@ -16,8 +16,9 @@ use crate::vulkan::rhi::MOST_GPU_TIMESTAMP_MARKS;
 /// costs an abort, and half a frame is not what the caller asked for.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub struct BatchedGraphicsKernelDraw {
-    /// The kernel to bind and draw. No kernel may appear twice in one batch —
-    /// see [`GpuContext::draw_graphics_kernel_batch`].
+    /// The kernel to bind and draw. A kernel appears in one batch at most once
+    /// per slot of its descriptor ring — see
+    /// [`GpuContext::draw_graphics_kernel_batch`].
     pub kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
     /// The slot of the kernel's descriptor ring this draw records through.
     pub frame_index: u32,
@@ -187,12 +188,14 @@ impl GpuContext {
     /// image: a caller resolving a surface imported from another process
     /// resolves it once per batch, since each import is a fresh image.
     ///
-    /// A graphics kernel stages its bindings on itself and binds them through
-    /// one descriptor set, and the kernel cache hands one kernel to every
-    /// helper registering the same shaders. So every batch holds the
-    /// context's draw recorder from its first staged binding through its wait,
-    /// and one kernel may appear only once in a batch: a second draw would
-    /// retarget the first before either had run. That is refused by name.
+    /// A graphics kernel stages each draw's bindings on itself, in the slot of
+    /// its descriptor-set ring the draw's `frame_index` names, and the kernel
+    /// cache hands one kernel to every helper registering the same shaders.
+    /// So every batch holds the context's draw recorder from its first staged
+    /// binding through its wait, and one kernel may appear in a batch once per
+    /// slot: two draws through one slot would give the first the second's
+    /// bindings before either had run, and a slot past the kernel's ring has no
+    /// descriptor set. Both are refused by name.
     ///
     /// Returns how long the GPU spent on each draw, in the batch's order, read
     /// from a timestamp the recording writes after each: from the previous
@@ -224,14 +227,25 @@ impl GpuContext {
             return Ok(Some(Vec::new()));
         }
         for (index, draw) in batch.iter().enumerate() {
-            if let Some(earlier) = batch[..index]
-                .iter()
-                .position(|prior| std::ptr::eq(prior.kernel.host_inner(), draw.kernel.host_inner()))
-            {
+            let descriptor_sets = draw.kernel.descriptor_sets_in_flight();
+            if draw.frame_index >= descriptor_sets {
                 return Err(Error::GpuError(format!(
-                    "draw {index} of this batch names the kernel draw {earlier} already names; a \
-                     kernel binds through one descriptor set, so drawing it twice would give \
-                     draw {earlier} this draw's bindings. Draw them as separate batches"
+                    "draw {index} of this batch draws its kernel through descriptor set {}, and \
+                     the kernel holds {descriptor_sets}; a kernel is drawn at most \
+                     {descriptor_sets} times in one batch",
+                    draw.frame_index
+                )));
+            }
+            if let Some(earlier) = batch[..index].iter().position(|prior| {
+                std::ptr::eq(prior.kernel.host_inner(), draw.kernel.host_inner())
+                    && prior.frame_index == draw.frame_index
+            }) {
+                return Err(Error::GpuError(format!(
+                    "draw {index} of this batch draws the kernel draw {earlier} already draws, \
+                     through the same descriptor set {}; two draws through one set would give \
+                     draw {earlier} this draw's bindings. Give each draw of one kernel its own \
+                     frame_index",
+                    draw.frame_index
                 )));
             }
         }

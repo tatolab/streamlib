@@ -192,7 +192,7 @@ assert sent == [], sent
 }
 
 #[test]
-fn a_batch_refuses_a_draw_before_it_is_entered_after_it_ran_and_of_a_kernel_twice() {
+fn a_batch_refuses_a_draw_before_it_is_entered_and_after_it_ran() {
     run_against_a_stand_in_parent(
         r#"
 def refused(attempt, words):
@@ -207,10 +207,34 @@ refused(lambda: draw_into(batch_0, first, "target"), "never entered")
 
 with batch_1 as frame:
     draw_into(frame, first, "middle")
-    refused(lambda: draw_into(frame, first, "target"), "already draw 0 of this batch")
 refused(lambda: draw_into(batch_1, second, "target"), "already run")
 
 assert len(sent) == 1 and [d["kernel_id"] for d in sent[0]["draws"]] == ["kernel-first"], sent
+"#,
+    );
+}
+
+/// Fail-without-fix: send every draw through set 0 and two draws of one kernel
+/// stage their bindings over each other; refuse a kernel's second draw and the
+/// batch never holds it.
+#[test]
+fn one_kernel_drawn_again_in_a_batch_draws_through_its_next_descriptor_set_up_to_the_most() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_1 as frame:
+    for target in range(8):
+        draw_into(frame, first, f"target-{target}")
+    draw_into(frame, second, "other")
+    try:
+        draw_into(frame, first, "one-too-many")
+    except ValueError as refusal:
+        assert "already drawn 8 times in this batch" in str(refusal), refusal
+    else:
+        raise AssertionError("a ninth draw of one kernel was taken")
+
+draws = sent[0]["draws"]
+assert [d["frame_index"] for d in draws] == [0, 1, 2, 3, 4, 5, 6, 7, 0], draws
+assert [d["kernel_id"] for d in draws] == ["kernel-first"] * 8 + ["kernel-second"]
 "#,
     );
 }
