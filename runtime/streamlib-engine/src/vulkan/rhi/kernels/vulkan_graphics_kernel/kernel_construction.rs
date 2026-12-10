@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -197,6 +198,15 @@ impl VulkanGraphicsKernelInner {
             }
         };
 
+        let mut uniform_block_sizes = BTreeMap::new();
+        for stage in descriptor.stages {
+            for (binding, size) in
+                crate::core::rhi::uniform_block_sizes::uniform_block_sizes(stage.spv)?
+            {
+                let held = uniform_block_sizes.entry(binding).or_insert(0);
+                *held = size.max(*held);
+            }
+        }
         let pending: Vec<PendingState> = (0..descriptor.descriptor_sets_in_flight)
             .map(|_| PendingState::new())
             .collect();
@@ -223,6 +233,8 @@ impl VulkanGraphicsKernelInner {
                 format!("Graphics kernel '{}'", descriptor.label),
             ),
             offscreen: Mutex::new(None),
+            uniform_block_sizes,
+            uniform_buffers_filled: Mutex::new(HashMap::new()),
         })
     }
 }

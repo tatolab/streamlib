@@ -57,6 +57,10 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
     pub(super) color_target_array_layers: Option<Vec<u32>>,
 }
 
+/// The wire name of a binding a draw fills from its own bytes.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const UNIFORM_BUFFER_BINDING_KIND: &str = "uniform_buffer";
+
 /// The index type a draw's signature defaults to; a draw with no index buffer
 /// refuses any other, since it would name indices it never reads.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -181,10 +185,35 @@ impl PythonGraphicsKernel {
             .as_ref()
             .is_some_and(|surface_id| kept_surface_ids.contains(surface_id));
         let target_surface_ids = PyList::new(python, &color_target_surface_ids)?;
+        // A uniform buffer is filled from the bytes the draw names for it; every
+        // other binding names a surface.
+        let surface_bindings = PyDict::new(python);
+        let mut uniform_buffers = Vec::new();
+        for (name, bound_to) in call.bindings.iter() {
+            let name_text: String = name.extract()?;
+            let is_a_uniform_buffer = self.reflected_binding_kinds.iter().any(|declared| {
+                declared.name == name_text && declared.kind == UNIFORM_BUFFER_BINDING_KIND
+            });
+            if !is_a_uniform_buffer {
+                surface_bindings.set_item(name, bound_to)?;
+                continue;
+            }
+            let bytes: Vec<u8> = if let Ok(bytes) = bound_to.cast::<pyo3::types::PyBytes>() {
+                bytes.as_bytes().to_vec()
+            } else if let Ok(bytes) = bound_to.cast::<pyo3::types::PyByteArray>() {
+                bytes.to_vec()
+            } else {
+                return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                    "binding {name_text:?} is a uniform buffer; pass the bytes it holds, laid out \
+                     as the shaders lay it out, such as `struct.pack(...)`"
+                )));
+            };
+            uniform_buffers.push((name_text, encode_lowercase_hex(&bytes)));
+        }
         let wire_bindings = supplied_kernel_bindings_to_wire(
             python,
             &self.reflected_binding_kinds,
-            call.bindings,
+            &surface_bindings,
             WireBindingsOf::GraphicsDraw,
         )?;
         for declared in &self.reflected_binding_kinds {
@@ -208,6 +237,7 @@ impl PythonGraphicsKernel {
                 depth_target_surface_id: depth_target_surface_id.as_deref(),
                 keep_depth_target,
                 push_constants_hex: &encode_lowercase_hex(push_constants),
+                uniform_buffers: &uniform_buffers,
                 vertex_count,
                 instance_count: call.instance_count,
                 first_vertex: call.first_vertex,

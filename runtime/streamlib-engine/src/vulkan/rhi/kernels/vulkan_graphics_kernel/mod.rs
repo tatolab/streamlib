@@ -15,7 +15,7 @@
 //! the render-pass scope and the submit. Layout transitions on inputs stay the
 //! caller's.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -64,6 +64,12 @@ pub(crate) struct VulkanGraphicsKernelInner {
     /// Lazy offscreen scaffolding (cmd pool/buffer/fence) used by
     /// [`Self::offscreen_render`]; not allocated until first call.
     offscreen: Mutex<Option<OffscreenScaffold>>,
+    /// The bytes each uniform buffer the shaders declare holds, by binding.
+    uniform_block_sizes: BTreeMap<u32, u32>,
+    /// The host-visible buffer this kernel fills for each uniform buffer of
+    /// each descriptor-ring slot, by `(frame_index, binding)`: made on its
+    /// first fill, and rewritten only by a later draw through the same slot.
+    uniform_buffers_filled: Mutex<HashMap<(u32, u32), crate::core::rhi::Buffer>>,
 }
 
 struct PendingState {
@@ -313,6 +319,63 @@ impl VulkanGraphicsKernelInner {
                 .insert((binding, 0), BindingResource::StorageImage { view });
             Ok(())
         })
+    }
+
+    /// The bytes the uniform buffer at `binding` holds, as the shaders lay it
+    /// out; `None` for a binding that is no uniform buffer.
+    pub(crate) fn uniform_block_size(&self, binding: u32) -> Option<u32> {
+        self.uniform_block_sizes.get(&binding).copied()
+    }
+
+    /// Fill the uniform buffer at `(frame_index, binding)` with `bytes`, at
+    /// least the bytes the shaders lay it out over, into a buffer this kernel
+    /// holds for the slot, and bind it there.
+    pub(crate) fn set_uniform_bytes(
+        &self,
+        frame_index: u32,
+        binding: u32,
+        bytes: &[u8],
+    ) -> Result<()> {
+        self.expect_kind(binding, GraphicsBindingKind::UniformBuffer)?;
+        let block_size = self.uniform_block_size(binding).unwrap_or(0) as usize;
+        if bytes.len() < block_size {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': {} holds {block_size} bytes as the shaders lay it out, \
+                 and the draw filled {}",
+                self.label,
+                self.binding_site(binding),
+                bytes.len()
+            )));
+        }
+        let mut filled = self.uniform_buffers_filled.lock();
+        let buffer = match filled.entry((frame_index, binding)) {
+            std::collections::hash_map::Entry::Occupied(held)
+                if held.get().byte_size() as usize >= bytes.len() =>
+            {
+                held.into_mut()
+            }
+            entry => {
+                let buffer = crate::core::rhi::Buffer::new_host_visible(
+                    &self.vulkan_device,
+                    bytes.len().max(16) as u64,
+                    BufferUsages::UNIFORM,
+                )?;
+                match entry {
+                    std::collections::hash_map::Entry::Occupied(mut held) => {
+                        held.insert(buffer);
+                        held.into_mut()
+                    }
+                    std::collections::hash_map::Entry::Vacant(empty) => empty.insert(buffer),
+                }
+            }
+        };
+        // SAFETY: the buffer is host-visible, persistently mapped and at least
+        // `bytes.len()` long; the slot's previous draw has retired before the
+        // slot is filled again, so nothing on the GPU reads it meanwhile.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.mapped_ptr(), bytes.len());
+        }
+        self.set_uniform_buffer(frame_index, binding, buffer)
     }
 
     /// Stage push constants for `frame_index`. Size must match the kernel's
@@ -632,6 +695,19 @@ impl VulkanGraphicsKernel {
 
     /// Bind a uniform buffer (UBO) at `(frame_index, binding)`: a
     /// [`crate::core::rhi::Buffer`] created for uniforms.
+    /// The bytes the uniform buffer at `binding` holds, as the shaders lay it
+    /// out; `None` for a binding that is no uniform buffer.
+    pub fn uniform_block_size(&self, binding: u32) -> Option<u32> {
+        self.host_inner().uniform_block_size(binding)
+    }
+
+    /// Fill the uniform buffer at `(frame_index, binding)` with `bytes` and
+    /// bind it there; see [`VulkanGraphicsKernelInner::set_uniform_bytes`].
+    pub fn set_uniform_bytes(&self, frame_index: u32, binding: u32, bytes: &[u8]) -> Result<()> {
+        self.host_inner()
+            .set_uniform_bytes(frame_index, binding, bytes)
+    }
+
     pub fn set_uniform_buffer(
         &self,
         frame_index: u32,

@@ -709,6 +709,16 @@ pub(crate) struct EscalateRequestRunGraphicsDrawDraw {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestRunGraphicsDrawUniformBuffer {
+    /// The uniform buffer's name, as the shaders name it.
+    pub(crate) name: String,
+
+    /// What it holds, lowercase hex, laid out as the shaders lay it out.
+    pub(crate) bytes_hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRunGraphicsDrawVertexBuffer {
     /// The kernel's vertex input binding this buffer fills.
     pub(crate) binding: u32,
@@ -888,6 +898,12 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// Push-constant payload for this draw, lowercase hex. Must decode to
     /// exactly the kernel's declared `push_constant_size` (or empty if zero).
     pub(crate) push_constants_hex: String,
+
+    /// The bytes of each uniform buffer the shaders declare, one per uniform
+    /// buffer, each named as the shaders name it and holding at least the
+    /// bytes they lay it out over. Empty for a kernel that declares none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) uniform_buffers: Vec<EscalateRequestRunGraphicsDrawUniformBuffer>,
 
     /// The geometry buffer each of the kernel's vertex input bindings pulls
     /// from this draw — exactly one per binding the kernel declared, each

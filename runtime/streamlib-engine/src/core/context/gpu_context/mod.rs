@@ -82,7 +82,7 @@ pub use full_access::GpuContextFullAccess;
 pub use graphics_draw_batches::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
     BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,
-    BatchedGraphicsKernelDrawVertexBuffer,
+    BatchedGraphicsKernelDrawUniformBuffer, BatchedGraphicsKernelDrawVertexBuffer,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::RayTracingKernelHeldForOneTrace;

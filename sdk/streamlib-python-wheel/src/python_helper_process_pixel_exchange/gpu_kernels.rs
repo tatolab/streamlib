@@ -73,6 +73,9 @@ pub(crate) struct HelperProcessGraphicsDraw<'a, 'py> {
     /// Whether the draw keeps the depth its depth target holds.
     pub(crate) keep_depth_target: bool,
     pub(crate) push_constants_hex: &'a str,
+    /// The bytes of each uniform buffer the shaders declare, as `(name,
+    /// lowercase hex)`, laid out as the shaders lay it out.
+    pub(crate) uniform_buffers: &'a [(String, String)],
     pub(crate) vertex_count: u32,
     pub(crate) instance_count: u32,
     pub(crate) first_vertex: u32,
@@ -192,6 +195,16 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
     entry.set_item("keep_color_targets", draw.keep_color_targets)?;
     entry.set_item("keep_depth_target", draw.keep_depth_target)?;
     entry.set_item("push_constants_hex", draw.push_constants_hex)?;
+    if !draw.uniform_buffers.is_empty() {
+        let uniform_buffers = PyList::empty(python);
+        for (name, bytes_hex) in draw.uniform_buffers {
+            let uniform_buffer = PyDict::new(python);
+            uniform_buffer.set_item("name", name)?;
+            uniform_buffer.set_item("bytes_hex", bytes_hex)?;
+            uniform_buffers.append(uniform_buffer)?;
+        }
+        entry.set_item("uniform_buffers", uniform_buffers)?;
+    }
     entry.set_item("vertex_buffers", vertex_buffers)?;
     if let Some(index_buffer) = index_buffer {
         entry.set_item("index_buffer", index_buffer)?;

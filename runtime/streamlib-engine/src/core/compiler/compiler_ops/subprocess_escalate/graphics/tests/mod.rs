@@ -59,6 +59,7 @@ mod graphics_kernel_registration_and_refusal_tests;
 mod kept_and_several_colour_target_tests;
 mod mip_chain_draw_fill_and_sampler_tests;
 mod texture_array_draw_tests;
+mod uniform_buffer_draw_tests;
 mod volume_texture_tests;
 mod wire_pipeline_state_to_rhi_tests;
 
@@ -258,6 +259,7 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
             extent_width: 320,
             extent_height: 240,
             push_constants_hex: String::new(),
+            uniform_buffers: Vec::new(),
             draw: EscalateRequestRunGraphicsDrawDraw {
                 kind: EscalateRequestRunGraphicsDrawDrawKind::Draw,
                 vertex_count: 3,
