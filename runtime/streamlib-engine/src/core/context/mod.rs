@@ -43,8 +43,9 @@ pub(crate) use gpu_context::StorageBufferAllocationFlavour;
 pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, BatchedGraphicsKernelDraw,
     BatchedGraphicsKernelDrawBinding, BatchedGraphicsKernelDrawIndexBuffer,
-    BatchedGraphicsKernelDrawTarget, BatchedGraphicsKernelDrawVertexBuffer,
-    RayTracingKernelHeldForOneTrace, SurfaceBoundKernelBindingResource,
+    BatchedGraphicsKernelDrawTarget, BatchedGraphicsKernelDrawUniformBuffer,
+    BatchedGraphicsKernelDrawVertexBuffer, RayTracingKernelHeldForOneTrace,
+    SurfaceBoundKernelBindingResource,
 };
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,

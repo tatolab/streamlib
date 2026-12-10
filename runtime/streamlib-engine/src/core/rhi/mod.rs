@@ -36,6 +36,7 @@ mod tensor_storage_buffer_layout;
 pub(crate) mod texture;
 mod texture_readback;
 mod tone_mapper;
+pub(crate) mod uniform_block_sizes;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use crate::vulkan::rhi::{

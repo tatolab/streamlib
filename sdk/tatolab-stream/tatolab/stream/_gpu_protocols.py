@@ -664,7 +664,7 @@ class GraphicsKernel(Protocol):
 
     def draw(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str]],
+        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
@@ -725,7 +725,12 @@ class GraphicsKernel(Protocol):
         them. Supplying an unknown name or omitting a declared one raises
         before anything is submitted. Each binding's kind comes from the
         shaders' own reflection, never from the caller. A `storage_buffer`
-        binding takes a tensor surface, as `ComputeKernel.dispatch` does.
+        binding takes a tensor surface, as `ComputeKernel.dispatch` does. A
+        `uniform_buffer` binding, a `cbuffer`, takes the `bytes` it holds, laid
+        out as the shaders lay it out (std140 for a `cbuffer`, where a
+        `float4x4` is read row by row: `[row][column]` at byte
+        `16 * row + 4 * column`), at least as many bytes as that layout spans;
+        fewer raises, naming the buffer.
 
         `vertex_buffers` fills the kernel's `vertex_input`, one geometry buffer
         per binding in order. With an `index_buffer` the draw is indexed: it
@@ -918,7 +923,7 @@ class GraphicsDrawBatch(Protocol):
     def draw(
         self,
         kernel: GraphicsKernel,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str]],
+        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,

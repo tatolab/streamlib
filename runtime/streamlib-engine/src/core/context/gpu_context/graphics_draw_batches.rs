@@ -31,6 +31,8 @@ pub struct BatchedGraphicsKernelDraw {
     /// Push-constant payload for this draw alone, recorded into the command
     /// buffer, so consecutive draws keep their own.
     pub push_constants: Vec<u8>,
+    /// The bytes of each uniform buffer the kernel declares, by binding.
+    pub uniform_buffers: Vec<BatchedGraphicsKernelDrawUniformBuffer>,
     /// The colour attachments, one per colour format the kernel's pipeline
     /// declares, in its order. A cleared one starts from transparent black.
     pub color_targets: Vec<BatchedGraphicsKernelDrawTarget>,
@@ -69,6 +71,15 @@ pub struct BatchedGraphicsKernelDrawBinding {
     pub element: u32,
     /// The surface bound there, as the kind the shader declares it.
     pub surface_bound_resource: SurfaceBoundKernelBindingResource,
+}
+
+/// The bytes one uniform buffer of a [`BatchedGraphicsKernelDraw`] is filled
+/// with, at least the bytes its shaders lay it out over.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub struct BatchedGraphicsKernelDrawUniformBuffer {
+    /// Descriptor binding number the kernel declares the uniform buffer at.
+    pub binding: u32,
+    pub bytes: Vec<u8>,
 }
 
 /// One vertex buffer a [`BatchedGraphicsKernelDraw`] binds.
@@ -505,6 +516,13 @@ impl GpuContext {
         // kernel's staged buffer last held.
         if kernel.push_constant_size() > 0 || !draw.push_constants.is_empty() {
             kernel.set_push_constants(draw.frame_index, &draw.push_constants)?;
+        }
+        for uniform_buffer in &draw.uniform_buffers {
+            kernel.set_uniform_bytes(
+                draw.frame_index,
+                uniform_buffer.binding,
+                &uniform_buffer.bytes,
+            )?;
         }
 
         let color_targets: Vec<OffscreenColorTarget<'_>> = draw

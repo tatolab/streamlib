@@ -10,6 +10,7 @@ use super::kernels::{
     PythonAccelerationStructureHandle, ReflectedKernelBinding, bound_surface_id,
     reflected_binding_names,
 };
+use crate::python_helper_process_pixel_exchange::HelperProcessUniformBufferFill;
 
 /// Lowercase hex, no `0x`, no separators — the encoding every escalate blob
 /// field uses.
@@ -72,7 +73,7 @@ const COMPUTE_BINDING_KIND_WIRE_NAMES: &[&str] = &[
     "sampled_texture",
     "storage_buffer",
     "storage_image",
-    "uniform_buffer",
+    UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME,
 ];
 
 /// The binding kinds a graphics kernel's wire spells. No `sampled_image`: the
@@ -81,7 +82,7 @@ pub(super) const GRAPHICS_BINDING_KIND_WIRE_NAMES: &[&str] = &[
     "sampled_texture",
     "storage_buffer",
     "storage_image",
-    "uniform_buffer",
+    UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME,
 ];
 
 /// The binding kinds a ray-tracing kernel's wire spells.
@@ -90,12 +91,15 @@ pub(super) const RAY_TRACING_BINDING_KIND_WIRE_NAMES: &[&str] = &[
     "sampled_texture",
     "storage_buffer",
     "storage_image",
-    "uniform_buffer",
+    UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME,
 ];
 
 /// The one binding kind whose value is an acceleration structure rather than a
 /// surface, which is why the dispatch path branches on it by name.
 const ACCELERATION_STRUCTURE_BINDING_KIND_WIRE_NAME: &str = "acceleration_structure";
+
+/// The kind of a binding a draw fills from its own bytes rather than a surface.
+const UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME: &str = "uniform_buffer";
 
 /// The stage bits a graphics binding declaration may name. Host counterpart:
 /// `GraphicsShaderStageFlags`.
@@ -651,6 +655,11 @@ pub(super) fn supplied_kernel_bindings_to_wire<'py>(
     for (name, bound_to) in supplied.iter() {
         let name: String = name.extract()?;
         let kind = reflected_kind_of_binding(reflected, &name)?;
+        // A draw fills a uniform buffer from its bytes, which
+        // `uniform_buffer_fills_to_wire` carries.
+        if of == WireBindingsOf::GraphicsDraw && kind == UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME {
+            continue;
+        }
         if bound_to.is_instance_of::<PyList>() || bound_to.is_instance_of::<pyo3::types::PyTuple>()
         {
             if of != WireBindingsOf::GraphicsDraw {
@@ -687,6 +696,33 @@ pub(super) fn supplied_kernel_bindings_to_wire<'py>(
         )?;
     }
     Ok(wire_bindings)
+}
+
+/// The bytes a draw fills each uniform buffer in `supplied` with, laid out as
+/// the shaders lay it out: `bytes` or a `bytearray`.
+pub(super) fn uniform_buffer_fills_to_wire(
+    reflected: &[ReflectedKernelBinding],
+    supplied: &Bound<'_, PyDict>,
+) -> PyResult<Vec<HelperProcessUniformBufferFill>> {
+    let mut fills = Vec::new();
+    for (name, bound_to) in supplied.iter() {
+        let name: String = name.extract()?;
+        if reflected_kind_of_binding(reflected, &name)? != UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME {
+            continue;
+        }
+        let bytes_hex = if let Ok(bytes) = bound_to.cast::<pyo3::types::PyBytes>() {
+            encode_lowercase_hex(bytes.as_bytes())
+        } else if let Ok(bytes) = bound_to.cast::<pyo3::types::PyByteArray>() {
+            encode_lowercase_hex(&bytes.to_vec())
+        } else {
+            return Err(PyTypeError::new_err(format!(
+                "binding {name:?} is a uniform buffer; pass the bytes it holds, laid out as the \
+                 shaders lay it out, such as `struct.pack(...)`"
+            )));
+        };
+        fills.push(HelperProcessUniformBufferFill { name, bytes_hex });
+    }
+    Ok(fills)
 }
 
 fn bound_acceleration_structure_id(name: &str, bound_to: &Bound<'_, PyAny>) -> PyResult<String> {

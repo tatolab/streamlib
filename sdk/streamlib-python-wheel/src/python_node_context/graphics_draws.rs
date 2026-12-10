@@ -25,7 +25,7 @@ use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
     WireBindingsOf, encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
-    supplied_kernel_bindings_to_wire,
+    supplied_kernel_bindings_to_wire, uniform_buffer_fills_to_wire,
 };
 use super::kernels::PythonGraphicsKernel;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -181,6 +181,8 @@ impl PythonGraphicsKernel {
             .as_ref()
             .is_some_and(|surface_id| kept_surface_ids.contains(surface_id));
         let target_surface_ids = PyList::new(python, &color_target_surface_ids)?;
+        let uniform_buffers =
+            uniform_buffer_fills_to_wire(&self.reflected_binding_kinds, call.bindings)?;
         let wire_bindings = supplied_kernel_bindings_to_wire(
             python,
             &self.reflected_binding_kinds,
@@ -208,6 +210,7 @@ impl PythonGraphicsKernel {
                 depth_target_surface_id: depth_target_surface_id.as_deref(),
                 keep_depth_target,
                 push_constants_hex: &encode_lowercase_hex(push_constants),
+                uniform_buffers: &uniform_buffers,
                 vertex_count,
                 instance_count: call.instance_count,
                 first_vertex: call.first_vertex,

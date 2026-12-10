@@ -38,7 +38,8 @@ def draw_into(frame, kernel, target):
 "#;
 
 /// Run `source` with the stand-in parent's names, `first` and `second`, two
-/// graphics kernels sampling `source_image`, and `new_batch()`, which makes a
+/// graphics kernels sampling `source_image`, `lit`, which also fills a uniform
+/// buffer `values`, and `new_batch()`, which makes a
 /// fresh batch on the same exchange client, in its globals.
 fn run_against_a_stand_in_parent(source: &str) {
     Python::initialize();
@@ -82,6 +83,27 @@ fn run_against_a_stand_in_parent(source: &str) {
             .unwrap();
             globals.set_item(name, kernel).unwrap();
         }
+        // `lit` also keeps its values in a uniform buffer.
+        let lit = Bound::new(
+            python,
+            PythonGraphicsKernel {
+                kernel_id: "kernel-lit".to_string(),
+                push_constant_size: 0,
+                reflected_binding_kinds: vec![
+                    ReflectedKernelBinding {
+                        name: "source_image".to_string(),
+                        kind: "sampled_texture".to_string(),
+                    },
+                    ReflectedKernelBinding {
+                        name: "values".to_string(),
+                        kind: "uniform_buffer".to_string(),
+                    },
+                ],
+                helper_process_exchange_client: Arc::clone(&exchange_client),
+            },
+        )
+        .unwrap();
+        globals.set_item("lit", lit).unwrap();
         let batches = (0..4)
             .map(|_| {
                 Bound::new(
@@ -350,6 +372,32 @@ except ValueError as refusal:
     assert "names 1 faces for 2 colour targets" in str(refusal), refusal
 else:
     raise AssertionError("a draw sent fewer faces than colour targets")
+"#,
+    );
+}
+
+#[test]
+fn a_draw_sends_each_uniform_buffers_bytes_by_name_and_refuses_anything_but_bytes_for_one() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    frame.draw(lit, bindings={"source_image": "source", "values": b"\x01\x02\xff"},
+               color_targets=["target"], extent=(64, 64), vertex_count=3)
+(draw,) = sent[0]["draws"]
+assert draw["uniform_buffers"] == [{"name": "values", "bytes_hex": "0102ff"}], draw
+assert [binding["name"] for binding in draw["bindings"]] == ["source_image"], draw
+with batch_1 as frame:
+    draw_into(frame, first, "target")
+assert "uniform_buffers" not in sent[1]["draws"][0], "a kernel with no uniform buffer sends none"
+try:
+    with batch_2 as frame:
+        frame.draw(lit, bindings={"source_image": "source", "values": "a-surface"},
+                   color_targets=["target"], extent=(64, 64), vertex_count=3)
+except TypeError as refusal:
+    assert "is a uniform buffer; pass the bytes it holds" in str(refusal), refusal
+else:
+    raise AssertionError("a uniform buffer bound to a surface was taken")
+assert len(sent) == 2, sent
 "#,
     );
 }

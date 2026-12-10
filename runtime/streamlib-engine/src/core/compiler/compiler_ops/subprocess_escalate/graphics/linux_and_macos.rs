@@ -20,6 +20,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateGraphicsBindingKind, EscalateRequestGraphicsBatchCopy,
     EscalateRequestRegisterGraphicsKernel, EscalateRequestRunGraphicsDraw,
     EscalateRequestRunGraphicsDrawBatch, EscalateRequestRunGraphicsDrawDrawKind,
+    EscalateRequestRunGraphicsDrawUniformBuffer,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
@@ -29,7 +30,8 @@ use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::Re
 use crate::core::context::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
     BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,
-    BatchedGraphicsKernelDrawVertexBuffer, GpuContextLimitedAccess, TextureRegistration,
+    BatchedGraphicsKernelDrawUniformBuffer, BatchedGraphicsKernelDrawVertexBuffer,
+    GpuContextLimitedAccess, TextureRegistration,
 };
 use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
@@ -58,6 +60,61 @@ pub(super) fn graphics_binding_kind_to_wire(
         GraphicsBindingKind::StorageImage => EscalateGraphicsBindingKind::StorageImage,
         GraphicsBindingKind::UniformBuffer => EscalateGraphicsBindingKind::UniformBuffer,
     }
+}
+
+/// The bytes of each uniform buffer `kernel` declares, from `supplied`: one
+/// for each, named as the shaders name it, at least the bytes they lay it out
+/// over, and none the shaders do not declare.
+fn uniform_buffers_of_one_draw(
+    kernel: &crate::vulkan::rhi::VulkanGraphicsKernel,
+    declared_specs: &[crate::core::rhi::GraphicsBindingSpec],
+    supplied: &[EscalateRequestRunGraphicsDrawUniformBuffer],
+) -> crate::core::error::Result<Vec<BatchedGraphicsKernelDrawUniformBuffer>> {
+    use crate::core::error::Error;
+    use crate::core::rhi::GraphicsBindingKind;
+    let declared: Vec<(&str, u32)> = declared_specs
+        .iter()
+        .filter(|spec| spec.kind == GraphicsBindingKind::UniformBuffer)
+        .filter_map(|spec| Some((spec.name.as_deref()?, spec.binding)))
+        .collect();
+    for (index, uniform_buffer) in supplied.iter().enumerate() {
+        if !declared
+            .iter()
+            .any(|(name, _)| *name == uniform_buffer.name)
+        {
+            return Err(Error::GpuError(format!(
+                "uniform buffer `{}` is not one this kernel declares; it declares {}",
+                uniform_buffer.name,
+                crate::core::rhi::quote_declared_shader_binding_names(
+                    &declared.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+                )
+            )));
+        }
+        if supplied[..index]
+            .iter()
+            .any(|earlier| earlier.name == uniform_buffer.name)
+        {
+            return Err(Error::GpuError(format!(
+                "uniform buffer `{}` was filled twice; a draw fills each once",
+                uniform_buffer.name
+            )));
+        }
+    }
+    declared
+        .iter()
+        .map(|&(name, binding)| {
+            let supplied = supplied.iter().find(|uniform_buffer| uniform_buffer.name == name).ok_or_else(|| {
+                Error::GpuError(format!(
+                    "uniform buffer `{name}` was not filled; it does not persist between draws, \
+                     so every draw supplies its bytes"
+                ))
+            })?;
+            let bytes = decode_hex(&supplied.bytes_hex)
+                .map_err(|e| Error::GpuError(format!("uniform buffer `{name}` bytes_hex decode: {e}")))?;
+            kernel.refuse_a_short_uniform_fill(binding, bytes.len())?;
+            Ok(BatchedGraphicsKernelDrawUniformBuffer { binding, bytes })
+        })
+        .collect()
 }
 
 /// Whether a graphics binding kind is one a draw can name a surface for.
@@ -474,8 +531,13 @@ fn resolve_one_graphics_draw(
         })?;
 
     let declared_specs = kernel.bindings();
+    let uniform_buffers =
+        uniform_buffers_of_one_draw(&kernel, &declared_specs, &req.uniform_buffers)?;
+    // A uniform buffer is filled from the draw's own bytes, so the surface
+    // planner neither asks for one nor resolves one.
     let declared: Vec<DeclaredKernelBindingUnderPlanning<'_>> = declared_specs
         .iter()
+        .filter(|spec| spec.kind != crate::core::rhi::GraphicsBindingKind::UniformBuffer)
         .map(|spec| DeclaredKernelBindingUnderPlanning {
             binding_slot: spec.binding,
             name: spec.name.as_deref(),
@@ -673,6 +735,7 @@ fn resolve_one_graphics_draw(
             }
         }),
         push_constants,
+        uniform_buffers,
         color_targets,
         depth_target,
         clear_depth,
