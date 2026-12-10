@@ -145,6 +145,9 @@ struct VertexToFragment {
     float4 clip_position : SV_Position;
     float3 world_position : WORLD_POSITION;
     float3 world_normal : WORLD_NORMAL;
+    // The way the texture's s runs across the surface, in the stage's space, and in w which way
+    // its t runs: along the normal crossed with it, or the other way.
+    float4 world_tangent : WORLD_TANGENT;
     float2 texture_coordinates : TEXTURE_COORDINATES;
     nointerpolation int material : MATERIAL;
     nointerpolation float3 display_color : DISPLAY_COLOR;
@@ -433,6 +436,8 @@ struct Corner {
     [[vk::location(4)]] float point : POINT;
     // Which of its mesh's faces it draws, as `VertexToFragment.faces` says.
     [[vk::location(5)]] float faces : FACES;
+    // The way its texture's s runs, in its mesh's space, and in w which way t runs.
+    [[vk::location(6)]] float4 tangent : TANGENT;
 };
 
 // Move `position` and turn `normal` by each blend shape of the mesh whose record is at
@@ -452,11 +457,11 @@ void apply_the_blend_shapes(uint record, uint point, inout float3 position, inou
     }
 }
 
-// Move `position` and turn `normal` and `front`, its triangle's front, by the joints of the
-// skinned mesh whose record is at `record` that move its point `point`, each by its share: into
-// its skeleton's space.
+// Move `position` and turn `normal`, `front`, its triangle's front, `tangent` and `bitangent` by
+// the joints of the skinned mesh whose record is at `record` that move its point `point`, each by
+// its share: into its skeleton's space.
 void apply_the_skin(uint record, uint point, inout float3 position, inout float3 normal,
-                    inout float3 front) {
+                    inout float3 front, inout float3 tangent, inout float3 bitangent) {
     float4 skin = texel_of(records, record + 10);
     uint joint_count = uint(skin.y + 0.5);
     if (joint_count == 0u) return;
@@ -464,34 +469,31 @@ void apply_the_skin(uint record, uint point, inout float3 position, inout float3
     float4 joints = texel_of(deformations, at);
     float4 weights = texel_of(deformations, at + 1u);
     uint first_joint = uint(skin.z + 0.5);
-    float3 skinned_position = float3(0.0, 0.0, 0.0);
-    float3 skinned_normal = float3(0.0, 0.0, 0.0);
-    float3 skinned_front = float3(0.0, 0.0, 0.0);
+    // The joints' share-weighted transform: each texel is a column of a joint's transform, which
+    // multiplies a row.
+    float4 x = float4(0.0, 0.0, 0.0, 0.0), y = x, z = x;
     for (uint influence = 0u; influence < 4u; influence++) {
         float weight = weights[influence];
         if (weight == 0.0) continue;
         uint joint = min(uint(joints[influence] + 0.5), joint_count - 1u);
         uint column = first_joint + joint * TEXELS_PER_JOINT;
-        // Each texel is a column of the joint's transform, which multiplies a row.
-        float4 x = texel_of(records, column);
-        float4 y = texel_of(records, column + 1u);
-        float4 z = texel_of(records, column + 2u);
-        float4 point_row = float4(position, 1.0);
-        float4 normal_row = float4(normal, 0.0);
-        float4 front_row = float4(front, 0.0);
-        skinned_position += weight * float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
-        skinned_normal += weight * float3(dot(normal_row, x), dot(normal_row, y), dot(normal_row, z));
-        skinned_front += weight * float3(dot(front_row, x), dot(front_row, y), dot(front_row, z));
+        x += weight * texel_of(records, column);
+        y += weight * texel_of(records, column + 1u);
+        z += weight * texel_of(records, column + 2u);
     }
-    position = skinned_position;
-    normal = skinned_normal;
-    front = skinned_front;
+    float4 point_row = float4(position, 1.0);
+    position = float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
+    normal = float3(dot(normal, x.xyz), dot(normal, y.xyz), dot(normal, z.xyz));
+    front = float3(dot(front, x.xyz), dot(front, y.xyz), dot(front, z.xyz));
+    tangent = float3(dot(tangent, x.xyz), dot(tangent, y.xyz), dot(tangent, z.xyz));
+    bitangent = float3(dot(bitangent, x.xyz), dot(bitangent, y.xyz), dot(bitangent, z.xyz));
 }
 
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     VertexToFragment output;
     output.world_position = float3(0.0, 0.0, 0.0);
     output.world_normal = float3(0.0, 0.0, 1.0);
+    output.world_tangent = float4(1.0, 0.0, 0.0, 1.0);
     output.texture_coordinates = float2(0.0, 0.0);
     output.material = -1;
     output.display_color = float3(1.0, 1.0, 1.0);
@@ -516,7 +518,11 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     // The front a single-sided triangle is culled by turns with its corners: the provoking
     // corner's, which the fragment reads.
     float3 front = corner.front;
-    apply_the_skin(record, point, position, normal, front);
+    float3 tangent = corner.tangent.xyz;
+    // The way t runs, turned with the rest, so a joint that mirrors turns it over too.
+    float3 bitangent = cross(normal, tangent) * corner.tangent.w;
+    apply_the_skin(record, point, position, normal, front, tangent, bitangent);
+    float handedness = dot(cross(normal, tangent), bitangent) < 0.0 ? -1.0 : 1.0;
     float4 drawn_as = texel_of(records, record + 7);
     output.kind = uint(texel_of(records, record + 8).w + 0.5);
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
@@ -603,6 +609,15 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.world_position = world;
     output.world_normal = normal.x * normal_row_0 + normal.y * normal_row_1
                         + normal.z * normal_row_2;
+    // A tangent lies along the surface, so it is placed as a direction is, and a transform that
+    // mirrors turns the way t runs over.
+    float3 place_row_0 = texel_of(records, record).xyz;
+    float3 place_row_1 = texel_of(records, record + 1).xyz;
+    float3 place_row_2 = texel_of(records, record + 2).xyz;
+    float mirrors = dot(place_row_0, cross(place_row_1, place_row_2)) < 0.0 ? -1.0 : 1.0;
+    output.world_tangent = float4(tangent.x * place_row_0 + tangent.y * place_row_1
+                                  + tangent.z * place_row_2,
+                                  handedness * mirrors);
     // The triangle's front, so a face is culled whole or not at all, whatever way its corners'
     // normals lean at a silhouette or a crease. Taken as a normal is, it stays on the side its
     // corners wind counter-clockwise around, a transform that mirrors or not.
@@ -826,8 +841,10 @@ Drawn main(VertexToFragment fragment) {
     float occlusion = 1.0;
     float3 n = normalize(fragment.world_normal);
     float3 v = towards_the_eye(fragment);
-    // Facing away, as the inside of a double-sided surface: the side the eye sees is lit.
-    if (dot(n, v) < 0.0) n = -n;
+    // Facing away, as the inside of a double-sided surface: the side the eye sees is lit, its
+    // whole tangent frame turned over with it.
+    float facing = dot(n, v) < 0.0 ? -1.0 : 1.0;
+    n *= facing;
     // The surface's own normal, before its normal map bends it, which its shadow is read along.
     float3 surface_normal = n;
     if (fragment.material >= 0) {
@@ -839,22 +856,19 @@ Drawn main(VertexToFragment fragment) {
         occlusion = saturate(material_input(input_texel(record, 6), st).x);
         uint normal_at = input_texel(record, 5);
         if (texel_of(records, normal_at).w > 0.5) {
-            // The tangent frame from the screen derivatives of position and coordinates.
+            // The tangent frame the mesh's tangents give, made square to the normal, which
+            // interpolation leaves leaning.
             float3 tangent_space = material_input(normal_at, st).xyz;
-            float3 dp1 = ddx(fragment.world_position);
-            float3 dp2 = ddy(fragment.world_position);
-            float2 duv1 = ddx(st);
-            float2 duv2 = ddy(st);
-            float3 dp2_perpendicular = cross(dp2, n);
-            float3 dp1_perpendicular = cross(n, dp1);
-            // Negated, since the picture's y runs down: the frame is drawn for a y that runs up.
-            float3 t = -(dp2_perpendicular * duv1.x + dp1_perpendicular * duv2.x);
-            float3 b = -(dp2_perpendicular * duv1.y + dp1_perpendicular * duv2.y);
-            float longest = max(dot(t, t), dot(b, b));
-            if (longest > 1e-20) {
-                float scale = rsqrt(longest);
-                n = normalize(t * scale * tangent_space.x + b * scale * tangent_space.y
-                              + n * tangent_space.z);
+            // Taken to unit length first, so how small the mesh is placed does not matter.
+            float3 t = fragment.world_tangent.xyz;
+            float placed_length = length(t);
+            t = placed_length > 0.0 ? t * (facing / placed_length) : t;
+            t -= n * dot(n, t);
+            if (dot(t, t) > 1e-6) {
+                t = normalize(t);
+                // Crossed from the turned normal and tangent, b is turned over with them too.
+                float3 b = cross(n, t) * (fragment.world_tangent.w < 0.0 ? -facing : facing);
+                n = normalize(t * tangent_space.x + b * tangent_space.y + n * tangent_space.z);
             }
         }
     }

@@ -117,9 +117,8 @@ __all__ = ["SceneRender"]
 
 RENDER_TEXTURE_FORMAT = "rgba8_unorm"
 DEPTH_TEXTURE_FORMAT = "r32_float"
-#: One corner in the vertex buffer, as `DrawingTextures.vertices` lays it out: its position and
-#: its mesh's index, its normal, its texture coordinates, its triangle's front, and the index of
-#: its mesh's point it is at.
+#: One corner as `DrawingTextures.vertices` lays it out: its position and mesh's index, normal,
+#: texture coordinates, triangle's front, the index of its mesh's point, and its tangent.
 VERTEX_INPUT = [
     {
         "stride": 4 * _native.DrawingTextures.FLOATS_PER_CORNER,
@@ -130,6 +129,7 @@ VERTEX_INPUT = [
             {"location": 3, "format": "rgb32_float", "offset": 36},
             {"location": 4, "format": "r32_float", "offset": 52},
             {"location": 5, "format": "r32_float", "offset": 48},
+            {"location": 6, "format": "rgba32_float", "offset": 56},
         ],
         "input_rate": "vertex",
     }

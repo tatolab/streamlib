@@ -66,8 +66,9 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     (vertices,) = geometry(ctx, "vertex")
     indices, editor_indices = geometry(ctx, "index")
     for kernel in (colour_kernel, depth_kernel):
-        (stride,) = [binding["stride"] for binding in kernel.arguments["vertex_input"]]
-        assert stride == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
+        (binding,) = kernel.arguments["vertex_input"]
+        assert binding["stride"] == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
+        assert binding["attributes"][-1] == {"location": 6, "format": "rgba32_float", "offset": 56}, "the tangent closes each corner"
         (draw,) = kernel.draws
         assert draw["index_count"] == 6, "the floor is two triangles"
         assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
@@ -84,7 +85,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
         near, far = unpacked[25], unpacked[26]
         assert 0 < near < far
-    assert vertices.byte_size == 6 * stride
+    assert vertices.byte_size == 6 * binding["stride"]
     assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
     assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == list(range(6))
     assert bytes(editor_indices.data) == bytes(indices.data), "the editor view's, made with them"

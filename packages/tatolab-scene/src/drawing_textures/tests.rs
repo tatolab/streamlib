@@ -33,6 +33,7 @@ fn a_drawing() -> SceneDrawing {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
             normals: vec![[0.0, 0.0, 1.0]; 3].into(),
             texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
+            tangents: vec![FLAT_GRID_TANGENT; 3].into(),
             material: Some(0),
             display_color: [0.5, 0.5, 0.5],
             double_sided: true,
@@ -86,7 +87,8 @@ fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
 }
 
 #[test]
-fn each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_and_its_point() {
+fn each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_its_point_and_its_tangent()
+ {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     assert_eq!(textures.corner_count, 3);
     assert_eq!(textures.vertices.floats.len(), 3 * FLOATS_PER_CORNER);
@@ -106,7 +108,11 @@ fn each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_an
             0.0,
             1.0,
             FACES_OF_THE_MESH,
-            0.0
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            1.0
         ]
     );
     assert_eq!(corner(&textures, 2)[7..9], [0.0, 1.0]);
@@ -771,7 +777,7 @@ fn each_corner_names_the_point_it_is_at_and_a_mesh_record_where_its_blend_shapes
     let textures = DrawingTextures::of(&a_drawing_with_blend_shapes(), EarlierLayout::default());
 
     let points: Vec<f32> = (0..3)
-        .map(|index| corner(&textures, index)[FLOATS_PER_CORNER - 1])
+        .map(|index| corner(&textures, index)[FACES_OFFSET + 1])
         .collect();
     assert_eq!(points, [2.0, 0.0, 1.0]);
     let weights_at = textures.first_light_texel + TEXELS_PER_LIGHT;

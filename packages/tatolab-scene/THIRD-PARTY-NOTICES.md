@@ -23,7 +23,7 @@ not reproduced below.
 
 ## Overview
 
-- **MIT License** — 102 crates
+- **MIT License** — 104 crates
 - **BSD 3-Clause "New" or "Revised" License** — 31 crates
 - **Apache License 2.0** — 2 crates
 - **MIT No Attribution** — 1 crate
@@ -2858,6 +2858,42 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
+- [mikktspace 0.3.0](https://github.com/gltf-rs/mikktspace)
+
+````text
+Copyright (c) 2017 The mikktspace Library Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+````
+
+### MIT License
+
+Used by:
+
 - [autocfg 1.5.1](https://github.com/cuviper/autocfg)
 
 ````text
@@ -3616,6 +3652,7 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 
 - [adler2 2.0.1](https://github.com/oyvindln/adler2)
+- [glam 0.15.2](https://github.com/bitshifter/glam-rs)
 - [itoa 1.0.19](https://github.com/dtolnay/itoa)
 - [lazy_static 1.5.1](https://github.com/rust-lang-nursery/lazy-static.rs)
 - [once_cell 1.21.4](https://github.com/matklad/once_cell)

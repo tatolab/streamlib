@@ -6,7 +6,8 @@
 //!
 //! - the vertices, `FLOATS_PER_CORNER` floats a corner: its position and the index of its mesh,
 //!   its normal, its texture coordinates, the normal of its triangle in its mesh's space, the
-//!   faces of its triangle that are drawn, and the index of the mesh's point it is at;
+//!   faces of its triangle that are drawn, the index of the mesh's point it is at, and its
+//!   tangent;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index,
 //!   camera card or background number, display colour and kind and where its blend shapes
 //!   and joints are, then each material's inputs, then each light, then each mesh's blend
@@ -50,10 +51,19 @@ use crate::scene_refusal::SceneRefusal;
 /// How many texels wide each float texture is.
 pub const DATA_TEXTURE_WIDTH: usize = 4096;
 
+/// The tangent of a flat grid's corners: a background's, a card's or a face's, whose texture's
+/// `s` runs along its own +X and `t` along its normal crossed with that.
+pub(crate) const FLAT_GRID_TANGENT: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+
+/// `corners` corners' tangents of a flat grid.
+fn flat_grid_tangents(corners: usize) -> Arc<[[f32; 4]]> {
+    vec![FLAT_GRID_TANGENT; corners].into()
+}
+
 /// How many floats a corner takes in the vertices: its position and its mesh's index, its
 /// normal, its texture coordinates, its triangle's normal, the faces of its triangle that are
-/// drawn, and the index of its mesh's point it is at.
-pub const FLOATS_PER_CORNER: usize = 14;
+/// drawn, the index of its mesh's point it is at, and its tangent with which way its `t` runs.
+pub const FLOATS_PER_CORNER: usize = 18;
 /// Where in a corner's floats the faces of its triangle that are drawn are.
 pub const FACES_OFFSET: usize = 12;
 
@@ -459,6 +469,7 @@ fn background_quad(background: &DrawnBackground) -> DrawnMesh {
         positions: BACKGROUND_CORNERS.map(|[u, v]| [u, v, 0.0]).to_vec().into(),
         normals: vec![[0.0, 0.0, 1.0]; CORNERS_PER_BACKGROUND].into(),
         texture_coordinates: BACKGROUND_CORNERS.to_vec().into(),
+        tangents: flat_grid_tangents(CORNERS_PER_BACKGROUND),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
@@ -616,6 +627,7 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         path: card.path.clone(),
         world: card.world,
         normals: vec![normal; positions.len()].into(),
+        tangents: flat_grid_tangents(positions.len()),
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
         material: None,

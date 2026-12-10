@@ -269,6 +269,11 @@ pub fn drawn_head_occluder(
     Ok(DrawnMesh {
         path: prim.path().to_string(),
         world: world_transform(stage, prim.path())?,
+        // It maps no texture.
+        tangents: normals
+            .iter()
+            .map(|&normal| super::tangent_perpendicular_to(normal))
+            .collect(),
         texture_coordinates: vec![[0.0; 2]; positions.len()].into(),
         positions: positions.into(),
         normals: normals.into(),
