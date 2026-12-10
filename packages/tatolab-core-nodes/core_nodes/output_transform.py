@@ -36,8 +36,9 @@ from . import ocio_transform
 
 __all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform", "STUDIO_CONFIG"]
 
-#: The config the transform is written from: OCIO's built-in ACES studio config.
-STUDIO_CONFIG = "ocio://studio-config-latest"
+#: The config the transform is written from: OCIO's built-in ACES studio config, at the version
+#: the runtime names colour spaces by, so a newer OCIO changes no picture.
+STUDIO_CONFIG = "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6"
 DEFAULT_DISPLAY = "sRGB - Display"
 DEFAULT_VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
 #: The colour space a picture that names none is read as: Scene Render's working space.
