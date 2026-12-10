@@ -82,8 +82,9 @@ class MaterialXMaterials:
         self._generating = ThreadPoolExecutor(max_workers=1, thread_name_prefix="materialx")
         # By (document, material): the shader being generated, then the kernel asked for.
         self._generated: "dict[tuple[str, str | None], Future[tuple[GeneratedMaterialShader, float]]]" = {}
-        self._requests: "dict[tuple[str, str | None], Any]" = {}
-        self._asked_at: "dict[tuple[str, str | None], float]" = {}
+        # By the material's index and path: the kernel asked for, which drops every other material.
+        self._requests: "dict[tuple[int, str], Any]" = {}
+        self._asked_at: "dict[tuple[int, str], float]" = {}
         self._warned: "set[str]" = set()
 
     def _warn_once(self, words: str) -> None:
@@ -115,8 +116,8 @@ class MaterialXMaterials:
             )
             return []
         drawn: "list[FramePass]" = []
-        for path, document, material, images, corners in materials:
-            kernel = self._ready_kernel(gpu, path, document, material, images)
+        for index, path, document, material, images, corners in materials:
+            kernel = self._ready_kernel(gpu, index, path, document, material, images)
             if kernel is None:
                 continue
             shader = self._generated[(document, material)].result()[0]
@@ -131,28 +132,31 @@ class MaterialXMaterials:
             }
             bindings[PIXEL_UNIFORM_BUFFER] = values
             arguments = {name: value for name, value in draw_arguments.items() if name not in _INDEXED}
-            for first, count in corners:
-                drawn.append(
-                    FramePass(
-                        "materialx",
-                        kernel,
-                        {
-                            **arguments,
-                            "bindings": bindings,
-                            "color_targets": [targets[HDR_COLOUR]],
-                            "extent": extent,
-                            "push_constants": constants,
-                            "depth_target": targets[DEPTH_ATTACHMENT],
-                            "keep": [targets[HDR_COLOUR], targets[DEPTH_ATTACHMENT]],
-                            "first_vertex": first,
-                            "vertex_count": count,
-                        },
-                    )
+            # One draw over the span of its meshes' corners, since a kernel is drawn once a
+            # batch; its shader drops the corners of every mesh between them bound elsewhere.
+            first = min(start for start, _ in corners)
+            end = max(start + count for start, count in corners)
+            drawn.append(
+                FramePass(
+                    "materialx",
+                    kernel,
+                    {
+                        **arguments,
+                        "bindings": bindings,
+                        "color_targets": [targets[HDR_COLOUR]],
+                        "extent": extent,
+                        "push_constants": constants,
+                        "depth_target": targets[DEPTH_ATTACHMENT],
+                        "keep": [targets[HDR_COLOUR], targets[DEPTH_ATTACHMENT]],
+                        "first_vertex": first,
+                        "vertex_count": end - first,
+                    },
                 )
+            )
         return drawn
 
     def _ready_kernel(
-        self, gpu: Any, path: str, document: str, material: "str | None", images: "list[tuple[str, int]]"
+        self, gpu: Any, index: int, path: str, document: str, material: "str | None", images: "list[tuple[str, int]]"
     ) -> Any:
         """The kernel `path`'s material draws through, once it is ready; `None` meanwhile, and for
         good once generating or building it failed."""
@@ -169,22 +173,25 @@ class MaterialXMaterials:
             )
             return None
         shader, generated_in_ms = generating.result()
-        request = self._requests.get(key)
+        drawn_as = (index, path)
+        request = self._requests.get(drawn_as)
         if request is None:
             try:
-                fragment = scene_render_fragment(shader, image_of_each_texture(shader, images), SCENE_RENDER_SHARED_SLANG, BINDINGS)
+                fragment = scene_render_fragment(
+                    shader, image_of_each_texture(shader, images), SCENE_RENDER_SHARED_SLANG, BINDINGS, index
+                )
             except Exception as failure:
                 self._warn_once(f"Scene Render draws the MaterialX material {path} in its own shading: {failure}")
                 self._generated[key] = _failed(failure)
                 return None
-            self._asked_at[key] = time.perf_counter()
+            self._asked_at[drawn_as] = time.perf_counter()
             request = gpu.request_graphics_kernel(
                 color_attachment_formats=[HDR_COLOUR_FORMAT],
                 fragment_source=fragment,
                 label=f"materialx {path}",
                 **self._kernel_arguments,
             )
-            self._requests[key] = request
+            self._requests[drawn_as] = request
             log.info(f"Scene Render generated the MaterialX shader of {path} in {generated_in_ms:.0f} ms")
             return None
         if request.state == "refused":
@@ -192,10 +199,10 @@ class MaterialXMaterials:
             return None
         if request.state != "ready":
             return None
-        if key in self._asked_at:
+        if drawn_as in self._asked_at:
             log.info(
                 f"Scene Render draws {path} through its MaterialX shader, its kernel ready "
-                f"{(time.perf_counter() - self._asked_at.pop(key)) * 1000.0:.0f} ms after it was asked for"
+                f"{(time.perf_counter() - self._asked_at.pop(drawn_as)) * 1000.0:.0f} ms after it was asked for"
             )
         return request.kernel()
 

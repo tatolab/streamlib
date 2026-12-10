@@ -47,7 +47,7 @@ class StandInGpu:
 class StandInTextures:
     def __init__(self, document: Path, radiance: "tuple[float, float, float] | None" = (1.0, 1.0, 1.0)) -> None:
         self.materialx_materials = [
-            ("/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)])
+            (3, "/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)])
         ]
         self.environment_radiance = radiance
 
@@ -103,7 +103,10 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     request.state = "ready"
     drawn = passes_until(materials, gpu, textures, bool)
 
-    assert [(each.arguments["first_vertex"], each.arguments["vertex_count"]) for each in drawn] == [(0, 6), (12, 6)]
+    assert [(each.arguments["first_vertex"], each.arguments["vertex_count"]) for each in drawn] == [(0, 18)], (
+        "one draw over the span of its meshes, as a kernel is drawn once a batch"
+    )
+    assert "if (material_of(fragment) != 3) discard;" in request.arguments["fragment_source"]
     arguments = drawn[0].arguments
     assert "index_buffer" not in arguments, "its meshes' corners are drawn in their own order"
     assert arguments["keep"] == ["hdr", "depth"] and arguments["color_targets"] == ["hdr"]

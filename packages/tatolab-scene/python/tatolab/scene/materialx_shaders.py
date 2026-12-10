@@ -277,6 +277,12 @@ float3 dome_radiance() {
     }
     return float3(0.0, 0.0, 0.0);
 }
+
+// The drawing's index of the material `fragment`'s mesh is bound to, read before MaterialX's
+// source makes `material` a macro.
+int material_of(VertexToFragment fragment) {
+    return fragment.material;
+}
 """
 
 #: What each field of MaterialX's `VertexData` is, in the colour pass's own `VertexToFragment`.
@@ -312,13 +318,14 @@ def scene_render_fragment(
     image_of_texture: "dict[str, int]",
     prelude: str,
     bindings: SceneRenderBindings,
+    material: int,
 ) -> str:
     """`shader`'s pixel shader as a Scene Render fragment stage after the colour pass's shared
     `prelude`: each texture read from the drawing's images at the index `image_of_texture` gives
     it, the environment read from Scene Render's prefiltered cubes in place of MaterialX's two
     images and lit by the dome light's radiance, and an entry point taking the prelude's
-    `VertexToFragment` that drops what the colour pass drops and keeps light below the brightest
-    the pass keeps. Raises `MaterialXShaderNotGenerated` where the generator wrote its
+    `VertexToFragment` that drops what the colour pass drops and every fragment of a mesh not
+    bound to the drawing's `material`, and keeps light below the brightest the pass keeps. Raises `MaterialXShaderNotGenerated` where the generator wrote its
     environment lighting or its entry point otherwise than this expects."""
     source = shader.pixel_source
     for name in ENVIRONMENT_TEXTURES:
@@ -366,7 +373,8 @@ def scene_render_fragment(
         raise MaterialXShaderNotGenerated("the generated shader's entry point is not `fragmentMain(VertexData _vd)`")
     source = source.replace(
         entry,
-        f"float4 main(VertexToFragment fragment) : SV_Target\n{{\n    discard_what_is_not_drawn(fragment);\n"
+        f"float4 main(VertexToFragment fragment) : SV_Target\n{{\n    if (material_of(fragment) != {material}) discard;\n"
+        "    discard_what_is_not_drawn(fragment);\n"
         f"    VertexData _vd;\n{filled}",
         1,
     )

@@ -462,14 +462,15 @@ impl PyDrawingTextures {
             .collect()
     }
 
-    /// Each material drawn through MaterialX, as `(material path, document, material name or
-    /// None, [(image file as the document names it, image index)], [(first corner, corner
-    /// count)])`, the corners those of every mesh bound to it.
+    /// Each material drawn through MaterialX, as `(material index, material path, document,
+    /// material name or None, [(image file as the document names it, image index)], [(first
+    /// corner, corner count)])`, the corners those of every mesh bound to it.
     #[getter]
     #[allow(clippy::type_complexity)]
     fn materialx_materials(
         &self,
     ) -> Vec<(
+        usize,
         String,
         String,
         Option<String>,
@@ -481,6 +482,7 @@ impl PyDrawingTextures {
             .iter()
             .map(|drawn| {
                 (
+                    drawn.material,
                     drawn.path.clone(),
                     drawn.materialx.document.clone(),
                     drawn.materialx.material.clone(),
