@@ -78,3 +78,13 @@ def test_film_finish_darkens_its_corners_as_vignette_does():
         return source[source.index("{", start) : source.index("}", start) + 1]
 
     assert shade_body(FilmFinish, "FilmFinish") == shade_body(Vignette, "Vignette")
+
+
+def test_film_finish_marks_its_vignette_and_grain_as_the_finish_off_at_zero():
+    annotations = {
+        port["name"]: port.get("pin_declaration", {}).get("annotations", {})
+        for port in FilmFinish.__tatolab_node_input_ports__
+    }
+    assert annotations["vignette_amount"].get("finish_off") == 0.0
+    assert annotations["grain_amount"].get("finish_off") == 0.0
+    assert "finish_off" not in annotations["vignette_size"]

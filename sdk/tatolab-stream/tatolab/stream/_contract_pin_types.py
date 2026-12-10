@@ -85,6 +85,7 @@ type PinAnnotationName = Literal[
     "sample_type",
     "residency",
     "project_asset",
+    "finish_off",
 ]
 """An annotation a pin may state: a key of `PinAnnotations`."""
 
@@ -432,6 +433,12 @@ class PinAnnotations(TypedDict):
     the project's assets to pick from.
     """
 
+    finish_off: NotRequired[object]
+    """That the input is part of the picture's finish: the value, in the pin's own form,
+    that turns its part of the finish off, so a client can show the picture with and
+    without it.
+    """
+
 
 class PinNumberRange(TypedDict):
     """The lowest and highest number a pin holds; either may be left open."""
@@ -671,7 +678,7 @@ BUILT_IN_PIN_TYPES: tuple[PinTypeDescription, ...] = (
         label="Boolean",
         documentation="True or false.",
         flows=("value", "stream"),
-        annotations=("meaning", "control"),
+        annotations=("meaning", "control", "finish_off"),
         python_forms=("bool",),
         value_component="BooleanPinValue",
         since=3,
@@ -684,7 +691,7 @@ BUILT_IN_PIN_TYPES: tuple[PinTypeDescription, ...] = (
             "A whole number, exact to 2^53, or within the exact size the type states."
         ),
         flows=("value", "stream"),
-        annotations=("range", "step", "unit", "meaning", "control"),
+        annotations=("range", "step", "unit", "meaning", "control", "finish_off"),
         python_forms=(
             "int",
             "Int8",
@@ -705,7 +712,7 @@ BUILT_IN_PIN_TYPES: tuple[PinTypeDescription, ...] = (
         label="Float",
         documentation="A number, held as a 64-bit float unless the type states a size.",
         flows=("value", "stream"),
-        annotations=("range", "step", "unit", "meaning", "control"),
+        annotations=("range", "step", "unit", "meaning", "control", "finish_off"),
         python_forms=("float", "Float32", "Float64"),
         value_component="FloatPinValue",
         since=3,
@@ -727,7 +734,7 @@ BUILT_IN_PIN_TYPES: tuple[PinTypeDescription, ...] = (
         label="Menu",
         documentation="One of a fixed list of option names.",
         flows=("value", "stream"),
-        annotations=("meaning", "control"),
+        annotations=("meaning", "control", "finish_off"),
         python_forms=("Literal",),
         value_component="MenuPinValue",
         since=3,

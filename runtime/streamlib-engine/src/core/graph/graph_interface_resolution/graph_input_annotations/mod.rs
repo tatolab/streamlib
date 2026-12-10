@@ -82,6 +82,8 @@ pub(super) fn the_annotations_a_graph_input_config_states(
         sample_type: None,
         residency: None,
         project_asset: None,
+        // A Graph Input is a stream's control, not part of a picture's finish.
+        finish_off: None,
     }
 }
 
@@ -122,12 +124,13 @@ fn the_form_a_held_annotation_is_not_of(
         | PinAnnotationName::Meaning
         | PinAnnotationName::Control => None,
         // No setting of a `GraphInput` holds one of these: the first four only an output
-        // states, and an asset is picked by the Asset type.
+        // states, an asset is picked by the Asset type, and a finish is a picture node's.
         PinAnnotationName::FrameRate
         | PinAnnotationName::SampleRate
         | PinAnnotationName::SampleType
         | PinAnnotationName::Residency
-        | PinAnnotationName::ProjectAsset => None,
+        | PinAnnotationName::ProjectAsset
+        | PinAnnotationName::FinishOff => None,
     }
 }
 

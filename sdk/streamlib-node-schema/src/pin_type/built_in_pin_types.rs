@@ -123,6 +123,8 @@ pub enum PinAnnotationName {
     Residency,
     /// That a String holds the UUID of one of the project's assets.
     ProjectAsset,
+    /// That the input is part of the picture's finish, with the value of the input that turns it off.
+    FinishOff,
 }
 
 /// One built-in pin type, as the contract states it.
@@ -145,7 +147,8 @@ pub struct PinTypeDescription {
 }
 
 use PinAnnotationName::{
-    Control, FrameRate, Meaning, ProjectAsset, Range, Residency, SampleRate, SampleType, Step, Unit,
+    Control, FinishOff, FrameRate, Meaning, ProjectAsset, Range, Residency, SampleRate, SampleType,
+    Step, Unit,
 };
 
 const VALUE_THEN_STREAM: &[PinFlow] = &[PinFlow::Value, PinFlow::Stream];
@@ -154,8 +157,10 @@ const STREAM_ONLY: &[PinFlow] = &[PinFlow::Stream];
 const VALUE_ONLY: &[PinFlow] = &[PinFlow::Value];
 const TRIGGER_ONLY: &[PinFlow] = &[PinFlow::Trigger];
 
-const NUMBER_ANNOTATIONS: &[PinAnnotationName] = &[Range, Step, Unit, Meaning, Control];
+const NUMBER_ANNOTATIONS: &[PinAnnotationName] = &[Range, Step, Unit, Meaning, Control, FinishOff];
 const VALUE_ANNOTATIONS: &[PinAnnotationName] = &[Meaning, Control];
+/// The annotations of a Boolean or a Menu, whose finish-off value is one of its own values.
+const SWITCHED_VALUE_ANNOTATIONS: &[PinAnnotationName] = &[Meaning, Control, FinishOff];
 const STRING_ANNOTATIONS: &[PinAnnotationName] = &[Meaning, Control, ProjectAsset];
 const MEANING_ONLY: &[PinAnnotationName] = &[Meaning];
 
@@ -187,7 +192,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
             "Boolean",
             "True or false.",
             VALUE_THEN_STREAM,
-            VALUE_ANNOTATIONS,
+            SWITCHED_VALUE_ANNOTATIONS,
             &["bool"],
             "\"boolean\"",
         ),
@@ -221,7 +226,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
             "Menu",
             "One of a fixed list of option names.",
             VALUE_THEN_STREAM,
-            VALUE_ANNOTATIONS,
+            SWITCHED_VALUE_ANNOTATIONS,
             &["Literal"],
             "\"menu\"",
         ),

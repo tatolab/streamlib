@@ -5,7 +5,7 @@
     "version": "6",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 6,
-    "x-contract-revision": 15
+    "x-contract-revision": 16
   },
   "methods": [
     {
@@ -6902,7 +6902,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "bool"
@@ -6927,7 +6928,8 @@
         "step",
         "unit",
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "int",
@@ -6960,7 +6962,8 @@
         "step",
         "unit",
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "float",
@@ -7007,7 +7010,8 @@
       ],
       "annotations": [
         "meaning",
-        "control"
+        "control",
+        "finish_off"
       ],
       "python_forms": [
         "Literal"
@@ -10642,6 +10646,9 @@
               }
             ],
             "description": "That a String holds the UUID of one of the project's assets, so a client offers the\nproject's assets to pick from."
+          },
+          "finish_off": {
+            "description": "That the input is part of the picture's finish: the value, in the pin's own form, that\nturns its part of the finish off, so a client can show the picture with and without it."
           }
         },
         "description": "What a pin states besides its type. None of it decides a link."
@@ -17902,6 +17909,11 @@
             "type": "string",
             "const": "project_asset",
             "description": "That a String holds the UUID of one of the project's assets."
+          },
+          {
+            "type": "string",
+            "const": "finish_off",
+            "description": "That the input is part of the picture's finish, with the value of the input that turns it off."
           }
         ],
         "description": "An annotation a pin of a type may state, by its key in [`super::PinAnnotations`]."

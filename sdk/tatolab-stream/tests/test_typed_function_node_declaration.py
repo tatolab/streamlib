@@ -14,6 +14,7 @@ from tatolab.stream import (
     Asset,
     Color,
     Description,
+    FinishOff,
     Float32,
     Texture,
     Int8,
@@ -477,3 +478,75 @@ def test_a_menu_or_list_no_pin_may_declare_is_refused_naming_why(
     refusal = refusal_of(function)
     assert refusal.finding_code == finding_code
     assert words in str(refusal)
+
+
+@node.meta(description="A picture's finish, each part stating the value that turns it off.")
+@node
+def FinishedPicture(
+    bloom: Annotated[float, FinishOff(0.0)] = 0.3,
+    sharpen: Annotated[bool, FinishOff(False)] = True,
+) -> float:
+    return bloom
+
+
+def test_a_finish_input_declares_the_value_that_turns_it_off() -> None:
+    assert input_port(FinishedPicture, "bloom")["pin_declaration"]["annotations"] == {"finish_off": 0.0}
+    assert input_port(FinishedPicture, "sharpen")["pin_declaration"]["annotations"] == {"finish_off": False}
+
+
+def test_a_finish_off_value_of_no_pin_form_is_refused() -> None:
+    with pytest.raises(TypeError, match="FinishOff"):
+        FinishOff([0.0])  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="finite"):
+        FinishOff(float("nan"))
+
+
+def BloomOffAsAWord(bloom: Annotated[float, FinishOff("none")] = 0.3) -> float:
+    return bloom
+
+
+def SharpenOffAsANumber(sharpen: Annotated[bool, FinishOff(0.0)] = True) -> float:
+    return 0.0
+
+
+def BloomOffPastItsRange(bloom: Annotated[float, NumberRange(minimum=0.0), FinishOff(-5.0)] = 0.3) -> float:
+    return bloom
+
+
+def WaveOffAsNoOption(shape: Annotated[Literal["sine", "square"], FinishOff("saw")] = "sine") -> float:
+    return 0.0
+
+
+def CountOffPastAnExactWholeNumber(count: Annotated[int, FinishOff(2**53 + 2)] = 0) -> float:
+    return 0.0
+
+
+def GainOffPastAFloat32(gain: Annotated[Float32, FinishOff(1e100)] = 0.0) -> float:
+    return 0.0
+
+
+def TintOffAsANumber(tint: Annotated[Color, FinishOff(0.0)] = Color(1.0, 1.0, 1.0, 1.0)) -> float:
+    return 0.0
+
+
+@pytest.mark.parametrize(
+    ("function", "words"),
+    [
+        (BloomOffAsAWord, "`FinishOff('none')`, which is not a Float"),
+        (SharpenOffAsANumber, "`FinishOff(0.0)`, which is not a Boolean"),
+        (BloomOffPastItsRange, "`FinishOff(-5.0)`, outside its `NumberRange(minimum=0.0, maximum=None)`"),
+        (WaveOffAsNoOption, "`FinishOff('saw')`"),
+        (CountOffPastAnExactWholeNumber, "an Integer of no exact size holds"),
+        (GainOffPastAFloat32, "its exact size `float32` holds"),
+    ],
+)
+def test_a_finish_off_value_the_pin_does_not_hold_is_refused(function: Any, words: str) -> None:
+    refusal = refusal_of(function)
+    assert refusal.finding_code == "pin_finish_off_not_taken", str(refusal)
+    assert words in str(refusal)
+
+
+def test_a_finish_off_on_a_pin_whose_value_has_parts_is_refused() -> None:
+    refusal = refusal_of(TintOffAsANumber)
+    assert refusal.finding_code == "pin_annotation_not_taken", str(refusal)
+    assert "`FinishOff`, which a Color pin does not take" in str(refusal)

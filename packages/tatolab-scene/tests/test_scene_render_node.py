@@ -797,3 +797,16 @@ def test_letting_go_of_the_view_camera_takes_the_report_away_on_a_frame_that_can
 
     assert ctx.not_ready, "the frame could not draw"
     assert ctx.contents_reports[-1] is None
+
+
+def test_the_finish_inputs_mark_the_value_that_turns_each_off():
+    off = {
+        port["name"]: port.get("pin_declaration", {}).get("annotations", {}).get("finish_off")
+        for port in SceneRender.__tatolab_node_input_ports__
+    }
+    assert {name: value for name, value in off.items() if value is not None} == {
+        "ambient_occlusion": False,
+        "anti_aliasing": False,
+        "bloom": False,
+        "light_wrap": 0.0,
+    }

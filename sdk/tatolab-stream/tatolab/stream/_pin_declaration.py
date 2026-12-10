@@ -82,6 +82,7 @@ from ._pin_value_stored_form import (
     PIN_TYPE_DESCRIPTION_BY_NAME as _PIN_TYPE_DESCRIPTION_BY_NAME,
     PinValueNotTaken,
     stored_form_of_a_pin_value,
+    words_refusing_a_finish_off_the_pin_does_not_hold,
 )
 from ._pin_types import (
     INTEGER_BOUNDS_OF_EACH_SIZE,
@@ -293,6 +294,9 @@ class _PinReading:
         taken_off = (PinTypeNarrowing, FlowsAsValue)
         metadata = [entry for entry in metadata if not isinstance(entry, taken_off)]
         annotations = self._annotations_among(metadata, row)
+        finish_off_words = words_refusing_a_finish_off_the_pin_does_not_hold(self._pin_named, pin_type, annotations, self._python_form_of(row))
+        if finish_off_words is not None:
+            raise self._refusal(finish_off_words, "pin_finish_off_not_taken")
         declaration: PinDeclarationOnTheWire = {
             "pin_type": {"kind": "is", "pin_type": pin_type},
             "flow": "value" if flows_as_value else self._flow_of(row, pin_type),
@@ -887,7 +891,7 @@ class _PinReading:
                 raise self._refusal(
                     f"{self._pin_named} carries {entry!r}, which no pin reads. To fix: drop "
                     f"it; a pin reads `NumberRange`, `NumberStep`, `NumberUnit`, `PinMeaning`, "
-                    f"`PinControl`, `FrameRate`, `FrameRateFromInput`, `FormerlyNamed`, "
+                    f"`PinControl`, `FrameRate`, `FrameRateFromInput`, `FinishOff`, `FormerlyNamed`, "
                     f"`Description` and `Label`.",
                     "pin_annotation_not_taken",
                 )

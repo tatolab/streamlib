@@ -29,6 +29,7 @@ from tatolab.stream import (
     Asset,
     AssetMedia,
     Description,
+    FinishOff,
     GpuContextLimitedAccess,
     GpuSurfaceHandle,
     Input,
@@ -258,12 +259,12 @@ def ColourGrade(
         ]
     ],
     exposure: Input[
-        Annotated[float, _range_of("exposure"), Description("Brighter or darker, in stops"), Label("Exposure")]
+        Annotated[float, _range_of("exposure"), FinishOff(0.0), Description("Brighter or darker, in stops"), Label("Exposure")]
     ] = Input(0.0),
     temperature: Input[
         Annotated[
             float,
-            _range_of("temperature"),
+            _range_of("temperature"), FinishOff(0.0),
             Description("Warmer toward 1, cooler toward -1"),
             Label("Temperature"),
         ]
@@ -271,7 +272,7 @@ def ColourGrade(
     tint: Input[
         Annotated[
             float,
-            _range_of("tint"),
+            _range_of("tint"), FinishOff(0.0),
             Description("Toward magenta at 1, toward green at -1"),
             Label("Tint"),
         ]
@@ -279,7 +280,7 @@ def ColourGrade(
     contrast: Input[
         Annotated[
             float,
-            _range_of("contrast"),
+            _range_of("contrast"), FinishOff(1.0),
             Description("How far tones spread from mid grey; 1 leaves them"),
             Label("Contrast"),
         ]
@@ -287,7 +288,7 @@ def ColourGrade(
     saturation: Input[
         Annotated[
             float,
-            _range_of("saturation"),
+            _range_of("saturation"), FinishOff(1.0),
             Description("How strong colours are; 0 is black and white, 1 leaves them"),
             Label("Saturation"),
         ]
@@ -295,7 +296,7 @@ def ColourGrade(
     lift: Input[
         Annotated[
             float,
-            _range_of("lift"),
+            _range_of("lift"), FinishOff(0.0),
             Description("Raises or lowers the blacks, leaving white"),
             Label("Lift"),
         ]
@@ -303,7 +304,7 @@ def ColourGrade(
     gamma: Input[
         Annotated[
             float,
-            _range_of("gamma"),
+            _range_of("gamma"), FinishOff(1.0),
             Description("Brightens the midtones above 1 and darkens them below, leaving black and white"),
             Label("Gamma"),
         ]
@@ -311,7 +312,7 @@ def ColourGrade(
     gain: Input[
         Annotated[
             float,
-            _range_of("gain"),
+            _range_of("gain"), FinishOff(1.0),
             Description("Scales the whites, leaving black"),
             Label("Gain"),
         ]
@@ -319,7 +320,7 @@ def ColourGrade(
     shadows: Input[
         Annotated[
             float,
-            _range_of("shadows"),
+            _range_of("shadows"), FinishOff(1.0),
             Description("The tone curve's shadows: brighter above 1, darker below"),
             Label("Shadows"),
         ]
@@ -327,7 +328,7 @@ def ColourGrade(
     midtones: Input[
         Annotated[
             float,
-            _range_of("midtones"),
+            _range_of("midtones"), FinishOff(1.0),
             Description("The tone curve's midtones: brighter above 1, darker below"),
             Label("Midtones"),
         ]
@@ -335,7 +336,7 @@ def ColourGrade(
     highlights: Input[
         Annotated[
             float,
-            _range_of("highlights"),
+            _range_of("highlights"), FinishOff(1.0),
             Description("The tone curve's highlights: brighter above 1, darker below"),
             Label("Highlights"),
         ]
@@ -352,7 +353,7 @@ def ColourGrade(
     look_strength: Input[
         Annotated[
             float,
-            _range_of("look_strength"),
+            _range_of("look_strength"), FinishOff(0.0),
             Description("How much of the look shows: 0 is none of it, 1 all of it"),
             Label("Look strength"),
         ]

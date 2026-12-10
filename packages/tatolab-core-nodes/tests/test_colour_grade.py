@@ -366,3 +366,15 @@ def test_each_control_reaches_its_passs_live_values(running_node):
     red, green, blue = white_balance_gains(0.5, 0.0)
     assert slope == pytest.approx((red, green, blue), rel=1e-5)
     assert tone_draw["push_constants"] != b"\0" * len(tone_draw["push_constants"])
+
+
+def test_every_grade_input_marks_the_value_that_leaves_the_picture_as_it_was():
+    off = {
+        port["name"]: port.get("pin_declaration", {}).get("annotations", {}).get("finish_off")
+        for port in ColourGrade.__tatolab_node_input_ports__
+    }
+    neutral = GradeControls()
+    for name in CONTROL_NAMES:
+        expected = 0.0 if name == "look_strength" else getattr(neutral, name)
+        assert off[name] == expected, f"{name} turns off at {off[name]}, not {expected}"
+    assert off["video"] is None and off["look"] is None
