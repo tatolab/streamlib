@@ -6,8 +6,6 @@
 
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
-use std::collections::HashMap;
-
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::error::{Error, Result};
 use crate::vulkan::rhi::{ImageCopyRegion, RhiCommandRecorder};
@@ -185,9 +183,10 @@ fn refuse_a_pair_whose_pixels_differ(
     Ok(())
 }
 
-/// The layout each image is in so far in a recording, as a draw batch's
-/// draws left it; `None` for a recording of the copy alone.
-type LayoutsDuringTheRecording<'a> = Option<&'a HashMap<vulkanalia::vk::Image, VulkanLayout>>;
+/// The layout a draw batch's draws left each texture's image in so far,
+/// where they did; `None` for a recording of the copy alone.
+type LayoutsDuringTheRecording<'a> =
+    Option<&'a dyn Fn(&TextureRegistration) -> Option<VulkanLayout>>;
 
 /// Where a copy finds `registration`'s texture: in the layout the recording
 /// left its image in, where it did, else `registered`, the layout its
@@ -197,13 +196,8 @@ fn layout_of(
     registered: VulkanLayout,
     during_the_recording: LayoutsDuringTheRecording<'_>,
 ) -> VulkanLayout {
-    use crate::host_rhi::HostTextureExt as _;
-
     during_the_recording
-        .and_then(|layouts| {
-            let image = registration.texture().vulkan_inner().image()?;
-            layouts.get(&image).copied()
-        })
+        .and_then(|layout_left_by_the_draws| layout_left_by_the_draws(registration))
         .unwrap_or(registered)
 }
 
@@ -393,18 +387,18 @@ impl ResolvedSurfaceCopy<'_> {
     }
 
     /// Record the copy after a draw batch's draws, each texture it names
-    /// found where `layouts_during_recording` says the draws left its image;
-    /// answers the destination texture's settled layout.
+    /// found where `layout_left_by_the_draws` says the draws left its image,
+    /// where they did; answers the destination texture's settled layout.
     pub(crate) fn record_after_the_draws(
         &self,
         recorder: &mut RhiCommandRecorder,
-        layouts_during_recording: &HashMap<vulkanalia::vk::Image, VulkanLayout>,
+        layout_left_by_the_draws: &dyn Fn(&TextureRegistration) -> Option<VulkanLayout>,
     ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
         record_surface_to_surface_copy(
             recorder,
             &self.source,
             &self.destination,
-            Some(layouts_during_recording),
+            Some(layout_left_by_the_draws),
         )
     }
 }

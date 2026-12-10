@@ -233,7 +233,10 @@ impl GpuContext {
         let mut copied_layouts = Vec::with_capacity(copies.len());
         for (copy_index, copy) in copies.iter().enumerate() {
             let settled = copy
-                .record_after_the_draws(recorder, &layout_each_image_landed_in)
+                .record_after_the_draws(recorder, &|registration| {
+                    let image = registration.texture().vulkan_inner().image()?;
+                    layout_each_image_landed_in.get(&image).copied()
+                })
                 .inspect_err(|_| recorder.abort_recording())
                 .map_err(|refusal| {
                     Error::GpuError(format!(
