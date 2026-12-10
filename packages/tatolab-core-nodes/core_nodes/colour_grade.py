@@ -10,7 +10,8 @@ moving a control changes a value in the next frame's draw and builds no shader:
 2. the tone curve's shadows, midtones and highlights;
 3. a look-up table file as the look, mixed with the picture by its strength.
 
-A pass whose controls are all neutral is not drawn, so a grade left at neutral hands the picture
+The frame's passes go to the GPU as one batch, and the node reports their GPU time as its
+`grade` timing. A pass whose controls are all neutral is not drawn, so a grade left at neutral hands the picture
 on unchanged, pixel for pixel. Between passes the picture is held in 16-bit float, so one pass's
 rounding does not band the next.
 
@@ -48,12 +49,36 @@ from tatolab.stream import (
 
 from . import ocio_transform
 
-__all__ = ["ColourGrade", "GradeControls", "white_balance_gains"]
+__all__ = ["CONTROL_RANGES", "ColourGrade", "GradeControls", "white_balance_gains"]
 
 PICTURE_FORMAT = "rgba8_unorm"
 #: The format the picture is held in between passes.
 BETWEEN_PASSES_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
+
+#: Each control's lowest and highest setting: within what OCIO's grading transforms accept, and
+#: short of where one stops acting, as Gain at 0 does.
+CONTROL_RANGES = {
+    "exposure": (-4.0, 4.0),
+    "temperature": (-1.0, 1.0),
+    "tint": (-1.0, 1.0),
+    "contrast": (0.0, 2.0),
+    "saturation": (0.0, 2.0),
+    "lift": (-0.5, 0.5),
+    "gamma": (0.2, 5.0),
+    "gain": (0.01, 4.0),
+    "shadows": (0.2, 1.8),
+    "midtones": (0.1, 1.8),
+    "highlights": (0.2, 1.8),
+    "look_strength": (0.0, 1.0),
+}
+
+
+
+def _range_of(control: str) -> NumberRange:
+    lowest, highest = CONTROL_RANGES[control]
+    return NumberRange(minimum=lowest, maximum=highest)
+
 
 #: How far the ends of Temperature and Tint move a channel's gain from 1.
 WHITE_BALANCE_REACH = 0.25
@@ -226,12 +251,12 @@ def ColourGrade(
         ]
     ],
     exposure: Input[
-        Annotated[float, NumberRange(minimum=-4.0, maximum=4.0), Description("Brighter or darker, in stops"), Label("Exposure")]
+        Annotated[float, _range_of("exposure"), Description("Brighter or darker, in stops"), Label("Exposure")]
     ] = Input(0.0),
     temperature: Input[
         Annotated[
             float,
-            NumberRange(minimum=-1.0, maximum=1.0),
+            _range_of("temperature"),
             Description("Warmer toward 1, cooler toward -1"),
             Label("Temperature"),
         ]
@@ -239,7 +264,7 @@ def ColourGrade(
     tint: Input[
         Annotated[
             float,
-            NumberRange(minimum=-1.0, maximum=1.0),
+            _range_of("tint"),
             Description("Toward magenta at 1, toward green at -1"),
             Label("Tint"),
         ]
@@ -247,7 +272,7 @@ def ColourGrade(
     contrast: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.0, maximum=2.0),
+            _range_of("contrast"),
             Description("How far tones spread from mid grey; 1 leaves them"),
             Label("Contrast"),
         ]
@@ -255,7 +280,7 @@ def ColourGrade(
     saturation: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.0, maximum=2.0),
+            _range_of("saturation"),
             Description("How strong colours are; 0 is black and white, 1 leaves them"),
             Label("Saturation"),
         ]
@@ -263,7 +288,7 @@ def ColourGrade(
     lift: Input[
         Annotated[
             float,
-            NumberRange(minimum=-0.5, maximum=0.5),
+            _range_of("lift"),
             Description("Raises or lowers the blacks, leaving white"),
             Label("Lift"),
         ]
@@ -271,7 +296,7 @@ def ColourGrade(
     gamma: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.2, maximum=5.0),
+            _range_of("gamma"),
             Description("Brightens the midtones above 1 and darkens them below, leaving black and white"),
             Label("Gamma"),
         ]
@@ -279,7 +304,7 @@ def ColourGrade(
     gain: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.0, maximum=4.0),
+            _range_of("gain"),
             Description("Scales the whites, leaving black"),
             Label("Gain"),
         ]
@@ -287,7 +312,7 @@ def ColourGrade(
     shadows: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.01, maximum=1.99),
+            _range_of("shadows"),
             Description("The tone curve's shadows: brighter above 1, darker below"),
             Label("Shadows"),
         ]
@@ -295,7 +320,7 @@ def ColourGrade(
     midtones: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.01, maximum=1.99),
+            _range_of("midtones"),
             Description("The tone curve's midtones: brighter above 1, darker below"),
             Label("Midtones"),
         ]
@@ -303,7 +328,7 @@ def ColourGrade(
     highlights: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.01, maximum=1.99),
+            _range_of("highlights"),
             Description("The tone curve's highlights: brighter above 1, darker below"),
             Label("Highlights"),
         ]
@@ -320,7 +345,7 @@ def ColourGrade(
     look_strength: Input[
         Annotated[
             float,
-            NumberRange(minimum=0.0, maximum=1.0),
+            _range_of("look_strength"),
             Description("How much of the look shows: 0 is none of it, 1 all of it"),
             Label("Look strength"),
         ]
@@ -400,14 +425,19 @@ def ColourGrade(
             passes.append((chosen_look, controls.look_strength))
 
         picture: Any = frame.surface_id
-        if passes:
-            textures = between_passes.textures(gpu, extent)
+        textures = between_passes.textures(gpu, extent) if passes else []
+        output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
+        # One submission for the frame's passes: one round trip and one wait, however many.
+        with gpu.graphics_draw_batch() as batch:
             for index, (transform, strength) in enumerate(passes):
                 target = textures[index % 2]
-                transform.kernel.draw(**transform.draw_arguments(picture, target, extent, strength))
+                arguments = transform.draw_arguments(picture, target, extent, strength)
+                batch.draw(transform.kernel, **arguments)
                 picture = target
-        output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
-        hand_on.draw(bindings={"picture": picture}, color_targets=[output], extent=extent, vertex_count=3)
+            batch.draw(hand_on, bindings={"picture": picture}, color_targets=[output], extent=extent, vertex_count=3)
+        gpu_times = batch.gpu_time_of_each_draw_ms
+        if gpu_times is not None:
+            frame_ctx.report_timing("grade", sum(gpu_times))
         graded.write(TextureToWrite.of_texture(output, frame.colour), timestamp_ns=frame.timestamp_ns)
 
     return grade_one_frame

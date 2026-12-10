@@ -68,6 +68,25 @@ def test_a_shader_with_strength_mixes_the_picture_by_a_live_value(tmp_path: Path
     assert struct.unpack_from("<f", clamped, strength.offset)[0] == 1.0
 
 
+@pytest.mark.parametrize("control", sorted(colour_grade.CONTROL_RANGES))
+@pytest.mark.parametrize("end", [0, 1])
+def test_each_control_at_either_end_of_its_range_is_accepted_and_moves_the_picture(control: str, end: int):
+    if control == "look_strength":
+        pytest.skip("the look's strength is a mix the node clamps, not an OCIO value")
+    value = colour_grade.CONTROL_RANGES[control][end]
+    controls = GradeControls(**{control: value})
+    raw = OCIO.Config.CreateRaw()
+    pixels = an_8_bit_ramp()
+    if not controls.primary_is_neutral:
+        processor = raw.getProcessor(colour_grade.primary_transform()).getDefaultCPUProcessor()
+        colour_grade.set_primary_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
+    else:
+        processor = raw.getProcessor(colour_grade.tone_transform()).getDefaultCPUProcessor()
+        colour_grade.set_tone_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
+    processor.applyRGBA(pixels)
+    assert not numpy.allclose(pixels, an_8_bit_ramp(), atol=1.0 / 255.0), f"{control} at {value} leaves the picture"
+
+
 def test_neutral_controls_are_neutral_and_any_moved_one_is_not():
     assert GradeControls().primary_is_neutral and GradeControls().tone_is_neutral
     assert not GradeControls(tint=0.1).primary_is_neutral
@@ -120,10 +139,35 @@ class HostTexture:
         return self.name
 
 
+class RecordingBatch:
+    """A frame's draws recorded together, timed at 0.25 ms each."""
+
+    def __init__(self, draws: "list[tuple[str, dict[str, Any]]]") -> None:
+        self._draws = draws
+        self._count = 0
+        self.gpu_time_of_each_draw_ms: "list[float] | None" = None
+
+    def __enter__(self) -> "RecordingBatch":
+        return self
+
+    def __exit__(self, *_: Any) -> bool:
+        self.gpu_time_of_each_draw_ms = [0.25] * self._count
+        return False
+
+    def draw(self, kernel: RecordingKernel, **arguments: Any) -> None:
+        self._count += 1
+        self._draws.append((kernel.label, arguments))
+
+
 class RecordingGpu:
     def __init__(self) -> None:
         self.draws: "list[tuple[str, dict[str, Any]]]" = []
         self.acquired: "list[HostTexture]" = []
+        self.batches = 0
+
+    def graphics_draw_batch(self) -> RecordingBatch:
+        self.batches += 1
+        return RecordingBatch(self.draws)
 
     def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
         return RecordingKernel(arguments["label"], self.draws)
@@ -219,11 +263,13 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         **controls,
     )
 
+    timings: "list[tuple[str, float]]" = []
+
     def one_frame() -> None:
         video.next_frame = SimpleNamespace(surface_id="camera-1", width=64, height=36, timestamp_ns=7, colour="srgb")
-        each_frame(SimpleNamespace(gpu_limited_access=gpu))
+        each_frame(SimpleNamespace(gpu_limited_access=gpu, report_timing=lambda name, ms: timings.append((name, ms))))
 
-    return SimpleNamespace(one_frame=one_frame, gpu=gpu, controls=controls, look=look, graded=graded)
+    return SimpleNamespace(one_frame=one_frame, gpu=gpu, controls=controls, look=look, graded=graded, timings=timings)
 
 
 def frame_draws(running_node: SimpleNamespace) -> "list[tuple[str, dict[str, Any]]]":
@@ -274,6 +320,8 @@ def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_no
     for (_, _, target), (_, picture, _) in zip(steps, steps[1:]):
         assert picture is target, "each pass reads what the one before it drew"
     assert steps[0][2] is not steps[1][2]
+    assert running_node.gpu.batches == 1, "the frame's passes go to the GPU as one batch"
+    assert running_node.timings == [("grade", pytest.approx(1.0))]
     _, look_draw = frame_draws(running_node)[2]
     assert struct.unpack_from("<f", look_draw["push_constants"], len(look_draw["push_constants"]) - 4)[0] == pytest.approx(0.4)
 
