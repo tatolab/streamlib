@@ -97,25 +97,6 @@ def test_a_mask_that_falls_behind_every_frame_held_shows_the_oldest_still_held(t
     assert shown(ctx) == "video-2", "frames 0 and 1 have left the ring"
 
 
-def test_a_refused_copy_does_not_leave_a_frame_held_whose_texture_holds_another(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", lambda _: None)
-    element = CardElement("/World/Guest", mask=Frame("mask-0", timestamp_ns=0))
-    each_frame, ctx = a_render_of(element, tmp_path)
-    for timestamp in range(CARD_VIDEO_FRAMES_HELD):
-        element.video.waiting.append(Frame(f"video-{timestamp}", timestamp_ns=timestamp))
-        each_frame(ctx)
-    element.video.waiting.append(Frame("refused", timestamp_ns=CARD_VIDEO_FRAMES_HELD))
-    ctx.gpu_limited_access.refusing = "copy"
-    each_frame(ctx)
-    assert shown(ctx) == "video-1", "the oldest frame's texture was handed out for the refused copy"
-
-    element.video.waiting.append(Frame("video-next", timestamp_ns=CARD_VIDEO_FRAMES_HELD + 1))
-    each_frame(ctx)
-    assert shown(ctx) == "video-2"
-
-
 def test_a_video_of_another_size_forgets_the_frames_of_the_size_before(tmp_path: Path):
     element = CardElement("/World/Guest", video=Frame("small-1", timestamp_ns=1), mask=Frame("mask-1", timestamp_ns=1))
     each_frame, ctx = a_render_of(element, tmp_path)
@@ -142,16 +123,3 @@ def test_a_slot_whose_element_names_another_card_forgets_its_mask(tmp_path: Path
     assert shown(ctx) == "video-3", "the Presenter has no mask yet: the newest frame"
 
 
-def test_a_video_of_another_size_whose_copy_is_refused_shows_no_frame_of_the_size_before(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", lambda _: None)
-    element = CardElement("/World/Guest", video=Frame("small-1", timestamp_ns=1))
-    each_frame, ctx = a_render_of(element, tmp_path)
-    each_frame(ctx)
-    element.video.waiting.append(Frame("large-2", 16, 8, timestamp_ns=2))
-    ctx.gpu_limited_access.refusing = "copy"
-    each_frame(ctx)
-
-    draw = ctx.gpu_full_access.kernels[0].draws[-1]
-    assert draw["bindings"]["card_video_0"].width == 1, "the stand-in, not the frame of the size before"

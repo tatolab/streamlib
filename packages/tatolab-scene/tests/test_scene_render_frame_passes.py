@@ -187,13 +187,14 @@ def test_a_batch_whose_queue_writes_no_timestamps_reports_no_pass_times():
 
     class UntimedGpu:
         batches: "list[list[object]]" = []
+        refusing = None
 
         def graphics_draw_batch(self) -> UntimedBatch:
-            return UntimedBatch(self.batches)
+            return UntimedBatch(self)
 
     class Kernel:
         def draw(self, **arguments: object) -> None:
             pass
 
-    assert draw_the_passes(UntimedGpu(), [FramePass("one", Kernel(), {})]) == []
+    assert draw_the_passes(UntimedGpu(), [FramePass("one", Kernel(), {"bindings": {}})]) == []
 

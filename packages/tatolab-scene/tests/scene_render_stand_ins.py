@@ -156,8 +156,9 @@ class GraphicsDrawBatchStandIn:
 
     DRAW_MS = 0.25
 
-    def __init__(self, batches: "list[list[Any]]") -> None:
-        self.batches = batches
+    def __init__(self, gpu: "GpuStandIn") -> None:
+        self.gpu = gpu
+        self.batches = gpu.batches
         self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
         self.gpu_time_of_each_draw_ms: "list[float] | None" = None
 
@@ -171,8 +172,18 @@ class GraphicsDrawBatchStandIn:
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
+        if self.gpu.refusing == "batch":
+            self.gpu.refusing = None
+            raise RuntimeError("the GPU refused the batch")
         for kernel, arguments in self.recorded:
             kernel.draw(**arguments)
+            copied = arguments["bindings"].get("copied_picture")
+            if copied is not None:
+                # A copy drawn in the batch, as `copy_surface_to_surface` would have made it.
+                (target,) = arguments["color_targets"]
+                source = getattr(copied, "surface_id", copied)
+                self.gpu.copies.append((source, target))
+                target.copied_from = source
         self.batches.append([kernel for kernel, _ in self.recorded])
         self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)
 
@@ -187,13 +198,13 @@ class GpuStandIn:
         self.pools: "dict[str, tuple[tuple[int, int, str], list[TextureStandIn], list[int]]]" = {}
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
         # `"geometry"` for the next geometry buffer, `"index"` for the next index buffer, or
-        # `"copy"` for the next copy.
+        # `"copy"` for the next copy, or `"batch"` for the next batch of draws.
         self.refusing: "str | None" = None
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
 
     def graphics_draw_batch(self) -> "GraphicsDrawBatchStandIn":
-        return GraphicsDrawBatchStandIn(self.batches)
+        return GraphicsDrawBatchStandIn(self)
 
     def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:

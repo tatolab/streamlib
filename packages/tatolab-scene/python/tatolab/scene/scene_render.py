@@ -571,7 +571,7 @@ def SceneRender(
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
-    card_images = CardImages()
+    card_images = CardImages(ctx.gpu_full_access)
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -934,6 +934,7 @@ def SceneRender(
         # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
         wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
         passes = [
+            *(copy.frame_pass() for copy in card_images.copies),
             *shadows.pass_if_stale(draw_arguments, constants),
             *card_shadows.passes(draw_arguments, constants),
             FramePass(
@@ -980,6 +981,8 @@ def SceneRender(
         finish.drawn()
         report_the_passes(ctx, timed_passes)
         with timed(ctx, "depth copy"):
+            # A copy, not a draw: the depth picture is handed on to other processes, and a
+            # texture drawn into may have no layout another process can import.
             gpu.copy_surface_to_surface(frame_targets[NEARNESS].surface_id, depth_texture)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)

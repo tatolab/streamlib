@@ -252,9 +252,12 @@ def draw_the_passes(gpu: Any, passes: Sequence[FramePass]) -> "list[tuple[str, f
 
 def report_the_passes(ctx: RuntimeContextLimitedAccess, timed: "list[tuple[str, float]]") -> None:
     """Report each pass's GPU time as a timing under its name, the times of passes of one name
-    added together."""
+    added together, and nothing for a pass of no name."""
     totals: "dict[str, float]" = {}
     for name, milliseconds in timed:
+        if not name:
+            # A pass of no name reports no timing of its own, as a node reports at most 16.
+            continue
         totals[name] = totals.get(name, 0.0) + milliseconds
     for name, milliseconds in totals.items():
         ctx.report_timing(name, milliseconds)

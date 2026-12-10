@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The live images a Scene Render's camera cards show: each image slot's video, mask and depth
-frames copied into textures the node owns, and which camera card draws from which slot.
+frames copied into textures the node owns, as draws in the frame's own submission, and which
+camera card draws from which slot.
 
 A mask comes from a model that reads the same video frame, so it arrives after that frame. A
 slot keeps its newest video frames and shows the one its newest mask was found in, so the mask
@@ -17,6 +18,7 @@ from typing import Any, Callable
 from tatolab.stream import NodeOutputTextureRing
 
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
+from .scene_render_copies import CopyInTheFrame, create_copy_kernel
 
 #: A camera card's images, as the nodes that make them write them: its video, its mask and
 #: its depth picture.
@@ -25,7 +27,8 @@ CARD_MASK_FORMAT = "r8_unorm"
 CARD_DEPTH_FORMAT = "r32_float"
 CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
 CARD_IMAGE_KINDS = ("video", "mask", "depth")
-CARD_IMAGE_USAGE = ["texture_binding"]
+#: Drawn into by the copy that lands a frame, and read by the passes.
+CARD_IMAGE_USAGE = ["render_attachment", "texture_binding"]
 
 #: How many of a slot's newest video frames are kept for its mask to catch up with: a person
 #: mask arrives a frame or a few after its video frame, and a slower model only further behind.
@@ -61,7 +64,18 @@ class CardImages:
     stand-ins bound where a slot has none: an empty video, a mask that shows everything and a
     depth picture that is all far."""
 
-    def __init__(self) -> None:
+    def __init__(self, gpu_full: Any) -> None:
+        # One copy kernel for each slot's video, mask and depth, since a kernel is drawn once in
+        # a submission.
+        self._copy_kernels = [
+            [
+                create_copy_kernel(gpu_full, image_format, f"scene-render-card-copy-{slot}-{kind}")
+                for image_format, kind in zip(CARD_IMAGE_FORMATS, CARD_IMAGE_KINDS)
+            ]
+            for slot in range(CARD_IMAGE_SLOTS)
+        ]
+        self.copies: "list[CopyInTheFrame]" = []
+        """The copies this frame draws first in its submission, landing each newest frame."""
         self._rings = [
             [
                 NodeOutputTextureRing(
@@ -73,7 +87,7 @@ class CardImages:
         ]
         self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         # Each slot's video frames, one for each texture its video ring last handed out, oldest
-        # first, or None for one whose copy was refused. The ring never hands out a texture
+        # first. The ring never hands out a texture
         # newer than the oldest one here, so each stays as it was copied while it is held.
         self._held_videos: "list[deque[HeldVideoFrame | None]]" = [
             deque(maxlen=CARD_VIDEO_FRAMES_HELD) for _ in range(CARD_IMAGE_SLOTS)
@@ -102,10 +116,12 @@ class CardImages:
         self._newest_mask_timestamps_ns[slot] = None
 
     def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
-        """Copy each slot's newest frames in, and forget the frames of a slot no element holds
-        or whose element names another card. Returns why each frame the GPU refused to copy in
-        was skipped; the slot keeps the frame before it."""
+        """Take each slot's newest frames into a texture of its ring, as `copies` this frame's
+        submission draws, and forget the frames of a slot no element holds or whose element
+        names another card. Returns why each frame the GPU refused a texture for was skipped;
+        the slot keeps the frame before it."""
         refused: "list[str]" = []
+        self.copies = []
         for slot in range(CARD_IMAGE_SLOTS):
             element = elements[slot] if slot < len(elements) else None
             prim = element.prim if element is not None else None
@@ -131,13 +147,16 @@ class CardImages:
                 except RuntimeError as refusal:
                     refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
                     continue
-                try:
-                    gpu.copy_surface_to_surface(frame.surface_id, landing)
-                except RuntimeError as refusal:
-                    refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
-                    if index == 0:
-                        held.append(None)
-                    continue
+                self.copies.append(
+                    CopyInTheFrame(
+                        # Unnamed: its few microseconds report no timing of their own.
+                        "",
+                        frame.surface_id,
+                        landing,
+                        (frame.width, frame.height),
+                        self._copy_kernels[slot][index],
+                    )
+                )
                 self._newest[slot][index] = landing
                 if index == 0:
                     held.append(HeldVideoFrame(frame.timestamp_ns, frame.width, frame.height, landing))

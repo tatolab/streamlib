@@ -118,6 +118,19 @@ def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names
     assert colour_kernel.draws[-1]["bindings"]["card_video_0"] is copied["guest-video"]
 
 
+def test_a_cards_frames_are_copied_in_by_draws_first_in_the_frames_one_batch(tmp_path: Path):
+    cards = ValueInput([CardElement("/World/Guest", video=Frame("guest-video"), mask=Frame("guest-mask"))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+
+    (batch,) = ctx.gpu_limited_access.batches
+    copy_labels = [kernel.arguments["label"] for kernel in batch[:2]]
+    assert copy_labels == ["scene-render-card-copy-0-video", "scene-render-card-copy-0-mask"]
+    assert all(not kernel.arguments["label"].startswith("scene-render-card-copy") for kernel in batch[2:])
+    assert [source for source, _ in ctx.gpu_limited_access.copies][:2] == ["guest-video", "guest-mask"]
+
+
 def test_an_element_naming_no_camera_card_is_warned_of_once_and_draws_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -188,27 +201,6 @@ def test_a_slot_with_no_frames_binds_an_empty_video_a_mask_that_shows_all_and_a_
     video, mask, depth = (bound[name] for name in card_binding_names(0))
     assert (video.writes, mask.writes, depth.writes) == (1, 1, 1)
     assert not video.pixels.any() and (mask.pixels == 255).all() and not depth.pixels.any()
-
-
-def test_a_frame_the_gpu_refuses_to_copy_in_is_skipped_with_a_warning_and_the_frame_before_stays(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    warnings: "list[str]" = []
-    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", warnings.append)
-    element = CardElement("/World/Guest", video=Frame("first-video"))
-    each_frame, ctx, states, _, _ = a_scene_render(cards=ValueInput([element]))
-    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
-    each_frame(ctx)
-    first = dict(ctx.gpu_limited_access.copies)["first-video"]
-
-    element.video.waiting.append(Frame("second-video"))
-    ctx.gpu_limited_access.refusing = "copy"
-    each_frame(ctx)
-
-    draw = ctx.gpu_full_access.kernels[0].draws[-1]
-    assert draw["bindings"]["card_video_0"] is first
-    assert card_slots_drawn(draw) == (1 << 8, 0)
-    assert warnings == ["Scene Render skips a frame of '/World/Guest''s video: the GPU refused a copy"]
 
 
 def test_a_slot_whose_element_names_another_card_shows_none_of_the_frames_landed_before(tmp_path: Path):
