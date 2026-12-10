@@ -1,0 +1,385 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A MaterialX material's pixel shader, as MaterialX's own Slang generator writes it.
+
+The generator writes the whole shader, BSDFs included. Two of its declarations are changed so the
+engine binds it as it binds every shader: each texture, a `SamplerTexture2D` the generator keeps in
+its `cbuffer`, becomes a combined `Sampler2D` of its own named as the generator names it, and the
+`cbuffer` keeps the values alone, which a draw fills with the bytes `PixelUniforms.packed` lays out.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import re
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+#: The `cbuffer` the generator keeps a pixel shader's values in.
+PIXEL_UNIFORM_BUFFER = "pixelCB"
+
+#: The generator's own texture type and the four helpers that read it, in the prelude it writes,
+#: which the rewrite replaces with ones over a combined `Sampler2D`.
+_COMBINED_SAMPLER_PRELUDE = """typealias SamplerTexture2D = Sampler2D;
+
+float4 textureLod(Sampler2D tex, float2 uv, float lod) { return tex.SampleLevel(uv, lod); }
+float4 texture(Sampler2D tex, float2 uv) { return tex.Sample(uv); }
+float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) { return tex.SampleGrad(uv, ddx_, ddy_); }
+int2 textureSize(Sampler2D tex, int mipLevel)
+{
+    uint width, height, levels;
+    tex.GetDimensions(mipLevel, width, height, levels);
+    return int2(int(width), int(height));
+}"""
+
+
+class MaterialXShaderNotGenerated(Exception):
+    """A material MaterialX could not write a shader for, with why."""
+
+
+@dataclass(frozen=True)
+class UniformMember:
+    """One value of the pixel `cbuffer`: its name, MaterialX type, std140 offset and value."""
+
+    name: str
+    type_name: str
+    offset: int
+    value: object
+
+
+@dataclass(frozen=True)
+class PixelUniforms:
+    """The pixel `cbuffer`'s values laid out as std140 lays them out."""
+
+    members: tuple[UniformMember, ...]
+    size: int
+
+    def packed(self, overrides: "dict[str, object] | None" = None) -> bytes:
+        """The `cbuffer`'s bytes, each member its value, or the value `overrides` gives it."""
+        overrides = overrides or {}
+        data = bytearray(self.size)
+        for member in self.members:
+            value = overrides.get(member.name, member.value)
+            if value is None:
+                continue
+            _pack_into(data, member.offset, member.type_name, value)
+        return bytes(data)
+
+
+@dataclass(frozen=True)
+class GeneratedMaterialShader:
+    """One material's pixel shader, its textures by the name it binds each under, and its values."""
+
+    pixel_source: str
+    vertex_data_struct: str
+    textures: "dict[str, str]"
+    uniforms: PixelUniforms
+    key: str = field(default="")
+
+
+# std140: the alignment and size of each MaterialX type a `cbuffer` holds.
+_LAYOUT = {
+    "float": (4, 4),
+    "integer": (4, 4),
+    "boolean": (4, 4),
+    "vector2": (8, 8),
+    "vector3": (16, 12),
+    "color3": (16, 12),
+    "vector4": (16, 16),
+    "color4": (16, 16),
+    "matrix33": (16, 48),
+    "matrix44": (16, 64),
+    # The closures MaterialX declares as uniforms, structs of two float3s and of a float3 and a
+    # float.
+    "surfaceshader": (16, 32),
+    "displacementshader": (16, 16),
+}
+
+
+def _aligned(offset: int, alignment: int) -> int:
+    return (offset + alignment - 1) // alignment * alignment
+
+
+def std140_members(declared: "list[tuple[str, str, object]]") -> PixelUniforms:
+    """`declared` `(name, type, value)` members laid out as std140 lays out a `cbuffer`."""
+    offset = 0
+    members = []
+    for name, type_name, value in declared:
+        if type_name not in _LAYOUT:
+            raise MaterialXShaderNotGenerated(f"uniform `{name}` is a {type_name}, which no layout here holds")
+        alignment, size = _LAYOUT[type_name]
+        offset = _aligned(offset, alignment)
+        members.append(UniformMember(name, type_name, offset, value))
+        offset += size
+    return PixelUniforms(tuple(members), _aligned(offset, 16))
+
+
+def _pack_into(data: bytearray, offset: int, type_name: str, value: object) -> None:
+    if type_name == "float":
+        struct.pack_into("<f", data, offset, float(value))  # type: ignore[arg-type]
+    elif type_name in ("integer", "boolean"):
+        struct.pack_into("<i", data, offset, int(value))  # type: ignore[arg-type]
+    elif type_name in ("vector2", "vector3", "color3", "vector4", "color4"):
+        numbers = [float(number) for number in value]  # type: ignore[union-attr]
+        struct.pack_into(f"<{len(numbers)}f", data, offset, *numbers)
+    elif type_name == "matrix44":
+        numbers = [float(number) for number in value]  # type: ignore[union-attr]
+        struct.pack_into("<16f", data, offset, *numbers)
+    elif type_name == "matrix33":
+        numbers = [float(number) for number in value]  # type: ignore[union-attr]
+        for row in range(3):
+            struct.pack_into("<3f", data, offset + 16 * row, *numbers[3 * row : 3 * row + 3])
+
+
+def rewritten_for_combined_samplers(source: str) -> tuple[str, list[str]]:
+    """`source` with its textures as combined samplers named as the generator names them, out of
+    its `cbuffer`, and those names in order."""
+    start = source.index("struct SamplerTexture2D")
+    last_helper = source.index("int2 textureSize(SamplerTexture2D tex, int mipLevel)")
+    end = source.index("}", source.index("{", last_helper)) + 1
+    source = source[:start] + _COMBINED_SAMPLER_PRELUDE + source[end:]
+    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
+    closed = source.index("}", source.index("{", opened)) + 1
+    block = source[opened:closed]
+    textures = re.findall(r"^\s*uniform SamplerTexture2D (\w+);\s*$", block, re.M)
+    block = re.sub(r"^\s*uniform SamplerTexture2D \w+;\s*\n", "", block, flags=re.M)
+    hoisted = "".join(f"Sampler2D {name};\n" for name in textures)
+    return source[:opened] + hoisted + "\n" + block + source[closed:], textures
+
+
+def vertex_data_struct(source: str) -> str:
+    """The `VertexData` struct the generated pixel shader reads its varyings from."""
+    match = re.search(r"struct VertexData\s*\{[^}]*\}", source)
+    if match is None:
+        raise MaterialXShaderNotGenerated("the generated shader declares no VertexData")
+    return match.group(0) + ";"
+
+
+def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
+    """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
+    its first material."""
+    # MaterialX's Python bindings carry no type stubs.
+    mx: Any = importlib.import_module("MaterialX")
+    mx_gen: Any = importlib.import_module("MaterialX.PyMaterialXGenShader")
+    mx_slang: Any = importlib.import_module("MaterialX.PyMaterialXGenSlang")
+
+    libraries, search_path = _the_standard_libraries(mx)
+    doc = mx.createDocument()
+    doc.importLibrary(libraries)
+    try:
+        mx.readFromXmlFile(doc, str(document))
+    except Exception as failure:  # MaterialX raises its own kinds, each an Exception
+        raise MaterialXShaderNotGenerated(f"{document} does not read: {failure}") from None
+    valid, why = doc.validate()
+    if not valid:
+        raise MaterialXShaderNotGenerated(f"{document} is not a valid MaterialX document: {why}")
+    materials = doc.getMaterialNodes()
+    chosen = [m for m in materials if material_name is None or m.getName() == material_name]
+    if not chosen:
+        names = ", ".join(m.getName() for m in materials) or "none"
+        raise MaterialXShaderNotGenerated(f"{document} holds no material `{material_name}`; it holds {names}")
+    material = chosen[0]
+
+    generator = mx_slang.SlangShaderGenerator.create()
+    context = mx_gen.GenContext(generator)
+    context.registerSourceCodeSearchPath(search_path)
+    color_management = mx_gen.DefaultColorManagementSystem.create(generator.getTarget())
+    color_management.loadLibrary(libraries)
+    generator.setColorManagementSystem(color_management)
+    options = context.getOptions()
+    options.shaderInterfaceType = mx_gen.ShaderInterfaceType.SHADER_INTERFACE_REDUCED
+    options.hwSpecularEnvironmentMethod = mx_gen.HwSpecularEnvironmentMethod.SPECULAR_ENVIRONMENT_PREFILTER
+    options.hwMaxActiveLightSources = 0
+    options.targetColorSpaceOverride = "lin_rec709"
+    options.fileTextureVerticalFlip = True
+    try:
+        shader = generator.generate(material.getName(), material, context)
+    except Exception as failure:  # MaterialX raises its own kinds, each an Exception
+        raise MaterialXShaderNotGenerated(
+            f"MaterialX could not write a shader for `{material.getName()}`: {failure}"
+        ) from None
+    pixel = shader.getStage(mx_gen.PIXEL_STAGE)
+    source = shader.getSourceCode(mx_gen.PIXEL_STAGE)
+    rewritten, texture_names = rewritten_for_combined_samplers(source)
+
+    textures: "dict[str, str]" = {}
+    declared = []
+    for block in pixel.getUniformBlocks().values():
+        if block.getName() == "LightData":
+            continue
+        for index in range(block.size()):
+            port = block[index]
+            name, type_name = port.getVariable(), port.getType().getName()
+            value = port.getValue().getData() if port.getValue() is not None else None
+            if type_name == "filename":
+                textures[name] = str(value) if value is not None else ""
+                continue
+            declared.append((name, type_name, _number_value(value)))
+    missing = [name for name in texture_names if name not in textures]
+    if missing:
+        raise MaterialXShaderNotGenerated(f"the shader reads textures MaterialX names no file for: {missing}")
+    key = hashlib.sha256((mx.getVersionString() + rewritten).encode()).hexdigest()
+    return GeneratedMaterialShader(rewritten, vertex_data_struct(source), textures, std140_members(declared), key)
+
+
+#: MaterialX's standard libraries and their search path, loaded the first time a shader is generated.
+_STANDARD_LIBRARIES: "tuple[Any, Any] | None" = None
+
+
+def _the_standard_libraries(mx: Any) -> "tuple[Any, Any]":
+    """MaterialX's standard libraries and their search path, loaded once: loading them takes
+    longer than generating a shader."""
+    global _STANDARD_LIBRARIES
+    if _STANDARD_LIBRARIES is None:
+        libraries = mx.createDocument()
+        search_path = mx.getDefaultDataSearchPath()
+        mx.loadLibraries(mx.getDefaultDataLibraryFolders(), search_path, libraries)
+        _STANDARD_LIBRARIES = (libraries, search_path)
+    return _STANDARD_LIBRARIES
+
+
+def _number_value(value: object) -> object:
+    """A MaterialX value as numbers: a vector or matrix as its sequence, a bool or number as is."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if hasattr(value, "asTuple"):
+        return value.asTuple()  # type: ignore[attr-defined]
+    try:
+        return tuple(value)  # type: ignore[arg-type]
+    except TypeError:
+        return None
+
+
+#: The two images MaterialX lights a surface from, which Scene Render's own prefiltered cubes take
+#: the place of.
+ENVIRONMENT_TEXTURES = ("u_envRadiance", "u_envIrradiance")
+
+#: The calls MaterialX's prefiltered environment lighting reads its two images with, as its
+#: generator writes them.
+_RADIANCE_LOOKUP = "mx_latlong_map_lookup(L, u_envMatrix, mx_latlong_alpha_to_lod(avgAlpha), u_envRadiance)"
+_IRRADIANCE_LOOKUP = "mx_latlong_map_lookup(N, u_envMatrix, 0.0, u_envIrradiance)"
+
+
+#: The light the scene's dome light sends, its colour times its intensity, as the colour pass reads
+#: it from the records: the first light of the dome kind.
+_DOME_RADIANCE_SLANG = """
+float3 dome_radiance() {
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float4 kind_intensity_cone_size = texel_of(records, at);
+        if (kind_intensity_cone_size.x > 3.5) {
+            return texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
+        }
+    }
+    return float3(0.0, 0.0, 0.0);
+}
+
+// The drawing's index of the material `fragment`'s mesh is bound to, read before MaterialX's
+// source makes `material` a macro.
+int material_of(VertexToFragment fragment) {
+    return fragment.material;
+}
+"""
+
+#: What each field of MaterialX's `VertexData` is, in the colour pass's own `VertexToFragment`.
+_VERTEX_DATA_FROM_THE_COLOUR_PASS = {
+    "SV_Position": "fragment.clip_position",
+    "positionWorld": "fragment.world_position",
+    "normalWorld": "fragment.world_normal",
+    "tangentWorld": "fragment.world_tangent.xyz",
+    "bitangentWorld": "cross(fragment.world_normal, fragment.world_tangent.xyz) * fragment.world_tangent.w",
+    "texcoord_0": "fragment.texture_coordinates",
+}
+
+
+@dataclass(frozen=True)
+class SceneRenderBindings:
+    """Where a Scene Render's colour pass binds what a MaterialX material's pixel shader reads
+    beyond what its shared prelude declares: the images array the prelude declares, its two
+    prefiltered environment cubes, and the slot the material's own values go in, after every
+    binding the pass's vertex stage takes; and the brightest light the pass keeps."""
+
+    images: str
+    specular: str
+    specular_binding: int
+    specular_levels: int
+    irradiance: str
+    irradiance_binding: int
+    uniforms_binding: int
+    brightest: float
+
+
+def scene_render_fragment(
+    shader: GeneratedMaterialShader,
+    image_of_texture: "dict[str, int]",
+    prelude: str,
+    bindings: SceneRenderBindings,
+    material: int,
+) -> str:
+    """`shader`'s pixel shader as a Scene Render fragment stage after the colour pass's shared
+    `prelude`: each texture read from the drawing's images at the index `image_of_texture` gives
+    it, the environment read from Scene Render's prefiltered cubes in place of MaterialX's two
+    images and lit by the dome light's radiance, and an entry point taking the prelude's
+    `VertexToFragment` that drops what the colour pass drops and every fragment of a mesh not
+    bound to the drawing's `material`, and keeps light below the brightest the pass keeps. Raises `MaterialXShaderNotGenerated` where the generator wrote its
+    environment lighting or its entry point otherwise than this expects."""
+    source = shader.pixel_source
+    for name in ENVIRONMENT_TEXTURES:
+        source = source.replace(f"Sampler2D {name};\n", "", 1)
+    for name in shader.textures:
+        if name in ENVIRONMENT_TEXTURES:
+            continue
+        if name not in image_of_texture:
+            raise MaterialXShaderNotGenerated(f"the drawing holds no image for the texture `{name}`")
+        source = source.replace(
+            f"Sampler2D {name};\n", f"#define {name} {bindings.images}[{image_of_texture[name]}]\n", 1
+        )
+    level = f"{bindings.specular_levels - 1}.0 * sqrt(avgAlpha) * (2.0 - sqrt(avgAlpha))"
+    for lookup, read in (
+        (_RADIANCE_LOOKUP, f"{bindings.specular}.SampleLevel(L, {level}).rgb * dome_radiance()"),
+        (_IRRADIANCE_LOOKUP, f"{bindings.irradiance}.SampleLevel(N, 0.0).rgb * dome_radiance()"),
+    ):
+        if source.count(lookup) != 1:
+            raise MaterialXShaderNotGenerated(
+                f"the generated shader reads its environment otherwise than Scene Render expects: no `{lookup}`"
+            )
+        source = source.replace(lookup, read)
+    left = [name for name in ENVIRONMENT_TEXTURES if re.search(rf"\b{name}\b", source)]
+    if left:
+        raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
+    source = source.replace(
+        f"cbuffer {PIXEL_UNIFORM_BUFFER}", f"[[vk::binding({bindings.uniforms_binding}, 0)]] cbuffer {PIXEL_UNIFORM_BUFFER}", 1
+    )
+    # The prelude comes first: MaterialX's source defines `material` as a macro.
+    declared = (
+        f"{prelude}\n"
+        f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
+        f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
+        f"{_DOME_RADIANCE_SLANG}\n"
+    )
+    fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
+    unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOUR_PASS]
+    if unfilled:
+        raise MaterialXShaderNotGenerated(f"the shader reads {unfilled} from its vertex, which Scene Render does not hand on")
+    filled = "".join(f"    _vd.{field} = {_VERTEX_DATA_FROM_THE_COLOUR_PASS[field]};\n" for field in fields)
+    # The generator's entry point takes the colour pass's struct in place of its own, filling its
+    # own from it: slangc cannot call the generator's entry point from another.
+    entry = "float4 fragmentMain(VertexData _vd) : SV_Target\n{\n"
+    if source.count(entry) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader's entry point is not `fragmentMain(VertexData _vd)`")
+    source = source.replace(
+        entry,
+        f"float4 main(VertexToFragment fragment) : SV_Target\n{{\n    if (material_of(fragment) != {material}) discard;\n"
+        "    discard_what_is_not_drawn(fragment);\n"
+        f"    VertexData _vd;\n{filled}",
+        1,
+    )
+    returned = "    return out1;\n}"
+    if not source.rstrip().endswith(returned):
+        raise MaterialXShaderNotGenerated("the generated shader's entry point does not end returning `out1`")
+    source = source.rstrip()[: -len(returned)] + f"    return float4(min(out1.rgb, {bindings.brightest!r}), out1.a);\n}}\n"
+    return declared + source

@@ -1,0 +1,146 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A MaterialX material's pixel shader is the one MaterialX's Slang generator writes, its
+textures turned into combined samplers of their own names and its values laid out as std140
+lays out its `cbuffer`."""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tatolab.scene.materialx_shaders import (
+    MaterialXShaderNotGenerated,
+    generated_material_shader,
+    scene_render_fragment,
+    std140_members,
+)
+
+PARQUET = """<?xml version="1.0"?>
+<materialx version="1.39" fileprefix="./">
+  <standard_surface name="parquet_surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="parquet_colour" />
+    <input name="normal" type="vector3" nodename="parquet_normal_map" />
+  </standard_surface>
+  <surfacematerial name="parquet" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="parquet_surface" />
+  </surfacematerial>
+  <image name="parquet_colour" type="color3">
+    <input name="file" type="filename" value="parquet_diff.jpg" colorspace="srgb_texture" />
+  </image>
+  <image name="parquet_normal" type="vector3">
+    <input name="file" type="filename" value="parquet_nor_gl.jpg" />
+  </image>
+  <normalmap name="parquet_normal_map" type="vector3">
+    <input name="in" type="vector3" nodename="parquet_normal" />
+  </normalmap>
+</materialx>
+"""
+
+
+def the_parquet(tmp_path: Path) -> Path:
+    document = tmp_path / "parquet.mtlx"
+    document.write_text(PARQUET)
+    return document
+
+
+def test_the_shader_binds_each_texture_as_a_combined_sampler_of_its_own_name(tmp_path: Path):
+    shader = generated_material_shader(the_parquet(tmp_path), "parquet")
+
+    assert shader.textures == {
+        "u_envRadiance": "",
+        "u_envIrradiance": "",
+        "parquet_colour_file": "./parquet_diff.jpg",
+        "parquet_normal_file": "./parquet_nor_gl.jpg",
+    }
+    for name in shader.textures:
+        assert f"Sampler2D {name};" in shader.pixel_source
+    assert "uniform SamplerTexture2D" not in shader.pixel_source, "no texture is left in the cbuffer"
+    assert "float4 fragmentMain(VertexData _vd) : SV_Target" in shader.pixel_source
+    assert shader.vertex_data_struct.startswith("struct VertexData")
+    assert "float3 tangentWorld : tangentWorld;" in shader.vertex_data_struct
+
+
+def test_the_values_are_laid_out_as_std140_lays_out_the_cbuffer(tmp_path: Path):
+    uniforms = generated_material_shader(the_parquet(tmp_path)).uniforms
+
+    assert [(member.name, member.offset) for member in uniforms.members][:6] == [
+        ("u_envMatrix", 0),
+        ("u_envLightIntensity", 64),
+        ("u_envRadianceMips", 68),
+        ("u_envRadianceSamples", 72),
+        ("u_refractionTwoSided", 76),
+        ("u_viewPosition", 80),
+    ]
+    packed = uniforms.packed({"u_viewPosition": (1.0, 2.0, 3.0), "u_envRadianceMips": 9})
+    assert len(packed) == uniforms.size == 144
+    assert struct.unpack_from("<3f", packed, 80) == (1.0, 2.0, 3.0)
+    assert struct.unpack_from("<i", packed, 68) == (9,)
+    assert struct.unpack_from("<f", packed, 64) == (1.0,), "a value the document gives is packed as given"
+
+
+def test_std140_aligns_a_vector3_to_sixteen_bytes_and_rounds_the_block_up():
+    uniforms = std140_members([("strength", "float", 0.5), ("tint", "color3", (1.0, 0.5, 0.25)), ("count", "integer", 3)])
+
+    assert [(member.name, member.offset) for member in uniforms.members] == [("strength", 0), ("tint", 16), ("count", 28)]
+    assert uniforms.size == 32
+
+
+def test_a_document_that_does_not_read_or_holds_no_such_material_is_refused_with_why(tmp_path: Path):
+    broken = tmp_path / "broken.mtlx"
+    broken.write_text("<materialx><image></materialx>")
+    with pytest.raises(MaterialXShaderNotGenerated, match="does not read"):
+        generated_material_shader(broken)
+    with pytest.raises(MaterialXShaderNotGenerated, match="holds no material `oak`; it holds parquet"):
+        generated_material_shader(the_parquet(tmp_path), "oak")
+
+
+def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the_dome_cubes(tmp_path: Path):
+    from tatolab.scene.scene_render_materialx import BINDINGS, image_of_each_texture
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
+
+    shader = generated_material_shader(the_parquet(tmp_path), "parquet")
+    images = image_of_each_texture(shader, [("./parquet_nor_gl.jpg", 7), ("./parquet_diff.jpg", 3), ("parquet_diff.jpg", 9)])
+    assert images == {"parquet_colour_file": 3, "parquet_normal_file": 7}, "matched by the file as the document names it"
+
+    fragment = scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
+
+    assert "#define parquet_colour_file images[3]" in fragment
+    assert "#define parquet_normal_file images[7]" in fragment
+    assert not re.search(r"\bu_env(Radiance|Irradiance)\b", fragment), "the cubes take the place of both images"
+    assert "environment_specular.SampleLevel(L," in fragment and "* dome_radiance()" in fragment
+    assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the colour pass drops"
+    assert "if (material_of(fragment) != 4) discard;" in fragment, "and every mesh bound elsewhere"
+    assert f"min(out1.rgb, {BINDINGS.brightest!r})" in fragment
+    assert "environment_irradiance.SampleLevel(N, 0.0)" in fragment
+    assert f"[[vk::binding({BINDINGS.uniforms_binding}, 0)]] cbuffer pixelCB" in fragment
+    assert "float4 main(VertexToFragment fragment) : SV_Target" in fragment
+    assert "_vd.texcoord_0 = fragment.texture_coordinates;" in fragment
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragment with")
+    (tmp_path / "fragment.slang").write_text(fragment)
+    compiled = subprocess.run(
+        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+
+
+def test_a_shader_whose_environment_lighting_is_written_otherwise_is_refused_with_why(tmp_path: Path):
+    from tatolab.scene.scene_render_materialx import BINDINGS
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
+
+    shader = generated_material_shader(the_parquet(tmp_path), "parquet")
+    changed = dataclasses.replace(shader, pixel_source=shader.pixel_source.replace("mx_latlong_alpha_to_lod(avgAlpha)", "0.0"))
+    with pytest.raises(MaterialXShaderNotGenerated, match="reads its environment otherwise"):
+        scene_render_fragment(changed, {"parquet_colour_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)

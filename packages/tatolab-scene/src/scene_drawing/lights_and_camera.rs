@@ -107,11 +107,8 @@ pub fn rect_light_image(prim: &usd::Prim) -> Option<String> {
         .get::<openusd::sdf::AssetPath>()
         .ok()
         .flatten()?;
-    let resolved = file
-        .resolved_path()
-        .filter(|resolved| !resolved.is_empty())
-        .unwrap_or_else(|| file.asset_path());
-    (!resolved.is_empty()).then(|| resolved.to_owned())
+    let resolved = super::drawn_materials::resolved_asset_path(&file);
+    (!resolved.is_empty()).then_some(resolved)
 }
 
 fn token(prim: &usd::Prim, name: &str) -> Option<String> {
@@ -135,11 +132,7 @@ pub fn dome_image(
         .get::<openusd::sdf::AssetPath>()
         .ok()
         .flatten()?;
-    let resolved = file
-        .resolved_path()
-        .filter(|resolved| !resolved.is_empty())
-        .unwrap_or_else(|| file.asset_path())
-        .to_owned();
+    let resolved = super::drawn_materials::resolved_asset_path(&file);
     let read = match token(prim, "inputs:texture:format").as_deref() {
         None | Some("automatic" | "latlong") => decoded
             .by_path
@@ -154,15 +147,7 @@ pub fn dome_image(
     match read {
         Ok(texture) => Some(texture),
         Err(reason) => {
-            if !unreadable_textures
-                .iter()
-                .any(|unreadable| unreadable.path == resolved)
-            {
-                unreadable_textures.push(UnreadableTexture {
-                    path: resolved,
-                    reason,
-                });
-            }
+            super::drawn_materials::note_unreadable(unreadable_textures, &resolved, reason);
             None
         }
     }
