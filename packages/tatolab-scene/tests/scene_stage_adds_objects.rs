@@ -234,3 +234,39 @@ fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_
         "{refused:?}"
     );
 }
+
+#[test]
+fn moving_an_added_object_keeps_the_stages_geometry_and_adding_one_changes_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let shard = a_shard_in(folder.path());
+    let stage = SceneStage::open(Path::new(""), "", &folder.path().join("scratch")).unwrap();
+    let placed_at = |y: f64, names: &[&str]| -> Vec<AddedObject> {
+        names
+            .iter()
+            .map(|name| AddedObject {
+                name: (*name).to_owned(),
+                shape: shard.clone(),
+                placement: moved_by(0.0, y, 0.0),
+                visible: true,
+            })
+            .collect()
+    };
+
+    stage.replace_added(&placed_at(0.0, &["shard"])).unwrap();
+    let first = stage.drawing().unwrap();
+    stage.replace_added(&placed_at(5.0, &["shard"])).unwrap();
+    let moved = stage.drawing().unwrap();
+    assert_eq!(
+        moved.geometry_generation, first.geometry_generation,
+        "a moved object keeps its meshes, so its corners are not read again"
+    );
+    assert_eq!(origin_under(moved.meshes[0].world), [0.0, 5.0, 0.0]);
+
+    stage
+        .replace_added(&placed_at(5.0, &["shard", "another"]))
+        .unwrap();
+    assert_ne!(
+        stage.drawing().unwrap().geometry_generation,
+        first.geometry_generation
+    );
+}

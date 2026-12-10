@@ -95,6 +95,8 @@ pub struct SceneStage {
     override_layer_file: PathBuf,
     /// The USD layer each glTF or GLB file added as an object was read into, by its file.
     added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
+    /// Each added object's prim and file, as the added layer last held them.
+    added_prims: RefCell<Vec<(String, PathBuf)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -253,6 +255,7 @@ impl SceneStage {
             override_layer,
             override_layer_file,
             added_gltf_layers: RefCell::default(),
+            added_prims: RefCell::default(),
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
@@ -296,7 +299,12 @@ impl SceneStage {
             .ok_or(SceneRefusal::NoAddedLayer)?
             .reload(true)
             .map_err(SceneRefusal::stage)?;
-        self.geometry_generation.set(a_new_geometry_generation());
+        // An object moved or hidden keeps its meshes; one added, let go of or given another
+        // file changes them.
+        if *self.added_prims.borrow() != added.prims {
+            self.geometry_generation.set(a_new_geometry_generation());
+            self.added_prims.replace(added.prims.clone());
+        }
         for (path, shape) in &added.prims {
             let prim = self.defined_prim(path)?;
             let typed = prim.type_name().map_err(SceneRefusal::stage)?.is_some();
