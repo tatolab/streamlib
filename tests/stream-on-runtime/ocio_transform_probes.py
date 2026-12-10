@@ -12,7 +12,6 @@ frames whose live values differ, on the same kernels.
 """
 
 import struct
-import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -20,12 +19,9 @@ from pathlib import Path
 import numpy
 import PyOpenColorIO as OCIO
 from tatolab.stream import RuntimeContextFullAccess, RuntimeContextLimitedAccess, node
+from tatolab.stream import ocio_gpu
 
 from graphics_kernel_probes import COLOR_ATTACHMENT_FORMAT, FULL_SCREEN_TRIANGLE_VERTEX_SLANG, _report
-
-# The OCIO transform lives in the Core Nodes project, beside the nodes that use it.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "tatolab-core-nodes"))
-from core_nodes import ocio_transform  # noqa: E402
 
 VOLUME_SIDE = 4
 VOLUME_DEPTH = 6
@@ -157,7 +153,7 @@ def OcioMatchProbe(*, ctx: RuntimeContextFullAccess) -> Callable[[RuntimeContext
         observed = {}
         with tempfile.TemporaryDirectory() as folder:
             for name, (config, transform) in _transforms(Path(folder)).items():
-                gpu_transform = ocio_transform.OcioGpuTransform(gpu, config, transform, COLOR_ATTACHMENT_FORMAT, label=name)
+                gpu_transform = ocio_gpu.OcioGpuTransform(gpu, config, transform, COLOR_ATTACHMENT_FORMAT, label=name)
                 cpu = config.getProcessor(transform).getDefaultCPUProcessor()
                 kind = OCIO.DYNAMIC_PROPERTY_EXPOSURE if name == "aces_display" else OCIO.DYNAMIC_PROPERTY_GRADING_PRIMARY
                 target = gpu.acquire_texture(RAMP_SIDE, RAMP_SIDE, COLOR_ATTACHMENT_FORMAT, ["render_attachment", "texture_binding"])
