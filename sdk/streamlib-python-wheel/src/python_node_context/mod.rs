@@ -30,8 +30,8 @@ pub(crate) use geometry_buffer::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
 };
 pub(crate) use gpu_context::{
-    PooledGpuFrameClaimHeldByARead, PythonGpuContextFullAccess, PythonGpuContextLimitedAccess,
-    gpu_operation_error,
+    CREATE_GRAPHICS_KERNEL, PooledGpuFrameClaimHeldByARead, PythonGpuContextFullAccess,
+    PythonGpuContextLimitedAccess, gpu_operation_error,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_surface_check_out_lease::ExportedVkImageCreationRecipe;

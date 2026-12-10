@@ -12,8 +12,11 @@ use pyo3::prelude::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::types::PyDict;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::python_attached_from_any_thread::attached_from_any_thread;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
-use crate::python_node_context::kernels::{PythonGraphicsKernel, ReflectedKernelBinding};
+use crate::python_node_context::kernels::PythonGraphicsKernel;
 
 create_exception!(
     tatolab.runtime._engine,
@@ -32,12 +35,7 @@ create_exception!(
 enum GraphicsKernelBuild {
     /// The engine is building it.
     Building,
-    /// The engine built it; no frame has taken it yet.
-    Built {
-        kernel_id: String,
-        reflected_binding_kinds: Vec<ReflectedKernelBinding>,
-    },
-    /// A frame took it, and every frame after takes the same kernel.
+    /// The engine built it; every frame takes the same kernel.
     Ready(Py<PythonGraphicsKernel>),
     /// The engine refused it, in these words.
     Refused(String),
@@ -54,16 +52,6 @@ enum GraphicsKernelBuild {
 #[pyclass(name = "GraphicsKernelRequest", module = "tatolab.stream", frozen)]
 pub(crate) struct PythonGraphicsKernelRequest {
     build: Arc<Mutex<GraphicsKernelBuild>>,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
-    push_constant_size: u32,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
-    helper_process_exchange_client: Arc<HelperProcessGpuExchangeClient>,
 }
 
 fn locked(build: &Mutex<GraphicsKernelBuild>) -> MutexGuard<'_, GraphicsKernelBuild> {
@@ -73,6 +61,13 @@ fn locked(build: &Mutex<GraphicsKernelBuild>) -> MutexGuard<'_, GraphicsKernelBu
 }
 
 impl PythonGraphicsKernelRequest {
+    /// The same request again: the one build both read.
+    pub(crate) fn sharing_the_build_of(&self) -> Self {
+        Self {
+            build: Arc::clone(&self.build),
+        }
+    }
+
     /// Start building the kernel `registration` names on a thread of its own, and hand back the
     /// request at once. The thread waits on the parent's answer with the interpreter released, as
     /// any escalate round trip does, and the parent builds it on its kernel build worker, so
@@ -85,35 +80,45 @@ impl PythonGraphicsKernelRequest {
     ) -> Self {
         let build = Arc::new(Mutex::new(GraphicsKernelBuild::Building));
         let answered = Arc::clone(&build);
-        let client = Arc::clone(&helper_process_exchange_client);
         let spawned = std::thread::Builder::new()
             .name("graphics-kernel-build".to_owned())
             .spawn(move || {
-                let built =
-                    crate::python_attached_from_any_thread::attached_from_any_thread(|python| {
-                        client
-                            .registered_graphics_kernel(python, registration.bind(python))
-                            .map_err(|refusal| refusal.to_string())
-                    })
-                    .unwrap_or_else(|| Err("the Python interpreter is shutting down".to_owned()));
-                *locked(&answered) = match built {
-                    Ok((kernel_id, reflected_binding_kinds)) => GraphicsKernelBuild::Built {
-                        kernel_id,
-                        reflected_binding_kinds,
-                    },
-                    Err(words) => GraphicsKernelBuild::Refused(words),
-                };
+                // Everything holding a Python reference is moved in, so it is released while
+                // attached rather than by whichever thread attaches next.
+                let built = attached_from_any_thread(move |python| {
+                    let client = helper_process_exchange_client;
+                    let registration = registration;
+                    client
+                        .registered_graphics_kernel(python, registration.bind(python))
+                        .and_then(|(kernel_id, reflected_binding_kinds)| {
+                            Py::new(
+                                python,
+                                PythonGraphicsKernel {
+                                    kernel_id,
+                                    push_constant_size,
+                                    reflected_binding_kinds,
+                                    helper_process_exchange_client: Arc::clone(&client),
+                                },
+                            )
+                        })
+                        .map(GraphicsKernelBuild::Ready)
+                        .unwrap_or_else(|refusal| {
+                            GraphicsKernelBuild::Refused(refusal.value(python).to_string())
+                        })
+                })
+                .unwrap_or_else(|| {
+                    GraphicsKernelBuild::Refused(
+                        "the Python interpreter is shutting down".to_owned(),
+                    )
+                });
+                *locked(&answered) = built;
             });
         if let Err(failure) = spawned {
             *locked(&build) = GraphicsKernelBuild::Refused(format!(
                 "no thread could be started to build the graphics kernel: {failure}"
             ));
         }
-        Self {
-            build,
-            push_constant_size,
-            helper_process_exchange_client,
-        }
+        Self { build }
     }
 }
 
@@ -124,7 +129,7 @@ impl PythonGraphicsKernelRequest {
     fn state(&self) -> &'static str {
         match &*locked(&self.build) {
             GraphicsKernelBuild::Building => "building",
-            GraphicsKernelBuild::Built { .. } | GraphicsKernelBuild::Ready(_) => "ready",
+            GraphicsKernelBuild::Ready(_) => "ready",
             GraphicsKernelBuild::Refused(_) => "refused",
         }
     }
@@ -140,36 +145,14 @@ impl PythonGraphicsKernelRequest {
 
     /// The kernel, once it is ready: the same object every time.
     fn kernel(&self, python: Python<'_>) -> PyResult<Py<PythonGraphicsKernel>> {
-        let mut build = locked(&self.build);
-        let kernel = match std::mem::replace(&mut *build, GraphicsKernelBuild::Building) {
-            GraphicsKernelBuild::Building => {
-                return Err(GraphicsKernelNotReady::new_err(
-                    "the graphics kernel is still being built; draw with it once `state` is \
-                     \"ready\"",
-                ));
-            }
+        match &*locked(&self.build) {
+            GraphicsKernelBuild::Building => Err(GraphicsKernelNotReady::new_err(
+                "the graphics kernel is still being built; draw with it once `state` is \"ready\"",
+            )),
             GraphicsKernelBuild::Refused(words) => {
-                let refused = GraphicsKernelRefused::new_err(words.clone());
-                *build = GraphicsKernelBuild::Refused(words);
-                return Err(refused);
+                Err(GraphicsKernelRefused::new_err(words.clone()))
             }
-            GraphicsKernelBuild::Ready(kernel) => kernel,
-            GraphicsKernelBuild::Built {
-                kernel_id,
-                reflected_binding_kinds,
-            } => Py::new(
-                python,
-                PythonGraphicsKernel {
-                    kernel_id,
-                    push_constant_size: self.push_constant_size,
-                    reflected_binding_kinds,
-                    helper_process_exchange_client: Arc::clone(
-                        &self.helper_process_exchange_client,
-                    ),
-                },
-            )?,
-        };
-        *build = GraphicsKernelBuild::Ready(kernel.clone_ref(python));
-        Ok(kernel)
+            GraphicsKernelBuild::Ready(kernel) => Ok(kernel.clone_ref(python)),
+        }
     }
 }

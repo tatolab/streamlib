@@ -71,6 +71,15 @@ pub(crate) const ESCALATE_OPS_BUILDING_A_KERNEL: [&str; 2] = [
     ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL,
 ];
 
+/// Whether `request`, a kernel build, registers a kernel the helper's handle
+/// registry counts, which an answer made after the helper was given up on
+/// releases: a compute kernel does; a graphics kernel stays in the context's
+/// kernel cache for its life.
+pub(crate) fn a_build_registers_a_counted_kernel(request: &serde_json::Value) -> bool {
+    request.get("op").and_then(serde_json::Value::as_str)
+        == Some(ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL)
+}
+
 /// Extract `request_id` from a request/response-shaped op. Returns `None`
 /// for fire-and-forget ops ([`EscalateRequest::Log`]), which carry no
 /// correlation token because the host never writes a reply.

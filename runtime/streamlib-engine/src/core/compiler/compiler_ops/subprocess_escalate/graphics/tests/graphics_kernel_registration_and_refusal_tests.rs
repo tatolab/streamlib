@@ -378,3 +378,19 @@ fn a_draw_binding_its_own_colour_target_is_refused() {
     );
     drop(held);
 }
+
+/// A graphics kernel registration as the wire carries it is tagged with the op
+/// the bridge answers on its kernel build worker.
+///
+/// Fail-without-fix: rename the variant's serde tag alone and every graphics
+/// build queues ahead of the frames' draws again, unnoticed.
+#[test]
+fn a_graphics_kernel_registration_is_tagged_with_the_op_built_on_the_kernel_build_worker() {
+    let frame = crate::core::compiler::compiler_ops::subprocess_escalate::envelope_request(
+        EscalateRequest::RegisterGraphicsKernel(make_register_req("r-build", "", "")),
+    );
+    assert_eq!(
+        frame["op"],
+        crate::core::compiler::compiler_ops::subprocess_escalate::ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL
+    );
+}

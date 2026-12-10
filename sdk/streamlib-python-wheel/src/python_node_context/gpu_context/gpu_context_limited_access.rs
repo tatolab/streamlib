@@ -5,7 +5,8 @@
 //! for its whole life.
 
 use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -33,7 +34,7 @@ use crate::python_node_context::{
 };
 use crate::python_node_scope::raised_while_a_frame_runs;
 
-use super::gpu_context_full_access_kernels::GraphicsKernelArguments;
+use super::graphics_kernel_arguments::GraphicsKernelArguments;
 use super::{
     acquire_storage_buffer_through_the_helper_process_exchange,
     acquire_texture_through_the_helper_process_exchange,
@@ -60,6 +61,13 @@ pub(crate) struct PooledGpuFrameClaimHeldByARead(
 #[pyclass(name = "GpuContextLimitedAccess", module = "tatolab.stream", frozen)]
 pub(crate) struct PythonGpuContextLimitedAccess {
     helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
+    /// Each graphics kernel asked for in a frame, by its registration, so asking again hands
+    /// back the same request rather than building it again.
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "only the Linux and macOS builds request kernels")
+    )]
+    graphics_kernel_requests: Mutex<HashMap<String, PythonGraphicsKernelRequest>>,
 }
 
 impl PythonGpuContextLimitedAccess {
@@ -68,6 +76,7 @@ impl PythonGpuContextLimitedAccess {
     ) -> Self {
         Self {
             helper_process_exchange_client,
+            graphics_kernel_requests: Mutex::default(),
         }
     }
 
@@ -380,7 +389,8 @@ impl PythonGpuContextLimitedAccess {
     /// it. The request's `state` reads `"building"`, then `"ready"`, when
     /// `kernel()` hands back a kernel that draws as any other, or `"refused"`,
     /// when `refusal` says why; a frame draws something else until then.
-    /// Asking again with the same arguments builds nothing new.
+    /// Asking again with the same arguments hands back the same request, so a
+    /// frame may ask every time it runs.
     #[pyo3(signature = (
         color_attachment_formats,
         vertex_source = None,
@@ -461,12 +471,20 @@ impl PythonGpuContextLimitedAccess {
         };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
-            let registration = arguments.registration_op(python)?.unbind();
-            return Ok(PythonGraphicsKernelRequest::building(
-                registration,
-                push_constant_size,
-                Arc::clone(exchange_client),
-            ));
+            let registration = arguments.registration_op(python)?;
+            let key = registration.repr()?.to_string();
+            let mut requests = self
+                .graphics_kernel_requests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let request = requests.entry(key).or_insert_with(|| {
+                PythonGraphicsKernelRequest::building(
+                    registration.unbind(),
+                    push_constant_size,
+                    Arc::clone(exchange_client),
+                )
+            });
+            return Ok(request.sharing_the_build_of());
         }
         let _ = (python, arguments);
         Err(gpu_unreachable_from_a_helper_process_error())

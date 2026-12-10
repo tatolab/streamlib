@@ -93,6 +93,7 @@ from ._built_in_nodes import TensorToAudio as TensorToAudio
 from ._built_in_nodes import TensorToTexture as TensorToTexture
 from ._built_in_nodes import TextureFormatConvert as TextureFormatConvert
 from ._built_in_nodes import TextureToTensor as TextureToTensor
+from ._gpu_kernel_request_protocol import GraphicsKernelRequest as GraphicsKernelRequest
 from ._gpu_protocols import AccelerationStructureHandle as AccelerationStructureHandle
 from ._gpu_protocols import ComputeKernel as ComputeKernel
 from ._gpu_protocols import GeometryBuffer as GeometryBuffer
@@ -105,7 +106,6 @@ from ._gpu_surface_protocols import (
 from ._gpu_surface_protocols import GpuSurfaceHandle as GpuSurfaceHandle
 from ._gpu_protocols import GraphicsDrawBatch as GraphicsDrawBatch
 from ._gpu_protocols import GraphicsKernel as GraphicsKernel
-from ._gpu_protocols import GraphicsKernelRequest as GraphicsKernelRequest
 from ._gpu_surface_protocols import IOSurfaceMachPortExport as IOSurfaceMachPortExport
 from ._gpu_protocols import KernelDispatchBatch as KernelDispatchBatch
 from ._gpu_surface_protocols import OpaqueFdAllocationExport as OpaqueFdAllocationExport

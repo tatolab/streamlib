@@ -9,6 +9,8 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use streamlib_scope::{CallRefusedInAFrame, CallTooSlowForAFrame};
 
+use crate::python_node_context::CREATE_GRAPHICS_KERNEL;
+
 create_exception!(
     tatolab.runtime._engine,
     KernelCreatedInAFrame,
@@ -29,14 +31,14 @@ create_exception!(
 );
 
 /// The refusal with its fix written in Python.
-fn python_words_of(refused: &CallRefusedInAFrame) -> String {
+pub(super) fn python_words_of(refused: &CallRefusedInAFrame) -> String {
     let in_a_computed_value = format!(
         "{} = computed(lambda: … {}(…))",
         refused.does.what_it_makes(),
         refused.call
     );
     let words = refused.words_with_the_fix(&in_a_computed_value);
-    if refused.call == "create_graphics_kernel" {
+    if refused.call == CREATE_GRAPHICS_KERNEL {
         return format!(
             "{words}. For a kernel the frame learns it needs as it runs, call \
              `request = ctx.gpu_limited_access.request_graphics_kernel(…)` and draw with \

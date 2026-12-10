@@ -168,26 +168,27 @@ assert request.state == "refused", "reading the refusal leaves it refused"
     );
 }
 
-/// A request dropped while its kernel builds owes the parent nothing.
+/// Asking again in a later frame hands back the same request, so a frame that asks every time
+/// it runs starts one build.
 ///
-/// Fail-without-fix: release the kernel when the request drops and the stand-in parent's release
-/// raises.
+/// Fail-without-fix: build on every ask and the parent is asked to register the kernel once per
+/// frame.
 #[test]
-fn a_request_dropped_while_its_kernel_builds_releases_nothing() {
+fn asking_again_for_the_same_kernel_hands_back_the_same_request_and_builds_once() {
     run_against_a_stand_in_parent(
         r#"
 declared = NodeScopeBeingDeclared()
 declared.declare(lambda: None)
 scope = declared.start()
 
-request = requested_in_a_frame(scope, "dropped")
-del request
+first = requested_in_a_frame(scope, "material")
+again = requested_in_a_frame(scope, "material")
+other = requested_in_a_frame(scope, "another material")
 let_the_build_finish.set()
-deadline = time.monotonic() + 5.0
-while not registered:
-    assert time.monotonic() < deadline
-    time.sleep(0.002)
-time.sleep(0.05)
+run_frames_until(scope, lambda: first.state == "ready" and other.state == "ready")
+assert again.kernel() is first.kernel(), "the same request reads the same kernel"
+assert other.kernel() is not first.kernel()
+assert sorted(label for label, _ in registered) == ["another material", "material"], registered
 "#,
     );
 }
