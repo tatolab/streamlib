@@ -183,20 +183,47 @@ fn a_render_attachment_request_takes_the_modifier_flavor_when_the_probe_has_one(
     );
 }
 
+/// A float picture a node draws, as Scene Render's `scene_linear`, finds no
+/// render-target modifier on NVIDIA; it crosses as OPAQUE_FD, so a Python node
+/// reads it, and stays not importable only where the device cannot export it.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_render_attachment_request_without_a_modifier_stays_not_importable() {
+fn a_render_attachment_request_without_a_modifier_crosses_as_opaque_fd() {
     let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-    assert_eq!(
-        derive_texture_cross_process_importability(
-            TextureFormat::Rgba8Unorm,
-            usage,
-            1,
-            TextureShape::Flat,
-            A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
-        ),
-        TextureCrossProcessImportability::NotImportable,
-    );
+    for format in [TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm] {
+        assert_eq!(
+            derive_texture_cross_process_importability(
+                format,
+                usage,
+                1,
+                TextureShape::Flat,
+                A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
+            ),
+            TextureCrossProcessImportability::OpaqueFd,
+            "{format:?}",
+        );
+    }
+    for device_that_cannot in [
+        TextureExportCapabilitiesOfTheDevice {
+            exports_the_request_as_an_opaque_fd_image: false,
+            ..A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
+        },
+        TextureExportCapabilitiesOfTheDevice {
+            has_the_opaque_fd_image_pool: false,
+            ..A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
+        },
+    ] {
+        assert_eq!(
+            derive_texture_cross_process_importability(
+                TextureFormat::Rgba16Float,
+                usage,
+                1,
+                TextureShape::Flat,
+                device_that_cannot
+            ),
+            TextureCrossProcessImportability::NotImportable,
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
