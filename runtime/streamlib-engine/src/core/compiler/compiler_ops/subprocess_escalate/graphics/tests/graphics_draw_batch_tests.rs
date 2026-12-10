@@ -613,3 +613,153 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
         );
     }
 }
+
+/// A copy a batch records before its draws lands before they read it: the
+/// draw samples the copied seed, not the copy's destination as it arrived.
+#[test]
+fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote: no GPU — skipping");
+        return;
+    };
+    let validation_counts_before = validation_error_count(&sandbox);
+    let registry = EscalateHandleRegistry::new();
+    let halving = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang(
+            "reg-batch-copy-before-halve",
+            HALVE_SAMPLED_INPUT_FRAGMENT_SLANG,
+        ),
+    )
+    .handle_id;
+    let (unused_source, target) =
+        registered_draw_source_and_target(&sandbox, "copy-before-unused", "copy-before-target");
+    let source = registered_texture_with(
+        &sandbox,
+        "copy-before-source",
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC | TextureUsages::COPY_DST,
+    );
+    seed(&sandbox, source.texture(), "copy-before-source");
+    let landing = registered_texture_with(
+        &sandbox,
+        "copy-before-landing",
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+    );
+
+    let mut request = batch_of(
+        "copy-then-draw",
+        vec![sampled_pass_draw_req(
+            "",
+            &halving,
+            "copy-before-landing",
+            "copy-before-target",
+        )],
+    );
+    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
+        batch
+            .copies_before_the_draws
+            .push(EscalateRequestGraphicsBatchCopy {
+                source_surface_id: "copy-before-source".to_string(),
+                destination_surface_id: "copy-before-landing".to_string(),
+            });
+    }
+    let response = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        request,
+    )
+    .expect("must produce a response");
+    assert!(
+        matches!(response, EscalateResponse::Ok(_)),
+        "the batch failed: {response:?}"
+    );
+
+    let rendered = sandbox
+        .escalate(|full| {
+            let readback = full.create_texture_readback(
+                "copy-before-readback",
+                64,
+                64,
+                TextureFormat::Rgba8Unorm,
+            )?;
+            let ticket = readback.submit(
+                target.texture(),
+                crate::core::rhi::TextureSourceLayout::ColorAttachment,
+            )?;
+            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+        })
+        .expect("the target reads back");
+    let halved_seed = SEED_RGBA.map(|channel| channel / 2);
+    for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
+        for (channel, (got, want)) in pixel[..3].iter().zip(&halved_seed[..3]).enumerate() {
+            assert!(
+                got.abs_diff(*want) <= 1,
+                "pixel {pixel_index} channel {channel} is {got}, want {want}: the draw must read \
+                 the copied seed: {pixel:?}"
+            );
+        }
+    }
+    drop((unused_source, source, target, landing));
+    if let Some(before) = validation_counts_before {
+        assert_eq!(
+            validation_error_count(&sandbox),
+            Some(before),
+            "the copy-then-draw batch raised a validation error: a missing or mis-scoped barrier \
+             between the copy and the draw"
+        );
+    }
+}
+
+/// A batch whose copy reads a surface nothing has written, before the batch
+/// or in it, is refused whole, naming the surface.
+#[test]
+fn a_batch_copy_of_a_surface_nothing_wrote_is_refused() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_batch_copy_of_a_surface_nothing_wrote_is_refused: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let unwritten = registered_texture_with(
+        &sandbox,
+        "copy-unwritten-source",
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
+    );
+    let destination = registered_texture_with(
+        &sandbox,
+        "copy-unwritten-destination",
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+    );
+    let mut request = batch_of("copy-nothing", Vec::new());
+    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
+        batch
+            .copies_after_the_draws
+            .push(EscalateRequestGraphicsBatchCopy {
+                source_surface_id: "copy-unwritten-source".to_string(),
+                destination_surface_id: "copy-unwritten-destination".to_string(),
+            });
+    }
+    let response = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        request,
+    )
+    .expect("must produce a response");
+    match response {
+        EscalateResponse::Err(refusal) => assert!(
+            refusal.message.contains("copy-unwritten-source")
+                && refusal.message.contains("never been written"),
+            "the refusal names the unwritten source: {}",
+            refusal.message
+        ),
+        other => panic!("a copy of an unwritten surface was run: {other:?}"),
+    }
+    assert_eq!(
+        published_layout(&sandbox, "copy-unwritten-destination"),
+        streamlib_consumer_rhi::VulkanLayout::UNDEFINED,
+        "nothing was recorded, so the destination keeps the layout it arrived in"
+    );
+    drop((unwritten, destination));
+}

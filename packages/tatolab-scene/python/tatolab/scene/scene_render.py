@@ -571,7 +571,7 @@ def SceneRender(
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
-    card_images = CardImages(ctx.gpu_full_access)
+    card_images = CardImages()
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -934,7 +934,6 @@ def SceneRender(
         # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
         wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
         passes = [
-            *(copy.frame_pass() for copy in card_images.copies),
             *shadows.pass_if_stale(draw_arguments, constants),
             *card_shadows.passes(draw_arguments, constants),
             FramePass(
@@ -975,11 +974,14 @@ def SceneRender(
                 environment_light.backdrop(gpu, view),
             ),
         ]
+        # The depth picture is copied out, not drawn: it is handed on to other processes.
+        depth_out = [(frame_targets[NEARNESS].surface_id, depth_texture)]
         with timed(ctx, "frame passes"):
-            # The depth picture is copied out in the same submission, after the passes: a copy,
-            # not a draw, since it is handed on to other processes, and a texture drawn into may
-            # have no layout another process can import.
-            timed_passes = draw_the_passes(gpu, passes, [(frame_targets[NEARNESS].surface_id, depth_texture)])
+            try:
+                timed_passes = draw_the_passes(gpu, passes, card_images.copies, depth_out)
+            except BaseException:
+                card_images.undo_this_landing()
+                raise
         shadows.drawn()
         finish.drawn()
         report_the_passes(ctx, timed_passes)

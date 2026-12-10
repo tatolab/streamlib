@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The live images a Scene Render's camera cards show: each image slot's video, mask and depth
-frames copied into textures the node owns, as draws in the frame's own submission, and which
-camera card draws from which slot.
+frames copied into textures the node owns, in the frame's own submission ahead of its passes,
+and which camera card draws from which slot.
 
 A mask comes from a model that reads the same video frame, so it arrives after that frame. A
 slot keeps its newest video frames and shows the one its newest mask was found in, so the mask
@@ -18,7 +18,6 @@ from typing import Any, Callable
 from tatolab.stream import NodeOutputTextureRing
 
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
-from .scene_render_copies import CopyInTheFrame, create_copy_kernel
 
 #: A camera card's images, as the nodes that make them write them: its video, its mask and
 #: its depth picture.
@@ -27,8 +26,7 @@ CARD_MASK_FORMAT = "r8_unorm"
 CARD_DEPTH_FORMAT = "r32_float"
 CARD_IMAGE_FORMATS = (CARD_VIDEO_FORMAT, CARD_MASK_FORMAT, CARD_DEPTH_FORMAT)
 CARD_IMAGE_KINDS = ("video", "mask", "depth")
-#: Drawn into by the copy that lands a frame, and read by the passes.
-CARD_IMAGE_USAGE = ["render_attachment", "texture_binding"]
+CARD_IMAGE_USAGE = ["texture_binding"]
 
 #: How many of a slot's newest video frames are kept for its mask to catch up with: a person
 #: mask arrives a frame or a few after its video frame, and a slower model only further behind.
@@ -46,12 +44,12 @@ class HeldVideoFrame:
 
 
 def video_frame_its_mask_was_found_in(
-    held: "deque[HeldVideoFrame | None]", mask_timestamp_ns: "int | None"
+    held: "deque[HeldVideoFrame]", mask_timestamp_ns: "int | None"
 ) -> Any:
     """The texture a slot shows out of the frames in `held`, or None where it holds none: the
     frame its newest mask was found in, or where Scene Render did not read that frame, the one
     nearest it in time, the earlier of two as near. Without a mask, the newest frame."""
-    frames = [frame for frame in held if frame is not None]
+    frames = list(held)
     if not frames:
         return None
     if mask_timestamp_ns is None:
@@ -64,18 +62,12 @@ class CardImages:
     stand-ins bound where a slot has none: an empty video, a mask that shows everything and a
     depth picture that is all far."""
 
-    def __init__(self, gpu_full: Any) -> None:
-        # One copy kernel for each slot's video, mask and depth, since a kernel is drawn once in
-        # a submission.
-        self._copy_kernels = [
-            [
-                create_copy_kernel(gpu_full, image_format, f"scene-render-card-copy-{slot}-{kind}")
-                for image_format, kind in zip(CARD_IMAGE_FORMATS, CARD_IMAGE_KINDS)
-            ]
-            for slot in range(CARD_IMAGE_SLOTS)
-        ]
-        self.copies: "list[CopyInTheFrame]" = []
-        """The copies this frame draws first in its submission, landing each newest frame."""
+    def __init__(self) -> None:
+        self.copies: "list[tuple[str, Any]]" = []
+        """This frame's copies, each `(frame surface id, landing texture)`, which its submission
+        runs ahead of its passes."""
+        # The slots as they stood before this frame's landing, put back if its submission fails.
+        self._before_this_landing: "tuple[Any, ...] | None" = None
         self._rings = [
             [
                 NodeOutputTextureRing(
@@ -87,9 +79,9 @@ class CardImages:
         ]
         self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         # Each slot's video frames, one for each texture its video ring last handed out, oldest
-        # first. The ring never hands out a texture
-        # newer than the oldest one here, so each stays as it was copied while it is held.
-        self._held_videos: "list[deque[HeldVideoFrame | None]]" = [
+        # first. The ring never hands out a texture newer than the oldest one here, so each stays
+        # as it was copied while it is held.
+        self._held_videos: "list[deque[HeldVideoFrame]]" = [
             deque(maxlen=CARD_VIDEO_FRAMES_HELD) for _ in range(CARD_IMAGE_SLOTS)
         ]
         self._newest_mask_timestamps_ns: "list[int | None]" = [None] * CARD_IMAGE_SLOTS
@@ -117,11 +109,18 @@ class CardImages:
 
     def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
         """Take each slot's newest frames into a texture of its ring, as `copies` this frame's
-        submission draws, and forget the frames of a slot no element holds or whose element
-        names another card. Returns why each frame the GPU refused a texture for was skipped;
-        the slot keeps the frame before it."""
+        submission runs ahead of its passes, and forget the frames of a slot no element holds or
+        whose element names another card. Returns why each frame the GPU refused a texture for
+        was skipped; the slot keeps the frame before it. A submission that fails puts the slots
+        back with `undo_this_landing`."""
         refused: "list[str]" = []
         self.copies = []
+        self._before_this_landing = (
+            [list(newest) for newest in self._newest],
+            [deque(held, maxlen=CARD_VIDEO_FRAMES_HELD) for held in self._held_videos],
+            list(self._newest_mask_timestamps_ns),
+            list(self._landed_for),
+        )
         for slot in range(CARD_IMAGE_SLOTS):
             element = elements[slot] if slot < len(elements) else None
             prim = element.prim if element is not None else None
@@ -137,7 +136,7 @@ class CardImages:
                 if frame is None:
                     continue
                 if index == 0 and any(
-                    (each.width, each.height) != (frame.width, frame.height) for each in held if each is not None
+                    (each.width, each.height) != (frame.width, frame.height) for each in held
                 ):
                     # The ring replaces its textures with ones the new size.
                     held.clear()
@@ -147,16 +146,7 @@ class CardImages:
                 except RuntimeError as refusal:
                     refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
                     continue
-                self.copies.append(
-                    CopyInTheFrame(
-                        # Unnamed: its few microseconds report no timing of their own.
-                        "",
-                        frame.surface_id,
-                        landing,
-                        (frame.width, frame.height),
-                        self._copy_kernels[slot][index],
-                    )
-                )
+                self.copies.append((frame.surface_id, landing))
                 self._newest[slot][index] = landing
                 if index == 0:
                     held.append(HeldVideoFrame(frame.timestamp_ns, frame.width, frame.height, landing))
@@ -166,6 +156,17 @@ class CardImages:
             if shown is not None:
                 self._newest[slot][0] = shown
         return refused
+
+    def undo_this_landing(self) -> None:
+        """Put the slots back as they stood before this frame's landing, when the submission
+        holding its copies failed: no slot keeps a frame whose texture missed its copy."""
+        if self._before_this_landing is None:
+            return
+        newest, held_videos, mask_timestamps_ns, landed_for = self._before_this_landing
+        self._newest, self._held_videos = newest, held_videos
+        self._newest_mask_timestamps_ns, self._landed_for = mask_timestamps_ns, landed_for
+        self._before_this_landing = None
+        self.copies = []
 
     def has_video(self, slot: int) -> bool:
         return self._newest[slot][0] is not None

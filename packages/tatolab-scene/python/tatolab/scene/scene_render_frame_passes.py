@@ -239,12 +239,17 @@ def tone_map_pass(
 
 
 def draw_the_passes(
-    gpu: Any, passes: Sequence[FramePass], copies_after: "Sequence[tuple[Any, Any]]" = ()
+    gpu: Any,
+    passes: Sequence[FramePass],
+    copies_before: "Sequence[tuple[Any, Any]]" = (),
+    copies_after: "Sequence[tuple[Any, Any]]" = (),
 ) -> "list[tuple[str, float]]":
-    """Draw `passes` in order as one submission, then copy each `(source, destination)` of
-    `copies_after` in the same submission, handing back how long the GPU spent on each pass, by
-    its name; nothing where the GPU's queue writes no timestamps."""
+    """Draw `passes` in order as one submission, with each `(source, destination)` of
+    `copies_before` copied ahead of them and of `copies_after` after them, handing back how long
+    the GPU spent on each pass, by its name; nothing where the GPU's queue writes no timestamps."""
     with gpu.graphics_draw_batch() as frame:
+        for source, destination in copies_before:
+            frame.copy_before_the_draws(source, destination)
         for each in passes:
             frame.draw(each.kernel, **each.arguments)
         for source, destination in copies_after:
@@ -257,12 +262,9 @@ def draw_the_passes(
 
 def report_the_passes(ctx: RuntimeContextLimitedAccess, timed: "list[tuple[str, float]]") -> None:
     """Report each pass's GPU time as a timing under its name, the times of passes of one name
-    added together, and nothing for a pass of no name."""
+    added together."""
     totals: "dict[str, float]" = {}
     for name, milliseconds in timed:
-        if not name:
-            # A pass of no name reports no timing of its own, as a node reports at most 16.
-            continue
         totals[name] = totals.get(name, 0.0) + milliseconds
     for name, milliseconds in totals.items():
         ctx.report_timing(name, milliseconds)

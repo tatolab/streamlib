@@ -215,6 +215,56 @@ mod tests {
         gpu.device().create_texture(&desc).ok()
     }
 
+    /// Only a flat colour texture may be imported by another process, so a
+    /// batch publishes the layout of that one alone to the surface store.
+    #[test]
+    fn only_a_flat_colour_texture_may_cross_a_process() {
+        let Ok(gpu) = GpuContext::init_for_platform() else {
+            println!("Skipping - no GPU device available");
+            return;
+        };
+        let registration_of = |desc: TextureDescriptor<'_>| {
+            TextureRegistration::new(
+                gpu.device().create_texture(&desc).expect("a texture"),
+                VulkanLayout::UNDEFINED,
+            )
+        };
+        let flat = registration_of(
+            TextureDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
+                .with_usage(TextureUsages::TEXTURE_BINDING),
+        );
+        // The pool allocates a mip chain device-local, where it can have levels.
+        let mip_chain_held = gpu
+            .acquire_texture(
+                &crate::core::context::TexturePoolDescriptor::new(
+                    64,
+                    64,
+                    TextureFormat::Rgba8Unorm,
+                )
+                .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT)
+                .with_mip_level_count(4),
+            )
+            .expect("a mip chain");
+        let mip_chain =
+            TextureRegistration::new(mip_chain_held.texture().clone(), VulkanLayout::UNDEFINED);
+        let depth = registration_of(
+            TextureDescriptor::new(64, 64, TextureFormat::Depth32Float)
+                .with_usage(TextureUsages::RENDER_ATTACHMENT),
+        );
+        assert!(
+            flat.may_cross_a_process(),
+            "a flat colour texture may be imported"
+        );
+        assert!(
+            !mip_chain.may_cross_a_process(),
+            "a mip chain stays in its process"
+        );
+        assert!(
+            !depth.may_cross_a_process(),
+            "a depth texture stays in its process"
+        );
+    }
+
     #[test]
     fn current_layout_round_trip() {
         let Some(texture) = fresh_texture() else {

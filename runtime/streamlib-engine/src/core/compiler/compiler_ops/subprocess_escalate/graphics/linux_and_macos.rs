@@ -17,14 +17,15 @@ use super::geometry_buffers::resolve_and_check_the_geometry_of_one_draw;
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGraphicsBindingKind, EscalateRequestRegisterGraphicsKernel,
-    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawBatch,
-    EscalateRequestRunGraphicsDrawDrawKind,
+    EscalateGraphicsBindingKind, EscalateRequestGraphicsBatchCopy,
+    EscalateRequestRegisterGraphicsKernel, EscalateRequestRunGraphicsDraw,
+    EscalateRequestRunGraphicsDrawBatch, EscalateRequestRunGraphicsDrawDrawKind,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
+use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::core::context::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
     BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,
@@ -313,8 +314,12 @@ struct GraphicsBatchDrawn {
 /// can also wait out another helper's batch ahead of this one; a refill is a
 /// change of geometry, not per-frame work, and nothing takes the recorder
 /// before a geometry hold, so the order cannot deadlock.
-use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
-
+///
+/// The batch's copies are resolved before anything is recorded, so a refused
+/// copy refuses the batch whole, and are held until the wait returns, which
+/// keeps both sides of each alive while the GPU runs it. Every texture a copy
+/// or a draw names resolves through one `TexturesResolvedOnce`, so a surface
+/// both name is one image the recording tracks.
 fn draw_the_graphics_batch(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
@@ -326,6 +331,18 @@ fn draw_the_graphics_batch(
     let mut batch = Vec::with_capacity(req.draws.len());
     let mut bound_surfaces: Vec<(String, TextureRegistration)> = Vec::new();
     let mut textures_resolved = TexturesResolvedOnce::default();
+    let copies_before = resolve_the_batchs_copies(
+        host_gpu_context,
+        &mut textures_resolved,
+        &req.copies_before_the_draws,
+        "before this batch's draws",
+    )?;
+    let copies_after = resolve_the_batchs_copies(
+        host_gpu_context,
+        &mut textures_resolved,
+        &req.copies_after_the_draws,
+        "after this batch's draws",
+    )?;
     for (index, draw) in req.draws.iter().enumerate() {
         let in_this_batch = |e: Error| {
             if req.draws.len() == 1 {
@@ -345,28 +362,20 @@ fn draw_the_graphics_batch(
         .map_err(in_this_batch)?;
         batch.push(resolved);
     }
-    // Resolved before anything is recorded, so a refused copy refuses the batch whole; held
-    // until the wait returns, which keeps both sides of each copy alive while the GPU runs it.
-    let copies = req
-        .copies_after_the_draws
-        .iter()
-        .enumerate()
-        .map(|(index, copy)| {
-            host_gpu_context
-                .resolve_a_surface_copy(&copy.source_surface_id, &copy.destination_surface_id)
-                .map_err(|e| Error::GpuError(format!("copy {index} after this batch's draws: {e}")))
-        })
-        .collect::<crate::core::error::Result<Vec<_>>>()?;
-    let gpu_time_of_each_draw =
-        host_gpu_context.draw_graphics_kernel_batch_then_copy(&batch, &copies)?;
+    let gpu_time_of_each_draw = host_gpu_context.draw_graphics_kernel_batch_with_copies(
+        &copies_before,
+        &batch,
+        &copies_after,
+    )?;
     drop(geometry_held_with_index_bytes_kept_on_the_host);
     bound_surfaces.extend(
-        copies
+        copies_before
             .iter()
+            .chain(&copies_after)
             .filter_map(ResolvedSurfaceCopy::destination_texture)
             .map(|(surface_id, registration)| (surface_id.to_owned(), registration.clone())),
     );
-    drop(copies);
+    drop((copies_before, copies_after));
     Ok(GraphicsBatchDrawn {
         texture_layouts_after_the_run: publish_bound_surface_layouts_to_surface_share(
             host_gpu_context.surface_store(),
@@ -374,6 +383,33 @@ fn draw_the_graphics_batch(
         ),
         gpu_time_of_each_draw,
     })
+}
+
+/// Resolve each of `copies`, its textures through `textures_resolved`, which
+/// the batch's draws resolve theirs through too; a refusal names the copy and
+/// `where_` it runs.
+fn resolve_the_batchs_copies<'a>(
+    host_gpu_context: &crate::core::context::GpuContext,
+    textures_resolved: &mut TexturesResolvedOnce,
+    copies: &'a [EscalateRequestGraphicsBatchCopy],
+    where_: &str,
+) -> crate::core::error::Result<Vec<ResolvedSurfaceCopy<'a>>> {
+    let mut resolved_copies = Vec::with_capacity(copies.len());
+    for (index, copy) in copies.iter().enumerate() {
+        let in_this_batch = |e: crate::core::error::Error| {
+            crate::core::error::Error::GpuError(format!("copy {index} {where_}: {e}"))
+        };
+        let mut resolved = host_gpu_context
+            .resolve_a_surface_copy(&copy.source_surface_id, &copy.destination_surface_id)
+            .map_err(in_this_batch)?;
+        resolved
+            .share_texture_registrations(|surface_id| {
+                textures_resolved.resolve(host_gpu_context, surface_id)
+            })
+            .map_err(in_this_batch)?;
+        resolved_copies.push(resolved);
+    }
+    Ok(resolved_copies)
 }
 
 /// Resolve one draw of a batch: its kernel, every named binding, its geometry

@@ -792,9 +792,15 @@ pub(crate) struct EscalateRequestRunGraphicsDrawBatch {
     /// a surface-to-surface copy of one format and extent, refused as
     /// `copy_surface_to_surface` refuses one, except that its source may be a
     /// surface only this batch's draws write. Empty when the batch copies
-    /// nothing.
+    /// nothing after its draws.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) copies_after_the_draws: Vec<EscalateRequestGraphicsBatchCopy>,
+
+    /// Copies recorded ahead of every draw, in order, in the same submission,
+    /// as `copies_after_the_draws` takes them: a draw reads what one of them
+    /// wrote. Empty when the batch copies nothing before its draws.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) copies_before_the_draws: Vec<EscalateRequestGraphicsBatchCopy>,
 
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,

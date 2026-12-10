@@ -160,6 +160,7 @@ class GraphicsDrawBatchStandIn:
         self.gpu = gpu
         self.batches = gpu.batches
         self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
+        self.copies_before: "list[tuple[Any, Any]]" = []
         self.copies_after: "list[tuple[Any, Any]]" = []
         self.gpu_time_of_each_draw_ms: "list[float] | None" = None
 
@@ -170,26 +171,26 @@ class GraphicsDrawBatchStandIn:
         assert all(kernel is not drawn for drawn, _ in self.recorded), "one kernel twice in a batch"
         self.recorded.append((kernel, arguments))
 
+    def copy_before_the_draws(self, source: Any, destination: Any) -> None:
+        self.copies_before.append((source, destination))
+
     def copy_after_the_draws(self, source: Any, destination: Any) -> None:
         self.copies_after.append((source, destination))
 
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
-        if self.gpu.refusing == "batch":
-            self.gpu.refusing = None
-            raise RuntimeError("the GPU refused the batch")
+        # As the engine, every copy is checked before anything is recorded: a refused one, or a
+        # refused batch, runs no draw and no copy.
+        copies = self.copies_before or self.copies_after
+        if self.gpu.refusing == "batch" or (self.gpu.refusing == "copy" and copies):
+            refused, self.gpu.refusing = self.gpu.refusing, None
+            raise RuntimeError(f"the GPU refused the {refused}")
+        for source, destination in self.copies_before:
+            self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
         for kernel, arguments in self.recorded:
             kernel.draw(**arguments)
-            copied = arguments["bindings"].get("copied_picture")
-            if copied is not None:
-                # A copy drawn in the batch, as `copy_surface_to_surface` would have made it.
-                (target,) = arguments["color_targets"]
-                source = getattr(copied, "surface_id", copied)
-                self.gpu.copies.append((source, target))
-                target.copied_from = source
         for source, destination in self.copies_after:
-            # A copy after the draws, as `copy_surface_to_surface` would have made it.
             self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
         self.batches.append([kernel for kernel, _ in self.recorded])
         self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)

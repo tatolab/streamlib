@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
+use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 
 /// One draw inside a batched recording, every surface it names already
 /// resolved to a registration or a buffer.
@@ -188,20 +190,23 @@ impl GpuContext {
         &self,
         batch: &[BatchedGraphicsKernelDraw],
     ) -> Result<Option<Vec<std::time::Duration>>> {
-        self.draw_graphics_kernel_batch_then_copy(batch, &[])
+        self.draw_graphics_kernel_batch_with_copies(&[], batch, &[])
     }
 
-    /// [`Self::draw_graphics_kernel_batch`], then `copies` recorded in the
-    /// same recording after every draw, in order: one submission and one wait
-    /// for the draws and the copies alike. A copy reads what the draws left in
-    /// its source; its time is no draw's, so it adds no GPU time of its own.
+    /// [`Self::draw_graphics_kernel_batch`], with `copies_before` recorded in
+    /// the same recording ahead of every draw and `copies_after` after every
+    /// draw, each in order: one submission and one wait for the copies and the
+    /// draws alike. A draw reads what a copy before it wrote, and a copy after
+    /// the draws reads what they left; a copy's time is no draw's, so it adds
+    /// no GPU time of its own.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn draw_graphics_kernel_batch_then_copy(
+    pub(crate) fn draw_graphics_kernel_batch_with_copies(
         &self,
+        copies_before: &[ResolvedSurfaceCopy<'_>],
         batch: &[BatchedGraphicsKernelDraw],
-        copies: &[crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy<'_>],
+        copies_after: &[ResolvedSurfaceCopy<'_>],
     ) -> Result<Option<Vec<std::time::Duration>>> {
-        if batch.is_empty() && copies.is_empty() {
+        if copies_before.is_empty() && batch.is_empty() && copies_after.is_empty() {
             return Ok(Some(Vec::new()));
         }
         for (index, draw) in batch.iter().enumerate() {
@@ -228,28 +233,24 @@ impl GpuContext {
             }
         };
         recorder.begin()?;
-        let mut layout_each_image_landed_in = Self::record_graphics_kernel_batch(recorder, batch)
+        let mut layout_each_image_landed_in = HashMap::new();
+        let mut copied_layouts = Vec::with_capacity(copies_before.len() + copies_after.len());
+        Self::record_copies_in_a_batch(
+            recorder,
+            copies_before,
+            "before this batch's draws",
+            &mut layout_each_image_landed_in,
+            &mut copied_layouts,
+        )?;
+        Self::record_graphics_kernel_batch(recorder, batch, &mut layout_each_image_landed_in)
             .inspect_err(|_| recorder.abort_recording())?;
-        let mut copied_layouts = Vec::with_capacity(copies.len());
-        for (copy_index, copy) in copies.iter().enumerate() {
-            let settled = copy
-                .record_after_the_draws(recorder, &|registration| {
-                    let image = registration.texture().vulkan_inner().image()?;
-                    layout_each_image_landed_in.get(&image).copied()
-                })
-                .inspect_err(|_| recorder.abort_recording())
-                .map_err(|refusal| {
-                    Error::GpuError(format!(
-                        "copy {copy_index} after this batch's draws: {refusal}"
-                    ))
-                })?;
-            if let Some(settled) = settled {
-                if let Some(image) = settled.registration.texture().vulkan_inner().image() {
-                    layout_each_image_landed_in.insert(image, settled.settled_layout);
-                }
-                copied_layouts.push(settled);
-            }
-        }
+        Self::record_copies_in_a_batch(
+            recorder,
+            copies_after,
+            "after this batch's draws",
+            &mut layout_each_image_landed_in,
+            &mut copied_layouts,
+        )?;
         recorder.submit()?;
         for settled in &copied_layouts {
             settled.registration.update_layout(settled.settled_layout);
@@ -307,6 +308,38 @@ impl GpuContext {
         self.graphics_draw_recorder.lock()
     }
 
+    /// Record `copies` into a batch's recording, each texture found where the
+    /// recording has left its image so far, folding each destination's
+    /// settled layout into `layout_during_recording` and `copied_layouts`.
+    /// Aborts the recording on a refusal, which names the copy and `where_`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn record_copies_in_a_batch(
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        copies: &[ResolvedSurfaceCopy<'_>],
+        where_: &str,
+        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
+        copied_layouts: &mut Vec<TextureLayoutSettledByThisCopy>,
+    ) -> Result<()> {
+        for (copy_index, copy) in copies.iter().enumerate() {
+            let settled = copy
+                .record_in_a_batch(recorder, &|registration| {
+                    let image = registration.texture().vulkan_inner().image()?;
+                    layout_during_recording.get(&image).copied()
+                })
+                .inspect_err(|_| recorder.abort_recording())
+                .map_err(|refusal| {
+                    Error::GpuError(format!("copy {copy_index} {where_}: {refusal}"))
+                })?;
+            if let Some(settled) = settled {
+                if let Some(image) = settled.registration.texture().vulkan_inner().image() {
+                    layout_during_recording.insert(image, settled.settled_layout);
+                }
+                copied_layouts.push(settled);
+            }
+        }
+        Ok(())
+    }
+
     /// The recording half of [`Self::draw_graphics_kernel_batch`], split out
     /// so every failure funnels through one `abort_recording`. Returns the
     /// layout each texture's image ends the recording in. A refusal in a batch
@@ -315,16 +348,15 @@ impl GpuContext {
     fn record_graphics_kernel_batch(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         batch: &[BatchedGraphicsKernelDraw],
-    ) -> Result<HashMap<vulkanalia::vk::Image, VulkanLayout>> {
-        let mut layout_during_recording: HashMap<vulkanalia::vk::Image, VulkanLayout> =
-            HashMap::new();
+        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
+    ) -> Result<()> {
         for (draw_index, draw) in batch.iter().enumerate() {
             let an_earlier_draw_recorded = draw_index > 0;
             Self::record_one_graphics_draw(
                 recorder,
                 draw,
                 an_earlier_draw_recorded,
-                &mut layout_during_recording,
+                layout_during_recording,
             )
             .map_err(|refusal| {
                 if batch.len() == 1 {
@@ -335,7 +367,7 @@ impl GpuContext {
             })?;
             recorder.record_a_gpu_timestamp_mark();
         }
-        Ok(layout_during_recording)
+        Ok(())
     }
 
     /// Record `draw`'s input barriers, its staged state and its pass, with

@@ -225,6 +225,7 @@ fn batch_of_one(run: DrawRequest) -> EscalateRequest {
         request_id: run.request_id,
         draws: vec![run.wire_draw],
         copies_after_the_draws: Vec::new(),
+        copies_before_the_draws: Vec::new(),
     })
 }
 
@@ -234,6 +235,7 @@ fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
         request_id: request_id.to_string(),
         draws: draws.into_iter().map(|run| run.wire_draw).collect(),
         copies_after_the_draws: Vec::new(),
+        copies_before_the_draws: Vec::new(),
     })
 }
 

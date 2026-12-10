@@ -183,8 +183,8 @@ fn refuse_a_pair_whose_pixels_differ(
     Ok(())
 }
 
-/// The layout a draw batch's draws left each texture's image in so far,
-/// where they did; `None` for a recording of the copy alone.
+/// The layout a draw batch's recording left each texture's image in so
+/// far, where it did; `None` for a recording of the copy alone.
 type LayoutsDuringTheRecording<'a> =
     Option<&'a dyn Fn(&TextureRegistration) -> Option<VulkanLayout>>;
 
@@ -386,19 +386,48 @@ impl ResolvedSurfaceCopy<'_> {
         }
     }
 
-    /// Record the copy after a draw batch's draws, each texture it names
-    /// found where `layout_left_by_the_draws` says the draws left its image,
-    /// where they did; answers the destination texture's settled layout.
-    pub(crate) fn record_after_the_draws(
+    /// Take each texture side's registration from `registration_of`, which a
+    /// draw batch resolves each surface through once, so a surface a copy and
+    /// a draw both name is one image whose layout the recording tracks.
+    pub(crate) fn share_texture_registrations(
+        &mut self,
+        mut registration_of: impl FnMut(&str) -> Result<TextureRegistration>,
+    ) -> Result<()> {
+        for endpoint in [&mut self.source, &mut self.destination] {
+            if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &mut endpoint.backing {
+                *registration = registration_of(endpoint.surface_id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Record the copy in a draw batch's recording, each texture it names
+    /// found where `layout_so_far` says the recording left its image, where
+    /// it did; answers the destination texture's settled layout. Refuses a
+    /// source texture nothing has written, before the batch or in it.
+    pub(crate) fn record_in_a_batch(
         &self,
         recorder: &mut RhiCommandRecorder,
-        layout_left_by_the_draws: &dyn Fn(&TextureRegistration) -> Option<VulkanLayout>,
+        layout_so_far: &dyn Fn(&TextureRegistration) -> Option<VulkanLayout>,
     ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
+        if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &self.source.backing
+            && layout_of(
+                registration,
+                registration.layout_a_reader_barriers_from(),
+                Some(layout_so_far),
+            ) == VulkanLayout::UNDEFINED
+        {
+            return Err(Error::GpuError(format!(
+                "surface {} has never been written, before this batch or in it, so it holds no \
+                 pixels to copy",
+                self.source.surface_id
+            )));
+        }
         record_surface_to_surface_copy(
             recorder,
             &self.source,
             &self.destination,
-            Some(layout_left_by_the_draws),
+            Some(layout_so_far),
         )
     }
 }

@@ -118,17 +118,39 @@ def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names
     assert colour_kernel.draws[-1]["bindings"]["card_video_0"] is copied["guest-video"]
 
 
-def test_a_cards_frames_are_copied_in_by_draws_first_in_the_frames_one_batch(tmp_path: Path):
+def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batch(tmp_path: Path):
     cards = ValueInput([CardElement("/World/Guest", video=Frame("guest-video"), mask=Frame("guest-mask"))])
     each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
     states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
     each_frame(ctx)
 
-    (batch,) = ctx.gpu_limited_access.batches
-    copy_labels = [kernel.arguments["label"] for kernel in batch[:2]]
-    assert copy_labels == ["scene-render-card-copy-0-video", "scene-render-card-copy-0-mask"]
-    assert all(not kernel.arguments["label"].startswith("scene-render-card-copy") for kernel in batch[2:])
-    assert [source for source, _ in ctx.gpu_limited_access.copies][:2] == ["guest-video", "guest-mask"]
+    assert len(ctx.gpu_limited_access.batches) == 1, "the copies ride in the frame's one batch"
+    copied = [source for source, _ in ctx.gpu_limited_access.copies]
+    assert copied[:2] == ["guest-video", "guest-mask"], "the cards' frames are copied in first"
+    assert copied[-1] != "guest-video", "and the depth picture is copied out last"
+
+
+def test_a_refused_batch_leaves_no_card_frame_held_whose_texture_missed_its_copy(tmp_path: Path):
+    video = Frame("video-1")
+    cards = ValueInput([CardElement("/World/Guest", video=video)])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    colour_kernel = ctx.gpu_full_access.kernels[0]
+    shown_first = colour_kernel.draws[-1]["bindings"]["card_video_0"]
+    assert shown_first.copied_from == "video-1"
+
+    cards.value = [CardElement("/World/Guest", video=Frame("video-2"))]
+    ctx.gpu_limited_access.refusing = "batch"
+    with pytest.raises(RuntimeError):
+        each_frame(ctx)
+    cards.value = [CardElement("/World/Guest")]
+    each_frame(ctx)
+
+    shown = colour_kernel.draws[-1]["bindings"]["card_video_0"]
+    assert shown is shown_first and shown.copied_from == "video-1", (
+        "the frame whose batch was refused is not shown: its texture never received it"
+    )
 
 
 def test_an_element_naming_no_camera_card_is_warned_of_once_and_draws_nothing(
