@@ -10,66 +10,6 @@ from tatolab.stream import Color, Texture, node
 
 @node.meta(
     category="Color",
-    description="Brightness, contrast, gamma and opacity in one node. Brightness adds, contrast multiplies around mid grey.",
-)
-@node.shader(
-    """
-float4 Level(ImageInput image, float brightness, float contrast, float gamma, float opacity)
-{
-    float3 color = (image.pixel.rgb - 0.5) * contrast + 0.5 + brightness;
-    color = pow(saturate(color), 1.0 / max(gamma, 0.001));
-    return float4(color, image.pixel.a * saturate(opacity));
-}
-""",
-)
-def Level(  # noqa: N802
-    image: Texture,
-    brightness: float = 0.0,
-    contrast: float = 1.0,
-    gamma: float = 1.0,
-    opacity: float = 1.0,
-) -> Texture: ...
-
-
-@node.meta(
-    category="Color",
-    description="Shift hue around the colour wheel (0 to 1 is one full turn) and scale saturation and brightness.",
-)
-@node.shader(
-    """
-float3 HsvAdjust_rgb_to_hsv(float3 color)
-{
-    float4 k = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-    float4 p = lerp(float4(color.bg, k.wz), float4(color.gb, k.xy), step(color.b, color.g));
-    float4 q = lerp(float4(p.xyw, color.r), float4(color.r, p.yzx), step(p.x, color.r));
-    float d = q.x - min(q.w, q.y);
-    float e = 1.0e-10;
-    return float3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
-}
-
-float3 HsvAdjust_hsv_to_rgb(float3 hsv)
-{
-    float3 p = abs(frac(hsv.xxx + float3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
-    return hsv.z * lerp(float3(1.0, 1.0, 1.0), saturate(p - 1.0), hsv.y);
-}
-
-float4 HsvAdjust(ImageInput image, float hue_shift, float saturation, float value)
-{
-    float3 hsv = HsvAdjust_rgb_to_hsv(image.pixel.rgb);
-    hsv.x = frac(hsv.x + hue_shift);
-    hsv.y = saturate(hsv.y * saturation);
-    hsv.z = saturate(hsv.z * value);
-    return float4(HsvAdjust_hsv_to_rgb(hsv), image.pixel.a);
-}
-""",
-)
-def HsvAdjust(  # noqa: N802
-    image: Texture, hue_shift: float = 0.0, saturation: float = 1.0, value: float = 1.0
-) -> Texture: ...
-
-
-@node.meta(
-    category="Color",
     description="Flip every colour to its opposite, like a film negative. Amount fades the effect in.",
 )
 @node.shader(
@@ -121,26 +61,6 @@ def Threshold(  # noqa: N802
 
 @node.meta(
     category="Color",
-    description="Multiply a picture by a colour, like a coloured gel over a light. Amount and the colour's alpha fade the effect in.",
-)
-@node.shader(
-    """
-float4 Tint(ImageInput image, float4 color, float amount)
-{
-    float3 tinted = image.pixel.rgb * color.rgb;
-    return float4(lerp(image.pixel.rgb, tinted, saturate(amount) * saturate(color.a)), image.pixel.a);
-}
-""",
-)
-def Tint(  # noqa: N802
-    image: Texture,
-    color: Color = Color(1.0, 0.5, 0.2, 1.0),
-    amount: float = 1.0,
-) -> Texture: ...
-
-
-@node.meta(
-    category="Color",
     description="Recolour a picture with two colours: one for the shadows, one for the highlights.",
 )
 @node.shader(
@@ -176,17 +96,32 @@ float4 Posterize(ImageInput image, float levels)
 def Posterize(image: Texture, levels: float = 4.0) -> Texture: ...  # noqa: N802
 
 
-@node.meta(
-    category="Color",
-    description="Recolour a picture through a gradient: dark pixels take the gradient's left edge, bright ones its right.",
-)
-@node.shader(
-    """
-float4 Lookup(ImageInput image, ImageInput gradient)
-{
-    float luma = dot(image.pixel.rgb, float3(0.2126, 0.7152, 0.0722));
-    return float4(gradient.sample(float2(saturate(luma), 0.5)).rgb, image.pixel.a);
+#: Each node this module once declared and retired, with what does its work now: the colour
+#: system is OpenColorIO's, through Colour Grade and Colour transform.
+RETIRED_NODES = {
+    "Level": (
+        "use Colour Grade: its `exposure` or `gain` brighten, and its `contrast` and `gamma` "
+        "shape the tones; for a flat colour, use Solid colour, and for opacity, a Composite node"
+    ),
+    "HsvAdjust": (
+        "use Colour Grade: its `saturation` scales saturation, and its `gain` scales brightness "
+        "as HSV adjust's `value` did; its `temperature` and `tint` move colour, and a hue shift "
+        "has no replacement"
+    ),
+    "Tint": (
+        "use Colour Grade's `temperature` and `tint` to warm, cool or tint a picture, or Duotone "
+        "to recolour it with two colours"
+    ),
+    "Lookup": (
+        "use Colour Grade's `look`, a look-up table file such as a .cube, or Duotone to recolour "
+        "a picture by its brightness"
+    ),
 }
-""",
-)
-def Lookup(image: Texture, gradient: Texture) -> Texture: ...  # noqa: N802
+
+
+def __getattr__(name: str) -> object:
+    """Refuse a retired node by name, saying what replaced it, as a project saved with it names
+    it."""
+    if name in RETIRED_NODES:
+        raise AttributeError(f"core_nodes.color:{name} was retired: {RETIRED_NODES[name]}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

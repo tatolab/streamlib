@@ -833,3 +833,26 @@ def test_importing_the_bootstrap_leaves_the_import_path_alone():
     assert importing.returncode == 0, importing.stderr
 
 
+
+
+RETIRING_NODES_SOURCE = '''
+def __getattr__(name):
+    if name == "Level":
+        raise AttributeError("retiring_nodes:Level was retired: use Colour Grade")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+'''
+
+
+def test_a_node_its_module_retired_is_refused_in_the_modules_own_words(tmp_path: Path):
+    write_project_module(tmp_path, "retiring_nodes", RETIRING_NODES_SOURCE)
+
+    described = describe(tmp_path, "retiring_nodes:Level", "retiring_nodes:Sepia")
+
+    assert described.returncode == 1
+    assert (
+        "has no attribute 'Level': retiring_nodes:Level was retired: use Colour Grade"
+        in described.stderr
+    )
+    assert "has no attribute 'Sepia'\n" in described.stderr or described.stderr.rstrip().endswith(
+        "has no attribute 'Sepia'"
+    ), "Python's own words are not repeated"

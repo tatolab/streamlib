@@ -278,7 +278,6 @@ fn a_node_placed_on_its_own_takes_the_merged_value_of_what_it_saved() {
     assert!(!upgrade_a_node_with(&mut node, ROWS));
 }
 
-const CORE_TINT: &str = "imports/core-nodes/core_nodes.color:Tint";
 const CORE_DUOTONE: &str = "imports/core-nodes/core_nodes.color:Duotone";
 const CORE_CIRCLE: &str = "core_nodes.generators:Circle";
 
@@ -296,22 +295,6 @@ fn a_core_node(node_type: &str, input_values: Value) -> Value {
 fn upgraded_as_shipped(document: &Value) -> Option<Value> {
     let mut upgraded = document.clone();
     super::super::upgrade_stream_document_in_place(&mut upgraded).then_some(upgraded)
-}
-
-#[test]
-fn a_core_tint_saved_with_some_numbers_opens_as_one_color_of_its_old_defaults_and_opaque() {
-    let document = json!({
-        "nodes": [a_core_node(CORE_TINT, json!({"green": 0.9, "amount": 0.5}))],
-        "links": []
-    });
-    let upgraded = upgraded_as_shipped(&document).expect("Tint's numbers merge");
-    assert_eq!(
-        upgraded["nodes"][0]["input_values"],
-        json!({
-            "color": {"red": 1.0, "green": 0.9, "blue": 0.2, "alpha": 1.0},
-            "amount": 0.5
-        })
-    );
 }
 
 #[test]
@@ -388,11 +371,9 @@ fn a_core_solid_color_opens_with_one_color_of_its_four_numbers_and_a_wired_alpha
 }
 
 #[test]
-fn a_core_tint_or_duotone_saved_with_no_numbers_is_left_as_written() {
-    for node_type in [CORE_TINT, CORE_DUOTONE] {
-        let document = json!({"nodes": [a_core_node(node_type, json!({}))]});
-        assert_eq!(upgraded_as_shipped(&document), None, "{node_type}");
-    }
+fn a_core_duotone_saved_with_no_numbers_is_left_as_written() {
+    let document = json!({"nodes": [a_core_node(CORE_DUOTONE, json!({}))]});
+    assert_eq!(upgraded_as_shipped(&document), None);
 }
 
 #[test]
