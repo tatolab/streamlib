@@ -48,7 +48,7 @@ typed `video` input, drawn letterboxed with its size, frame rate and timecode, a
 input, played on the default output device and drawn as one meter per channel. It is written in
 strict TypeScript on the view SDK alone, as an example for a view of your own.
 
-## What a shader node cannot do yet
+## What a shader node can and cannot do yet
 
 - **A generator takes its size from a picture.** A `@node.shader` takes at least one Image, so
   Gradient, Noise and the rest read the size of what is wired into `size_from` and none of its
@@ -57,7 +57,10 @@ strict TypeScript on the view SDK alone, as an example for a view of your own.
   picture source sets the frame rate: Solid Color sends its picture about 60 times a second.
 - **A shader is not told the picture's size.** Circles, rotations and blur radii assume a 16:9
   frame and stretch on any other shape.
-- **A shader is not handed the time.** Wire a Timer, Ramp or Speed into the input that moves it.
+- **A shader is handed its frame's time, not a clock.** `image.time` on any `ImageInput` is the
+  seconds of stream time from the node's first frame to this one, new on every frame, as Film
+  Finish's grain reads it. To move something at a speed of your own, wire a Timer, Ramp or Speed
+  into the input that moves it.
 
 ## Loops
 

@@ -5,8 +5,8 @@
 
 The decorated function's signature declares the ports and its body is `...`;
 the Slang source passed to the decorator is the node's body, a function named
-for the node. A `Texture` parameter arrives in Slang as an `ImageInput`
-and each value under the typed grammar: a `float` as a `float`, a `Color` as a
+for the node. A `Texture` parameter arrives in Slang as an `ImageInput`,
+whose `time` is the frame's own time, and each value under the typed grammar: a `float` as a `float`, a `Color` as a
 `float4` of red, green, blue and alpha, and a `Vector2`, `Vector3` or `Vector4`
 as a `float2`, `float3` or `float4` of its parts. The return is one
 `Texture`, the output `result`, in the one pixel format the runtime writes.

@@ -353,11 +353,11 @@ impl ShaderNodeIslandKernel {
             .sum()
     }
 
-    /// The bytes of the kernel's push constants: the output extent, each
-    /// Image argument's extent and row pitch, then each number of each
-    /// argument of numbers, four bytes apiece.
+    /// The bytes of the kernel's push constants: the output extent, the
+    /// frame's time, each Image argument's extent and row pitch, then each
+    /// number of each argument of numbers, four bytes apiece.
     pub(crate) fn push_constant_byte_len(&self) -> usize {
-        4 * (2 + 3 * self.image_arguments.len() + self.number_count())
+        4 * (3 + 3 * self.image_arguments.len() + self.number_count())
     }
 
     /// The push constants of one dispatch, laid out as
@@ -365,12 +365,14 @@ impl ShaderNodeIslandKernel {
     pub(crate) fn push_constants(
         &self,
         output_extent: (u32, u32),
+        frame_time_seconds: f32,
         image_argument_extents: &[ShaderNodeImageInputExtent],
         numbers: &[f32],
     ) -> Vec<u8> {
         let mut push_constants = Vec::with_capacity(self.push_constant_byte_len());
         push_constants.extend_from_slice(&output_extent.0.to_le_bytes());
         push_constants.extend_from_slice(&output_extent.1.to_le_bytes());
+        push_constants.extend_from_slice(&frame_time_seconds.to_le_bytes());
         for extent in image_argument_extents {
             push_constants.extend_from_slice(&extent.width.to_le_bytes());
             push_constants.extend_from_slice(&extent.height.to_le_bytes());
@@ -456,7 +458,7 @@ impl ShaderNodeIslandKernel {
         kernel.push_str(SHADER_NODE_IMAGE_INPUT_PRELUDE);
 
         kernel.push_str("\nstruct StreamlibShaderNodePushConstants\n{\n");
-        kernel.push_str("    uint output_width;\n    uint output_height;\n");
+        kernel.push_str("    uint output_width;\n    uint output_height;\n    float frame_time;\n");
         for image_argument_index in 0..image_argument_backings.len() {
             let _ = write!(
                 kernel,
@@ -536,7 +538,8 @@ impl ShaderNodeIslandKernel {
                             "    ImageInput {image_input};\n    \
                              {image_input}.streamlib_shader_node_input_index = \
                              STREAMLIB_SHADER_NODE_FUSED_INPUT_INDEX;\n    {image_input}.pixel = \
-                             member_{read_member}_pixel;\n    {image_input}.uv = uv;\n"
+                             member_{read_member}_pixel;\n    {image_input}.uv = uv;\n    {image_input}.time = \
+                             streamlib_shader_node_push_constants.frame_time;\n"
                         );
                         call_arguments.push(image_input);
                     }
@@ -548,7 +551,8 @@ impl ShaderNodeIslandKernel {
                              {image_input}.streamlib_shader_node_input_index = \
                              {image_argument_index};\n    {image_input}.pixel = \
                              streamlib_shader_node_pixel_of_input_{image_argument_index}(uv);\n    \
-                             {image_input}.uv = uv;\n"
+                             {image_input}.uv = uv;\n    {image_input}.time = \
+                             streamlib_shader_node_push_constants.frame_time;\n"
                         );
                         call_arguments.push(image_input);
                         image_argument_index += 1;
@@ -605,6 +609,8 @@ struct ImageInput
 {
     float4 pixel;
     float2 uv;
+    /// The seconds of stream time from the node's first frame to this one.
+    float time;
     uint streamlib_shader_node_input_index;
 
     float4 sample(float2 uv)

@@ -391,11 +391,11 @@ impl ShaderNodeProgram {
             .sum()
     }
 
-    /// The bytes of the kernel's push constants: the output extent, each
-    /// Image input's extent and row pitch, then each number of each value,
-    /// four bytes apiece.
+    /// The bytes of the kernel's push constants: the output extent, the
+    /// frame's time, each Image input's extent and row pitch, then each number
+    /// of each value, four bytes apiece.
     pub(crate) fn push_constant_byte_len(&self) -> usize {
-        4 * (2 + 3 * self.image_input_count() + self.number_count())
+        4 * (3 + 3 * self.image_input_count() + self.number_count())
     }
 
     /// Whether the node reads an Image beyond its own pixel, through `sample(uv)`.

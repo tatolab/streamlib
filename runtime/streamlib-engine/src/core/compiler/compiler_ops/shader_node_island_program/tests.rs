@@ -372,7 +372,7 @@ fn an_evaluation_waits_on_the_port_the_output_reaches_through_first_images() {
 }
 
 #[test]
-fn the_push_constants_are_the_output_extent_each_image_extent_then_each_float() {
+fn the_push_constants_are_the_output_extent_the_frame_time_each_image_extent_then_each_float() {
     let island = chain_of(vec![("tint", tint()), ("tint_again", tint())]);
     let kernel = &kernels_at_one_extent(&island)[0];
     let extent = ShaderNodeImageInputExtent {
@@ -380,12 +380,13 @@ fn the_push_constants_are_the_output_extent_each_image_extent_then_each_float() 
         height: 16,
         row_pitch_in_pixels: 80,
     };
-    let push_constants = kernel.push_constants((64, 16), &[extent], &[0.25, 0.75]);
+    let push_constants = kernel.push_constants((64, 16), 1.5, &[extent], &[0.25, 0.75]);
     assert_eq!(push_constants.len(), kernel.push_constant_byte_len());
-    assert_eq!(push_constants.len(), 4 * (2 + 3 + 2));
-    assert_eq!(&push_constants[16..20], &80u32.to_le_bytes());
-    assert_eq!(&push_constants[20..24], &0.25f32.to_le_bytes());
-    assert_eq!(&push_constants[24..28], &0.75f32.to_le_bytes());
+    assert_eq!(push_constants.len(), 4 * (3 + 3 + 2));
+    assert_eq!(&push_constants[8..12], &1.5f32.to_le_bytes());
+    assert_eq!(&push_constants[20..24], &80u32.to_le_bytes());
+    assert_eq!(&push_constants[24..28], &0.25f32.to_le_bytes());
+    assert_eq!(&push_constants[28..32], &0.75f32.to_le_bytes());
 }
 
 #[test]
@@ -431,17 +432,17 @@ fn a_color_and_a_vector_carry_one_push_constant_per_part_and_reach_the_shader_wh
             .collect::<Vec<_>>(),
         [4, 2, 1]
     );
-    assert_eq!(kernel.push_constant_byte_len(), 4 * (2 + 3 + 4 + 2 + 1));
+    assert_eq!(kernel.push_constant_byte_len(), 4 * (3 + 3 + 4 + 2 + 1));
     let extent = ShaderNodeImageInputExtent {
         width: 64,
         height: 16,
         row_pitch_in_pixels: 64,
     };
     let numbers = [1.0, 0.5, 0.25, 1.0, 0.125, -0.125, 2.0];
-    let push_constants = kernel.push_constants((64, 16), &[extent], &numbers);
+    let push_constants = kernel.push_constants((64, 16), 0.0, &[extent], &numbers);
     assert_eq!(push_constants.len(), kernel.push_constant_byte_len());
     for (index, number) in numbers.iter().enumerate() {
-        let start = 20 + 4 * index;
+        let start = 24 + 4 * index;
         assert_eq!(&push_constants[start..start + 4], &number.to_le_bytes());
     }
     let source = kernel.compute_kernel_slang_source(

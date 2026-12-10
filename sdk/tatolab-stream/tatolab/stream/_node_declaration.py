@@ -423,7 +423,9 @@ class NodeDeclarationDecorator:
         signature declares the ports and its body is `...`. Each `Texture`
         parameter arrives in Slang as an `ImageInput`, whose `pixel` is the
         input at this pixel, whose `uv` is this pixel's position from 0 to 1,
-        and whose `sample(uv)` reads it at any position, bilinear; each `float`
+        whose `time` is the seconds of stream time from the node's first frame
+        to this one, and whose `sample(uv)` reads it at any position,
+        bilinear; each `float`
         arrives as a value, a push constant. The return
         is one `Texture`, the output `result`, at the extent of the first
         `Texture` input. The runtime compiles and runs it on the GPU with no

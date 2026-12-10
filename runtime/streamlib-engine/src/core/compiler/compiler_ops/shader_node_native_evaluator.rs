@@ -84,6 +84,9 @@ pub(crate) struct ShaderNodeNativeEvaluator {
     kernels_by_slang_source: HashMap<String, Arc<crate::vulkan::rhi::VulkanComputeKernel>>,
     newest_image_frame_by_input_port: HashMap<String, ImageFrameTakenAtAnInputPort>,
     numbers_by_input_port: HashMap<String, NumbersReadAtAnInputPort>,
+    /// The timestamp of the first frame the node drew, from which each frame's
+    /// `ImageInput.time` counts.
+    first_frame_timestamp_ns: Option<i64>,
     refusal_last_logged: Option<String>,
 }
 
@@ -128,6 +131,7 @@ impl ShaderNodeNativeEvaluator {
             kernels_by_slang_source: HashMap::new(),
             newest_image_frame_by_input_port: HashMap::new(),
             numbers_by_input_port,
+            first_frame_timestamp_ns: None,
             refusal_last_logged: None,
         }
     }
@@ -280,6 +284,7 @@ impl ShaderNodeNativeEvaluator {
                     self.node_name
                 ))
             })?;
+        let frame_time_seconds = self.seconds_from_the_first_frame_to(waited_on_frame.timestamp_ns);
         let output_extent_of_each_member = self.island.output_extent_of_each_member(|input_port| {
             resolved_inputs.get(input_port).map_or((0, 0), |resolved| {
                 (resolved.extent.width, resolved.extent.height)
@@ -331,6 +336,7 @@ impl ShaderNodeNativeEvaluator {
                 &resolved_inputs,
                 &written_pixel_buffer_by_member,
                 &output_extent_of_each_member,
+                frame_time_seconds,
             )?);
         }
         gpu.dispatch_compute_kernel_batch(&dispatches)?;
@@ -405,6 +411,7 @@ impl ShaderNodeNativeEvaluator {
         resolved_inputs: &HashMap<String, ImageInputResolvedForOneEvaluation>,
         written_pixel_buffer_by_member: &HashMap<usize, NativeNodeOutputPixelBufferFrame>,
         output_extent_of_each_member: &[(u32, u32)],
+        frame_time_seconds: f32,
     ) -> Result<BatchedComputeKernelDispatch> {
         let pixel_buffer_written_for = |member: usize| {
             written_pixel_buffer_by_member.get(&member).ok_or_else(|| {
@@ -499,6 +506,7 @@ impl ShaderNodeNativeEvaluator {
             bindings,
             push_constants: kernel.push_constants(
                 (output_width, output_height),
+                frame_time_seconds,
                 &extents,
                 &numbers,
             ),
@@ -506,6 +514,14 @@ impl ShaderNodeNativeEvaluator {
             group_count_y: output_height.div_ceil(SHADER_NODE_KERNEL_WORKGROUP_TILE_SIZE),
             group_count_z: 1,
         })
+    }
+
+    /// The seconds of stream time from the first frame the node drew to the
+    /// frame stamped `timestamp_ns`: every frame's own time, counted from the
+    /// node's start so it stays precise as a 32-bit float.
+    fn seconds_from_the_first_frame_to(&mut self, timestamp_ns: i64) -> f32 {
+        let first = *self.first_frame_timestamp_ns.get_or_insert(timestamp_ns);
+        (timestamp_ns.saturating_sub(first).max(0) as f64 * 1e-9) as f32
     }
 
     fn kernel_for(
