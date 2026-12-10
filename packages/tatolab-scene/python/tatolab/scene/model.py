@@ -111,8 +111,8 @@ def Model(
         name = ctx.node_name
         placed = place_at.get()
         placement = None if placed is None else tuple(placed.numbers)
-        driven = part.get().strip()
-        if driven:
+        driven = part.get().strip() or None
+        if driven is not None:
             return AddedObject(name, "", placement, visible.get(), driven)
         picked = shape.get()
         if picked is None:

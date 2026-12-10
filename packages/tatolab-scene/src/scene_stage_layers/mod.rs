@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The layers a Scene node's stage writes into its scratch folder beside the scene file: the
-//! added layer, which holds each object a node down the scene wire added, such as a Model
-//! node's, and the empty root a scene that starts at such a node opens on.
+//! wired layer, the session layer whose opinions are what wires drive; the driven layer, which
+//! holds the parts of the scene nodes down the scene wire drive, such as a Model node whose Part
+//! names one; the added layer, which holds each object such a node added; and the empty root a
+//! scene that starts at such a node opens on.
 //!
-//! The added layer sits under the override layer in the session layer stack, so an edit made to
-//! an added object is stronger than where its node placed it. Each object is a prim under
+//! The session layer stack is, strongest first, the wired layer, the driven layer, the override
+//! layer and the added layer. A wire is stronger than an edit, as a driven part is, and an edit
+//! made to an added object is stronger than where its node placed it. Each object is a prim under
 //! [`ADDED_PRIM_NAME`] named for its node, referencing its file's default prim, whose type it
 //! takes, placed by one `xformOp:transform`, and hidden where its node says it is not visible.
 
@@ -19,13 +22,41 @@ use openusd::{sdf, usd};
 mod driven_parts;
 
 pub use driven_parts::DrivenPart;
+pub(crate) use driven_parts::usda_of_the_driven_parts;
 
 use crate::gltf_scene_layer::{unique_prim_name, usda_of_the_gltf_scene};
+use crate::scene_drawing::XFORM_OP_ORDER;
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::SceneFileKind;
 
 /// The name of the prim every added object is placed under, at the stage's root.
 pub const ADDED_PRIM_NAME: &str = "Added";
+
+/// The wired layer's file in the stage's scratch folder: the session layer, over the others.
+pub(crate) const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
+
+/// The driven layer's file in the stage's scratch folder.
+pub(crate) const DRIVEN_LAYER_FILE_NAME: &str = "driven.usda";
+
+/// What the wired layer holds as it opens: the driven, override and added layers beneath it,
+/// strongest first, and no opinions.
+pub(crate) fn a_wired_layer_over_the_override_layer() -> String {
+    let sublayers = [
+        DRIVEN_LAYER_FILE_NAME,
+        OVERRIDE_LAYER_FILE_NAME,
+        ADDED_LAYER_FILE_NAME,
+    ]
+    .map(|file_name| format!("        @./{file_name}@"))
+    .join(",\n");
+    format!("#usda 1.0\n(\n    subLayers = [\n{sublayers}\n    ]\n)\n")
+}
+
+/// Where a replacing override layer is written and checked before it takes the override
+/// layer's place.
+pub(crate) const REPLACING_OVERRIDE_LAYER_FILE_NAME: &str = "overrides-replacing.usda";
+
+/// What an empty override layer holds: a USDA header and no opinions.
+pub(crate) const AN_EMPTY_OVERRIDE_LAYER: &str = "#usda 1.0\n";
 
 /// The override layer's file in the stage's scratch folder, written from the text the node
 /// holds before the stage opens it.
@@ -66,21 +97,18 @@ pub(crate) struct AddedLayer {
     pub(crate) prims: Vec<(String, PathBuf)>,
 }
 
-/// The added layer holding `objects` and driving `parts` of `stage`, each glTF or GLB file
-/// among the objects read into a USD layer in its own folder under `scratch_folder` the first
-/// time it is added, and taken from `converted` after, by its file.
+/// The added layer holding `objects`, each glTF or GLB file among them read into a USD layer
+/// in its own folder under `scratch_folder` the first time it is added, and taken from
+/// `converted` after, by its file.
 pub(crate) fn usda_of_the_added_objects(
     objects: &[AddedObject],
-    parts: &[DrivenPart],
-    stage: &usd::Stage,
     scratch_folder: &Path,
     converted: &mut HashMap<PathBuf, PathBuf>,
 ) -> Result<AddedLayer, SceneRefusal> {
     let mut prims = Vec::with_capacity(objects.len());
-    let driven = driven_parts::usda_of_the_driven_parts(parts, stage)?;
     if objects.is_empty() {
         return Ok(AddedLayer {
-            usda: format!("{AN_EMPTY_ADDED_LAYER}\n{driven}"),
+            usda: AN_EMPTY_ADDED_LAYER.to_owned(),
             prims,
         });
     }
@@ -108,32 +136,25 @@ pub(crate) fn usda_of_the_added_objects(
                 }
             },
         };
-        if object
-            .placement
-            .iter()
-            .flatten()
-            .any(|number| !number.is_finite())
-        {
+        if !is_finite(&object.placement) {
             return Err(SceneRefusal::unreadable(
                 &object.shape,
-                "its placement holds a number that is not finite".to_owned(),
+                NOT_FINITE.to_owned(),
             ));
         }
         let _ = write!(
             usda,
-            "    def \"{name}\" (\n        prepend references = @{}@\n    )\n    {{\n        matrix4d xformOp:transform = ",
+            "    def \"{name}\" (\n        prepend references = @{}@\n    )\n    {{\n",
             usda_asset_path(&referenced)?
         );
-        write_matrix4d(&mut usda, &object.placement);
-        usda.push_str("\n        uniform token[] xformOpOrder = [\"xformOp:transform\"]\n");
+        write_transform_opinion(&mut usda, "        ", &object.placement);
         if !object.visible {
             usda.push_str("        token visibility = \"invisible\"\n");
         }
         usda.push_str("    }\n");
         prims.push((format!("/{ADDED_PRIM_NAME}/{name}"), object.shape.clone()));
     }
-    usda.push_str("}\n\n");
-    usda.push_str(&driven);
+    usda.push_str("}\n");
     Ok(AddedLayer { usda, prims })
 }
 
@@ -162,6 +183,55 @@ pub(crate) fn refuse_a_shape_with_no_default_prim(
 /// same numbers, transposed. Its own inverse.
 pub(crate) fn transposed(numbers: [f64; 16]) -> [f64; 16] {
     std::array::from_fn(|index| numbers[(index % 4) * 4 + index / 4])
+}
+
+/// Why a placement holding a number that is not finite is refused.
+pub(crate) const NOT_FINITE: &str = "its placement holds a number that is not finite";
+
+/// Whether every number of `rows` is finite, as a placement USDA can hold.
+pub(crate) fn is_finite(rows: &[[f64; 4]; 4]) -> bool {
+    rows.iter().flatten().all(|number| number.is_finite())
+}
+
+/// Write the opinions that place a prim by `rows` alone, each line indented by `indent`.
+pub(crate) fn write_transform_opinion(text: &mut String, indent: &str, rows: &[[f64; 4]; 4]) {
+    let _ = write!(text, "{indent}matrix4d xformOp:transform = ");
+    write_matrix4d(text, rows);
+    let _ = writeln!(
+        text,
+        "\n{indent}uniform token[] {XFORM_OP_ORDER} = [\"xformOp:transform\"]"
+    );
+}
+
+/// The prim at `prim_path` on `stage`, refused where the stage defines none.
+pub(crate) fn defined_prim(stage: &usd::Stage, prim_path: &str) -> Result<usd::Prim, SceneRefusal> {
+    let no_such_prim = || SceneRefusal::NoSuchPrim {
+        path: prim_path.to_owned(),
+    };
+    let path = sdf::Path::new(prim_path).map_err(|_| no_such_prim())?;
+    let prim = stage.prim(path).map_err(SceneRefusal::stage)?;
+    prim.is_defined()
+        .map_err(SceneRefusal::stage)?
+        .then_some(prim)
+        .ok_or_else(no_such_prim)
+}
+
+/// Write `usda` as `file_name` in `folder`, a layer of `stage`'s session layer stack, and have
+/// the stage read it again.
+pub(crate) fn reloaded(
+    stage: &usd::Stage,
+    folder: &Path,
+    file_name: &str,
+    usda: &str,
+) -> Result<(), SceneRefusal> {
+    let written = written_into(folder, file_name, usda)?;
+    stage
+        .layer(layer_path(&written)?)
+        .map_err(SceneRefusal::stage)?
+        .ok_or(SceneRefusal::NoAddedLayer)?
+        .reload(true)
+        .map_err(SceneRefusal::stage)?;
+    Ok(())
 }
 
 /// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.

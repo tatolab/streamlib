@@ -31,7 +31,7 @@ class AddedObject:
     shape: str
     placement: "tuple[float, ...] | None"
     visible: bool = True
-    part: str = ""
+    part: "str | None" = None
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
@@ -39,7 +39,8 @@ class AddedObject:
         numbers = None if placement is None else tuple(float(number) for number in placement)
         if numbers is not None and len(numbers) != 16:
             raise ValueError(f"an added object's placement is 16 numbers, not {len(numbers)}")
-        return cls(str(name), str(shape), numbers, bool(visible), str(rest[0]) if rest else "")
+        part = rest[0] if rest else None
+        return cls(str(name), str(shape), numbers, bool(visible), None if part is None else str(part))
 
     def packed(self) -> "list[Any]":
         placement = None if self.placement is None else list(self.placement)

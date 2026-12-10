@@ -33,6 +33,9 @@ pub enum SceneRefusal {
     /// The stage has no prim at the path an edit names.
     #[error("the scene has no prim at {path}")]
     NoSuchPrim { path: String },
+    /// A node down the scene wire names a part it cannot drive.
+    #[error("the part {path} is not driven: {reason}")]
+    PartNotDriven { path: String, reason: String },
     /// An edit sets the pose of a prim with no transform of its own.
     #[error("the prim {path} has no transform of its own, so it is not moved, turned or scaled")]
     NotTransformable { path: String },

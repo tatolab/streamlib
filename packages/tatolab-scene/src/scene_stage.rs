@@ -24,32 +24,15 @@ use crate::scene_drawing::{
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedObject, DrivenPart,
-    EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, layer_path,
-    refuse_a_shape_with_no_default_prim, refuse_an_unreadable_override_layer, transposed,
-    usda_of_the_added_objects, written_into,
+    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
+    AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart, EMPTY_SCENE_FILE_NAME,
+    GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
+    WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
+    refuse_a_shape_with_no_default_prim, refuse_an_unreadable_override_layer, reloaded, transposed,
+    usda_of_the_added_objects, usda_of_the_driven_parts, written_into,
 };
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
-
-/// The wired layer's file in the stage's scratch folder: the session layer, over the override
-/// layer.
-const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
-
-/// What the wired layer holds as it opens: the override layer beneath it, then the added
-/// layer, and no opinions.
-fn a_wired_layer_over_the_override_layer() -> String {
-    format!(
-        "#usda 1.0\n(\n    subLayers = [\n        @./{OVERRIDE_LAYER_FILE_NAME}@,\n        @./{ADDED_LAYER_FILE_NAME}@\n    ]\n)\n"
-    )
-}
-
-/// Where a replacing override layer is written and checked before it takes the override
-/// layer's place.
-const REPLACING_OVERRIDE_LAYER_FILE_NAME: &str = "overrides-replacing.usda";
-
-/// What an empty override layer holds: a USDA header and no opinions.
-const AN_EMPTY_OVERRIDE_LAYER: &str = "#usda 1.0\n";
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,7 +211,9 @@ impl SceneStage {
         )?;
         let override_layer_path = layer_path(&override_layer)?;
         refuse_an_unreadable_override_layer(override_layer_path)?;
-        written_into(scratch_folder, ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER)?;
+        for file_name in [ADDED_LAYER_FILE_NAME, DRIVEN_LAYER_FILE_NAME] {
+            written_into(scratch_folder, file_name, AN_EMPTY_ADDED_LAYER)?;
+        }
         let wired_layer = written_into(
             scratch_folder,
             WIRED_LAYER_FILE_NAME,
@@ -290,15 +275,13 @@ impl SceneStage {
         parts: &[DrivenPart],
     ) -> Result<(), SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let mut converted = self.added_gltf_layers.borrow_mut();
-        let added = usda_of_the_added_objects(objects, parts, &self.stage, folder, &mut converted)?;
-        let added_layer = written_into(folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
-        self.stage
-            .layer(layer_path(&added_layer)?)
-            .map_err(SceneRefusal::stage)?
-            .ok_or(SceneRefusal::NoAddedLayer)?
-            .reload(true)
-            .map_err(SceneRefusal::stage)?;
+        let added = {
+            let mut converted = self.added_gltf_layers.borrow_mut();
+            usda_of_the_added_objects(objects, folder, &mut converted)?
+        };
+        let driven = usda_of_the_driven_parts(parts, &self.stage)?;
+        reloaded(&self.stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
+        reloaded(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
         // An object moved or hidden keeps its meshes; one added, let go of or given another
         // file changes them.
         if *self.added_prims.borrow() != added.prims {
@@ -841,16 +824,25 @@ impl SceneStage {
         let wired_layer = self
             .stage
             .session_layer()
-            .ok_or(SceneRefusal::NoWiredLayer)?
-            .try_borrow()
-            .map_err(SceneRefusal::stage)?;
+            .ok_or(SceneRefusal::NoWiredLayer)?;
+        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let driven_layer = self
+            .stage
+            .layer(layer_path(&folder.join(DRIVEN_LAYER_FILE_NAME))?)
+            .map_err(SceneRefusal::stage)?
+            .ok_or(SceneRefusal::NoAddedLayer)?;
+        let layers = [wired_layer, driven_layer];
+        let layers = layers
+            .iter()
+            .map(|layer| layer.try_borrow().map_err(SceneRefusal::stage))
+            .collect::<Result<Vec<_>, _>>()?;
         for attribute in attributes {
-            let driven = prim
-                .path()
-                .append_property(attribute)
-                .ok()
-                .and_then(|path| wired_layer.attribute(path).ok().flatten())
-                .is_some();
+            let Ok(path) = prim.path().append_property(attribute) else {
+                continue;
+            };
+            let driven = layers
+                .iter()
+                .any(|layer| layer.attribute(path.clone()).ok().flatten().is_some());
             if driven {
                 return Err(SceneRefusal::PoseDrivenByAWire {
                     path: prim.path().as_str().to_owned(),
@@ -900,15 +892,7 @@ impl SceneStage {
     }
 
     fn defined_prim(&self, prim_path: &str) -> Result<usd::Prim, SceneRefusal> {
-        let no_such_prim = || SceneRefusal::NoSuchPrim {
-            path: prim_path.to_owned(),
-        };
-        let path = sdf::Path::new(prim_path).map_err(|_| no_such_prim())?;
-        let prim = self.stage.prim(path).map_err(SceneRefusal::stage)?;
-        prim.is_defined()
-            .map_err(SceneRefusal::stage)?
-            .then_some(prim)
-            .ok_or_else(no_such_prim)
+        defined_prim(&self.stage, prim_path)
     }
 }
 

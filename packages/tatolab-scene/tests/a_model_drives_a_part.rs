@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use _native::scene_drawing::SceneDrawing;
-use _native::scene_stage::{SceneStage, WiredValue};
+use _native::scene_stage::{PoseEdit, SceneStage, WiredValue};
 use _native::scene_stage_layers::DrivenPart;
 use openusd::gf;
 
@@ -108,7 +108,13 @@ fn a_driven_part_is_placed_hidden_and_let_go_of_without_a_new_object() {
 fn a_part_that_is_no_prims_path_is_refused() {
     let folder = tempfile::tempdir().unwrap();
     let stage = a_room_in(folder.path());
-    for path in ["World/Lamp", "/World/La mp", "/", "/World/Lamp.visibility"] {
+    for path in [
+        "World/Lamp",
+        "/World/La mp",
+        "/",
+        "/World/Lamp.visibility",
+        "/World/Nope",
+    ] {
         let refused = stage.replace_added(
             &[],
             &[DrivenPart {
@@ -122,6 +128,64 @@ fn a_part_that_is_no_prims_path_is_refused() {
             "{path}: {refused:?}"
         );
     }
+    let mut not_finite = the_lamp(Some(moved_by(0.0, 0.0, 0.0)), true);
+    not_finite.placement.as_mut().unwrap()[3][1] = f64::NAN;
+    let refused = stage.replace_added(&[], &[not_finite]);
+    assert!(format!("{refused:?}").contains("not finite"), "{refused:?}");
+    let added = stage.replace_added(
+        &[],
+        &[DrivenPart {
+            path: "/Added/logo".to_owned(),
+            placement: None,
+            visible: false,
+        }],
+    );
+    assert!(
+        format!("{added:?}").contains("node added"),
+        "an added object is driven through its own node: {added:?}"
+    );
+}
+
+#[test]
+fn a_driven_part_is_stronger_than_an_edit_and_an_edit_of_its_place_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let room = folder.path().join("room.usda");
+    std::fs::write(&room, A_ROOM_USDA).unwrap();
+    let edited = r#"#usda 1.0
+over "World"
+{
+    over "Lamp"
+    {
+        double3 xformOp:translate = (7, 0, 0)
+    }
+}
+"#;
+    let stage = SceneStage::open(&room, edited, &folder.path().join("scratch")).unwrap();
+    assert_eq!(
+        origin_under(stage.drawing().unwrap().meshes[0].world),
+        [7.0, 0.0, 0.0]
+    );
+
+    stage
+        .replace_added(&[], &[the_lamp(Some(moved_by(0.0, 4.0, 0.0)), true)])
+        .unwrap();
+    assert_eq!(
+        origin_under(stage.drawing().unwrap().meshes[0].world),
+        [0.0, 4.0, 0.0],
+        "the Model's placement beats the edit, as a wire does"
+    );
+    let moved = PoseEdit {
+        translate: Some([2.0, 0.0, 0.0]),
+        ..PoseEdit::default()
+    };
+    let refused = stage.set_pose("/World/Lamp", moved);
+    assert!(
+        format!("{refused:?}").contains("PoseDrivenByAWire"),
+        "{refused:?}"
+    );
+
+    stage.replace_added(&[], &[the_lamp(None, false)]).unwrap();
+    stage.set_pose("/World/Lamp", moved).unwrap();
 }
 
 fn the_face_filter() -> PathBuf {

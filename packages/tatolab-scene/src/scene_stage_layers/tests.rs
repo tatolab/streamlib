@@ -4,27 +4,11 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use openusd::usd;
-
-use super::{AddedLayer, AddedObject, DrivenPart, usda_of_the_added_objects};
+use super::{AddedLayer, AddedObject, usda_of_the_added_objects};
 use crate::scene_refusal::SceneRefusal;
 
-/// The added layer holding `objects` and driving `parts` over a stage of `scene`, written in
-/// `folder`.
-fn added_over(
-    scene: &str,
-    objects: &[AddedObject],
-    parts: &[DrivenPart],
-    folder: &Path,
-) -> Result<AddedLayer, SceneRefusal> {
-    let root = folder.join("root.usda");
-    std::fs::write(&root, scene).unwrap();
-    let stage = usd::Stage::open(root.to_str().unwrap()).unwrap();
-    usda_of_the_added_objects(objects, parts, &stage, folder, &mut HashMap::new())
-}
-
 fn added(objects: &[AddedObject], folder: &Path) -> Result<AddedLayer, SceneRefusal> {
-    added_over("#usda 1.0\n", objects, &[], folder)
+    usda_of_the_added_objects(objects, folder, &mut HashMap::new())
 }
 
 fn an_object_of(shape: &Path) -> AddedObject {

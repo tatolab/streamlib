@@ -144,9 +144,29 @@ def test_two_models_after_a_scene_reach_scene_render_with_all_three_objects(tmp_
     assert meshes() == ["/World/Floor"], "a scene whose Models are gone draws its own object alone"
 
 
+LAMP_ONE_ALONG_X = """#usda 1.0
+(
+    defaultPrim = "World"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    }
+}
+"""
+ONE_ALONG_X = (1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+
+
 def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing_in_place_at(tmp_path: Path):
     floor = tmp_path / "floor.usda"
-    floor.write_text(FLOOR)
+    floor.write_text(LAMP_ONE_ALONG_X)
     ctx = NamedProjectContext({}, "Floor mover")
     place_at, visible, stage = ValueInput(None), ValueInput(True), RecordingOutputPin()
     each_look: Any = Model.__wrapped__(
@@ -164,7 +184,7 @@ def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing
     assert stage.writes[0].added == (AddedObject("Floor mover", "", None, True, "/World/Floor"),)
     opened = OpenedStage(stage.writes[0])
     opened.follow(stage.writes[0])
-    assert tuple(opened.stage.world_transform_at("/World/Floor", 0.0)) == IDENTITY, "a part keeps its own place"
+    assert tuple(opened.stage.world_transform_at("/World/Floor", 0.0)) == ONE_ALONG_X, "a part keeps its own place"
     opened.follow(stage.writes[1])
     assert tuple(opened.stage.world_transform_at("/World/Floor", 0.0)) == MOVED.numbers
     assert sorted(path for path, type_name in opened.stage.prims() if type_name == "Mesh") == ["/World/Floor"]

@@ -1,16 +1,20 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The parts of the opened scene that nodes down the scene wire drive, such as a Model node
-//! whose Part names an object already there: each an `over` in the added layer that places it,
-//! or for a face anchor sets its head transform, and shows or hides it.
+//! The driven layer: the parts of the opened scene that nodes down the scene wire drive, such as
+//! a Model node whose Part names an object already there, each an `over` that places it, or for
+//! a face anchor sets its head transform, and shows or hides it. It is stronger than the
+//! override layer, so a wire beats an edit, as a typed path's wire does.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use openusd::{sdf, usd};
 
-use super::write_matrix4d;
+use super::{
+    ADDED_PRIM_NAME, AN_EMPTY_ADDED_LAYER, NOT_FINITE, defined_prim, is_finite, write_matrix4d,
+    write_transform_opinion,
+};
 use crate::scene_drawing::{HEAD_TRANSFORM, is_face_anchor};
 use crate::scene_refusal::SceneRefusal;
 
@@ -26,14 +30,14 @@ pub struct DrivenPart {
     pub visible: bool,
 }
 
-/// The `over`s, nested as their paths nest, that one layer holds for the parts it drives.
+/// The `over`s, nested as their paths nest, that the driven layer holds.
 #[derive(Default)]
-struct Over {
-    children: BTreeMap<String, Over>,
+struct OverTree {
+    children: BTreeMap<String, OverTree>,
     opinions: String,
 }
 
-impl Over {
+impl OverTree {
     fn write_into(&self, usda: &mut String, depth: usize) {
         let indent = "    ".repeat(depth);
         for (name, child) in &self.children {
@@ -47,47 +51,50 @@ impl Over {
     }
 }
 
-/// The `over`s that drive `parts` on `stage`, a later part driving the same prim winning over an
-/// earlier one. A part whose path names no prim is refused.
+/// The driven layer driving `parts` of `stage`, a later part driving the same prim winning over
+/// an earlier one. A part the stage defines no prim at, one an added object is, or one whose
+/// placement holds a number that is not finite, is refused.
 pub(crate) fn usda_of_the_driven_parts(
     parts: &[DrivenPart],
     stage: &usd::Stage,
 ) -> Result<String, SceneRefusal> {
-    let mut root = Over::default();
+    let mut root = OverTree::default();
     for part in parts {
-        let no_such_prim = || SceneRefusal::NoSuchPrim {
+        let not_driven = |reason: &str| SceneRefusal::PartNotDriven {
             path: part.path.clone(),
+            reason: reason.to_owned(),
         };
-        let path = sdf::Path::new(&part.path).map_err(|_| no_such_prim())?;
         let names: Vec<&str> = part.path.trim_start_matches('/').split('/').collect();
-        if !path.is_abs()
-            || !path.is_prim()
-            || path.is_abs_root()
-            || !names
-                .iter()
-                .all(|name| sdf::Path::is_valid_identifier(name))
-        {
-            return Err(no_such_prim());
+        if names.first() == Some(&ADDED_PRIM_NAME) {
+            return Err(not_driven(
+                "it is an object a node added; drive it through that node's own pins",
+            ));
         }
-        let anchor = is_face_anchor(&stage.prim(path).map_err(SceneRefusal::stage)?)?;
+        let well_formed = sdf::Path::new(&part.path)
+            .is_ok_and(|path| path.is_abs() && path.is_prim())
+            && names
+                .iter()
+                .all(|name| sdf::Path::is_valid_identifier(name));
+        if !well_formed {
+            return Err(SceneRefusal::NoSuchPrim {
+                path: part.path.clone(),
+            });
+        }
+        let anchor = is_face_anchor(&defined_prim(stage, &part.path)?)?;
         let mut over = &mut root;
         for name in names {
             over = over.children.entry(name.to_owned()).or_default();
         }
         over.opinions.clear();
-        if let Some(placement) = &part.placement {
-            let attribute = if anchor {
-                HEAD_TRANSFORM
-            } else {
-                "xformOp:transform"
-            };
-            let _ = write!(over.opinions, "matrix4d {attribute} = ");
-            write_matrix4d(&mut over.opinions, placement);
-            over.opinions.push('\n');
-            if !anchor {
-                over.opinions
-                    .push_str("uniform token[] xformOpOrder = [\"xformOp:transform\"]\n");
+        match &part.placement {
+            Some(placement) if !is_finite(placement) => return Err(not_driven(NOT_FINITE)),
+            Some(placement) if anchor => {
+                let _ = write!(over.opinions, "matrix4d {HEAD_TRANSFORM} = ");
+                write_matrix4d(&mut over.opinions, placement);
+                over.opinions.push('\n');
             }
+            Some(placement) => write_transform_opinion(&mut over.opinions, "", placement),
+            None => {}
         }
         let visibility = if part.visible {
             "inherited"
@@ -96,7 +103,7 @@ pub(crate) fn usda_of_the_driven_parts(
         };
         let _ = writeln!(over.opinions, "token visibility = \"{visibility}\"");
     }
-    let mut usda = String::new();
+    let mut usda = format!("{AN_EMPTY_ADDED_LAYER}\n");
     root.write_into(&mut usda, 0);
     Ok(usda)
 }
