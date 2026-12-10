@@ -100,13 +100,13 @@ def Posterize(image: Texture, levels: float = 4.0) -> Texture: ...  # noqa: N802
 #: system is OpenColorIO's, through Colour Grade and Colour transform.
 RETIRED_NODES = {
     "Level": (
-        "use Colour Grade: its `exposure` or `gain` brighten, and its `contrast` and `gamma` do "
-        "as Level's did; for a flat colour, use Solid colour, and for opacity, a Composite node"
+        "use Colour Grade: its `exposure` or `gain` brighten, and its `contrast` and `gamma` "
+        "shape the tones; for a flat colour, use Solid colour, and for opacity, a Composite node"
     ),
     "HsvAdjust": (
         "use Colour Grade: its `saturation` scales saturation, and its `gain` scales brightness "
-        "as Level's value did; its `temperature` and `tint` move colour, and a hue shift has no "
-        "replacement"
+        "as HSV adjust's `value` did; its `temperature` and `tint` move colour, and a hue shift "
+        "has no replacement"
     ),
     "Tint": (
         "use Colour Grade's `temperature` and `tint` to warm, cool or tint a picture, or Duotone "
