@@ -352,10 +352,11 @@ impl UsdaLayer {
             .read_tex_coords(0)
             .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
             .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
-        // A glTF tangent's `w` says which way its texture's `v` runs; `t` runs the other way.
+        // A glTF tangent's `w` is MikkTSpace's for the coordinates with `v` running up, as
+        // Blender exports it, so it says which way USD's `t` runs as it is.
         let tangents: Option<Vec<[f32; 4]>> = reader
             .read_tangents()
-            .map(|tangents| tangents.map(|[x, y, z, w]| [x, y, z, -w]).collect())
+            .map(Iterator::collect)
             .filter(|tangents: &Vec<[f32; 4]>| tangents.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
         let mesh_path = format!("{}/{name}", holder.node_path);

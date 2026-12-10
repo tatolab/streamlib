@@ -565,20 +565,32 @@ fn a_mesh_authoring_its_tangents_keeps_them() {
 }
 
 #[test]
-fn a_gltf_primitives_tangents_reach_the_drawing_with_t_running_the_way_usd_reads_it() {
+fn a_gltf_primitives_tangents_reach_the_drawing_as_the_ones_it_would_be_generated() {
     let folder = tempfile::tempdir().unwrap();
-    let gltf = folder.path().join("shard.gltf");
-    std::fs::write(
-        &gltf,
-        a_lit_textured_triangle_gltf_with_tangent(Some([1.0, 0.0, 0.0, 1.0])),
-    )
-    .unwrap();
+    let drawn = |tangent: Option<[f32; 4]>, file: &str| {
+        let gltf = folder.path().join(file);
+        std::fs::write(&gltf, a_lit_textured_triangle_gltf_with_tangent(tangent)).unwrap();
+        the_only_mesh(&opened(&gltf, folder.path()).drawing().unwrap())
+            .tangents
+            .to_vec()
+    };
 
-    let drawing = opened(&gltf, folder.path()).drawing().unwrap();
+    let generated = drawn(None, "generated.gltf");
+    // What Blender exports for the triangle: MikkTSpace's, with `v` running up.
+    let authored = drawn(Some([1.0, 0.0, 0.0, -1.0]), "authored.gltf");
 
-    // glTF's `v` runs down the image and USD's `t` up it, so the tangent's sign turns over.
     assert_eq!(
-        *the_only_mesh(&drawing).tangents,
-        vec![[1.0, 0.0, 0.0, -1.0]; 3]
+        generated,
+        vec![[1.0, 0.0, 0.0, -1.0]; 3],
+        "the triangle's t runs along -Y"
+    );
+    assert_eq!(
+        authored, generated,
+        "a file's own tangents mean what generated ones do"
+    );
+    assert_eq!(
+        drawn(Some([0.0, 1.0, 0.0, 1.0]), "own.gltf"),
+        vec![[0.0, 1.0, 0.0, 1.0]; 3],
+        "and are taken as they are"
     );
 }
