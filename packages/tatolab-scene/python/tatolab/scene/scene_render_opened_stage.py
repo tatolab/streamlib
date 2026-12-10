@@ -41,7 +41,10 @@ class OpenedStage:
         what the new layer holds, as the Scene node drives it over a stage it opens again."""
         if state.added != self.state.added:
             self.stage.replace_added(
-                [(object_.name, object_.shape, object_.placement, object_.visible) for object_ in state.added]
+                [
+                    (object_.name, object_.shape, object_.placement, object_.visible, object_.part)
+                    for object_ in state.added
+                ]
             )
             self.state = SceneState(self.state.source, self.state.overrides, self.state.driven, state.added)
         wanted = {(prim, attribute): value for prim, attribute, value in state.driven}

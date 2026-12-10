@@ -22,23 +22,28 @@ SCENE_INTERVAL_BETWEEN_DRIVES_MS = 16
 @dataclass(frozen=True)
 class AddedObject:
     """An object a node down the scene wire adds, such as a Model node: its node's name for it,
-    its file, where it is placed as a `Transform`'s 16 numbers, and whether it is drawn."""
+    its file, where it is placed as a `Transform`'s 16 numbers, and whether it is drawn. One
+    naming a `part`, the path of an object already in the scene, drives that object instead of
+    adding its file; with no placement, an added object sits at the origin and a part keeps its
+    own place."""
 
     name: str
     shape: str
-    placement: "tuple[float, ...]"
+    placement: "tuple[float, ...] | None"
     visible: bool = True
+    part: str = ""
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
-        name, shape, placement, visible = packed
-        numbers = tuple(float(number) for number in placement)
-        if len(numbers) != 16:
+        name, shape, placement, visible, *rest = packed
+        numbers = None if placement is None else tuple(float(number) for number in placement)
+        if numbers is not None and len(numbers) != 16:
             raise ValueError(f"an added object's placement is 16 numbers, not {len(numbers)}")
-        return cls(str(name), str(shape), numbers, bool(visible))
+        return cls(str(name), str(shape), numbers, bool(visible), str(rest[0]) if rest else "")
 
     def packed(self) -> "list[Any]":
-        return [self.name, self.shape, list(self.placement), self.visible]
+        placement = None if self.placement is None else list(self.placement)
+        return [self.name, self.shape, placement, self.visible, self.part]
 
 
 def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":

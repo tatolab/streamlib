@@ -27,8 +27,8 @@
         "port": "head_transform"
       },
       "target": {
-        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
-        "port": "prim_inputs.0.transform"
+        "node": "5b2f9e14-8c3d-4a7b-9e61-2d4f8a0c7b35",
+        "port": "place_at"
       }
     },
     {
@@ -55,6 +55,16 @@
     {
       "source": {
         "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
+        "port": "stage"
+      },
+      "target": {
+        "node": "5b2f9e14-8c3d-4a7b-9e61-2d4f8a0c7b35",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "5b2f9e14-8c3d-4a7b-9e61-2d4f8a0c7b35",
         "port": "stage"
       },
       "target": {
@@ -89,7 +99,7 @@
       },
       "target": {
         "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
-        "port": "prim_inputs.1.value"
+        "port": "prim_inputs.0.value"
       }
     }
   ],
@@ -527,10 +537,8 @@
     {
       "id": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
       "input_values": {
-        "prim_inputs.0.attribute": "headTransform",
-        "prim_inputs.0.prim": "/World/Face",
-        "prim_inputs.1.attribute": "inputs:opacity",
-        "prim_inputs.1.prim": "/World/Looks/Lens/Surface",
+        "prim_inputs.0.attribute": "inputs:opacity",
+        "prim_inputs.0.prim": "/World/Looks/Lens/Surface",
         "scene": {
           "asset": "1af6c1d1-4902-407c-9855-cc9c74fb3ab5"
         }
@@ -544,6 +552,21 @@
         ]
       },
       "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "5b2f9e14-8c3d-4a7b-9e61-2d4f8a0c7b35",
+      "input_values": {
+        "part": "/World/Face"
+      },
+      "name": "glasses",
+      "studio": {
+        "contract": 1,
+        "position": [
+          900,
+          150
+        ]
+      },
+      "type": "tatolab.scene.model:Model"
     },
     {
       "id": "e7413f5c-d7c0-431b-90a4-8fa7da1cb2bc",

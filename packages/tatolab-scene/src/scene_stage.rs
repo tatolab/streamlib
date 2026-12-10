@@ -24,9 +24,9 @@ use crate::scene_drawing::{
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedObject,
+    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedObject, DrivenPart,
     EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, layer_path,
-    refuse_a_shape_with_no_default_prim, refuse_an_unreadable_override_layer,
+    refuse_a_shape_with_no_default_prim, refuse_an_unreadable_override_layer, transposed,
     usda_of_the_added_objects, written_into,
 };
 
@@ -185,12 +185,6 @@ impl From<f64> for WiredValue {
     }
 }
 
-/// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
-/// same numbers, transposed. Its own inverse.
-pub(crate) fn transposed(numbers: [f64; 16]) -> [f64; 16] {
-    std::array::from_fn(|index| numbers[(index % 4) * 4 + index / 4])
-}
-
 impl SceneStage {
     /// Open the scene file at `source` under the override layer `overrides_usda`, writing what
     /// the stage reads from into `scratch_folder`. An empty override layer is one with no edits.
@@ -288,11 +282,16 @@ impl SceneStage {
     }
 
     /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
-    /// `/Added` referencing its file, without reading the scene file again.
-    pub fn replace_added(&self, objects: &[AddedObject]) -> Result<(), SceneRefusal> {
+    /// `/Added` referencing its file, and the parts of the scene they drive with `parts`,
+    /// without reading the scene file again.
+    pub fn replace_added(
+        &self,
+        objects: &[AddedObject],
+        parts: &[DrivenPart],
+    ) -> Result<(), SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let added =
-            usda_of_the_added_objects(objects, folder, &mut self.added_gltf_layers.borrow_mut())?;
+        let mut converted = self.added_gltf_layers.borrow_mut();
+        let added = usda_of_the_added_objects(objects, parts, &self.stage, folder, &mut converted)?;
         let added_layer = written_into(folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
         self.stage
             .layer(layer_path(&added_layer)?)

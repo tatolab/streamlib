@@ -149,10 +149,15 @@ class SceneStage:
     def replace_overrides(self, overrides_usda: str) -> None:
         """Replace the override layer with `overrides_usda` without reading the scene file again.
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
-    def replace_added(self, objects: "list[tuple[str, str, tuple[float, ...], bool]]") -> None:
+    def replace_added(
+        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str]]"
+    ) -> None:
         """Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
-        file, placement as a `Transform`'s 16 numbers, visible)`, each a prim under `/Added`
-        referencing its file. Raises `ValueError` for a shape that does not open."""
+        file, placement as a `Transform`'s 16 numbers or `None`, visible, part)`: each with no
+        part a prim under `/Added` referencing its file, at the origin with no placement, and
+        each naming a part the object already in the scene it drives instead, its placement
+        kept with none. Raises `ValueError` for a shape that does not open or a part that is no
+        prim's path."""
 
     def drawing_textures(self) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as the vertices and textures the Scene

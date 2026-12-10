@@ -16,6 +16,10 @@ use std::path::{Path, PathBuf};
 
 use openusd::{sdf, usd};
 
+mod driven_parts;
+
+pub use driven_parts::DrivenPart;
+
 use crate::gltf_scene_layer::{unique_prim_name, usda_of_the_gltf_scene};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::SceneFileKind;
@@ -62,18 +66,21 @@ pub(crate) struct AddedLayer {
     pub(crate) prims: Vec<(String, PathBuf)>,
 }
 
-/// The added layer holding `objects`, each glTF or GLB file among them read into a USD layer
-/// in its own folder under `scratch_folder` the first time it is added, and taken from
-/// `converted` after, by its file.
+/// The added layer holding `objects` and driving `parts` of `stage`, each glTF or GLB file
+/// among the objects read into a USD layer in its own folder under `scratch_folder` the first
+/// time it is added, and taken from `converted` after, by its file.
 pub(crate) fn usda_of_the_added_objects(
     objects: &[AddedObject],
+    parts: &[DrivenPart],
+    stage: &usd::Stage,
     scratch_folder: &Path,
     converted: &mut HashMap<PathBuf, PathBuf>,
 ) -> Result<AddedLayer, SceneRefusal> {
     let mut prims = Vec::with_capacity(objects.len());
+    let driven = driven_parts::usda_of_the_driven_parts(parts, stage)?;
     if objects.is_empty() {
         return Ok(AddedLayer {
-            usda: AN_EMPTY_ADDED_LAYER.to_owned(),
+            usda: format!("{AN_EMPTY_ADDED_LAYER}\n{driven}"),
             prims,
         });
     }
@@ -125,7 +132,8 @@ pub(crate) fn usda_of_the_added_objects(
         usda.push_str("    }\n");
         prims.push((format!("/{ADDED_PRIM_NAME}/{name}"), object.shape.clone()));
     }
-    usda.push_str("}\n");
+    usda.push_str("}\n\n");
+    usda.push_str(&driven);
     Ok(AddedLayer { usda, prims })
 }
 
@@ -148,6 +156,12 @@ pub(crate) fn refuse_a_shape_with_no_default_prim(
         }
     }
     Ok(())
+}
+
+/// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
+/// same numbers, transposed. Its own inverse.
+pub(crate) fn transposed(numbers: [f64; 16]) -> [f64; 16] {
+    std::array::from_fn(|index| numbers[(index % 4) * 4 + index / 4])
 }
 
 /// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.

@@ -1,0 +1,194 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A node down the scene wire, such as a Model whose Part names an object already in the scene,
+//! drives that part: places it, hides or shows it, and lets go of it, without adding a new
+//! object; a face anchor part's placement is its head transform, as a typed path drove it.
+
+use std::path::{Path, PathBuf};
+
+use _native::scene_drawing::SceneDrawing;
+use _native::scene_stage::{SceneStage, WiredValue};
+use _native::scene_stage_layers::DrivenPart;
+use openusd::gf;
+
+/// A lamp the scene file places one unit along +X.
+const A_ROOM_USDA: &str = r#"#usda 1.0
+(
+    defaultPrim = "World"
+)
+
+def Xform "World"
+{
+    def Xform "Lamp"
+    {
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Mesh "Shade"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        }
+    }
+}
+"#;
+
+fn moved_by(x: f64, y: f64, z: f64) -> [[f64; 4]; 4] {
+    [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [x, y, z, 1.0],
+    ]
+}
+
+fn origin_under(world: gf::Mat4d) -> [f64; 3] {
+    [world[(3, 0)], world[(3, 1)], world[(3, 2)]]
+}
+
+fn a_room_in(folder: &Path) -> SceneStage {
+    let room = folder.join("room.usda");
+    std::fs::write(&room, A_ROOM_USDA).unwrap();
+    SceneStage::open(&room, "", &folder.join("scratch")).unwrap()
+}
+
+fn the_lamp(placement: Option<[[f64; 4]; 4]>, visible: bool) -> DrivenPart {
+    DrivenPart {
+        path: "/World/Lamp".to_owned(),
+        placement,
+        visible,
+    }
+}
+
+#[test]
+fn a_driven_part_is_placed_hidden_and_let_go_of_without_a_new_object() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_room_in(folder.path());
+
+    stage
+        .replace_added(&[], &[the_lamp(Some(moved_by(0.0, 4.0, 0.0)), true)])
+        .unwrap();
+    let placed = stage.drawing().unwrap();
+    assert_eq!(
+        placed.meshes.len(),
+        1,
+        "the part is driven, not added again"
+    );
+    assert_eq!(placed.meshes[0].path, "/World/Lamp/Shade");
+    assert_eq!(origin_under(placed.meshes[0].world), [0.0, 4.0, 0.0]);
+
+    stage.replace_added(&[], &[the_lamp(None, false)]).unwrap();
+    assert!(
+        stage.drawing().unwrap().meshes.is_empty(),
+        "a hidden part is not drawn"
+    );
+
+    stage.replace_added(&[], &[the_lamp(None, true)]).unwrap();
+    let kept = stage.drawing().unwrap();
+    assert_eq!(
+        origin_under(kept.meshes[0].world),
+        [1.0, 0.0, 0.0],
+        "with no placement the part keeps the file's"
+    );
+    assert_eq!(
+        kept.geometry_generation, placed.geometry_generation,
+        "driving a part leaves the stage's meshes as they are"
+    );
+
+    stage.replace_added(&[], &[]).unwrap();
+    assert_eq!(
+        origin_under(stage.drawing().unwrap().meshes[0].world),
+        [1.0, 0.0, 0.0]
+    );
+}
+
+#[test]
+fn a_part_that_is_no_prims_path_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_room_in(folder.path());
+    for path in ["World/Lamp", "/World/La mp", "/", "/World/Lamp.visibility"] {
+        let refused = stage.replace_added(
+            &[],
+            &[DrivenPart {
+                path: path.to_owned(),
+                placement: None,
+                visible: true,
+            }],
+        );
+        assert!(
+            format!("{refused:?}").contains("NoSuchPrim"),
+            "{path}: {refused:?}"
+        );
+    }
+}
+
+fn the_face_filter() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/face-filter/scenes/face_filter.usda")
+}
+
+/// A head turned a little and a hand's width to the right of half a metre in front of the
+/// camera, as a Transform pin carries it.
+const A_HEAD: [f64; 16] = [
+    0.98, 0.0, 0.199, 8.0, 0.0, 1.0, 0.0, 1.5, -0.199, 0.0, 0.98, -45.0, 0.0, 0.0, 0.0, 1.0,
+];
+
+#[test]
+fn a_face_anchor_part_placed_by_a_head_transform_draws_the_glasses_where_the_typed_path_did() {
+    let folder = tempfile::tempdir().unwrap();
+    let typed = SceneStage::open(&the_face_filter(), "", &folder.path().join("typed")).unwrap();
+    typed
+        .drive(
+            "/World/Face",
+            "headTransform",
+            WiredValue::Transform(A_HEAD),
+        )
+        .unwrap();
+    let part = SceneStage::open(&the_face_filter(), "", &folder.path().join("part")).unwrap();
+    let rows: [[f64; 4]; 4] =
+        std::array::from_fn(|row| std::array::from_fn(|column| A_HEAD[column * 4 + row]));
+    part.replace_added(
+        &[],
+        &[DrivenPart {
+            path: "/World/Face".to_owned(),
+            placement: Some(rows),
+            visible: true,
+        }],
+    )
+    .unwrap();
+
+    let typed = typed.drawing().unwrap();
+    let part = part.drawing().unwrap();
+    let glasses: Vec<_> = typed
+        .meshes
+        .iter()
+        .filter(|mesh| mesh.path.starts_with("/World/Face/"))
+        .collect();
+    assert!(!glasses.is_empty());
+    for mesh in glasses {
+        let same = part
+            .meshes
+            .iter()
+            .find(|other| other.path == mesh.path)
+            .unwrap();
+        assert_eq!(same.world, mesh.world, "{}", mesh.path);
+    }
+    let unseen = SceneStage::open(&the_face_filter(), "", &folder.path().join("unseen"))
+        .unwrap()
+        .drawing()
+        .unwrap();
+    let frame = |drawing: &SceneDrawing| {
+        drawing
+            .meshes
+            .iter()
+            .find(|mesh| mesh.path.starts_with("/World/Face/"))
+            .unwrap()
+            .world
+    };
+    assert_ne!(
+        frame(&unseen),
+        frame(&part),
+        "the head transform moved the glasses"
+    );
+}

@@ -271,24 +271,38 @@ impl PySceneStage {
     }
 
     /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
-    /// file, placement as a `Transform`'s 16 numbers, visible)`, each a prim under `/Added`
-    /// referencing its file. Raises `ValueError` for a shape that does not open.
-    fn replace_added(&self, objects: Vec<(String, PathBuf, [f64; 16], bool)>) -> PyResult<()> {
-        let objects: Vec<scene_stage_layers::AddedObject> = objects
-            .into_iter()
-            .map(|(name, shape, numbers, visible)| {
-                let numbers = scene_stage::transposed(numbers);
-                scene_stage_layers::AddedObject {
+    /// file, placement as a `Transform`'s 16 numbers or `None`, visible, part)`: each with no
+    /// part a prim under `/Added` referencing its file, at the origin with no placement, and
+    /// each naming a part the object already in the scene it drives instead, its placement
+    /// kept with none. Raises `ValueError` for a shape that does not open or a part that is no
+    /// prim's path.
+    #[allow(clippy::type_complexity)]
+    fn replace_added(
+        &self,
+        objects: Vec<(String, PathBuf, Option<[f64; 16]>, bool, String)>,
+    ) -> PyResult<()> {
+        let rows = |numbers: [f64; 16]| -> [[f64; 4]; 4] {
+            let numbers = scene_stage_layers::transposed(numbers);
+            std::array::from_fn(|row| std::array::from_fn(|column| numbers[row * 4 + column]))
+        };
+        let (mut added, mut parts) = (Vec::new(), Vec::new());
+        for (name, shape, placement, visible, part) in objects {
+            if part.is_empty() {
+                added.push(scene_stage_layers::AddedObject {
                     name,
                     shape,
-                    placement: std::array::from_fn(|row| {
-                        std::array::from_fn(|column| numbers[row * 4 + column])
-                    }),
+                    placement: rows(placement.unwrap_or(IDENTITY_NUMBERS)),
                     visible,
-                }
-            })
-            .collect();
-        Ok(self.stage.replace_added(&objects)?)
+                });
+            } else {
+                parts.push(scene_stage_layers::DrivenPart {
+                    path: part,
+                    placement: placement.map(rows),
+                    visible,
+                });
+            }
+        }
+        Ok(self.stage.replace_added(&added, &parts)?)
     }
 
     /// What a renderer draws of the stage, laid out as the vertices and textures the Scene
@@ -310,6 +324,11 @@ impl PySceneStage {
         })
     }
 }
+
+/// A `Transform`'s 16 numbers when it moves nothing.
+const IDENTITY_NUMBERS: [f64; 16] = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 /// Little-endian bytes of `floats`, as vertices and a float texture's texels are uploaded.
 fn float_bytes(floats: &[f32]) -> Vec<u8> {
