@@ -26,7 +26,8 @@ use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
     ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedObject,
     EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, layer_path,
-    refuse_an_unreadable_override_layer, usda_of_the_added_objects, written_into,
+    refuse_a_shape_with_no_default_prim, refuse_an_unreadable_override_layer,
+    usda_of_the_added_objects, written_into,
 };
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
@@ -305,17 +306,7 @@ impl SceneStage {
             self.geometry_generation.set(a_new_geometry_generation());
             self.added_prims.replace(added.prims.clone());
         }
-        for (path, shape) in &added.prims {
-            let prim = self.defined_prim(path)?;
-            let typed = prim.type_name().map_err(SceneRefusal::stage)?.is_some();
-            if !typed && prim.children().map_err(SceneRefusal::stage)?.is_empty() {
-                return Err(SceneRefusal::unreadable(
-                    shape,
-                    "it names no default prim, so nothing of it can be added".to_owned(),
-                ));
-            }
-        }
-        Ok(())
+        refuse_a_shape_with_no_default_prim(&self.stage, &added.prims)
     }
 
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first

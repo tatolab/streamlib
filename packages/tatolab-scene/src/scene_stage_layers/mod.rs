@@ -14,6 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use openusd::{sdf, usd};
+
 use crate::gltf_scene_layer::{unique_prim_name, usda_of_the_gltf_scene};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::SceneFileKind;
@@ -125,6 +127,27 @@ pub(crate) fn usda_of_the_added_objects(
     }
     usda.push_str("}\n");
     Ok(AddedLayer { usda, prims })
+}
+
+/// Refuse the first of `prims`, each added object's prim on `stage` with its file, that took
+/// nothing from its file: a file that names no default prim, which a reference composes as
+/// nothing.
+pub(crate) fn refuse_a_shape_with_no_default_prim(
+    stage: &usd::Stage,
+    prims: &[(String, PathBuf)],
+) -> Result<(), SceneRefusal> {
+    for (path, shape) in prims {
+        let path = sdf::Path::new(path).map_err(SceneRefusal::stage)?;
+        let prim = stage.prim(path).map_err(SceneRefusal::stage)?;
+        let typed = prim.type_name().map_err(SceneRefusal::stage)?.is_some();
+        if !typed && prim.children().map_err(SceneRefusal::stage)?.is_empty() {
+            return Err(SceneRefusal::unreadable(
+                shape,
+                "it names no default prim, so nothing of it can be added".to_owned(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.
