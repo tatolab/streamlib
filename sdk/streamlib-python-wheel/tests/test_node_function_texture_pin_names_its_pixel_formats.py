@@ -44,8 +44,11 @@ class InputsRecordingEachRead:
 
 def test_each_texture_pin_names_the_formats_it_declares_with_its_read():
     inputs = InputsRecordingEachRead()
-    pins = bind_the_pins_of_a_class_node(
-        Reader.members, link_data_access=cast(Any, None), inputs=cast(Any, inputs), outputs=cast(Any, None), node_id="reader-1"
+    pins: "dict[str, Any]" = cast(
+        Any,
+        bind_the_pins_of_a_class_node(
+            Reader.members, link_data_access=cast(Any, None), inputs=cast(Any, inputs), outputs=cast(Any, None), node_id="reader-1"
+        ),
     )
     pins["display"].read()
     pins["display"].read_message()
