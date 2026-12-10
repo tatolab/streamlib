@@ -5,8 +5,8 @@
 //! by its output-pool slot, its colour unspecified.
 
 use tatolab_module_sdk::{
-    MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrame, ModuleHostImageFrameH273Colour,
-    ModuleHostSurface, ModuleHostTablePayloadDescriptor,
+    MODULE_HOST_H273_UNSPECIFIED, MODULE_HOST_NO_COLOUR_SPACE, ModuleHostImageFrame,
+    ModuleHostImageFrameH273Colour, ModuleHostSurface, ModuleHostTablePayloadDescriptor,
 };
 
 /// The Image frame descriptor of `rendered_frame_texture`, an output-pool
@@ -33,7 +33,7 @@ pub fn image_frame_payload_descriptor_of_a_rendered_frame(
             matrix: MODULE_HOST_H273_UNSPECIFIED,
             range: MODULE_HOST_H273_UNSPECIFIED,
         },
-        colour_space: 0,
+        colour_space: MODULE_HOST_NO_COLOUR_SPACE,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())

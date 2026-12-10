@@ -5,7 +5,8 @@
 //! payload descriptor carries, read and written in the engine's wire layout:
 //! an Image frame's body is its GPU pool slot in bytes 0..40, then width,
 //! height and texture format as little-endian `u32`s, its four H.273 code
-//! points, and the id of the colour space it names as a little-endian `u16`; a Channels block's is its start sample as a little-endian `u64`,
+//! points, and the id of the colour space it names as a little-endian
+//! `u16`; a Channels block's is its start sample as a little-endian `u64`,
 //! then sample rate, channel count, samples per channel and sample type as
 //! little-endian `u32`s; a Packets unit's is its codec name, UTF-8 and
 //! zero-padded to 32 bytes; a Records message's is all zero.
@@ -33,6 +34,10 @@ const CHANNELS_BLOCK_SAMPLE_TYPE_OFFSET: usize = 20;
 /// The H.273 code point that states nothing about an axis.
 pub const MODULE_HOST_H273_UNSPECIFIED: u8 = 2;
 
+/// The colour space id of an Image frame that names none; an 8-bit RGB picture
+/// naming none reads as display-referred sRGB.
+pub const MODULE_HOST_NO_COLOUR_SPACE: u16 = 0;
+
 /// An Image frame's colour as its four ITU-T H.273 code points; `2`
 /// (unspecified) on an axis the frame does not state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +58,8 @@ pub struct ModuleHostImageFrame {
     pub texture_format: u32,
     pub colour: ModuleHostImageFrameH273Colour,
     /// The id of the colour space the frame names, as
-    /// [`crate::colour_space_names`] holds it; 0 for a frame that names none.
+    /// [`crate::colour_space_names`] holds it; [`MODULE_HOST_NO_COLOUR_SPACE`]
+    /// for a frame that names none.
     pub colour_space: u16,
 }
 
@@ -161,6 +167,10 @@ fn refuse_unless_the_kind_is(
     })
 }
 
+fn u16_at(body: &[u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES], offset: usize) -> u16 {
+    u16::from_le_bytes([body[offset], body[offset + 1]])
+}
+
 fn u32_at(body: &[u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES], offset: usize) -> u32 {
     u32::from_le_bytes([
         body[offset],
@@ -172,19 +182,19 @@ fn u32_at(body: &[u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES], offset: 
 
 /// The texture formats an Image frame names, each as its wire name and the
 /// engine's `TextureFormat` `repr(u32)` value the descriptor carries.
-const IMAGE_FRAME_TEXTURE_FORMATS: &[(&str, u32)] = &[
-    ("rgba8_unorm", 0),
-    ("rgba8_unorm_srgb", 1),
-    ("bgra8_unorm", 2),
-    ("bgra8_unorm_srgb", 3),
-    ("rgba16_float", 4),
-    ("rgba32_float", 5),
-    ("nv12", 6),
-    ("r8_unorm", 7),
-    ("r16_float", 8),
-    ("r32_float", 9),
-    ("rg16_float", 10),
-    ("depth32_float", 11),
+const IMAGE_FRAME_TEXTURE_FORMATS: &[(&str, u32, bool)] = &[
+    ("rgba8_unorm", 0, true),
+    ("rgba8_unorm_srgb", 1, true),
+    ("bgra8_unorm", 2, true),
+    ("bgra8_unorm_srgb", 3, true),
+    ("rgba16_float", 4, false),
+    ("rgba32_float", 5, false),
+    ("nv12", 6, true),
+    ("r8_unorm", 7, true),
+    ("r16_float", 8, false),
+    ("r32_float", 9, false),
+    ("rg16_float", 10, false),
+    ("depth32_float", 11, false),
 ];
 
 impl ModuleHostImageFrame {
@@ -194,8 +204,17 @@ impl ModuleHostImageFrame {
     pub fn texture_format_of_the_wire_name(wire_name: &str) -> Option<u32> {
         IMAGE_FRAME_TEXTURE_FORMATS
             .iter()
-            .find(|(name, _)| *name == wire_name)
-            .map(|&(_, texture_format)| texture_format)
+            .find(|(name, _, _)| *name == wire_name)
+            .map(|&(_, texture_format, _)| texture_format)
+    }
+
+    /// Whether the format `texture_format` names holds 8 bits a channel; `None`
+    /// for a value the engine has no format for.
+    pub fn texture_format_is_8_bit(texture_format: u32) -> Option<bool> {
+        IMAGE_FRAME_TEXTURE_FORMATS
+            .iter()
+            .find(|(_, value, _)| *value == texture_format)
+            .map(|&(_, _, is_8_bit)| is_8_bit)
     }
 
     /// The wire name of the format `texture_format` names, the inverse of
@@ -203,8 +222,8 @@ impl ModuleHostImageFrame {
     pub fn wire_name_of_the_texture_format(texture_format: u32) -> Option<&'static str> {
         IMAGE_FRAME_TEXTURE_FORMATS
             .iter()
-            .find(|(_, value)| *value == texture_format)
-            .map(|&(name, _)| name)
+            .find(|(_, value, _)| *value == texture_format)
+            .map(|&(name, _, _)| name)
     }
 
     /// The Image frame `payload_descriptor` states, refusing another kind.
@@ -217,10 +236,6 @@ impl ModuleHostImageFrame {
         )?;
         let body = &payload_descriptor.body;
         let colour = &body[IMAGE_FRAME_COLOUR_OFFSET..IMAGE_FRAME_COLOUR_OFFSET + 4];
-        let colour_space = u16::from_le_bytes([
-            body[IMAGE_FRAME_COLOUR_SPACE_OFFSET],
-            body[IMAGE_FRAME_COLOUR_SPACE_OFFSET + 1],
-        ]);
         Ok(Self {
             width: u32_at(body, IMAGE_FRAME_WIDTH_OFFSET),
             height: u32_at(body, IMAGE_FRAME_HEIGHT_OFFSET),
@@ -231,7 +246,7 @@ impl ModuleHostImageFrame {
                 matrix: colour[2],
                 range: colour[3],
             },
-            colour_space,
+            colour_space: u16_at(body, IMAGE_FRAME_COLOUR_SPACE_OFFSET),
         })
     }
 
@@ -244,22 +259,11 @@ impl ModuleHostImageFrame {
     /// Why an input on `port_name` whose pixel formats are all 8-bit refuses this frame, in the
     /// words a Python node's input uses: a float picture, one in a linear colour space, or one
     /// in a colour space this table lacks; `None` for an 8-bit display picture it reads.
+    #[must_use]
     pub fn refusal_by_an_8_bit_display_input(&self, port_name: &str) -> Option<String> {
-        let wire_name =
-            Self::wire_name_of_the_texture_format(self.texture_format).unwrap_or("unknown-format");
-        let is_8_bit = matches!(
-            wire_name,
-            "rgba8_unorm"
-                | "rgba8_unorm_srgb"
-                | "bgra8_unorm"
-                | "bgra8_unorm_srgb"
-                | "nv12"
-                | "r8_unorm"
-        );
         crate::colour_space_names::refusal_of_a_picture_an_8_bit_display_input_cannot_read(
             port_name,
-            wire_name,
-            is_8_bit,
+            self.texture_format,
             self.colour_space,
         )
     }
@@ -649,7 +653,7 @@ mod tests {
 
     #[test]
     fn a_texture_format_reads_back_through_its_wire_name() {
-        for &(wire_name, texture_format) in IMAGE_FRAME_TEXTURE_FORMATS {
+        for &(wire_name, texture_format, _) in IMAGE_FRAME_TEXTURE_FORMATS {
             assert_eq!(
                 ModuleHostImageFrame::texture_format_of_the_wire_name(wire_name),
                 Some(texture_format)

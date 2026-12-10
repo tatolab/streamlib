@@ -90,26 +90,36 @@ fn a_name_the_table_lacks_is_refused_listing_the_names_it_has() {
 
 #[test]
 fn an_8_bit_display_input_refuses_a_float_picture_a_linear_one_and_one_the_table_lacks() {
-    let refused = |format: &str, is_8_bit: bool, space: u16| {
-        refusal_of_a_picture_an_8_bit_display_input_cannot_read("video", format, is_8_bit, space)
+    use crate::ModuleHostImageFrame;
+
+    let format =
+        |wire_name: &str| ModuleHostImageFrame::texture_format_of_the_wire_name(wire_name).unwrap();
+    let refused = |texture_format: u32, space: u16| {
+        refusal_of_a_picture_an_8_bit_display_input_cannot_read("video", texture_format, space)
     };
+    let rgba8 = format("rgba8_unorm");
     assert_eq!(
-        refused("rgba8_unorm", true, 0),
+        refused(rgba8, 0),
         None,
         "a picture naming none reads as sRGB"
     );
-    assert_eq!(refused("rgba8_unorm", true, 1), None);
+    assert_eq!(refused(rgba8, 1), None);
     assert!(
-        refused("rgba16_float", false, 56)
+        refused(format("rgba16_float"), 56)
             .unwrap()
             .contains("a frame arrived a rgba16_float picture")
     );
     assert!(
-        refused("rgba8_unorm", true, 13)
+        refused(999, 1)
+            .unwrap()
+            .contains("a picture of texture format 999, which this runtime does not know")
+    );
+    assert!(
+        refused(rgba8, 13)
             .unwrap()
             .contains("arrived in \"ACEScg\", a linear colour space")
     );
-    let unknown = refused("rgba8_unorm", true, 999).unwrap();
+    let unknown = refused(rgba8, 999).unwrap();
     assert!(
         unknown.starts_with("input port \"video\" takes 8-bit display pictures"),
         "{unknown}"

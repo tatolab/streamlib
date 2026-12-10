@@ -555,8 +555,7 @@ fn refuse_a_picture_an_8_bit_display_input_cannot_read(
     };
     match refusal_of_a_picture_an_8_bit_display_input_cannot_read(
         port_name,
-        format.wire_name(),
-        format.is_8_bit_per_channel(),
+        format as u32,
         colour_space_id,
     ) {
         Some(refusal) => Err(PyValueError::new_err(refusal)),

@@ -8,8 +8,9 @@
 use streamlib_consumer_rhi::H273ColorVui;
 use streamlib_consumer_rhi::h273_color_vui::{matrix, primaries, transfer};
 use tatolab_module_sdk::{
-    MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrame, ModuleHostImageFrameH273Colour,
-    ModuleHostReadMessage, ModuleHostSurface, ModuleHostTablePayloadDescriptor,
+    MODULE_HOST_H273_UNSPECIFIED, MODULE_HOST_NO_COLOUR_SPACE, ModuleHostImageFrame,
+    ModuleHostImageFrameH273Colour, ModuleHostReadMessage, ModuleHostSurface,
+    ModuleHostTablePayloadDescriptor,
 };
 
 /// One Image frame an encoder reads: its pooled frame lent, claimed until
@@ -113,8 +114,7 @@ pub fn image_frame_payload_descriptor_of_a_decoded_picture(
         height,
         texture_format,
         colour: image_frame_colour_of_the_color_vui(color_vui),
-        // Decoded video is named by its H.273 code points alone.
-        colour_space: 0,
+        colour_space: MODULE_HOST_NO_COLOUR_SPACE,
     }
     .payload_descriptor_in_the_slot(&gpu_pool_slot_frame)
     .map_err(|refusal| refusal.to_string())

@@ -62,9 +62,10 @@ pub use module_host_device_refusal::{DEVICE_REFUSED_PYTHON_MODULE, ModuleHostWhy
 #[cfg(feature = "pyo3")]
 pub use module_host_device_refusal::{raised_as_a_device_refusal, the_device_refusal_raised};
 pub use module_host_payload_descriptor::{
-    MODULE_HOST_H273_UNSPECIFIED, ModuleHostChannelsBlock, ModuleHostChannelsBlockSampleType,
-    ModuleHostImageFrame, ModuleHostImageFrameH273Colour, ModuleHostPayloadDescriptorRefusal,
-    codec_of_a_packets_unit, packets_unit_payload_descriptor, records_message_payload_descriptor,
+    MODULE_HOST_H273_UNSPECIFIED, MODULE_HOST_NO_COLOUR_SPACE, ModuleHostChannelsBlock,
+    ModuleHostChannelsBlockSampleType, ModuleHostImageFrame, ModuleHostImageFrameH273Colour,
+    ModuleHostPayloadDescriptorRefusal, codec_of_a_packets_unit, packets_unit_payload_descriptor,
+    records_message_payload_descriptor,
 };
 pub use module_host_shared_native_service::{
     ModuleHostSharedNativeServiceLease, ModuleHostSharedNativeServiceState,

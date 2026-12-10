@@ -578,7 +578,9 @@ pub const COLOUR_SPACE_NAMES: &[ColourSpaceName] = &[
     },
 ];
 
-/// The colour space a frame's `id` names; `None` for 0, which names none, or an id no name has.
+/// The colour space a frame's `id` names; `None` for
+/// [`crate::module_host_payload_descriptor::MODULE_HOST_NO_COLOUR_SPACE`], which names none, or an
+/// id no name has.
 pub fn colour_space_of_id(id: u16) -> Option<&'static ColourSpaceName> {
     COLOUR_SPACE_NAMES.get(usize::from(id).checked_sub(1)?)
 }
@@ -610,18 +612,28 @@ pub fn refusal_of_a_colour_space_the_table_lacks(name: &str) -> String {
 }
 
 /// Why an input whose pixel formats are all 8-bit, on port `port_name`, refuses a picture of
-/// the texture format `format_wire_name` (8-bit or not) in colour space `colour_space_id`: a
-/// float picture, one in a linear colour space, or one in a colour space this table lacks; `None`
-/// for an 8-bit display picture it reads.
+/// the texture format `texture_format`, as an Image frame numbers it, in colour space
+/// `colour_space_id`: a float picture, one in a linear colour space, or one in a colour space
+/// this table lacks; `None` for an 8-bit display picture it reads. Every reader of an Image frame,
+/// a Python node's input, a built-in's or a module's, refuses in these words.
+#[must_use]
 pub fn refusal_of_a_picture_an_8_bit_display_input_cannot_read(
     port_name: &str,
-    format_wire_name: &str,
-    format_is_8_bit: bool,
+    texture_format: u32,
     colour_space_id: u16,
 ) -> Option<String> {
-    let what = if !format_is_8_bit {
-        format!("a {format_wire_name} picture")
-    } else if colour_space_id == 0 {
+    use crate::module_host_payload_descriptor::{
+        MODULE_HOST_NO_COLOUR_SPACE, ModuleHostImageFrame,
+    };
+
+    let what = if ModuleHostImageFrame::texture_format_is_8_bit(texture_format) != Some(true) {
+        match ModuleHostImageFrame::wire_name_of_the_texture_format(texture_format) {
+            Some(wire_name) => format!("a {wire_name} picture"),
+            None => format!(
+                "a picture of texture format {texture_format}, which this runtime does not know"
+            ),
+        }
+    } else if colour_space_id == MODULE_HOST_NO_COLOUR_SPACE {
         return None;
     } else {
         match colour_space_of_id(colour_space_id) {
