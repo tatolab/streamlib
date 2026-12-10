@@ -811,7 +811,6 @@ def SceneRender(
                 **card_images.bindings(gpu),
                 "face_points": held_face_points.binding(gpu),
             },
-            "vertex_buffers": [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer],
         }
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
@@ -882,14 +881,15 @@ def SceneRender(
             frame_targets_refused = False
             if refused is None:
                 ctx.report_ready()
-        with timed(ctx, "copies"):
+        with timed(ctx, "cards"):
+            take_up_the_cards(ctx)
+        with timed(ctx, "view and index buffer"):
             placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies, shadows.tiles)
             if placed and shadows.tiles:
                 # The copies cast their shadows where they are now.
                 shadows.stale = True
-        with timed(ctx, "cards"):
-            take_up_the_cards(ctx)
-        with timed(ctx, "view and index buffer"):
+            # Every draw of the scene reads its instance's row after its corners.
+            drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             camera_world = played_camera.camera_world_for_this_frame(
                 play_camera_time_samples.get(), opened.stage, drawing_textures.camera_path
             )

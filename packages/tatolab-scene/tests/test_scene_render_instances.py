@@ -173,3 +173,15 @@ def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned
         f"Scene Render draws the copies of the first {MOST_INSTANCED_OBJECTS} instanced objects of its scene, not all "
         f"{MOST_INSTANCED_OBJECTS + 1}"
     ) == 1
+
+
+def test_the_copies_are_timed_with_the_pass_they_add_to_keeping_the_node_within_its_named_timings():
+    from tatolab.scene.scene_render_frame_passes import FramePass
+    from tatolab.scene.scene_render_instances import CopiesDrawn
+    from tatolab.scene.scene_render_timings import SCENE_RENDER_TIMED_PARTS
+
+    drawn = CopiesDrawn()
+    drawn._drawn = [(0, 3, 2, 16, 18)]
+    scene = FramePass("colour", object(), {"color_targets": [], "vertex_buffers": []})
+    assert [each.name for each in drawn.with_the_copies(scene)] == ["colour", "colour"]
+    assert len(SCENE_RENDER_TIMED_PARTS) + 1 <= 16, "a node reports at most 16 named timings, `whole frame` among them"
