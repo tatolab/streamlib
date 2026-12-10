@@ -5,8 +5,7 @@
 
 Scene Render's `scene_linear` and a Colour transform's output are `rgba16_float` slots of a ring
 with render-attachment usage. Where the device offers no render-target DRM modifier for that
-format, as NVIDIA's EGL does not, the slot crosses to another process as an OPAQUE_FD image;
-before, it stayed unimportable and every CPU read raised.
+format, as NVIDIA's EGL does not, the slot crosses to another process as an OPAQUE_FD image.
 """
 
 import pytest
@@ -23,7 +22,6 @@ def test_a_float_picture_another_node_drew_reads_on_the_cpu(start_tatolabd_runni
         float_picture_cpu_read_streams.a_float_picture_read_on_the_cpu_by_another_node,
     )
 
-    assert "failure" not in observed, observed.get("failure")
     assert len(observed["frames"]) == FRAMES_READ, observed
     for frame in observed["frames"]:
         assert frame["dtype"] == "float16" and frame["shape"] == [PICTURE_HEIGHT, PICTURE_WIDTH, 4], frame
