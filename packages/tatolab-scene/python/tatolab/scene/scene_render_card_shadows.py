@@ -13,7 +13,7 @@ from typing import Any
 from tatolab.stream import log
 
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
-from .scene_render_shaders import SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
+from .scene_render_shadow_shaders import SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_shadows import (
     CARD_SHADOW_ATLAS_BINDING,
     CARD_SHADOW_ATLAS_FORMAT,

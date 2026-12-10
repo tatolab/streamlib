@@ -40,11 +40,12 @@ from tatolab.stream import (
 )
 
 from . import _native
+from .instances import Instances
 from .model import Model
 from .scene_render import SceneRender
 from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, SceneState
 
-__all__ = ["Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
+__all__ = ["Instances", "Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
 
 #: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
 #: open, and hands on the prims, as its contents and `prims`, that wired numbers moved since. A

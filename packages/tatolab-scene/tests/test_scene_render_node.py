@@ -79,7 +79,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
             if kernel is colour_kernel
             else set()
         )
-        assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points"} | {
+        assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points", "instances"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
         } | lit_by
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
@@ -643,11 +643,11 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
     assert numpy.allclose(pivot_pixel, (24.0, 18.0), atol=1e-6), "the camera looks at the floor's pivot"
 
     *_, pick_kernel = ctx.gpu_full_access.kernels[:3]
-    assert pick_kernel.arguments["color_attachment_formats"] == ["r32_float"]
+    assert pick_kernel.arguments["color_attachment_formats"] == ["rgba32_float"]
     assert "discard_what_is_not_drawn(fragment)" in pick_kernel.arguments["fragment_source"], (
         "the pick pass drops what the colour pass drops"
     )
-    pick_kernel.painting = 1.0  # the floor, mesh 0, drawn over the whole view
+    pick_kernel.painting = (1.0, 0.0, 0.0, 0.0)  # the floor, mesh 0, drawn over the whole view
     editor.pick_at.value = Vector3(*pivot_pixel, 1)
     each_frame(ctx)
     (draw,) = pick_kernel.draws
@@ -662,7 +662,7 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
         "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     }
 
-    pick_kernel.painting = 0.0  # nothing drawn there
+    pick_kernel.painting = (0.0, 0.0, 0.0, 0.0)  # nothing drawn there
     editor.pick_at.value = Vector3(1.0, 1.0, 2)
     each_frame(ctx)
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
@@ -674,7 +674,7 @@ def test_a_picked_prim_moved_by_its_scene_reports_its_new_pivot(tmp_path: Path):
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     editor.pick_at.value = Vector3(24.0, 18.0, 7)
     each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
-    ctx.gpu_full_access.kernels[2].painting = 1.0
+    ctx.gpu_full_access.kernels[2].painting = (1.0, 0.0, 0.0, 0.0)
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)

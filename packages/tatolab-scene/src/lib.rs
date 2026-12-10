@@ -271,7 +271,8 @@ impl PySceneStage {
     }
 
     /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
-    /// file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`)`: each
+    /// file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
+    /// instanced)`, an instanced one drawn as copies in draws of their own: each
     /// with no part a prim under `/Added` referencing its file, at the origin with no
     /// placement, and each naming a part the object already in the scene it drives instead,
     /// stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
@@ -282,13 +283,14 @@ impl PySceneStage {
             std::array::from_fn(|row| std::array::from_fn(|column| numbers[row * 4 + column]))
         };
         let (mut added, mut parts) = (Vec::new(), Vec::new());
-        for (name, shape, placement, visible, part) in objects {
+        for (name, shape, placement, visible, part, instanced) in objects {
             match part {
                 None => added.push(scene_stage_layers::AddedObject {
                     name,
                     shape,
                     placement: rows(placement.unwrap_or(IDENTITY_NUMBERS)),
                     visible,
+                    instanced,
                 }),
                 Some(path) => parts.push(scene_stage_layers::DrivenPart {
                     path,
@@ -321,8 +323,16 @@ impl PySceneStage {
 }
 
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
-/// placement as a `Transform`'s 16 numbers, whether it is drawn, and the part it drives.
-type PackedAddedObject = (String, PathBuf, Option<[f64; 16]>, bool, Option<String>);
+/// placement as a `Transform`'s 16 numbers, whether it is drawn, the part it drives, and whether
+/// it is drawn as many copies.
+type PackedAddedObject = (
+    String,
+    PathBuf,
+    Option<[f64; 16]>,
+    bool,
+    Option<String>,
+    bool,
+);
 
 /// A `Transform`'s 16 numbers when it moves nothing.
 const IDENTITY_NUMBERS: [f64; 16] = [
@@ -446,6 +456,17 @@ impl PyDrawingTextures {
     fn card_shadow_casters(&self) -> (usize, usize) {
         let casters = &self.textures.card_shadow_casters;
         (casters.start, casters.len())
+    }
+
+    /// Each object drawn as many copies, as `(prim path, first_corner, corner_count)`, its
+    /// meshes' corners laid out together, in the order `replace_added` named them.
+    #[getter]
+    fn instanced(&self) -> Vec<(String, usize, usize)> {
+        self.textures
+            .instanced
+            .iter()
+            .map(|(path, corners)| (path.clone(), corners.start, corners.len()))
+            .collect()
     }
 
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:

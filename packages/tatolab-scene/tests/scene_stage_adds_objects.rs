@@ -80,12 +80,14 @@ fn two_added_objects_are_drawn_with_the_scenes_own_each_where_its_node_puts_it()
                     shape: shard.clone(),
                     placement: moved_by(-2.0, 0.0, 0.0),
                     visible: true,
+                    instanced: false,
                 },
                 AddedObject {
                     name: "right shard".to_owned(),
                     shape: shard,
                     placement: moved_by(2.0, 1.0, 0.0),
                     visible: true,
+                    instanced: false,
                 },
             ],
             &[],
@@ -128,6 +130,7 @@ fn a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_e
                 shape: shard.clone(),
                 placement: moved_by(0.0, 0.0, 0.0),
                 visible: false,
+                instanced: false,
             }],
             &[],
         )
@@ -144,6 +147,7 @@ fn a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_e
                 shape: shard,
                 placement: moved_by(0.0, 3.0, 0.0),
                 visible: true,
+                instanced: false,
             }],
             &[],
         )
@@ -192,6 +196,7 @@ fn a_gltf_object_is_read_into_usd_and_added_as_a_usd_object_is() {
                 shape: gltf,
                 placement: moved_by(1.0, 0.0, 0.0),
                 visible: true,
+                instanced: false,
             }],
             &[],
         )
@@ -228,6 +233,7 @@ fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_
         shape: shape.to_owned(),
         placement: moved_by(0.0, 2.0, 0.0),
         visible: true,
+        instanced: false,
     };
 
     stage.replace_added(&[object("tri", &mesh)], &[]).unwrap();
@@ -260,6 +266,7 @@ fn moving_an_added_object_keeps_the_stages_geometry_and_hiding_or_adding_one_cha
                 shape: shard.clone(),
                 placement: moved_by(0.0, y, 0.0),
                 visible: true,
+                instanced: false,
             })
             .collect()
     };
@@ -293,5 +300,33 @@ fn moving_an_added_object_keeps_the_stages_geometry_and_hiding_or_adding_one_cha
     assert_ne!(
         stage.drawing().unwrap().geometry_generation,
         first.geometry_generation
+    );
+}
+
+#[test]
+fn an_object_added_to_be_drawn_as_copies_names_its_prim_and_lets_go_of_it_once_drawn_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let floor = folder.path().join("floor.usda");
+    std::fs::write(&floor, A_FLOOR_USDA).unwrap();
+    let shard = a_shard_in(folder.path());
+    let stage = SceneStage::open(&floor, "", &folder.path().join("scratch")).unwrap();
+    let dots = |instanced: bool| AddedObject {
+        name: "dots".to_owned(),
+        shape: shard.clone(),
+        placement: moved_by(0.0, 0.0, 0.0),
+        visible: true,
+        instanced,
+    };
+
+    stage.replace_added(&[dots(true)], &[]).unwrap();
+    let drawing = stage.drawing().unwrap();
+    assert_eq!(drawing.instanced, ["/Added/dots"]);
+    assert_eq!(drawing.instanced_object_of("/Added/dots/Mesh"), Some(0));
+    assert_eq!(drawing.instanced_object_of("/World/Floor"), None);
+
+    stage.replace_added(&[dots(false)], &[]).unwrap();
+    assert!(
+        stage.drawing().unwrap().instanced.is_empty(),
+        "an object drawn once again is no instanced object"
     );
 }

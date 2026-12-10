@@ -42,7 +42,7 @@ class OpenedStage:
         if state.added != self.state.added:
             self.stage.replace_added(
                 [
-                    (object_.name, object_.shape, object_.placement, object_.visible, object_.part)
+                    (object_.name, object_.shape, object_.placement, object_.visible, object_.part, object_.instanced)
                     for object_ in state.added
                 ]
             )

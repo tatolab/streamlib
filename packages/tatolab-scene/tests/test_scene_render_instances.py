@@ -1,0 +1,149 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render draws each instanced object's copies, such as an Instances node's, in one draw per
+pass that draws the scene: its meshes' corners alone, once for each copy, placed from a texture
+it rewrites when the copies move, without laying the scene out again."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labelled, the_room
+from tatolab.scene import scene_render_instances
+from tatolab.scene.instances import copies_numbers, scene_with_the_copies
+from tatolab.scene.scene_render_instances import MOST_INSTANCED_OBJECTS, copies_texels
+from tatolab.scene.scene_render_shaders import FIRST_COPY_INSTANCE, INSTANCES_BINDING
+from tatolab.scene.scene_state import AddedObject, Copies, SceneState
+from tatolab.stream import Vector3
+from test_model_node import SHARD
+from test_scene_render_shadows import the_lit_room
+
+
+def copies_of(name: str, positions: "list[list[float]]") -> Copies:
+    placed = numpy.array(positions, dtype=numpy.float32).reshape(-1, 3)
+    numbers, _, _ = copies_numbers(len(positions), placed, None, None)
+    return Copies(name, numbers)
+
+
+def with_dots(room: str, tmp_path: Path, positions: "list[list[float]]", name: str = "Dots") -> SceneState:
+    shard = tmp_path / "shard.usda"
+    shard.write_text(SHARD)
+    added = AddedObject(name, str(shard), None, instanced=True)
+    return scene_with_the_copies(SceneState(room), added, copies_of(name, positions))
+
+
+def draws_through(kernel: Any) -> "list[dict[str, Any]]":
+    return [draw for draw in kernel.draws if draw.get("first_instance") == FIRST_COPY_INSTANCE]
+
+
+def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_draw(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(with_dots(str(the_room(tmp_path)), tmp_path, [[0, 0, 0], [1, 0, 0], [2, 0, 0]]))
+    each_frame(ctx)
+
+    for label in ("scene-render-depth", "scene-render-colour"):
+        kernel = kernel_labelled(ctx, label)
+        scene, copies = kernel.draws
+        assert "index_buffer" in scene and "first_instance" not in scene
+        assert "index_buffer" not in copies and "index_count" not in copies
+        # The floor's two triangles first, then the shard's one.
+        assert (copies["first_vertex"], copies["vertex_count"], copies["instance_count"]) == (6, 3, 3)
+        assert copies["first_instance"] == FIRST_COPY_INSTANCE
+        assert copies["bindings"][INSTANCES_BINDING] is scene["bindings"][INSTANCES_BINDING]
+
+
+def test_the_copies_texture_holds_where_each_objects_copies_start_and_each_copys_place_size_and_colour():
+    first = copies_of("Dots", [[1, 2, 3], [4, 5, 6]])
+    texels = numpy.frombuffer(copies_texels([(2, first.numbers), (0, b"")]), dtype="<f4").reshape(-1, 4)
+
+    assert texels[0].tolist() == [2, 2, 0, 0], "the dots' copies start after the two objects' texels"
+    assert texels[1].tolist() == [8, 0, 0, 0], "the second object has none, after the dots' six texels"
+    assert texels[2:5, :3].tolist() == [[1, 2, 3], [1, 1, 1], [1, 1, 1]]
+    assert texels[5, :3].tolist() == [4, 5, 6]
+
+
+def test_copies_that_move_rewrite_their_texture_and_lay_nothing_out_again(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
+    each_frame(ctx)
+    colour = kernel_labelled(ctx, "scene-render-colour")
+    texture = colour.draws[-1]["bindings"][INSTANCES_BINDING]
+    writes = texture.writes
+
+    moved = with_dots(room, tmp_path, [[5, 0, 0], [6, 0, 0], [7, 0, 0]])
+    states.waiting.append(moved)
+    each_frame(ctx)
+
+    assert colour.draws[-1]["instance_count"] == 3, "the count follows the copies"
+    assert texture.writes == writes + 1
+    assert texture.pixels[0, 1, :3].tolist() == [5, 0, 0], "the first copy's place, after the one object's texel"
+    assert [name for name, _ in ctx.timings].count("take_up") == 1, "the scene is laid out once"
+
+
+def test_a_scene_with_no_copies_draws_the_scene_alone(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(with_dots(str(the_room(tmp_path)), tmp_path, []))
+    each_frame(ctx)
+
+    assert draws_through(kernel_labelled(ctx, "scene-render-colour")) == []
+
+
+def test_copies_that_move_cast_their_shadows_again_into_every_tile(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = the_lit_room(tmp_path)
+    states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
+    each_frame(ctx)
+    each_frame(ctx)
+    shadows = kernel_labelled(ctx, "scene-render-shadows")
+    assert len(shadows.draws) == 2, "the scene, then the copies, once until something changes"
+    assert shadows.draws[1]["instance_count"] == 2 * 6, "both copies into each of the bulb's six views"
+
+    states.waiting.append(with_dots(room, tmp_path, [[3, 0, 0], [1, 0, 0]]))
+    each_frame(ctx)
+
+    assert len(shadows.draws) == 4, "moved copies draw the shadows again"
+
+
+def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(with_dots(str(the_room(tmp_path)), tmp_path, [[0, 0, 0], [1, 0, 0], [2, 0, 0]]))
+    pick = kernel_labelled(ctx, "scene-render-pick")
+    pick.painting = (2.0, 3.0, 0.0, 0.0)  # the shard, mesh 1, and its third copy
+    editor.pick_at.value = Vector3(10.0, 10.0, 1)
+    each_frame(ctx)
+
+    scene, copies = pick.draws
+    assert copies["instance_count"] == 3 and "index_buffer" in scene
+    picked = ctx.contents_reports[-1][0]["properties"]["picked"]
+    assert picked["path"] == "/Added/Dots/Mesh"
+    assert picked["copy"] == 2
+
+
+def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned_of_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(scene_render_instances.log, "warning", warnings.append)
+    each_frame, ctx, states, _, _ = a_scene_render()
+    shard = tmp_path / "shard.usda"
+    shard.write_text(SHARD)
+    scene = SceneState(str(the_room(tmp_path)))
+    for index in range(MOST_INSTANCED_OBJECTS + 1):
+        name = f"Dots{index}"
+        scene = scene_with_the_copies(scene, AddedObject(name, str(shard), None, instanced=True), copies_of(name, [[0, 0, 0]]))
+    states.waiting.append(scene)
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert len(draws_through(kernel_labelled(ctx, "scene-render-colour"))) == 2 * MOST_INSTANCED_OBJECTS
+    assert warnings.count(
+        f"Scene Render draws the copies of the first {MOST_INSTANCED_OBJECTS} instanced objects of its scene, not all "
+        f"{MOST_INSTANCED_OBJECTS + 1}"
+    ) == 1

@@ -188,17 +188,20 @@ impl Deformations {
 }
 
 /// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
-/// with no opacity threshold whose opacity is under 1 or read from a texture.
+/// with no opacity threshold whose opacity is under 1 or read from a texture. A mesh drawn as
+/// copies is drawn in its own draw, in the order it is laid out, so it is never laid out as one.
 fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
-    mesh.material
-        .and_then(|index| drawing.materials.get(index))
-        .is_some_and(|material| {
-            material.opacity_threshold <= 0.0
-                && match material.opacity {
-                    MaterialInput::Value(opacity) => opacity < 1.0,
-                    MaterialInput::Texture(_) => true,
-                }
-        })
+    drawing.instanced_object_of(&mesh.path).is_none()
+        && mesh
+            .material
+            .and_then(|index| drawing.materials.get(index))
+            .is_some_and(|material| {
+                material.opacity_threshold <= 0.0
+                    && match material.opacity {
+                        MaterialInput::Value(opacity) => opacity < 1.0,
+                        MaterialInput::Texture(_) => true,
+                    }
+            })
 }
 
 /// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
@@ -283,6 +286,9 @@ pub struct DrawingTextures {
     pub see_through: Vec<SeeThroughCorners>,
     /// The corners of every card shadow's caster, laid out together; empty where no card casts.
     pub card_shadow_casters: Range<usize>,
+    /// Each instanced object's prim and the corners of its meshes, laid out together, in the
+    /// order the drawing names them; empty corners for one with no mesh.
+    pub instanced: Vec<(String, Range<usize>)>,
     /// The image a dome light lights the scene from, if one has a readable image.
     pub environment: Option<LaidOutEnvironment>,
     /// Each material drawn through MaterialX and the corners of the meshes bound to it, in the
@@ -518,6 +524,11 @@ fn card_reach(card: &DrawnCard, up_axis: UpAxis) -> [[f32; 3]; 8] {
 #[derive(Debug, Clone, Copy)]
 enum DrawnGridKind {
     Mesh,
+    /// A mesh under the instanced object of this index, drawn once for each of its copies in a
+    /// draw of its own: its record names the object, from 1, in its skin texel's fourth number.
+    Instanced {
+        object: usize,
+    },
     Occluder,
     /// A face's record holds its projection's lens and depth after each row of its normal
     /// transform, its front plane's offset as its relief, and which way the face looks as its
@@ -558,7 +569,7 @@ impl DrawnGridKind {
     /// and the offset of its front plane for a face.
     fn card_and_relief(self) -> [f32; 2] {
         match self {
-            Self::Mesh | Self::Occluder => [0.0, 0.0],
+            Self::Mesh | Self::Instanced { .. } | Self::Occluder => [0.0, 0.0],
             Self::Face { projection } => [0.0, projection.front_plane[3]],
             Self::Background { number } => [number as f32 + 1.0, 0.0],
             Self::Card { number, relief } => [number as f32 + 1.0, relief],
@@ -572,7 +583,9 @@ impl DrawnGridKind {
             Self::Background { .. } => GRID_KIND_BACKGROUND,
             Self::Occluder => GRID_KIND_OCCLUDER,
             Self::Face { .. } => GRID_KIND_FACE,
-            Self::Mesh | Self::Card { .. } | Self::Shadow { .. } => GRID_KIND_SURFACE,
+            Self::Mesh | Self::Instanced { .. } | Self::Card { .. } | Self::Shadow { .. } => {
+                GRID_KIND_SURFACE
+            }
         };
         kind as f32
     }
@@ -600,8 +613,8 @@ impl DrawnGridKind {
     }
 
     /// Whether its corners stand in the scene and are framed: a background is spread over the
-    /// picture, a shadow's caster is drawn only into the card shadow atlas, and an occluder or a
-    /// face is never seen.
+    /// picture, a shadow's caster is drawn only into the card shadow atlas, an occluder or a
+    /// face is never seen, and an instanced mesh stands only where its copies are placed.
     fn is_framed(self) -> bool {
         matches!(self, Self::Mesh | Self::Card { .. })
     }
@@ -752,8 +765,18 @@ impl DrawingTextures {
                     drawing
                         .meshes
                         .iter()
+                        .filter(|mesh| drawing.instanced_object_of(&mesh.path).is_none())
                         .map(|mesh| (mesh, DrawnGridKind::Mesh)),
                 )
+                // Each instanced object's meshes together, so a draw of its corners draws them
+                // alone.
+                .chain((0..drawing.instanced.len()).flat_map(|object| {
+                    drawing
+                        .meshes
+                        .iter()
+                        .filter(move |mesh| drawing.instanced_object_of(&mesh.path) == Some(object))
+                        .map(move |mesh| (mesh, DrawnGridKind::Instanced { object }))
+                }))
                 .chain(cards.clone().map(|(number, (card, grid))| {
                     let relief = card.relief;
                     (grid, DrawnGridKind::Card { number, relief })
@@ -820,6 +843,7 @@ impl DrawingTextures {
         let mut see_through_corners = Vec::new();
         let mut materialx_corners = std::collections::BTreeMap::new();
         let mut card_shadow_casters: Option<Range<usize>> = None;
+        let mut instanced_corners: Vec<Range<usize>> = vec![0..0; drawing.instanced.len()];
         for (mesh_index, ((&(mesh, grid_kind), [blend_shapes_at, skin_at]), grid_corners)) in
             drawn.into_iter().zip(&vertices.grids).enumerate()
         {
@@ -839,6 +863,14 @@ impl DrawingTextures {
                     Some(casters) => casters.start..corners.end,
                     None => corners.clone(),
                 });
+            }
+            if let DrawnGridKind::Instanced { object } = grid_kind {
+                let held = &mut instanced_corners[object];
+                *held = if held.start == held.end {
+                    corners.clone()
+                } else {
+                    held.start..corners.end
+                };
             }
             if matches!(grid_kind, DrawnGridKind::Mesh) && !see_through {
                 note_the_materialx_corners(&mut materialx_corners, drawing, mesh, corners);
@@ -879,12 +911,21 @@ impl DrawingTextures {
                 }
                 None => records.push([0.0; 4]),
             }
+            let instanced_object = match grid_kind {
+                DrawnGridKind::Instanced { object } => object as f32 + 1.0,
+                _ => 0.0,
+            };
             match &mesh.skin {
                 Some(skin) => {
                     joints_of_each_mesh.push((records.len(), &skin.joint_transforms));
-                    records.push([skin_at as f32, skin.joint_transforms.len() as f32, 0.0, 0.0]);
+                    records.push([
+                        skin_at as f32,
+                        skin.joint_transforms.len() as f32,
+                        0.0,
+                        instanced_object,
+                    ]);
                 }
-                None => records.push([0.0; 4]),
+                None => records.push([0.0, 0.0, 0.0, instanced_object]),
             }
             mesh_paths.push(mesh.path.clone());
         }
@@ -971,6 +1012,12 @@ impl DrawingTextures {
             see_through: see_through_corners,
             materialx_corners: materialx_corners.into_values().collect(),
             card_shadow_casters: card_shadow_casters.unwrap_or(0..0),
+            instanced: drawing
+                .instanced
+                .iter()
+                .cloned()
+                .zip(instanced_corners)
+                .collect(),
             environment,
         }
     }
@@ -978,6 +1025,8 @@ impl DrawingTextures {
 
 #[cfg(test)]
 mod face_grid_tests;
+#[cfg(test)]
+mod instanced_tests;
 #[cfg(test)]
 mod see_through_tests;
 #[cfg(test)]
