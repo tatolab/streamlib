@@ -48,7 +48,7 @@ from tatolab.stream import (
     node,
 )
 
-from . import ocio_transform
+from tatolab.stream import ocio_gpu
 
 __all__ = ["CONTROL_RANGES", "ColourGrade", "GradeControls", "white_balance_gains"]
 
@@ -183,7 +183,7 @@ def look_transform(path: str) -> Any:
     return OCIO.FileTransform(path, interpolation=OCIO.INTERP_BEST)
 
 
-def set_primary_values(transform: ocio_transform.OcioGpuTransform, controls: GradeControls) -> None:
+def set_primary_values(transform: ocio_gpu.OcioGpuTransform, controls: GradeControls) -> None:
     transform.dynamic_property(OCIO.DYNAMIC_PROPERTY_EXPOSURE).setDouble(controls.exposure)
     transform.dynamic_property(OCIO.DYNAMIC_PROPERTY_CONTRAST).setDouble(controls.contrast)
     red, green, blue = white_balance_gains(controls.temperature, controls.tint)
@@ -195,7 +195,7 @@ def set_primary_values(transform: ocio_transform.OcioGpuTransform, controls: Gra
     transform.dynamic_property(OCIO.DYNAMIC_PROPERTY_GRADING_PRIMARY).setGradingPrimary(primary)
 
 
-def set_tone_values(transform: ocio_transform.OcioGpuTransform, controls: GradeControls) -> None:
+def set_tone_values(transform: ocio_gpu.OcioGpuTransform, controls: GradeControls) -> None:
     tone = OCIO.GradingTone(OCIO.GRADING_VIDEO)
     tone.shadows.master = controls.shadows
     tone.midtones.master = controls.midtones
@@ -231,7 +231,7 @@ class _BetweenPasses:
 class _Look:
     """A look-up table file's pass, or none while no look is chosen."""
 
-    def __init__(self, transform: "ocio_transform.OcioGpuTransform | None") -> None:
+    def __init__(self, transform: "ocio_gpu.OcioGpuTransform | None") -> None:
         self.transform = transform
 
     def close(self) -> None:
@@ -374,13 +374,13 @@ def ColourGrade(
     """
     gpu_full = ctx.gpu_full_access
     raw = OCIO.Config.CreateRaw()
-    primary = ocio_transform.OcioGpuTransform(
+    primary = ocio_gpu.OcioGpuTransform(
         gpu_full, raw, primary_transform(), BETWEEN_PASSES_FORMAT, label="colour-grade-primary"
     )
-    tone = ocio_transform.OcioGpuTransform(gpu_full, raw, tone_transform(), BETWEEN_PASSES_FORMAT, label="colour-grade-tone")
+    tone = ocio_gpu.OcioGpuTransform(gpu_full, raw, tone_transform(), BETWEEN_PASSES_FORMAT, label="colour-grade-tone")
     hand_on = gpu_full.create_graphics_kernel(
         color_attachment_formats=[PICTURE_FORMAT],
-        vertex_source=ocio_transform.FULL_SCREEN_TRIANGLE_SLANG,
+        vertex_source=ocio_gpu.FULL_SCREEN_TRIANGLE_SLANG,
         fragment_source=_HAND_ON_SLANG,
         samplers={"picture": {"filter": "nearest"}},
         label="colour-grade-hand-on",
@@ -392,7 +392,7 @@ def ColourGrade(
             return _Look(None)
         path = ctx.asset_content_path(chosen.asset, chosen.from_project)
         return _Look(
-            ocio_transform.OcioGpuTransform(
+            ocio_gpu.OcioGpuTransform(
                 gpu_full, raw, look_transform(path), BETWEEN_PASSES_FORMAT, label="colour-grade-look", with_strength=True
             )
         )
@@ -421,7 +421,7 @@ def ColourGrade(
         )
         extent = (frame.width, frame.height)
         gpu = frame_ctx.gpu_limited_access
-        passes: "list[tuple[ocio_transform.OcioGpuTransform, float]]" = []
+        passes: "list[tuple[ocio_gpu.OcioGpuTransform, float]]" = []
         if not controls.primary_is_neutral:
             set_primary_values(primary, controls)
             passes.append((primary, 1.0))

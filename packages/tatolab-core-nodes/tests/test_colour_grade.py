@@ -16,7 +16,9 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 
-from core_nodes import colour_grade, ocio_transform
+from tatolab.stream import ocio_gpu
+
+from core_nodes import colour_grade
 from core_nodes.colour_grade import ColourGrade, GradeControls, white_balance_gains
 
 
@@ -38,9 +40,9 @@ def test_warmer_raises_red_over_blue_and_magenta_lowers_green():
 
 @pytest.mark.parametrize("transform", [colour_grade.primary_transform, colour_grade.tone_transform])
 def test_each_grade_pass_fits_its_live_values_in_push_constants(transform):
-    description = ocio_transform.shader_description(OCIO.Config.CreateRaw(), transform())
-    shader = ocio_transform.shader_of(description.getShaderText())
-    assert 0 < shader.push_constant_size <= ocio_transform.MOST_LIVE_VALUE_BYTES
+    description = ocio_gpu.shader_description(OCIO.Config.CreateRaw(), transform())
+    shader = ocio_gpu.shader_of(description.getShaderText())
+    assert 0 < shader.push_constant_size <= ocio_gpu.MOST_LIVE_VALUE_BYTES
 
 
 def an_8_bit_ramp() -> numpy.ndarray:
@@ -56,15 +58,15 @@ def test_each_grade_pass_at_neutral_returns_every_8_bit_level(transform):
 
 
 def test_a_shader_with_strength_mixes_the_picture_by_a_live_value(tmp_path: Path):
-    description = ocio_transform.shader_description(
+    description = ocio_gpu.shader_description(
         OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path)))
     )
-    shader = ocio_transform.shader_of(description.getShaderText(), with_strength=True)
+    shader = ocio_gpu.shader_of(description.getShaderText(), with_strength=True)
     assert "lerp(picture, ocio_transform(picture), ocio_live.ocio_strength)" in shader.fragment_source
-    (strength,) = [value for value in shader.live_values if value.name == ocio_transform.STRENGTH_LIVE_VALUE]
-    packed = ocio_transform.pack_live_values(shader, dict(description.getUniforms()), strength=0.25)
+    (strength,) = [value for value in shader.live_values if value.name == ocio_gpu.STRENGTH_LIVE_VALUE]
+    packed = ocio_gpu.pack_live_values(shader, dict(description.getUniforms()), strength=0.25)
     assert struct.unpack_from("<f", packed, strength.offset)[0] == 0.25
-    clamped = ocio_transform.pack_live_values(shader, dict(description.getUniforms()), strength=3.0)
+    clamped = ocio_gpu.pack_live_values(shader, dict(description.getUniforms()), strength=3.0)
     assert struct.unpack_from("<f", clamped, strength.offset)[0] == 1.0
 
 
@@ -294,7 +296,7 @@ def frame_draws(running_node: SimpleNamespace) -> "list[tuple[str, dict[str, Any
 
 def drawn(running_node: SimpleNamespace) -> "list[tuple[str, Any, Any]]":
     return [
-        (label, arguments["bindings"].get(ocio_transform.PICTURE_BINDING, arguments["bindings"].get("picture")), arguments["color_targets"][0])
+        (label, arguments["bindings"].get(ocio_gpu.PICTURE_BINDING, arguments["bindings"].get("picture")), arguments["color_targets"][0])
         for label, arguments in frame_draws(running_node)
     ]
 
@@ -356,8 +358,8 @@ def test_each_control_reaches_its_passs_live_values(running_node):
     running_node.one_frame()
 
     (_, primary_draw), (_, tone_draw), _ = frame_draws(running_node)
-    primary_shader = ocio_transform.shader_of(
-        ocio_transform.shader_description(OCIO.Config.CreateRaw(), colour_grade.primary_transform()).getShaderText()
+    primary_shader = ocio_gpu.shader_of(
+        ocio_gpu.shader_description(OCIO.Config.CreateRaw(), colour_grade.primary_transform()).getShaderText()
     )
     offset_of = {value.name: value.offset for value in primary_shader.live_values}
     saturation = struct.unpack_from("<f", primary_draw["push_constants"], offset_of["ocio_grading_primary_saturation"])[0]

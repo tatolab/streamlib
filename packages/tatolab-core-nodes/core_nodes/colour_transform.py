@@ -31,7 +31,7 @@ from tatolab.stream import (
     node,
 )
 
-from . import ocio_transform
+from tatolab.stream import ocio_gpu
 from tatolab.stream.colour_config import FollowedColourConfig
 
 from .output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, UNNAMED_PICTURE_SPACE, display_colour
@@ -151,7 +151,7 @@ def ColourTransform(
     """Changes each frame of `picture` as the inputs say into `changed`, once the transform from
     the colour space the frame is in is built."""
     followed = FollowedColourConfig(ctx.stream_project_directory)
-    transforms = ocio_transform.TransformsDrawnFromTheFrame("Colour transform", OUTPUT_FORMAT, "colour-transform")
+    transforms = ocio_gpu.TransformsDrawnFromTheFrame("Colour transform", OUTPUT_FORMAT, "colour-transform")
     output_ring = NodeOutputTextureRing(OUTPUT_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
