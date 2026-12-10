@@ -59,8 +59,8 @@ strict TypeScript on the view SDK alone, as an example for a view of your own.
   frame and stretch on any other shape.
 - **A shader is handed its frame's time, not a clock.** `image.time` on any `ImageInput` is the
   seconds of stream time from the node's first frame to this one, new on every frame, as Film
-  Finish's grain reads it. To move something at a speed of your own, wire a Timer, Ramp or Speed
-  into the input that moves it.
+  Finish's grain reads it. For steady motion, multiply `image.time` by a number input of your
+  own; wire a Timer, Ramp or Speed into an input for a clock you reset or hold.
 
 ## Loops
 

@@ -31,7 +31,7 @@ FRAMES_READ_MARKER = "FILM_GRAIN_FRAMES_READ"
 SIDE = 64
 #: A little over 16.7 ms, so two frames never share one sixtieth of a second.
 SOURCE_INTERVAL_MS = 17
-#: Three seconds of frames, as the issue's proof reads.
+#: Three seconds of frames.
 FRAMES_TO_READ = 180
 
 PYPROJECT = """\
