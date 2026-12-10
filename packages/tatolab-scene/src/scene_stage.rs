@@ -28,8 +28,8 @@ use crate::scene_stage_layers::{
     AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart, EMPTY_SCENE_FILE_NAME,
     GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
     WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
-    refuse_a_shape_with_no_default_prim, refuse_an_unreadable_override_layer, reloaded, transposed,
-    usda_of_the_added_objects, usda_of_the_driven_parts, written_into,
+    refuse_an_unreadable_override_layer, reloaded, transposed, usda_of_the_added_objects,
+    usda_of_the_driven_parts, written_into,
 };
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
@@ -77,10 +77,12 @@ pub struct SceneStage {
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
-    /// The USD layer each glTF or GLB file added as an object was read into, by its file.
+    /// The layer each file added as an object is referenced from, by its file: a USD file
+    /// itself, and the USD layer a glTF or GLB file was read into.
     added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
-    /// Each added object's prim and file, as the added layer last held them.
-    added_prims: RefCell<Vec<(String, PathBuf)>>,
+    /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
+    /// added and driven layers last held them.
+    added_prims: RefCell<Vec<(String, PathBuf, bool)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -282,13 +284,19 @@ impl SceneStage {
         let driven = usda_of_the_driven_parts(parts, &self.stage)?;
         reloaded(&self.stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
         reloaded(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
-        // An object moved or hidden keeps its meshes; one added, let go of or given another
-        // file changes them.
-        if *self.added_prims.borrow() != added.prims {
+        // An object or part moved keeps the meshes drawn and their layout; one added, let go
+        // of, given another file, hidden or shown changes them.
+        let mut drawn = added.prims;
+        drawn.extend(
+            parts
+                .iter()
+                .map(|part| (part.path.clone(), PathBuf::new(), part.visible)),
+        );
+        if *self.added_prims.borrow() != drawn {
             self.geometry_generation.set(a_new_geometry_generation());
-            self.added_prims.replace(added.prims.clone());
+            self.added_prims.replace(drawn);
         }
-        refuse_a_shape_with_no_default_prim(&self.stage, &added.prims)
+        Ok(())
     }
 
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first

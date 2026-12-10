@@ -248,7 +248,7 @@ fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_
 }
 
 #[test]
-fn moving_an_added_object_keeps_the_stages_geometry_and_adding_one_changes_it() {
+fn moving_an_added_object_keeps_the_stages_geometry_and_hiding_or_adding_one_changes_it() {
     let folder = tempfile::tempdir().unwrap();
     let shard = a_shard_in(folder.path());
     let stage = SceneStage::open(Path::new(""), "", &folder.path().join("scratch")).unwrap();
@@ -277,6 +277,15 @@ fn moving_an_added_object_keeps_the_stages_geometry_and_adding_one_changes_it() 
         "a moved object keeps its meshes, so its corners are not read again"
     );
     assert_eq!(origin_under(moved.meshes[0].world), [0.0, 5.0, 0.0]);
+
+    let mut hidden = placed_at(5.0, &["shard"]);
+    hidden[0].visible = false;
+    stage.replace_added(&hidden, &[]).unwrap();
+    let hidden = stage.drawing().unwrap();
+    assert_ne!(
+        hidden.geometry_generation, first.geometry_generation,
+        "hiding an object changes what is drawn, so its blend shapes are laid out again"
+    );
 
     stage
         .replace_added(&placed_at(5.0, &["shard", "another"]), &[])

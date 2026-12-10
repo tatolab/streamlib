@@ -85,16 +85,29 @@ fn a_driven_part_is_placed_hidden_and_let_go_of_without_a_new_object() {
         "a hidden part is not drawn"
     );
 
+    stage
+        .replace_added(&[], &[the_lamp(Some(moved_by(0.0, 6.0, 0.0)), true)])
+        .unwrap();
+    let shown = stage.drawing().unwrap();
+    assert_ne!(
+        shown.geometry_generation, placed.geometry_generation,
+        "hiding and showing a part lays out what is drawn again"
+    );
+    stage
+        .replace_added(&[], &[the_lamp(Some(moved_by(0.0, 8.0, 0.0)), true)])
+        .unwrap();
+    let moved = stage.drawing().unwrap();
+    assert_eq!(origin_under(moved.meshes[0].world), [0.0, 8.0, 0.0]);
+    assert_eq!(
+        moved.geometry_generation, shown.geometry_generation,
+        "moving a driven part leaves the stage's meshes and their layout as they are"
+    );
     stage.replace_added(&[], &[the_lamp(None, true)]).unwrap();
     let kept = stage.drawing().unwrap();
     assert_eq!(
         origin_under(kept.meshes[0].world),
         [1.0, 0.0, 0.0],
         "with no placement the part keeps the file's"
-    );
-    assert_eq!(
-        kept.geometry_generation, placed.geometry_generation,
-        "driving a part leaves the stage's meshes as they are"
     );
 
     stage.replace_added(&[], &[]).unwrap();

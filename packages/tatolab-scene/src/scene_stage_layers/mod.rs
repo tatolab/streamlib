@@ -90,16 +90,19 @@ pub struct AddedObject {
     pub visible: bool,
 }
 
-/// The added layer's text, and the path of each object's prim in it with its file.
+/// The added layer's text, and the path of each object's prim in it with its file and whether
+/// it is drawn.
 #[derive(Debug)]
 pub(crate) struct AddedLayer {
     pub(crate) usda: String,
-    pub(crate) prims: Vec<(String, PathBuf)>,
+    pub(crate) prims: Vec<(String, PathBuf, bool)>,
 }
 
-/// The added layer holding `objects`, each glTF or GLB file among them read into a USD layer
-/// in its own folder under `scratch_folder` the first time it is added, and taken from
-/// `converted` after, by its file.
+/// The added layer holding `objects`, each file among them read the first time it is added and
+/// the layer it is referenced from taken from `converted` after, by its file: a USD file itself,
+/// once its default prim is found, and a glTF or GLB file read into a USD layer in its own
+/// folder under `scratch_folder`. A USD file that names no default prim is refused, as a
+/// reference to it composes nothing.
 pub(crate) fn usda_of_the_added_objects(
     objects: &[AddedObject],
     scratch_folder: &Path,
@@ -119,22 +122,31 @@ pub(crate) fn usda_of_the_added_objects(
         let shape = std::fs::canonicalize(&object.shape).map_err(|_| SceneRefusal::Missing {
             path: object.shape.clone(),
         })?;
-        let referenced = match SceneFileKind::of_the_file(&shape)? {
-            SceneFileKind::Usd => shape,
-            SceneFileKind::Gltf => match converted.get(&shape) {
-                Some(layer) => layer.clone(),
-                None => {
-                    let folder = scratch_folder
-                        .join("added")
-                        .join(converted.len().to_string());
-                    std::fs::create_dir_all(&folder)
-                        .map_err(|failure| SceneRefusal::scratch_folder(&folder, failure))?;
-                    let layer = usda_of_the_gltf_scene(&shape, &folder)?;
-                    let written = written_into(&folder, GLTF_SCENE_LAYER_FILE_NAME, &layer)?;
-                    converted.insert(shape, written.clone());
-                    written
+        let referenced = match (converted.get(&shape), SceneFileKind::of_the_file(&shape)?) {
+            (Some(layer), _) => layer.clone(),
+            (None, SceneFileKind::Usd) => {
+                let layer = sdf::Layer::open(layer_path(&shape)?)
+                    .map_err(|failure| SceneRefusal::unreadable(&shape, failure))?;
+                if layer.default_prim().is_none() {
+                    return Err(SceneRefusal::unreadable(
+                        &shape,
+                        "it names no default prim, so nothing of it can be added".to_owned(),
+                    ));
                 }
-            },
+                converted.insert(shape.clone(), shape.clone());
+                shape
+            }
+            (None, SceneFileKind::Gltf) => {
+                let folder = scratch_folder
+                    .join("added")
+                    .join(converted.len().to_string());
+                std::fs::create_dir_all(&folder)
+                    .map_err(|failure| SceneRefusal::scratch_folder(&folder, failure))?;
+                let layer = usda_of_the_gltf_scene(&shape, &folder)?;
+                let written = written_into(&folder, GLTF_SCENE_LAYER_FILE_NAME, &layer)?;
+                converted.insert(shape, written.clone());
+                written
+            }
         };
         if !is_finite(&object.placement) {
             return Err(SceneRefusal::unreadable(
@@ -152,31 +164,14 @@ pub(crate) fn usda_of_the_added_objects(
             usda.push_str("        token visibility = \"invisible\"\n");
         }
         usda.push_str("    }\n");
-        prims.push((format!("/{ADDED_PRIM_NAME}/{name}"), object.shape.clone()));
+        prims.push((
+            format!("/{ADDED_PRIM_NAME}/{name}"),
+            object.shape.clone(),
+            object.visible,
+        ));
     }
     usda.push_str("}\n");
     Ok(AddedLayer { usda, prims })
-}
-
-/// Refuse the first of `prims`, each added object's prim on `stage` with its file, that took
-/// nothing from its file: a file that names no default prim, which a reference composes as
-/// nothing.
-pub(crate) fn refuse_a_shape_with_no_default_prim(
-    stage: &usd::Stage,
-    prims: &[(String, PathBuf)],
-) -> Result<(), SceneRefusal> {
-    for (path, shape) in prims {
-        let path = sdf::Path::new(path).map_err(SceneRefusal::stage)?;
-        let prim = stage.prim(path).map_err(SceneRefusal::stage)?;
-        let typed = prim.type_name().map_err(SceneRefusal::stage)?.is_some();
-        if !typed && prim.children().map_err(SceneRefusal::stage)?.is_empty() {
-            return Err(SceneRefusal::unreadable(
-                shape,
-                "it names no default prim, so nothing of it can be added".to_owned(),
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
