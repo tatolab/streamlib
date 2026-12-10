@@ -343,12 +343,12 @@ impl HelperProcessGpuExchangeClient {
         &self,
         python: Python<'_>,
         draws: &Bound<'_, PyAny>,
-        copies_after_the_draws: &Bound<'_, PyAny>,
+        copies_after_the_draws: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Option<Vec<f64>>> {
         let op = PyDict::new(python);
         op.set_item("op", "run_graphics_draw_batch")?;
         op.set_item("draws", draws)?;
-        if copies_after_the_draws.len()? > 0 {
+        if let Some(copies_after_the_draws) = copies_after_the_draws {
             op.set_item("copies_after_the_draws", copies_after_the_draws)?;
         }
         let run_response =

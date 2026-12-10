@@ -313,6 +313,8 @@ struct GraphicsBatchDrawn {
 /// can also wait out another helper's batch ahead of this one; a refill is a
 /// change of geometry, not per-frame work, and nothing takes the recorder
 /// before a geometry hold, so the order cannot deadlock.
+use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
+
 fn draw_the_graphics_batch(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
@@ -343,8 +345,28 @@ fn draw_the_graphics_batch(
         .map_err(in_this_batch)?;
         batch.push(resolved);
     }
-    let gpu_time_of_each_draw = host_gpu_context.draw_graphics_kernel_batch(&batch)?;
+    // Resolved before anything is recorded, so a refused copy refuses the batch whole; held
+    // until the wait returns, which keeps both sides of each copy alive while the GPU runs it.
+    let copies = req
+        .copies_after_the_draws
+        .iter()
+        .enumerate()
+        .map(|(index, copy)| {
+            host_gpu_context
+                .resolve_a_surface_copy(&copy.source_surface_id, &copy.destination_surface_id)
+                .map_err(|e| Error::GpuError(format!("copy {index} after this batch's draws: {e}")))
+        })
+        .collect::<crate::core::error::Result<Vec<_>>>()?;
+    let gpu_time_of_each_draw =
+        host_gpu_context.draw_graphics_kernel_batch_then_copy(&batch, &copies)?;
     drop(geometry_held_with_index_bytes_kept_on_the_host);
+    bound_surfaces.extend(
+        copies
+            .iter()
+            .filter_map(ResolvedSurfaceCopy::destination_texture)
+            .map(|(surface_id, registration)| (surface_id.to_owned(), registration.clone())),
+    );
+    drop(copies);
     Ok(GraphicsBatchDrawn {
         texture_layouts_after_the_run: publish_bound_surface_layouts_to_surface_share(
             host_gpu_context.surface_store(),

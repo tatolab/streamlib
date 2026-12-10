@@ -461,6 +461,13 @@ impl Texture {
         self.host_inner().shape()
     }
 
+    /// Whether the texture stays in the process that allocates it, as
+    /// [`texture_never_crosses_a_process`] answers for its format, level
+    /// count and shape. Engine-internal, as [`Self::shape`].
+    pub fn never_crosses_a_process(&self) -> bool {
+        texture_never_crosses_a_process(self.format(), self.mip_level_count(), self.shape())
+    }
+
     /// Whether a recorded copy may read this texture (Vulkan:
     /// TRANSFER_SRC usage; the non-Vulkan backends do not usage-gate
     /// copies). Engine-internal: reads the host's `TextureInner`

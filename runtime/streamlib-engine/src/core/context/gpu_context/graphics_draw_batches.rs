@@ -199,7 +199,7 @@ impl GpuContext {
     pub(crate) fn draw_graphics_kernel_batch_then_copy(
         &self,
         batch: &[BatchedGraphicsKernelDraw],
-        copies: &[crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::SurfaceCopyAfterTheDraws<'_>],
+        copies: &[crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy<'_>],
     ) -> Result<Option<Vec<std::time::Duration>>> {
         if batch.is_empty() && copies.is_empty() {
             return Ok(Some(Vec::new()));
@@ -233,9 +233,9 @@ impl GpuContext {
         let mut copied_layouts = Vec::with_capacity(copies.len());
         for (copy_index, copy) in copies.iter().enumerate() {
             let settled = copy
-                .record(recorder, &layout_each_image_landed_in)
+                .record_after_the_draws(recorder, &layout_each_image_landed_in)
+                .inspect_err(|_| recorder.abort_recording())
                 .map_err(|refusal| {
-                    recorder.abort_recording();
                     Error::GpuError(format!(
                         "copy {copy_index} after this batch's draws: {refusal}"
                     ))

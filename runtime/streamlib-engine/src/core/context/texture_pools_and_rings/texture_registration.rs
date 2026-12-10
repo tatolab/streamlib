@@ -106,12 +106,7 @@ impl TextureRegistration {
         if self.handle.is_null() {
             return false;
         }
-        let texture = &self.host_inner().texture;
-        !crate::core::rhi::texture_never_crosses_a_process(
-            texture.format(),
-            texture.mip_level_count(),
-            texture.shape(),
-        )
+        !self.host_inner().texture.never_crosses_a_process()
     }
 
     /// Last-known `VkImageLayout` the texture is in.

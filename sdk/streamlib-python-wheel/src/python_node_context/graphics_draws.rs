@@ -298,15 +298,23 @@ struct RecordedGraphicsDraw {
     held_until_the_batch_runs: Vec<Py<PyAny>>,
 }
 
+/// One recorded copy: the surface ids the wire names, and both objects, held
+/// until the batch runs or is discarded.
+struct RecordedCopyAfterTheDraws {
+    source_surface_id: String,
+    destination_surface_id: String,
+    #[expect(dead_code, reason = "held for its references, never read")]
+    held_until_the_batch_runs: [Py<PyAny>; 2],
+}
+
 /// What a batch has recorded, and where its scope stands.
 #[derive(Default)]
 pub(super) struct GraphicsDrawBatchRecording {
     /// One entry per `draw()`, in the order they will run.
     draws: Vec<RecordedGraphicsDraw>,
     /// One entry per `copy_after_the_draws()`, run after every draw in this
-    /// order: the source's surface id, the destination's, and both objects,
-    /// held until the batch runs or is discarded.
-    copies_after_the_draws: Vec<(String, String, [Py<PyAny>; 2])>,
+    /// order.
+    copies_after_the_draws: Vec<RecordedCopyAfterTheDraws>,
     /// Set by `__enter__`: a batch nobody entered would collect draws no
     /// `__exit__` ever sends.
     entered: bool,
@@ -342,6 +350,25 @@ pub(crate) struct PythonGraphicsDrawBatch {
 /// Why a draw into a batch that has already run is refused.
 const THIS_BATCH_HAS_ALREADY_RUN: &str = "this batch has already run; open a new \
      `graphics_draw_batch()` scope for the next frame";
+
+/// Why a draw into a batch nobody entered is refused.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const THIS_BATCH_WAS_NEVER_ENTERED: &str = "this batch was never entered, so nothing would ever \
+     run it; use it as `with ctx.gpu_limited_access.graphics_draw_batch() as frame:`";
+
+impl GraphicsDrawBatchRecording {
+    /// Refuse adding to a batch that has run, or that nobody entered.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn refuse_unless_open(&self) -> PyResult<()> {
+        if self.closed {
+            return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
+        }
+        if !self.entered {
+            return Err(PyRuntimeError::new_err(THIS_BATCH_WAS_NEVER_ENTERED));
+        }
+        Ok(())
+    }
+}
 
 #[pymethods]
 impl PythonGraphicsDrawBatch {
@@ -423,20 +450,17 @@ impl PythonGraphicsDrawBatch {
             let source_surface_id = bound_surface_id("the copy's source", source)?;
             let destination_surface_id = bound_surface_id("the copy's destination", destination)?;
             let mut recording = self.recording.lock();
-            if recording.closed {
-                return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
-            }
-            if !recording.entered {
-                return Err(PyRuntimeError::new_err(
-                    "this batch was never entered, so nothing would ever run it; use it as \
-                     `with ctx.gpu_limited_access.graphics_draw_batch() as frame:`",
-                ));
-            }
-            recording.copies_after_the_draws.push((
-                source_surface_id,
-                destination_surface_id,
-                [source.clone().unbind(), destination.clone().unbind()],
-            ));
+            recording.refuse_unless_open()?;
+            recording
+                .copies_after_the_draws
+                .push(RecordedCopyAfterTheDraws {
+                    source_surface_id,
+                    destination_surface_id,
+                    held_until_the_batch_runs: [
+                        source.clone().unbind(),
+                        destination.clone().unbind(),
+                    ],
+                });
             Ok(())
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -543,18 +567,7 @@ impl PythonGraphicsDrawBatch {
         {
             // Scope state first, and the lock dropped before validation, which
             // calls back into the interpreter over caller-supplied objects.
-            {
-                let recording = self.recording.lock();
-                if recording.closed {
-                    return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
-                }
-                if !recording.entered {
-                    return Err(PyRuntimeError::new_err(
-                        "this batch was never entered, so nothing would ever run it; use it as \
-                         `with ctx.gpu_limited_access.graphics_draw_batch() as frame:`",
-                    ));
-                }
-            }
+            self.recording.lock().refuse_unless_open()?;
             let wire_entry = kernel.get().validated_wire_draw(python, &call)?;
 
             let mut recording = self.recording.lock();
@@ -597,7 +610,7 @@ impl PythonGraphicsDrawBatch {
         &self,
         python: Python<'_>,
         recorded: Vec<RecordedGraphicsDraw>,
-        copies: Vec<(String, String, [Py<PyAny>; 2])>,
+        copies: Vec<RecordedCopyAfterTheDraws>,
     ) -> PyResult<Option<Vec<f64>>> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
@@ -612,16 +625,16 @@ impl PythonGraphicsDrawBatch {
                 recorded.iter().map(|entry| entry.wire_entry.bind(python)),
             )?;
             let copies_after_the_draws = PyList::empty(python);
-            for (source_surface_id, destination_surface_id, _) in &copies {
-                let copy = PyDict::new(python);
-                copy.set_item("source_surface_id", source_surface_id)?;
-                copy.set_item("destination_surface_id", destination_surface_id)?;
-                copies_after_the_draws.append(copy)?;
+            for copy in &copies {
+                let wire_copy = PyDict::new(python);
+                wire_copy.set_item("source_surface_id", &copy.source_surface_id)?;
+                wire_copy.set_item("destination_surface_id", &copy.destination_surface_id)?;
+                copies_after_the_draws.append(wire_copy)?;
             }
             return exchange_client.run_graphics_draw_batch(
                 python,
                 draws.as_any(),
-                copies_after_the_draws.as_any(),
+                (!copies.is_empty()).then_some(&copies_after_the_draws),
             );
         }
         let _ = (python, recorded, copies);
