@@ -9,8 +9,9 @@ use std::fmt::Write as _;
 
 use super::shader_node_program::{
     SHADER_NODE_KERNEL_WORKGROUP_TILE_SIZE, SHADER_NODE_OUTPUT_BINDING_NAME,
-    SHADER_NODE_PUSH_CONSTANT_BYTES_AT_MOST, ShaderNodeImageInputBacking,
-    ShaderNodeImageInputExtent, ShaderNodeInputValueType, ShaderNodeProgram,
+    SHADER_NODE_PUSH_CONSTANT_BYTES_AT_MOST, SHADER_NODE_PUSH_CONSTANT_HEADER_WORDS,
+    ShaderNodeImageInputBacking, ShaderNodeImageInputExtent, ShaderNodeInputValueType,
+    ShaderNodeProgram,
 };
 use crate::core::rhi::{ComputeBindingDeclaration, ComputeBindingKind, ComputeBindingSpec};
 
@@ -357,7 +358,9 @@ impl ShaderNodeIslandKernel {
     /// frame's time, each Image argument's extent and row pitch, then each
     /// number of each argument of numbers, four bytes apiece.
     pub(crate) fn push_constant_byte_len(&self) -> usize {
-        4 * (3 + 3 * self.image_arguments.len() + self.number_count())
+        4 * (SHADER_NODE_PUSH_CONSTANT_HEADER_WORDS
+            + 3 * self.image_arguments.len()
+            + self.number_count())
     }
 
     /// The push constants of one dispatch, laid out as
@@ -533,26 +536,23 @@ impl ShaderNodeIslandKernel {
                     ShaderNodeIslandMemberInput::ImageFromTheMember(read_member)
                         if fused.contains(read_member) =>
                     {
-                        let _ = write!(
-                            kernel,
-                            "    ImageInput {image_input};\n    \
-                             {image_input}.streamlib_shader_node_input_index = \
-                             STREAMLIB_SHADER_NODE_FUSED_INPUT_INDEX;\n    {image_input}.pixel = \
-                             member_{read_member}_pixel;\n    {image_input}.uv = uv;\n    {image_input}.time = \
-                             streamlib_shader_node_push_constants.frame_time;\n"
+                        write_image_input(
+                            &mut kernel,
+                            &image_input,
+                            "STREAMLIB_SHADER_NODE_FUSED_INPUT_INDEX",
+                            &format!("member_{read_member}_pixel"),
                         );
                         call_arguments.push(image_input);
                     }
                     ShaderNodeIslandMemberInput::ImageFromTheMember(_)
                     | ShaderNodeIslandMemberInput::ImageReadAt(_) => {
-                        let _ = write!(
-                            kernel,
-                            "    ImageInput {image_input};\n    \
-                             {image_input}.streamlib_shader_node_input_index = \
-                             {image_argument_index};\n    {image_input}.pixel = \
-                             streamlib_shader_node_pixel_of_input_{image_argument_index}(uv);\n    \
-                             {image_input}.uv = uv;\n    {image_input}.time = \
-                             streamlib_shader_node_push_constants.frame_time;\n"
+                        write_image_input(
+                            &mut kernel,
+                            &image_input,
+                            &image_argument_index.to_string(),
+                            &format!(
+                                "streamlib_shader_node_pixel_of_input_{image_argument_index}(uv)"
+                            ),
                         );
                         call_arguments.push(image_input);
                         image_argument_index += 1;
@@ -598,6 +598,17 @@ impl ShaderNodeIslandKernel {
         );
         kernel
     }
+}
+
+/// Declare the `ImageInput` `name` in `kernel`, reading input `input_index`
+/// with `pixel` at this pixel, at this pixel's `uv` and the frame's time.
+fn write_image_input(kernel: &mut String, name: &str, input_index: &str, pixel: &str) {
+    let _ = write!(
+        kernel,
+        "    ImageInput {name};\n    {name}.streamlib_shader_node_input_index = {input_index};\n    \
+         {name}.pixel = {pixel};\n    {name}.uv = uv;\n    {name}.time = \
+         streamlib_shader_node_push_constants.frame_time;\n"
+    );
 }
 
 /// What every shader node kernel declares beside the members' own sources:

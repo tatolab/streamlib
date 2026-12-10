@@ -18,6 +18,10 @@ pub(crate) const SHADER_NODE_KERNEL_WORKGROUP_TILE_SIZE: u32 = 8;
 /// Vulkan device guarantees.
 pub(crate) const SHADER_NODE_PUSH_CONSTANT_BYTES_AT_MOST: usize = 128;
 
+/// The four-byte words every shader node kernel's push constants open with:
+/// the output's width and height, and the frame's time.
+pub(crate) const SHADER_NODE_PUSH_CONSTANT_HEADER_WORDS: usize = 3;
+
 /// The texture format every shader node's output Image states.
 pub(crate) const SHADER_NODE_OUTPUT_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
@@ -395,7 +399,9 @@ impl ShaderNodeProgram {
     /// frame's time, each Image input's extent and row pitch, then each number
     /// of each value, four bytes apiece.
     pub(crate) fn push_constant_byte_len(&self) -> usize {
-        4 * (3 + 3 * self.image_input_count() + self.number_count())
+        4 * (SHADER_NODE_PUSH_CONSTANT_HEADER_WORDS
+            + 3 * self.image_input_count()
+            + self.number_count())
     }
 
     /// Whether the node reads an Image beyond its own pixel, through `sample(uv)`.
