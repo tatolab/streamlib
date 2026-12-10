@@ -162,7 +162,7 @@ def test_the_pick_pass_draws_through_the_editor_views_index_buffer(tmp_path: Pat
 
 
 def test_each_corner_tells_the_shaders_which_of_its_meshs_faces_it_draws():
-    (binding,) = VERTEX_INPUT
+    binding, _ = VERTEX_INPUT
     faces = [attribute for attribute in binding["attributes"] if attribute["location"] == 5]
 
     assert faces == [{"location": 5, "format": "r32_float", "offset": 48}]

@@ -65,15 +65,6 @@ AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
 CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
 #: The binding of the images again, read through a sampler that clamps at their edges.
 CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The binding of the copies of each instanced object the vertex stage places, as
-#: `scene_render_instances` writes them.
-INSTANCES_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 1
-#: The binding's name.
-INSTANCES_BINDING = "instances"
-#: The instance number a draw of an instanced object's copies starts at: a draw of the scene
-#: numbers its instances from 0, so an instanced mesh, which only the draw of its copies draws,
-#: tells the two apart.
-FIRST_COPY_INSTANCE = 1 << 20
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -430,13 +421,6 @@ float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 pr
                   (1.0 - place.y * 2.0) * projection.y * ahead, -ahead);
 }
 
-// Each instanced object's copies: an element for each object, in the order the drawing names
-// them, holding where its copies' elements start and how many copies it has, then three elements
-// for each copy: where it is, its size along each axis, and its colour.
-[[vk::binding(THE_INSTANCES_BINDING, 0)]] StructuredBuffer<float4> instances;
-static const uint FIRST_COPY_INSTANCE = THE_FIRST_COPY_INSTANCE;
-static const uint TEXELS_PER_COPY = 3u;
-
 // One corner as the vertex buffer holds it, `VERTEX_INPUT` in `scene_render`.
 struct Corner {
     // Its position in its mesh's space, and its mesh's index.
@@ -452,6 +436,13 @@ struct Corner {
     [[vk::location(5)]] float faces : FACES;
     // The way its texture's s runs, in its mesh's space, and in w which way t runs.
     [[vk::location(6)]] float4 tangent : TANGENT;
+    // What the instance drawing it is, from its row of the instances buffer, as
+    // `scene_render_instances` writes it: where the copy it draws is, and in w the shadow
+    // atlas's tile it draws into; the copy's size along each axis, and in w which copy of an
+    // instanced object it is plus one, 0 for an instance drawing the scene; and its colour.
+    [[vk::location(7)]] float4 copy_at_and_tile : COPY_AT;
+    [[vk::location(8)]] float4 copy_size_and_number : COPY_SIZE;
+    [[vk::location(9)]] float4 copy_colour : COPY_COLOUR;
 };
 
 // Move `position` and turn `normal` by each blend shape of the mesh whose record is at
@@ -503,8 +494,7 @@ void apply_the_skin(uint record, uint point, inout float3 position, inout float3
     bitangent = float3(dot(bitangent, x.xyz), dot(bitangent, y.xyz), dot(bitangent, z.xyz));
 }
 
-VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
-                      uint instance : SV_VulkanInstanceID) {
+VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     VertexToFragment output;
     output.world_position = float3(0.0, 0.0, 0.0);
     output.world_normal = float3(0.0, 0.0, 1.0);
@@ -531,35 +521,22 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
     float3 normal = corner.normal;
     uint record = uint(corner.position_and_mesh.w + 0.5) * TEXELS_PER_MESH;
     // The shadow atlas's tile the shadow pass draws this instance into.
-    uint tile = instance;
-    // Where a copy of an instanced object is, its size along each axis and its colour: the
-    // corner as its mesh places it is scaled by the size and moved to where the copy is.
-    float3 copy_at = float3(0.0, 0.0, 0.0);
-    float3 copy_size = float3(1.0, 1.0, 1.0);
+    uint tile = uint(corner.copy_at_and_tile.w + 0.5);
+    // Where a copy of an instanced object is and its size along each axis: the corner as its
+    // mesh places it is scaled by the size and moved to where the copy is. An instance drawing
+    // the scene is at the origin at size 1.
+    float3 copy_at = corner.copy_at_and_tile.xyz;
+    float3 copy_size = corner.copy_size_and_number.xyz;
+    bool drawing_a_copy = corner.copy_size_and_number.w > 0.5;
     uint instanced_object = uint(texel_of(records, record + 10).w + 0.5);
-    if ((instanced_object != 0u) != (instance >= FIRST_COPY_INSTANCE)) {
+    if ((instanced_object != 0u) != drawing_a_copy) {
         // An instanced mesh in a draw of the scene, which the draw of its copies draws instead,
         // or a mesh drawn once in a draw of copies: behind the near plane.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
         return output;
     }
-    if (instanced_object != 0u) {
-        float4 held = instances[instanced_object - 1u];
-        uint copies = uint(held.y + 0.5);
-        uint drawn = instance - FIRST_COPY_INSTANCE;
-        if (copies == 0u) {
-            output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
-            return output;
-        }
-        // The shadow pass draws every copy into each tile in turn.
-        uint copy = drawn % copies;
-        tile = drawn / copies;
-        uint at = uint(held.x + 0.5) + copy * TEXELS_PER_COPY;
-        copy_at = instances[at].xyz;
-        copy_size = instances[at + 1u].xyz;
-        output.tint = instances[at + 2u].rgb;
-        output.copy = float(copy) + 1.0;
-    }
+    output.tint = corner.copy_colour.rgb;
+    output.copy = corner.copy_size_and_number.w;
     uint point = uint(corner.point + 0.5);
     apply_the_blend_shapes(record, point, position, normal);
     // The front a single-sided triangle is culled by turns with its corners: the provoking
@@ -694,8 +671,6 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
 
 SCENE_RENDER_VERTEX_SLANG = (
     SCENE_RENDER_VERTEX_SLANG.replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
-    .replace("THE_INSTANCES_BINDING", str(INSTANCES_BINDING_NUMBER))
-    .replace("THE_FIRST_COPY_INSTANCE", f"{FIRST_COPY_INSTANCE}u")
     .replace("THE_FACE_POINT_COUNT_SHIFT", f"{FACE_POINT_COUNT_SHIFT}u")
     .replace("THE_FACE_GRID_CELLS", f"{_native.DrawingTextures.FACE_GRID_CELLS}.0")
 )

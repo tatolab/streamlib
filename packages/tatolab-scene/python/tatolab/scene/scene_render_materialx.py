@@ -33,8 +33,8 @@ from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPEC
 from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_BRIGHTEST, HDR_COLOUR, HDR_COLOUR_FORMAT, FramePass
 from .scene_render_images import IMAGES_BINDING
 from .scene_render_shaders import (
+    CLAMPED_IMAGES_BINDING_NUMBER,
     ENVIRONMENT_FIRST_BINDING,
-    INSTANCES_BINDING_NUMBER,
     SCENE_RENDER_SHARED_SLANG,
 )
 
@@ -47,7 +47,7 @@ BINDINGS = SceneRenderBindings(
     specular_levels=SPECULAR_LEVELS,
     irradiance=IRRADIANCE_BINDING,
     irradiance_binding=ENVIRONMENT_FIRST_BINDING + 1,
-    uniforms_binding=INSTANCES_BINDING_NUMBER + 1,
+    uniforms_binding=CLAMPED_IMAGES_BINDING_NUMBER + 1,
     brightest=HDR_BRIGHTEST,
 )
 

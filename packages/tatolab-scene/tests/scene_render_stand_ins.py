@@ -235,11 +235,13 @@ class GpuStandIn:
     def graphics_draw_batch(self) -> "GraphicsDrawBatchStandIn":
         return GraphicsDrawBatchStandIn(self)
 
-    def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> GeometryBufferStandIn:
+    def create_geometry_buffer(
+        self, data: bytes, usage: "list[str]", byte_size: "int | None" = None
+    ) -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:
             self.refusing = None
             raise RuntimeError(f"the GPU refused a {usage[0]} geometry buffer")
-        buffer = GeometryBufferStandIn(data, usage)
+        buffer = GeometryBufferStandIn(data.ljust(byte_size or len(data), b"\0"), usage)
         self.buffers.append(buffer)
         return buffer
 

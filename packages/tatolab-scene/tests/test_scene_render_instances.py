@@ -15,8 +15,8 @@ import pytest
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labelled, the_room
 from tatolab.scene import scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
-from tatolab.scene.scene_render_instances import MOST_INSTANCED_OBJECTS, copies_texels
-from tatolab.scene.scene_render_shaders import FIRST_COPY_INSTANCE, INSTANCES_BINDING
+from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
+from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
 from tatolab.scene.scene_state import AddedObject, ObjectCopies, SceneState
 from tatolab.stream import Vector3
 from test_model_node import SHARD
@@ -37,7 +37,13 @@ def with_dots(room: str, tmp_path: Path, positions: "list[list[float]]", name: s
 
 
 def draws_through(kernel: Any) -> "list[dict[str, Any]]":
-    return [draw for draw in kernel.draws if draw.get("first_instance") == FIRST_COPY_INSTANCE]
+    return [draw for draw in kernel.draws if "first_instance" in draw]
+
+
+def rows_read_by(draw: "dict[str, Any]") -> "numpy.ndarray":
+    """The instance rows `draw` reads from its instances buffer, as `INSTANCE_INPUT` lays them out."""
+    rows = numpy.frombuffer(bytes(draw["vertex_buffers"][1].data), dtype="<f4").reshape(-1, FLOATS_PER_ROW)
+    return rows[draw["first_instance"] : draw["first_instance"] + draw["instance_count"]]
 
 
 def keeps_what_the_scene_drew(copies: "dict[str, Any]", scene: "dict[str, Any]") -> bool:
@@ -60,19 +66,27 @@ def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_
         assert "index_buffer" not in copies and "index_count" not in copies
         # The floor's two triangles first, then the shard's one.
         assert (copies["first_vertex"], copies["vertex_count"], copies["instance_count"]) == (6, 3, 3)
-        assert copies["first_instance"] == FIRST_COPY_INSTANCE
-        assert copies["bindings"][INSTANCES_BINDING] is scene["bindings"][INSTANCES_BINDING]
+        assert copies["vertex_buffers"] == scene["vertex_buffers"], "the scene's corners, then the instances' rows"
+        rows = rows_read_by(copies)
+        assert rows[:, 0].tolist() == [0, 1, 2], "each copy where it is"
+        assert rows[:, 7].tolist() == [1, 2, 3], "each its copy's number plus one"
         assert keeps_what_the_scene_drew(copies, scene), f"{label}'s copies draw over the scene, not in place of it"
 
 
-def test_the_copies_texture_holds_where_each_objects_copies_start_and_each_copys_place_size_and_colour():
+def test_the_scene_reads_rows_at_the_origin_one_per_tile_and_each_object_its_copies_then_per_tile():
     first = copies_of("Dots", [[1, 2, 3], [4, 5, 6]])
-    texels = numpy.frombuffer(copies_texels([(2, first.numbers), (0, b"")]), dtype="<f4").reshape(-1, 4)
+    data, first_rows = instance_rows([(2, first.numbers)], tiles=3)
+    rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
 
-    assert texels[0].tolist() == [2, 2, 0, 0], "the dots' copies start after the two objects' texels"
-    assert texels[1].tolist() == [8, 0, 0, 0], "the second object has none, after the dots' six texels"
-    assert texels[2:5, :3].tolist() == [[1, 2, 3], [1, 1, 1], [1, 1, 1]]
-    assert texels[5, :3].tolist() == [4, 5, 6]
+    assert rows[:MOST_SHADOW_TILES, 3].tolist() == list(range(MOST_SHADOW_TILES)), "the scene's instances name their tile"
+    assert rows[:MOST_SHADOW_TILES, 7].tolist() == [0] * MOST_SHADOW_TILES, "and draw no copy"
+    assert rows[0, 4:7].tolist() == [1, 1, 1] and rows[0, 8:11].tolist() == [1, 1, 1]
+    flat, shadow = first_rows[0]
+    assert flat == MOST_SHADOW_TILES and shadow == MOST_SHADOW_TILES + 2
+    assert rows[flat : flat + 2, 0:3].tolist() == [[1, 2, 3], [4, 5, 6]]
+    assert rows[shadow : shadow + 6, 3].tolist() == [0, 0, 1, 1, 2, 2], "every copy into each tile in turn"
+    assert rows[shadow : shadow + 6, 7].tolist() == [1, 2, 1, 2, 1, 2]
+    assert len(rows) == MOST_SHADOW_TILES + 2 + 6
 
 
 def test_copies_that_move_rewrite_their_texture_and_lay_nothing_out_again(tmp_path: Path):
@@ -81,16 +95,16 @@ def test_copies_that_move_rewrite_their_texture_and_lay_nothing_out_again(tmp_pa
     states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
     each_frame(ctx)
     colour = kernel_labelled(ctx, "scene-render-colour")
-    texture = colour.draws[-1]["bindings"][INSTANCES_BINDING]
-    writes = texture.writes
+    buffer = colour.draws[-1]["vertex_buffers"][1]
+    writes = buffer.writes
 
     moved = with_dots(room, tmp_path, [[5, 0, 0], [6, 0, 0], [7, 0, 0]])
     states.waiting.append(moved)
     each_frame(ctx)
 
     assert colour.draws[-1]["instance_count"] == 3, "the count follows the copies"
-    assert texture.writes == writes + 1
-    assert texture.values[1, :3].tolist() == [5, 0, 0], "the first copy's place, after the one object's element"
+    assert colour.draws[-1]["vertex_buffers"][1] is buffer and buffer.writes == writes + 1, "written again in place"
+    assert rows_read_by(colour.draws[-1])[:, 0].tolist() == [5, 6, 7]
     assert [name for name, _ in ctx.timings].count("take_up") == 1, "the scene is laid out once"
 
 
@@ -111,6 +125,7 @@ def test_copies_that_move_cast_their_shadows_again_into_every_tile(tmp_path: Pat
     shadows = kernel_labelled(ctx, "scene-render-shadows")
     assert len(shadows.draws) == 2, "the scene, then the copies, once until something changes"
     assert shadows.draws[1]["instance_count"] == 2 * 6, "both copies into each of the bulb's six views"
+    assert rows_read_by(shadows.draws[1])[:, 3].tolist() == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
     assert keeps_what_the_scene_drew(shadows.draws[1], shadows.draws[0]), "the copies' shadows join the scene's"
 
     states.waiting.append(with_dots(room, tmp_path, [[3, 0, 0], [1, 0, 0]]))

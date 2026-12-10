@@ -101,7 +101,7 @@ from .scene_render_card_images import (
     CardImages,
     card_slots_of,
 )
-from .scene_render_instances import CopiesDrawn
+from .scene_render_instances import INSTANCE_INPUT, CopiesDrawn
 from .scene_render_push_constants import push_constants
 from .scene_state import SceneState
 
@@ -110,7 +110,8 @@ __all__ = ["SceneRender"]
 RENDER_TEXTURE_FORMAT = "rgba8_unorm"
 DEPTH_TEXTURE_FORMAT = "r32_float"
 #: One corner as `DrawingTextures.vertices` lays it out: its position and mesh's index, normal,
-#: texture coordinates, triangle's front, the index of its mesh's point, and its tangent.
+#: texture coordinates, triangle's front, the index of its mesh's point, and its tangent; then
+#: each instance's row of the instances buffer.
 VERTEX_INPUT = [
     {
         "stride": 4 * _native.DrawingTextures.FLOATS_PER_CORNER,
@@ -124,7 +125,8 @@ VERTEX_INPUT = [
             {"location": 6, "format": "rgba32_float", "offset": 56},
         ],
         "input_rate": "vertex",
-    }
+    },
+    INSTANCE_INPUT,
 ]
 #: Drawn into, then read by the next node in its own process.
 DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
@@ -808,8 +810,8 @@ def SceneRender(
                 **drawn_from["bindings"],
                 **card_images.bindings(gpu),
                 "face_points": held_face_points.binding(gpu),
-                **instanced_copies.binding(),
             },
+            "vertex_buffers": [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer],
         }
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
@@ -881,7 +883,8 @@ def SceneRender(
             if refused is None:
                 ctx.report_ready()
         with timed(ctx, "copies"):
-            if instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies) and shadows.tiles:
+            placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies, shadows.tiles)
+            if placed and shadows.tiles:
                 # The copies cast their shadows where they are now.
                 shadows.stale = True
         with timed(ctx, "cards"):

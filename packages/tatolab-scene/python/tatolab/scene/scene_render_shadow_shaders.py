@@ -32,8 +32,7 @@ _THROUGH_THE_VIEW_SLANG = """    float4 at = float4(world, 1.0);
                         : output.clip_position.w;
     return output;
 }"""
-_MAIN_SIGNATURE_SLANG = """VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID,
-                      uint instance : SV_VulkanInstanceID) {"""
+_MAIN_SIGNATURE_SLANG = "VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {"
 assert SCENE_RENDER_VERTEX_SLANG.count(_THROUGH_THE_VIEW_SLANG) == 1
 assert SCENE_RENDER_VERTEX_SLANG.count(_MAIN_SIGNATURE_SLANG) == 1
 

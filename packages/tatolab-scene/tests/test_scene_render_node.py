@@ -63,15 +63,16 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     assert colour_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float"]
-    (vertices,) = geometry(ctx, "vertex")
+    vertices, instances = geometry(ctx, "vertex")
     indices, editor_indices = geometry(ctx, "index")
     for kernel in (colour_kernel, depth_kernel):
-        (binding,) = kernel.arguments["vertex_input"]
+        binding, instance_rows = kernel.arguments["vertex_input"]
+        assert instance_rows["input_rate"] == "instance", "then each instance's row"
         assert binding["stride"] == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
         assert binding["attributes"][-1] == {"location": 6, "format": "rgba32_float", "offset": 56}, "the tangent closes each corner"
         (draw,) = kernel.draws
         assert draw["index_count"] == 6, "the floor is two triangles"
-        assert draw["vertex_buffers"] == [vertices] and draw["index_buffer"] is indices
+        assert draw["vertex_buffers"] == [vertices, instances] and draw["index_buffer"] is indices
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
@@ -79,7 +80,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
             if kernel is colour_kernel
             else set()
         )
-        assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points", "instances"} | {
+        assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
         } | lit_by
         unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])
@@ -250,7 +251,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    (vertices,) = geometry(ctx, "vertex")
+    vertices, _ = geometry(ctx, "vertex")
     indices, _ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)[:2]
     assert not image_copy_draws(ctx), "the room reads no image, and a move uploads none"
@@ -378,7 +379,7 @@ def test_a_geometry_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_th
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    (held_vertices,) = geometry(ctx, "vertex")
+    held_vertices, instances = geometry(ctx, "vertex")
     ctx.gpu_limited_access.refusing = "geometry"
     # More corners than the vertex buffer held: the buffer made for them is refused.
     states.waiting.append(SceneState(room, a_crowd_of_triangles(4)))
@@ -387,7 +388,7 @@ def test_a_geometry_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_th
     assert ctx.not_ready and "refused" in ctx.not_ready[-1]
     assert len(render.writes) == 2, "the node keeps drawing"
     draws = ctx.gpu_full_access.kernels[0].draws
-    assert draws[-1]["vertex_buffers"] == [held_vertices] and draws[-1]["index_count"] == 6
+    assert draws[-1]["vertex_buffers"] == [held_vertices, instances] and draws[-1]["index_count"] == 6
     assert held_vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "it still holds the floor"
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
