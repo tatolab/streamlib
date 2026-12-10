@@ -32,10 +32,10 @@ from tatolab.stream import (
 )
 
 from .model import missing_shape, scene_with_the_object_added
-from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, AddedObject, Copies, SceneState
+from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, AddedObject, ObjectCopies, SceneState
 
 #: The row an Instances node reports its live count in.
-COPIES_ROW_PATH = "/Copies"
+COPIES_ROW_PATH = "/ObjectCopies"
 COPIES_ROW_KIND = "Instances"
 
 #: The most copies one Instances node draws.
@@ -77,7 +77,7 @@ def copies_numbers(
     count: int, positions: "numpy.ndarray | None", sizes: "numpy.ndarray | None", colours: "numpy.ndarray | None"
 ) -> "tuple[bytes, int, str | None]":
     """The numbers of `count` copies, each where `positions` puts it, sized by `sizes` along each
-    axis and coloured by `colours`, as `Copies` holds them; each input holds one value per copy or
+    axis and coloured by `colours`, as `ObjectCopies` holds them; each input holds one value per copy or
     one for all, and one left out gives every copy its default. Hands back the numbers, how many
     copies they are, and why fewer than `count` are drawn, where an input holds fewer values than
     copies but more than one."""
@@ -99,7 +99,7 @@ def copies_numbers(
     return numbers.tobytes(), count, why
 
 
-def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | None", copies: "Copies | None") -> SceneState:
+def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | None", copies: "ObjectCopies | None") -> SceneState:
     """`arrived` with `added`, an instanced object, added after what the chain before added, and
     its `copies` in place of any of its name the scene held; as it arrived where nothing is added."""
     scene = scene_with_the_object_added(arrived, added)
@@ -210,7 +210,7 @@ def Instances(
         take_up_the_values()
         why = next((reason for reason in refused.values() if reason is not None), None)
         added: "AddedObject | None" = None
-        copies: "Copies | None" = None
+        copies: "ObjectCopies | None" = None
         drawn = 0
         picked = shape.get()
         if picked is not None:
@@ -234,7 +234,7 @@ def Instances(
                     )
                     why = why or short
                     added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True)
-                    copies = Copies(ctx.node_name, numbers)
+                    copies = ObjectCopies(ctx.node_name, numbers)
         stage.write(scene_with_the_copies(newest, added, copies))
         if why != not_ready:
             if why is None:

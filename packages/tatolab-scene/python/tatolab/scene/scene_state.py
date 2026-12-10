@@ -57,7 +57,7 @@ NUMBERS_PER_COPY = 9
 
 
 @dataclass(frozen=True)
-class Copies:
+class ObjectCopies:
     """The copies of the instanced object `name`, as an Instances node places them this frame:
     `NUMBERS_PER_COPY` little-endian 32-bit floats for each, where it is, its size along each
     axis and its colour."""
@@ -106,7 +106,7 @@ class SceneState:
     overrides: str = ""
     driven: "tuple[tuple[str, str, float | tuple[float, ...]], ...]" = field(default_factory=tuple)
     added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
-    copies: "tuple[Copies, ...]" = field(default_factory=tuple, compare=False)
+    copies: "tuple[ObjectCopies, ...]" = field(default_factory=tuple, compare=False)
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -122,7 +122,7 @@ class SceneState:
             ),
             added=tuple(AddedObject.from_packed(object_) for object_ in packed.get("added", [])),
             copies=tuple(
-                Copies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
+                ObjectCopies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
             ),
         )
 

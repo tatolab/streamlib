@@ -101,7 +101,7 @@ from .scene_render_card_images import (
     CardImages,
     card_slots_of,
 )
-from .scene_render_instances import InstancedCopies
+from .scene_render_instances import CopiesDrawn
 from .scene_render_push_constants import push_constants
 from .scene_state import SceneState
 
@@ -535,7 +535,7 @@ def SceneRender(
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
     card_images = CardImages()
-    copies = InstancedCopies()
+    instanced_copies = CopiesDrawn()
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -622,7 +622,7 @@ def SceneRender(
             pick_target = target
         draw_the_passes(
             gpu,
-            copies.with_the_copies(
+            instanced_copies.with_the_copies(
                 FramePass(
                     "pick",
                     pick_kernel,
@@ -697,7 +697,7 @@ def SceneRender(
         draw_the_passes(
             gpu,
             [
-                *copies.with_the_copies(
+                *instanced_copies.with_the_copies(
                     colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, False))
                 ),
                 tone_map_pass(
@@ -808,7 +808,7 @@ def SceneRender(
                 **drawn_from["bindings"],
                 **card_images.bindings(gpu),
                 "face_points": held_face_points.binding(gpu),
-                **copies.binding(),
+                **instanced_copies.binding(),
             },
         }
 
@@ -881,7 +881,7 @@ def SceneRender(
             if refused is None:
                 ctx.report_ready()
         with timed(ctx, "copies"):
-            if copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies) and shadows.tiles:
+            if instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies) and shadows.tiles:
                 # The copies cast their shadows where they are now.
                 shadows.stale = True
         with timed(ctx, "cards"):
@@ -930,10 +930,10 @@ def SceneRender(
             *(
                 drawn
                 for shadow_pass in shadows.pass_if_stale(draw_arguments, constants)
-                for drawn in copies.with_the_copies(shadow_pass, shadows.tiles)
+                for drawn in instanced_copies.with_the_copies(shadow_pass, shadows.tiles)
             ),
             *card_shadows.passes(draw_arguments, constants),
-            *copies.with_the_copies(
+            *instanced_copies.with_the_copies(
                 FramePass(
                     "depth and normals",
                     depth_kernel,
@@ -947,7 +947,7 @@ def SceneRender(
                 )
             ),
             *occlusion_passes,
-            *copies.with_the_copies(
+            *instanced_copies.with_the_copies(
                 colour_pass(
                     frame_targets,
                     extent,

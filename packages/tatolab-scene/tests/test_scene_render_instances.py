@@ -17,16 +17,16 @@ from tatolab.scene import scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import MOST_INSTANCED_OBJECTS, copies_texels
 from tatolab.scene.scene_render_shaders import FIRST_COPY_INSTANCE, INSTANCES_BINDING
-from tatolab.scene.scene_state import AddedObject, Copies, SceneState
+from tatolab.scene.scene_state import AddedObject, ObjectCopies, SceneState
 from tatolab.stream import Vector3
 from test_model_node import SHARD
 from test_scene_render_shadows import the_lit_room
 
 
-def copies_of(name: str, positions: "list[list[float]]") -> Copies:
+def copies_of(name: str, positions: "list[list[float]]") -> ObjectCopies:
     placed = numpy.array(positions, dtype=numpy.float32).reshape(-1, 3)
     numbers, _, _ = copies_numbers(len(positions), placed, None, None)
-    return Copies(name, numbers)
+    return ObjectCopies(name, numbers)
 
 
 def with_dots(room: str, tmp_path: Path, positions: "list[list[float]]", name: str = "Dots") -> SceneState:
@@ -38,6 +38,14 @@ def with_dots(room: str, tmp_path: Path, positions: "list[list[float]]", name: s
 
 def draws_through(kernel: Any) -> "list[dict[str, Any]]":
     return [draw for draw in kernel.draws if draw.get("first_instance") == FIRST_COPY_INSTANCE]
+
+
+def keeps_what_the_scene_drew(copies: "dict[str, Any]", scene: "dict[str, Any]") -> bool:
+    """Whether the draw of the copies keeps every target the draw of the scene before it drew
+    into: a target a draw does not keep is cleared before it, wiping the scene."""
+    targets = [*scene["color_targets"], *([scene["depth_target"]] if scene.get("depth_target") is not None else [])]
+    kept = copies.get("keep", [])
+    return bool(targets) and all(any(target is held for held in kept) for target in targets)
 
 
 def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_draw(tmp_path: Path):
@@ -54,6 +62,7 @@ def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_
         assert (copies["first_vertex"], copies["vertex_count"], copies["instance_count"]) == (6, 3, 3)
         assert copies["first_instance"] == FIRST_COPY_INSTANCE
         assert copies["bindings"][INSTANCES_BINDING] is scene["bindings"][INSTANCES_BINDING]
+        assert keeps_what_the_scene_drew(copies, scene), f"{label}'s copies draw over the scene, not in place of it"
 
 
 def test_the_copies_texture_holds_where_each_objects_copies_start_and_each_copys_place_size_and_colour():
@@ -102,6 +111,7 @@ def test_copies_that_move_cast_their_shadows_again_into_every_tile(tmp_path: Pat
     shadows = kernel_labelled(ctx, "scene-render-shadows")
     assert len(shadows.draws) == 2, "the scene, then the copies, once until something changes"
     assert shadows.draws[1]["instance_count"] == 2 * 6, "both copies into each of the bulb's six views"
+    assert keeps_what_the_scene_drew(shadows.draws[1], shadows.draws[0]), "the copies' shadows join the scene's"
 
     states.waiting.append(with_dots(room, tmp_path, [[3, 0, 0], [1, 0, 0]]))
     each_frame(ctx)
@@ -121,6 +131,7 @@ def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
 
     scene, copies = pick.draws
     assert copies["instance_count"] == 3 and "index_buffer" in scene
+    assert keeps_what_the_scene_drew(copies, scene)
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked["path"] == "/Added/Dots/Mesh"
     assert picked["copy"] == 2

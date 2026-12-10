@@ -14,7 +14,7 @@ import numpy
 import pytest
 
 from tatolab.scene.instances import Instances, copies_numbers, scene_with_the_copies, values_of
-from tatolab.scene.scene_state import NUMBERS_PER_COPY, AddedObject, Copies, SceneState
+from tatolab.scene.scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies, SceneState
 from tatolab.stream import Asset, Tensor
 from test_model_node import SHARD, ArrivingScenes, NamedProjectContext
 from test_scene_node import RecordingOutputPin, ValueInput
@@ -27,7 +27,7 @@ def a_tensor(values: "list[Any]") -> Tensor:
     return Tensor({"values": cast(Any, numpy.array(values, dtype=numpy.float32))}, 0)
 
 
-def numbers_of(copies: Copies) -> "numpy.ndarray":
+def numbers_of(copies: ObjectCopies) -> "numpy.ndarray":
     return numpy.frombuffer(copies.numbers, dtype="<f4").reshape(copies.count, NUMBERS_PER_COPY)
 
 
@@ -109,8 +109,8 @@ def test_the_shape_is_added_to_be_drawn_as_copies_their_count_following_the_posi
     assert stage.writes[1].copies == first.copies, "between arrivals the newest positions are kept"
     assert stage.writes[2].copies[0].count == 1, "the count changes with the positions"
     assert ctx.contents_reports == [
-        [{"path": "/Copies", "kind": "Instances", "properties": {"count": 3}}],
-        [{"path": "/Copies", "kind": "Instances", "properties": {"count": 1}}],
+        [{"path": "/ObjectCopies", "kind": "Instances", "properties": {"count": 3}}],
+        [{"path": "/ObjectCopies", "kind": "Instances", "properties": {"count": 1}}],
     ], "the live count is reported each time it changes"
 
 
@@ -141,17 +141,17 @@ def test_values_it_cannot_read_are_said_and_leave_the_values_before(tmp_path: Pa
 def test_the_copies_travel_on_the_wire_and_two_scenes_differing_in_them_alone_are_equal():
     dots = AddedObject("Dots", "/shapes/dot.usda", None, instanced=True)
     numbers, _, _ = copies_numbers(2, numpy.array([[0, 0, 0], [1, 1, 1]], dtype=numpy.float32), None, None)
-    with_copies = scene_with_the_copies(SceneState("/scenes/set.usda"), dots, Copies("Dots", numbers))
+    with_copies = scene_with_the_copies(SceneState("/scenes/set.usda"), dots, ObjectCopies("Dots", numbers))
 
     arrived = SceneState.from_bytes(with_copies.to_bytes())
 
     assert arrived.added == (dots,)
-    assert arrived.copies == (Copies("Dots", numbers),)
+    assert arrived.copies == (ObjectCopies("Dots", numbers),)
     moved, _, _ = copies_numbers(2, None, None, None)
-    assert scene_with_the_copies(with_copies, dots, Copies("Dots", moved)) == with_copies, (
+    assert scene_with_the_copies(with_copies, dots, ObjectCopies("Dots", moved)) == with_copies, (
         "only where the copies are changed, so a renderer lays nothing out again"
     )
-    assert scene_with_the_copies(with_copies, dots, Copies("Dots", moved)).copies == (Copies("Dots", moved),)
+    assert scene_with_the_copies(with_copies, dots, ObjectCopies("Dots", moved)).copies == (ObjectCopies("Dots", moved),)
     assert SceneState.from_bytes(b'{"source": "/scenes/set.usda"}').copies == ()
     with pytest.raises(ValueError, match="not a whole number of copies"):
-        Copies("Dots", b"\0" * 8)
+        ObjectCopies("Dots", b"\0" * 8)

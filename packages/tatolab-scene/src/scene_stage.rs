@@ -295,7 +295,7 @@ impl SceneStage {
                 .iter()
                 .map(|part| (part.path.clone(), PathBuf::new(), part.visible)),
         );
-        // An object drawn as copies or no longer lays its meshes out elsewhere.
+        // Drawing an object as copies, or no longer, moves its meshes in the layout.
         if *self.added_prims.borrow() != drawn || *self.instanced_prims.borrow() != added.instanced
         {
             self.geometry_generation.set(a_new_geometry_generation());
