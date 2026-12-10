@@ -14,6 +14,8 @@ places, shows or hides that object instead; a face anchor's Place at is its head
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Annotated, Callable
 
 from tatolab.stream import (
@@ -26,11 +28,106 @@ from tatolab.stream import (
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Transform,
-    log,
     node,
 )
 
+from . import _native
+from .scene_render_opened_stage import OpenedStage
 from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, AddedObject, SceneState
+
+#: The extensions of the USD files a Model reads the default prim of before adding one.
+_USD_EXTENSIONS = (".usd", ".usda", ".usdc", ".usdz")
+
+
+def _changed_at(path: str) -> "float | None":
+    """When the file at `path` last changed, or `None` where there is none."""
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
+#: How many of the objects under a missing part's parent its reason names.
+MOST_CANDIDATES_NAMED = 12
+
+
+def missing_part(scene: SceneState, part: str, prims: "list[str]") -> "str | None":
+    """Why `part` is not driven in `scene`, whose prims are `prims` by path, naming the objects
+    now under its nearest parent the scene holds; `None` where the scene holds it."""
+    if not part.startswith("/") or part == "/":
+        return f"`part` {part!r} is not a path from the top of the scene, such as /World/Lamp"
+    held = set(prims)
+    if part in held:
+        return None
+    parent = part.rstrip("/").rsplit("/", 1)[0] or "/"
+    while parent != "/" and parent not in held:
+        parent = parent.rsplit("/", 1)[0] or "/"
+    depth = 1 if parent == "/" else parent.count("/") + 1
+    under = [path for path in prims if path.startswith(parent.rstrip("/") + "/") and path.count("/") == depth]
+    file = Path(scene.source).name if scene.source else "the scene"
+    names = [path.rsplit("/", 1)[1] for path in under]
+    there = ", ".join(names[:MOST_CANDIDATES_NAMED]) or "nothing"
+    if len(names) > MOST_CANDIDATES_NAMED:
+        there += f" and {len(names) - MOST_CANDIDATES_NAMED} more"
+    return (
+        f"{part} is not in {file}. Under {parent} there is now: {there}. To fix: set `part` to "
+        "one of them, or put the object back in the file"
+    )
+
+
+class ScenePrims:
+    """The prims of the scenes a Model looks for its part in: one stage open per scene file and
+    its change time, its override layer replaced as the scene's changes, and a scene that does
+    not open read once for each change."""
+
+    def __init__(self) -> None:
+        self._opened: "OpenedStage | None" = None
+        self._file: "tuple[str, float | None] | None" = None
+        self._overrides: "str | None" = None
+        self._prims: "list[str] | None" = None
+        self._failure: "str | None" = None
+
+    def of(self, scene: SceneState) -> "list[str]":
+        """`scene`'s prims by path. Raises `ValueError` for a scene that does not open."""
+        file = (scene.source, _changed_at(scene.source))
+        if file != self._file or (self._opened is None and scene.overrides != self._overrides):
+            self._file, self._overrides, self._prims, self._failure = file, scene.overrides, None, None
+            self._opened = None
+            try:
+                self._opened = OpenedStage(SceneState(scene.source, scene.overrides))
+            except ValueError as failure:
+                self._failure = str(failure)
+        elif scene.overrides != self._overrides and self._opened is not None:
+            self._overrides, self._prims, self._failure = scene.overrides, None, None
+            try:
+                self._opened.stage.replace_overrides(scene.overrides)
+            except ValueError as failure:
+                self._failure = str(failure)
+        if self._failure is not None:
+            raise ValueError(self._failure)
+        if self._prims is None:
+            assert self._opened is not None
+            self._prims = [path for path, _ in self._opened.stage.prims()]
+        return self._prims
+
+
+def missing_shape(path: str) -> "str | None":
+    """Why the file at `path` adds nothing, or `None` where it adds its default prim."""
+    # The project finds a missing asset's file first; this covers one removed since.
+    if _changed_at(path) is None:
+        return f"its shape {Path(path).name} is missing. To fix: import it again or pick another"
+    if not path.lower().endswith(_USD_EXTENSIONS):
+        return None
+    try:
+        default_prim = _native.default_prim_of(path)
+    except ValueError as why:
+        return f"its shape {Path(path).name} does not read: {why}"
+    if default_prim is None:
+        return (
+            f"its shape {Path(path).name} names no default prim, so nothing of it can be added. "
+            "To fix: give the file a default prim"
+        )
+    return None
 
 
 def scene_with_the_object_added(
@@ -59,7 +156,10 @@ def scene_with_the_object_added(
         "To drive an object already in the scene instead, set `part` to its path, such as "
         "`/World/Lamp`: `place_at` places it and `visible` shows or hides it, and with nothing "
         "in `place_at` it keeps its own place. For a face anchor, link a Face landmarks node's "
-        "`head_transform` to `place_at` to keep what is under it on the face."
+        "`head_transform` to `place_at` to keep what is under it on the face.\n\n"
+        "A Model whose part is not in the scene, or whose shape is missing or names no default "
+        "prim, passes the scene on unchanged and says why, naming the objects under the part's "
+        "parent now; it picks up again as soon as the part or file is back."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
@@ -105,32 +205,59 @@ def Model(
     scene arrived as it is while neither is picked. Until a scene arrives the scene starts
     here; after one has, the newest one that arrived is kept, even once `scene` is unlinked."""
     newest: "SceneState | None" = None
-    warned: "set[str]" = set()
+    scene_prims = ScenePrims()
+    # Why the shape adds nothing, by the file and its change time it was read from.
+    read_shape: "tuple[tuple[str, float | None], str | None] | None" = None
+    not_ready: "str | None" = None
 
-    def the_object(ctx: RuntimeContextLimitedAccess) -> "AddedObject | None":
+    def why_shape_adds_nothing(path: str) -> "str | None":
+        nonlocal read_shape
+        key = (path, _changed_at(path))
+        if read_shape is None or read_shape[0] != key:
+            read_shape = (key, missing_shape(path))
+        return read_shape[1]
+
+    def the_object(ctx: RuntimeContextLimitedAccess) -> "tuple[AddedObject | None, str | None]":
+        """What this Model adds or drives, or why it adds nothing."""
         name = ctx.node_name
         placed = place_at.get()
         placement = None if placed is None else tuple(placed.numbers)
         driven = part.get().strip() or None
         if driven is not None:
-            return AddedObject(name, "", placement, visible.get(), driven)
+            if newest is None:
+                # A part is looked for once the scene it is in arrives.
+                return None, None
+            try:
+                why = missing_part(newest, driven, scene_prims.of(newest))
+            except ValueError as failure:
+                why = f"the scene it drives {driven} in does not open: {failure}"
+            if why is not None:
+                return None, why
+            return AddedObject(name, "", placement, visible.get(), driven), None
         picked = shape.get()
         if picked is None:
-            return None
+            return None, None
         try:
             path = ctx.asset_content_path(picked.asset, picked.from_project)
         except (LookupError, ValueError) as why:
-            if str(why) not in warned:
-                warned.add(str(why))
-                log.warning(f"Model {name!r} adds nothing: {why}")
-            return None
-        return AddedObject(name, path, placement, visible.get())
+            return None, f"its shape is not in the project: {why}"
+        why = why_shape_adds_nothing(path)
+        if why is not None:
+            return None, why
+        return AddedObject(name, path, placement, visible.get()), None
 
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal newest
+        nonlocal newest, not_ready
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
-        stage.write(scene_with_the_object_added(newest, the_object(ctx)))
+        added, why = the_object(ctx)
+        stage.write(scene_with_the_object_added(newest, added))
+        if why != not_ready:
+            if why is None:
+                ctx.report_ready()
+            else:
+                ctx.report_not_ready(f"Model passes the scene on unchanged: {why}")
+            not_ready = why
 
     return each_look

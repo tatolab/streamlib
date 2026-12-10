@@ -756,9 +756,17 @@ fn editable_material_inputs() -> Vec<(&'static str, usize)> {
         .to_vec()
 }
 
+/// The default prim the USD file at `path` names, which a Model adds of it, or `None` where it
+/// names none. Raises `ValueError` for a file that does not read.
+#[pyfunction]
+fn default_prim_of(path: PathBuf) -> PyResult<Option<String>> {
+    Ok(scene_stage_layers::default_prim_of(&path)?)
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(editable_material_inputs, module)?)?;
+    module.add_function(wrap_pyfunction!(default_prim_of, module)?)?;
     module.add(
         "BLEND_SHAPE_WEIGHT_NAMESPACE",
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,

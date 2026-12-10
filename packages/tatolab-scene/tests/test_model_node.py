@@ -6,10 +6,12 @@ after a Scene node reach Scene Render's stage with the scene's own object and bo
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
-from tatolab.scene.model import Model, scene_with_the_object_added
+from tatolab.scene.model import Model, ScenePrims, missing_part, scene_with_the_object_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject, SceneState
 from tatolab.stream import Asset, Transform
@@ -63,9 +65,18 @@ class ArrivingScenes:
 
 
 class NamedProjectContext(ProjectContext):
+    """A Model's context: its node's name, and a project that, as the runtime does, refuses an
+    asset whose file is missing."""
+
     def __init__(self, files: "dict[str, Path]", node_name: str) -> None:
         super().__init__(files)
         self.node_name = node_name
+
+    def asset_content_path(self, asset: str, from_project: "str | None" = None) -> str:
+        path = super().asset_content_path(asset, from_project)
+        if not Path(path).is_file():
+            raise LookupError(f"the asset {asset} is missing: it needs the file {path}")
+        return path
 
 
 def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at_puts_it(tmp_path: Path):
@@ -192,3 +203,86 @@ def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing
     each_look(ctx)
     opened.follow(stage.writes[2])
     assert opened.stage.drawing_textures().corner_count == 0, "a hidden part is not drawn"
+
+
+def test_a_model_whose_part_is_gone_passes_the_scene_on_names_what_is_there_and_resumes(tmp_path: Path):
+    room = tmp_path / "room.usda"
+    room.write_text(LAMP_ONE_ALONG_X.replace('"Floor"', '"Lamp"'))
+    ctx = NamedProjectContext({}, "Lamp mover")
+    part, stage = ValueInput("/World/Floor"), RecordingOutputPin()
+    the_room = SceneState(str(room))
+    each_look: Any = Model.__wrapped__(
+        scene=ArrivingScenes(the_room),
+        shape=ValueInput(None),
+        part=part,
+        place_at=ValueInput(MOVED),
+        visible=ValueInput(True),
+        stage=stage,
+    )
+
+    each_look(ctx)
+    each_look(ctx)
+    assert stage.writes[0] == the_room, "the scene passes on unchanged"
+    assert len(ctx.not_ready) == 1, "reported once while it stays gone"
+    assert "/World/Floor is not in room.usda" in ctx.not_ready[0]
+    assert "Under /World there is now: Lamp" in ctx.not_ready[0]
+
+    part.value = "/World/Lamp"
+    each_look(ctx)
+    assert stage.writes[-1].added == (AddedObject("Lamp mover", "", tuple(MOVED.numbers), True, "/World/Lamp"),)
+    assert ctx.ready_reports == 1
+
+    room.write_text(LAMP_ONE_ALONG_X)
+    os.utime(room, (time.time() + 5, time.time() + 5))
+    each_look(ctx)
+    assert stage.writes[-1] == the_room and "Under /World there is now: Floor" in ctx.not_ready[-1]
+    room.write_text(LAMP_ONE_ALONG_X.replace('"Floor"', '"Lamp"'))
+    os.utime(room, (time.time() + 10, time.time() + 10))
+    each_look(ctx)
+    assert stage.writes[-1].added[0].part == "/World/Lamp", "it resumes once the file holds the part again"
+    assert ctx.ready_reports == 2
+
+
+def test_a_model_whose_shape_is_missing_or_names_no_default_prim_passes_the_scene_on(tmp_path: Path):
+    nameless = tmp_path / "nameless.usda"
+    nameless.write_text(SHARD.replace('defaultPrim = "Shard"', ""))
+    ctx = NamedProjectContext({SHARD_ASSET.asset: nameless}, "Shard")
+    stage = RecordingOutputPin()
+    the_set = SceneState("/scenes/set.usda")
+    each_look: Any = Model.__wrapped__(
+        scene=ArrivingScenes(the_set),
+        shape=ValueInput(SHARD_ASSET),
+        part=ValueInput(""),
+        place_at=ValueInput(None),
+        visible=ValueInput(True),
+        stage=stage,
+    )
+
+    each_look(ctx)
+    assert stage.writes[-1] == the_set and "names no default prim" in ctx.not_ready[-1]
+    nameless.unlink()
+    each_look(ctx)
+    assert stage.writes[-1] == the_set and "it needs the file" in ctx.not_ready[-1]
+    assert str(nameless) in ctx.not_ready[-1]
+    nameless.write_text(SHARD)
+    each_look(ctx)
+    assert stage.writes[-1].added[0].shape == str(nameless) and ctx.ready_reports == 1
+
+
+def test_a_part_that_is_no_path_from_the_top_is_named_as_such_and_never_looked_for():
+    prims = ["/World", "/World/Lamp"]
+    for part in ["World/Lamp", "W", "/"]:
+        why = missing_part(SceneState("/scenes/room.usda"), part, prims)
+        assert why is not None and "not a path from the top" in why, part
+    assert missing_part(SceneState("/scenes/room.usda"), "/World/Lamp/", prims) is not None
+
+
+def test_a_part_the_override_layer_defines_or_lets_go_of_is_looked_for_again(tmp_path: Path):
+    room = tmp_path / "room.usda"
+    room.write_text(LAMP_ONE_ALONG_X)
+    defines_it = 'over "World"\n{\n    def Xform "Extra"\n    {\n    }\n}\n'
+    prims = ScenePrims()
+
+    assert "/World/Extra" not in prims.of(SceneState(str(room)))
+    assert "/World/Extra" in prims.of(SceneState(str(room), "#usda 1.0\n" + defines_it))
+    assert "/World/Extra" not in prims.of(SceneState(str(room), "#usda 1.0\n"))
