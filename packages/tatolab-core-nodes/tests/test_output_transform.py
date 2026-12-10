@@ -14,6 +14,8 @@ from typing import Any
 import PyOpenColorIO as OCIO
 import pytest
 
+from tatolab.stream.colour_config import STUDIO_CONFIG
+
 from core_nodes import colour_grade, ocio_transform, output_transform
 from core_nodes.output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, OutputTransform, display_view_transform
 from test_colour_grade import (
@@ -57,13 +59,19 @@ class RequestingGpu(RecordingGpu):
 
 
 @pytest.fixture
-def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     monkeypatch.setattr(output_transform, "NodeOutputTextureRing", NamingTextureRing)
     monkeypatch.setattr(colour_grade.TextureToWrite, "of_texture", staticmethod(lambda texture, colour: (texture, colour)))
     gpu = RequestingGpu()
     picture, displayed = PictureInputPin(), RecordingOutputPin()
     display, view = ValueInput(DEFAULT_DISPLAY), ValueInput(DEFAULT_VIEW)
-    each_frame = OutputTransform.__wrapped__(picture=picture, display=display, view=view, displayed=displayed)
+    each_frame = OutputTransform.__wrapped__(
+        ctx=SimpleNamespace(stream_project_directory=str(tmp_path)),
+        picture=picture,
+        display=display,
+        view=view,
+        displayed=displayed,
+    )
     not_ready: "list[str]" = []
     ready: "list[bool]" = []
 
@@ -134,7 +142,7 @@ def test_a_view_the_display_does_not_have_names_the_views_it_has(running_node):
 
 
 def test_the_transform_is_occios_from_the_named_space_through_the_view():
-    config = OCIO.Config.CreateFromFile(output_transform.STUDIO_CONFIG)
+    config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
     transform = display_view_transform(config, "ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
 
     assert (transform.getSrc(), transform.getDisplay(), transform.getView()) == ("ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
@@ -184,7 +192,7 @@ def test_a_transform_the_gpu_refuses_says_why_and_hands_nothing_on(running_node)
 
 
 def test_the_output_transforms_shader_transforms_each_pixel_as_the_colour_it_is_of_and_keeps_its_coverage():
-    config = OCIO.Config.CreateFromFile(output_transform.STUDIO_CONFIG)
+    config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
     description = ocio_transform.shader_description(
         config, display_view_transform(config, "ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
     )
@@ -215,3 +223,13 @@ def test_the_output_transform_reads_the_picture_as_premultiplied(running_node):
 
     (request,) = running_node.gpu.requests
     assert "return float4(transformed.rgb * coverage, coverage);" in request.arguments["fragment_source"]
+
+
+def test_a_config_the_project_names_that_does_not_open_says_why_and_hands_nothing_on(running_node, tmp_path: Path):
+    import json
+
+    (tmp_path / "tatolab-project.json").write_text(json.dumps({"ocio": "colour/missing.ocio"}))
+    running_node.one_frame("ACEScg")
+
+    assert running_node.gpu.requests == []
+    assert running_node.not_ready[-1].startswith("Output transform hands nothing on: there is no OCIO config at")

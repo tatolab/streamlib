@@ -127,6 +127,8 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::BlankProjectName
             | ProjectRepositoryRefusal::BlankNodeTypeMovedIntoAGroup
             | ProjectRepositoryRefusal::NodeTypeGroupIsNotAPath { .. }
+            | ProjectRepositoryRefusal::OcioIsNotAnOcioName { .. }
+            | ProjectRepositoryRefusal::NoOcioFileInTheProject { .. }
             | ProjectRepositoryRefusal::CoverIsNotAMediaAsset { .. }
             | ProjectRepositoryRefusal::AssetIsTheProjectCover(_)
             | ProjectRepositoryRefusal::DuplicateIntoAnExistingPath { .. }

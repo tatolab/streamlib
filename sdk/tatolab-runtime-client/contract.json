@@ -5,7 +5,7 @@
     "version": "6",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 6,
-    "x-contract-revision": 16
+    "x-contract-revision": 17
   },
   "methods": [
     {
@@ -3245,6 +3245,155 @@
               "value": {
                 "project_directory": "/home/ada/Tatolab/night-show",
                 "cover": "6a9c3e1f-7b5d-4f2a-8e0c-4d6b8a1c3e5f"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "set_project_ocio",
+      "summary": "Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.",
+      "description": "Name the OpenColorIO setup the project takes its colour spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Colour transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_colour_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetProjectOcioRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_project_ocio_result",
+        "schema": {
+          "$ref": "#/components/schemas/ProjectSettingsTransactionToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 6,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_project_ocio_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "ocio": "colour/studio.ocio"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "list_colour_spaces",
+      "summary": "List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.",
+      "description": "List what the OpenColorIO setup the project takes its colour from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OneProjectByItsDirectoryRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_colour_spaces_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListColourSpacesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 6,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_colour_spaces_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show"
               }
             }
           ]
@@ -15234,6 +15383,13 @@
             ],
             "description": "The image asset the project is shown by, by its UUID, `null` for no cover."
           },
+          "project_ocio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The OpenColorIO setup the project names, `null` for OCIO's ACES studio setup."
+          },
           "transaction": {
             "type": "string",
             "description": "The transaction's UUID."
@@ -15249,7 +15405,7 @@
           "transaction",
           "commit"
         ],
-        "description": "The result of `rename_project`, `set_project_description` and `set_project_cover`: how\npeople see the project after the transaction."
+        "description": "The result of `rename_project`, `set_project_description`, `set_project_cover` and\n`set_project_ocio`: how people see the project after the transaction."
       },
       "SetProjectDescriptionRequest": {
         "type": "object",
@@ -15328,6 +15484,162 @@
           "project_directory"
         ],
         "description": "`set_project_cover`'s params."
+      },
+      "SetProjectOcioRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its stream assets' graph documents."
+          },
+          "ocio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The OpenColorIO setup the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again."
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept."
+          }
+        },
+        "required": [
+          "project_directory"
+        ],
+        "description": "`set_project_ocio`'s params."
+      },
+      "ListColourSpacesToolResult": {
+        "type": "object",
+        "properties": {
+          "ocio": {
+            "type": "string",
+            "description": "The setup the project names, or OCIO's ACES studio setup by its `ocio://` name where it\nnames none."
+          },
+          "default_display": {
+            "type": "string",
+            "description": "The display a picture is shown on unless a node names another."
+          },
+          "default_view": {
+            "type": "string",
+            "description": "The view onto the default display unless a node names another."
+          },
+          "colour_spaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColourSpaceInAnOcio"
+            },
+            "description": "Each colour space, in the setup's order."
+          },
+          "displays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DisplayInAnOcio"
+            },
+            "description": "Each display, with the views onto it."
+          },
+          "looks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LookInAnOcio"
+            },
+            "description": "Each look."
+          }
+        },
+        "required": [
+          "ocio",
+          "default_display",
+          "default_view",
+          "colour_spaces",
+          "displays",
+          "looks"
+        ],
+        "description": "The `list_colour_spaces` tool's result: what the OpenColorIO setup a project takes its\ncolour from offers, by name."
+      },
+      "ColourSpaceInAnOcio": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name, as a picture names its colour space and a Colour transform takes it."
+          },
+          "category": {
+            "type": "string",
+            "description": "The category OCIO sorts it under, such as `ACES` or `Utility`; may be empty."
+          },
+          "encoding": {
+            "type": "string",
+            "description": "How its values are encoded, such as `scene-linear`, `log` or `sdr-video`; may be empty."
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The other names the setup knows it by."
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "encoding",
+          "aliases"
+        ],
+        "description": "One colour space of an OpenColorIO setup."
+      },
+      "DisplayInAnOcio": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name, as Output transform and Colour transform take it."
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The views onto it, by name, the default first."
+          }
+        },
+        "required": [
+          "name",
+          "views"
+        ],
+        "description": "One display of an OpenColorIO setup."
+      },
+      "LookInAnOcio": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name, as Colour transform takes it."
+          },
+          "process_space": {
+            "type": "string",
+            "description": "The colour space it is applied in."
+          }
+        },
+        "required": [
+          "name",
+          "process_space"
+        ],
+        "description": "One look of an OpenColorIO setup."
       },
       "DuplicateProjectRequest": {
         "type": "object",

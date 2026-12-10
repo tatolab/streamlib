@@ -490,3 +490,66 @@ fn a_duplicate_into_an_existing_path_or_inside_the_project_is_refused_leaving_no
         Err(ProjectRepositoryRefusal::ProjectDirectoryNotAbsolute(_))
     ));
 }
+
+#[test]
+fn an_ocio_file_is_saved_with_the_project_undoes_and_one_missing_or_outside_it_is_refused() {
+    let (project, mut repository) = ProjectInATemporaryRoot::created();
+    let missing = apply_settings(
+        &mut repository,
+        ProjectSettingsAction::SetProjectOcio {
+            ocio: Some("colour/config.ocio".to_owned()),
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(
+        missing,
+        ProjectRepositoryRefusal::NoOcioFileInTheProject { .. }
+    ));
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        project.project_directory.join("colour"),
+    )
+    .unwrap();
+    std::fs::write(
+        project.project_directory.join("colour/config.ocio"),
+        "ocio_profile_version: 2\n",
+    )
+    .unwrap();
+    apply_settings(
+        &mut repository,
+        ProjectSettingsAction::SetProjectOcio {
+            ocio: Some("colour/config.ocio".to_owned()),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        project_file_on_disk(&project.project_directory)
+            .ocio
+            .as_deref(),
+        Some("colour/config.ocio")
+    );
+    assert!(
+        repository.history().commits_newest_first().unwrap()[0]
+            .message
+            .starts_with("set_project_ocio")
+    );
+
+    let commits_before = repository.history().commits_newest_first().unwrap().len();
+    let refusal = apply_settings(
+        &mut repository,
+        ProjectSettingsAction::SetProjectOcio {
+            ocio: Some("../elsewhere.ocio".to_owned()),
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(
+        refusal,
+        ProjectRepositoryRefusal::OcioIsNotAnOcioName { .. }
+    ));
+    assert_eq!(
+        repository.history().commits_newest_first().unwrap().len(),
+        commits_before
+    );
+
+    undo(&mut repository);
+    assert_eq!(project_file_on_disk(&project.project_directory).ocio, None);
+}

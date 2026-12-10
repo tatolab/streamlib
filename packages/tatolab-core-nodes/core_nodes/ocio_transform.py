@@ -28,6 +28,7 @@ from typing import Any
 
 import numpy
 import PyOpenColorIO as OCIO
+from tatolab.stream import ColorInfo, TextureToWrite, log
 
 #: The name OCIO gives the function the shader calls, and the prefix of every resource it declares.
 FUNCTION_NAME = "ocio_transform"
@@ -513,6 +514,8 @@ class TransformsDrawnFromTheFrame:
         # The last transform refused, by what it was for, and why.
         self._refused: "tuple[Any, str] | None" = None
         self._not_ready: "str | None" = None
+        # Colour spaces of the config the runtime has no name for, warned about once each.
+        self._unnamed: "set[str]" = set()
 
     def report_why_nothing_is_handed_on(self, frame_ctx: Any, why: "str | None") -> None:
         """Say `why` the node hands nothing on, or that it does again with `None`, once each time
@@ -579,3 +582,18 @@ class TransformsDrawnFromTheFrame:
         gpu_times = batch.gpu_time_of_each_draw_ms
         if gpu_times is not None:
             frame_ctx.report_timing(timing, sum(gpu_times))
+
+    def hand_on(self, output: Any, picture: Any, colour: Any, timestamp_ns: int) -> None:
+        """Write `picture` to `output` in `colour`. Where `colour` names a colour space of the
+        project's own config the runtime has no name for, the picture is handed on naming none,
+        and that is warned about once for each such space."""
+        try:
+            output.write(TextureToWrite.of_texture(picture, colour), timestamp_ns=timestamp_ns)
+        except ValueError:
+            if colour.space not in self._unnamed:
+                self._unnamed.add(colour.space)
+                log.warning(
+                    f"{self._node_title} hands its picture on naming no colour space: "
+                    f"the runtime cannot name {colour.space!r}"
+                )
+            output.write(TextureToWrite.of_texture(picture, ColorInfo()), timestamp_ns=timestamp_ns)

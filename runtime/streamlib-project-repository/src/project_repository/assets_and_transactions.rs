@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::project_file::OcioName;
 use crate::stream_fragment_references::each_view_placed_by_its_folder_placed_by_its_type;
 
 impl ProjectRepository {
@@ -212,6 +213,15 @@ impl ProjectRepository {
         idempotency_key: Option<&ProjectActionIdempotencyKey>,
         action: ProjectSettingsAction,
     ) -> Result<ProjectActionApplyOutcome, ProjectRepositoryRefusal> {
+        if let ProjectSettingsAction::SetProjectOcio { ocio: Some(ocio) } = &action
+            && let Some(OcioName::ProjectFile(path)) = TatolabProjectFile::ocio_named(ocio)
+            && !self.project_directory.join(path).is_file()
+        {
+            return Err(ProjectRepositoryRefusal::NoOcioFileInTheProject {
+                ocio: ocio.clone(),
+                project_directory: self.project_directory.clone(),
+            });
+        }
         let operation =
             ProjectOperation::ProjectSettings(action.operation_against(&self.project_file));
         self.apply_project_operations(

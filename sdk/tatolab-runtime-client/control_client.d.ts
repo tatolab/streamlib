@@ -172,6 +172,14 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   set_project_cover(params: ControlOperations["set_project_cover"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_cover"]["result"]>;
   /**
+   * Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.
+   */
+  set_project_ocio(params: ControlOperations["set_project_ocio"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_ocio"]["result"]>;
+  /**
+   * List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.
+   */
+  list_colour_spaces(params: ControlOperations["list_colour_spaces"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_colour_spaces"]["result"]>;
+  /**
    * Duplicate a project into a folder that does not exist yet, as a project of its own.
    */
   duplicate_project(params: ControlOperations["duplicate_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["duplicate_project"]["result"]>;

@@ -88,6 +88,26 @@ pub struct SetProjectCoverRequest {
     pub idempotency_key: Option<String>,
 }
 
+/// `set_project_ocio`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetProjectOcioRequest {
+    /// The project's directory.
+    #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
+    pub project_directory: PathBuf,
+    /// The OpenColorIO setup the project takes its colour from.
+    #[schemars(
+        description = "The OpenColorIO setup the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again."
+    )]
+    pub ocio: Option<String>,
+    /// Who the change is by.
+    #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]
+    pub author: Option<ProjectTransactionAuthorArgument>,
+    /// The key the caller minted for this gesture.
+    #[schemars(description = IDEMPOTENCY_KEY_ARGUMENT_DESCRIPTION)]
+    pub idempotency_key: Option<String>,
+}
+
 /// `duplicate_project`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

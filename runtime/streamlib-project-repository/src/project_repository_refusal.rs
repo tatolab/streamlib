@@ -106,6 +106,19 @@ pub enum ProjectRepositoryRefusal {
          them blank, as `Effects/Stylize`"
     )]
     NodeTypeGroupIsNotAPath { node_type: String, group: String },
+    #[error(
+        "the OpenColorIO setup {ocio:?} is neither one of OCIO's built-ins by its `ocio://` name \
+         nor a path inside the project, as `colour/studio.ocio`"
+    )]
+    OcioIsNotAnOcioName { ocio: String },
+    #[error(
+        "there is no OpenColorIO file at `{ocio}` in the project `{}`",
+        project_directory.display()
+    )]
+    NoOcioFileInTheProject {
+        ocio: String,
+        project_directory: PathBuf,
+    },
     #[error("the cover must be a media asset, and {asset} is a {kind} asset")]
     CoverIsNotAMediaAsset { asset: Uuid, kind: &'static str },
     #[error("the asset {0} cannot be deleted while it is the project's cover")]

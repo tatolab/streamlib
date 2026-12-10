@@ -15,6 +15,7 @@ mod link_check_wire_types;
 mod log_wire_types;
 mod node_type_wire_types;
 mod node_ui_wire_types;
+mod ocio_wire_types;
 mod project_code_check_wire_types;
 mod project_wire_types;
 mod runtime_health_wire_types;
@@ -75,6 +76,9 @@ pub use node_ui_wire_types::{
     NodeUiManifestControl, NodeUiManifestNodeBody, ProjectNodeUiElement,
     ProjectNodeUiElementListed, ProjectNodeUiManifestListed, ProjectNodeUiManifestNotRead,
     ProjectNodeUiModule,
+};
+pub use ocio_wire_types::{
+    ColourSpaceInAnOcio, DisplayInAnOcio, ListColourSpacesToolResult, LookInAnOcio,
 };
 pub use project_code_check_wire_types::{
     ProjectCodeCheckFinding, ProjectCodeCheckKind, ProjectCodeCheckResult, ProjectCodeCheckRun,

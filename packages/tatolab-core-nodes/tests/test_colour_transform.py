@@ -15,9 +15,12 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 
-from core_nodes import colour_grade, colour_transform
-from core_nodes.colour_transform import ColourTransform, colour_transform_of, config_named
-from core_nodes.output_transform import STUDIO_CONFIG
+from tatolab.stream import colour_config
+from tatolab.stream.colour_config import STUDIO_CONFIG
+from tatolab.stream.colour_config import open_colour_config as config_named
+
+from core_nodes import colour_grade, colour_transform, ocio_transform
+from core_nodes.colour_transform import ColourTransform, colour_transform_of
 from test_colour_grade import NamingTextureRing, PictureInputPin, RecordingOutputPin, ValueInput
 from test_output_transform import RequestingGpu
 
@@ -79,7 +82,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         "display": ValueInput("sRGB - Display"),
         "view": ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
         "look": ValueInput(""),
-        "config": ValueInput(STUDIO_CONFIG),
+        "config": ValueInput(""),
     }
     each_frame = ColourTransform.__wrapped__(
         ctx=SimpleNamespace(stream_project_directory=str(tmp_path)), picture=picture, changed=changed, **inputs
@@ -200,7 +203,7 @@ def test_a_colour_space_the_runtime_cannot_name_is_handed_on_naming_none_and_sai
     running_node.inputs["config"].value = "colour/config.ocio"
     running_node.inputs["destination"].value = "log"
     warnings: "list[str]" = []
-    monkeypatch.setattr(colour_transform.log, "warning", warnings.append)
+    monkeypatch.setattr(ocio_transform.log, "warning", warnings.append)
     written: "list[Any]" = []
 
     def write(texture: Any, timestamp_ns: "int | None" = None) -> None:
@@ -225,8 +228,8 @@ def test_a_config_that_does_not_open_is_read_once_until_its_file_changes(running
     broken.parent.mkdir()
     broken.write_text("ocio_profile_version: 2\nnot: a config\n")
     opened: "list[str]" = []
-    real = colour_transform.config_named
-    monkeypatch.setattr(colour_transform, "config_named", lambda name, project: opened.append(name) or real(name, project))
+    real = colour_config.open_colour_config
+    monkeypatch.setattr(colour_config, "open_colour_config", lambda name, project: opened.append(name) or real(name, project))
     running_node.inputs["config"].value = "colour/config.ocio"
     running_node.one_frame("ACEScg")
     running_node.one_frame("ACEScg")
@@ -238,3 +241,23 @@ def test_a_config_that_does_not_open_is_read_once_until_its_file_changes(running
     running_node.inputs["destination"].value = "lin"
     running_node.one_frame("ACEScg")
     assert len(opened) == 2, "read again once the file changed"
+
+
+def test_with_no_config_of_its_own_it_follows_the_projects_without_restarting(running_node, tmp_path: Path):
+    import json
+    import os
+
+    running_node.inputs["source"].value = "ACEScg"
+    running_node.one_frame("ACEScg")
+    a_project_config_with_a_look(tmp_path / "colour" / "config.ocio")
+    project_file = tmp_path / "tatolab-project.json"
+    project_file.write_text(json.dumps({"ocio": "colour/config.ocio"}))
+    os.utime(project_file, (project_file.stat().st_atime, project_file.stat().st_mtime + 5))
+    running_node.inputs["source"].value = "lin"
+    running_node.inputs["destination"].value = "log"
+    running_node.one_frame("ACEScg")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg")
+
+    assert len(running_node.gpu.requests) == 2, "the studio config's transform, then the project's"
+    assert [colour.space for (_, colour), _ in running_node.changed.writes] == ["log"], "a space only the project's config holds"

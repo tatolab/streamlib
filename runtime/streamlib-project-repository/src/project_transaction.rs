@@ -130,6 +130,10 @@ pub enum ProjectSettingsAction {
         node_type: String,
         group: Option<String>,
     },
+    /// Take the project's colour spaces, displays, views and looks from the OpenColorIO config
+    /// `config`, a built-in one by its `ocio://` name or a file by its path inside the project,
+    /// or with `None` from OCIO's ACES studio config.
+    SetProjectOcio { ocio: Option<String> },
 }
 
 #[cfg(feature = "history")]
@@ -161,6 +165,10 @@ impl ProjectSettingsAction {
                     to: group,
                 }
             }
+            Self::SetProjectOcio { ocio } => ProjectSettingsOperation::SetProjectOcio {
+                from: project_file.ocio.clone(),
+                to: ocio,
+            },
         }
     }
 }
@@ -548,6 +556,12 @@ pub enum ProjectSettingsOperation {
         from: Option<String>,
         to: Option<String>,
     },
+    /// The OpenColorIO config the project takes its colour from went from `from` to `to`,
+    /// `None` for OCIO's ACES studio config.
+    SetProjectOcio {
+        from: Option<String>,
+        to: Option<String>,
+    },
 }
 
 impl ProjectSettingsOperation {
@@ -568,6 +582,7 @@ impl ProjectSettingsOperation {
                 from: to,
                 to: from,
             },
+            Self::SetProjectOcio { from, to } => Self::SetProjectOcio { from: to, to: from },
         }
     }
 
@@ -588,6 +603,7 @@ impl ProjectSettingsOperation {
                     project_file.node_type_groups.remove(node_type);
                 }
             },
+            Self::SetProjectOcio { to, .. } => project_file.ocio = to.clone(),
         }
     }
 
@@ -599,6 +615,7 @@ impl ProjectSettingsOperation {
             Self::SetProjectDescription { .. } => "set_project_description".to_owned(),
             Self::SetProjectCover { .. } => "set_project_cover".to_owned(),
             Self::SetNodeTypeGroup { node_type, .. } => format!("set_node_type_group {node_type}"),
+            Self::SetProjectOcio { .. } => "set_project_ocio".to_owned(),
         }
     }
 }

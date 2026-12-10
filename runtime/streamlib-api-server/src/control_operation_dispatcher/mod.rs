@@ -34,14 +34,15 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeRuntimeToolResult, DescribeStreamActionToolResult, DuplicateProjectToolResult,
     GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
     LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
-    ListDependenciesToolResult, ListNodeTypesToolResult, ListPinTypesToolResult,
-    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
-    ListSamplesToolResult, ListStreamsToolResult, ListVideoCaptureDevicesToolResult,
-    LogsToolResult, OpenViewerToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
-    ProjectSettingsTransactionToolResult, ProjectStreamActionQueuedToolResult,
-    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, RemoveProjectToolResult, SetNodeTypeGroupToolResult,
-    SetStreamClockScaleToolResult, SetStreamTimeHeldToolResult, UpdateDependencyToolResult,
+    ListColourSpacesToolResult, ListDependenciesToolResult, ListNodeTypesToolResult,
+    ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
+    ListProjectViewsToolResult, ListSamplesToolResult, ListStreamsToolResult,
+    ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
+    ProjectCodeCheckResult, ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
+    ProjectStreamActionQueuedToolResult, ProjectTransactionOnTheWire,
+    ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
+    RemoveProjectToolResult, SetNodeTypeGroupToolResult, SetStreamClockScaleToolResult,
+    SetStreamTimeHeldToolResult, UpdateDependencyToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -187,6 +188,8 @@ pub(crate) enum ControlOperationAnswer {
     SetStreamClockScale(SetStreamClockScaleToolResult),
     /// `set_stream_time_held`'s.
     SetStreamTimeHeld(SetStreamTimeHeldToolResult),
+    /// `list_colour_spaces`'s.
+    ListColourSpaces(ListColourSpacesToolResult),
     /// `create_project`'s.
     CreateProject(CreateProjectToolResult),
     /// `list_samples`'s.
@@ -544,6 +547,14 @@ impl ControlOperationDispatcher {
                 .set_project_cover(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::ProjectSettingsTransaction),
+            ControlOperationCall::SetProjectOcio(request) => self
+                .set_project_ocio(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ProjectSettingsTransaction),
+            ControlOperationCall::ListColourSpaces(request) => self
+                .list_colour_spaces(request)
+                .await
+                .map(ControlOperationAnswer::ListColourSpaces),
             ControlOperationCall::DuplicateProject(request) => self
                 .duplicate_project(request, request_origin)
                 .await

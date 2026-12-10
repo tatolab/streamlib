@@ -57,7 +57,7 @@ pub use project_file_and_view_requests::{
 pub use project_lifecycle_requests::{
     CreateProjectRequest, DuplicateProjectRequest, ImportProjectRequest, ListSamplesRequest,
     OpenOrReloadProjectRequest, RenameProjectRequest, SetProjectCoverRequest,
-    SetProjectDescriptionRequest,
+    SetProjectDescriptionRequest, SetProjectOcioRequest,
 };
 pub use stream_action_requests::{
     OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,

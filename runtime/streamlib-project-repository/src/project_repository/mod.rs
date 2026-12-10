@@ -327,6 +327,11 @@ fn refuse_project_settings_the_project_cannot_hold(
             });
         }
     }
+    if let Some(ocio) = &project_file.ocio
+        && TatolabProjectFile::ocio_named(ocio).is_none()
+    {
+        return Err(ProjectRepositoryRefusal::OcioIsNotAnOcioName { ocio: ocio.clone() });
+    }
     let Some(cover) = project_file.cover else {
         return Ok(());
     };

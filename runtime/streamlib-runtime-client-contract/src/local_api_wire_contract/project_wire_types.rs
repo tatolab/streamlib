@@ -47,8 +47,8 @@ pub struct DuplicateProjectToolResult {
     pub commit: String,
 }
 
-/// The result of `rename_project`, `set_project_description` and `set_project_cover`: how
-/// people see the project after the transaction.
+/// The result of `rename_project`, `set_project_description`, `set_project_cover` and
+/// `set_project_ocio`: how people see the project after the transaction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ProjectSettingsTransactionToolResult {
@@ -60,6 +60,8 @@ pub struct ProjectSettingsTransactionToolResult {
     pub project_description: Option<String>,
     /// The image asset the project is shown by, by its UUID, `null` for no cover.
     pub project_cover: Option<String>,
+    /// The OpenColorIO setup the project names, `null` for OCIO's ACES studio setup.
+    pub project_ocio: Option<String>,
     /// The transaction's UUID.
     pub transaction: String,
     /// The commit on the project history's `main` that records it.

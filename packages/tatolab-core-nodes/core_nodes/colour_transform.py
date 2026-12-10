@@ -12,7 +12,6 @@ is asked for from the frame and built off it; until it is ready, nothing is hand
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import PyOpenColorIO as OCIO
@@ -29,15 +28,15 @@ from tatolab.stream import (
     StreamDelivery,
     Texture,
     TexturePixelFormats,
-    TextureToWrite,
-    log,
     node,
 )
 
 from . import ocio_transform
-from .output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, STUDIO_CONFIG, UNNAMED_PICTURE_SPACE, display_colour
+from tatolab.stream.colour_config import FollowedColourConfig
 
-__all__ = ["ColourTransform", "colour_transform_of", "config_named"]
+from .output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, UNNAMED_PICTURE_SPACE, display_colour
+
+__all__ = ["ColourTransform", "colour_transform_of"]
 
 #: What the node does: convert between two colour spaces, take the picture to a display through a
 #: view, or give it a look.
@@ -47,33 +46,6 @@ PICTURE_FORMATS = ("rgba16_float", "rgba8_unorm")
 OUTPUT_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 DEFAULT_DESTINATION = "ACEScg"
-
-
-def config_file(name: str, project_directory: str) -> "Path | None":
-    """The project's config file `name` names by its path inside the project; `None` for one of
-    OCIO's built-in configs, named by its `ocio://` name. Raises `ValueError` for a path that
-    leaves the project or holds no file."""
-    if name.startswith("ocio://"):
-        return None
-    project = Path(project_directory).resolve()
-    path = (project / name).resolve()
-    if not path.is_relative_to(project):
-        raise ValueError(f"the OCIO config {name} is not inside the project")
-    if not path.is_file():
-        raise ValueError(f"there is no OCIO config at {path}")
-    return path
-
-
-def config_named(name: str, project_directory: str) -> Any:
-    """The OCIO config `name` names: one of OCIO's built-in configs by its `ocio://` name, or a
-    config file by its path inside the project. Raises `ValueError` saying why where none
-    opens."""
-    path = config_file(name, project_directory)
-    opened = name if path is None else str(path)
-    try:
-        return OCIO.Config.CreateFromFile(opened)
-    except OCIO.Exception as why:
-        raise ValueError(f"the OCIO config {opened} does not open: {why}") from why
 
 
 def _raise_unless_the_config_holds(kind: str, name: str, names: "list[str]") -> None:
@@ -115,9 +87,11 @@ def colour_transform_of(
         "`look` and ends in `destination`. The picture is read as in the colour space it names, "
         "or Linear Rec.709 for a float picture that names none, unless `source` names another; "
         "the picture handed on names the colour space it is in.\n\n"
-        "`config` is OCIO's ACES studio config unless set: name another built-in config by its "
-        "`ocio://` name, or a config file by its path in the project, such as "
-        "`colour/config.ocio`, read again whenever the file changes.\n\n"
+        "The config is the project's, OCIO's ACES studio config unless the project names "
+        "another, followed as soon as the project names a new one. `config` names this node's "
+        "own instead: another built-in config by its `ocio://` name, or a config file by its "
+        "path in the project, such as `colour/config.ocio`. A config file is read again "
+        "whenever it changes.\n\n"
         "The picture handed on is 16-bit float, so nothing is clipped or rounded between "
         "transforms; take it to an 8-bit node through an Output transform. Its colour is read as "
         "premultiplied by its alpha, as Scene Render writes it. A new transform builds off the "
@@ -158,10 +132,13 @@ def ColourTransform(
     config: Input[
         Annotated[
             str,
-            Description("The OCIO config: a built-in one by its ocio:// name, or a file by its path in the project"),
+            Description(
+                "This node's own OCIO config, a built-in one by its ocio:// name or a file by its "
+                "path in the project; with none, the project's"
+            ),
             Label("Config"),
         ]
-    ] = Input(STUDIO_CONFIG),
+    ] = Input(""),
     changed: OutputPin[
         Annotated[
             Texture,
@@ -173,40 +150,16 @@ def ColourTransform(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Changes each frame of `picture` as the inputs say into `changed`, once the transform from
     the colour space the frame is in is built."""
-    project_directory = ctx.stream_project_directory
+    followed = FollowedColourConfig(ctx.stream_project_directory)
     transforms = ocio_transform.TransformsDrawnFromTheFrame("Colour transform", OUTPUT_FORMAT, "colour-transform")
     output_ring = NodeOutputTextureRing(OUTPUT_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-    # The config last opened or refused, by its name and its file's change time, and why it was
-    # refused, so a config that does not open is not read again each frame.
-    opened: "tuple[tuple[str, float | None], Any, str | None] | None" = None
-    # Colour spaces the runtime cannot name on a picture, warned about once each.
-    unnamed: "set[str]" = set()
-
-    def config_of(name: str) -> "tuple[tuple[str, float | None], Any]":
-        """The config `name` names, opened again once its file changes, and what it is known by.
-        Raises `ValueError` saying why where it does not open."""
-        nonlocal opened
-        try:
-            path = config_file(name, project_directory)
-        except ValueError:
-            path = None
-        changed_at = path.stat().st_mtime if path is not None else None
-        known_by = (name, changed_at)
-        if opened is None or opened[0] != known_by:
-            try:
-                opened = (known_by, config_named(name, project_directory), None)
-            except ValueError as why:
-                opened = (known_by, None, str(why))
-        if opened[2] is not None:
-            raise ValueError(opened[2])
-        return known_by, opened[1]
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = picture.read()
         if frame is None:
             return
         try:
-            config_known_by, wanted_config = config_of(config.get())
+            config_known_by, wanted_config = followed.opened(config.get())
         except ValueError as why:
             transforms.report_why_nothing_is_handed_on(frame_ctx, str(why))
             return
@@ -224,13 +177,6 @@ def ColourTransform(
         transform, named = ready
         output = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
         transforms.draw(frame_ctx, transform, frame, output, "colour transform")
-        try:
-            changed.write(TextureToWrite.of_texture(output, ColorInfo(space=named)), timestamp_ns=frame.timestamp_ns)
-        except ValueError:
-            # A colour space of the project's own config that the runtime has no name for.
-            if named not in unnamed:
-                unnamed.add(named)
-                log.warning(f"Colour transform hands its picture on naming no colour space: the runtime cannot name {named!r}")
-            changed.write(TextureToWrite.of_texture(output, ColorInfo()), timestamp_ns=frame.timestamp_ns)
+        transforms.hand_on(changed, output, ColorInfo(space=named), frame.timestamp_ns)
 
     return each_frame

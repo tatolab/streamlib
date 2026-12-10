@@ -30,6 +30,7 @@ mod asset_media_facts_tests;
 mod project_code_check_tests;
 mod project_file_and_whole_project_operation_tests;
 mod project_node_ui_elements_tests;
+mod project_ocio_tests;
 mod transaction_feed_and_client_identity_tests;
 
 struct AssetToolsServedOverAProject {

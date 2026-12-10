@@ -141,7 +141,7 @@ impl ControlOperationDispatcher {
         })
     }
 
-    async fn one_project_settings_change_as_a_transaction(
+    pub(crate) async fn one_project_settings_change_as_a_transaction(
         &self,
         method_name: &'static str,
         project_directory: PathBuf,
@@ -166,6 +166,7 @@ impl ControlOperationDispatcher {
                     project_name: project_file.name.clone(),
                     project_description: project_file.description.clone(),
                     project_cover: project_file.cover.map(|cover| cover.to_string()),
+                    project_ocio: project_file.ocio.clone(),
                     transaction: transaction.transaction.to_string(),
                     commit,
                 }
