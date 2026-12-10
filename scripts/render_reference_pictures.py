@@ -18,7 +18,9 @@ shapes into a spot, and the power each `RectLight` and `DiskLight` sends from it
 virtual set's glowing surfaces show but light nothing, as in Scene Render: the rect lights in
 front of its LED strips and screen light it. It then renders every shot in Cycles and in EEVEE at
 every size in `RESOLUTIONS`, with the Khronos PBR Neutral view transform Scene Render tone maps
-with. For the virtual set it also renders a mask of the presenter's card for each shot and size:
+with, or with `--view aces` through the ACES 2.0 view of OCIO's ACES studio config, the view
+an Output transform takes Scene Render's scene-linear picture to a display through: each picture
+is rendered scene-linear into OpenEXR, and OCIO, from the same config, writes the PNG. For the virtual set it also renders a mask of the presenter's card for each shot and size:
 white where the card shows, black elsewhere. The set is rendered without the presenter, so a
 grader leaves the mask's white out of its score.
 
@@ -30,11 +32,15 @@ import argparse
 import hashlib
 import json
 import math
+import struct
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import bpy
+import numpy
+import PyOpenColorIO as OCIO
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -76,6 +82,15 @@ CLIP = {
 CLIP_RESOLUTION = (1280, 720)
 
 VIEW_TRANSFORM = "Khronos PBR Neutral"
+
+#: With `--view aces`: the config, display and view an Output transform takes Scene Render's
+#: scene-linear picture to a display with, and the colour space Blender renders light in. The
+#: runtime pins the same config at v5.0.0, whose ACES 2.0 view writes the same values; Blender's
+#: OCIO carries it up to v4.0.0.
+OCIO_CONFIG = "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5"
+OCIO_DISPLAY = "sRGB - Display"
+OCIO_VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
+SCENE_LINEAR = "Linear Rec.709 (sRGB)"
 
 CYCLES_SAMPLES = 1024
 #: Cycles' samples with `--draft`, which renders only its default shot at the smaller size.
@@ -460,7 +475,9 @@ def set_the_camera_lens(stage, camera_object):
     }
 
 
-def set_the_colour_management(scene):
+def set_the_colour_management(scene, through_ocio):
+    """`through_ocio`: each picture rendered scene-linear into OpenEXR, for `through_the_ocio_view`
+    to write its PNG."""
     scene.display_settings.display_device = "sRGB"
     scene.view_settings.view_transform = VIEW_TRANSFORM
     scene.view_settings.look = "None"
@@ -477,6 +494,22 @@ def set_the_colour_management(scene):
     scene.render.use_sequencer = False
     scene.render.dither_intensity = 0.0
     scene.render.filter_size = 1.5
+    if through_ocio:
+        scene.render.image_settings.file_format = "OPEN_EXR"
+        scene.render.image_settings.color_depth = "32"
+        scene.render.image_settings.exr_codec = "ZIP"
+        return {
+            "rendered": f"OpenEXR, 32-bit float, scene-linear {SCENE_LINEAR}",
+            "ocio": {
+                "config": OCIO_CONFIG,
+                "ocio_version": OCIO.__version__,
+                "source": SCENE_LINEAR,
+                "display": OCIO_DISPLAY,
+                "view": OCIO_VIEW,
+            },
+            "dither": 0.0,
+            "file": "PNG, RGB, 8 bit, written by OCIO's display transform, rounded",
+        }
     return {
         "display_device": "sRGB",
         "view_transform": VIEW_TRANSFORM,
@@ -486,6 +519,39 @@ def set_the_colour_management(scene):
         "dither": 0.0,
         "file": "PNG, RGB, 8 bit, sRGB",
     }
+
+
+def written_png(path, rgb):
+    """Write `rgb`, rows of 8-bit RGB from the top, into `path` as a PNG."""
+    height, width, _ = rgb.shape
+    rows = b"".join(b"\0" + rgb[row].tobytes() for row in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+    )
+
+
+def through_the_ocio_view(exr_path, png_path):
+    """The scene-linear picture at `exr_path` taken to `OCIO_DISPLAY` through `OCIO_VIEW` of
+    `OCIO_CONFIG` by OCIO, written as the PNG `png_path`; the OpenEXR file is let go."""
+    image = bpy.data.images.load(str(exr_path))
+    try:
+        width, height = image.size
+        light = numpy.empty(width * height * 4, dtype=numpy.float32)
+        image.pixels.foreach_get(light)
+    finally:
+        bpy.data.images.remove(image)
+    config = OCIO.Config.CreateFromFile(OCIO_CONFIG)
+    transform = OCIO.DisplayViewTransform(src=SCENE_LINEAR, display=OCIO_DISPLAY, view=OCIO_VIEW)
+    config.getProcessor(transform).getDefaultCPUProcessor().applyRGBA(light)
+    # Blender's rows run up from the bottom.
+    displayed = light.reshape(height, width, 4)[::-1, :, :3]
+    written_png(png_path, numpy.round(numpy.clip(displayed, 0.0, 1.0) * 255.0).astype(numpy.uint8))
+    exr_path.unlink()
 
 
 def use_cycles(scene, samples):
@@ -560,6 +626,10 @@ def use_the_mask_pass(scene):
     """Workbench, flat and without anti-aliasing: the card white, everything in front of it or
     around it black."""
     scene.render.engine = "BLENDER_WORKBENCH"
+    # Written as PNG whatever the colour pictures were rendered into.
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.image_settings.color_depth = "8"
     shading = scene.display.shading
     shading.light = "FLAT"
     shading.color_type = "OBJECT"
@@ -589,12 +659,16 @@ def use_the_mask_pass(scene):
     }
 
 
-def render(scene, width, height, path):
+def render(scene, width, height, path, through_ocio=False):
+    """Render `path`; `through_ocio`, scene-linear first, then through the OCIO view."""
     scene.render.resolution_x, scene.render.resolution_y = width, height
     scene.render.resolution_percentage = 100
-    scene.render.filepath = str(path)
+    rendered = path.with_suffix(".exr") if through_ocio else path
+    scene.render.filepath = str(rendered)
     started = time.monotonic()
     bpy.ops.render.render(write_still=True)
+    if through_ocio:
+        through_the_ocio_view(rendered, path)
     return time.monotonic() - started
 
 
@@ -645,6 +719,13 @@ def main():
         " too big to hold in memory for both is rendered by one Blender per engine",
     )
     parser.add_argument(
+        "--view",
+        choices=("khronos-pbr-neutral", "aces"),
+        default="khronos-pbr-neutral",
+        help="the view the pictures are taken to the display through: Blender's Khronos PBR"
+        " Neutral, or the ACES 2.0 view of OCIO's ACES studio config, written by OCIO",
+    )
+    parser.add_argument(
         "--not-rendered",
         nargs=2,
         action="append",
@@ -693,7 +774,8 @@ def main():
     scene.camera = camera_object
     lens = set_the_camera_lens(stage, camera_object)
     default_pose = camera_pose(stage)
-    colour = set_the_colour_management(scene)
+    through_ocio = options.view == "aces"
+    colour = set_the_colour_management(scene, through_ocio)
     scene.frame_set(1)
 
     engines = {}
@@ -704,7 +786,7 @@ def main():
             frame_the_shot(camera_object, default_pose, pose)
             for width, height in resolutions:
                 name = f"{engine_name}-{shot_name}-{width}x{height}.png"
-                seconds = render(scene, width, height, out / name)
+                seconds = render(scene, width, height, out / name, through_ocio)
                 pictures.append(
                     {
                         "file": name,
@@ -723,7 +805,7 @@ def main():
         for frame in clip_frames(to_render.clip):
             frame_the_shot(camera_object, default_pose, clip_pose(to_render.clip, frame))
             name = f"eevee-clip-{frame:04d}-{clip_width}x{clip_height}.png"
-            seconds = render(scene, clip_width, clip_height, out / name)
+            seconds = render(scene, clip_width, clip_height, out / name, through_ocio)
             pictures.append(
                 {
                     "file": name,

@@ -131,10 +131,12 @@ def _push_constant_layout(uniforms: "Sequence[tuple[str, str]]") -> "tuple[list[
     return placed, offset, fields
 
 
-def shader_of(shader_text: str, with_strength: bool = False) -> OcioShader:
+def shader_of(shader_text: str, with_strength: bool = False, premultiplied: bool = False) -> OcioShader:
     """The kernel's fragment source for OCIO's HLSL `shader_text`, made with function name
     `FUNCTION_NAME`. `with_strength` adds the live value `STRENGTH_LIVE_VALUE`, which mixes the
-    picture as it came with the picture transformed. Raises `OcioShaderRefused` for a live value that is an array, which only a
+    picture as it came with the picture transformed. `premultiplied`, for a picture whose colour
+    is premultiplied by its alpha: the colour is divided by the alpha before the transform and
+    multiplied by it after, so an edge is transformed as the colour it is of. Raises `OcioShaderRefused` for a live value that is an array, which only a
     dynamic curve has: make the curve non-dynamic, and its values are written into the shader."""
     tables: "list[str]" = []
     volumes: "list[str]" = []
@@ -201,7 +203,11 @@ def shader_of(shader_text: str, with_strength: bool = False) -> OcioShader:
         + f"""
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     float4 picture = {PICTURE_BINDING}.Load(int3(int2(position.xy), 0));
-    return {transformed};
+    {"" if not premultiplied else "float coverage = picture.a;"}
+    {"" if not premultiplied else "if (coverage <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);"}
+    {"" if not premultiplied else "picture = float4(picture.rgb / coverage, 1.0);"}
+    float4 transformed = {transformed};
+    return {"transformed" if not premultiplied else "float4(transformed.rgb * coverage, coverage)"};
 }}
 """
     )
@@ -296,77 +302,19 @@ class OcioGpuTransform:
     ) -> None:
         self._description = shader_description(config, transform)
         self.shader = shader_of(self._description.getShaderText(), with_strength)
-        samplers = {PICTURE_BINDING: {"filter": "nearest"}}
-        textures = {texture.textureName: texture for texture in self._description.getTextures()}
-        volumes = {texture.textureName: texture for texture in self._description.get3DTextures()}
-        for name, texture in (*textures.items(), *volumes.items()):
-            filtering = "nearest" if texture.interpolation == OCIO.INTERP_NEAREST else "linear"
-            samplers[name] = {"filter": filtering}
-        self.kernel = gpu_full.create_graphics_kernel(
-            color_attachment_formats=[output_format],
-            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
-            fragment_source=self.shader.fragment_source,
-            push_constant_size=self.shader.push_constant_size,
-            samplers=samplers,
-            label=label,
-        )
+        arguments, textures, volumes = _kernel_arguments(self._description, self.shader, output_format, label)
+        self.kernel = gpu_full.create_graphics_kernel(**arguments)
         self._tables: "dict[str, Any]" = {}
         try:
             for name, texture in textures.items():
-                self._tables[name] = self._upload_table(gpu_full, texture)
+                self._tables[name] = _upload_table(gpu_full, texture)
             if volumes:
-                volume_slice_copy_kernel = gpu_full.create_graphics_kernel(
-                    color_attachment_formats=[TABLE_FORMAT],
-                    vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
-                    fragment_source=_VOLUME_SLICE_COPY_SLANG,
-                    push_constant_size=8,
-                    label=f"{label}-volume-copy",
-                )
+                volume_slice_copy_kernel = gpu_full.create_graphics_kernel(**_volume_slice_copy_arguments(label))
                 for name, texture in volumes.items():
-                    self._tables[name] = self._upload_volume(gpu_full, volume_slice_copy_kernel, texture)
+                    self._tables[name] = _upload_volume(gpu_full, volume_slice_copy_kernel, texture)
         except BaseException:
             self.close()
             raise
-
-    def _upload_table(self, gpu: Any, texture: Any) -> Any:
-        rows = rgba_rows(texture.getValues(), texture.channel, texture.width, max(texture.height, 1))
-        handle = gpu.acquire_texture(texture.width, max(texture.height, 1), TABLE_FORMAT, TABLE_USAGE)
-        try:
-            _write_rows(handle, rows)
-        except BaseException:
-            handle.close()
-            raise
-        return handle
-
-    def _upload_volume(self, gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any:
-        """A 3D table as a volume, each slice drawn from its rows of the table's values, staged a
-        stack of at most `MOST_STACKED_ROWS` rows at a time."""
-        edge = texture.edgeLen
-        # OCIO's values run along the texture's x fastest, then y, then its slices.
-        rows = rgba_rows(texture.getValues(), OCIO.GpuShaderDesc.TEXTURE_RGB_CHANNEL, edge, edge * edge)
-        slices_per_stack = max(1, MOST_STACKED_ROWS // edge)
-        volume = gpu.acquire_texture(edge, edge, TABLE_FORMAT, VOLUME_USAGE, depth=edge)
-        try:
-            for first in range(0, edge, slices_per_stack):
-                count = min(slices_per_stack, edge - first)
-                stacked = gpu.acquire_texture(edge, count * edge, TABLE_FORMAT, TABLE_USAGE)
-                try:
-                    _write_rows(stacked, rows[first * edge : (first + count) * edge])
-                    for index in range(count):
-                        volume_slice_copy_kernel.draw(
-                            bindings={STACKED_SLICES_BINDING: stacked},
-                            color_targets=[volume],
-                            extent=(edge, edge),
-                            vertex_count=3,
-                            push_constants=struct.pack("<II", index, edge),
-                            color_target_array_layers=[first + index],
-                        )
-                finally:
-                    stacked.close()
-        except BaseException:
-            volume.close()
-            raise
-        return volume
 
     def dynamic_property(self, kind: Any) -> Any:
         """The transform's dynamic property of `kind`, such as `OCIO.DYNAMIC_PROPERTY_EXPOSURE`:
@@ -379,16 +327,168 @@ class OcioGpuTransform:
         """The arguments the kernel's draw takes to draw `picture` transformed into `target`,
         with the dynamic properties' values as they are now, mixed by `strength` when the kernel
         was made `with_strength`."""
-        uniforms = dict(self._description.getUniforms())
-        return {
-            "bindings": {PICTURE_BINDING: picture, **self._tables},
-            "color_targets": [target],
-            "extent": extent,
-            "vertex_count": 3,
-            "push_constants": pack_live_values(self.shader, uniforms, strength) if self.shader.push_constant_size else None,
-        }
+        return _draw_arguments(self._description, self.shader, self._tables, picture, target, extent, strength)
 
     def close(self) -> None:
         for handle in self._tables.values():
             handle.close()
         self._tables = {}
+
+
+class RequestedOcioTransform:
+    """OCIO `transform` in `config` as a kernel that draws a picture into a target of
+    `output_format`, asked for from a node's frame, as when the transform depends on what a frame
+    brings, such as the colour space a picture names: its kernel is built off the frame, and it is
+    `ready` once that kernel is built and its lookup tables are uploaded."""
+
+    def __init__(
+        self,
+        gpu: Any,
+        config: Any,
+        transform: Any,
+        output_format: str,
+        label: str = "ocio-transform",
+        premultiplied: bool = False,
+    ) -> None:
+        self._description = shader_description(config, transform)
+        self.shader = shader_of(self._description.getShaderText(), premultiplied=premultiplied)
+        arguments, textures, volumes = _kernel_arguments(self._description, self.shader, output_format, label)
+        self._request = gpu.request_graphics_kernel(**arguments)
+        self._volume_request = gpu.request_graphics_kernel(**_volume_slice_copy_arguments(label)) if volumes else None
+        self._waiting_volumes = volumes
+        self._tables: "dict[str, Any]" = {}
+        try:
+            for name, texture in textures.items():
+                self._tables[name] = _upload_table(gpu, texture)
+        except BaseException:
+            self.close()
+            raise
+
+    @property
+    def refusal(self) -> "str | None":
+        """Why the engine refused to build a kernel it needs; `None` while none was refused."""
+        for request in (self._request, self._volume_request):
+            if request is not None and request.state == "refused":
+                return str(request.refusal)
+        return None
+
+    def ready(self, gpu: Any) -> bool:
+        """Whether it draws now: its kernel built and its tables uploaded, a 3D table uploaded
+        here once the kernel that draws it in is built."""
+        if self._waiting_volumes and self._volume_request is not None and self._volume_request.state == "ready":
+            volume_slice_copy_kernel = self._volume_request.kernel()
+            # Each let go of as it is uploaded, so one that fails leaves the others held once.
+            for name in list(self._waiting_volumes):
+                self._tables[name] = _upload_volume(gpu, volume_slice_copy_kernel, self._waiting_volumes[name])
+                del self._waiting_volumes[name]
+        return not self._waiting_volumes and self._request.state == "ready"
+
+    @property
+    def kernel(self) -> Any:
+        """The kernel, once `ready`."""
+        return self._request.kernel()
+
+    def draw_arguments(self, picture: Any, target: Any, extent: "tuple[int, int]") -> "dict[str, Any]":
+        """The arguments the kernel's draw takes to draw `picture` transformed into `target`."""
+        return _draw_arguments(self._description, self.shader, self._tables, picture, target, extent)
+
+    def close(self) -> None:
+        for handle in self._tables.values():
+            handle.close()
+        self._tables = {}
+
+
+def _kernel_arguments(
+    description: Any, shader: OcioShader, output_format: str, label: str
+) -> "tuple[dict[str, Any], dict[str, Any], dict[str, Any]]":
+    """What building `shader`'s kernel takes, drawing into `output_format`, and the 2D and 3D
+    lookup tables `description` names, each by its binding."""
+    samplers: "dict[str, Any]" = {PICTURE_BINDING: {"filter": "nearest"}}
+    textures = {texture.textureName: texture for texture in description.getTextures()}
+    volumes = {texture.textureName: texture for texture in description.get3DTextures()}
+    for name, texture in (*textures.items(), *volumes.items()):
+        filtering = "nearest" if texture.interpolation == OCIO.INTERP_NEAREST else "linear"
+        samplers[name] = {"filter": filtering}
+    arguments = {
+        "color_attachment_formats": [output_format],
+        "vertex_source": FULL_SCREEN_TRIANGLE_SLANG,
+        "fragment_source": shader.fragment_source,
+        "push_constant_size": shader.push_constant_size,
+        "samplers": samplers,
+        "label": label,
+    }
+    return arguments, textures, volumes
+
+
+def _volume_slice_copy_arguments(label: str) -> "dict[str, Any]":
+    """What building the kernel that draws a 3D table's slices in takes."""
+    return {
+        "color_attachment_formats": [TABLE_FORMAT],
+        "vertex_source": FULL_SCREEN_TRIANGLE_SLANG,
+        "fragment_source": _VOLUME_SLICE_COPY_SLANG,
+        "push_constant_size": 8,
+        "label": f"{label}-volume-copy",
+    }
+
+
+def _draw_arguments(
+    description: Any,
+    shader: OcioShader,
+    tables: "dict[str, Any]",
+    picture: Any,
+    target: Any,
+    extent: "tuple[int, int]",
+    strength: float = 1.0,
+) -> "dict[str, Any]":
+    """The arguments `shader`'s kernel's draw takes to draw `picture` transformed into `target`,
+    with `description`'s dynamic properties' values as they are now."""
+    uniforms = dict(description.getUniforms())
+    return {
+        "bindings": {PICTURE_BINDING: picture, **tables},
+        "color_targets": [target],
+        "extent": extent,
+        "vertex_count": 3,
+        "push_constants": pack_live_values(shader, uniforms, strength) if shader.push_constant_size else None,
+    }
+
+
+def _upload_table(gpu: Any, texture: Any) -> Any:
+    rows = rgba_rows(texture.getValues(), texture.channel, texture.width, max(texture.height, 1))
+    handle = gpu.acquire_texture(texture.width, max(texture.height, 1), TABLE_FORMAT, TABLE_USAGE)
+    try:
+        _write_rows(handle, rows)
+    except BaseException:
+        handle.close()
+        raise
+    return handle
+
+
+def _upload_volume(gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any:
+    """A 3D table as a volume, each slice drawn from its rows of the table's values, staged a
+    stack of at most `MOST_STACKED_ROWS` rows at a time."""
+    edge = texture.edgeLen
+    # OCIO's values run along the texture's x fastest, then y, then its slices.
+    rows = rgba_rows(texture.getValues(), OCIO.GpuShaderDesc.TEXTURE_RGB_CHANNEL, edge, edge * edge)
+    slices_per_stack = max(1, MOST_STACKED_ROWS // edge)
+    volume = gpu.acquire_texture(edge, edge, TABLE_FORMAT, VOLUME_USAGE, depth=edge)
+    try:
+        for first in range(0, edge, slices_per_stack):
+            count = min(slices_per_stack, edge - first)
+            stacked = gpu.acquire_texture(edge, count * edge, TABLE_FORMAT, TABLE_USAGE)
+            try:
+                _write_rows(stacked, rows[first * edge : (first + count) * edge])
+                for index in range(count):
+                    volume_slice_copy_kernel.draw(
+                        bindings={STACKED_SLICES_BINDING: stacked},
+                        color_targets=[volume],
+                        extent=(edge, edge),
+                        vertex_count=3,
+                        push_constants=struct.pack("<II", index, edge),
+                        color_target_array_layers=[first + index],
+                    )
+            finally:
+                stacked.close()
+    except BaseException:
+        volume.close()
+        raise
+    return volume

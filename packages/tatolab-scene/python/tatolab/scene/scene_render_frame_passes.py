@@ -77,7 +77,12 @@ struct ToneMapPushConstants {{
 [[vk::binding(3, 0)]] Sampler2D {LIGHT_WRAP_BINDING};
 [[vk::binding(4, 0)]] SamplerCube {BACKDROP_BINDING};
 
+// Whether the picture is handed on scene-linear, for an output transform to take to a display:
+// then the curve and the encoding leave the light as it is.
+static const bool SCENE_LINEAR = THE_SCENE_LINEAR;
+
 float3 pbr_neutral(float3 colour) {{
+    if (SCENE_LINEAR) return colour;
     const float start_compression = 0.8 - 0.04;
     const float desaturation = 0.15;
     float darkest = min(colour.r, min(colour.g, colour.b));
@@ -93,6 +98,7 @@ float3 pbr_neutral(float3 colour) {{
 }}
 
 float linear_to_srgb(float c) {{
+    if (SCENE_LINEAR) return max(c, 0.0);
     c = saturate(c);
     return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }}
@@ -183,14 +189,16 @@ def tone_map_push_constants(
     )
 
 
-def create_tone_map_kernel(gpu: Any, output_format: str) -> Any:
-    """The tone map's kernel, drawing into a target of `output_format`."""
+def create_tone_map_kernel(gpu: Any, output_format: str, scene_linear: bool = False) -> Any:
+    """The tone map's kernel, drawing into a target of `output_format`; `scene_linear`, the pass
+    laying in the backdrop, glow and light wrap alike but handing the light on as it is, neither
+    tone mapped nor encoded, for a float target."""
     return gpu.create_graphics_kernel(
         color_attachment_formats=[output_format],
         vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
-        fragment_source=TONE_MAP_FRAGMENT_SLANG,
+        fragment_source=TONE_MAP_FRAGMENT_SLANG.replace("THE_SCENE_LINEAR", "true" if scene_linear else "false"),
         push_constant_size=struct.calcsize(TONE_MAP_PUSH_CONSTANT_FORMAT),
-        label="scene-render-tone-map",
+        label="scene-render-scene-linear" if scene_linear else "scene-render-tone-map",
     )
 
 

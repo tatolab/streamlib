@@ -10,15 +10,17 @@ from __future__ import annotations
 import math
 import struct
 from pathlib import Path
+from typing import Any
 
+import pytest
 from scene_render_stand_ins import (
-    kernel_labelled,
     ContextStandIn,
     EditorViewInputs,
     GraphicsDrawBatchStandIn,
     TextureStandIn,
     a_camera_at,
     a_scene_render,
+    kernel_labelled,
     the_room,
 )
 from tatolab.scene import SceneState
@@ -109,8 +111,9 @@ def test_each_pass_reports_the_gpus_time_under_its_name(tmp_path: Path):
     each_frame(ctx)
 
     timed = dict(ctx.timings)
-    for name in ("depth and normals", "colour", "tone map"):
+    for name in ("depth and normals", "colour"):
         assert timed[name] == GraphicsDrawBatchStandIn.DRAW_MS, name
+    assert timed["tone map"] == 2 * GraphicsDrawBatchStandIn.DRAW_MS, "the tone map and its scene-linear twin"
 
 
 def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass_times(tmp_path: Path):
@@ -124,7 +127,7 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
     scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel],
+        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel, kernel_labelled(ctx, "scene-render-scene-linear")],
         [colour_kernel, tone_map_kernel],
     ]
     editor_light, _ = colour_kernel.draws[-1]["color_targets"]
@@ -198,3 +201,56 @@ def test_a_batch_whose_queue_writes_no_timestamps_reports_no_pass_times():
 
     assert draw_the_passes(UntimedGpu(), [FramePass("one", Kernel(), {"bindings": {}})]) == []
 
+
+
+def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_709(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render(exposure=2.0)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    scene_linear = kernel_labelled(ctx, "scene-render-scene-linear")
+    tone_map = kernel_labelled(ctx, "scene-render-tone-map")
+    assert scene_linear.arguments["color_attachment_formats"] == ["rgba16_float"]
+    assert "static const bool SCENE_LINEAR = true;" in scene_linear.arguments["fragment_source"]
+    assert "static const bool SCENE_LINEAR = false;" in tone_map.arguments["fragment_source"]
+    (linear_draw,) = scene_linear.draws
+    (mapped_draw,) = tone_map.draws
+    assert linear_draw["bindings"] == mapped_draw["bindings"], "the same light, glow, backdrop and light wrap"
+    assert linear_draw["push_constants"] == mapped_draw["push_constants"], "at the same exposure"
+    (written,) = ctx.scene_linear.writes
+    (picture,) = linear_draw["color_targets"]
+    assert written.surface_id == picture.surface_id and picture.format == "rgba16_float"
+    assert written.colour.space == "Linear Rec.709 (sRGB)" and written.colour.transfer == "linear"
+    assert len(render.writes) == 1, "the display picture is handed on as before"
+
+
+@pytest.mark.parametrize("scene_linear", [False, True], ids=["tone mapped", "scene linear"])
+def test_the_scene_linear_variant_leaves_the_light_neither_tone_mapped_nor_encoded_and_both_compile(
+    tmp_path: Path, scene_linear: bool
+):
+    import shutil
+    import subprocess
+
+    from tatolab.scene.scene_render_frame_passes import create_tone_map_kernel
+
+    made: "list[dict[str, Any]]" = []
+    create_tone_map_kernel(
+        type("Gpu", (), {"create_graphics_kernel": lambda self, **arguments: made.append(arguments)})(),
+        "rgba16_float",
+        scene_linear=scene_linear,
+    )
+    (fragment,) = [arguments["fragment_source"] for arguments in made]
+    assert "    if (SCENE_LINEAR) return colour;\n" in fragment, "the curve leaves the light"
+    assert "    if (SCENE_LINEAR) return max(c, 0.0);\n" in fragment, "the encoding leaves the light"
+    assert f"static const bool SCENE_LINEAR = {'true' if scene_linear else 'false'};" in fragment
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragment with")
+    (tmp_path / "fragment.slang").write_text(fragment)
+    compiled = subprocess.run(
+        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr

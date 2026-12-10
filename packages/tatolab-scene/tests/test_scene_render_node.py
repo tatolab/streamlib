@@ -18,15 +18,15 @@ import pytest
 import tatolab.scene.scene_render
 import tatolab.scene.scene_render_opened_stage
 from scene_render_stand_ins import (
-    kernel_labelled,
     A_ROOM_WITH_A_FLOOR_USDA,
-    THE_FLOOR_RAISED,
     EditorViewInputs,
+    THE_FLOOR_RAISED,
     ValueInput,
     a_camera_at,
     a_scene_render,
-    image_copy_draws,
     geometry,
+    image_copy_draws,
+    kernel_labelled,
     the_room,
     uploaded,
 )
@@ -147,7 +147,7 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel]
+        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel, kernel_labelled(ctx, "scene-render-scene-linear")]
     ] * 2, (
         "each frame hands the engine its depth and normals, occlusion, colour and tone map passes "
         "as one batch"

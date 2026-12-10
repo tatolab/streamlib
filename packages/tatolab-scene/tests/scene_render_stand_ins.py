@@ -350,6 +350,8 @@ class ContextStandIn:
         self.time = 0
         self.contents_reports: "list[Any]" = []
         self.timings: "list[tuple[str, float]]" = []
+        # A Scene Render's `scene_linear` picture, as each frame writes it.
+        self.scene_linear = RecordingOutputPin()
 
     def report_not_ready(self, reason: str, **keywords: Any) -> None:
         del keywords
@@ -415,6 +417,7 @@ def a_scene_render(
         cards=cards or ValueInput([]),
         face_points=face_points or StatesArriving(),
         render=render,
+        scene_linear=ctx.scene_linear,
         depth=depth,
         editor_view=editor.editor_view,
         ctx=ctx,
