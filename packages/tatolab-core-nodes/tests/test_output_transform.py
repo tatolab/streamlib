@@ -208,3 +208,10 @@ def test_a_volume_that_fails_to_upload_is_tried_again_alone(tmp_path: Path, monk
         transform.ready(gpu)
     monkeypatch.setattr(ocio_transform, "_upload_volume", real)
     assert transform.ready(gpu)
+
+
+def test_the_output_transform_reads_the_picture_as_premultiplied(running_node):
+    running_node.one_frame("ACEScg")
+
+    (request,) = running_node.gpu.requests
+    assert "return float4(transformed.rgb * coverage, coverage);" in request.arguments["fragment_source"]

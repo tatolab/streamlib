@@ -127,62 +127,27 @@ def OutputTransform(
     """Takes each frame of `picture` to `display` through `view` into `displayed`, once the
     transform from the colour space the frame names is built."""
     config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
-    # Each transform asked for, by the colour space, display and view it is for, the last asked
-    # for last.
-    transforms: "dict[tuple[str, str, str], ocio_transform.RequestedOcioTransform]" = {}
+    transforms = ocio_transform.TransformsDrawnFromTheFrame(
+        "Output transform", DISPLAY_FORMAT, "output-transform", MOST_TRANSFORMS_KEPT
+    )
     output_ring = NodeOutputTextureRing(DISPLAY_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-    not_ready: "str | None" = None
-
-    def report_why_nothing_is_handed_on(ctx: RuntimeContextLimitedAccess, why: "str | None") -> None:
-        nonlocal not_ready
-        if why != not_ready:
-            if why is None:
-                ctx.report_ready()
-            else:
-                ctx.report_not_ready(f"Output transform hands nothing on: {why}")
-            not_ready = why
-
-    def transform_for(ctx: RuntimeContextLimitedAccess, space_display_view: "tuple[str, str, str]") -> Any:
-        kept = transforms.pop(space_display_view, None)
-        if kept is None:
-            kept = ocio_transform.RequestedOcioTransform(
-                ctx.gpu_limited_access,
-                config,
-                display_view_transform(config, *space_display_view),
-                DISPLAY_FORMAT,
-                label="output-transform",
-                premultiplied=True,
-            )
-            while len(transforms) >= MOST_TRANSFORMS_KEPT:
-                transforms.pop(next(iter(transforms))).close()
-        transforms[space_display_view] = kept
-        return kept
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         frame = picture.read()
         if frame is None:
             return
         space, wanted_display, wanted_view = frame.colour.space or UNNAMED_PICTURE_SPACE, display.get(), view.get()
-        try:
-            transform = transform_for(ctx, (space, wanted_display, wanted_view))
-        except (ValueError, OCIO.Exception) as why:
-            report_why_nothing_is_handed_on(ctx, str(why))
+        ready = transforms.ready_transform(
+            ctx,
+            (space, wanted_display, wanted_view),
+            config,
+            lambda: (display_view_transform(config, space, wanted_display, wanted_view), ""),
+            f"its transform to {wanted_display} through {wanted_view} is still being built",
+        )
+        if ready is None:
             return
-        gpu = ctx.gpu_limited_access
-        if transform.refusal is not None:
-            report_why_nothing_is_handed_on(ctx, f"the GPU refused its transform: {transform.refusal}")
-            return
-        if not transform.ready(gpu):
-            report_why_nothing_is_handed_on(ctx, f"its transform to {wanted_display} through {wanted_view} is still being built")
-            return
-        report_why_nothing_is_handed_on(ctx, None)
-        extent = (frame.width, frame.height)
-        output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
-        with gpu.graphics_draw_batch() as batch:
-            batch.draw(transform.kernel, **transform.draw_arguments(frame.surface_id, output, extent))
-        gpu_times = batch.gpu_time_of_each_draw_ms
-        if gpu_times is not None:
-            ctx.report_timing("output transform", sum(gpu_times))
+        output = output_ring.next_texture_for_this_frame(ctx.gpu_limited_access, frame.width, frame.height)
+        transforms.draw(ctx, ready[0], frame, output, "output transform")
         displayed.write(
             TextureToWrite.of_texture(output, display_colour(config, wanted_display, wanted_view)),
             timestamp_ns=frame.timestamp_ns,
