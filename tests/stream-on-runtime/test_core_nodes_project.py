@@ -293,7 +293,7 @@ def a_stream_of_core_nodes_placed_from_the_runtimes_copy() -> "dict[str, Any]":
             {
                 "id": tint,
                 "name": "tint",
-                "type": f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color:Tint",
+                "type": f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color:Invert",
                 "config": {},
             },
             {"id": preview, "name": "audiovideopreview", "type": AUDIO_VIDEO_PREVIEW_VIEW_TYPE, "config": {}},
@@ -360,7 +360,7 @@ def test_a_project_with_no_node_of_its_own_places_core_nodes_from_the_runtimes_c
     node_types = local_api.call_tool(
         "list_node_types", {"project_directory": str(project_directory)}
     )
-    assert f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color:Tint" in json.dumps(node_types)
+    assert f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color:Invert" in json.dumps(node_types)
     views = local_api.call_tool(
         "list_project_views", {"project_directory": str(project_directory)}
     )
@@ -490,7 +490,7 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
         )
     )
     assert (
-        node_types_listed.count(f'"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color:Tint"')
+        node_types_listed.count(f'"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color:Invert"')
         == 1
     ), node_types_listed
     [importing_stream] = streams_of_the_project(tatolabd, importing_project_directory)
