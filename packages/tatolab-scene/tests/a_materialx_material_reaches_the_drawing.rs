@@ -161,5 +161,6 @@ fn the_drawing_textures_hold_the_corners_of_each_mesh_bound_to_a_materialx_mater
     assert_eq!(textures.materialx_corners.len(), 1);
     let drawn = &textures.materialx_corners[0];
     assert_eq!(drawn.path, "/World/Looks/Parquet");
-    assert_eq!(drawn.corners, [0..6], "the floor's two triangles");
+    assert_eq!(drawn.corners.len(), 1, "one mesh, the floor");
+    assert_eq!(drawn.corners[0], 0..6, "the floor's two triangles");
 }
