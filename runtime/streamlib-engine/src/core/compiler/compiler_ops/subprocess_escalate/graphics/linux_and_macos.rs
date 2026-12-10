@@ -111,14 +111,7 @@ fn uniform_buffers_of_one_draw(
             })?;
             let bytes = decode_hex(&supplied.bytes_hex)
                 .map_err(|e| Error::GpuError(format!("uniform buffer `{name}` bytes_hex decode: {e}")))?;
-            let holds = kernel.uniform_block_size(binding).unwrap_or(0) as usize;
-            if bytes.len() < holds {
-                return Err(Error::GpuError(format!(
-                    "uniform buffer `{name}` holds {holds} bytes as the shaders lay it out, and \
-                     the draw filled {}",
-                    bytes.len()
-                )));
-            }
+            kernel.refuse_a_short_uniform_fill(binding, bytes.len())?;
             Ok(BatchedGraphicsKernelDrawUniformBuffer { binding, bytes })
         })
         .collect()

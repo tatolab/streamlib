@@ -55,7 +55,7 @@ use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;
 pub(crate) use gpu_kernels::{
     HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices,
     HelperProcessGraphicsKernelRegistration, HelperProcessRayTracingKernelRegistration,
-    compute_dispatch_wire_entry, graphics_draw_wire_entry,
+    HelperProcessUniformBufferFill, compute_dispatch_wire_entry, graphics_draw_wire_entry,
 };
 
 #[cfg(target_os = "linux")]

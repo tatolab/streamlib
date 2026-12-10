@@ -157,3 +157,231 @@ fn a_draw_that_leaves_out_misnames_or_underfills_a_uniform_buffer_is_refused_nam
         "got: {underfilled}"
     );
 }
+
+/// An 8×8 colour target registered under `surface_id`, held for the test.
+fn registered_target(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+) -> crate::core::context::PooledTextureHandle {
+    sandbox
+        .escalate(|full| {
+            let target = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(8, 8, TextureFormat::Rgba8Unorm)
+                    .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
+            )?;
+            full.register_texture(surface_id, target.texture().clone());
+            Ok(target)
+        })
+        .expect("a colour target")
+}
+
+/// The first pixel `target` holds.
+fn first_pixel_of(
+    sandbox: &GpuContextLimitedAccess,
+    target: &crate::core::context::PooledTextureHandle,
+) -> [u8; 4] {
+    sandbox
+        .escalate(|full| {
+            let readback =
+                full.create_texture_readback("uniforms-pixel", 8, 8, TextureFormat::Rgba8Unorm)?;
+            let ticket = readback.submit(
+                target.texture(),
+                crate::core::rhi::TextureSourceLayout::ColorAttachment,
+            )?;
+            let pixels = readback.wait_and_read(ticket, 2_000_000_000)?;
+            Ok([pixels[0], pixels[1], pixels[2], pixels[3]])
+        })
+        .expect("the colour target reads back")
+}
+
+/// A draw of `kernel_id` into `surface_id`, filling `values` with `bytes`.
+fn a_draw_filling(kernel_id: &str, surface_id: &str, bytes: &[u8]) -> DrawRequest {
+    let mut run = make_run_req("run-uniforms-again", kernel_id, surface_id);
+    run.extent_width = 8;
+    run.extent_height = 8;
+    run.uniform_buffers = values_filled_with(bytes);
+    run
+}
+
+fn assert_reads(pixel: [u8; 4], expected: [u8; 4], what: &str) {
+    let off_by = pixel
+        .iter()
+        .zip(expected)
+        .map(|(got, want)| got.abs_diff(want))
+        .max();
+    assert!(
+        off_by <= Some(1),
+        "{what}: read {pixel:?}, not {expected:?}"
+    );
+}
+
+#[test]
+fn a_second_draw_through_the_same_slot_reads_its_own_bytes_and_longer_bytes_too() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_second_draw_through_the_same_slot: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-uniforms-again", UNIFORM_VALUES_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let target = registered_target(&sandbox, "uniforms-again-target");
+
+    let response = draw(
+        &sandbox,
+        &registry,
+        a_draw_filling(&kernel_id, "uniforms-again-target", &the_values_bytes()),
+    );
+    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
+    assert_reads(
+        first_pixel_of(&sandbox, &target),
+        [102, 191, 64, 128],
+        "the first draw",
+    );
+
+    // `strength` 1.0 now: the red channel doubles.
+    let mut stronger = the_values_bytes();
+    stronger[64..68].copy_from_slice(&1.0f32.to_le_bytes());
+    let response = draw(
+        &sandbox,
+        &registry,
+        a_draw_filling(&kernel_id, "uniforms-again-target", &stronger),
+    );
+    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
+    assert_reads(
+        first_pixel_of(&sandbox, &target),
+        [204, 191, 64, 128],
+        "the second draw, reusing the slot's buffer",
+    );
+
+    // Longer than the block, so the slot's buffer is made again; `count` 64 now.
+    let mut longer = the_values_bytes();
+    longer[92..96].copy_from_slice(&64i32.to_le_bytes());
+    longer.extend([0u8; 256]);
+    let response = draw(
+        &sandbox,
+        &registry,
+        a_draw_filling(&kernel_id, "uniforms-again-target", &longer),
+    );
+    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
+    assert_reads(
+        first_pixel_of(&sandbox, &target),
+        [102, 191, 64, 64],
+        "the third draw, into a grown buffer",
+    );
+    drop(target);
+}
+
+/// Reads its `cbuffer` the other way round from `UNIFORM_VALUES_FRAGMENT_SLANG`.
+const OTHER_UNIFORM_VALUES_FRAGMENT_SLANG: &str = "\
+cbuffer values
+{
+    float4 colour;
+};
+float4 main(float4 position : SV_Position) : SV_Target {
+    return colour.wzyx;
+}
+";
+
+#[test]
+fn a_batch_of_two_kernels_fills_each_ones_uniform_buffer_from_its_own_draw() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_batch_of_two_kernels_fills_each_ones_uniform_buffer: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let first = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-uniforms-first", UNIFORM_VALUES_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let second = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-uniforms-second", OTHER_UNIFORM_VALUES_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let first_target = registered_target(&sandbox, "uniforms-first-target");
+    let second_target = registered_target(&sandbox, "uniforms-second-target");
+    let colour: Vec<u8> = [0.25f32, 0.5, 0.75, 1.0]
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+
+    let response = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        batch_of(
+            "run-uniforms-batch",
+            vec![
+                a_draw_filling(&first, "uniforms-first-target", &the_values_bytes()),
+                a_draw_filling(&second, "uniforms-second-target", &colour),
+            ],
+        ),
+    )
+    .expect("must produce a response");
+    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
+
+    assert_reads(
+        first_pixel_of(&sandbox, &first_target),
+        [102, 191, 64, 128],
+        "the first kernel",
+    );
+    assert_reads(
+        first_pixel_of(&sandbox, &second_target),
+        [255, 191, 128, 64],
+        "the second kernel",
+    );
+    drop((first_target, second_target));
+}
+
+/// Reads two elements of a `float4x4` either side of its diagonal.
+const MATRIX_ELEMENTS_FRAGMENT_SLANG: &str = "\
+cbuffer values
+{
+    float4x4 placement;
+};
+float4 main(float4 position : SV_Position) : SV_Target {
+    return float4(placement[0][1], placement[1][0], 0.0, 1.0);
+}
+";
+
+#[test]
+fn a_matrix_in_a_cbuffer_is_read_row_by_row_from_its_bytes() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_matrix_in_a_cbuffer_is_read_row_by_row: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-uniform-matrix", MATRIX_ELEMENTS_FRAGMENT_SLANG),
+    )
+    .handle_id;
+    let target = registered_target(&sandbox, "uniform-matrix-target");
+    // Element k of the 16 floats, in byte order, holds k / 16.
+    let bytes: Vec<u8> = (0..16)
+        .flat_map(|k| (k as f32 / 16.0).to_le_bytes())
+        .collect();
+
+    let response = draw(
+        &sandbox,
+        &registry,
+        a_draw_filling(&kernel_id, "uniform-matrix-target", &bytes),
+    );
+    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
+
+    // Row 0, column 1 is the second float; row 1, column 0 the fifth.
+    assert_reads(
+        first_pixel_of(&sandbox, &target),
+        [16, 64, 0, 255],
+        "placement[0][1] and placement[1][0]",
+    );
+    drop(target);
+}

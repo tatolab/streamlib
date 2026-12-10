@@ -130,6 +130,17 @@ impl<'module> DecoratedLayout<'module> {
         layout
     }
 
+    /// `count` elements of `each` bytes, refused past what a `u32` counts.
+    fn spanning(&self, id: u32, each: u32, count: u32) -> Result<u32> {
+        each.checked_mul(count).ok_or_else(|| Self::too_large(id))
+    }
+
+    fn too_large(id: u32) -> Error {
+        Error::GpuError(format!(
+            "uniform buffer type %{id} spans more than u32::MAX bytes"
+        ))
+    }
+
     /// The bytes the type `id` spans, a matrix with `matrix_stride` between its
     /// columns where its member declares one.
     fn size_of(&self, id: u32, matrix_stride: Option<u32>) -> Result<u32> {
@@ -154,12 +165,12 @@ impl<'module> DecoratedLayout<'module> {
             Op::TypeInt | Op::TypeFloat => Ok(literal(0)? / 8),
             // A shader's bool in a uniform block is held as 32 bits.
             Op::TypeBool => Ok(4),
-            Op::TypeVector => Ok(self.size_of(operand_id(0)?, None)? * literal(1)?),
+            Op::TypeVector => self.spanning(id, self.size_of(operand_id(0)?, None)?, literal(1)?),
             Op::TypeMatrix => {
                 let columns = literal(1)?;
                 match matrix_stride {
-                    Some(stride) => Ok(stride * columns),
-                    None => Ok(self.size_of(operand_id(0)?, None)? * columns),
+                    Some(stride) => self.spanning(id, stride, columns),
+                    None => self.spanning(id, self.size_of(operand_id(0)?, None)?, columns),
                 }
             }
             Op::TypeArray => {
@@ -180,7 +191,7 @@ impl<'module> DecoratedLayout<'module> {
                     Some(stride) => *stride,
                     None => self.size_of(operand_id(0)?, matrix_stride)?,
                 };
-                Ok(stride * length)
+                self.spanning(id, stride, length)
             }
             Op::TypeRuntimeArray => Ok(0),
             Op::TypeStruct => {
@@ -193,7 +204,10 @@ impl<'module> DecoratedLayout<'module> {
                         .copied()
                         .unwrap_or(end);
                     let stride = self.member_matrix_stride.get(&(id, member_index)).copied();
-                    end = end.max(offset + self.size_of(operand_id(member)?, stride)?);
+                    let member_end = offset
+                        .checked_add(self.size_of(operand_id(member)?, stride)?)
+                        .ok_or_else(|| Self::too_large(id))?;
+                    end = end.max(member_end);
                 }
                 Ok(end)
             }

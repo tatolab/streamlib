@@ -727,8 +727,10 @@ class GraphicsKernel(Protocol):
         shaders' own reflection, never from the caller. A `storage_buffer`
         binding takes a tensor surface, as `ComputeKernel.dispatch` does. A
         `uniform_buffer` binding, a `cbuffer`, takes the `bytes` it holds, laid
-        out as the shaders lay it out (std140 for a `cbuffer`), at least as
-        many bytes as that layout spans; fewer raises, naming the buffer.
+        out as the shaders lay it out (std140 for a `cbuffer`, where a
+        `float4x4` is read row by row: `[row][column]` at byte
+        `16 * row + 4 * column`), at least as many bytes as that layout spans;
+        fewer raises, naming the buffer.
 
         `vertex_buffers` fills the kernel's `vertex_input`, one geometry buffer
         per binding in order. With an `index_buffer` the draw is indexed: it
