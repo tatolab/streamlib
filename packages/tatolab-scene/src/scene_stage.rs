@@ -25,15 +25,11 @@ use crate::scene_drawing::{
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
     ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedObject,
-    EMPTY_SCENE_FILE_NAME, layer_path, refuse_an_unreadable_override_layer,
-    usda_of_the_added_objects, written_into,
+    EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, layer_path,
+    refuse_an_unreadable_override_layer, usda_of_the_added_objects, written_into,
 };
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
-
-/// The override layer's file in the stage's scratch folder, written from the
-/// text the node holds before the stage opens it.
-pub const OVERRIDE_LAYER_FILE_NAME: &str = "overrides.usda";
 
 /// The wired layer's file in the stage's scratch folder: the session layer, over the override
 /// layer.
@@ -46,9 +42,6 @@ fn a_wired_layer_over_the_override_layer() -> String {
         "#usda 1.0\n(\n    subLayers = [\n        @./{OVERRIDE_LAYER_FILE_NAME}@,\n        @./{ADDED_LAYER_FILE_NAME}@\n    ]\n)\n"
     )
 }
-
-/// A glTF or GLB file, read into this USD layer in the scratch folder.
-const GLTF_SCENE_LAYER_FILE_NAME: &str = "gltf-scene.usda";
 
 /// Where a replacing override layer is written and checked before it takes the override
 /// layer's place.
@@ -100,6 +93,8 @@ pub struct SceneStage {
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
+    /// The USD layer each glTF or GLB file added as an object was read into, by its file.
+    added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -189,7 +184,7 @@ impl From<f64> for WiredValue {
 
 /// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
 /// same numbers, transposed. Its own inverse.
-fn transposed(numbers: [f64; 16]) -> [f64; 16] {
+pub(crate) fn transposed(numbers: [f64; 16]) -> [f64; 16] {
     std::array::from_fn(|index| numbers[(index % 4) * 4 + index / 4])
 }
 
@@ -201,14 +196,11 @@ impl SceneStage {
         overrides_usda: &str,
         scratch_folder: &Path,
     ) -> Result<Self, SceneRefusal> {
-        // No file: a scene that starts at a node adding an object.
-        let starts_empty = source.as_os_str().is_empty();
-        let kind = if starts_empty {
-            SceneFileKind::Usd
-        } else {
-            SceneFileKind::of_the_file(source)?
-        };
-        if !starts_empty && !source.is_file() {
+        // An empty path names no file: a scene that starts at a node adding an object.
+        let kind = (!source.as_os_str().is_empty())
+            .then(|| SceneFileKind::of_the_file(source))
+            .transpose()?;
+        if kind.is_some() && !source.is_file() {
             return Err(SceneRefusal::Missing {
                 path: source.to_path_buf(),
             });
@@ -221,11 +213,9 @@ impl SceneStage {
         let scratch_folder = &std::fs::canonicalize(scratch_folder)
             .map_err(|failure| SceneRefusal::scratch_folder(scratch_folder, failure))?;
         let root_layer = match kind {
-            SceneFileKind::Usd if starts_empty => {
-                written_into(scratch_folder, EMPTY_SCENE_FILE_NAME, AN_EMPTY_SCENE)?
-            }
-            SceneFileKind::Usd => source.to_path_buf(),
-            SceneFileKind::Gltf => {
+            None => written_into(scratch_folder, EMPTY_SCENE_FILE_NAME, AN_EMPTY_SCENE)?,
+            Some(SceneFileKind::Usd) => source.to_path_buf(),
+            Some(SceneFileKind::Gltf) => {
                 let usda = usda_of_the_gltf_scene(source, scratch_folder)?;
                 written_into(scratch_folder, GLTF_SCENE_LAYER_FILE_NAME, &usda)?
             }
@@ -262,6 +252,7 @@ impl SceneStage {
             stage,
             override_layer,
             override_layer_file,
+            added_gltf_layers: RefCell::default(),
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
@@ -296,15 +287,26 @@ impl SceneStage {
     /// `/Added` referencing its file, without reading the scene file again.
     pub fn replace_added(&self, objects: &[AddedObject]) -> Result<(), SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let usda = usda_of_the_added_objects(objects, folder)?;
-        let added_layer = written_into(folder, ADDED_LAYER_FILE_NAME, &usda)?;
+        let added =
+            usda_of_the_added_objects(objects, folder, &mut self.added_gltf_layers.borrow_mut())?;
+        let added_layer = written_into(folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
         self.stage
             .layer(layer_path(&added_layer)?)
             .map_err(SceneRefusal::stage)?
-            .ok_or(SceneRefusal::NoOverrideLayer)?
+            .ok_or(SceneRefusal::NoAddedLayer)?
             .reload(true)
             .map_err(SceneRefusal::stage)?;
         self.geometry_generation.set(a_new_geometry_generation());
+        for (path, shape) in &added.prims {
+            let prim = self.defined_prim(path)?;
+            let typed = prim.type_name().map_err(SceneRefusal::stage)?.is_some();
+            if !typed && prim.children().map_err(SceneRefusal::stage)?.is_empty() {
+                return Err(SceneRefusal::unreadable(
+                    shape,
+                    "it names no default prim, so nothing of it can be added".to_owned(),
+                ));
+            }
+        }
         Ok(())
     }
 

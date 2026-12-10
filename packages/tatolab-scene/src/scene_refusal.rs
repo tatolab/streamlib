@@ -116,6 +116,9 @@ pub enum SceneRefusal {
     /// The stage was opened without the override layer every edit goes to.
     #[error("the scene's stage has no override layer")]
     NoOverrideLayer,
+    /// The stage was opened without the layer the objects nodes add are held in.
+    #[error("the scene's stage has no layer of added objects")]
+    NoAddedLayer,
     /// The stage was opened without the wired layer a wire drives a prim in.
     #[error("the scene's stage has no wired layer")]
     NoWiredLayer,

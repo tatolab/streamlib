@@ -43,6 +43,7 @@ class OpenedStage:
             self.stage.replace_added(
                 [(object_.name, object_.shape, object_.placement, object_.visible) for object_ in state.added]
             )
+            self.state = SceneState(self.state.source, self.state.overrides, self.state.driven, state.added)
         wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
         if state.overrides != self.state.overrides:
             self.stage.replace_overrides(state.overrides)

@@ -28,17 +28,7 @@ from tatolab.stream import (
     node,
 )
 
-from .scene_state import AddedObject, SceneState
-
-#: How often a Model looks at what it adds and sends the scene on, in milliseconds.
-MODEL_INTERVAL_MS = 50
-
-
-def placement_of(place_at: Transform) -> "tuple[float, ...]":
-    """`place_at`, which multiplies a column, as the 16 numbers of a USD matrix4d, which
-    multiplies a row: the same transform, its rows and columns swapped."""
-    numbers = place_at.numbers
-    return tuple(numbers[column * 4 + row] for row in range(4) for column in range(4))
+from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, AddedObject, SceneState
 
 
 def scene_with_the_object_added(
@@ -66,7 +56,7 @@ def scene_with_the_object_added(
         "to `scene`, the scene starts here."
     ),
 )
-@node(execution="continuous", interval_ms=MODEL_INTERVAL_MS)
+@node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
 def Model(
     *,
     scene: InputPin[
@@ -90,7 +80,8 @@ def Model(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends on as `stage`, at every look, the newest scene arrived on `scene` with `shape` added, placed
     by `place_at` and drawn while `visible`; the scene arrived as it is while no shape is
-    picked, and the object alone while no scene is linked."""
+    picked. Until a scene arrives the scene starts here; after one has, the newest one
+    that arrived is kept, even once `scene` is unlinked."""
     newest: "SceneState | None" = None
     warned: "set[str]" = set()
 
@@ -106,7 +97,7 @@ def Model(
                 warned.add(str(why))
                 log.warning(f"Model {name!r} adds nothing: {why}")
             return None
-        return AddedObject(name, path, placement_of(place_at.get()), visible.get())
+        return AddedObject(name, path, tuple(place_at.get().numbers), visible.get())
 
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest

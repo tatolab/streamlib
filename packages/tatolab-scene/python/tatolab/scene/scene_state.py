@@ -13,12 +13,16 @@ from typing import Any, Self
 
 from tatolab.stream import named_pin_type
 
+#: How often a `Scene` drives its prims with the numbers wired into `prim_inputs` and sends its
+#: stage, and a `Model` sends the scene on: once a frame at 60 frames a second, so a prop a wire
+#: moves, such as one a face moves, keeps up with the picture it is drawn over.
+SCENE_INTERVAL_BETWEEN_DRIVES_MS = 16
+
 
 @dataclass(frozen=True)
 class AddedObject:
     """An object a node down the scene wire adds, such as a Model node: its node's name for it,
-    its file, where it is placed as the 16 numbers of a USD matrix4d row by row, and whether it
-    is drawn."""
+    its file, where it is placed as a `Transform`'s 16 numbers, and whether it is drawn."""
 
     name: str
     shape: str

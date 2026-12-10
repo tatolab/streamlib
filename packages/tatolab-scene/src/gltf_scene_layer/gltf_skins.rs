@@ -220,13 +220,5 @@ impl UsdaLayer {
 }
 
 fn matrix(text: &mut String, matrix: &Mat4d) {
-    let rows: [[f64; 4]; 4] = (*matrix).into();
-    text.push_str("( ");
-    for (index, [a, b, c, d]) in rows.iter().enumerate() {
-        if index > 0 {
-            text.push_str(", ");
-        }
-        let _ = write!(text, "({a}, {b}, {c}, {d})");
-    }
-    text.push_str(" )");
+    crate::scene_stage_layers::write_matrix4d(text, &(*matrix).into());
 }

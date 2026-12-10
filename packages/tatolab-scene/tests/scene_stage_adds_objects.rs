@@ -194,3 +194,43 @@ fn a_gltf_object_is_read_into_usd_and_added_as_a_usd_object_is() {
     );
     assert_eq!(origin_under(drawing.meshes[0].world), [1.0, 0.0, 0.0]);
 }
+
+#[test]
+fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let mesh = folder.path().join("mesh.usda");
+    std::fs::write(
+        &mesh,
+        "#usda 1.0\n(\n    defaultPrim = \"Tri\"\n)\n\ndef Mesh \"Tri\"\n{\n    int[] faceVertexCounts = [3]\n    int[] faceVertexIndices = [0, 1, 2]\n    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n}\n",
+    )
+    .unwrap();
+    let nameless = folder.path().join("nameless.usda");
+    std::fs::write(
+        &nameless,
+        A_SHARD_USDA.replace("defaultPrim = \"Shard\"", ""),
+    )
+    .unwrap();
+    let stage = SceneStage::open(Path::new(""), "", &folder.path().join("scratch")).unwrap();
+    let object = |name: &str, shape: &Path| AddedObject {
+        name: name.to_owned(),
+        shape: shape.to_owned(),
+        placement: moved_by(0.0, 2.0, 0.0),
+        visible: true,
+    };
+
+    stage.replace_added(&[object("tri", &mesh)]).unwrap();
+    let drawing = stage.drawing().unwrap();
+    assert_eq!(
+        drawing.meshes.len(),
+        1,
+        "the referenced mesh keeps its type"
+    );
+    assert_eq!(drawing.meshes[0].path, "/Added/tri");
+    assert_eq!(origin_under(drawing.meshes[0].world), [0.0, 2.0, 0.0]);
+
+    let refused = stage.replace_added(&[object("nameless", &nameless)]);
+    assert!(
+        format!("{refused:?}").contains("no default prim"),
+        "{refused:?}"
+    );
+}

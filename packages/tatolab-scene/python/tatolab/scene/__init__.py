@@ -42,14 +42,9 @@ from tatolab.stream import (
 from . import _native
 from .model import Model
 from .scene_render import SceneRender
-from .scene_state import SceneState
+from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, SceneState
 
 __all__ = ["Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
-
-#: How often a `Scene` drives its prims with the numbers wired into `prim_inputs` and sends its
-#: stage: once a frame at 60 frames a second, so a prop a wire moves, such as one a face moves,
-#: keeps up with the picture it is drawn over.
-SCENE_INTERVAL_BETWEEN_DRIVES_MS = 16
 
 #: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
 #: open, and hands on the prims, as its contents and `prims`, that wired numbers moved since. A

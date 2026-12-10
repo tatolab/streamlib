@@ -7,35 +7,43 @@
 //!
 //! The added layer sits under the override layer in the session layer stack, so an edit made to
 //! an added object is stronger than where its node placed it. Each object is a prim under
-//! [`ADDED_PRIM`] named for its node, referencing its file's default prim, placed by one
-//! `xformOp:transform`, and hidden where its node says it is not visible.
+//! [`ADDED_PRIM_NAME`] named for its node, referencing its file's default prim, whose type it
+//! takes, placed by one `xformOp:transform`, and hidden where its node says it is not visible.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::gltf_scene_layer::usda_of_the_gltf_scene;
+use crate::gltf_scene_layer::{unique_prim_name, usda_of_the_gltf_scene};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::SceneFileKind;
 
-/// The prim every added object is placed under.
-pub const ADDED_PRIM: &str = "/Added";
+/// The name of the prim every added object is placed under, at the stage's root.
+pub const ADDED_PRIM_NAME: &str = "Added";
+
+/// The override layer's file in the stage's scratch folder, written from the text the node
+/// holds before the stage opens it.
+pub(crate) const OVERRIDE_LAYER_FILE_NAME: &str = "overrides.usda";
+
+/// A glTF or GLB file, read into this USD layer in its scratch folder.
+pub(crate) const GLTF_SCENE_LAYER_FILE_NAME: &str = "gltf-scene.usda";
 
 /// The added layer's file in the stage's scratch folder.
-pub const ADDED_LAYER_FILE_NAME: &str = "added.usda";
+pub(crate) const ADDED_LAYER_FILE_NAME: &str = "added.usda";
 
 /// What the added layer holds before any object is added: a USDA header and no opinions.
-pub const AN_EMPTY_ADDED_LAYER: &str = "#usda 1.0\n";
+pub(crate) const AN_EMPTY_ADDED_LAYER: &str = "#usda 1.0\n";
 
 /// The root layer a scene that starts at a node adding an object opens on, Y up.
-pub const AN_EMPTY_SCENE: &str = "#usda 1.0\n(\n    upAxis = \"Y\"\n)\n";
+pub(crate) const AN_EMPTY_SCENE: &str = "#usda 1.0\n(\n    upAxis = \"Y\"\n)\n";
 
 /// The empty root layer's file in the stage's scratch folder.
-pub const EMPTY_SCENE_FILE_NAME: &str = "empty-scene.usda";
+pub(crate) const EMPTY_SCENE_FILE_NAME: &str = "empty-scene.usda";
 
 /// One object a node down the scene wire adds to the stage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AddedObject {
-    /// The node's name for it, which names its prim under [`ADDED_PRIM`].
+    /// The node's name for it, which names its prim under [`ADDED_PRIM_NAME`].
     pub name: String,
     /// Its file: a USD, USDZ, glTF or GLB file, whose default prim it is.
     pub shape: PathBuf,
@@ -45,87 +53,117 @@ pub struct AddedObject {
     pub visible: bool,
 }
 
+/// The added layer's text, and the path of each object's prim in it with its file.
+#[derive(Debug)]
+pub(crate) struct AddedLayer {
+    pub(crate) usda: String,
+    pub(crate) prims: Vec<(String, PathBuf)>,
+}
+
 /// The added layer holding `objects`, each glTF or GLB file among them read into a USD layer
-/// in its own folder under `scratch_folder` first.
-pub fn usda_of_the_added_objects(
+/// in its own folder under `scratch_folder` the first time it is added, and taken from
+/// `converted` after, by its file.
+pub(crate) fn usda_of_the_added_objects(
     objects: &[AddedObject],
     scratch_folder: &Path,
-) -> Result<String, SceneRefusal> {
+    converted: &mut HashMap<PathBuf, PathBuf>,
+) -> Result<AddedLayer, SceneRefusal> {
+    let mut prims = Vec::with_capacity(objects.len());
     if objects.is_empty() {
-        return Ok(AN_EMPTY_ADDED_LAYER.to_owned());
+        return Ok(AddedLayer {
+            usda: AN_EMPTY_ADDED_LAYER.to_owned(),
+            prims,
+        });
     }
-    let mut usda = format!("#usda 1.0\n\ndef Xform \"{}\"\n{{\n", &ADDED_PRIM[1..]);
-    let mut names = Vec::new();
+    let mut usda = format!("#usda 1.0\n\ndef Xform \"{ADDED_PRIM_NAME}\"\n{{\n");
+    let mut names = HashSet::new();
     for (index, object) in objects.iter().enumerate() {
-        let name = unique_prim_name(&object.name, index, &names);
-        names.push(name.clone());
-        let referenced = match SceneFileKind::of_the_file(&object.shape)? {
-            SceneFileKind::Usd => object.shape.clone(),
-            SceneFileKind::Gltf => {
-                let folder = scratch_folder.join("added").join(&name);
-                std::fs::create_dir_all(&folder)
-                    .map_err(|failure| SceneRefusal::scratch_folder(&folder, failure))?;
-                let layer = usda_of_the_gltf_scene(&object.shape, &folder)?;
-                written_into(&folder, "gltf-scene.usda", &layer)?
-            }
+        let name = unique_prim_name(Some(&object.name), "Object", index, &mut names);
+        let shape = std::fs::canonicalize(&object.shape).map_err(|_| SceneRefusal::Missing {
+            path: object.shape.clone(),
+        })?;
+        let referenced = match SceneFileKind::of_the_file(&shape)? {
+            SceneFileKind::Usd => shape,
+            SceneFileKind::Gltf => match converted.get(&shape) {
+                Some(layer) => layer.clone(),
+                None => {
+                    let folder = scratch_folder
+                        .join("added")
+                        .join(converted.len().to_string());
+                    std::fs::create_dir_all(&folder)
+                        .map_err(|failure| SceneRefusal::scratch_folder(&folder, failure))?;
+                    let layer = usda_of_the_gltf_scene(&shape, &folder)?;
+                    let written = written_into(&folder, GLTF_SCENE_LAYER_FILE_NAME, &layer)?;
+                    converted.insert(shape, written.clone());
+                    written
+                }
+            },
         };
-        let rows = object
+        if object
             .placement
             .iter()
-            .map(|row| format!("({}, {}, {}, {})", row[0], row[1], row[2], row[3]))
-            .collect::<Vec<_>>()
-            .join(", ");
+            .flatten()
+            .any(|number| !number.is_finite())
+        {
+            return Err(SceneRefusal::unreadable(
+                &object.shape,
+                "its placement holds a number that is not finite".to_owned(),
+            ));
+        }
         let _ = write!(
             usda,
-            "    def Xform \"{name}\" (\n        prepend references = @{}@\n    )\n    {{\n        matrix4d xformOp:transform = ({rows})\n        uniform token[] xformOpOrder = [\"xformOp:transform\"]\n",
-            layer_path(&referenced)?
+            "    def \"{name}\" (\n        prepend references = @{}@\n    )\n    {{\n        matrix4d xformOp:transform = ",
+            usda_asset_path(&referenced)?
         );
+        write_matrix4d(&mut usda, &object.placement);
+        usda.push_str("\n        uniform token[] xformOpOrder = [\"xformOp:transform\"]\n");
         if !object.visible {
             usda.push_str("        token visibility = \"invisible\"\n");
         }
         usda.push_str("    }\n");
+        prims.push((format!("/{ADDED_PRIM_NAME}/{name}"), object.shape.clone()));
     }
     usda.push_str("}\n");
-    Ok(usda)
+    Ok(AddedLayer { usda, prims })
 }
 
-/// `name` as a prim name: each character that cannot be in one an underscore, led by one where
-/// it starts with a digit, `Object_<index>` where nothing is left, and numbered after any of
-/// `taken` it would repeat.
-fn unique_prim_name(name: &str, index: usize, taken: &[String]) -> String {
-    let mut prim_name: String = name
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || character == '_' {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if prim_name.is_empty() {
-        prim_name = format!("Object_{index}");
-    } else if prim_name.starts_with(|character: char| character.is_ascii_digit()) {
-        prim_name.insert(0, '_');
+/// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.
+pub(crate) fn write_matrix4d(text: &mut String, rows: &[[f64; 4]; 4]) {
+    text.push_str("( ");
+    for (index, [a, b, c, d]) in rows.iter().enumerate() {
+        if index > 0 {
+            text.push_str(", ");
+        }
+        let _ = write!(text, "({a}, {b}, {c}, {d})");
     }
-    let mut unique = prim_name.clone();
-    let mut number = 1;
-    while taken.contains(&unique) {
-        unique = format!("{prim_name}_{number}");
-        number += 1;
+    text.push_str(" )");
+}
+
+/// `path` as a layer names an asset by between `@`s, refused where USD cannot name it.
+fn usda_asset_path(path: &Path) -> Result<&str, SceneRefusal> {
+    let text = layer_path(path)?;
+    if text.contains(['@', '\n', '\r']) {
+        return Err(SceneRefusal::unreadable(
+            path,
+            "its path holds an `@` or a line break, which a USD layer cannot name".to_owned(),
+        ));
     }
-    unique
+    Ok(text)
 }
 
 /// Write `text` into `file_name` in `folder`, handing back its path.
-pub fn written_into(folder: &Path, file_name: &str, text: &str) -> Result<PathBuf, SceneRefusal> {
+pub(crate) fn written_into(
+    folder: &Path,
+    file_name: &str,
+    text: &str,
+) -> Result<PathBuf, SceneRefusal> {
     let path = folder.join(file_name);
     std::fs::write(&path, text).map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
     Ok(path)
 }
 
 /// `path` as the text a layer names it by.
-pub fn layer_path(path: &Path) -> Result<&str, SceneRefusal> {
+pub(crate) fn layer_path(path: &Path) -> Result<&str, SceneRefusal> {
     path.to_str().ok_or_else(|| SceneRefusal::PathNotUtf8 {
         path: path.to_path_buf(),
     })
@@ -135,13 +173,11 @@ pub fn layer_path(path: &Path) -> Result<&str, SceneRefusal> {
 /// is refused as the override layer and not blamed on the scene file. The reason names the
 /// layer by its file name: the scratch folder differs on each opening, and a reason that
 /// changed each time would be reported as new each time.
-pub fn refuse_an_unreadable_override_layer(path: &str) -> Result<(), SceneRefusal> {
+pub(crate) fn refuse_an_unreadable_override_layer(path: &str) -> Result<(), SceneRefusal> {
     openusd::usd::Stage::open(path)
         .map(drop)
         .map_err(|failure| SceneRefusal::OverridesUnreadable {
-            reason: failure
-                .to_string()
-                .replace(path, crate::scene_stage::OVERRIDE_LAYER_FILE_NAME),
+            reason: failure.to_string().replace(path, OVERRIDE_LAYER_FILE_NAME),
         })
 }
 

@@ -414,7 +414,7 @@ impl UsdaLayer {
 
 /// `name` made a USD prim name, unique among `taken`: letters, digits and `_`, not starting
 /// with a digit; `fallback` and the index when glTF gives none.
-fn unique_prim_name(
+pub(crate) fn unique_prim_name(
     name: Option<&str>,
     fallback: &str,
     index: usize,
