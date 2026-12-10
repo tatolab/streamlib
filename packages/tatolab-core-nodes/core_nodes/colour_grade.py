@@ -122,6 +122,13 @@ class GradeControls:
     highlights: float = 1.0
     look_strength: float = 1.0
 
+    @classmethod
+    def within_range(cls, **values: float) -> "GradeControls":
+        """The controls set to `values`, each held to its `CONTROL_RANGES`: a value that arrives
+        on a wire is not checked against the range as a set value is, and OCIO refuses one past
+        it."""
+        return cls(**{name: min(max(value, CONTROL_RANGES[name][0]), CONTROL_RANGES[name][1]) for name, value in values.items()})
+
     @property
     def primary_is_neutral(self) -> bool:
         neutral = GradeControls()
@@ -397,7 +404,7 @@ def ColourGrade(
         frame = video.read()
         if frame is None:
             return
-        controls = GradeControls(
+        controls = GradeControls.within_range(
             exposure=exposure.get(),
             temperature=temperature.get(),
             tint=tint.get(),

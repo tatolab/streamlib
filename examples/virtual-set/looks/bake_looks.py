@@ -10,6 +10,9 @@ Colour Grade node runs, so OCIO computes every value of each table. Run it from 
 
 from __future__ import annotations
 
+import hashlib
+import json
+import uuid
 from pathlib import Path
 
 import PyOpenColorIO as OCIO
@@ -85,7 +88,23 @@ def bake(name: str, transform: OCIO.Transform, folder: Path) -> Path:
     baker.setCubeSize(CUBE_SIZE)
     path = folder / f"{name}.cube"
     path.write_text(baker.bake())
+    write_the_sidecar(path)
     return path
+
+
+def write_the_sidecar(path: Path) -> None:
+    """The look's asset sidecar, with the table's new length and hash and the asset id it had."""
+    sidecar = path.with_name(path.name + ".asset.json")
+    content = path.read_bytes()
+    asset = json.loads(sidecar.read_text())["asset"] if sidecar.exists() else str(uuid.uuid4())
+    record = {
+        "asset": asset,
+        "content_byte_len": len(content),
+        "content_sha256": hashlib.sha256(content).hexdigest(),
+        "import_settings": {},
+        "kind": "data",
+    }
+    sidecar.write_text(json.dumps(record, indent=2) + "\n")
 
 
 if __name__ == "__main__":

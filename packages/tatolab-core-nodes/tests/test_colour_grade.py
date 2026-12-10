@@ -87,6 +87,21 @@ def test_each_control_at_either_end_of_its_range_is_accepted_and_moves_the_pictu
     assert not numpy.allclose(pixels, an_8_bit_ramp(), atol=1.0 / 255.0), f"{control} at {value} leaves the picture"
 
 
+def test_a_wired_value_past_a_controls_range_is_held_to_it(running_node):
+    running_node.controls["gamma"].value = -1.0
+    running_node.controls["shadows"].value = 5.0
+    running_node.one_frame()
+
+    assert [label for label, _, _ in drawn(running_node)] == [
+        "colour-grade-primary",
+        "colour-grade-tone",
+        "colour-grade-hand-on",
+    ]
+    assert GradeControls.within_range(gamma=-1.0, shadows=5.0) == GradeControls(
+        gamma=colour_grade.CONTROL_RANGES["gamma"][0], shadows=colour_grade.CONTROL_RANGES["shadows"][1]
+    )
+
+
 def test_neutral_controls_are_neutral_and_any_moved_one_is_not():
     assert GradeControls().primary_is_neutral and GradeControls().tone_is_neutral
     assert not GradeControls(tint=0.1).primary_is_neutral
