@@ -106,7 +106,10 @@ float3 pbr_neutral(float3 colour) {{
 }}
 
 float linear_to_srgb(float c) {{
-    if (SCENE_LINEAR) return max(c, 0.0);
+    // Light past what Rec.709 holds is kept as the negative channel it is: a card's saturated
+    // video taken back through the view needs it to come out of the view as it arrived. The
+    // set's light is never negative.
+    if (SCENE_LINEAR) return c;
     c = saturate(c);
     return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }}

@@ -243,7 +243,7 @@ def test_the_scene_linear_variant_leaves_the_light_neither_tone_mapped_nor_encod
     )
     (fragment,) = [arguments["fragment_source"] for arguments in made]
     assert "    if (SCENE_LINEAR) return colour;\n" in fragment, "the curve leaves the light"
-    assert "    if (SCENE_LINEAR) return max(c, 0.0);\n" in fragment, "the encoding leaves the light"
+    assert "    if (SCENE_LINEAR) return c;\n" in fragment, "the encoding leaves the light, negative channels too"
     assert f"static const bool SCENE_LINEAR = {'true' if scene_linear else 'false'};" in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
