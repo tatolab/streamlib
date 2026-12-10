@@ -14,7 +14,6 @@ prefiltered cubes the colour pass reads.
 
 from __future__ import annotations
 
-import re
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -22,7 +21,6 @@ from typing import Any
 
 from tatolab.stream import log
 
-from . import _native
 from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
     PIXEL_UNIFORM_BUFFER,
@@ -32,30 +30,27 @@ from .materialx_shaders import (
     scene_render_fragment,
 )
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
-from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOUR, HDR_COLOUR_FORMAT, FramePass
+from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_BRIGHTEST, HDR_COLOUR, HDR_COLOUR_FORMAT, FramePass
 from .scene_render_images import IMAGES_BINDING
 from .scene_render_shaders import (
     CLAMPED_IMAGES_BINDING_NUMBER,
     ENVIRONMENT_FIRST_BINDING,
-    SCENE_RENDER_VERTEX_SLANG,
+    SCENE_RENDER_SHARED_SLANG,
 )
 
 #: Where the colour pass binds what a MaterialX pixel shader reads, its own values after every
 #: binding the vertex stage takes.
 BINDINGS = SceneRenderBindings(
     images=IMAGES_BINDING,
-    images_binding=1,
-    most_images=_native.DrawingTextures.MOST_IMAGES,
     specular=SPECULAR_BINDING,
     specular_binding=ENVIRONMENT_FIRST_BINDING,
     specular_levels=SPECULAR_LEVELS,
     irradiance=IRRADIANCE_BINDING,
     irradiance_binding=ENVIRONMENT_FIRST_BINDING + 1,
     uniforms_binding=CLAMPED_IMAGES_BINDING_NUMBER + 1,
+    brightest=HDR_BRIGHTEST,
 )
 
-#: The struct the colour pass's vertex stage hands its fragment stage.
-VERTEX_TO_FRAGMENT = re.search(r"struct VertexToFragment \{.*?\n\};", SCENE_RENDER_VERTEX_SLANG, re.S).group(0)  # type: ignore[union-attr]
 
 #: The draw arguments a MaterialX pass leaves out: it draws its meshes' corners in their own order.
 _INDEXED = ("index_buffer", "index_type", "index_count")
@@ -63,17 +58,13 @@ _INDEXED = ("index_buffer", "index_type", "index_count")
 
 def image_of_each_texture(shader: GeneratedMaterialShader, images: "list[tuple[str, int]]") -> "dict[str, int]":
     """The drawing's image index of each texture `shader` reads, matched by the file the document
-    names, or by its file name alone where the drawing holds it under another path."""
+    names, as the drawing names it too."""
     by_file = dict(images)
-    by_name = {Path(file).name: index for file, index in images}
-    found: "dict[str, int]" = {}
-    for name, file in shader.textures.items():
-        if name in ENVIRONMENT_TEXTURES:
-            continue
-        index = by_file.get(file, by_name.get(Path(file).name))
-        if index is not None:
-            found[name] = index
-    return found
+    return {
+        name: by_file[file]
+        for name, file in shader.textures.items()
+        if name not in ENVIRONMENT_TEXTURES and file in by_file
+    }
 
 
 class MaterialXMaterials:
@@ -85,7 +76,8 @@ class MaterialXMaterials:
             **kernel_arguments,
             "depth_test": "less_or_equal",
             "depth_write": False,
-            "samplers": {**kernel_arguments["samplers"], SPECULAR_BINDING: TRILINEAR},
+            # Only what the stages read: a sampler for a binding neither declares is refused.
+            "samplers": {IMAGES_BINDING: kernel_arguments["samplers"][IMAGES_BINDING], SPECULAR_BINDING: TRILINEAR},
         }
         self._generating = ThreadPoolExecutor(max_workers=1, thread_name_prefix="materialx")
         # By (document, material): the shader being generated, then the kernel asked for.
@@ -116,8 +108,7 @@ class MaterialXMaterials:
         materials = textures.materialx_materials
         if not materials:
             return []
-        radiance = textures.environment_radiance
-        if radiance is None:
+        if textures.environment_radiance is None:
             self._warn_once(
                 "Scene Render draws its MaterialX materials in its own shading: they are lit by a "
                 "dome light's image, and the scene has none"
@@ -129,12 +120,9 @@ class MaterialXMaterials:
             if kernel is None:
                 continue
             shader = self._generated[(document, material)].result()[0]
+            # The dome's colour and intensity reach the environment reads themselves.
             values = shader.uniforms.packed(
-                {
-                    "u_viewPosition": eye,
-                    "u_envLightIntensity": sum(radiance) / 3.0,
-                    "u_envRadianceMips": SPECULAR_LEVELS,
-                }
+                {"u_viewPosition": eye, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS}
             )
             bindings = {
                 name: binding
@@ -184,7 +172,7 @@ class MaterialXMaterials:
         request = self._requests.get(key)
         if request is None:
             try:
-                fragment = scene_render_fragment(shader, image_of_each_texture(shader, images), VERTEX_TO_FRAGMENT, BINDINGS)
+                fragment = scene_render_fragment(shader, image_of_each_texture(shader, images), SCENE_RENDER_SHARED_SLANG, BINDINGS)
             except Exception as failure:
                 self._warn_once(f"Scene Render draws the MaterialX material {path} in its own shading: {failure}")
                 self._generated[key] = _failed(failure)

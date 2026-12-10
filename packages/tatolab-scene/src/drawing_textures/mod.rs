@@ -818,7 +818,7 @@ impl DrawingTextures {
         let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
-        let mut materialx_corners: Vec<MaterialXCorners> = Vec::new();
+        let mut materialx_corners = std::collections::BTreeMap::new();
         let mut card_shadow_casters: Option<Range<usize>> = None;
         for (mesh_index, ((&(mesh, grid_kind), [blend_shapes_at, skin_at]), grid_corners)) in
             drawn.into_iter().zip(&vertices.grids).enumerate()
@@ -840,7 +840,7 @@ impl DrawingTextures {
                     None => corners.clone(),
                 });
             }
-            if matches!(grid_kind, DrawnGridKind::Mesh) {
+            if matches!(grid_kind, DrawnGridKind::Mesh) && !see_through {
                 note_the_materialx_corners(&mut materialx_corners, drawing, mesh, corners);
             }
             if see_through {
@@ -969,10 +969,7 @@ impl DrawingTextures {
                 )
                 .collect(),
             see_through: see_through_corners,
-            materialx_corners: {
-                materialx_corners.sort_by_key(|drawn| drawn.material);
-                materialx_corners
-            },
+            materialx_corners: materialx_corners.into_values().collect(),
             card_shadow_casters: card_shadow_casters.unwrap_or(0..0),
             environment,
         }

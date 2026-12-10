@@ -3,9 +3,10 @@
 
 //! The corners of the meshes a drawing draws through MaterialX, gathered by their material.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::scene_drawing::{DrawnMesh, SceneDrawing};
+use crate::scene_drawing::{DrawnMaterialX, DrawnMesh, SceneDrawing};
 
 /// The corners of every mesh bound to one material drawn through MaterialX.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,15 +16,16 @@ pub struct MaterialXCorners {
     /// The material prim's path.
     pub path: String,
     /// What it draws through.
-    pub materialx: crate::scene_drawing::DrawnMaterialX,
+    pub materialx: DrawnMaterialX,
     /// Each mesh's corners, in the order the meshes are laid out.
     pub corners: Vec<Range<usize>>,
 }
 
 /// Note `corners`, `mesh`'s in the vertices, under its material in `gathered` where the material
-/// draws through MaterialX.
+/// draws through MaterialX. A see-through mesh is left out: the colour pass blends it over what is
+/// behind it, which the MaterialX pass, drawing opaque over the colour pass, would undo.
 pub(super) fn note_the_materialx_corners(
-    gathered: &mut Vec<MaterialXCorners>,
+    gathered: &mut BTreeMap<usize, MaterialXCorners>,
     drawing: &SceneDrawing,
     mesh: &DrawnMesh,
     corners: &Range<usize>,
@@ -37,13 +39,14 @@ pub(super) fn note_the_materialx_corners(
     let Some(materialx) = &drawn_material.materialx else {
         return;
     };
-    match gathered.iter_mut().find(|drawn| drawn.material == material) {
-        Some(drawn) => drawn.corners.push(corners.clone()),
-        None => gathered.push(MaterialXCorners {
+    gathered
+        .entry(material)
+        .or_insert_with(|| MaterialXCorners {
             material,
             path: drawn_material.path.clone(),
             materialx: materialx.clone(),
-            corners: vec![corners.clone()],
-        }),
-    }
+            corners: Vec::new(),
+        })
+        .corners
+        .push(corners.clone());
 }

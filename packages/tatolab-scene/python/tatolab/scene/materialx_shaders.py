@@ -167,9 +167,7 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
     mx_gen: Any = importlib.import_module("MaterialX.PyMaterialXGenShader")
     mx_slang: Any = importlib.import_module("MaterialX.PyMaterialXGenSlang")
 
-    libraries = mx.createDocument()
-    search_path = mx.getDefaultDataSearchPath()
-    mx.loadLibraries(mx.getDefaultDataLibraryFolders(), search_path, libraries)
+    libraries, search_path = _the_standard_libraries(mx)
     doc = mx.createDocument()
     doc.importLibrary(libraries)
     try:
@@ -228,6 +226,22 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
     return GeneratedMaterialShader(rewritten, vertex_data_struct(source), textures, std140_members(declared), key)
 
 
+#: MaterialX's standard libraries and their search path, loaded the first time a shader is generated.
+_STANDARD_LIBRARIES: "tuple[Any, Any] | None" = None
+
+
+def _the_standard_libraries(mx: Any) -> "tuple[Any, Any]":
+    """MaterialX's standard libraries and their search path, loaded once: loading them takes
+    longer than generating a shader."""
+    global _STANDARD_LIBRARIES
+    if _STANDARD_LIBRARIES is None:
+        libraries = mx.createDocument()
+        search_path = mx.getDefaultDataSearchPath()
+        mx.loadLibraries(mx.getDefaultDataLibraryFolders(), search_path, libraries)
+        _STANDARD_LIBRARIES = (libraries, search_path)
+    return _STANDARD_LIBRARIES
+
+
 def _number_value(value: object) -> object:
     """A MaterialX value as numbers: a vector or matrix as its sequence, a bool or number as is."""
     if value is None or isinstance(value, (bool, int, float)):
@@ -250,6 +264,21 @@ _RADIANCE_LOOKUP = "mx_latlong_map_lookup(L, u_envMatrix, mx_latlong_alpha_to_lo
 _IRRADIANCE_LOOKUP = "mx_latlong_map_lookup(N, u_envMatrix, 0.0, u_envIrradiance)"
 
 
+#: The light the scene's dome light sends, its colour times its intensity, as the colour pass reads
+#: it from the records: the first light of the dome kind.
+_DOME_RADIANCE_SLANG = """
+float3 dome_radiance() {
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float4 kind_intensity_cone_size = texel_of(records, at);
+        if (kind_intensity_cone_size.x > 3.5) {
+            return texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
+        }
+    }
+    return float3(0.0, 0.0, 0.0);
+}
+"""
+
 #: What each field of MaterialX's `VertexData` is, in the colour pass's own `VertexToFragment`.
 _VERTEX_DATA_FROM_THE_COLOUR_PASS = {
     "SV_Position": "fragment.clip_position",
@@ -263,32 +292,34 @@ _VERTEX_DATA_FROM_THE_COLOUR_PASS = {
 
 @dataclass(frozen=True)
 class SceneRenderBindings:
-    """Where a Scene Render's colour pass binds what a MaterialX material's pixel shader reads:
-    its images array, its two prefiltered environment cubes, and the slot the material's own
-    values go in, after every binding the pass's vertex stage takes."""
+    """Where a Scene Render's colour pass binds what a MaterialX material's pixel shader reads
+    beyond what its shared prelude declares: the images array the prelude declares, its two
+    prefiltered environment cubes, and the slot the material's own values go in, after every
+    binding the pass's vertex stage takes; and the brightest light the pass keeps."""
 
     images: str
-    images_binding: int
-    most_images: int
     specular: str
     specular_binding: int
     specular_levels: int
     irradiance: str
     irradiance_binding: int
     uniforms_binding: int
+    brightest: float
 
 
 def scene_render_fragment(
     shader: GeneratedMaterialShader,
     image_of_texture: "dict[str, int]",
-    vertex_to_fragment: str,
+    prelude: str,
     bindings: SceneRenderBindings,
 ) -> str:
-    """`shader`'s pixel shader as a Scene Render fragment stage: each texture read from the
-    drawing's images at the index `image_of_texture` gives it, the environment read from Scene
-    Render's prefiltered cubes in place of MaterialX's two images, and an entry point taking the
-    colour pass's own `vertex_to_fragment` struct. Raises `MaterialXShaderNotGenerated` where the
-    generator wrote its environment lighting otherwise than this expects."""
+    """`shader`'s pixel shader as a Scene Render fragment stage after the colour pass's shared
+    `prelude`: each texture read from the drawing's images at the index `image_of_texture` gives
+    it, the environment read from Scene Render's prefiltered cubes in place of MaterialX's two
+    images and lit by the dome light's radiance, and an entry point taking the prelude's
+    `VertexToFragment` that drops what the colour pass drops and keeps light below the brightest
+    the pass keeps. Raises `MaterialXShaderNotGenerated` where the generator wrote its
+    environment lighting or its entry point otherwise than this expects."""
     source = shader.pixel_source
     for name in ENVIRONMENT_TEXTURES:
         source = source.replace(f"Sampler2D {name};\n", "", 1)
@@ -302,8 +333,8 @@ def scene_render_fragment(
         )
     level = f"{bindings.specular_levels - 1}.0 * sqrt(avgAlpha) * (2.0 - sqrt(avgAlpha))"
     for lookup, read in (
-        (_RADIANCE_LOOKUP, f"{bindings.specular}.SampleLevel(L, {level}).rgb"),
-        (_IRRADIANCE_LOOKUP, f"{bindings.irradiance}.SampleLevel(N, 0.0).rgb"),
+        (_RADIANCE_LOOKUP, f"{bindings.specular}.SampleLevel(L, {level}).rgb * dome_radiance()"),
+        (_IRRADIANCE_LOOKUP, f"{bindings.irradiance}.SampleLevel(N, 0.0).rgb * dome_radiance()"),
     ):
         if source.count(lookup) != 1:
             raise MaterialXShaderNotGenerated(
@@ -316,12 +347,12 @@ def scene_render_fragment(
     source = source.replace(
         f"cbuffer {PIXEL_UNIFORM_BUFFER}", f"[[vk::binding({bindings.uniforms_binding}, 0)]] cbuffer {PIXEL_UNIFORM_BUFFER}", 1
     )
-    # The colour pass's struct comes first: MaterialX's source defines `material` as a macro.
+    # The prelude comes first: MaterialX's source defines `material` as a macro.
     declared = (
-        f"{vertex_to_fragment}\n\n"
-        f"[[vk::binding({bindings.images_binding}, 0)]] Sampler2D {bindings.images}[{bindings.most_images}];\n"
+        f"{prelude}\n"
         f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
+        f"{_DOME_RADIANCE_SLANG}\n"
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
     unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOUR_PASS]
@@ -333,5 +364,14 @@ def scene_render_fragment(
     entry = "float4 fragmentMain(VertexData _vd) : SV_Target\n{\n"
     if source.count(entry) != 1:
         raise MaterialXShaderNotGenerated("the generated shader's entry point is not `fragmentMain(VertexData _vd)`")
-    source = source.replace(entry, f"float4 main(VertexToFragment fragment) : SV_Target\n{{\n    VertexData _vd;\n{filled}", 1)
+    source = source.replace(
+        entry,
+        f"float4 main(VertexToFragment fragment) : SV_Target\n{{\n    discard_what_is_not_drawn(fragment);\n"
+        f"    VertexData _vd;\n{filled}",
+        1,
+    )
+    returned = "    return out1;\n}"
+    if not source.rstrip().endswith(returned):
+        raise MaterialXShaderNotGenerated("the generated shader's entry point does not end returning `out1`")
+    source = source.rstrip()[: -len(returned)] + f"    return float4(min(out1.rgb, {bindings.brightest!r}), out1.a);\n}}\n"
     return declared + source

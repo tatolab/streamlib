@@ -301,13 +301,13 @@ impl DrawnMaterial {
     fn of_preview_surface_defaults(material_path: &str) -> Self {
         Self {
             path: material_path.to_owned(),
-            base_color: MaterialInput::Value([0.18; 3]),
-            opacity: MaterialInput::Value(1.0),
+            base_color: MaterialInput::Value(DIFFUSE_COLOR.default),
+            opacity: MaterialInput::Value(OPACITY.default),
             opacity_threshold: 0.0,
             opacity_mode: OpacityMode::default(),
-            metallic: MaterialInput::Value(0.0),
-            roughness: MaterialInput::Value(0.5),
-            emissive: MaterialInput::Value([0.0; 3]),
+            metallic: MaterialInput::Value(METALLIC.default),
+            roughness: MaterialInput::Value(ROUGHNESS.default),
+            emissive: MaterialInput::Value(EMISSIVE_COLOR.default),
             normal: None,
             occlusion: None,
             texture_coordinates_primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
@@ -379,11 +379,7 @@ impl InputReader<'_> {
         else {
             return Ok(None);
         };
-        let resolved = file
-            .resolved_path()
-            .filter(|resolved| !resolved.is_empty())
-            .unwrap_or_else(|| file.asset_path())
-            .to_owned();
+        let resolved = resolved_asset_path(&file);
         let Some(texture) = texture_index(
             &resolved,
             self.textures,
@@ -462,15 +458,7 @@ pub fn texture_index(
     let texture = match decoded {
         Ok(texture) => texture.clone(),
         Err(reason) => {
-            if !unreadable_textures
-                .iter()
-                .any(|unreadable| unreadable.path == resolved)
-            {
-                unreadable_textures.push(UnreadableTexture {
-                    path: resolved.to_owned(),
-                    reason: reason.clone(),
-                });
-            }
+            note_unreadable(unreadable_textures, resolved, reason.clone());
             return None;
         }
     };
@@ -502,4 +490,29 @@ fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> 
             .map(|token| token.as_str().to_owned())
     })?;
     (!name.is_empty()).then_some(name)
+}
+
+/// The file `file` names: the path the stage resolved it to, or as written where it resolved none.
+pub(super) fn resolved_asset_path(file: &sdf::AssetPath) -> String {
+    file.resolved_path()
+        .filter(|resolved| !resolved.is_empty())
+        .unwrap_or_else(|| file.asset_path())
+        .to_owned()
+}
+
+/// Record that the texture at `path` cannot be read, and why, once however many times it is met.
+pub(super) fn note_unreadable(
+    unreadable_textures: &mut Vec<UnreadableTexture>,
+    path: &str,
+    reason: String,
+) {
+    if !unreadable_textures
+        .iter()
+        .any(|unreadable| unreadable.path == path)
+    {
+        unreadable_textures.push(UnreadableTexture {
+            path: path.to_owned(),
+            reason,
+        });
+    }
 }

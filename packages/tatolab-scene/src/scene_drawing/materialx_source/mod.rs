@@ -10,6 +10,7 @@
 //! The images the document reads are decoded with the stage's other textures, so a MaterialX
 //! shader binds the same uploads as every other material.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use openusd::{sdf, tf, usd};
@@ -41,13 +42,13 @@ pub struct MaterialXImage {
 
 /// The MaterialX source of the material at `material_path`, or `None` for a material whose
 /// `mtlx` render context names none. Each image the document reads is decoded into `textures`
-/// once; one that cannot be is recorded in `unreadable_textures`, and the document is still
-/// drawn, reading nothing there.
+/// once; one that cannot be is recorded in `unreadable_textures` and left out of the images, so
+/// the material keeps the colour pass's shading, as does a document that does not read.
 pub fn drawn_materialx(
     stage: &usd::Stage,
     material_path: &str,
     textures: &mut Vec<DrawnTexture>,
-    textures_by_path: &mut std::collections::HashMap<String, usize>,
+    textures_by_path: &mut HashMap<String, usize>,
     decoded: &mut DecodedTextures,
     unreadable_textures: &mut Vec<UnreadableTexture>,
 ) -> Result<Option<DrawnMaterialX>, SceneRefusal> {
@@ -69,41 +70,37 @@ pub fn drawn_materialx(
     else {
         return Ok(None);
     };
-    let document = source
-        .resolved_path()
-        .filter(|resolved| !resolved.is_empty())
-        .unwrap_or_else(|| source.asset_path())
-        .to_owned();
+    let document = super::drawn_materials::resolved_asset_path(&source);
     let material_name = shader
         .attribute("info:mtlx:sourceAsset:subIdentifier")
         .get::<tf::Token>()
         .ok()
         .flatten()
-        .map(|name| name.as_str().to_owned())
-        .filter(|name| !name.is_empty());
+        .filter(|name| !name.as_str().is_empty())
+        .map(|name| name.as_str().to_owned());
     let mut images = Vec::new();
-    if let Ok(files) = image_files_of(Path::new(&document)) {
-        let folder = Path::new(&document).parent().unwrap_or(Path::new(""));
-        for file in files {
-            let resolved = folder.join(&file).to_string_lossy().into_owned();
-            if let Some(texture) = super::drawn_materials::texture_index(
-                &resolved,
-                textures,
-                textures_by_path,
-                decoded,
-                unreadable_textures,
-            ) {
-                images.push(MaterialXImage { file, texture });
+    let document_path = Path::new(&document);
+    match image_files_of(document_path) {
+        Ok(files) => {
+            let folder = document_path.parent().unwrap_or(Path::new(""));
+            for file in files {
+                let resolved = folder.join(&file).to_string_lossy().into_owned();
+                if let Some(texture) = super::drawn_materials::texture_index(
+                    &resolved,
+                    textures,
+                    textures_by_path,
+                    decoded,
+                    unreadable_textures,
+                ) {
+                    images.push(MaterialXImage { file, texture });
+                }
             }
         }
-    } else if !unreadable_textures
-        .iter()
-        .any(|unreadable| unreadable.path == document)
-    {
-        unreadable_textures.push(UnreadableTexture {
-            path: document.clone(),
-            reason: "the MaterialX document does not read".to_owned(),
-        });
+        Err(reason) => super::drawn_materials::note_unreadable(
+            unreadable_textures,
+            &document,
+            format!("the MaterialX document does not read: {reason}"),
+        ),
     }
     Ok(Some(DrawnMaterialX {
         document,
@@ -114,7 +111,7 @@ pub fn drawn_materialx(
 
 /// Every file a `filename` input of the MaterialX document at `path` names, each after the
 /// `fileprefix` in force where it is, in the order the document names them, each once.
-pub fn image_files_of(path: &Path) -> Result<Vec<String>, String> {
+fn image_files_of(path: &Path) -> Result<Vec<String>, String> {
     let text = std::fs::read_to_string(path).map_err(|failure| failure.to_string())?;
     let mut reader = quick_xml::Reader::from_str(&text);
     // The `fileprefix` each open element puts in force, the document's outermost.

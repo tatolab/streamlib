@@ -724,6 +724,9 @@ float2 main(VertexToFragment fragment) : SV_Target0 {{
 }}
 """
 
+#: What every stage of the passes shares: the push constants, the bindings and the drops.
+SCENE_RENDER_SHARED_SLANG = _SHARED_SLANG
+
 SCENE_RENDER_COLOUR_FRAGMENT_SLANG = _SHARED_SLANG + """
 float distribution_ggx(float n_dot_h, float alpha) {
     float alpha_squared = alpha * alpha;

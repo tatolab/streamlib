@@ -103,25 +103,28 @@ def test_a_document_that_does_not_read_or_holds_no_such_material_is_refused_with
 
 
 def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the_dome_cubes(tmp_path: Path):
-    from tatolab.scene.scene_render_materialx import BINDINGS, VERTEX_TO_FRAGMENT, image_of_each_texture
+    from tatolab.scene.scene_render_materialx import BINDINGS, image_of_each_texture
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
 
     shader = generated_material_shader(the_parquet(tmp_path), "parquet")
-    images = image_of_each_texture(shader, [("parquet_nor_gl.jpg", 7), ("parquet_diff.jpg", 3)])
-    assert images == {"parquet_colour_file": 3, "parquet_normal_file": 7}, "matched by file name"
+    images = image_of_each_texture(shader, [("./parquet_nor_gl.jpg", 7), ("./parquet_diff.jpg", 3), ("parquet_diff.jpg", 9)])
+    assert images == {"parquet_colour_file": 3, "parquet_normal_file": 7}, "matched by the file as the document names it"
 
-    fragment = scene_render_fragment(shader, images, VERTEX_TO_FRAGMENT, BINDINGS)
+    fragment = scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, BINDINGS)
 
     assert "#define parquet_colour_file images[3]" in fragment
     assert "#define parquet_normal_file images[7]" in fragment
     assert not re.search(r"\bu_env(Radiance|Irradiance)\b", fragment), "the cubes take the place of both images"
-    assert "environment_specular.SampleLevel(L," in fragment
+    assert "environment_specular.SampleLevel(L," in fragment and "* dome_radiance()" in fragment
+    assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the colour pass drops"
+    assert f"min(out1.rgb, {BINDINGS.brightest!r})" in fragment
     assert "environment_irradiance.SampleLevel(N, 0.0)" in fragment
     assert f"[[vk::binding({BINDINGS.uniforms_binding}, 0)]] cbuffer pixelCB" in fragment
     assert "float4 main(VertexToFragment fragment) : SV_Target" in fragment
     assert "_vd.texcoord_0 = fragment.texture_coordinates;" in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
-        return
+        pytest.skip("slangc is not on PATH to compile the fragment with")
     (tmp_path / "fragment.slang").write_text(fragment)
     compiled = subprocess.run(
         [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"],
@@ -133,9 +136,10 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
 
 
 def test_a_shader_whose_environment_lighting_is_written_otherwise_is_refused_with_why(tmp_path: Path):
-    from tatolab.scene.scene_render_materialx import BINDINGS, VERTEX_TO_FRAGMENT
+    from tatolab.scene.scene_render_materialx import BINDINGS
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
 
     shader = generated_material_shader(the_parquet(tmp_path), "parquet")
     changed = dataclasses.replace(shader, pixel_source=shader.pixel_source.replace("mx_latlong_alpha_to_lod(avgAlpha)", "0.0"))
     with pytest.raises(MaterialXShaderNotGenerated, match="reads its environment otherwise"):
-        scene_render_fragment(changed, {"parquet_colour_file": 0, "parquet_normal_file": 1}, VERTEX_TO_FRAGMENT, BINDINGS)
+        scene_render_fragment(changed, {"parquet_colour_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS)

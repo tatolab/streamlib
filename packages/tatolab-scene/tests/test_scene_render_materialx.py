@@ -47,7 +47,7 @@ class StandInGpu:
 class StandInTextures:
     def __init__(self, document: Path, radiance: "tuple[float, float, float] | None" = (1.0, 1.0, 1.0)) -> None:
         self.materialx_materials = [
-            ("/World/Looks/Parquet", str(document), "parquet", [("parquet_diff.jpg", 2), ("parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)])
+            ("/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)])
         ]
         self.environment_radiance = radiance
 
@@ -83,7 +83,7 @@ def passes_until(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any, 
 
 def a_scene_render_s_materials() -> MaterialXMaterials:
     return MaterialXMaterials(
-        {"vertex_source": "vertex", "push_constant_size": 4, "vertex_input": [], "depth_test": "less", "cull_mode": "none", "samplers": {}}
+        {"vertex_source": "vertex", "push_constant_size": 4, "vertex_input": [], "depth_test": "less", "cull_mode": "none", "samplers": {"images": {"filter": "linear"}, "clamped_images": {}}}
     )
 
 
@@ -95,6 +95,7 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
     request = gpu.requests[0]
     assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
+    assert set(request.arguments["samplers"]) == {"images", "environment_specular"}, "only what its stages read"
     assert "#define parquet_colour_file images[2]" in request.arguments["fragment_source"]
     assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, (1.0, 2.0, 3.0)) == [], (
         "nothing is drawn through it while its kernel builds"

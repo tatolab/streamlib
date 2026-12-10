@@ -8,6 +8,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
+use _native::drawing_textures::{DrawingTextures, EarlierLayout};
 use _native::scene_drawing::MaterialInput;
 use _native::scene_stage::SceneStage;
 
@@ -146,4 +147,19 @@ fn a_material_with_a_universal_surface_keeps_it_as_what_it_draws_with_otherwise(
         MaterialInput::Value([0.5, 0.25, 0.125])
     );
     assert!(material.materialx.is_some());
+}
+
+/// Fail-without-fix: stop gathering a MaterialX material's corners as its meshes are laid out
+/// and Scene Render has no meshes to draw through MaterialX's shader.
+#[test]
+fn the_drawing_textures_hold_the_corners_of_each_mesh_bound_to_a_materialx_material() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = opened_with(folder.path(), "").drawing().unwrap();
+
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    assert_eq!(textures.materialx_corners.len(), 1);
+    let drawn = &textures.materialx_corners[0];
+    assert_eq!(drawn.path, "/World/Looks/Parquet");
+    assert_eq!(drawn.corners, [0..6], "the floor's two triangles");
 }
