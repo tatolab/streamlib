@@ -492,3 +492,68 @@ def _upload_volume(gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any
         volume.close()
         raise
     return volume
+
+
+class TransformsDrawnFromTheFrame:
+    """The OCIO transforms a node draws each frame with when what it draws depends on the frame,
+    such as the colour space a picture names: each asked for from the frame the first time it is
+    wanted and kept, the last `most_kept` asked for, so switching back builds nothing again; and
+    whether the node hands anything on, said once each time that changes."""
+
+    def __init__(self, node_title: str, output_format: str, label: str, most_kept: int = 4) -> None:
+        self._node_title = node_title
+        self._output_format = output_format
+        self._label = label
+        self._most_kept = most_kept
+        # Each transform by what it is for, the last asked for last.
+        self._kept: "dict[Any, RequestedOcioTransform]" = {}
+        self._not_ready: "str | None" = None
+
+    def report_why_nothing_is_handed_on(self, ctx: Any, why: "str | None") -> None:
+        """Say `why` the node hands nothing on, or that it does again with `None`, once each time
+        it changes."""
+        if why != self._not_ready:
+            if why is None:
+                ctx.report_ready()
+            else:
+                ctx.report_not_ready(f"{self._node_title} hands nothing on: {why}")
+            self._not_ready = why
+
+    def ready_transform(self, ctx: Any, key: Any, config: Any, transform_of: "Any", waiting_for: str) -> "RequestedOcioTransform | None":
+        """The transform `key` stands for, OCIO's `transform_of()` in `config` asked for the first
+        time, once it is ready to draw; `None` meanwhile, or where `transform_of` raises
+        `ValueError` or OCIO refuses it, saying why, `waiting_for` while it is built."""
+        kept = self._kept.pop(key, None)
+        if kept is None:
+            try:
+                kept = RequestedOcioTransform(
+                    ctx.gpu_limited_access,
+                    config,
+                    transform_of(),
+                    self._output_format,
+                    label=self._label,
+                    premultiplied=True,
+                )
+            except (ValueError, OcioShaderRefused, OCIO.Exception) as why:
+                self.report_why_nothing_is_handed_on(ctx, str(why))
+                return None
+            while len(self._kept) >= self._most_kept:
+                self._kept.pop(next(iter(self._kept))).close()
+        self._kept[key] = kept
+        if kept.refusal is not None:
+            self.report_why_nothing_is_handed_on(ctx, f"the GPU refused its transform: {kept.refusal}")
+            return None
+        if not kept.ready(ctx.gpu_limited_access):
+            self.report_why_nothing_is_handed_on(ctx, waiting_for)
+            return None
+        self.report_why_nothing_is_handed_on(ctx, None)
+        return kept
+
+    def draw(self, ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
+        """Draw `frame` through `transform` into `target`, reporting the GPU's time as `timing`."""
+        gpu = ctx.gpu_limited_access
+        with gpu.graphics_draw_batch() as batch:
+            batch.draw(transform.kernel, **transform.draw_arguments(frame.surface_id, target, (frame.width, frame.height)))
+        gpu_times = batch.gpu_time_of_each_draw_ms
+        if gpu_times is not None:
+            ctx.report_timing(timing, sum(gpu_times))
