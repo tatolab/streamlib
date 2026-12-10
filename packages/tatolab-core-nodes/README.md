@@ -23,7 +23,7 @@ tatolab dev
 | --- | --- | --- |
 | Generators | `solid_color.py`, `generators.py` | Solid Color, Gradient, Radial Gradient, Noise, Checkerboard, Stripes, Circle, Rectangle |
 | Sources | `image_file.py` | Image File |
-| Color | `color.py`, `colour_grade.py` | Level, Hsv Adjust, Invert, Monochrome, Threshold, Tint, Duotone, Posterize, Lookup, Colour Grade |
+| Color | `color.py`, `colour_grade.py`, `output_transform.py` | Level, Hsv Adjust, Invert, Monochrome, Threshold, Tint, Duotone, Posterize, Lookup, Colour Grade, Output Transform |
 | Filters | `filters.py` | Blur, Sharpen, Edge Detect, Pixelate, Displace, Rgb Split, Vignette, Chroma Key, Luma Key |
 | Transform | `transform.py` | Transform, Crop, Flip, Tile, Mirror, Kaleidoscope |
 | Composite | `composite.py` | Mix, Over, Blend Add, Blend Multiply, Blend Screen, Blend Difference, Mask, Wipe |

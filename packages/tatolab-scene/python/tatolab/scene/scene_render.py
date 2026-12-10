@@ -101,58 +101,26 @@ from .scene_render_card_images import (
     CardImages,
     card_slots_of,
 )
-from .scene_render_instances import INSTANCE_INPUT, CopiesDrawn
+from .scene_render_instances import CopiesDrawn
 from .scene_render_push_constants import push_constants
+from .scene_render_targets import (
+    COLOUR_BLEND,
+    DEPTH_ATTACHMENT_FORMAT,
+    DEPTH_ATTACHMENT_USAGE,
+    DEPTH_DRAWN_USAGE,
+    DEPTH_HANDED_ON_USAGE,
+    DEPTH_TEXTURE_FORMAT,
+    DRAWN_AND_SAMPLED_USAGE,
+    PICK_TEXTURE_FORMAT,
+    RENDER_TEXTURE_FORMAT,
+    SCENE_LINEAR_COLOUR,
+    SCENE_LINEAR_FORMAT,
+    SCENE_RENDER_COLOUR,
+    VERTEX_INPUT,
+)
 from .scene_state import SceneState
 
 __all__ = ["SceneRender"]
-
-RENDER_TEXTURE_FORMAT = "rgba8_unorm"
-DEPTH_TEXTURE_FORMAT = "r32_float"
-#: One corner as `DrawingTextures.vertices` lays it out: its position and mesh's index, normal,
-#: texture coordinates, triangle's front, the index of its mesh's point, and its tangent; then
-#: each instance's row of the instances buffer.
-VERTEX_INPUT = [
-    {
-        "stride": 4 * _native.DrawingTextures.FLOATS_PER_CORNER,
-        "attributes": [
-            {"location": 0, "format": "rgba32_float", "offset": 0},
-            {"location": 1, "format": "rgb32_float", "offset": 16},
-            {"location": 2, "format": "rg32_float", "offset": 28},
-            {"location": 3, "format": "rgb32_float", "offset": 36},
-            {"location": 4, "format": "r32_float", "offset": 52},
-            {"location": 5, "format": "r32_float", "offset": 48},
-            {"location": 6, "format": "rgba32_float", "offset": 56},
-        ],
-        "input_rate": "vertex",
-    },
-    INSTANCE_INPUT,
-]
-#: Drawn into, then read by the next node in its own process.
-DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
-#: The depth picture is drawn into a target of this node's own, since a device may have no
-#: render-target layout another process can import for `r32_float`, then copied into a texture
-#: of the usage a depth picture crosses processes with, as Estimate depth hands its own on.
-DEPTH_DRAWN_USAGE = ["render_attachment", "texture_binding"]
-DEPTH_HANDED_ON_USAGE = ["storage_binding", "texture_binding"]
-DEPTH_ATTACHMENT_FORMAT = "depth32_float"
-#: The pick pass draws each pixel's mesh, its index plus one, and the copy of an instanced object
-#: it is, plus one, into a target of this format, whose one pixel under the pick is read back.
-PICK_TEXTURE_FORMAT = "rgba32_float"
-DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
-
-#: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
-#: transparent, over what is drawn before it; everything else it draws is opaque. What it draws
-#: is premultiplied by its coverage, so clear glass that covers nothing still adds its reflection.
-COLOUR_BLEND = {
-    "src_color_factor": "one",
-    "dst_color_factor": "one_minus_src_alpha",
-    "src_alpha_factor": "one",
-    "dst_alpha_factor": "one_minus_src_alpha",
-}
-
-#: The colour picture: the tone map writes sRGB-encoded values into a unorm texture.
-SCENE_RENDER_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
 #: How often a Scene Render draws a frame.
 SCENE_RENDER_INTERVAL_MS = 16
@@ -405,6 +373,18 @@ def SceneRender(
             Label("Render"),
         ]
     ],
+    scene_linear: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(SCENE_LINEAR_FORMAT),
+            Description(
+                "The same picture before it is tone mapped: the light reaching the camera, scaled "
+                "by `exposure`, in 16-bit float, named as Linear Rec.709. Link it to an Output "
+                "transform to take it to a display through an OCIO view"
+            ),
+            Label("Scene linear"),
+        ]
+    ],
     depth: OutputPin[
         Annotated[
             Texture,
@@ -500,7 +480,9 @@ def SceneRender(
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
+    scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
+    scene_linear_ring = NodeOutputTextureRing(SCENE_LINEAR_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     # What a picture's light is drawn into before the tone map: its depth attachment, the light
@@ -900,6 +882,7 @@ def SceneRender(
                 "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
             }
             render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
+            linear_texture = scene_linear_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
             depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         extent = (frame_width, frame_height)
         # The passes in the order they draw, recorded into one submission the engine waits on
@@ -963,7 +946,7 @@ def SceneRender(
             *anti_aliasing_passes,
             *bloom_passes,
             *wrap_passes,
-            tone_map_pass(
+            tone_mapped := tone_map_pass(
                 tone_map_kernel,
                 frame_targets,
                 render_texture,
@@ -978,6 +961,8 @@ def SceneRender(
                 ),
                 environment_light.backdrop(gpu, view),
             ),
+            # The same picture, scene-linear: timed with the tone map, which it draws beside.
+            FramePass("tone map", scene_linear_kernel, {**tone_mapped.arguments, "color_targets": [linear_texture]}),
         ]
         depth_out = [(frame_targets[NEARNESS].surface_id, depth_texture)]  # copied: other processes read it
         with timed(ctx, "frame passes"):
@@ -987,6 +972,7 @@ def SceneRender(
         finish.drawn()
         report_the_passes(ctx, timed_passes)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
+        scene_linear.write(TextureToWrite.of_texture(linear_texture, SCENE_LINEAR_COLOUR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:
             return True

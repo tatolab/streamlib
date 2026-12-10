@@ -147,7 +147,7 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel]
+        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel, kernel_labelled(ctx, "scene-render-scene-linear")]
     ] * 2, (
         "each frame hands the engine its depth and normals, occlusion, colour and tone map passes "
         "as one batch"

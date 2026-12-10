@@ -76,7 +76,8 @@ def test_the_finish_draws_between_the_colour_pass_and_the_tone_map(tmp_path: Pat
     ups = [kernel_labelled(ctx, f"scene-render-bloom-up-{level}") for level in range(BLOOM_LEVELS - 1)]
     (batch,) = ctx.gpu_limited_access.batches
     at = batch.index(colour_kernel)
-    assert batch[at + 1 :] == [anti_aliasing, *downs, *reversed(ups), tone_map_kernel]
+    scene_linear = kernel_labelled(ctx, "scene-render-scene-linear")
+    assert batch[at + 1 :] == [anti_aliasing, *downs, *reversed(ups), tone_map_kernel, scene_linear]
 
     (resolved,) = anti_aliasing.draws
     light, shown = colour_kernel.draws[0]["color_targets"]

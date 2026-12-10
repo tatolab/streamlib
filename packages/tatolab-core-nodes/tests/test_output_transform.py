@@ -1,0 +1,159 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The Output transform takes a scene-linear picture to a display through a view of OCIO's ACES
+studio config: its shader is OCIO's, built off the frame for the colour space the picture names,
+and nothing is handed on until it is ready."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import PyOpenColorIO as OCIO
+import pytest
+
+from core_nodes import colour_grade, ocio_transform, output_transform
+from core_nodes.output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, OutputTransform, display_view_transform
+from test_colour_grade import (
+    NamingTextureRing,
+    PictureInputPin,
+    RecordingGpu,
+    RecordingKernel,
+    RecordingOutputPin,
+    ValueInput,
+    a_cube_file,
+)
+
+
+class Request:
+    """A graphics kernel asked for off the frame, built when the test says so."""
+
+    def __init__(self, arguments: "dict[str, Any]", draws: "list[tuple[str, dict[str, Any]]]") -> None:
+        self.arguments = arguments
+        self.state = "building"
+        self.refusal: "str | None" = None
+        self._kernel = RecordingKernel(arguments["label"], draws)
+
+    def kernel(self) -> RecordingKernel:
+        assert self.state == "ready"
+        return self._kernel
+
+
+class RequestingGpu(RecordingGpu):
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests: "list[Request]" = []
+
+    def request_graphics_kernel(self, **arguments: Any) -> Request:
+        request = Request(arguments, self.draws)
+        self.requests.append(request)
+        return request
+
+    def build_them_all(self) -> None:
+        for request in self.requests:
+            request.state = "ready"
+
+
+@pytest.fixture
+def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    monkeypatch.setattr(output_transform, "NodeOutputTextureRing", NamingTextureRing)
+    monkeypatch.setattr(colour_grade.TextureToWrite, "of_texture", staticmethod(lambda texture, colour: (texture, colour)))
+    gpu = RequestingGpu()
+    picture, displayed = PictureInputPin(), RecordingOutputPin()
+    display, view = ValueInput(DEFAULT_DISPLAY), ValueInput(DEFAULT_VIEW)
+    each_frame = OutputTransform.__wrapped__(picture=picture, display=display, view=view, displayed=displayed)
+    not_ready: "list[str]" = []
+    ready: "list[bool]" = []
+
+    def one_frame(space: "str | None" = None) -> None:
+        picture.next_frame = SimpleNamespace(
+            surface_id="light-1", width=64, height=36, timestamp_ns=7, colour=SimpleNamespace(space=space)
+        )
+        each_frame(
+            SimpleNamespace(
+                gpu_limited_access=gpu,
+                report_timing=lambda name, ms: None,
+                report_not_ready=not_ready.append,
+                report_ready=lambda: ready.append(True),
+            )
+        )
+
+    return SimpleNamespace(
+        one_frame=one_frame, gpu=gpu, displayed=displayed, view=view, not_ready=not_ready, ready=ready
+    )
+
+
+def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_colour(running_node):
+    running_node.one_frame("ACEScg")
+    assert running_node.displayed.writes == []
+    assert running_node.not_ready == [
+        f"Output transform hands nothing on: its transform to {DEFAULT_DISPLAY} through {DEFAULT_VIEW} is still being built"
+    ]
+    (request,) = running_node.gpu.requests
+    assert request.arguments["color_attachment_formats"] == ["rgba8_unorm"]
+    assert "ocio_transform" in request.arguments["fragment_source"], "the shader OCIO wrote"
+
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg")
+
+    ((output, colour), timestamp) = running_node.displayed.writes[0]
+    assert (output, timestamp) == ("output-64x36", 7)
+    assert colour.space == "sRGB - Display" and colour.transfer == "srgb"
+    (label, arguments), = [draw for draw in running_node.gpu.draws if draw[0] == "output-transform"]
+    assert arguments["bindings"][ocio_transform.PICTURE_BINDING] == "light-1"
+    assert running_node.ready == [True]
+
+
+def test_each_colour_space_a_picture_names_gets_its_own_transform_and_one_naming_none_reads_as_linear_rec709(
+    running_node, monkeypatch: pytest.MonkeyPatch
+):
+    asked: "list[tuple[str, str, str]]" = []
+    real = output_transform.display_view_transform
+    monkeypatch.setattr(
+        output_transform,
+        "display_view_transform",
+        lambda config, space, display, view: asked.append((space, display, view)) or real(config, space, display, view),
+    )
+    running_node.one_frame("ACEScg")
+    running_node.one_frame(None)
+    running_node.one_frame("ACEScg")
+
+    assert [space for space, _, _ in asked] == ["ACEScg", "Linear Rec.709 (sRGB)"], "kept, so asked for once each"
+    assert len(running_node.gpu.requests) == 2
+
+
+def test_a_view_the_display_does_not_have_names_the_views_it_has(running_node):
+    running_node.view.value = "Filmic"
+    running_node.one_frame("ACEScg")
+
+    assert running_node.displayed.writes == []
+    (why,) = running_node.not_ready
+    assert "the display 'sRGB - Display' has no view 'Filmic'; it has ACES 2.0 - SDR 100 nits (Rec.709)" in why
+
+
+def test_the_transform_is_occios_from_the_named_space_through_the_view():
+    config = OCIO.Config.CreateFromFile(output_transform.STUDIO_CONFIG)
+    transform = display_view_transform(config, "ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
+
+    assert (transform.getSrc(), transform.getDisplay(), transform.getView()) == ("ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
+    with pytest.raises(ValueError, match="a colour space the config does not hold"):
+        display_view_transform(config, "Not A Space", DEFAULT_DISPLAY, DEFAULT_VIEW)
+
+
+def test_a_requested_transform_with_a_3d_table_is_ready_once_the_kernel_drawing_the_table_in_is_built(tmp_path: Path):
+    gpu = RequestingGpu()
+    transform = ocio_transform.RequestedOcioTransform(
+        gpu, OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
+    )
+    main, volume_copy = gpu.requests
+    assert volume_copy.arguments["label"].endswith("-volume-copy")
+    main.state = "ready"
+    assert not transform.ready(gpu), "its table is not drawn in yet"
+
+    volume_copy.state = "ready"
+    assert transform.ready(gpu)
+    assert any(label.endswith("-volume-copy") for label, _ in gpu.draws), "the table drawn in, slice by slice"
+    drawn = transform.draw_arguments("light-1", "out", (8, 8))
+    assert len(drawn["bindings"]) == 2, "the picture and its table"
